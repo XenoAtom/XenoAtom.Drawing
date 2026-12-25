@@ -608,6 +608,32 @@ public sealed class BlendModeRenderingTests
     }
 
     [TestMethod]
+    public void HundredsOfLayersWithAMode_AreAllDrawn()
+    {
+        // Each mode has to read what is below it in its layer. All layers share the passes for that.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        const int size = 4;
+        var pixels = Draw(target, renderer, recorder =>
+        {
+            for (var i = 0; i < Width * Height / (size * size); i++)
+            {
+                var rect = RectF64.FromSize(i % (Width / size) * size, i / (Width / size) * size, size - 1, size - 1);
+                using var group = recorder.Layer(1);
+                recorder.FillRect(rect, Color.FromLinear(1, 0.5f, 0));
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+                recorder.FillRect(rect, Color.FromLinear(1, 1, 1));
+            }
+        });
+        Assert.AreEqual(3, renderer.Layers.Passes.Length);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var isInside = Math.Max(i % Width % size, i / Width % size) < size - 1;
+            Check(isInside ? new(0, 0.5f, 1, 1) : default, pixels[i], 0.001, $"Pixel {i % Width}, {i / Width}");
+        }
+    }
+
+    [TestMethod]
     public void CopiesOfAPictureWithModes_HaveALimit()
     {
         // 4^12 copies that all need what is below them. The frame ends, and what comes too late is not drawn.
