@@ -1,0 +1,30 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+/// <summary>How the pixels of a bitmap are stored, and whether their numbers are encoded for sRGB or in linear light.</summary>
+/// <remarks>All formats have the primaries of sRGB. An alpha is never encoded.</remarks>
+public enum BitmapFormat
+{
+    /// <summary>Four bytes: red, green, blue, alpha. The colors are encoded for sRGB.</summary>
+    Rgba8Srgb = 0,
+
+    /// <summary>Four bytes: blue, green, red, alpha. The colors are encoded for sRGB. Windows often has this order.</summary>
+    Bgra8Srgb = 1,
+
+    /// <summary>One byte: gray, encoded for sRGB. There is no alpha.</summary>
+    Gray8Srgb = 2,
+
+    /// <summary>
+    /// One <see cref="uint"/> with 10 bits for each color, encoded for sRGB: red in the lowest bits, then green, then blue. There is no
+    /// alpha, and the upper two bits are set.
+    /// </summary>
+    Rgb10Srgb = 3,
+
+    /// <summary>
+    /// Four <see cref="Half"/>: red, green, blue, alpha, in linear light. Colors below 0 and above 1 are those that sRGB does not have.
+    /// </summary>
+    RgbaF16Linear = 4,
+}

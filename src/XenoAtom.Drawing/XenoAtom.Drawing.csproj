@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <RootNamespace>XenoAtom.Drawing</RootNamespace>
+    <Description>Bitmaps for 2D graphics in .NET, with fast managed codecs for PNG and JPEG and no native library.</Description>
+    <PackageTags>graphics;2d;bitmap;image;png;jpeg;codec;simd</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,30 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>What a <see cref="BitmapFormat"/> says about its pixels.</summary>
+public static class BitmapFormatExtensions
+{
+    extension(BitmapFormat format)
+    {
+        /// <summary>Gets the number of bytes of one pixel.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">The format does not exist.</exception>
+        public int BytesPerPixel => format switch
+        {
+            BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgb10Srgb => 4,
+            BitmapFormat.Gray8Srgb => 1,
+            BitmapFormat.RgbaF16Linear => 8,
+            _ => throw new ArgumentOutOfRangeException(nameof(format), format, "This format does not exist."),
+        };
+
+        /// <summary>Gets whether a pixel has an alpha.</summary>
+        public bool HasAlpha => format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.RgbaF16Linear;
+
+        /// <summary>Gets whether the colors are in linear light. The others are encoded for sRGB.</summary>
+        public bool IsLinear => format == BitmapFormat.RgbaF16Linear;
+    }
+}

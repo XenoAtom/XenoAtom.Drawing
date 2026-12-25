@@ -1,0 +1,137 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Buffers;
+using System.Diagnostics;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>An image in memory that never changes.</summary>
+/// <remarks>
+/// <para>
+/// Because it never changes, it can be used by many threads and shown many times, and a renderer needs to copy it to the GPU only once. For
+/// pixels that change, there is <see cref="WritableBitmap"/>.
+/// </para>
+/// <para>
+/// The first row is the top of the image. The rows follow each other without a gap. The memory is managed, so there is nothing to dispose.
+/// </para>
+/// </remarks>
+[DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
+public sealed partial class Bitmap
+{
+    private readonly byte[] _pixels;
+    private readonly Size32 _size;
+
+    /// <summary>Creates a bitmap with a copy of pixels that follow each other without a gap.</summary>
+    /// <param name="size">The width and the height, at least one pixel.</param>
+    /// <param name="format">How the pixels are stored.</param>
+    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="pixels">The rows, the top one first. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the format or the kind of alpha does not exist.</exception>
+    /// <exception cref="ArgumentException">
+    /// The format has no alpha, but <paramref name="alpha"/> says it has, there are too few pixels, or one bitmap cannot have so many.
+    /// </exception>
+    public Bitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels)
+        : this(size, format, alpha, pixels, BitmapMemory.GetStride(size, format, alpha))
+    {
+    }
+
+    /// <summary>Creates a bitmap with a copy of pixels that can have a gap after each row.</summary>
+    /// <param name="size">The width and the height, at least one pixel.</param>
+    /// <param name="format">How the pixels are stored.</param>
+    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="pixels">The rows, the top one first. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
+    /// <param name="stride">The number of bytes from the start of a row to the start of the next one.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The size is not positive, the format or the kind of alpha does not exist, or the stride is shorter than a row.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The format has no alpha, but <paramref name="alpha"/> says it has, there are too few pixels, or one bitmap cannot have so many.
+    /// </exception>
+    public Bitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels, int stride)
+        : this(BitmapMemory.Allocate(size, format, alpha), size, format, alpha)
+    {
+        BitmapMemory.CheckSource(pixels, stride, size, Stride, nameof(pixels));
+        BitmapMemory.CopyRows(pixels, stride, _pixels, Stride, Stride, size.Height);
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            PixelKernels.FillAlpha(_pixels, format);
+        }
+    }
+
+    private Bitmap(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha)
+    {
+        Debug.Assert(pixels.LongLength == BitmapMemory.GetLength(size, format, alpha));
+        _pixels = pixels;
+        _size = size;
+        Format = format;
+        Alpha = alpha;
+        Stride = size.Width * format.BytesPerPixel;
+    }
+
+    /// <summary>Creates a bitmap that takes an array without a copy. Nobody may change it afterwards.</summary>
+    internal static Bitmap FromArray(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha) => new(pixels, size, format, alpha);
+
+    /// <summary>Creates a bitmap and lets a method write its pixels, without a copy.</summary>
+    /// <typeparam name="TState">The type of what the method needs.</typeparam>
+    /// <param name="size">The width and the height, at least one pixel.</param>
+    /// <param name="format">How the pixels are stored.</param>
+    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="state">What the method needs to write the pixels.</param>
+    /// <param name="write">
+    /// Writes all rows, the top one first and without a gap. All bytes are 0 before. With <see cref="BitmapAlpha.Opaque"/>, it does not need to
+    /// write an alpha.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the format or the kind of alpha does not exist.</exception>
+    /// <exception cref="ArgumentException">
+    /// The format has no alpha, but <paramref name="alpha"/> says it has, or one bitmap cannot have so many pixels.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="write"/> is null.</exception>
+    public static Bitmap Create<TState>(Size32 size, BitmapFormat format, BitmapAlpha alpha, TState state, SpanAction<byte, TState> write) where TState : allows ref struct
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        var pixels = new byte[BitmapMemory.GetLength(size, format, alpha)];
+        write(pixels, state);
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            PixelKernels.FillAlpha(pixels, format);
+        }
+        return new(pixels, size, format, alpha);
+    }
+
+    /// <summary>Gets the width and the height in pixels.</summary>
+    public Size32 Size => _size;
+
+    /// <summary>Gets the number of pixels in a row.</summary>
+    public int Width => _size.Width;
+
+    /// <summary>Gets the number of rows.</summary>
+    public int Height => _size.Height;
+
+    /// <summary>Gets how the pixels are stored.</summary>
+    public BitmapFormat Format { get; }
+
+    /// <summary>Gets what the alpha of the pixels means.</summary>
+    public BitmapAlpha Alpha { get; }
+
+    /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
+    public int Stride { get; }
+
+    /// <summary>Gets the bytes of all rows, the top one first.</summary>
+    public ReadOnlySpan<byte> Pixels => _pixels;
+
+    /// <summary>Gets the bytes of a row.</summary>
+    /// <param name="y">The number of the row. The top one is 0.</param>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such row.</exception>
+    public ReadOnlySpan<byte> GetRow(int y)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(y);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, Height);
+        return _pixels.AsSpan(y * Stride, Stride);
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => $"{nameof(Bitmap)} {Width} × {Height}, {Format}, {Alpha}";
+}
