@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using XenoAtom.Drawing.MachineCode;
 using XenoAtom.Drawing.Testing;
 
@@ -9,9 +10,10 @@ namespace XenoAtom.Drawing.Tests;
 /// <summary>
 /// Reads the machine code of the callers in XenoAtom.Drawing.Primitives.MachineCode: values stay in registers, and nothing that should be
 /// inlined is called. The loops of the kernels in the library do neither. A new caller or kernel is tested without a change here.
+/// The code for paths calls nothing that is marked to be inlined, and only small methods that are rare.
 /// </summary>
 [TestClass]
-public sealed class MachineCodeTests
+public sealed partial class MachineCodeTests
 {
     [TestMethod]
     public void Values_StayInRegisters() => Check([], ("DOTNET_TieredCompilation", "0"));
@@ -29,6 +31,13 @@ public sealed class MachineCodeTests
     [TestMethod]
     [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX.")]
     public void Kernels_StayInRegisters_WithoutAvx() => CheckKernels(("DOTNET_EnableAVX", "0"));
+
+    [TestMethod]
+    public void Paths_CallNoSmallMethods() => CheckPaths();
+
+    [TestMethod]
+    [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX.")]
+    public void Paths_CallNoSmallMethods_WithoutAvx() => CheckPaths(("DOTNET_EnableAVX", "0"));
 
     [TestMethod]
     public void StackAndCalls_AreFoundInLoops()
@@ -71,6 +80,84 @@ public sealed class MachineCodeTests
         Assert.HasCount(3, code.StackInstructions);
 
         static Testing.MachineCode Parse(string listing) => Testing.MachineCode.Parse(listing, Architecture.X64, isWindows: true).Single();
+    }
+
+    // The IL code of a small method has at most this many bytes. It is the same on all platforms, unlike the machine code.
+    private const int SmallMethodSize = 60;
+
+    // The small methods that the code for paths may call, because they are rare. It is the same list for all platforms, and for NativeAOT, which
+    // inlines less than the JIT: a platform where one of them is inlined is no error.
+    private static readonly HashSet<string> s_smallPathCalls =
+    [
+        // Once for a path or a contour
+        "DashWalker:FindIndex", "StrokeLists:Rent", "StrokeOutline:RemoveFirst", "StrokeOutline:get_CapLineCount", "StrokeView:IsHidden",
+        "WindingCounter:EndContour",
+        // When a stroke turns around, or comes back into the view
+        "PointListExtensions:AddRange", "PointListExtensions:Repeat",
+        // Once for a point of PathMeasure, where inlining them gave nothing
+        "PathMeasure:GetCubic", "StrokeCurve:GetTangent",
+        // Once for a command, when a path is built from a text
+        "Arc:GetTangent", "GeometryPath:.ctor", "PathBuilder:.ctor", "PathBuilder:Build", "PathBuilder:CubicTo", "PathBuilder:LineTo", "PathBuilder:QuadraticTo",
+        "PathBuilder:StartAgain", "PathBuilder:get_EndsWithMove", "PathBuilder:get_Points", "PathBuilder:get_Verbs", "SvgPathReader:FailTooLarge",
+    ];
+
+    // Without tiers, so without a profile, as NativeAOT, which cannot know that a small method is in a hot loop. A call for each line, curve or
+    // dash took up to half of the time.
+    private static void CheckPaths(params (string, string)[] environment)
+        => CheckPaths(Testing.MachineCode.Run(typeof(Program).Assembly.Location, ["paths"], "XenoAtom.Drawing.*:*", [("DOTNET_TieredCompilation", "0"), .. environment]));
+
+    private static void CheckPaths(List<Testing.MachineCode> listing)
+    {
+        var errors = new SortedSet<string>(StringComparer.Ordinal);
+        var count = 0;
+        foreach (var method in listing.Where(m => !m.Method.StartsWith("XenoAtom.Drawing.MachineCode.", StringComparison.Ordinal)))
+        {
+            Assert.IsTrue(method.IsOptimized, $"{method}");
+            foreach (var call in method.Calls)
+            {
+                if (LibraryMethodRegex().Match(call) is not { Success: true } match || typeof(PointF64).Assembly.GetType(match.Groups["type"].Value) is not { } type)
+                {
+                    continue;
+                }
+
+                // The listing only says byref for many parameters. Their number is enough to tell most overloads apart.
+                count++;
+                var name = $"{type.Name}:{LocalFunctionRegex().Replace(match.Groups["method"].Value, "$1")}";
+                var methods = type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly).OfType<MethodBase>()
+                    .Where(m => m.Name == match.Groups["method"].Value && m.GetParameters().Length == CountParameters(match.Groups["parameters"].Value)).ToArray();
+                Assert.IsNotEmpty(methods, call);
+                if (methods.All(m => (m.MethodImplementationFlags & MethodImplAttributes.AggressiveInlining) != 0))
+                {
+                    errors.Add($"{name} is marked with AggressiveInlining, but {Name(method.Method)} calls it.");
+                }
+                else if (methods.All(IsSmall) && !s_smallPathCalls.Contains(name))
+                {
+                    errors.Add($"{name} is small ({methods.Max(GetSize)} bytes), but {Name(method.Method)} calls it. Mark it with AggressiveInlining, or if it is rare, with NoInlining.");
+                }
+            }
+        }
+        Assert.IsGreaterThan(100, count);
+
+        if (errors.Count > 0)
+        {
+            Assert.Fail(string.Join("\n", errors));
+        }
+
+        static int GetSize(MethodBase method) => method.GetMethodBody()?.GetILAsByteArray()?.Length ?? 0;
+
+        static bool IsSmall(MethodBase method) => (method.MethodImplementationFlags & MethodImplAttributes.NoInlining) == 0 && !method.Name.Contains("Throw") && GetSize(method) <= SmallMethodSize;
+
+        // byref,System.ReadOnlySpan`1[double],System.ValueTuple`2[double,double] has three.
+        static int CountParameters(string parameters)
+        {
+            var (count, depth) = (parameters.Length > 0 ? 1 : 0, 0);
+            foreach (var c in parameters)
+            {
+                depth += c == '[' ? 1 : c == ']' ? -1 : 0;
+                count += c == ',' && depth == 0 ? 1 : 0;
+            }
+            return count;
+        }
     }
 
     private static void Check(string[] arguments, params (string, string)[] environment)
@@ -126,6 +213,14 @@ public sealed class MachineCodeTests
             Assert.Fail(string.Join("\n", errors));
         }
     }
+
+    // blr x3 // code for XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool | call [XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool]
+    [GeneratedRegex(@"^\S+ (\S+ // code for )?\[?(?<type>XenoAtom\.Drawing\.[\w.+]+):(?<method>[^\[(]+)(\[.*?\])?\((?<parameters>.*)\)")]
+    private static partial Regex LibraryMethodRegex();
+
+    // <EndClosed>g__RemoveFirst|52_0: the number changes with each new member of the type.
+    [GeneratedRegex(@"^<.*>g__(\w+)\|.*$")]
+    private static partial Regex LocalFunctionRegex();
 
     // XenoAtom.Drawing.MachineCode.PointCallers:PointF64Move(byref,byref) without the parameters.
     private static string Name(string method) => method[..method.IndexOf('(')];
