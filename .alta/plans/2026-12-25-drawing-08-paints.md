@@ -172,6 +172,30 @@ The last column is what can flicker when small bright points move.
 - An animation of the size, and a layer that moves by a part of a pixel: no pixel changes by more than the exact result does, and one step.
 - Tiny limits, no memory, wrong numbers, and no allocations.
 
+## The design of seamless layers without a target for samples
+
+Today, the content of a seamless layer is drawn four times into a target with 4 samples for each pixel, and an average follows each time. For the map this is 2 GB of memory traffic in a frame. No other option costs as much: the plain map takes 0.34 ms on an RTX 4070 and 0.47 on an RX 7600 XT, and the seamless one 5.13 and 10.93. Skia has no such layer, so there is nothing to compare with. A target that averages inside of a pass would leave less than half of the traffic, and only on GPUs that work in tiles.
+
+**The samples do not need to be stored.** From the front to the back, a pixel only has to know how much light each of its 16 samples still lets through. So one fragment shader looks at all shapes of a pixel, from the last to the first:
+
+1. It begins with 16 shares of 1, and with no color.
+2. For each shape, it finds the mask of the samples that the shape and its clips cover, with the functions of today, and the color of the paint.
+3. The color counts with the sum of the shares in the mask, divided by 16. Then each of these shares is multiplied by 1 − alpha.
+4. If no share is left, it stops. What is behind opaque shapes costs nothing, as with a depth.
+
+What comes out is the color of the group and its alpha, so it is blended like any other shape. The 16 shares stay in the registers. Each pixel is written once, with 8 bytes in place of about 320.
+
+**Which shapes a pixel looks at:** the processor sorts the instances of the layer into lists.
+- The cells of a list have 16 × 16 pixels, the size of the tiles of paths, so most instances are in one list. An instance that is larger than a block of 16 × 16 cells goes into the list of each block. The shader goes through the list of its cell and the one of its block together, by the number of the draw.
+- The lists are filled from the last instance to the first. Behind an opaque rectangle that covers a whole cell or block, nothing is added any more.
+- One quad for each cell with a list. Empty cells draw nothing.
+
+**What goes away:** the target with samples and the one for its average, the four draws, the parts of 2048 × 1024 pixels, and `HasSamples` in `LayerPlan`. A seamless layer that only has shapes needs no page: its cells are drawn into the target around it, with the opacity of the layer. With a blend mode in it, it gets a page like any other layer, and what is between two modes is drawn as one group each.
+
+**Open, to be measured first:** the time of the processor for the lists, the time of the shader where many transparent shapes are on top of each other, and what a device does that cannot choose a texture in an array: there, each other image ends a group.
+
+**Tests:** the ones of today stay as they are, and random groups are compared with a reference that has 16 samples in `double`. Limits of the lists are tested with small numbers.
+
 ## Steps
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
@@ -186,10 +210,10 @@ The last column is what can flicker when small bright points move.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [x] Large transparent areas with a pipeline of their own.
 - [ ] Shadows by a formula.
+- [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
 - [ ] Blur and color matrix of a layer.
 - [ ] The backdrop.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] Seamless layers with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
@@ -324,7 +348,7 @@ Without a profile, the cycles of two rounds are within 1 %, with one within 2 %,
 | Small groups | 0.51 (0.61) | 29.27 | 31.75 |
 | Nested layers | 1.10 (1.17) | 0.52 | 0.47 |
 
-Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia: each of their pixels goes through the shader for shapes, and a page has 16-bit floats with a depth. The step for large transparent areas has to look at this scene.
+Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia, which draws the same four layers: its pages have 8 bits for a color and no depth, ours have 16-bit floats and a depth. [Large transparent areas](#large-transparent-areas-1) has what is known about the rest.
 
 **A page keeps its depth.** Without one, the three scenes are 8 to 15 % slower. A depth that is not stored is not faster than one that is, so XenoAtom.Graphics needs no change for it. The times with a depth in the target and everything changed, as the fastest of 3 rounds:
 
@@ -434,6 +458,17 @@ A rectangle of whole pixels that is blended has a pipeline of its own from 512 �
 The GPU then needs 22 % less time for the largest ones: 47.1 → 36.9.
 
 **`Nested layers`**, the four layers over the whole target, in ms of the GPU, before → after, as the fastest of 3 rounds: 1.043 → 0.960 if nothing changes, 1.011 → 0.937 if everything does, and 1.119 → 1.013 without a depth.
+
+**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the fastest of 4 rounds in turns. The finished layers of the last two scenes are large areas:
+
+| | List | Icons | Map | Moving shapes | Editor | Fading rows |
+| :--- | --: | --: | --: | --: | --: | --: |
+| With a depth, all changed | 0.306 → 0.306 | 0.606 → 0.607 | 0.934 → 0.932 | 0.499 → 0.499 | 0.174 → 0.177 | 0.469 → 0.466 |
+| Without a depth | 0.638 → 0.623 | 0.318 → 0.289 | 0.753 → 0.741 | 0.484 → 0.465 | 0.202 → 0.184 | 0.557 → 0.473 |
+
+If nothing changes, the times are too noisy for this table, so `List` and `Icons` ran alone, 8 times each, beside the old version twice. `List` takes 0.232 with the step, and 0.233 and 0.232 without it. `Icons` takes 0.299, and 0.269 and 0.288 without it, with medians of 0.427 against 0.589 and 0.471: no difference that the noise would let one see.
+
+**What is left of the gap in `Nested layers`:** pages with 8 bits for a color in place of 16-bit floats are not faster on this Mac: 0.98 against 0.96 if nothing changes, 0.95 against 0.93 if everything does, and 1.04 against 1.01 without a depth. On the RTX 4070 and the RX 7600 XT the scene takes 0.87 and 1.70 ms, against 0.32 to 0.38 and 0.47 to 0.74 with Skia, before this step. These GPUs may blend 16-bit floats at half the speed, so the test with 8 bits has to be repeated there.
 
 **The CPU pays at most 0.4 % more instructions** in the scenes that have no such area, for the question how large each rectangle is. This is less than the noise of the time. The instructions of a frame, before → after, as the better of 2 rounds:
 
