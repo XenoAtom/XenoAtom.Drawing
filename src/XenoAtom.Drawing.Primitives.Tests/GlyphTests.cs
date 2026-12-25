@@ -14,9 +14,13 @@ public sealed class GlyphTests
     private const uint Painted = 2;
     private const uint Other = 3;
 
-    // A font of 100 pixels: the square covers the pixels 10 to 70 and -60 to 0.
-    private const double Size = 100;
+    // With a size of 100 pixels, the square covers the pixels 10 to 70 and -60 to 0.
+    private static readonly Matrix3x2F64 s_size = Matrix3x2F64.CreateScale(100);
     private static readonly GeometryPath s_square = new PathBuilder().AddRect(new(100, 0, 700, 600)).Build();
+
+    // The glyph 0 is empty. The numbers of the other one have no rounding.
+    private static readonly IconFont s_icons = new(new PathBuilder().Build(), new PathBuilder().AddRect(new(0.125, -0.5, 0.75, 0)).Build());
+
     private static readonly Color s_red = Color.FromLinear(1, 0, 0);
     private static readonly Color s_blue = Color.FromLinear(0, 0.25f, 1);
     private static readonly Color s_green = Color.FromLinear(0, 0.5f, 0, 0.5f);
@@ -28,37 +32,45 @@ public sealed class GlyphTests
         var font = CreateFont();
         uint[] glyphs = [Square, 0, Painted, 0xFFFFFFFF];
         PointF64[] positions = [new(0, 0), new(80, 0), new(-10, 5), new(1, 1)];
-        var run = new GlyphRun(font, glyphs, positions);
+        var run = new GlyphRun(font, 12.5, glyphs, positions);
         glyphs[0] = 77;
         positions[0] = new(double.NaN, 0);
         Assert.AreSame(font, run.Source);
+        Assert.AreEqual(12.5, run.Size);
         Assert.AreEqual(4, run.Count);
         CollectionAssert.AreEqual(new uint[] { Square, 0, Painted, 0xFFFFFFFF }, run.Glyphs.ToArray());
         Assert.AreEqual(new PointF64(0, 0), run.Positions[0]);
 
-        Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(null!, [], []));
-        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(font, [1, 2], [default]));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(null!, 1, [], []));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(font, 1, [1, 2], [default]));
+        foreach (var size in new[] { 0, -0.0, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new GlyphRun(font, size, [], []));
+        }
+        Assert.AreEqual(double.Epsilon, new GlyphRun(font, double.Epsilon, [], []).Size);
     }
 
     [TestMethod]
     public void Run_HasBounds()
     {
-        var font = CreateFont();
-        Assert.AreEqual(new RectF64(10, -60, 170, 5), new GlyphRun(font, [Square, 0, Square], [new(0, 0), new(500, 500), new(100, 5)]).Bounds);
-        Assert.AreEqual(new RectF64(10, -60, 70, 0), new GlyphRun(font, [Square, Square], [new(0, 0), new(double.NaN, 0)]).Bounds);
-        Assert.IsTrue(new GlyphRun(font, [0, 55], [new(0, 0), new(10, 0)]).Bounds.IsEmpty);
-        Assert.IsTrue(new GlyphRun(font, [], []).Bounds.IsEmpty);
+        // The size scales the glyph, and not its position.
+        Assert.AreEqual(new RectF64(2, -8, 112, 5), new GlyphRun(s_icons, 16, [Square, 0, Square], [new(0, 0), new(500, 500), new(100, 5)]).Bounds);
+        Assert.AreEqual(new RectF64(104, -11, 124, 5), new GlyphRun(s_icons, 32, [Square], [new(100, 5)]).Bounds);
+        Assert.AreEqual(new RectF64(2, -8, 12, 0), new GlyphRun(s_icons, 16, [Square, Square], [new(0, 0), new(double.NaN, 0)]).Bounds);
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [0, 55], [new(0, 0), new(10, 0)]).Bounds.IsEmpty);
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [], []).Bounds.IsEmpty);
     }
 
     [TestMethod]
     public void Run_HasParts()
     {
-        var run = new GlyphRun(CreateFont(), [Square, 0, Square, Painted], [new(0, 0), new(1, 0), new(200, 0), new(3, 0)]);
+        var run = new GlyphRun(s_icons, 16, [Square, 0, Square, 55], [new(0, 0), new(1, 0), new(200, 0), new(3, 0)]);
         Assert.AreSame(run, run.Slice(0, 4));
         var part = run.Slice(1, 3).Slice(1, 1);
         CollectionAssert.AreEqual(new[] { Square }, part.Glyphs.ToArray());
         Assert.AreEqual(new PointF64(200, 0), part.Positions[0]);
-        Assert.AreEqual(new RectF64(210, -60, 270, 0), part.Bounds);
+        Assert.AreEqual(16.0, part.Size);
+        Assert.AreEqual(new RectF64(202, -8, 212, 0), part.Bounds);
         Assert.AreEqual(0, run.Slice(4, 0).Count);
         foreach (var (start, count) in new[] { (-1, 1), (0, 5), (5, 0), (4, 1), (1, -1), (int.MaxValue, int.MaxValue) })
         {
@@ -73,7 +85,7 @@ public sealed class GlyphTests
         var builder = new PathBuilder().AddRect(new(0, 0, 1, 1));
         Assert.AreEqual(GlyphKind.Outline, font.GetKind(Square));
         Assert.IsTrue(font.TryGetOutline(Square, builder));
-        Assert.AreEqual(new RectF64(0, -60, 70, 1), builder.Build().Bounds);
+        AssertNear(new RectF64(0, -0.6, 1, 1), builder.Build().Bounds);
 
         Assert.AreEqual(GlyphKind.Painting, font.GetKind(Painted));
         Assert.IsFalse(font.TryGetOutline(Painted, builder));
@@ -205,7 +217,7 @@ public sealed class GlyphTests
         var font = CreateFont()
             .Add(Painted, new Layers(new Shape(Square, new Solid(0, 1)), new Composite(new OtherGlyph(Other), BlendMode.SourceOver, new OtherGlyph(Painted))))
             .Add(Other, new Transformed(Matrix3x2F64.CreateScale(0.5), new Layers(new OtherGlyph(Painted), new OtherGlyph(Other))));
-        var painter = new ReferenceGlyphPainter(new(0, -8, 8, 0), Matrix3x2F64.CreateScale(0.1), s_text);
+        var painter = new ReferenceGlyphPainter(new(0, -8, 8, 0), Matrix3x2F64.CreateScale(10), s_text);
         Assert.IsTrue(font.TryPaint(Painted, painter));
         AssertColor(s_red, painter[4, -3]);
         // The transform and the clip of the glyph, and a group for each turn of the graph. Reading a pixel checks that all are closed again.
@@ -219,8 +231,8 @@ public sealed class GlyphTests
         // Red and blue in the first row, nothing and half transparent white in the second one.
         byte[] pixels = [0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 0, 0, 128, 128, 128, 128];
         var font = CreateFont().Add(Painted, pixels, new Size32(2, 2), new RectF64(100, 0, 700, 600));
-        Assert.AreEqual(new RectF64(10, -60, 70, 0), font.GetBounds(Painted));
-        var picture = new ReferenceGlyphPainter(new(0, -70, 80, 10), Matrix3x2F64.Identity, s_text);
+        AssertNear(new RectF64(0.1, -0.6, 0.7, 0), font.GetBounds(Painted));
+        var picture = new ReferenceGlyphPainter(new(0, -70, 80, 10), s_size, s_text);
         Assert.IsTrue(font.TryPaint(Painted, picture));
         AssertColor(Color.FromLinear(1, 0, 0), picture[20, -50]);
         AssertColor(Color.FromLinear(0, 0, 1), picture[60, -50]);
@@ -236,9 +248,11 @@ public sealed class GlyphTests
     [TestMethod]
     public void Example_DoesWhatItSays()
     {
-        var icons = new IconFont(s_square, new PathBuilder().AddEllipse(new RectF64(0, -10, 20, 0)).Build());
-        var run = new GlyphRun(icons, glyphs: [0, 1], positions: [new(0, 100), new(720, 100)]);
-        Assert.AreEqual(new RectF64(100, 90, 740, 700), run.Bounds);
+        var leaf = new PathBuilder().AddEllipse(new RectF64(0, 4, 24, 20)).Build();
+        var heart = new PathBuilder().AddEllipse(new RectF64(2, 0, 22, 24)).Build();
+        var icons = new IconFont(leaf, heart);
+        var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), new(70, 10)]);
+        Assert.AreEqual(new RectF64(10, 10, 114, 58), run.Bounds);
         Assert.AreEqual(GlyphKind.Empty, icons.GetKind(2));
         Assert.IsFalse(icons.TryGetOutline(2, new PathBuilder()));
         Assert.IsTrue(icons.TryGetOutline(1, new PathBuilder()));
@@ -261,13 +275,13 @@ public sealed class GlyphTests
         }
     }
 
-    private static InventedFont CreateFont() => new InventedFont(Size, s_red, s_blue, s_green).Add(Square, s_square);
+    private static InventedFont CreateFont() => new InventedFont(s_red, s_blue, s_green).Add(Square, s_square);
 
     private static ReferenceGlyphPainter Draw(Paint paint) => Draw(paint, s_text);
 
     private static ReferenceGlyphPainter Draw(Paint paint, Color textColor)
     {
-        var painter = new ReferenceGlyphPainter(new(0, -70, 110, 10), Matrix3x2F64.Identity, textColor);
+        var painter = new ReferenceGlyphPainter(new(0, -70, 110, 10), s_size, textColor);
         Assert.IsTrue(CreateFont().Add(Painted, paint).TryPaint(Painted, painter));
         return painter;
     }
@@ -321,4 +335,12 @@ public sealed class GlyphTests
 
     private static void AssertColor(Color expected, Color actual, float tolerance = 1e-5f)
         => Assert.IsLessThanOrEqualTo(tolerance, (expected.ToPremultiplied() - actual.ToPremultiplied()).Length(), $"Expected {expected}, but it is {actual}.");
+
+    private static void AssertNear(RectF64 expected, RectF64 actual)
+    {
+        Assert.AreEqual(expected.Left, actual.Left, 1e-12);
+        Assert.AreEqual(expected.Top, actual.Top, 1e-12);
+        Assert.AreEqual(expected.Right, actual.Right, 1e-12);
+        Assert.AreEqual(expected.Bottom, actual.Bottom, 1e-12);
+    }
 }

@@ -4,10 +4,17 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Glyphs of one font at their places: what remains of a text when it is drawn. It never changes, and all threads can use it.</summary>
+/// <summary>
+/// Glyphs of one font with one size at their places: what remains of a text when it is drawn. It never changes, and all threads can use it.
+/// </summary>
 /// <remarks>
-/// The glyphs are drawn in their order. A run has no colors and knows nothing of the text that it was made from. Writing from the right to
-/// the left, marks over letters and vertical lines are only a matter of the positions.
+/// <para>
+/// To draw a glyph, scale its shape by <see cref="Size"/>, and then move its origin to its position. The glyphs are drawn in their order.
+/// </para>
+/// <para>
+/// A run has no colors and knows nothing of the text that it was made from. Writing from the right to the left, marks over letters and
+/// vertical lines are only a matter of the positions.
+/// </para>
 /// </remarks>
 public sealed class GlyphRun
 {
@@ -20,21 +27,30 @@ public sealed class GlyphRun
 
     /// <summary>Creates a run.</summary>
     /// <param name="source">What gives the shapes of the glyphs.</param>
+    /// <param name="size">
+    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale.
+    /// </param>
     /// <param name="glyphs">The numbers of the glyphs in the font. The run keeps a copy.</param>
     /// <param name="positions">
     /// Where the origin of each glyph is, with y pointing down. A glyph with a position that is infinite or <c>NaN</c> is not drawn. The run
     /// keeps a copy.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not above 0, or it is infinite or <c>NaN</c>.</exception>
     /// <exception cref="ArgumentException">There are more or fewer positions than glyphs.</exception>
-    public GlyphRun(GlyphSource source, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
+    public GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (!(size > 0 && double.IsFinite(size)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), size, "The size must be above 0 and finite.");
+        }
         if (glyphs.Length != positions.Length)
         {
             throw new ArgumentException($"There are {glyphs.Length} glyphs, but {positions.Length} positions.", nameof(positions));
         }
         Source = source;
+        Size = size;
         Count = glyphs.Length;
         _glyphs = glyphs.ToArray();
         _positions = positions.ToArray();
@@ -43,6 +59,7 @@ public sealed class GlyphRun
     private GlyphRun(GlyphRun run, int start, int count)
     {
         Source = run.Source;
+        Size = run.Size;
         Count = count;
         _glyphs = run._glyphs;
         _positions = run._positions;
@@ -51,6 +68,9 @@ public sealed class GlyphRun
 
     /// <summary>Gets what gives the shapes of the glyphs.</summary>
     public GlyphSource Source { get; }
+
+    /// <summary>Gets the size of the font: the scale from the space of a glyph to the unit of the positions.</summary>
+    public double Size { get; }
 
     /// <summary>Gets the number of glyphs.</summary>
     public int Count { get; }
@@ -86,7 +106,7 @@ public sealed class GlyphRun
         {
             if (positions[i].IsFinite)
             {
-                bounds = RectF64.Union(bounds, Source.GetBounds(Glyphs[i]).Offset(positions[i] - default(PointF64)));
+                bounds = RectF64.Union(bounds, (Source.GetBounds(Glyphs[i]) * Size).Offset(positions[i] - default(PointF64)));
             }
         }
         return bounds;

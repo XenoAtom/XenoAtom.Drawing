@@ -78,7 +78,10 @@ public interface IGlyphPainter
     /// <param name="colors">The colors. A point has the angle from 0 to 2π, and no other one.</param>
     void FillSweep(PointF64 center, double startAngle, double endAngle, in GlyphColorLine colors);
 
-    /// <summary>Draws a bitmap.</summary>
+    /// <summary>
+    /// Draws a bitmap. A font can have it in several sizes. The source gives the largest one, because it does not know the scale on the screen,
+    /// and the painter makes it smaller.
+    /// </summary>
     /// <param name="bitmap">The bitmap, and where it goes.</param>
     void DrawBitmap(in GlyphBitmap bitmap);
 }

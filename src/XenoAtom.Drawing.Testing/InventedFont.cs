@@ -2,26 +2,25 @@ namespace XenoAtom.Drawing.Testing;
 
 /// <summary>
 /// A font without a file, whose glyphs are outlines, bitmaps and graphs as version 1 of the table <c>COLR</c> has them. It calls a painter as
-/// a library for fonts does. Its units are those of a font: 1000 for the size, and y points up.
+/// a library for fonts does. Its units are those of a font: its square has 1000, and y points up.
 /// </summary>
-/// <param name="size">The size of the font.</param>
 /// <param name="palette">The colors that the graphs refer to.</param>
-public sealed class InventedFont(double size, params Color[] palette) : GlyphSource
+public sealed class InventedFont(params Color[] palette) : GlyphSource
 {
     /// <summary>The number of the color of the text, in the place of one of the palette.</summary>
     public const int TextColor = 0xFFFF;
 
-    private const int UnitsPerSize = 1000;
+    private const double UnitsPerEm = 1000;
     private const int LargestDepth = 32;
     private const int LargestCount = 1000;
 
     // The largest that a painting can be.
     private static readonly RectF64 s_box = new(-200, -400, 1200, 1200);
+    private static readonly Matrix3x2F64 s_toGlyph = Matrix3x2F64.CreateScale(1 / UnitsPerEm, -1 / UnitsPerEm);
 
     private readonly Dictionary<uint, GeometryPath> _outlines = [];
     private readonly Dictionary<uint, Paint> _paints = [];
     private readonly Dictionary<uint, (byte[] Pixels, Size32 Size, RectF64 Bounds)> _bitmaps = [];
-    private readonly Matrix3x2F64 _toGlyph = Matrix3x2F64.CreateScale(size / UnitsPerSize, -size / UnitsPerSize);
 
     /// <summary>Adds a glyph with an outline in the units of the font.</summary>
     public InventedFont Add(uint glyph, GeometryPath outline)
@@ -53,9 +52,9 @@ public sealed class InventedFont(double size, params Color[] palette) : GlyphSou
     {
         if (_paints.ContainsKey(glyph))
         {
-            return _toGlyph.TransformBounds(s_box);
+            return s_toGlyph.TransformBounds(s_box);
         }
-        return _toGlyph.TransformBounds(_bitmaps.TryGetValue(glyph, out var bitmap) ? bitmap.Bounds : _outlines.TryGetValue(glyph, out var outline) ? outline.Bounds : default);
+        return s_toGlyph.TransformBounds(_bitmaps.TryGetValue(glyph, out var bitmap) ? bitmap.Bounds : _outlines.TryGetValue(glyph, out var outline) ? outline.Bounds : default);
     }
 
     /// <inheritdoc />
@@ -65,7 +64,7 @@ public sealed class InventedFont(double size, params Color[] palette) : GlyphSou
         {
             return false;
         }
-        builder.AddPath(outline, _toGlyph);
+        builder.AddPath(outline, s_toGlyph);
         return true;
     }
 
@@ -74,14 +73,14 @@ public sealed class InventedFont(double size, params Color[] palette) : GlyphSou
     {
         if (_bitmaps.TryGetValue(glyph, out var bitmap))
         {
-            painter.DrawBitmap(GlyphBitmap.FromPixels(bitmap.Pixels, bitmap.Size, _toGlyph.TransformBounds(bitmap.Bounds)));
+            painter.DrawBitmap(GlyphBitmap.FromPixels(bitmap.Pixels, bitmap.Size, s_toGlyph.TransformBounds(bitmap.Bounds)));
             return true;
         }
         if (!_paints.TryGetValue(glyph, out var paint))
         {
             return false;
         }
-        painter.PushTransform(_toGlyph);
+        painter.PushTransform(s_toGlyph);
         painter.PushClip(s_box);
         var count = 0;
         Draw(paint, painter, 0, ref count);

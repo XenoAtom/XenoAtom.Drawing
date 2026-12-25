@@ -5,24 +5,26 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>
-/// Gives the shapes of glyphs: a font with a size, and with everything else that changes how its glyphs look. It is the contract between a
-/// library that knows fonts and a renderer that knows none.
+/// Gives the shapes of glyphs: a font, with everything except the size that changes how its glyphs look. It is the contract between a library
+/// that knows fonts and a renderer that knows none.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The numbers of the glyphs are those of the font. Any number is allowed, and one that the font does not have is
-/// <see cref="GlyphKind.Empty"/>. The space of a glyph has the unit of the positions of a <see cref="GlyphRun"/>, which already contains the
-/// size of the font. Its origin is on the baseline, where the pen is, and y points down: what stands above the baseline is negative.
+/// <see cref="GlyphKind.Empty"/>. Glyph 0 is a normal glyph, the box for a missing character, and is drawn.
 /// </para>
 /// <para>
-/// <b>To write a source:</b> it never changes. Another size, another axis of a variable font or another palette is another source. It can be
-/// used by several threads at the same time, and for as long as something refers to it, because pictures and caches keep it. A damaged font
-/// gives empty glyphs, and no exception.
+/// In the space of a glyph, the square of the font (the em) has the size 1, and <see cref="GlyphRun.Size"/> scales it. The origin is on the
+/// baseline, where the pen is, and y points down: what stands above the baseline is negative.
 /// </para>
 /// <para>
-/// A renderer keeps the pixels of glyphs, with the source as the key. Two sources are equal if they are the same object. If programs can make
-/// the same font twice, override <see cref="object.Equals(object)"/> and <see cref="object.GetHashCode"/>, and return <c>true</c> only if all
-/// glyphs are the same.
+/// <b>To write a source:</b> it never changes. Other axes of a variable font or another palette are another source, and another size is not. It
+/// can be used by several threads at the same time, and for as long as something refers to it. A damaged font gives empty glyphs, and no
+/// exception.
+/// </para>
+/// <para>
+/// <b>To draw from a source:</b> its identity is its reference. A cache of pixels has the source and the whole scale of a glyph on the screen in
+/// its key. It holds the source weakly, because a source can keep the file of a font open.
 /// </para>
 /// </remarks>
 public abstract class GlyphSource
