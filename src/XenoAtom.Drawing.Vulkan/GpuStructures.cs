@@ -86,6 +86,9 @@ internal readonly struct GpuInstance
     /// <summary>The draw (24 bits) and the kind (8).</summary>
     public readonly uint Draw;
 
+    /// <summary>Gets the draw without the kind.</summary>
+    public int DrawIndex => (int)(Draw & (MaxDraws - 1));
+
     private GpuInstance(uint place, uint data, uint first, uint draw)
     {
         Place = place;
