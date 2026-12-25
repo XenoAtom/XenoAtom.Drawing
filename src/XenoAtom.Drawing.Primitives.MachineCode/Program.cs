@@ -27,18 +27,13 @@ public static class Program
             return;
         }
 
-        foreach (var caller in Callers)
-        {
-            var arguments = caller.GetParameters().Select(p => CreateArgument(p.ParameterType)).ToArray();
-            for (var i = 0; i < 3; i++)
-            {
-                for (var j = 0; j < 40; j++)
-                {
-                    caller.Invoke(null, arguments);
-                }
-                Testing.MachineCode.WaitForCompiler();
-            }
-        }
+        Testing.MachineCode.CompileForHighestTier(Callers.Select(CreateCall).ToArray());
+    }
+
+    private static Action CreateCall(MethodInfo caller)
+    {
+        var arguments = caller.GetParameters().Select(p => CreateArgument(p.ParameterType)).ToArray();
+        return () => caller.Invoke(null, arguments);
     }
 
     private static object CreateArgument(Type type)

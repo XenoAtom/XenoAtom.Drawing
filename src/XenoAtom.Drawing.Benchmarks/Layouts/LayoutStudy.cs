@@ -29,17 +29,7 @@ internal static class LayoutStudy
         switch (arguments)
         {
             case [WarmUp]:
-                foreach (var c in cases)
-                {
-                    for (var i = 0; i < 4; i++)
-                    {
-                        for (var j = 0; j < 40; j++)
-                        {
-                            c.Run();
-                        }
-                        MachineCode.WaitForCompiler();
-                    }
-                }
+                MachineCode.CompileForHighestTier(cases.Select(c => c.Run).ToArray());
                 return;
 
             case ["read", var file, "windows" or "linux"]:

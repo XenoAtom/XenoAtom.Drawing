@@ -110,16 +110,45 @@ public sealed partial class MachineCode
     }
 
     /// <summary>
-    /// Waits until the JIT has compiled everything that is due. It compiles the higher tiers in the background, so a program that prints
-    /// machine code waits after each method: two threads would mix their listings.
+    /// Calls methods until the JIT has compiled all of them for the highest tier. A program that prints machine code calls it.
     /// </summary>
-    public static void WaitForCompiler()
+    /// <param name="calls">The calls, one for each method.</param>
+    public static void CompileForHighestTier(IReadOnlyCollection<Action> calls)
+    {
+        // The first tier is compiled by this thread, the others by one in the background. The first one has to be complete before the
+        // others start: two threads would mix what they print.
+        foreach (var call in calls)
+        {
+            call();
+            WaitForCompiler(TimeSpan.FromMilliseconds(2));
+        }
+
+        // Each pass brings a method to its next tier. When a pass gives nothing new, there is none. The pause is long, because the thread
+        // in the background can be late on a machine with much work.
+        long count;
+        do
+        {
+            count = JitInfo.GetCompiledMethodCount();
+            foreach (var call in calls)
+            {
+                for (var i = 0; i < 40; i++)
+                {
+                    call();
+                }
+            }
+            WaitForCompiler(TimeSpan.FromMilliseconds(200));
+        }
+        while (count != JitInfo.GetCompiledMethodCount());
+    }
+
+    // Waits until nothing was compiled for some time.
+    private static void WaitForCompiler(TimeSpan pause)
     {
         long count;
         do
         {
             count = JitInfo.GetCompiledMethodCount();
-            Thread.Sleep(3);
+            Thread.Sleep(pause);
         }
         while (count != JitInfo.GetCompiledMethodCount());
     }
