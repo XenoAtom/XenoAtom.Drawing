@@ -63,6 +63,18 @@ internal readonly struct CurveFlattener
     {
         // The second derivative at both ends.
         double ax = 2 * _x2, ay = 2 * _y2, bx = ax + 6 * _x3, by = ay + 6 * _y3;
+        if (tolerance is < 1e-60 or > 1e60)
+        {
+            // The square of such a length can be infinite, or 0.
+            var magnitude = Math.Max(double.Hypot(ax, ay), double.Hypot(bx, by));
+            if (tolerance > 1e290 && !(double.IsFinite(magnitude) && double.IsFinite(_x1) && double.IsFinite(_y1)))
+            {
+                // Even the numbers of the curve are infinite. Its halves have smaller ones.
+                return MaxLineCount + 1;
+            }
+            var ratio = magnitude / tolerance;
+            return ratio <= 1e150 ? Math.Max(1, Math.Sqrt(ratio / 8)) : 0;
+        }
         var bend = Math.Max(ax * ax + ay * ay, bx * bx + by * by);
         var steps = bend / (64 * tolerance * tolerance);
         return steps <= 1 ? 1 : steps <= double.MaxValue ? Math.Sqrt(Math.Sqrt(steps)) : 0;
@@ -76,12 +88,14 @@ internal readonly struct CurveFlattener
     [SkipLocalsInit]
     public int Flatten(int stepCount, double tolerance, Span<PointF64> result)
     {
-        if (stepCount == 1 || IsLine(tolerance))
+        // To look at the bend takes fourth powers of lengths. Where these have no place in a double, equal steps are proven too.
+        var checkBend = tolerance is >= 1e-60 and <= 1e60;
+        if (stepCount == 1 || (checkBend && IsLine(tolerance)))
         {
             result[0] = _end;
             return 1;
         }
-        if (stepCount > 2)
+        if (stepCount > 2 && checkBend)
         {
             var count = FlattenByBend(stepCount, tolerance, result);
             if (count > 0)

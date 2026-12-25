@@ -29,7 +29,10 @@ public readonly struct Stroke : IEquatable<Stroke>
         MiterLimit = 4;
     }
 
-    /// <summary>Gets the width of the line. Half of it is on each side of the path.</summary>
+    /// <summary>
+    /// Gets the width of the line. Half of it is on each side of the path. A width of 0, a negative one, an infinite one and <c>NaN</c> draw
+    /// nothing.
+    /// </summary>
     public double Width { get; init; }
 
     /// <summary>Gets what the line looks like where two segments meet.</summary>
@@ -37,7 +40,7 @@ public readonly struct Stroke : IEquatable<Stroke>
 
     /// <summary>
     /// Gets how long a miter can be: the distance between its inner and its outer corner, divided by the width. A longer one becomes a bevel.
-    /// It is 4 in a new stroke, enough for angles of 29° and more. Below 1, there are no miters.
+    /// The constructor with a width sets it to 4, enough for angles of 29° and more. Below 1, there are no miters.
     /// </summary>
     public double MiterLimit { get; init; }
 
@@ -49,8 +52,8 @@ public readonly struct Stroke : IEquatable<Stroke>
     /// twice. If it is empty, the line is solid.
     /// </summary>
     /// <remarks>
-    /// The line is also solid if a length is negative or not finite, or if all are 0. A dash with a length of 0 is a dot if
-    /// <see cref="Cap"/> is not <see cref="LineCap.Butt"/>. The stroke keeps a copy of the lengths.
+    /// The line is also solid if a length is negative, if all are 0, or if a length or the offset is not finite. A dash with a length of 0 is a
+    /// dot with round caps, and a square with square caps. The stroke keeps a copy of the lengths.
     /// </remarks>
     public ReadOnlySpan<double> Dashes
     {

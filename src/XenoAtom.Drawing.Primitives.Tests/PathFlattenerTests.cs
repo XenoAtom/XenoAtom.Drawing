@@ -159,6 +159,32 @@ public sealed class PathFlattenerTests
     }
 
     [TestMethod]
+    public void ALastMove_DoesNotChangeTheDrawing()
+    {
+        var builder = new PathBuilder().MoveTo(default).LineTo(new(10, 0)).MoveTo(new(double.NaN, 0));
+        LineRecorder lines = new(), stroke = new();
+        PathFlattener.Flatten(builder, Matrix3x2F64.Identity, Tolerance, ref lines);
+        PathStroker.Stroke(builder, new Stroke(2), Matrix3x2F64.Identity, Tolerance, ref stroke);
+        AssertEqual(Flatten(builder.Build(), Tolerance), lines);
+        Assert.AreEqual(1, stroke.Contours.Count);
+    }
+
+    [TestMethod]
+    [DataRow(1e-200)]
+    [DataRow(1e-100)]
+    [DataRow(1e100)]
+    [DataRow(1e200)]
+    [DataRow(1e307)]
+    public void Tolerance_ScalesWithTheCurve(double scale)
+    {
+        var path = new PathBuilder().MoveTo(default).QuadraticTo(new(5, 10), new(10, 0)).CubicTo(new(10, -5), new(15, -5), new(15, 0)).Build();
+        var scaled = path.Transform(Matrix3x2F64.CreateScale(scale));
+        var lines = Flatten(scaled, Tolerance * scale).Single;
+        Matrix3x2F64.CreateScale(1 / scale).Transform(lines, lines);
+        Assert.IsTrue(CurveVerifier.IsWithin(path, lines, Tolerance));
+    }
+
+    [TestMethod]
     public void AView_ShowsTheSame()
     {
         var random = new RandomNumbers(6);
@@ -207,6 +233,29 @@ public sealed class PathFlattenerTests
             }
             Assert.AreEqual(10, covered, Tolerance, $"Column {x}");
         }
+    }
+
+    [TestMethod]
+    public void Rounding_CannotKeepDividingTheSameCurve()
+    {
+        // Each midpoint between these two coordinates rounds to the first one.
+        const double x = 1L << 50;
+        var end = new PointF64(Math.BitIncrement(x), 0);
+        var path = new PathBuilder().MoveTo(new(x, 0)).CubicTo(end, end, end).Build();
+        var lines = Flatten(path, 1e-8);
+        Assert.AreEqual(end, lines.Single[^1]);
+        Assert.IsTrue(lines.LineCount <= PathFlattener.MaxLinesPerCurve);
+    }
+
+    [TestMethod]
+    public void TheView_SharesOneLineBudgetAcrossAllParts()
+    {
+        const double size = 1e12;
+        var path = new PathBuilder().MoveTo(default).CubicTo(new(size / 6, size), new(size / 3, size), new(size / 2, 0)).Build();
+        var recorder = new LineRecorder();
+        PathFlattener.Flatten(path, Matrix3x2F64.Identity, Tolerance, new(0.01 * size, 0.27 * size, 0.49 * size, 0.76 * size), ref recorder);
+        Assert.IsTrue(recorder.LineCount <= PathFlattener.MaxLinesPerCurve, $"{recorder.LineCount} lines");
+        Assert.AreEqual(path.Points[^1], recorder.Single[^1]);
     }
 
     [TestMethod]

@@ -157,6 +157,21 @@ public sealed class PathBuilderTests
     }
 
     [TestMethod]
+    public void ArcAround_AHugeStartAngleKeepsTheSweep()
+    {
+        const double angle = 1e30;
+        var path = new PathBuilder().ArcAround(default, 1, angle, Math.PI / 2).Build();
+        CheckArc(path, Math.Atan2(Math.Sin(angle), Math.Cos(angle)), Math.PI / 2, 1e-12, "A quarter turn");
+    }
+
+    [TestMethod]
+    public void ArcTo_CanGrowATinyRadius()
+    {
+        var path = new PathBuilder().MoveTo(new(-2, 0)).ArcTo(new(double.Epsilon, double.Epsilon), 0, false, true, new(2, 0)).Build();
+        CheckArc(path.Transform(Matrix3x2F64.CreateScale(0.5)), Math.PI, Math.PI, 1e-12, "A half turn");
+    }
+
+    [TestMethod]
     public void ArcAround_ConnectsWithTheContour()
     {
         // A piece of a cake.

@@ -7,16 +7,30 @@ namespace XenoAtom.Drawing.Testing;
 public static class PngFile
 {
     /// <summary>Writes a picture with 8 bits for red, green and blue, row by row from the top.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The width or height is not positive.</exception>
+    /// <exception cref="OverflowException">The image does not fit in an array.</exception>
+    /// <exception cref="ArgumentException">The number of pixels does not match the size.</exception>
     public static void Write(string path, int width, int height, IEnumerable<(byte Red, byte Green, byte Blue)> pixels)
     {
-        var rows = new byte[height * (1 + width * 3)];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        var rows = new byte[checked(height * (1 + width * 3))];
         var (index, column) = (0, 0);
         foreach (var (red, green, blue) in pixels)
         {
+            if (index == rows.Length)
+            {
+                throw new ArgumentException("There are too many pixels.", nameof(pixels));
+            }
             // Each row starts with its filter: none.
             index += column == 0 ? 1 : 0;
             column = (column + 1) % width;
             (rows[index++], rows[index++], rows[index++]) = (red, green, blue);
+        }
+
+        if (index != rows.Length)
+        {
+            throw new ArgumentException("There are too few pixels.", nameof(pixels));
         }
 
         var compressed = new MemoryStream();

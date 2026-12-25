@@ -24,6 +24,39 @@ public sealed class CurveVerifierTests
     }
 
     [TestMethod]
+    public void Distance_OfEmptyAndCoincidentLines()
+    {
+        PointF64[] line = [default, new(1, 0)];
+        Assert.IsTrue(CurveVerifier.IsWithin(GeometryPath.Empty, [], 0.2));
+        Assert.IsFalse(CurveVerifier.IsWithin(GeometryPath.Empty, line, 0.2));
+        Assert.ThrowsExactly<ArgumentException>(() => CurveVerifier.GetDistance(GeometryPath.Empty, line));
+        var path = new PathBuilder().MoveTo(default).LineTo(new(1, 0)).Build();
+        Assert.AreEqual(0, CurveVerifier.GetDistance(path, line));
+
+        // The curve changes speed but traces exactly the same line.
+        path = new PathBuilder().MoveTo(default).QuadraticTo(default, new(1, 0)).Build();
+        Assert.IsTrue(CurveVerifier.IsWithin(path, line, 0));
+        Assert.AreEqual(0, CurveVerifier.GetDistance(path, line));
+    }
+
+    [TestMethod]
+    public void Distance_StartsAtTheScaleOfTheDrawing()
+    {
+        var path = new PathBuilder().MoveTo(default).QuadraticTo(new(5e24, 2e24), new(1e25, 0)).Build();
+        Assert.AreEqual(1e24, CurveVerifier.GetDistance(path, [default, new(1e25, 0)]), 2e22);
+        path = new PathBuilder().MoveTo(default).LineTo(new(1e-100, 0)).Build();
+        Assert.AreEqual(1e-100, CurveVerifier.GetDistance(path, [default, new(2e-100, 0)]), 2e-102);
+    }
+
+    [TestMethod]
+    public void Distance_CannotLoseASmallSpike()
+    {
+        PointF64[] line = [default, new(1e-200, 0)];
+        Assert.IsFalse(CurveVerifier.IsWithin(line, [default, new(5e-201, 1e-200), line[1]], 1e-201));
+        Assert.IsFalse(CurveVerifier.IsWithin([default, new(1, 0)], [default, new(0.5, 1e-200), new(1, 0)], 0));
+    }
+
+    [TestMethod]
     public void Distance_CountsInBothDirections()
     {
         var path = new PathBuilder().MoveTo(new(0, 0)).QuadraticTo(new(5, 0), new(10, 0)).Build();

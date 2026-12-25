@@ -22,6 +22,17 @@ public sealed class PathExamplesTests
         var counter = new LineCounter();
         PathFlattener.Flatten(leaf, Matrix3x2F64.CreateScale(2), PathFlattener.DefaultTolerance, ref counter);
         Assert.IsTrue(counter.Count is > 8 and < 40, $"{counter.Count}");
+
+        bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
+        bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);
+        Assert.IsTrue(isInside && isOnLine);
+
+        var measure = new PathMeasure(leaf);
+        measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 direction);
+        GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
+        Assert.AreEqual(0, PointF64.Distance(new(50, 25), point), 1e-9);
+        Assert.AreEqual(0, (new SizeF64(1, 0) - direction).Length, 1e-9);
+        Assert.AreEqual(0, PointF64.Distance(new(100, 50), firstHalf.Points[^1]), 1e-9);
     }
 
     private struct LineCounter : ILineSink

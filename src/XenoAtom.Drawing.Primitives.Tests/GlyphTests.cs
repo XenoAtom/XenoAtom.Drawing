@@ -94,6 +94,32 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Outlines_OfManyGlyphsNeedOneBuilder()
+    {
+        // The second round finds the memory of the first one, so that a renderer allocates nothing for the outlines of a text.
+        var font = CreateFont();
+        var run = new GlyphRun(font, 12, Enumerable.Repeat(Square, 2000).ToArray(), new PointF64[2000]);
+        var builder = new PathBuilder();
+        AddOutlines();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        AddOutlines();
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(2000, builder.Verbs.Count(PathVerb.Move));
+
+        void AddOutlines()
+        {
+            builder.Clear();
+            foreach (var glyph in run.Glyphs)
+            {
+                if (font.GetKind(glyph) == GlyphKind.Outline && !font.GetBounds(glyph).IsEmpty)
+                {
+                    font.TryGetOutline(glyph, builder);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void Layers_HaveColorsAndTheOneOfTheText()
     {
         // The upper half of the square is moved to the right by half of its width.

@@ -74,7 +74,12 @@ public sealed class ReferenceRasterizer
         {
             foreach (var (left, right) in GetSpans(_lines, heights[i - 1], heights[i], fillRule))
             {
-                area += (right - left) * (heights[i] - heights[i - 1]);
+                var width = right - left;
+                var height = heights[i] - heights[i - 1];
+                // An extent may overflow even though the area fits.
+                area += double.IsInfinity(height) ? width * heights[i] - width * heights[i - 1]
+                    : double.IsInfinity(width) ? right * height - left * height
+                    : width * height;
             }
         }
         return area;
@@ -97,7 +102,7 @@ public sealed class ReferenceRasterizer
             var last = Math.Min(Math.Floor(Math.Max(x0, x1)), map.Pixels.Right);
             for (var x = first; x <= last && x0 != x1; x++)
             {
-                heights.Add(Math.Clamp(from.Y + (x - from.X) / (to.X - from.X) * (to.Y - from.Y), y, y + 1));
+                heights.Add(Math.Clamp(Interpolate(from.X, to.X, from.Y, to.Y, x), y, y + 1));
             }
         }
         heights.Sort();
@@ -170,7 +175,7 @@ public sealed class ReferenceRasterizer
     // What is covered between two heights: the left and the right end of each trapezoid, in its middle.
     private static List<(double Left, double Right)> GetSpans(List<(PointF64 From, PointF64 To)> lines, double top, double bottom, FillRule fillRule)
     {
-        var middle = top + (bottom - top) * 0.5;
+        var middle = double.IsInfinity(bottom - top) ? top * 0.5 + bottom * 0.5 : top + (bottom - top) * 0.5;
         var crossings = new List<(double X, int Winding)>();
         foreach (var (from, to) in lines)
         {
@@ -196,7 +201,18 @@ public sealed class ReferenceRasterizer
 
     // Computed from the nearer end, so that it is exact at both.
     private static double GetX(PointF64 from, PointF64 to, double y)
-        => Math.Abs(y - from.Y) <= Math.Abs(y - to.Y)
-            ? from.X + (y - from.Y) / (to.Y - from.Y) * (to.X - from.X)
-            : to.X + (y - to.Y) / (to.Y - from.Y) * (to.X - from.X);
+        => Interpolate(from.Y, to.Y, from.X, to.X, y);
+
+    private static double Interpolate(double start, double end, double from, double to, double at)
+    {
+        if (Math.Abs(at - start) > Math.Abs(at - end))
+        {
+            (start, end) = (end, start);
+            (from, to) = (to, from);
+        }
+        var t = double.IsInfinity(end - start)
+            ? (at * 0.5 - start * 0.5) / (end * 0.5 - start * 0.5)
+            : (at - start) / (end - start);
+        return double.IsInfinity(to - from) ? (1 - t) * from + t * to : from + t * (to - from);
+    }
 }

@@ -39,9 +39,10 @@ public sealed class PathBuilder : ILineSink
     /// <summary>Gets the point where the next line or curve starts, or the origin if there is no contour yet.</summary>
     public PointF64 CurrentPoint => _points.Count == 0 ? default : _points[_isOpen ? _points.Count - 1 : _start];
 
-    internal ReadOnlySpan<PathVerb> Verbs => _verbs.AsSpan();
+    // Without a move at the end, which draws nothing.
+    internal ReadOnlySpan<PathVerb> Verbs => EndsWithMove ? _verbs.AsSpan()[..^1] : _verbs.AsSpan();
 
-    internal ReadOnlySpan<PointF64> Points => _points.AsSpan();
+    internal ReadOnlySpan<PointF64> Points => EndsWithMove ? _points.AsSpan()[..^1] : _points.AsSpan();
 
     // Whether the last contour has nothing but its start.
     private bool EndsWithMove => _verbs.Count > 0 && _verbs.Peek() == PathVerb.Move;
@@ -62,11 +63,6 @@ public sealed class PathBuilder : ILineSink
     {
         ReadOnlySpan<PathVerb> verbs = Verbs;
         ReadOnlySpan<PointF64> points = Points;
-        if (EndsWithMove)
-        {
-            verbs = verbs[..^1];
-            points = points[..^1];
-        }
         return verbs.IsEmpty ? GeometryPath.Empty : new(verbs.ToArray(), points.ToArray());
     }
 
