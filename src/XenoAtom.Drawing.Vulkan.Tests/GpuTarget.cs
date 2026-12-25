@@ -31,16 +31,27 @@ internal sealed class GpuTarget : IDisposable
     public Vector4[] Draw(Action<CommandBuffer> record, RgbaFloat background = default) => Draw<Vector4>(record, background);
 
     /// <summary>Clears the target, records something, waits for the GPU, and returns the pixels.</summary>
-    public unsafe T[] Draw<T>(Action<CommandBuffer> record, RgbaFloat background = default) where T : unmanaged
+    public T[] Draw<T>(Action<CommandBuffer> record, RgbaFloat background = default) where T : unmanaged
     {
-        Commands.Begin();
-        Commands.SetFramebuffer(Framebuffer);
-        Commands.ClearColorTarget(0, background);
-        record(Commands);
-        Commands.CopyTexture(_texture, _staging);
-        Commands.End();
-        Device.Submit(Commands).Wait();
+        Record(Commands, record, background);
+        return Submit<T>(Commands);
+    }
 
+    /// <summary>Makes a recording that clears the target and draws something.</summary>
+    public void Record(CommandBuffer commands, Action<CommandBuffer> record, RgbaFloat background = default)
+    {
+        commands.Begin();
+        commands.SetFramebuffer(Framebuffer);
+        commands.ClearColorTarget(0, background);
+        record(commands);
+        commands.CopyTexture(_texture, _staging);
+        commands.End();
+    }
+
+    /// <summary>Submits such a recording, waits for the GPU, and returns the pixels.</summary>
+    public unsafe T[] Submit<T>(CommandBuffer commands) where T : unmanaged
+    {
+        Device.Submit(commands).Wait();
         var mapped = Device.Map(_staging, MapMode.Read);
         var pixels = new T[_staging.Width * _staging.Height];
         for (var y = 0; y < _staging.Height; y++)

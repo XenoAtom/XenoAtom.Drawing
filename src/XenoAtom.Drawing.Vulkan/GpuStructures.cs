@@ -3,7 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -65,6 +67,45 @@ internal readonly struct GpuInstance
         Data = data;
         First = first;
         Draw = draw;
+    }
+
+    /// <summary>Copies instances of a cache into a frame.</summary>
+    /// <param name="source">The instances.</param>
+    /// <param name="destination">Where they go. It has a place for each of them.</param>
+    /// <param name="firstEdge">What is added to their first edges.</param>
+    /// <param name="draw">Their draw.</param>
+    public static void PlaceAll(ReadOnlySpan<GpuInstance> source, Span<GpuInstance> destination, int firstEdge, int draw)
+    {
+        var from = MemoryMarshal.Cast<GpuInstance, Vector128<uint>>(source);
+        var to = MemoryMarshal.Cast<GpuInstance, Vector128<uint>>(destination)[..from.Length];
+        var added = Vector128.Create(0, 0, (uint)firstEdge, (uint)draw);
+        for (var i = 0; i < from.Length; i++)
+        {
+            to[i] = from[i] + added;
+        }
+    }
+
+    /// <summary>Copies the tiles of a cache that touch some pixels into a frame.</summary>
+    /// <returns>The number of tiles.</returns>
+    /// <param name="source">The tiles.</param>
+    /// <param name="destination">Where they go. It has a place for each of them.</param>
+    /// <param name="firstEdge">What is added to their first edges.</param>
+    /// <param name="draw">Their draw.</param>
+    /// <param name="visible">The pixels, counted from the origin of the draw.</param>
+    public static int PlaceVisible(ReadOnlySpan<GpuInstance> source, Span<GpuInstance> destination, int firstEdge, int draw, Rect32 visible)
+    {
+        destination = destination[..source.Length];
+        var added = Vector128.Create(0, 0, (uint)firstEdge, (uint)draw);
+        var count = 0;
+        foreach (ref readonly var instance in source)
+        {
+            int x = (int)(instance.Place & 0xFFFF), y = (int)(instance.Place >> 16);
+            if (x < visible.Right && y < visible.Bottom && x + TileBuilder.TileSize > visible.Left && y + TileBuilder.TileSize > visible.Top)
+            {
+                Unsafe.As<GpuInstance, Vector128<uint>>(ref destination[count++]) = Unsafe.As<GpuInstance, Vector128<uint>>(ref Unsafe.AsRef(in instance)) + added;
+            }
+        }
+        return count;
     }
 
     public static GpuInstance CreateSolid(int x, int y, int width, int height, int draw)

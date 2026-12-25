@@ -64,14 +64,15 @@ internal static class CoverageStudy
             }
         }
 
-        var frame = new FrameBuilder(new(isBytes ? 0 : TileBuilder.MaxEdgesPerTile));
+        var cache = new TileCache(new(isBytes ? 0 : TileBuilder.MaxEdgesPerTile));
+        var frame = new FrameBuilder(cache);
         var view = new Rect32(0, 0, (int)Width, (int)Height);
         frame.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: false);
         using var instances = CreateBuffer(frame.Instances.AsSpan());
         using var draws = CreateBuffer(frame.Draws.AsSpan());
         using var clips = CreateBuffer(frame.Clips.AsSpan());
         using var shapes = CreateBuffer<GpuShape>([default]); // None here
-        using var edges = CreateBuffer(frame.Edges);
+        using var edges = CreateBuffer(cache.NewEdges);
 
         // The bytes are slow to make.
         var (frames, warmUp) = isBytes && !isStatic ? (25, 10) : (200, 60);
@@ -81,6 +82,7 @@ internal static class CoverageStudy
             var start = Stopwatch.GetTimestamp();
             if (!isStatic)
             {
+                cache.Clear();
                 frame.Build(recorder.Content, Matrix3x2F64.CreateScale(0.95 + i % 97 * 0.0005), view, hasDepth: false);
             }
             var built = Stopwatch.GetTimestamp();
@@ -98,7 +100,7 @@ internal static class CoverageStudy
             else
             {
                 commands.SetGraphicsResources(0, commands.WriteTransient(frame.Instances.AsSpan()), commands.WriteTransient(frame.Draws.AsSpan()),
-                    commands.WriteTransient(frame.Clips.AsSpan()), shapes, commands.WriteTransient(frame.Edges));
+                    commands.WriteTransient(frame.Clips.AsSpan()), shapes, commands.WriteTransient(cache.NewEdges));
             }
             commands.Draw(4, (uint)frame.Instances.Count, 0, 0);
             commands.WriteTimestamp(queries, 1, GraphicsPipelineStage.BottomOfPipe);
@@ -115,7 +117,7 @@ internal static class CoverageStudy
         }
 
         double Median(Func<(double Build, double Record, double Gpu, double Total), double> get, double share = 0.5) => times.Select(get).Order().ElementAt((int)(times.Count * share));
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {recorder.Content.Commands.Length} of {size} px | {(isBytes ? "bytes" : "edges")} | {(isStatic ? "kept" : "new")} | {frame.Instances.Count} | {frame.Edges.Length * 8 / 1024} | {Median(t => t.Build):F2} | {Median(t => t.Record):F2} | {Median(t => t.Gpu):F2} | {Median(t => t.Total):F2} | {Median(t => t.Total, 0.1):F2}-{Median(t => t.Total, 0.9):F2} |"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {recorder.Content.Commands.Length} of {size} px | {(isBytes ? "bytes" : "edges")} | {(isStatic ? "kept" : "new")} | {frame.Instances.Count} | {cache.NewEdges.Length * 8 / 1024} | {Median(t => t.Build):F2} | {Median(t => t.Record):F2} | {Median(t => t.Gpu):F2} | {Median(t => t.Total):F2} | {Median(t => t.Total, 0.1):F2}-{Median(t => t.Total, 0.9):F2} |"));
 
         DeviceBuffer CreateBuffer<T>(ReadOnlySpan<T> values) where T : unmanaged
         {

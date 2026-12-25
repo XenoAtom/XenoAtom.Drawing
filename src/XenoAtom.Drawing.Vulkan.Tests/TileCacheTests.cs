@@ -1,0 +1,214 @@
+using XenoAtom.Drawing.Testing;
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Tests which tiles are kept, and that they are the right ones. No GPU is needed.</summary>
+[TestClass]
+public sealed class TileCacheTests
+{
+    private static readonly Rect32 s_view = new(0, 0, 1000, 800);
+
+    private readonly TileCache _cache = new(new());
+
+    // What the GPU has.
+    private readonly List<TileEdge> _edges = [];
+
+    [TestMethod]
+    public void MovedByWholePixels_HasTheSameTiles()
+    {
+        var path = CreatePath(1);
+        var matrix = new Matrix3x2F64(1.5, 0.25, -0.25, 1.5, 100.3, 50.7);
+        var first = Draw(path, matrix, out _);
+        Assert.AreEqual(1, _cache.Count);
+        var second = Draw(path, matrix * Matrix3x2F64.CreateTranslation(37, -12), out var place);
+        Assert.AreEqual(1, _cache.Count);
+        Assert.AreEqual(first, second);
+
+        // It is where it is without a cache.
+        var tiles = new TileList();
+        Assert.IsTrue(new PathTiler().TryAdd(path, FillRule.NonZero, matrix * Matrix3x2F64.CreateTranslation(37, -12), s_view, tiles, out var origin));
+        Assert.AreEqual(origin, place);
+        Assert.HasCount(tiles.Edges.Count, _edges);
+        for (var i = 0; i < tiles.Edges.Count; i++)
+        {
+            Assert.IsLessThanOrEqualTo(1, Math.Abs(tiles.Edges[i].X0 - _edges[i].X0));
+            Assert.IsLessThanOrEqualTo(1, Math.Abs(tiles.Edges[i].Y0 - _edges[i].Y0));
+        }
+    }
+
+    [TestMethod]
+    public void RoundingErrorsOfAPlace_ChangeNothing()
+    {
+        var path = CreatePath(1);
+        Draw(path, Matrix3x2F64.CreateTranslation(0.3, 7), out _);
+        Draw(path, Matrix3x2F64.CreateTranslation(0.1 + 0.2, 7), out _);
+        Draw(path, Matrix3x2F64.CreateTranslation(100.3, 7 - 1e-9), out _);
+        Assert.AreEqual(1, _cache.Count);
+    }
+
+    [TestMethod]
+    public void EverythingElse_NeedsOtherTiles()
+    {
+        var path = CreatePath(1);
+        var count = 0;
+        Check(path, Matrix3x2F64.Identity);
+        Check(path, Matrix3x2F64.CreateTranslation(0.5, 0));
+        Check(path, Matrix3x2F64.CreateTranslation(0, 0.5));
+        Check(path, Matrix3x2F64.CreateScale(1.001));
+        Check(path, Matrix3x2F64.CreateRotation(0.001));
+        Check(CreatePath(2), Matrix3x2F64.Identity);
+        Check(path, Matrix3x2F64.Identity, FillRule.EvenOdd);
+        Check(path, Matrix3x2F64.Identity, stroke: new Stroke(1));
+        Check(path, Matrix3x2F64.Identity, stroke: new Stroke(2));
+        Check(path, Matrix3x2F64.Identity, stroke: new Stroke(2) { Dashes = [1, 2] });
+
+        // All of them are still there.
+        Draw(path, Matrix3x2F64.Identity, out _);
+        Draw(path, Matrix3x2F64.Identity, out _, stroke: new Stroke(2) { Dashes = [1, 2] });
+        Assert.AreEqual(count, _cache.Count);
+
+        void Check(GeometryPath path, in Matrix3x2F64 matrix, FillRule fillRule = FillRule.NonZero, Stroke? stroke = null)
+        {
+            Draw(path, matrix, out _, fillRule, stroke);
+            Assert.AreEqual(++count, _cache.Count);
+        }
+    }
+
+    [TestMethod]
+    public void LargePath_HasTilesAroundTheView()
+    {
+        var path = new PathBuilder().AddEllipse(new(0, 0, 20_000, 20_000)).Build();
+        Draw(path, Matrix3x2F64.CreateTranslation(-2000, -2000), out _);
+        Assert.IsLessThan(2000, _edges.Count);
+
+        // A small move finds them, a large one does not.
+        Draw(path, Matrix3x2F64.CreateTranslation(-2100, -1900), out _);
+        Assert.AreEqual(1, _cache.Count);
+        Draw(path, Matrix3x2F64.CreateTranslation(-3000, -2000), out _);
+        Assert.AreEqual(2, _cache.Count);
+    }
+
+    [TestMethod]
+    public void HugeAndInvalidPlaces_DoNoHarm()
+    {
+        var path = CreatePath(1);
+        foreach (var number in (double[])[double.NaN, double.PositiveInfinity, double.NegativeInfinity, 1e300, -1e300, 1e18, 1e10, -1e10, 1L << 31, 1L << 29])
+        {
+            Assert.IsTrue(new TilePlacement(path.Bounds, null, Matrix3x2F64.CreateTranslation(number, 0), s_view).Visible.IsEmpty);
+            Assert.IsTrue(new TilePlacement(path.Bounds, null, Matrix3x2F64.CreateTranslation(0, number), s_view).Visible.IsEmpty);
+        }
+
+        // Far away in its own space, but in the view.
+        foreach (var distance in (double[])[1e6, 1e9, 1e12])
+        {
+            var far = path.Transform(Matrix3x2F64.CreateTranslation(distance, -distance));
+            var placement = new TilePlacement(far.Bounds, null, Matrix3x2F64.CreateTranslation(-distance + 10, distance + 10), s_view);
+            Assert.IsFalse(placement.Visible.IsEmpty);
+            Assert.AreNotEqual(0, _cache.GetTiles(far, FillRule.NonZero, placement).TileCount);
+        }
+
+        // So large that only a part can be made.
+        var huge = new TilePlacement(path.Bounds, null, Matrix3x2F64.CreateTranslation(-50, -50) * Matrix3x2F64.CreateScale(1e8), s_view);
+        Assert.IsFalse(huge.CanBeKept);
+        Assert.AreEqual(s_view, huge.Visible);
+    }
+
+    [TestMethod]
+    public void Compact_KeepsWhatIsOfUse()
+    {
+        var random = new RandomNumbers(1);
+        var paths = Enumerable.Range(0, 40).Select(CreatePath).ToArray();
+        var strokes = new Stroke[] { new(1), new(2) { Join = LineJoin.Round } };
+        var expected = new Dictionary<(int, int), string>();
+        for (var frame = 0; frame < 300; frame++)
+        {
+            if (_cache.BeginFrame() || _edges.Count > 5000)
+            {
+                var old = _edges.ToArray();
+                _edges.Clear();
+                foreach (var copy in _cache.Compact(frame % 3 == 0 ? 0 : 3000))
+                {
+                    Assert.HasCount(copy.To, _edges);
+                    _edges.AddRange(old.AsSpan(copy.From, copy.Count));
+                }
+                Assert.HasCount(_cache.EdgeCount, _edges);
+            }
+
+            // Some paths are drawn again and again, others only once.
+            for (var i = 0; i < 6; i++)
+            {
+                int index = (int)random.Next(0, i < 4 ? 8 : 40), kind = index % 3;
+                var scale = i < 4 ? 1 : 1 + frame * 0.01;
+                var matrix = Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateTranslation(Math.Floor(random.Next(0, 100)), 20);
+                var tiles = Draw(paths[index], matrix, out _, stroke: kind == 0 ? null : strokes[kind - 1], isNewFrame: false);
+                if (scale == 1)
+                {
+                    if (expected.TryGetValue((index, kind), out var first))
+                    {
+                        Assert.AreEqual(first, tiles);
+                    }
+                    expected[(index, kind)] = tiles;
+                }
+            }
+        }
+        Assert.IsLessThan(200, _cache.Count);
+    }
+
+    [TestMethod]
+    public void WhatIsOld_IsWorthToCompact()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            Draw(CreatePath(i), Matrix3x2F64.Identity, out _);
+        }
+
+        var path = CreatePath(100);
+        var compactions = 0;
+        for (var frame = 0; frame < 1000; frame++)
+        {
+            if (_cache.BeginFrame())
+            {
+                compactions++;
+                _cache.Compact(int.MaxValue);
+            }
+            Draw(path, Matrix3x2F64.Identity, out _, isNewFrame: false);
+        }
+        Assert.AreEqual(1, compactions);
+        Assert.AreEqual(1, _cache.Count);
+    }
+
+    // Draws a path, and describes its tiles without the places of its data.
+    private string Draw(GeometryPath path, in Matrix3x2F64 matrix, out Point32 origin, FillRule fillRule = FillRule.NonZero, Stroke? stroke = null, bool isNewFrame = true)
+    {
+        if (isNewFrame)
+        {
+            _cache.BeginFrame();
+        }
+        var placement = new TilePlacement(path.Bounds, stroke, matrix, s_view);
+        var tiles = stroke is null ? _cache.GetTiles(path, fillRule, placement) : _cache.GetTiles(path, stroke.Value, placement);
+        _edges.AddRange(_cache.NewEdges);
+        _cache.OnUploaded();
+        origin = new(tiles.Origin.X + placement.X, tiles.Origin.Y + placement.Y);
+
+        var instances = _cache.GetInstances(tiles).ToArray();
+        Assert.IsNotEmpty(instances);
+        return string.Join('\n', instances.Select(instance =>
+        {
+            var edges = _edges.Skip(tiles.FirstEdge + (int)instance.First).Take((int)(instance.Data >> 16) & 0xFF);
+            var isSolid = instance.Draw >> 24 == (uint)GpuInstanceKind.Solid;
+            return $"{instance.Place:X} {instance.Data:X} {instance.Draw:X} {(isSolid ? "" : string.Join(' ', edges.Select(edge => $"{edge.X0},{edge.Y0},{edge.X1},{edge.Y1}")))}";
+        }));
+    }
+
+    private static GeometryPath CreatePath(int seed)
+    {
+        var random = new RandomNumbers(seed);
+        var builder = new PathBuilder().MoveTo(Next());
+        for (var i = 0; i < 5; i++)
+        {
+            builder.QuadraticTo(Next(), Next());
+        }
+        return builder.Close().Build();
+
+        PointF64 Next() => new(random.Next(0, 100), random.Next(0, 100));
+    }
+}

@@ -2,25 +2,32 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
 
 /// <summary>Turns the commands of a picture into what the shaders read. It knows no object of the GPU.</summary>
-/// <param name="tiler">What makes the tiles.</param>
-internal sealed class FrameBuilder(PathTiler tiler)
+/// <param name="cache">What makes the tiles and keeps them.</param>
+/// <param name="maxBufferSize">How many bytes a shader can read from a buffer. What does not fit is not drawn.</param>
+internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize)
 {
+    /// <summary>What every device offers at least for <c>maxBufferSize</c>.</summary>
+    public const uint MinBufferSize = 1 << 27;
+
     private const int TileSize = TileBuilder.TileSize;
 
     // A smaller rectangle in a shape is not worth a draw of its own.
     private const int MinSolidSize = 8;
 
-    private readonly PathTiler _tiler = tiler;
-    private readonly TileList _tiles = new();
-    private readonly PathBuilder _path = new();
+    private readonly TileCache _cache = cache;
+    private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
+    private readonly int _maxDraws = Math.Min(GetMaxCount<GpuDraw>(maxBufferSize), GpuInstance.MaxDraws);
+    private readonly int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
+    private readonly int _maxShapes = GetMaxCount<GpuShape>(maxBufferSize);
+    private readonly int _maxNewEdges = GetMaxCount<TileEdge>(maxBufferSize) - TileBuilder.MaxEdges;
     private UnsafeList<ClipState> _clips = new();
     private UnsafeList<int> _clipIndices = new();
-    private Rect32 _view;
     private bool _hasDepth;
 
     /// <summary>Rectangles of whole pixels with an opaque color. They need a target with a depth, and hide what is below them.</summary>
@@ -32,8 +39,6 @@ internal sealed class FrameBuilder(PathTiler tiler)
     public UnsafeList<GpuDraw> Draws = new();
     public UnsafeList<GpuClip> Clips = new();
     public UnsafeList<GpuShape> Shapes = new();
-
-    public ReadOnlySpan<TileEdge> Edges => _tiles.Edges.AsSpan();
 
     /// <summary>Builds a frame.</summary>
     /// <param name="content">What to draw.</param>
@@ -49,8 +54,6 @@ internal sealed class FrameBuilder(PathTiler tiler)
         Shapes.Clear();
         _clips.Clear();
         _clipIndices.Clear();
-        _tiles.Clear();
-        _view = view;
         _hasDepth = hasDepth;
         AddClip(view, view, GpuShape.None);
         Add(content, matrix, 0);
@@ -62,6 +65,10 @@ internal sealed class FrameBuilder(PathTiler tiler)
         var firstClip = _clipIndices.Count;
         foreach (ref readonly var clip in content.Clips)
         {
+            if (_clips.Count >= _maxClips || Shapes.Count >= _maxShapes)
+            {
+                return;
+            }
             _clipIndices.Add(AddClip(content, clip, matrix, clip.Parent == 0 ? outerClip : _clipIndices[firstClip + clip.Parent - 1]));
         }
 
@@ -72,19 +79,16 @@ internal sealed class FrameBuilder(PathTiler tiler)
             {
                 continue;
             }
+            if (Draws.Count >= _maxDraws || Shapes.Count >= _maxShapes || Instances.Count >= _maxInstances || _cache.NewEdges.Length > _maxNewEdges)
+            {
+                break;
+            }
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
             switch (command.Kind)
             {
                 case PictureCommandKind.Path:
-                    var path = (GeometryPath)content.Objects[command.Shape];
-                    var isAdded = command.Stroke == 0
-                        ? _tiler.TryAdd(path, command.FillRule, transform, _clips[clip].Pixels, _tiles, out var origin)
-                        : _tiler.TryAdd(path, content.GetStroke(command.Stroke), transform, _clips[clip].Pixels, _tiles, out origin);
-                    if (isAdded)
-                    {
-                        AddTiles(command, origin, clip);
-                    }
+                    AddPath((GeometryPath)content.Objects[command.Shape], content, command, transform, clip);
                     break;
                 case PictureCommandKind.Picture:
                     var picture = (Picture)content.Objects[command.Shape];
@@ -133,34 +137,26 @@ internal sealed class FrameBuilder(PathTiler tiler)
         }
     }
 
+    private void AddPath(GeometryPath path, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
+        if (!placement.Visible.IsEmpty)
+        {
+            ref readonly var tiles = ref stroke is null ? ref _cache.GetTiles(path, command.FillRule, placement) : ref _cache.GetTiles(path, stroke.GetValueOrDefault(), placement);
+            AddTiles(tiles, placement, command.Color, clip);
+        }
+    }
+
     private void AddShapeAsPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        _path.Clear();
-        var bounds = content.GetRect(command.Shape);
-        switch (command.Kind)
+        var (from, to) = content.GetLine(command.Shape);
+        var bounds = command.Kind == PictureCommandKind.Line ? RectF64.FromPoints(from, to) : content.GetRect(command.Shape);
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        var placement = new TilePlacement(bounds, stroke, transform, _clips[clip].Pixels);
+        if (!placement.Visible.IsEmpty)
         {
-            case PictureCommandKind.Line:
-                var (from, to) = content.GetLine(command.Shape);
-                _path.MoveTo(from).LineTo(to);
-                bounds = RectF64.FromPoints(from, to);
-                break;
-            case PictureCommandKind.Rect:
-                _path.AddRect(bounds);
-                break;
-            case PictureCommandKind.Ellipse:
-                _path.AddEllipse(bounds);
-                break;
-            default:
-                _path.AddRoundedRect(content.GetRoundedRect(command.Kind, command.Shape));
-                break;
-        }
-
-        var isAdded = command.Stroke == 0
-            ? _tiler.TryAdd(_path, bounds, isConvex: true, FillRule.NonZero, transform, _clips[clip].Pixels, _tiles, out var origin)
-            : _tiler.TryAdd(_path, bounds, content.GetStroke(command.Stroke), transform, _clips[clip].Pixels, _tiles, out origin);
-        if (isAdded)
-        {
-            AddTiles(command, origin, clip);
+            AddTiles(_cache.GetTiles(content, command, bounds, placement), placement, command.Color, clip);
         }
     }
 
@@ -211,30 +207,34 @@ internal sealed class FrameBuilder(PathTiler tiler)
         }
     }
 
-    // Tiles that were just made.
-    private void AddTiles(in PictureCommand command, Point32 origin, int clip)
+    private void AddTiles(in CachedTiles tiles, in TilePlacement placement, Color color, int clip)
     {
-        var spans = _tiles.Spans.AsSpan();
-        var tiles = _tiles.Tiles.AsSpan();
-        if (spans.Length + tiles.Length > 0)
+        var instances = _cache.GetInstances(tiles);
+        if (instances.IsEmpty || instances.Length > _maxInstances - Math.Max(Instances.Count, Solids.Count))
         {
-            var draw = AddDraw(command.Color, origin, clip);
-            foreach (ref readonly var span in spans)
-            {
-                AddSolid(Rect32.FromSize(span.Column * TileSize, span.Row * TileSize, span.Width * TileSize, TileSize), origin, draw, command.Color, clip);
-            }
-
-            var count = Instances.Count;
-            Instances.UnsafeSetCount(count + tiles.Length);
-            var instances = Instances.AsSpan()[count..];
-            var fillRule = command.Stroke == 0 ? command.FillRule : FillRule.NonZero;
-            for (var i = 0; i < tiles.Length; i++)
-            {
-                instances[i] = GpuInstance.CreateTile(tiles[i], fillRule, 0, draw);
-            }
+            return;
         }
-        _tiles.Tiles.Clear();
-        _tiles.Spans.Clear();
+
+        var origin = new Point32(tiles.Origin.X + placement.X, tiles.Origin.Y + placement.Y);
+        var draw = AddDraw(color, origin, clip);
+        foreach (ref readonly var instance in instances[..tiles.SolidCount])
+        {
+            AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, color, clip);
+        }
+
+        instances = instances[tiles.SolidCount..];
+        var count = Instances.Count;
+        Instances.UnsafeSetCount(count + instances.Length);
+        var result = Instances.AsSpan()[count..];
+        var visible = _clips[clip].Pixels;
+        if (visible.Contains(tiles.Region.Offset(new(placement.X, placement.Y))))
+        {
+            GpuInstance.PlaceAll(instances, result, tiles.FirstEdge, draw);
+        }
+        else
+        {
+            Instances.UnsafeSetCount(count + GpuInstance.PlaceVisible(instances, result, tiles.FirstEdge, draw, visible.Offset(new(-origin.X, -origin.Y))));
+        }
     }
 
     private int AddDraw(Color color, Point32 origin, int clip)
@@ -291,6 +291,8 @@ internal sealed class FrameBuilder(PathTiler tiler)
         Clips.Add(new(rect, solid, shape));
         return _clips.Count - 1;
     }
+
+    private static int GetMaxCount<T>(uint bufferSize) where T : unmanaged => (int)Math.Min(bufferSize / (uint)Unsafe.SizeOf<T>(), Array.MaxLength / 2);
 
     // The pixels that are completely in a rectangle.
     private static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();

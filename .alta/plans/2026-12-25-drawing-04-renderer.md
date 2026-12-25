@@ -27,7 +27,7 @@ renderer.Render(commands, framebuffer, picture, RenderOptions.Default);
 ```
 
 - A `Picture` can contain other pictures with a transform. This is the unit that stays on the GPU: a list that scrolls is one picture, drawn at another place.
-- `Render` records commands, it does not submit them. The contract: the command buffers of one renderer are submitted once, in the order of the calls. Who drops one tells the renderer, which then forgets what that recording uploaded.
+- `Render` records commands, it does not submit them. The command buffer can be submitted late, more than once, or never (see "Data that stays on the GPU").
 - `Paint` is a small value or an immutable object. A `Color` converts to it. Plan 8 adds gradients and images: leave the place for them.
 - Clips in this plan: rectangles, and rounded rectangles in the shader.
 - Errors: a call with NaN draws nothing. The docs say so. Nothing throws for the content of a drawing.
@@ -49,7 +49,7 @@ flowchart LR
 - **Passes.** The schedule is a list of passes with what each one reads. This plan has one pass and the conversion at the end, but the list is there, because plan 8 adds layers, and draws that read what is below them.
 - **Formula shapes:** rectangle, rounded rectangle, ellipse, line, and the strokes of these. One quad each. Straight rectangles on whole pixels need no blending.
 - **Reuse.** The data of a path depends on its scale and rotation and on the fraction of its position. A move by whole pixels reuses all. Another scale needs new tiles, however small the change: at 4,000 pixels from the origin, a zoom of 1.001 moves an edge by 4 pixels. Flattened lines are kept apart from the tiles, and serve other scales while their error, after the matrix, is proven to be within the tolerance.
-- **Memory** has a budget and an order in which old data goes. A place in a buffer or an atlas is written again only when no recording needs it: pages only grow, and a full page is replaced by a new one, or `CommandBuffer.CurrentRecording` of plan 3 says that the recording has ended (`RecordingToken.IsReleased`). Recordings do not end in the order in which they began, so a page keeps the token of **every** recording that reads it. The token does not tell a recording that ran from one that was dropped: for that, the rule of `Render` stays.
+- **Memory** has a budget and an order in which old data goes. A place in a buffer or an atlas is written again only when no recording needs it: pages only grow, and a full page is replaced by a new one, or `CommandBuffer.CurrentRecording` of plan 3 says that the recording has ended (`RecordingToken.IsReleased`). Recordings do not end in the order in which they began, so a page keeps the token of **every** recording that reads it.
 - **Few pipelines**, all created with the renderer, with the pipeline cache of XenoAtom.Graphics.
 - **C# structs for the shaders** are generated or checked by a test, so that a mistake in a layout fails a test.
 
@@ -84,7 +84,7 @@ flowchart LR
 - [x] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture. Equal contours on top of each other, both fill rules, outlines beyond every side of the view.
 - [x] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
 - [x] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
-- [ ] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
+- [x] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
 - [ ] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
 - [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
 - [x] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
@@ -158,6 +158,18 @@ One formula draws all shapes: a rounded rectangle, without a smaller one in it, 
 - **Tiles instead of the formula:** dashes, bevel joins, strokes of ellipses and of corners that are not circles, shapes with a half size above 16,384 pixels or more than 32,768 pixels away, and matrices that are almost flat.
 - **Clips.** A rectangle cuts the box of a pixel, which is exact. Every other clip is a formula too, and one shape names the clip around it. Where the edge of a shape meets the edge of such a clip in one pixel, 16 samples of both decide, so two equal edges count once.
 - **Depth.** Whole pixels of opaque shapes are drawn first, from the last to the first one, and write depth; all others follow in their order. `Render` clears the depth, so a target has no depth of its own below a picture. A frame with more draws than the depth has values (65,534 with 16 bits, 8 million otherwise) is drawn without depth, in place of a pass that is split: it is right, only slower.
+
+### Data that stays on the GPU
+
+`TileCache` keeps the tiles of paths, and knows no object of the GPU. `EdgeStore` owns the buffer with their edges.
+
+- **There is no contract for the recordings.** The plan wanted that who drops a recording tells the renderer. It is not needed, because a place in the buffer is written once, before anything reads it, with `GraphicsDevice.UpdateBuffer`: the device makes these updates before its next submission, whatever that is. So a recording can be submitted late, more than once, or never, and tests do all three.
+- **A full buffer is replaced, not cleaned up.** New edges come after all others. When there is no place left, the edges that are still of use are copied to another buffer by the GPU, in a submission of the renderer. The old one is used again when `RecordingToken.IsReleased` says so for every recording that reads it. A frame that needs more than there is gets a larger buffer, in which everything keeps its place.
+- **What goes first:** tiles that a single frame has drawn, but not the last one, then tiles that no frame has drawn for 120 frames. If more than 64 MB would stay, only the tiles of the last frame do. The smallest buffer has 2 MB.
+- **The key** is the path, the rule or the stroke, the four numbers of the matrix for scale and rotation, and the place within a pixel in steps of 1/4096, so that rounding errors change nothing. A path that is the same object is the same path, equal points are not enough. Shapes that become tiles, such as a rectangle with dashes, have their numbers as the key.
+- **The instances** stay in memory of the CPU, and each frame copies the ones that it draws, 16 bytes per tile.
+- A path much larger than the view has tiles for the view and a quarter of its size on each side.
+- **Limits:** every list of a frame fits into the largest buffer that a shader can read. What comes after is not drawn.
 
 ## The gate
 

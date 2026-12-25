@@ -100,8 +100,12 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
 
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
-    // The outline has a tolerance too.
-    private static RectF64 GetStrokeBounds(RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix)
+    /// <summary>Gets a rectangle around the pixels of a stroke.</summary>
+    /// <param name="bounds">A rectangle around its path.</param>
+    /// <param name="stroke">The stroke.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <returns>The rectangle, which can be a little too large, because the outline has a tolerance.</returns>
+    public static RectF64 GetStrokeBounds(RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix)
         => matrix.TransformBounds(bounds.Inflate(stroke.GetReach(hasCorners: true))).Inflate(2 * PathFlattener.DefaultTolerance);
 
     private bool TryBegin(RectF64 bounds, Rect32 view, out Point32 origin, out Matrix3x2F64 toUnits, out RectF64 unitView, out bool isTooLarge)

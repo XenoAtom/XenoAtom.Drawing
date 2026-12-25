@@ -11,20 +11,37 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>Draws pictures with a <see cref="GraphicsDevice"/>.</summary>
 public sealed class VulkanRenderer : IDisposable
 {
+    // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
+    private const int MaxKeptEdges = 1 << 23;
+
     private readonly GraphicsDevice _device;
-    private readonly FrameBuilder _frame = new(new());
+    private readonly TileCache _cache = new(new());
+    private readonly FrameBuilder _frame;
+    private readonly EdgeStore _edges;
     private readonly Shader[] _shapeShaders;
     private readonly Shader[] _solidShaders;
     private readonly ResourceLayout _layout;
     private readonly Dictionary<OutputDescription, Pipelines> _pipelines = [];
+    private readonly int _maxEdges;
+    private int _lastNewEdges;
+    private bool _hasFailed;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device.</param>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
-    public VulkanRenderer(GraphicsDevice device)
+    public VulkanRenderer(GraphicsDevice device) : this(device, EdgeStore.DefaultMinCapacity)
+    {
+    }
+
+    /// <summary>Creates a renderer for a test, with little place for edges.</summary>
+    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
+        var maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
+        _maxEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
+        _frame = new(_cache, maxBufferSize);
+        _edges = new(device, minEdgeCapacity);
         _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
         _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
@@ -70,6 +87,7 @@ public sealed class VulkanRenderer : IDisposable
             pipelines.Shape.Dispose();
         }
         _pipelines.Clear();
+        _edges.Dispose();
         _layout.Dispose();
         foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders])
         {
@@ -89,6 +107,15 @@ public sealed class VulkanRenderer : IDisposable
             { Format: PixelFormat.R16_UNorm } => (1f / ushort.MaxValue, ushort.MaxValue - 1),
             _ => (1f / GpuInstance.MaxDraws, GpuInstance.MaxDraws / 2),
         };
+
+        // After an exception, nobody knows what is on the GPU.
+        var hasFailed = _hasFailed;
+        _hasFailed = true;
+        if (hasFailed)
+        {
+            ForgetTiles();
+        }
+        MakeRoomForEdges();
         _frame.Build(content, options.Transform, view, hasDepth: maxDraws > 0);
         if (_frame.Draws.Count > maxDraws && maxDraws > 0)
         {
@@ -96,13 +123,57 @@ public sealed class VulkanRenderer : IDisposable
             depthScale = 0;
             _frame.Build(content, options.Transform, view, hasDepth: false);
         }
-        if (_frame.Draws.Count is 0 or > GpuInstance.MaxDraws)
+        if (_cache.EdgeCount + (long)_cache.NewEdges.Length > _maxEdges)
         {
-            return;
+            // All others must leave.
+            ForgetTiles();
+            _frame.Build(content, options.Transform, view, hasDepth: depthScale > 0);
         }
+        UploadEdges();
+        if (_frame.Draws.Count > 0)
+        {
+            _edges.AddReader(commands.CurrentRecording);
+            Draw(commands, framebuffer, depthScale);
+        }
+        _hasFailed = false;
+    }
 
+    // Before a frame, while no instance of it has the place of an edge.
+    private void MakeRoomForEdges()
+    {
+        if (_cache.BeginFrame() || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
+        {
+            var copies = _cache.Compact(MaxKeptEdges);
+            var count = (long)_cache.EdgeCount + _lastNewEdges;
+            _edges.Replace((int)Math.Min(Math.Max(count, Math.Min(count * 4, MaxKeptEdges)), _maxEdges), copies);
+        }
+    }
+
+    private void ForgetTiles()
+    {
+        _cache.Clear();
+        _edges.Replace(_edges.Capacity, []);
+    }
+
+    private void UploadEdges()
+    {
+        var newEdges = _cache.NewEdges;
+        var count = _cache.EdgeCount + newEdges.Length;
+        if (count > _edges.Capacity)
+        {
+            // The instances of this frame have the places of the edges, so all of them stay where they are.
+            _edges.Replace(count, _cache.EdgeCount == 0 ? [] : [new(0, 0, _cache.EdgeCount)]);
+        }
+        _edges.Upload(_cache.EdgeCount, newEdges);
+        _lastNewEdges = newEdges.Length;
+        _cache.OnUploaded();
+    }
+
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale)
+    {
+        var output = framebuffer.OutputDescription;
         var pipelines = GetPipelines(output);
-        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), edges = Write(_frame.Edges);
+        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
         commands.SetFullScissorRects();
@@ -112,18 +183,18 @@ public sealed class VulkanRenderer : IDisposable
         }
         if (_frame.Solids.Count > 0)
         {
-            Draw(pipelines.Solid!, _frame.Solids.AsSpan());
+            DrawInstances(pipelines.Solid!, _frame.Solids.AsSpan());
         }
         if (_frame.Instances.Count > 0)
         {
-            Draw(pipelines.Shape, _frame.Instances.AsSpan());
+            DrawInstances(pipelines.Shape, _frame.Instances.AsSpan());
         }
 
-        void Draw(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances)
+        void DrawInstances(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances)
         {
             commands.SetPipeline(pipeline);
             commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, instances.Length - 1));
-            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, edges);
+            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer);
             commands.Draw(4, (uint)instances.Length, 0, 0);
         }
 

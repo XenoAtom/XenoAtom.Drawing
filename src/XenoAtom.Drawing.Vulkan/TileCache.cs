@@ -1,0 +1,486 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing.Vulkan;
+
+/// <summary>Tiles that can be drawn in more than one frame.</summary>
+internal struct CachedTiles
+{
+    /// <summary>
+    /// The first instance: first the rectangles that are completely inside, then the tiles. Their places start at <see cref="Origin"/>,
+    /// their edges at <see cref="FirstEdge"/>, and their draw is 0.
+    /// </summary>
+    public int FirstInstance;
+
+    public int SolidCount;
+    public int TileCount;
+
+    /// <summary>The place of the edges in the buffer on the GPU.</summary>
+    public int FirstEdge;
+
+    public int EdgeCount;
+
+    /// <summary>The upper left corner of the first tile, in the space of <see cref="TilePlacement.Matrix"/>.</summary>
+    public Point32 Origin;
+
+    /// <summary>The pixels for which there are tiles, in the same space.</summary>
+    public Rect32 Region;
+
+    /// <summary>The last frame that drew them.</summary>
+    public long LastFrame;
+
+    /// <summary>Whether more than one frame drew them.</summary>
+    public bool IsReused;
+}
+
+/// <summary>A part of the edges that moves to another buffer.</summary>
+internal readonly record struct EdgeCopy(int From, int To, int Count);
+
+/// <summary>Where a shape is.</summary>
+/// <remarks>
+/// The tiles only depend on where a shape is within a pixel. So they are made near the origin, and <see cref="X"/> and <see cref="Y"/> say
+/// by how many pixels they move from there.
+/// </remarks>
+internal readonly struct TilePlacement
+{
+    // A larger shape, or one that is farther away, is made in its place, and not kept.
+    private const double MaxSize = 1 << 24;
+    private const double MaxDistance = 1 << 29;
+
+    // Tiles have half a step of it as their unit. What is nearer is the same place, up to rounding errors.
+    private const double FractionsPerPixel = 4096;
+
+    /// <summary>From the space of the shape to the one of the tiles.</summary>
+    public readonly Matrix3x2F64 Matrix;
+
+    /// <summary>All pixels of the shape, in the space of the tiles.</summary>
+    public readonly Rect32 Bounds;
+
+    /// <summary>The ones that somebody can see.</summary>
+    public readonly Rect32 Visible;
+
+    public readonly int X;
+    public readonly int Y;
+
+    /// <summary>The place within a pixel: x, and y in the upper 16 bits.</summary>
+    public readonly uint Fraction;
+
+    /// <summary>Whether a shape with the same matrix and the same fraction has the same tiles.</summary>
+    public readonly bool CanBeKept;
+
+    /// <summary>Finds the place of a shape. If somebody can see it, <see cref="Visible"/> is not empty.</summary>
+    /// <param name="bounds">A rectangle around the shape.</param>
+    /// <param name="stroke">Its stroke, or null to fill it.</param>
+    /// <param name="transform">Moves it to pixels.</param>
+    /// <param name="view">The pixels that can be seen.</param>
+    public TilePlacement(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, Rect32 view)
+    {
+        this = default;
+        var linear = new Matrix3x2F64(transform.M11, transform.M12, transform.M21, transform.M22, 0, 0);
+        var local = stroke is null ? linear.TransformBounds(bounds) : PathTiler.GetStrokeBounds(bounds, stroke.GetValueOrDefault(), linear);
+        double x = transform.M31, y = transform.M32;
+        if (!local.IsFinite || !double.IsFinite(x) || !double.IsFinite(y))
+        {
+            return;
+        }
+
+        double left = Math.Floor(local.Left), top = Math.Floor(local.Top);
+        x = Math.Round(x * FractionsPerPixel) / FractionsPerPixel;
+        y = Math.Round(y * FractionsPerPixel) / FractionsPerPixel;
+        double wholeX = Math.Floor(x), wholeY = Math.Floor(y);
+        double placeX = wholeX + left, placeY = wholeY + top;
+        CanBeKept = local.Width <= MaxSize && local.Height <= MaxSize && Math.Abs(placeX) <= MaxDistance && Math.Abs(placeY) <= MaxDistance;
+        if (!CanBeKept)
+        {
+            Matrix = transform;
+            Bounds = local.Offset(new(transform.M31, transform.M32)).RoundOut();
+            Visible = Rect32.Intersect(Bounds, view);
+            return;
+        }
+
+        x -= wholeX;
+        y -= wholeY;
+        (X, Y) = ((int)placeX, (int)placeY);
+        Fraction = (uint)(x * FractionsPerPixel) | ((uint)(y * FractionsPerPixel) << 16);
+        Matrix = new(transform.M11, transform.M12, transform.M21, transform.M22, x - left, y - top);
+        Bounds = local.Offset(new(x - left, y - top)).RoundOut();
+        Visible = Rect32.Intersect(Bounds, view.Offset(new(-X, -Y)));
+    }
+
+    /// <summary>The pixels for which it is worth to make tiles.</summary>
+    public Rect32 GetRegion()
+    {
+        const int smallSize = 256, maxSize = 1 << 15;
+        if (!CanBeKept)
+        {
+            return Visible;
+        }
+        if (Bounds.Width <= smallSize && Bounds.Height <= smallSize)
+        {
+            return Bounds;
+        }
+        long area = (long)Bounds.Width * Bounds.Height, visibleArea = (long)Visible.Width * Visible.Height;
+        if (area <= 2 * visibleArea && Bounds.Width <= maxSize && Bounds.Height <= maxSize)
+        {
+            return Bounds;
+        }
+
+        // With a margin, so that a small move finds its tiles.
+        int marginX = Visible.Width / 4, marginY = Visible.Height / 4;
+        return Rect32.Intersect(Bounds, new(Visible.Left - marginX, Visible.Top - marginY, Visible.Right + marginX, Visible.Bottom + marginY));
+    }
+}
+
+/// <summary>
+/// Makes the tiles of paths, and keeps them for the next frames: the instances here, and the edges in a buffer on the GPU. It decides what is
+/// where in this buffer, but it knows no object of the GPU.
+/// </summary>
+/// <remarks>
+/// A place in the buffer is written once. New edges come after all others, and once the buffer is full, the ones that are still of use move
+/// to another buffer. So it does not matter when the GPU draws a frame, and whether it does.
+/// </remarks>
+internal sealed class TileCache(PathTiler tiler)
+{
+    // Tiles that no frame has drawn for so long are old. With 60 frames in a second, these are 2 seconds.
+    private const int MaxAge = 120;
+
+    private readonly PathTiler _tiler = tiler;
+    private readonly TileList _tiles = new();
+    private readonly PathBuilder _path = new();
+    private UnsafeDictionary<PathKey, int> _paths = new();
+    private UnsafeDictionary<PathKey, int> _otherPaths = new();
+    private UnsafeDictionary<ShapeKey, int> _shapes = new();
+    private UnsafeDictionary<ShapeKey, int> _otherShapes = new();
+    private UnsafeList<CachedTiles> _entries = new();
+    private UnsafeList<int> _newIndices = new();
+    private UnsafeList<GpuInstance> _instances = new();
+    private UnsafeList<EdgeCopy> _copies = new();
+    private long _frame;
+
+    /// <summary>Gets how many edges the buffer on the GPU has.</summary>
+    public int EdgeCount { get; private set; }
+
+    /// <summary>Gets the edges that are still missing there. They come after the others.</summary>
+    public ReadOnlySpan<TileEdge> NewEdges => _tiles.Edges.AsSpan();
+
+    /// <summary>Gets the number of paths and strokes that have tiles.</summary>
+    public int Count => _entries.Count;
+
+    /// <summary>Gets the instances of some tiles.</summary>
+    public ReadOnlySpan<GpuInstance> GetInstances(in CachedTiles tiles) => _instances.AsSpan().Slice(tiles.FirstInstance, tiles.SolidCount + tiles.TileCount);
+
+    /// <summary>Says that a frame begins.</summary>
+    /// <returns>Whether so much is old that <see cref="Compact"/> is worth it.</returns>
+    public bool BeginFrame()
+    {
+        _frame++;
+        if (_frame % MaxAge != 0)
+        {
+            return false;
+        }
+
+        var oldCount = 0;
+        foreach (ref readonly var entry in _entries.AsSpan())
+        {
+            oldCount += entry.LastFrame < _frame - MaxAge ? 1 : 0;
+        }
+        return oldCount * 2 > _entries.Count;
+    }
+
+    /// <summary>Says that the new edges are on the GPU too, after the others.</summary>
+    public void OnUploaded()
+    {
+        EdgeCount += _tiles.Edges.Count;
+        _tiles.Edges.Clear();
+    }
+
+    /// <summary>Forgets everything.</summary>
+    public void Clear()
+    {
+        _tiles.Clear();
+        _paths.Clear();
+        _shapes.Clear();
+        _entries.Clear();
+        _instances.Clear();
+        EdgeCount = 0;
+    }
+
+    /// <summary>
+    /// Forgets the tiles that will hardly be drawn again, between two frames: the old ones, and the ones that a single frame has drawn, but not
+    /// the last one.
+    /// </summary>
+    /// <param name="maxEdges">If more edges stay, only the tiles of the last frame are kept.</param>
+    /// <returns>The edges that must move to another buffer. <see cref="EdgeCount"/> counts the ones that are there afterwards.</returns>
+    public ReadOnlySpan<EdgeCopy> Compact(int maxEdges)
+    {
+        var lastFrame = _frame - 1;
+        var minFrame = lastFrame - MaxAge;
+        var keptEdges = 0L;
+        foreach (ref readonly var entry in _entries.AsSpan())
+        {
+            keptEdges += IsKept(entry) ? entry.EdgeCount : 0;
+        }
+        if (keptEdges > maxEdges)
+        {
+            minFrame = lastFrame;
+        }
+
+        _copies.Clear();
+        _newIndices.Clear();
+        int count = 0, instanceCount = 0, edgeCount = 0;
+        var entries = _entries.AsSpan();
+        var instances = _instances.AsSpan();
+        foreach (ref readonly var old in entries)
+        {
+            if (!IsKept(old))
+            {
+                _newIndices.Add(-1);
+                continue;
+            }
+
+            _newIndices.Add(count);
+            var entry = old;
+            var ownInstances = instances.Slice(entry.FirstInstance, entry.SolidCount + entry.TileCount);
+            ownInstances.CopyTo(instances[instanceCount..]);
+            entry.FirstInstance = instanceCount;
+            instanceCount += ownInstances.Length;
+            if (_copies.Count > 0 && _copies[_copies.Count - 1] is var last && last.From + last.Count == entry.FirstEdge)
+            {
+                _copies[_copies.Count - 1] = last with { Count = last.Count + entry.EdgeCount };
+            }
+            else if (entry.EdgeCount > 0)
+            {
+                _copies.Add(new(entry.FirstEdge, edgeCount, entry.EdgeCount));
+            }
+            entry.FirstEdge = edgeCount;
+            edgeCount += entry.EdgeCount;
+            entries[count++] = entry;
+        }
+        _entries.UnsafeSetCount(count);
+        _instances.UnsafeSetCount(instanceCount);
+        EdgeCount = edgeCount;
+        KeepIndices(ref _paths, ref _otherPaths);
+        KeepIndices(ref _shapes, ref _otherShapes);
+        return _copies.AsSpan();
+
+        bool IsKept(in CachedTiles entry) => entry.LastFrame >= (entry.IsReused ? minFrame : lastFrame);
+    }
+
+    /// <summary>Gets the tiles of the inside of a path.</summary>
+    /// <returns>The tiles, until the next call.</returns>
+    public ref readonly CachedTiles GetTiles(GeometryPath path, FillRule fillRule, in TilePlacement placement)
+    {
+        ref var tiles = ref Find(ref _paths, new(path, fillRule, null, placement), placement, out var isNew);
+        if (isNew)
+        {
+            Complete(ref tiles, fillRule, _tiler.TryAdd(path, fillRule, placement.Matrix, tiles.Region, _tiles, out var origin), origin);
+        }
+        return ref tiles;
+    }
+
+    /// <summary>Gets the tiles of the stroke of a path.</summary>
+    /// <returns>The tiles, until the next call.</returns>
+    public ref readonly CachedTiles GetTiles(GeometryPath path, in Stroke stroke, in TilePlacement placement)
+    {
+        ref var tiles = ref Find(ref _paths, new(path, FillRule.NonZero, stroke, placement), placement, out var isNew);
+        if (isNew)
+        {
+            Complete(ref tiles, FillRule.NonZero, _tiler.TryAdd(path, stroke, placement.Matrix, tiles.Region, _tiles, out var origin), origin);
+        }
+        return ref tiles;
+    }
+
+    /// <summary>Gets the tiles of a shape that is not a path.</summary>
+    /// <returns>The tiles, until the next call.</returns>
+    public ref readonly CachedTiles GetTiles(in PictureContent content, in PictureCommand command, RectF64 bounds, in TilePlacement placement)
+    {
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        ref var tiles = ref Find(ref _shapes, new(content, command, new(null, FillRule.NonZero, stroke, placement)), placement, out var isNew);
+        if (isNew)
+        {
+            _path.Clear();
+            switch (command.Kind)
+            {
+                case PictureCommandKind.Line:
+                    var (from, to) = content.GetLine(command.Shape);
+                    _path.MoveTo(from).LineTo(to);
+                    break;
+                case PictureCommandKind.Rect:
+                    _path.AddRect(bounds);
+                    break;
+                case PictureCommandKind.Ellipse:
+                    _path.AddEllipse(bounds);
+                    break;
+                default:
+                    _path.AddRoundedRect(content.GetRoundedRect(command.Kind, command.Shape));
+                    break;
+            }
+            var isDone = stroke is null
+                ? _tiler.TryAdd(_path, bounds, isConvex: true, FillRule.NonZero, placement.Matrix, tiles.Region, _tiles, out var origin)
+                : _tiler.TryAdd(_path, bounds, stroke.GetValueOrDefault(), placement.Matrix, tiles.Region, _tiles, out origin);
+            Complete(ref tiles, FillRule.NonZero, isDone, origin);
+        }
+        return ref tiles;
+    }
+
+    private ref CachedTiles Find<TKey>(scoped ref UnsafeDictionary<TKey, int> indices, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, IEquatable<TKey>
+    {
+        if (placement.CanBeKept)
+        {
+            ref var index = ref indices.GetValueRefOrAddDefault(key, out var exists);
+            if (exists)
+            {
+                ref var tiles = ref _entries.UnsafeGetRefAt(index);
+                if (tiles.Region.Contains(placement.Visible))
+                {
+                    tiles.IsReused |= tiles.LastFrame != _frame;
+                    tiles.LastFrame = _frame;
+                    isNew = false;
+                    return ref tiles;
+                }
+            }
+            index = _entries.Count;
+        }
+
+        isNew = true;
+        _entries.Add(new()
+        {
+            FirstInstance = _instances.Count,
+            FirstEdge = EdgeCount + _tiles.Edges.Count,
+            Region = placement.GetRegion(),
+            LastFrame = _frame,
+        });
+        return ref _entries.UnsafeGetRefAt(_entries.Count - 1);
+    }
+
+    // Turns the tiles that were just made into instances.
+    private void Complete(ref CachedTiles result, FillRule fillRule, bool isDone, Point32 origin)
+    {
+        const int size = TileBuilder.TileSize;
+        var spans = _tiles.Spans.AsSpan();
+        var tiles = _tiles.Tiles.AsSpan();
+        result.EdgeCount = EdgeCount + _tiles.Edges.Count - result.FirstEdge;
+        if (isDone && spans.Length + tiles.Length > 0)
+        {
+            result.Origin = origin;
+            result.SolidCount = spans.Length;
+            result.TileCount = tiles.Length;
+            _instances.UnsafeSetCount(result.FirstInstance + spans.Length + tiles.Length);
+            var instances = _instances.AsSpan()[result.FirstInstance..];
+            for (var i = 0; i < spans.Length; i++)
+            {
+                ref readonly var span = ref spans[i];
+                instances[i] = GpuInstance.CreateSolid(span.Column * size, span.Row * size, span.Width * size, size, 0);
+            }
+            instances = instances[spans.Length..];
+            var firstEdge = EdgeCount - result.FirstEdge;
+            for (var i = 0; i < tiles.Length; i++)
+            {
+                instances[i] = GpuInstance.CreateTile(tiles[i], fillRule, firstEdge, 0);
+            }
+        }
+        _tiles.Tiles.Clear();
+        _tiles.Spans.Clear();
+    }
+
+    private void KeepIndices<TKey>(ref UnsafeDictionary<TKey, int> indices, ref UnsafeDictionary<TKey, int> other) where TKey : struct, IEquatable<TKey>
+    {
+        foreach (var (key, index) in indices)
+        {
+            if (_newIndices[index] is var newIndex and >= 0)
+            {
+                other.Add(key, newIndex);
+            }
+        }
+        indices.Clear();
+        (indices, other) = (other, indices);
+    }
+
+    /// <summary>What makes the tiles of a path.</summary>
+    private readonly struct PathKey : IEquatable<PathKey>
+    {
+        private readonly object? _path;
+        private readonly double _m11;
+        private readonly double _m12;
+        private readonly double _m21;
+        private readonly double _m22;
+        private readonly uint _fraction;
+        private readonly FillRule _fillRule;
+        private readonly Stroke? _stroke;
+
+        public PathKey(object? path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
+        {
+            _path = path;
+            _m11 = placement.Matrix.M11;
+            _m12 = placement.Matrix.M12;
+            _m21 = placement.Matrix.M21;
+            _m22 = placement.Matrix.M22;
+            _fraction = placement.Fraction;
+            _fillRule = fillRule;
+            _stroke = stroke;
+        }
+
+        public bool Equals(PathKey other)
+            => ReferenceEquals(_path, other._path) && _m11 == other._m11 && _m12 == other._m12 && _m21 == other._m21 && _m22 == other._m22
+               && _fraction == other._fraction && _fillRule == other._fillRule
+               && _stroke.HasValue == other._stroke.HasValue && (!_stroke.HasValue || _stroke.GetValueOrDefault().Equals(other._stroke.GetValueOrDefault()));
+
+        public override bool Equals(object? obj) => obj is PathKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            // The width of a stroke is what differs most often.
+            var hash = Mix((uint)RuntimeHelpers.GetHashCode(_path) | ((ulong)_fraction << 32), _m11);
+            hash = Mix(hash, _m12);
+            hash = Mix(hash, _m21);
+            hash = Mix(hash, _m22);
+            hash = Mix(hash, _stroke.GetValueOrDefault().Width);
+            return (int)hash;
+        }
+
+        private static ulong Mix(ulong hash, double value)
+        {
+            // The two are equal, but not their bits.
+            hash = (hash ^ BitConverter.DoubleToUInt64Bits(value == 0 ? 0 : value)) * 0x9E3779B97F4A7C15;
+            return hash ^ (hash >> 32);
+        }
+    }
+
+    /// <summary>What makes the tiles of a shape that is not a path.</summary>
+    private readonly struct ShapeKey : IEquatable<ShapeKey>
+    {
+        private readonly PictureCommandKind _kind;
+        private readonly Numbers _numbers;
+        private readonly PathKey _key;
+
+        public ShapeKey(in PictureContent content, in PictureCommand command, in PathKey key)
+        {
+            _kind = command.Kind;
+            var count = command.Kind switch
+            {
+                PictureCommandKind.RoundedRect => 12,
+                PictureCommandKind.UniformRoundedRect => 6,
+                _ => 4,
+            };
+            content.Numbers.Slice(command.Shape, count).CopyTo(_numbers);
+            _key = key;
+        }
+
+        public bool Equals(ShapeKey other)
+            => _kind == other._kind && _key.Equals(other._key) && ((ReadOnlySpan<double>)_numbers).SequenceEqual(other._numbers);
+
+        public override bool Equals(object? obj) => obj is ShapeKey other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(_numbers[0], _numbers[1], _numbers[2], _numbers[3], _key);
+    }
+
+    [InlineArray(12)]
+    private struct Numbers
+    {
+        private double _first;
+    }
+}
