@@ -195,14 +195,16 @@ HarfBuzz walks through the graphs. `PaintingReader` turns its calls into those o
 
 Two more limits are for work that these numbers do not show:
 
-- **Time for the outlines: 200 ms.** A glyph of a few kilobytes with 1,023 parts and thousands of variations takes 25 ms and can end without a point. HarfBuzz stops a single one there, but a painting can clip with it thousands of times. The largest emoji of Noto needs 3 ms for everything. The time only counts when a glyph is measured, and the answer is kept. One outline counts at most half of the limit, so a single pause of the process does not change a picture.
+- **Time for the outlines: 100 ms.** A glyph of a few kilobytes with 1,023 parts and thousands of variations takes 25 ms and can end without a point. HarfBuzz stops a single one there, but a painting can clip with it thousands of times. The time only counts when a glyph is measured, and the answer is kept.
+
+  Only time that repeats counts, because the first read of an outline can wait for the disk, and a busy computer can pause it. So an outline that takes more than 6 µs is read again at once, and the shorter time counts. The 6 µs are the limit divided by the number of clips that the calls allow: shorter outlines cannot reach it together, however many there are. The most for one emoji of Noto is 1.1 ms, its longest outline takes 0.14 ms, and 1 of 1,000 outlines is read twice. Apple Color Emoji has only bitmaps, without outlines.
 - **Regions of the axes: 1,024 numbers for one value** (regions times axes). HarfBuzz reads all of them again for each value of a graph that changes with the axes, and nothing can stop it on the way. A table with 65,535 regions took 2.8 s for 2,000 transforms. A font over the limit has no paintings. The variable fonts of macOS need at most 128.
 
 **The slowest glyphs** that were found inside of all limits, on an M4 Pro, for fonts of 70 to 350 KB:
 
 | Glyph | Time |
 | :--- | ---: |
-| Thousands of clips with an outline that takes 25 ms: cut off, no painting | 210 ms |
+| Thousands of clips with an outline that takes 25 ms: cut off, no painting | 240 ms |
 | 16,000 transforms that change with the axes, in 1,024 regions | 184 ms |
 | 4,000 gradients with two stops that change with the axes, in 1,024 regions | 147 ms |
 | 8,000 stops in the wrong order | 3 ms |

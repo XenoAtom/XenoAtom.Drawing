@@ -349,6 +349,42 @@ public sealed class PaintingTests
     }
 
     [TestMethod]
+    [DataRow(5_000_000, 1000, true, 400)] // Each first read waits 5 ms for the disk.
+    [DataRow(1000, 1000, true, 200)] // Short ones are not read again.
+    [DataRow(490_000, 1_000_000, true, 400)] // 200 times 0.49 ms are just within the limit, whatever the second read says.
+    [DataRow(1_000_000, 510_000, false, 394)] // More than 0.5 ms are not, after 197 outlines.
+    public void OnlyTimeThatRepeats_Counts(int first, int second, bool isPainting, int readCount)
+    {
+        var paint = new Layers([.. Enumerable.Repeat(new Shape(s_shapes[0], new Solid(0, 1)), 200)]);
+        var instance = (FontInstance)CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, paint)));
+        var clock = new Clock(first, second);
+        Assert.AreEqual(isPainting, PaintingReader.TryRead(instance.Handle, Painted, 1, 0, new Recorder(), clock));
+        Assert.AreEqual(readCount, clock.ReadCount);
+        GC.KeepAlive(instance);
+    }
+
+    /// <summary>A clock for which the reads take one time and then the other one, in nanoseconds.</summary>
+    private sealed class Clock(int first, int second) : TimeProvider
+    {
+        private long _time;
+        private bool _isReading;
+
+        public int ReadCount { get; private set; }
+
+        public override long TimestampFrequency => 1_000_000_000;
+
+        public override long GetTimestamp()
+        {
+            if (_isReading)
+            {
+                _time += ReadCount++ % 2 == 0 ? first : second;
+            }
+            _isReading = !_isReading;
+            return _time;
+        }
+    }
+
+    [TestMethod]
     [DataRow(2, PaintingReader.MaximumRegionValues / 2, true)]
     [DataRow(2, PaintingReader.MaximumRegionValues / 2 + 1, false)]
     [DataRow(PaintingReader.MaximumRegionValues + 1, 1, false)]

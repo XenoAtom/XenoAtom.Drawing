@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -47,7 +46,10 @@ internal static unsafe class PaintingReader
     /// How long HarfBuzz can take for the outlines of a painting. The number of points does not show the work behind them: a glyph of a few
     /// kilobytes with a thousand parts and variations takes 25 ms, and can end without a point.
     /// </summary>
-    private static readonly TimeSpan s_maximumOutlineTime = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan s_maximumOutlineTime = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Outlines that take less than this cannot reach the limit together, because each one has at least two calls, a push and a pop.</summary>
+    private static readonly TimeSpan s_shortOutlineTime = s_maximumOutlineTime / (MaximumCalls / 2);
 
     // One for the process, which nothing frees.
     private static readonly hb_paint_funcs_t s_functions = CreateFunctions();
@@ -110,11 +112,14 @@ internal static unsafe class PaintingReader
     /// <param name="scale">What to multiply the units of the font with.</param>
     /// <param name="palette">The number of the palette. The first one is used for a number that the font does not have.</param>
     /// <param name="painter">What draws it.</param>
-    /// <param name="isKnown">Whether it was read before and was not over a limit. The time for the outlines, which is never the same, does not count then.</param>
+    /// <param name="clock">
+    /// What measures the time for the outlines, or <see langword="null"/> if it does not count, because the painting was read before and was not over a
+    /// limit.
+    /// </param>
     /// <returns><see langword="false"/> if the painting is over a limit. The painter does not get the rest of it then, nor the last pops.</returns>
-    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter, bool isKnown)
+    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter, TimeProvider? clock)
     {
-        var sink = new Sink { Painter = painter, Scale = scale, OutlineTime = isKnown ? TimeSpan.MaxValue : s_maximumOutlineTime };
+        var sink = new Sink { Painter = painter, Scale = scale, Clock = clock };
 
         // With an opaque color of the text, the alpha that comes back is the one of the painting.
         hb_font_paint_glyph(font, glyph, s_functions, Unsafe.AsPointer(ref sink), (uint)palette, HB_COLOR(0, 0, 0, 255));
@@ -160,11 +165,8 @@ internal static unsafe class PaintingReader
         /// <summary>Whether the painter is in the space of HarfBuzz. A bitmap does not need it.</summary>
         public bool HasSpace;
 
-        /// <summary>Where the outlines are read, one after the other.</summary>
-        public PathBuilder? Outline;
-
-        /// <summary>How long the next outlines can take together.</summary>
-        public TimeSpan OutlineTime;
+        /// <summary>What measures the time for the outlines, or <see langword="null"/> if it does not count.</summary>
+        public TimeProvider? Clock;
 
         /// <summary>Whether a limit was reached.</summary>
         public bool IsTooLarge;
@@ -172,6 +174,10 @@ internal static unsafe class PaintingReader
         private int _calls;
         private int _points;
         private int _stops;
+        private TimeSpan _outlineTime;
+
+        /// <summary>Where the outlines are read, one after the other.</summary>
+        private PathBuilder? _outline;
 
         /// <summary>How many transforms, clips and groups are open.</summary>
         private int _depth;
@@ -204,16 +210,33 @@ internal static unsafe class PaintingReader
         /// <inheritdoc cref="Push"/>
         public bool Draw() => Call() && _flatDepth == 0;
 
-        /// <summary>Counts the points of an outline and the time it took.</summary>
+        /// <summary>Reads an outline, and counts its points and its time.</summary>
+        /// <param name="font">The font.</param>
+        /// <param name="glyph">The glyph.</param>
+        /// <param name="path">The outline.</param>
         /// <inheritdoc cref="Push"/>
-        public bool AddOutline(int points, TimeSpan time)
+        public bool ReadOutline(hb_font_t font, uint glyph, out GeometryPath path)
         {
-            _points += points;
-
-            // One outline counts at most half, so that a pause of the process does not decide what a glyph looks like.
-            OutlineTime -= time < s_maximumOutlineTime / 2 ? time : s_maximumOutlineTime / 2;
-            IsTooLarge |= _points > MaximumPoints || OutlineTime <= TimeSpan.Zero;
+            var outline = _outline ??= new PathBuilder();
+            var time = Read(Clock);
+            if (time > s_shortOutlineTime)
+            {
+                // The time can have a wait for the file of the font in it, or a pause of the process. Only the work is there again.
+                var again = Read(Clock);
+                time = again < time ? again : time;
+            }
+            path = outline.Build();
+            _outlineTime += time;
+            _points += path.Points.Length;
+            IsTooLarge |= _points > MaximumPoints || _outlineTime > s_maximumOutlineTime;
             return !IsTooLarge;
+
+            TimeSpan Read(TimeProvider? clock)
+            {
+                var start = clock?.GetTimestamp() ?? 0;
+                OutlineReader.Read(font, glyph, 1, 1, outline.Clear());
+                return clock?.GetElapsedTime(start) ?? default;
+            }
         }
 
         /// <summary>Counts the stops of a gradient, before they are read.</summary>
@@ -390,12 +413,7 @@ internal static unsafe class PaintingReader
         try
         {
             sink.Start();
-            var outline = (sink.Outline ??= new PathBuilder()).Clear();
-            var start = Stopwatch.GetTimestamp();
-            OutlineReader.Read(font, glyph, 1, 1, outline);
-            var time = Stopwatch.GetElapsedTime(start);
-            var path = outline.Build();
-            if (sink.AddOutline(path.Points.Length, time))
+            if (sink.ReadOutline(font, glyph, out var path))
             {
                 sink.Painter.PushClip(path.IsFinite ? path : GeometryPath.Empty);
             }

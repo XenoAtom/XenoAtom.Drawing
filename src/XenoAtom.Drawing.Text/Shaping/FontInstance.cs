@@ -97,7 +97,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             return false;
         }
 
-        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter, isKnown: true);
+        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter, clock: null);
         GC.KeepAlive(this);
         return true;
     }
@@ -123,7 +123,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             if (_hasColor && PaintingReader.HasPainting(_font, glyph))
             {
                 var painting = new PaintingBounds();
-                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting, isKnown: false) && !painting.Bounds.IsEmpty)
+                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting, TimeProvider.System) && !painting.Bounds.IsEmpty)
                 {
                     (kind, bounds) = (GlyphKind.Painting, painting.Bounds);
                 }
