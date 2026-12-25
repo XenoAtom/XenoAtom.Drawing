@@ -299,6 +299,43 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void WhatIsMissing_ThrowsBeforeItDraws()
+    {
+        // Nothing may be left out silently. Each line goes away with the step that draws it.
+        var rect = new RectF64(2, 2, 18, 18);
+        var image = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Opaque, new byte[4]);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
+        Check("Clip", recorder =>
+        {
+            using (recorder.Clip(new RoundedRectF64(rect, 5)))
+            {
+                recorder.FillRect(rect, Colors.White);
+            }
+        });
+        Check("Gradient", recorder => recorder.FillRect(rect, new LinearGradient(rect.TopLeft, rect.BottomRight, Colors.Black, Colors.White)));
+        Check("Image", recorder => recorder.DrawImage(image, rect));
+        Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
+        Check("Layer", recorder =>
+        {
+            using (recorder.Layer(0.5f))
+            {
+                recorder.FillRect(rect, Colors.White);
+                recorder.FillEllipse(rect, Colors.Black);
+            }
+        });
+
+        void Check(string name, Action<PictureRecorder> draw)
+        {
+            _recorder.Clear();
+            _recorder.FillRect(rect, Colors.White);
+            draw(_recorder);
+            var pixels = new byte[20 * 20 * 4];
+            Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(_recorder, new BitmapSpan(pixels, new(20, 20), 80, Rgba, BitmapAlpha.Straight), default), name);
+            Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
+        }
+    }
+
+    [TestMethod]
     public void WrongSpans_AreRefused()
     {
         var pixels = new byte[400];
