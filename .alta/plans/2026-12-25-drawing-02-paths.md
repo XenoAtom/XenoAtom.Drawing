@@ -95,8 +95,11 @@ NativeAOT has no profile of the JIT, so small methods stayed calls in the hot lo
 | `View Polyline` | 114 µs | 147 → 109 µs | 154 → 110 µs |
 | `Contains Text32`, 16 points | 56 µs | 71 → 35 µs | 79 → 36 µs |
 | `Contains Polyline`, 16 points | 163 µs | 179 → 127 µs | 169 → 125 µs |
+| `Points Text32`, `PathMeasure` | 640 ns | 771 → 586 ns | 796 → 579 ns |
+| `Points Polyline`, `PathMeasure` | 244 ns | 374 → 285 ns | 367 → 276 ns |
+| `Measure Polyline`, `PathMeasure` | 144 µs | 136 → 111 µs | 133 → 105 µs |
 
-The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 40.7 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests.
+The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 40.7 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests. `PathMeasure` has 1.7 KB more.
 
 **How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths, tiles, colors and files in turns, so that the profile is that of a mix. From the folder `src`:
 

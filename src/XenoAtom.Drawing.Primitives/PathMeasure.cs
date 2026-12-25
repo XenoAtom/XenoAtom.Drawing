@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -125,10 +126,11 @@ public sealed class PathMeasure
         }
 
         var index = FindPiece(distance *= _scale, false);
-        var t = GetParameter(index, distance);
         ref readonly var piece = ref _pieces[index];
+        var isCurve = TryGetCurve(piece, out var curve, out var way);
+        var t = GetParameter(index, distance, isCurve, curve);
         point = GetPoint(piece, t);
-        direction = TryGetCurve(piece, out var curve, out var way) ? curve.GetTangent(t, false) : StrokeSpace.Normalize(way);
+        direction = isCurve ? curve.GetTangent(t, false) : StrokeSpace.Normalize(way);
         return true;
     }
 
@@ -181,6 +183,7 @@ public sealed class PathMeasure
     }
 
     // The piece at a distance. Where one ends and the next one starts, it is the next one, or the one before.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int FindPiece(double distance, bool isEnd)
     {
         int low = 0, high = _pieces.Length - 1;
@@ -202,6 +205,9 @@ public sealed class PathMeasure
 
     // The parameter of the line or the curve of a piece at a distance from the start of the path.
     private double GetParameter(int index, double distance)
+        => GetParameter(index, distance, TryGetCurve(_pieces[index], out var curve, out _), curve);
+
+    private double GetParameter(int index, double distance, bool isCurve, in StrokeCurve curve)
     {
         ref readonly var piece = ref _pieces[index];
         var startDistance = index == 0 ? 0 : _pieces[index - 1].EndDistance;
@@ -215,7 +221,7 @@ public sealed class PathMeasure
             return piece.Start;
         }
         var length = piece.EndDistance - startDistance;
-        if (TryGetCurve(piece, out var curve, out _))
+        if (isCurve)
         {
             return curve.GetParameter(piece.Start, piece.End, length, distance - startDistance, length * PointAccuracy);
         }
@@ -238,6 +244,7 @@ public sealed class PathMeasure
 
     // Gets the curve of a piece, or the way from the start to the end if it is a line, or a curve that covers the same points as one. Both have
     // the scale of this measure.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryGetCurve(in Piece piece, out StrokeCurve curve, out SizeF64 way)
     {
         var points = Path.Points;
@@ -268,8 +275,10 @@ public sealed class PathMeasure
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private PointF64 Scale(PointF64 point, PointF64 origin) => (PointF64)((point - origin) * _scale);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PointF64 Lerp(PointF64 from, PointF64 to, double t)
     {
         var point = PointF64.Lerp(from, to, t);
@@ -312,6 +321,7 @@ public sealed class PathMeasure
     }
 
     // The control points of a part of a curve are what its construction gives with the start in some steps and the end in the others.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PointF64 GetQuadratic(ReadOnlySpan<PointF64> points, double a, double b)
         => Lerp(Lerp(points[0], points[1], a), Lerp(points[1], points[2], a), b);
 
