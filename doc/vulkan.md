@@ -157,6 +157,8 @@ A texture of your own can have an sRGB view: create it with `TextureUsage.Mutabl
 
 **What 8 bits cost.** A target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. Some GPUs also round the alpha to 8 bits before they mix, which Vulkan allows: on an RTX 4070, very dark colors were up to 4 steps off. `new RenderOptions { IsPrecise = true }` takes the way through 16-bit floats for every target, and gives 240 or 241. Gradients have a [pattern against bands](paints.md#no-bands).
 
+**What a transparent target gets.** Its colors are multiplied by their alpha. With 8 bits, a color can be one step larger than its alpha for each gradient or shadow in this pixel, because the pattern against bands changes the color and not the alpha. In an sRGB format, any color can be larger, because its steps are not those of the alpha. So limit the result to 1 after you divide a color by its alpha.
+
 Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets get the nearest color that they have: each number is clipped to the range from 0 to 1 before it is mixed.
 
 ## The quality of the edges
