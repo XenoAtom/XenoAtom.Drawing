@@ -97,7 +97,7 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
+    /// <returns>The value. If the numbers and their difference are finite, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static InsetsF64 Lerp(InsetsF64 from, InsetsF64 to, double amount)
         => new(VectorHelper.Lerp(from.TopLeftVector, to.TopLeftVector, amount), VectorHelper.Lerp(from.BottomRightVector, to.BottomRightVector, amount));

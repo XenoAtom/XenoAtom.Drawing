@@ -38,6 +38,7 @@ public readonly struct Size32 : IEquatable<Size32>, ISpanFormattable, ISpanParsa
     public int Height => _height;
 
     /// <summary>Gets whether this size has no area: a side is zero or negative.</summary>
+    /// <remarks>The way from one point to another can be empty here without being zero, such as a horizontal one. Compare it with <see cref="Zero"/>.</remarks>
     public bool IsEmpty
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

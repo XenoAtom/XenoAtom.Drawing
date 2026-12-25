@@ -169,6 +169,8 @@ public sealed class MatrixTests
         Refuses(new(1, double.NaN, 1, 1, 0, 0));
         Refuses(new(1, 0, 0, 1, double.PositiveInfinity, 0));
         Refuses(new(double.PositiveInfinity, 1, 1, 1, 0, 0));
+        Refuses(Matrix3x2F64.CreateScale(double.PositiveInfinity, 1));
+        Refuses(Matrix3x2F64.CreateScale(1, double.NegativeInfinity));
         Refuses(Matrix3x2F64.CreateScale(double.Epsilon));
 
         static void Refuses(Matrix3x2F64 matrix)
