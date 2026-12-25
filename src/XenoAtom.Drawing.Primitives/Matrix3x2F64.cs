@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -498,10 +499,25 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <param name="left">The transform that is done first.</param>
     /// <param name="right">The transform that is done second.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right) => new(
-        right._row0 * left.M11 + right._row1 * left.M12,
-        right._row0 * left.M21 + right._row1 * left.M22,
-        right._row0 * left.M31 + right._row1 * left.M32 + right._row2);
+    public static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right)
+    {
+        if (Avx.IsSupported)
+        {
+            // One shuffle spreads a number. The other way, below, first takes it out of its register.
+            return new(
+                right._row0 * RepeatX(left._row0) + right._row1 * RepeatY(left._row0),
+                right._row0 * RepeatX(left._row1) + right._row1 * RepeatY(left._row1),
+                right._row0 * RepeatX(left._row2) + right._row1 * RepeatY(left._row2) + right._row2);
+        }
+        return new(
+            right._row0 * left.M11 + right._row1 * left.M12,
+            right._row0 * left.M21 + right._row1 * left.M22,
+            right._row0 * left.M31 + right._row1 * left.M32 + right._row2);
+
+        static Vector128<double> RepeatX(Vector128<double> vector) => Vector128.Shuffle(vector, Vector128.Create(0L, 0L));
+
+        static Vector128<double> RepeatY(Vector128<double> vector) => Vector128.Shuffle(vector, Vector128.Create(1L, 1L));
+    }
 
     /// <summary>Converts to <see cref="float"/>. Each number becomes the nearest one, and an infinite one if it is too large.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
