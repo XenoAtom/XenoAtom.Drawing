@@ -23,6 +23,15 @@ A layout is drawn with one call, here to a [`PictureRecorder`](drawing.md) of `X
 layout.Draw(recorder, new PointF64(20, 40));
 ```
 
+**A text that scrolls** stays sharp if it moves by whole pixels of the screen. So round its place, here for a renderer that scales by `scaleOfTheScreen`:
+
+```csharp
+double y = Math.Round((40 - scroll) * scaleOfTheScreen) / scaleOfTheScreen;
+layout.Draw(recorder, new PointF64(20, y));
+```
+
+Without this, the lines jump by a pixel, each at another moment, because a renderer can round the place of each glyph. Move everything that scrolls together by the same rounded number, and draw the same `TextLayout` object again: then a frame needs nothing new.
+
 Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.Boxes` has their places. To draw to something else than a recorder, implement `ITextTarget`. To choose the paints yourself, such as a gradient, draw the glyphs of `TextLayout.Runs` one by one.
 
 It also answers the questions of an editor:
