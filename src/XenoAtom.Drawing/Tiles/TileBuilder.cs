@@ -188,7 +188,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         ref var end = ref Unsafe.Add(ref point, points.Length);
         while (Unsafe.IsAddressLessThan(ref point, ref end))
         {
-            if (_edges.Count > MaxEdges || _runs.Count > MaxEdges)
+            if (IsOverLimit)
             {
                 _isTooLarge = true;
                 return;
@@ -381,6 +381,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     /// <returns><c>false</c> if the outline was too large. There are no tiles then.</returns>
     public bool End(FillRule fillRule, bool isConvex, TileList result)
     {
+        _isTooLarge |= IsOverLimit; // The last lines are not followed by a check
         var mask = fillRule == FillRule.EvenOdd ? 1 : -1;
         _firstSpan = result.Spans.Count;
         for (var row = 0; row <= _rows; row++)
@@ -480,15 +481,18 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         }
         edge = ref AddClosingEdges(ref edge);
         count = (int)(Unsafe.ByteOffset(ref firstEdge, ref edge) / sizeof(ulong));
-        result.Edges.UnsafeSetCount(first + count);
-        if (count == 0)
+
+        // Closing edges can cancel each other. Then this can be true only now, and the winding number may not fit into its 16 bits.
+        if (count == 0 || Math.Abs((long)winding) > count)
         {
+            result.Edges.UnsafeSetCount(first);
             if (winding != 0)
             {
                 AddSpan(result, column, row, 1);
             }
             return;
         }
+        result.Edges.UnsafeSetCount(first + count);
 
         // One curve through the tile that never turns back has two sides, and nothing overlaps.
         var flags = isConvex || (single.Previous == 0 && single.IsSimple) ? TileFlags.None : TileFlags.MayOverlap;
@@ -577,6 +581,8 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         result.Spans.Add(new(column, row, width));
     }
 
+    private bool IsOverLimit => _edges.Count > MaxEdges || _runs.Count > MaxEdges;
+
     private bool IsInView(PointF64 point) => point.X >= 0 && point.Y >= 0 && point.X < _right && point.Y < _bottom;
 
     // A matrix whose numbers almost cancel each other can move a point far out of the bounds that it gives.
@@ -603,7 +609,9 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     {
         _isRunOpen = false;
         _run.EdgeCount = _edges.Count - _run.FirstEdge;
-        if (_run.EdgeCount == 0 && _run.Delta == 0 && _run.Closed == 0)
+
+        // A horizontal line has no edge, but the box of the tile must reach to the right side if it leaves there.
+        if (_run.EdgeCount == 0 && _run.Delta == 0 && _run.Closed == 0 && !_run.CrossesRightSide)
         {
             return;
         }

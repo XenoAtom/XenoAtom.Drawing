@@ -83,14 +83,16 @@ uint GetMask(ivec4 windings[4], bool isEvenOdd)
     return ToMask(notEqual(windings[0] & mask, zero), notEqual(windings[1] & mask, zero), notEqual(windings[2] & mask, zero), notEqual(windings[3] & mask, zero));
 }
 
-// If the samples find more than two winding numbers, contours overlap in the pixel. Then the share of the samples that are inside is the result.
+// Where the winding numbers differ by more than one, the share of the samples that are inside is the result.
 float GetInsideOfSamples(float area, int winding, uint first, uint count, bool isEvenOdd, Box box)
 {
     ivec4 windings[4];
     GetWindings(winding, first, count, box, windings);
     ivec4 low = min(min(windings[0], windings[1]), min(windings[2], windings[3]));
     ivec4 high = max(max(windings[0], windings[1]), max(windings[2], windings[3]));
-    return max(max(high.x, high.y), max(high.z, high.w)) - min(min(low.x, low.y), min(low.z, low.w)) <= 1
+    // A thin part repeated many times can miss every sample.
+    int firstWinding = min(min(low.x, low.y), min(low.z, low.w)), lastWinding = max(max(high.x, high.y), max(high.z, high.w));
+    return lastWinding - firstWinding <= 1 && area >= firstWinding - 0.5 && area <= lastWinding + 0.5
         ? GetInside(area, isEvenOdd)
         : float(bitCount(GetMask(windings, isEvenOdd))) / 16;
 }

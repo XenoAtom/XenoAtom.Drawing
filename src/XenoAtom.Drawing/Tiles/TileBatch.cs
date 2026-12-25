@@ -159,10 +159,21 @@ internal sealed class TileBatch
         {
             wait.SpinOnce(sleep1Threshold: -1);
         }
-        if (_exception is { } exception)
+        try
+        {
+            if (_exception is { } exception)
+            {
+                ExceptionDispatchInfo.Throw(exception);
+            }
+            if (_edgeCount >= maxEdges)
+            {
+                _workers[0].ApplyLimit();
+            }
+        }
+        catch
         {
             Clear();
-            ExceptionDispatchInfo.Throw(exception);
+            throw;
         }
     }
 
@@ -172,6 +183,10 @@ internal sealed class TileBatch
     public TileBatchResult GetResult(int index)
     {
         ref readonly var job = ref _jobs.UnsafeGetRefAt(index);
+        if (job.IsLeftOut)
+        {
+            return new() { IsLeftOut = true };
+        }
         var tiles = _workers[job.Worker].Tiles;
         return new()
         {
@@ -180,7 +195,6 @@ internal sealed class TileBatch
             Edges = tiles.Edges.AsSpan().Slice(job.FirstEdge, job.EdgeCount),
             FirstEdge = job.FirstEdge,
             Origin = job.Origin,
-            IsLeftOut = job.IsLeftOut,
         };
     }
 
@@ -272,6 +286,27 @@ internal sealed class TileBatch
                     batch._exception = exception;
                 }
                 Interlocked.Increment(ref batch._finishedChunks);
+            }
+        }
+
+        // A later chunk may have used the last edges first. Now only the calling thread works.
+        public void ApplyLimit()
+        {
+            batch._edgeCount = 0;
+            foreach (ref var job in batch._jobs.AsSpan())
+            {
+                if (batch._edgeCount >= batch._maxEdges)
+                {
+                    job.IsLeftOut = true;
+                }
+                else if (job.IsLeftOut)
+                {
+                    Run(ref job);
+                }
+                else
+                {
+                    batch._edgeCount += job.EdgeCount;
+                }
             }
         }
 
