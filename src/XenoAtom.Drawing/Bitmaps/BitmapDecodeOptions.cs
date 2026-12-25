@@ -61,7 +61,7 @@ public sealed class BitmapDecodeOptions
     }
 
     /// <summary>Gets the largest width of an image. A wider one is refused before memory is allocated for it.</summary>
-    /// <value>The default is 32,768.</value>
+    /// <value>The default is 32,768. An image with more than 33,554,432 pixels in a row is refused in any case.</value>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public int MaxWidth
     {
@@ -147,7 +147,7 @@ public sealed class BitmapDecodeOptions
         ArgumentNullException.ThrowIfNull(info);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
-        ThrowIfTooLarge(size, UprightBitmapBuilder.GetMemory(size, Format));
+        ThrowIfTooLarge(size, RowWriter.GetMemory(size, Format));
         var rowLength = size.Width * layout.BytesPerPixel;
         BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels));
 
@@ -180,9 +180,10 @@ public sealed class BitmapDecodeOptions
     /// <exception cref="BitmapDecodeException">The size or the memory is over a limit.</exception>
     public void ThrowIfTooLarge(Size32 storedSize, long memory)
     {
-        if (storedSize.Width > MaxWidth || storedSize.Height > MaxHeight)
+        var maxWidth = Math.Min(MaxWidth, RowWriter.MaxWidth);
+        if (storedSize.Width > maxWidth || storedSize.Height > MaxHeight)
         {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {storedSize.Width} × {storedSize.Height} pixels. {nameof(BitmapDecodeOptions)} allows {MaxWidth} × {MaxHeight}.");
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {storedSize.Width} × {storedSize.Height} pixels. {nameof(BitmapDecodeOptions)} allows {maxWidth} × {MaxHeight}.");
         }
 
         if (memory > MaxMemory)

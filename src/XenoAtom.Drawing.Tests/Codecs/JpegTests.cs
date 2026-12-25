@@ -432,7 +432,7 @@ public sealed class JpegTests
 
         // The coefficients of a progressive file count.
         var progressive = TestFiles.Read("Jpeg", "progressive-420.jpg");
-        const int memory = 123 * 85 * 4 + (16 * 12 + 2 * 8 * 6) * 64 * 2;
+        const int memory = 123 * 85 * 4 + 123 * 48 + (16 * 12 + 2 * 8 * 6) * 64 * 2;
         Assert.AreEqual(new Size32(123, 85), Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxMemory = memory }).Size);
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxMemory = memory - 1 })).Error);
     }

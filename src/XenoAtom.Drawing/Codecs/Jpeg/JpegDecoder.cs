@@ -31,7 +31,7 @@ internal static class JpegDecoder
             blockCount += (long)component.Blocks.Width * component.Blocks.Height;
         }
         var isDirect = !reader.IsProgressive && reader.Scan.Length == reader.Components.Length;
-        options.ThrowIfTooLarge(reader.Size, UprightBitmapBuilder.GetMemory(size, options.Format) + (isDirect ? 0 : JpegCoefficients.GetMemory(reader)));
+        options.ThrowIfTooLarge(reader.Size, RowWriter.GetMemory(size, options.Format) + (isDirect ? 0 : JpegCoefficients.GetMemory(reader)));
 
         // Refuse a file that promises more pixels than its bytes can give, before memory is allocated for them. Each block has a bit at least.
         if (data.Length * 8L < blockCount)

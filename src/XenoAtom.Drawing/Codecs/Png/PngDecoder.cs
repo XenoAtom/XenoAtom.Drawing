@@ -27,7 +27,7 @@ internal static class PngDecoder
         var size = header.Size;
         var layout = PngSamples.GetLayout(header);
         var interlacedLength = header.IsInterlaced ? (long)size.Width * size.Height * layout.BytesPerPixel : 0;
-        options.ThrowIfTooLarge(size, UprightBitmapBuilder.GetMemory(size, options.Format) + interlacedLength);
+        options.ThrowIfTooLarge(size, RowWriter.GetMemory(size, options.Format) + interlacedLength);
 
         // Refuse a file that promises more pixels than its bytes can give, before memory is allocated for them.
         var (end, compressedLength) = header.CheckData(data);

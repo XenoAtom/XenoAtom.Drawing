@@ -1,5 +1,7 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Tests.Codecs;
 
 namespace XenoAtom.Drawing.Tests.Bitmaps;
@@ -97,8 +99,11 @@ public sealed class BitmapFileTests
     public void Limits_RefuseBeforeMemoryIsAllocated()
     {
         var file = s_bitmap.Encode(PngEncodeOptions.Default);
-        TestImages.AssertEqual(s_bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = 120, MaxHeight = 80, MaxMemory = 120 * 80 * 4 }));
-        foreach (var options in new BitmapDecodeOptions[] { new() { MaxWidth = 119 }, new() { MaxHeight = 79 }, new() { MaxMemory = 120 * 80 * 4 - 1 } })
+
+        // The pixels, and 48 bytes for each column: the rows in work.
+        const int memory = 120 * 80 * 4 + 120 * 48;
+        TestImages.AssertEqual(s_bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = 120, MaxHeight = 80, MaxMemory = memory }));
+        foreach (var options in new BitmapDecodeOptions[] { new() { MaxWidth = 119 }, new() { MaxHeight = 79 }, new() { MaxMemory = memory - 1 } })
         {
             Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, options)).Error);
         }
@@ -121,6 +126,26 @@ public sealed class BitmapFileTests
         var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(bomb, new BitmapDecodeOptions { MaxMemory = long.MaxValue }));
         Assert.AreEqual(BitmapDecodeError.Damaged, exception.Error, exception.Message);
         Assert.IsLessThan(1_000_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
+    }
+
+    [TestMethod]
+    public void Limits_OfVeryWideImages()
+    {
+        // One row with 16 bits. The length of the widest ones does not fit into 32 bits, and must not start again at 0.
+        var file = new Bitmap(new(1, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight, new byte[8]).Encode(PngEncodeOptions.Default);
+        foreach (var width in new[] { (1 << 25) + 1, 1 << 28, 1 << 29, (1 << 29) + 1, int.MaxValue })
+        {
+            BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(16), width);
+            BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(29), Crc32.Compute(file.AsSpan(12, 17)));
+            var options = new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxWidth = int.MaxValue, MaxMemory = long.MaxValue };
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, options)).Error, $"{width}");
+        }
+
+        // A width that is allowed needs a file that can have so many pixels.
+        BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(16), 1 << 25);
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(29), Crc32.Compute(file.AsSpan(12, 17)));
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxWidth = int.MaxValue })).Error);
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = int.MaxValue, MaxMemory = long.MaxValue })).Error);
     }
 
     [TestMethod]

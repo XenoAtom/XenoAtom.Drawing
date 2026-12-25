@@ -15,6 +15,12 @@ namespace XenoAtom.Drawing.Codecs;
 /// </remarks>
 internal sealed class RowWriter : RowSink, IDisposable
 {
+    // Two rows of the decoder, one before and one after the conversion to 8 bits, and one with four floats for each pixel.
+    private const int BytesPerColumn = 48;
+
+    /// <summary>The largest width whose rows have a length that fits into an <see cref="int"/> with some distance.</summary>
+    public const int MaxWidth = 1 << 25;
+
     private readonly int _width;
     private readonly RowLayout _layout;
     private readonly BitmapFormat _format;
@@ -58,6 +64,11 @@ internal sealed class RowWriter : RowSink, IDisposable
             _narrow = ArrayPool<byte>.Shared.Rent(_width * layout.Channels);
         }
     }
+
+    /// <summary>Gets the number of bytes that an image needs: its bitmap, and the rows that a decoder and the conversion have in work.</summary>
+    /// <param name="size">The size of the image that is decoded.</param>
+    /// <param name="format">The format of the bitmap.</param>
+    public static long GetMemory(Size32 size, BitmapFormat format) => (long)size.Width * size.Height * format.BytesPerPixel + (long)size.Width * BytesPerColumn;
 
     public void Dispose()
     {

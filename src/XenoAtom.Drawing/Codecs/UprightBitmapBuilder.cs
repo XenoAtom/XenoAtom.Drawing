@@ -33,7 +33,7 @@ internal sealed class UprightBitmapBuilder : IDisposable
     /// <exception cref="BitmapDecodeException">One bitmap cannot have so many pixels.</exception>
     public UprightBitmapBuilder(Size32 storedSize, BitmapOrientation orientation, BitmapFormat format)
     {
-        if (GetMemory(storedSize, format) > Array.MaxLength)
+        if ((long)storedSize.Width * storedSize.Height * format.BytesPerPixel > Array.MaxLength)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {storedSize.Width} × {storedSize.Height} pixels, too many for one bitmap.");
         }
@@ -46,12 +46,9 @@ internal sealed class UprightBitmapBuilder : IDisposable
         _pixels = BitmapMemory.Allocate(orientation.Turn(storedSize), format, BitmapAlpha.Opaque);
         if (orientation.IsTransposed)
         {
-            _band = ArrayPool<byte>.Shared.Rent(BandHeight * _rowLength);
+            _band = ArrayPool<byte>.Shared.Rent(Math.Min(BandHeight, storedSize.Height) * _rowLength);
         }
     }
-
-    /// <summary>Gets the number of bytes of the bitmap.</summary>
-    public static long GetMemory(Size32 storedSize, BitmapFormat format) => (long)storedSize.Width * storedSize.Height * format.BytesPerPixel;
 
     public void Dispose()
     {
