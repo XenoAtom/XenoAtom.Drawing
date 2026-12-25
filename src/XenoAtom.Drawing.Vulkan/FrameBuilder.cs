@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -28,6 +29,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // The middle of a formula, and the four parts around it.
     private const int MaxInstancesPerFormula = 5;
+
+    // In pixels. Small glyphs are moved and get other heights, so they can be seen a little outside of their bounds.
+    private const double MarginOfObjects = 2;
 
     private readonly TileCache _cache = cache;
     private readonly ImageCache _images = images ?? new(4096);
@@ -132,37 +136,64 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            switch (command.Kind)
+            if (command.Kind < PictureCommandKind.Path)
             {
-                case PictureCommandKind.Path:
-                    AddPath((GeometryPath)content.Objects[command.Shape], content, command, transform, clip);
-                    break;
-                case PictureCommandKind.Picture:
-                    AddPicture((Picture)content.Objects[command.Shape], transform, clip);
-                    break;
-                case PictureCommandKind.Glyphs:
-                    AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
-                    break;
-                case PictureCommandKind.Image or PictureCommandKind.ImageInParts:
-                    AddImageShape(content, command, transform, clip);
-                    break;
-                default:
-                    AddShape(content, command, transform, clip);
-                    break;
+                AddShape(content, command, transform, clip);
+            }
+            else
+            {
+                AddObject(content, command, transform, clip);
             }
         }
         _clipIndices.UnsafeSetCount(firstClip);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
+    // A rectangle around what is not a plain shape.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static RectF64 GetBounds(in PictureContent content, in PictureCommand command)
     {
-        if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        switch (command.Kind)
         {
-            Add(picture.Content, transform, clip);
+            case PictureCommandKind.Path:
+                var bounds = ((GeometryPath)content.Objects[command.Shape]).Bounds;
+                return command.Stroke == 0 ? bounds : bounds.Inflate(content.GetStroke(command.Stroke).GetReach(hasCorners: true));
+            case PictureCommandKind.Picture:
+                return ((Picture)content.Objects[command.Shape]).OuterBounds;
+            case PictureCommandKind.Glyphs:
+                return ((GlyphRun)content.Objects[command.Shape]).Bounds;
+            default:
+                return content.GetRect(command.Shape);
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        // Of a large map or a long page, most is outside of the window. The methods below are large, so it does not get there.
+        if (RectF64.Intersect(transform.TransformBounds(GetBounds(content, command)).Inflate(MarginOfObjects), _clips[clip].Rect).IsEmpty)
+        {
+            return;
+        }
+
+        switch (command.Kind)
+        {
+            case PictureCommandKind.Path:
+                AddPath((GeometryPath)content.Objects[command.Shape], content, command, transform, clip);
+                break;
+            case PictureCommandKind.Picture:
+                Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
+                break;
+            case PictureCommandKind.Glyphs:
+                AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
+                break;
+            default:
+                AddImageShape(content, command, transform, clip);
+                break;
+        }
+    }
+
+    // Without the first attribute, here and below, the compiler clears the whole formula for each shape before it is computed.
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
@@ -200,7 +231,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private void AddPath(GeometryPath path, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
-        if (_clips[clip].TileClip != 0 && stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
+        if (HasTiles(clip) && stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
         {
             return;
         }
@@ -225,6 +256,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // A rectangle whose sides are horizontal and vertical, of any size.
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
@@ -250,56 +282,72 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        clip = LeaveClipOfSameShape(formula.Shape, clip);
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
+        if (clipState.IsOwnShape)
+        {
+            clip = LeaveClipOfSameShape(formula.Shape, clip);
+            clipState = ref _clips.UnsafeGetRefAt(clip);
+        }
         var pixels = Rect32.Intersect(formula.Bounds.RoundOut(), clipState.Pixels);
         if (pixels.IsEmpty)
         {
             return;
         }
 
-        var draw = AddDraw(content, command, transform, pixels.TopLeft, clip);
-        var (shape, isTurned) = (Shapes.Count, formula.IsTurned);
-        Shapes.Add(formula.Shape);
-
         // The formula is only needed around the middle of a large shape.
         var inner = Rect32.Intersect(RoundIn(formula.Inner), pixels);
-        if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
+        if (HasTiles(clip) || (inner.Width >= MinInnerSize && inner.Height >= MinInnerSize))
         {
-            if (clipState.TileClip == 0)
-            {
-                Instances.Add(GpuInstance.CreateShape(0, 0, pixels.Width, pixels.Height, shape, isTurned, draw)); // Most shapes: they skip the checks of a part
-                return;
-            }
-            AddPart(pixels);
+            AddFormulaInParts(formula, pixels, inner, content, command, transform, clip);
             return;
         }
-        AddPart(new(pixels.Left, pixels.Top, pixels.Right, inner.Top));
-        AddPart(new(pixels.Left, inner.Top, inner.Left, inner.Bottom));
-        AddPart(new(inner.Right, inner.Top, pixels.Right, inner.Bottom));
-        AddPart(new(pixels.Left, inner.Bottom, pixels.Right, pixels.Bottom));
+
+        Draws.Add(new(GetValues(content, command, transform), pixels.TopLeft, clip));
+        Shapes.AddByRef(formula.Shape);
+        Instances.Add(GpuInstance.CreateShape(0, 0, pixels.Width, pixels.Height, Shapes.Count - 1, formula.IsTurned, Draws.Count - 1));
+    }
+
+    // A shape that is large or in a clip with tiles. The others are faster without this code beside them.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddFormulaInParts(
+        in ShapeFormula formula, Rect32 pixels, Rect32 inner, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var draw = AddDraw(content, command, transform, pixels.TopLeft, clip);
+        var part = new PartInTiles { Origin = pixels.TopLeft, Draw = draw, Clip = clip, IsFormula = true, IsTurned = formula.IsTurned, Shape = Shapes.Count };
+        Shapes.AddByRef(formula.Shape);
+        if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
+        {
+            AddFormulaPart(part, pixels);
+            return;
+        }
+
+        AddFormulaPart(part, new(pixels.Left, pixels.Top, pixels.Right, inner.Top));
+        AddFormulaPart(part, new(pixels.Left, inner.Top, inner.Left, inner.Bottom));
+        AddFormulaPart(part, new(inner.Right, inner.Top, pixels.Right, inner.Bottom));
+        AddFormulaPart(part, new(pixels.Left, inner.Bottom, pixels.Right, pixels.Bottom));
         if (!formula.IsHollow)
         {
             AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, content.IsOpaque(command), clip);
         }
+    }
 
-        void AddPart(Rect32 part)
+    private void AddFormulaPart(in PartInTiles formula, Rect32 part)
+    {
+        if (part.IsEmpty)
         {
-            if (part.IsEmpty)
-            {
-                return;
-            }
-            part = part.Offset(new(-pixels.Left, -pixels.Top));
-            if (_clips.UnsafeGetRefAt(clip).TileClip != 0)
-            {
-                AddInTileClips(new() { Origin = pixels.TopLeft, Draw = draw, Clip = clip, IsFormula = true, IsTurned = isTurned, Shape = shape }, part);
-                return;
-            }
-            Instances.Add(GpuInstance.CreateShape(part.Left, part.Top, part.Width, part.Height, shape, isTurned, draw));
+            return;
         }
+        part = part.Offset(new(-formula.Origin.X, -formula.Origin.Y));
+        if (HasTiles(formula.Clip))
+        {
+            AddInTileClips(formula, part);
+            return;
+        }
+        Instances.Add(GpuInstance.CreateShape(part.Left, part.Top, part.Width, part.Height, formula.Shape, formula.IsTurned, formula.Draw));
     }
 
     // The tiles that are not ready get their draw, which is their place in the order, and everything else later, also the origin of the draw.
@@ -361,7 +409,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, isOpaque, clip);
         }
 
-        if (_clips[clip].TileClip != 0)
+        if (HasTiles(clip))
         {
             AddTilesInTileClips(ref tiles, item, origin);
             return;
@@ -387,13 +435,18 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // The paint comes as the command that has it, with its picture and matrix. A struct for the three, or for the color, made a frame 4 % slower.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int AddDraw(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Point32 origin, int clip)
-        => AddDraw(command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color), origin, clip);
+        => AddDraw(GetValues(content, command, transform), origin, clip);
 
-    private int AddDraw(in Vector4 color, Point32 origin, int clip, uint weight = 0)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int AddDraw(Vector4 color, Point32 origin, int clip, uint weight = 0)
     {
         Draws.Add(new(color, origin, clip, weight));
-        return _clips.UnsafeGetRefAt(clip).TileClip == 0 ? Draws.Count - 1 : AddInnerDraw(clip);
+        return HasTiles(clip) ? AddInnerDraw(clip) : Draws.Count - 1;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector4 GetValues(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+        => command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color);
 
     // What a draw has instead of a color.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -439,7 +492,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddSolid(Rect32 rect, Point32 origin, int draw, bool isOpaque, int clip)
     {
-        if (_clips.UnsafeGetRefAt(clip).TileClip != 0)
+        if (HasTiles(clip))
         {
             AddInTileClips(new() { Origin = origin, Draw = draw, Clip = clip, IsOpaque = isOpaque }, rect);
             return;

@@ -12,15 +12,23 @@ public class FrameBenchmarks
     private readonly TileCache _cache = new(new());
     private FrameBuilder _builder = null!;
 
-    [Params("Dashboard", "List", "Icons", "Map", "Moving shapes", "Editor", "Page")]
+    // Most of Map and Board is outside of the window.
+    [Params("Dashboard", "List", "Icons", "Map", "Moving shapes", "Editor", "Page", nameof(Board))]
     public string Scene { get; set; } = "";
 
     [GlobalSetup]
     public void Setup()
     {
-        var scene = Scenes.Scene.CreateAll().First(scene => scene.Name == Scene);
-        scene.Load(_canvas);
-        scene.Draw(_canvas, default);
+        if (Scene == nameof(Board))
+        {
+            Board.Draw(_canvas.Recorder);
+        }
+        else
+        {
+            var scene = Scenes.Scene.CreateAll().First(scene => scene.Name == Scene);
+            scene.Load(_canvas);
+            scene.Draw(_canvas, default);
+        }
         _cache.ResetAtlas(1 << 14);
         _builder = new(_cache);
     }
@@ -32,7 +40,9 @@ public class FrameBenchmarks
         {
             _cache.Compact(int.MaxValue);
         }
-        _builder.Build(_canvas.Recorder.Content, Matrix3x2F64.Identity, new(0, 0, Scenes.Scene.Width, Scenes.Scene.Height), hasDepth: true);
+
+        // As for a window, whose colors have 8 or 10 bits.
+        _builder.Build(_canvas.Recorder.Content, Matrix3x2F64.Identity, new(0, 0, Scenes.Scene.Width, Scenes.Scene.Height), hasDepth: true, isClipped: true);
         _cache.OnUploaded();
         _cache.OnAtlasWritten();
         return _builder.Instances.Count;

@@ -58,6 +58,7 @@ internal sealed partial class FrameBuilder
     }
 
     // The clip with an index in a picture, which starts with 1.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetClip(int index, int firstClip, int outerClip) => index == 0 ? outerClip : _clipIndices[firstClip + index - 1];
 
     private int AddClip(in PictureContent content, in PictureClip clip, in Matrix3x2F64 matrix, int parent)
@@ -208,6 +209,7 @@ internal sealed partial class FrameBuilder
     }
 
     // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool IsClippedByItself(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform, ref int clip)
     {
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
@@ -220,17 +222,23 @@ internal sealed partial class FrameBuilder
         return tileClip.IsOut;
     }
 
-    // A shape that fills its own clip does not need it, and its edges are exact without it.
+    // A shape that fills its own clip does not need it, and its edges are exact without it. Only for a clip with a shape of its own.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private int LeaveClipOfSameShape(in GpuShape shape, int clip)
     {
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
-        return state.IsOwnShape && Shapes.UnsafeGetRefAt((int)state.Shape).HasSameFormula(shape) ? state.Outer : clip;
+        return Shapes.UnsafeGetRefAt((int)state.Shape).HasSameFormula(shape) ? state.Outer : clip;
     }
 
+    // Most frames have no clip with tiles. They ask this for each shape several times, so for them it is only the count.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasTiles(int clip) => _tileClips.Count != 0 && _clips.UnsafeGetRefAt(clip).TileClip != 0;
+
     // Each draw in tiles has a second one, which also counts as a command.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryReserveInnerDraw(int clip)
     {
-        if (_clips.UnsafeGetRefAt(clip).TileClip != 0)
+        if (HasTiles(clip))
         {
             if (_commandsLeft == 0)
             {
@@ -242,6 +250,7 @@ internal sealed partial class FrameBuilder
     }
 
     // Adds the draw for what is inside of all tiles, after the one for what they cut. Returns the first of the two.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private int AddInnerDraw(int clip)
     {
         var draw = Draws.Count - 1;
@@ -252,7 +261,7 @@ internal sealed partial class FrameBuilder
     private void SetOrigin(int draw, Point32 origin, int clip)
     {
         Draws[draw] = Draws[draw].WithOrigin(origin);
-        if (_clips[clip].TileClip != 0)
+        if (HasTiles(clip))
         {
             Draws[draw + 1] = Draws[draw + 1].WithOrigin(origin);
         }
