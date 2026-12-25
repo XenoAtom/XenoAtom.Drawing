@@ -114,6 +114,25 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
+    public void Text_IsGray_InATargetOfTheRenderer()
+    {
+        // With 8 bits, both options draw into another target first. With floats, IsPrecise changes nothing.
+        using var target = CreateTarget(format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = Record(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburg", 16), Colors.Black);
+        Assert.IsTrue(HasColors(new() { SubpixelOrder = SubpixelOrder.Rgb }));
+        Assert.IsFalse(HasColors(new() { SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true }));
+        Assert.IsFalse(HasColors(new() { SubpixelOrder = SubpixelOrder.Rgb, BlendSpace = BlendSpace.EncodedSrgb }));
+
+        bool HasColors(RenderOptions options)
+        {
+            var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), RgbaFloat.White);
+            Assert.IsTrue(pixels.Any(pixel => pixel.R < 100), "Nothing is drawn");
+            return pixels.Any(pixel => pixel.R != pixel.B);
+        }
+    }
+
+    [TestMethod]
     public void Device_WithoutTheFeature_DrawsGrayText()
     {
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { OptionalFeatures = GraphicsFeatures.Default & ~GraphicsFeatures.DualSourceBlend });
@@ -165,13 +184,13 @@ public sealed class SubpixelTextTests
         }
     }
 
-    private static GpuTarget CreateTarget(bool hasDepth = false)
+    private static GpuTarget CreateTarget(bool hasDepth = false, PixelFormat format = PixelFormat.R32_G32_B32_A32_Float)
     {
         if ((GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) == 0)
         {
             Assert.Inconclusive("The device cannot blend with two colors.");
         }
-        return new(Width, Height, hasDepth);
+        return new(Width, Height, hasDepth, format);
     }
 
     private static RenderOptions Exact(SubpixelOrder order) => new() { SubpixelOrder = order, TextWeightCorrection = 0, IsSmallTextFitted = false };
