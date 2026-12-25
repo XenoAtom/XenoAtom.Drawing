@@ -228,6 +228,20 @@ public sealed class PngTests
     }
 
     [TestMethod]
+    public void Pixels_ThatEndInTheMiddleOfAChunk()
+    {
+        // The first chunk with pixels is complete, the second one promises more bytes than there are.
+        var file = TestFiles.Read("PngSuite", "oi2n2c16.png");
+        var second = file.AsSpan().LastIndexOf("IDAT"u8);
+        Assert.IsGreaterThan(file.AsSpan().IndexOf("IDAT"u8), second);
+        foreach (var length in new uint[] { (uint)file.Length, int.MaxValue, uint.MaxValue })
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(second - 4), length);
+            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file)).Error);
+        }
+    }
+
+    [TestMethod]
     public void Checksums_AreChecked()
     {
         // One wrong bit anywhere in the header or in the compressed pixels is found, and so is a wrong checksum of the pixels themselves.

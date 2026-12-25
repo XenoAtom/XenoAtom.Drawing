@@ -23,7 +23,7 @@ public sealed class PngSuiteTests
             var data = TestFiles.Read("PngSuite", fields[0]);
             var header = PngHeader.Read(data);
             var sink = new SampleSink(header);
-            PngDecoder.DecodeRows(data, header, sink, default);
+            PngDecoder.DecodeRows(data.AsSpan(0, header.CheckData(data).End), header, sink, default);
 
             Assert.AreEqual($"{fields[1]} {fields[2]} {fields[3]} {fields[4]}", $"{header.Size.Width} {header.Size.Height} {sink.Layout.Channels} {(sink.Layout.Is16Bit ? 16 : 8)}", fields[0]);
             Assert.AreEqual(fields[5], TestFiles.Hash(sink.Samples), fields[0]);
@@ -56,7 +56,7 @@ public sealed class PngSuiteTests
             var data = TestFiles.Read("PngSuite", name);
             var header = PngHeader.Read(data);
             var sink = new SampleSink(header);
-            PngDecoder.DecodeRows(data, header, sink, default);
+            PngDecoder.DecodeRows(data.AsSpan(0, header.CheckData(data).End), header, sink, default);
 
             var options = new BitmapDecodeOptions { IgnoreOrientation = true };
             var bitmap = Bitmap.Decode(data, options);

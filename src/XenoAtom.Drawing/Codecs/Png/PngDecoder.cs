@@ -32,7 +32,7 @@ internal static class PngDecoder
         options.ThrowIfTooLarge(size, UprightBitmapBuilder.GetMemory(size, options.Format) + interlacedLength);
 
         // Refuse a file that promises more pixels than its bytes can give, before memory is allocated for them.
-        var (_, compressedLength) = header.CheckData(data);
+        var (end, compressedLength) = header.CheckData(data);
         if (compressedLength * MaxCompression < GetRawLength(header))
         {
             throw Truncated();
@@ -40,11 +40,15 @@ internal static class PngDecoder
 
         var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : header.Orientation;
         using var writer = new RowWriter(size, layout, orientation, options.Format);
-        DecodeRows(data, header, writer, cancellationToken);
+        DecodeRows(data[..end], header, writer, cancellationToken);
         return writer.ToBitmap();
     }
 
     /// <summary>Decodes the samples as they are in the file, in the layout of <see cref="PngSamples.GetLayout"/>.</summary>
+    /// <param name="data">The file up to the end that <see cref="PngHeader.CheckData"/> gives. Only chunks with pixels follow the header.</param>
+    /// <param name="header">The header of the file.</param>
+    /// <param name="sink">Where the rows go.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
     internal static unsafe void DecodeRows(ReadOnlySpan<byte> data, PngHeader header, RowSink sink, CancellationToken cancellationToken)
     {
         fixed (byte* start = data)
@@ -250,7 +254,7 @@ internal static class PngDecoder
             var file = new ReadOnlySpan<byte>(data, length);
             while (_contentLength == 0)
             {
-                if (file.Length - _nextChunk < 12 || !file.Slice(_nextChunk + 4, 4).SequenceEqual("IDAT"u8))
+                if (_nextChunk == file.Length)
                 {
                     return 0;
                 }
