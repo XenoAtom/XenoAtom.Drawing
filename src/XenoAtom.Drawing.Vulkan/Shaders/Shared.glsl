@@ -10,7 +10,7 @@ const uint KindCoverage = 2;    // A tile with 256 bytes
 const uint KindAtlas = 3;       // A tile whose coverage is in the atlas
 const uint KindShape = 4;       // A formula, in a rectangle of whole pixels
 const uint KindTurnedShape = 5; // A formula whose sides are not horizontal and vertical
-const uint KindImage = 6;       // A rectangle of whole pixels whose coverage is in the atlas
+const uint KindGlyph = 6;       // A small glyph: a rectangle of whole pixels whose coverage is in the atlas
 
 // How many tiles the atlas has in a row.
 const uint AtlasColumns = 256;

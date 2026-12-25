@@ -1,6 +1,6 @@
 # Drawing: pictures and their recorder
 
-A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. A renderer draws it: see [Drawing with the GPU](vulkan.md).
+A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) in it can change. A renderer draws it: see [Drawing with the GPU](vulkan.md).
 
 ```csharp
 var recorder = new PictureRecorder();
@@ -26,9 +26,10 @@ There is no current color, no current matrix, and nothing to save and to restore
 | Line | | `StrokeLine` |
 | Any path | `Fill` | `Stroke` |
 | Glyphs of a text | `DrawGlyphs` | |
+| Image in a rectangle | `DrawImage` | |
 
-- A `Paint` is what fills a shape: a color, or a [gradient](paints.md). A `Color`, a `ColorRgba8` and a gradient become one by themselves.
-- A matrix applies to the shape, to its outline **and** to its paint: a stroke of 2 with a scale of 3 is 6 pixels wide, and a gradient stays where it is on the shape.
+- A `Paint` is what fills a shape: a color, a [gradient](paints.md), or an [image](images.md#drawing). All of them become a paint by themselves.
+- A matrix applies to the shape, to its outline **and** to its paint: a stroke of 2 with a scale of 3 is 6 pixels wide, and a gradient or an image stays where it is on the shape.
 - `Fill` takes a `FillRule` for a path that crosses itself. Without one, it is `NonZero`.
 - A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such, so it does not matter how you made it.
 
@@ -46,7 +47,7 @@ foreach (var run in layout.Runs)
 }
 ```
 
-- A gradient goes over the whole run, not over each glyph.
+- A gradient or an image goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
 - A renderer can round the places of small glyphs to parts of a pixel. [The one for Vulkan](vulkan.md#what-stays-on-the-gpu) does.
 - Glyphs with a picture of their own, such as emoji, are not drawn yet.
@@ -85,6 +86,7 @@ Nothing throws because of what is drawn, so that a wrong number in a file or in 
 - A shape with a number that is infinite or `NaN` in its points, its paint, its matrix or the width of its stroke is not drawn. The other numbers of a stroke do not hide it: a line with such a dash is solid, and a corner whose `MiterLimit` is `NaN` is a bevel.
 - An empty rectangle, a stroke without a width and a paint without alpha are not drawn. A line without a length has its caps, if they are round or square.
 - Nothing is visible through a clip that is empty or not finite.
+- An [image](images.md#what-draws-nothing) has some more rules for its rectangles.
 - A `FillRule` that does not exist counts as `NonZero`.
 - A path or a stroke with more than 4 million edges in the view is not drawn. Its curves count as the short lines that they become, and a line counts again for each square of 16 × 16 pixels that it enters. A stroke with very short dashes along a very long path can get there.
 

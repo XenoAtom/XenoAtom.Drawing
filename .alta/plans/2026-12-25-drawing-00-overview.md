@@ -130,5 +130,5 @@ export VK_DRIVER_FILES=$VULKAN_SDK/share/vulkan/icd.d/libkosmickrisp_icd.json
 export VK_LAYER_PATH=$VULKAN_SDK/share/vulkan/explicit_layer.d
 ```
 
-- XenoAtom.Graphics 1.1.0 finds the loader through `VULKAN_SDK`, and runs there with the validation layers. Of its 908 tests, 838 pass and 70 are skipped, because KosmicKrisp has no `VK_EXT_headless_surface`, or lacks another feature. `VK_DRIVER_FILES` is needed: an old MoltenVK is installed for the whole system.
+- XenoAtom.Graphics finds the loader through `VULKAN_SDK`, and runs there with the validation layers. Of its 904 tests, 834 pass and 70 are skipped, because KosmicKrisp has no `VK_EXT_headless_surface`, or lacks another feature. `VK_DRIVER_FILES` is needed: an old MoltenVK is installed for the whole system.
 - The prototype is in `~/code/Stackrift/XenoUI`, the research in `/Users/xoofx/code/XenoAtom/XenoAtom.Drawing/tmp/vector-libraries/` (not in git). Read both, change neither.

@@ -231,7 +231,7 @@ public sealed class FrameBuilderTests
             var images = new List<(Rect32, uint)>();
             foreach (var instance in builder.Instances)
             {
-                if (instance.Draw >> 24 == (uint)GpuInstanceKind.Image)
+                if (instance.Draw >> 24 == (uint)GpuInstanceKind.Glyph)
                 {
                     var draw = builder.Draws[(int)(instance.Draw & 0xFFFFFF)];
                     var rect = Rect32.FromSize(draw.X + (int)(instance.Place & 0xFFFF), draw.Y + (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16));
@@ -265,6 +265,31 @@ public sealed class FrameBuilderTests
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             Assert.AreEqual((16, 16), (builder.Paints.Paints.Count, builder.Draws.Count));
+        }
+    }
+
+    [TestMethod]
+    public void ImagesWithoutAPlace_EndTheFrame()
+    {
+        // The frame has room for 16 paints. An image in nine parts needs 10 of them, and the copies of a picture count too.
+        var image = Bitmap.Create(new(30, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (_, _) => { });
+        var parts = new PictureRecorder();
+        parts.DrawImage(image, new(0, 0, 50, 50), new() { Center = new(10, 10, 20, 20) });
+        var picture = parts.Finish();
+        Check((11, 2), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.FillRect(new(0, 0, 5, 5), Colors.Red));
+        Check((10, 1), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)));
+        Check((16, 16), [.. Enumerable.Repeat<Action<PictureRecorder>>(recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), 20)]);
+
+        static void Check((int Paints, int Draws) expected, params Action<PictureRecorder>[] draws)
+        {
+            var recorder = new PictureRecorder();
+            foreach (var draw in draws)
+            {
+                draw(recorder);
+            }
+            var builder = new FrameBuilder(new TileCache(new()), 1024);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(expected, (builder.Paints.Paints.Count, builder.Draws.Count));
         }
     }
 

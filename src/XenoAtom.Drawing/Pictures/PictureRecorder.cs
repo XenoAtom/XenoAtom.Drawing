@@ -314,6 +314,56 @@ public sealed class PictureRecorder
         }
     }
 
+    /// <summary>Draws an image into a rectangle.</summary>
+    /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
+    /// <param name="destination">Where it goes. The image is stretched to this size, so give both the same proportions.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    public void DrawImage(ImageSource image, RectF64 destination) => DrawImage(image, destination, default, Matrix3x2F64.Identity);
+
+    /// <summary>Draws an image, or a part of it, into a rectangle.</summary>
+    /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
+    /// <param name="destination">Where it goes.</param>
+    /// <param name="options">Which part of the image, its filter, its opacity, and whether it is split in nine parts.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    public void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options) => DrawImage(image, destination, options, Matrix3x2F64.Identity);
+
+    /// <summary>Draws an image, or a part of it, into a rectangle.</summary>
+    /// <param name="image">
+    /// The image, such as a <see cref="Bitmap"/>. The pixels of a <see cref="WritableBitmap"/> are the ones that it has when a renderer draws the
+    /// picture.
+    /// </param>
+    /// <param name="destination">Where it goes. Edges between two pixels of the target are smooth.</param>
+    /// <param name="options">Which part of the image, its filter, its opacity, and whether it is split in nine parts.</param>
+    /// <param name="transform">The matrix from the space of the destination to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    public void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        var source = options.Source ?? new RectF64(PointF64.Zero, image.Size);
+        var center = options.Center ?? source;
+        var scale = options.Scale;
+        if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(scale > 0 && double.IsFinite(scale))
+            || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, options.Opacity), transform))
+        {
+            return;
+        }
+
+        var shape = AddNumbers(destination);
+        AddNumbers(source);
+        var kind = PictureCommandKind.Image;
+        if (options.Center is not null)
+        {
+            AddNumbers(RectF64.Intersect(source, center));
+            AddNumbers([scale]);
+            kind = PictureCommandKind.ImageInParts;
+        }
+        _depth = Math.Max(_depth, 1);
+        _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), options.Opacity));
+
+        // The size of a rectangle with finite edges can be infinite.
+        static bool IsUsable(RectF64 rect) => !rect.IsEmpty && rect.IsFinite && rect.Size.IsFinite;
+    }
+
     /// <summary>Draws another picture.</summary>
     /// <param name="picture">The picture.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>

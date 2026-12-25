@@ -13,7 +13,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="pixelToClipX">2 divided by the width of the target.</param>
 /// <param name="pixelToClipY">2 divided by the height of the target.</param>
 /// <param name="depthScale">The distance between the depths of two draws, or 0 if nothing is hidden by its depth.</param>
-/// <param name="lastInstance">The number of the last instance, because opaque ones are drawn from the last to the first one.</param>
+/// <param name="lastInstance">
+/// The sum of the first and the last instance of the draw call, because opaque ones are drawn from the last to the first one.
+/// </param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuConstants(float pixelToClipX, float pixelToClipY, float depthScale, int lastInstance)
 {
@@ -44,8 +46,8 @@ internal enum GpuInstanceKind : uint
     /// <summary>A formula whose sides are not horizontal and vertical.</summary>
     TurnedShape = 5,
 
-    /// <summary>A rectangle of whole pixels whose coverage is in the atlas.</summary>
-    Image = 6,
+    /// <summary>A small glyph: a rectangle of whole pixels whose coverage is in the atlas.</summary>
+    Glyph = 6,
 }
 
 /// <summary>A tile whose coverage the GPU computes and keeps in the atlas.</summary>
@@ -109,6 +111,9 @@ internal readonly struct GpuInstance
     /// <summary>The draw (24 bits) and the kind (8).</summary>
     public readonly uint Draw;
 
+    /// <summary>Gets the draw without the kind.</summary>
+    public int DrawIndex => (int)(Draw & (MaxDraws - 1));
+
     private GpuInstance(uint place, uint data, uint first, uint draw)
     {
         Place = place;
@@ -162,14 +167,14 @@ internal readonly struct GpuInstance
     public static GpuInstance CreateShape(int x, int y, int width, int height, int shape, bool isTurned, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
 
-    /// <summary>Creates a rectangle whose coverage is in the atlas.</summary>
+    /// <summary>Creates a small glyph whose coverage is in the atlas.</summary>
     /// <param name="x">Its place from the origin of the draw.</param>
-    /// <param name="y"><inheritdoc cref="CreateImage" path="/param[@name='x']"/></param>
+    /// <param name="y"><inheritdoc cref="CreateGlyph" path="/param[@name='x']"/></param>
     /// <param name="size">Its width, and its height in the upper 16 bits.</param>
     /// <param name="place">Its place in the atlas: x, and y in the upper 16 bits.</param>
     /// <param name="draw">The draw.</param>
-    public static GpuInstance CreateImage(int x, int y, uint size, uint place, int draw)
-        => new((uint)x | ((uint)y << 16), size, place, (uint)draw | ((uint)GpuInstanceKind.Image << 24));
+    public static GpuInstance CreateGlyph(int x, int y, uint size, uint place, int draw)
+        => new((uint)x | ((uint)y << 16), size, place, (uint)draw | ((uint)GpuInstanceKind.Glyph << 24));
 
     /// <summary>Gets whether this is a tile that takes the GPU so long that its coverage is worth a place in the atlas.</summary>
     public bool IsWorthAtlas => Draw >> 24 == (uint)GpuInstanceKind.Edges && ((Data >> 24 & (uint)TileFlags.MayOverlap) != 0 || (Data >> 16 & 0xFF) >= MinAtlasEdges);

@@ -1,6 +1,6 @@
-# Paints: colors and gradients
+# Paints: colors, gradients and images
 
-A `Paint` is what fills a shape or a stroke. It is a color, or it refers to a source of colors such as a `LinearGradient`. Colors and sources become a paint by themselves:
+A `Paint` is what fills a shape or a stroke. It is a color, or it refers to a source of colors: a gradient or an `ImagePattern`. Colors and sources become a paint by themselves:
 
 ```csharp
 recorder.FillRect(card, Colors.SteelBlue);
@@ -55,9 +55,17 @@ var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold
 recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
 ```
 
+## Images
+
+An `ImagePattern` fills a shape with an image, once or as a pattern. See [Images](images.md#patterns-and-images-in-other-shapes).
+
+```csharp
+recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new ImagePattern(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+```
+
 ## What is mixed
 
-`Interpolation` says which numbers are mixed between two colors:
+`Interpolation` says which numbers are mixed between two colors of a gradient:
 
 | Value | What it mixes | When |
 | :--- | :--- | :--- |

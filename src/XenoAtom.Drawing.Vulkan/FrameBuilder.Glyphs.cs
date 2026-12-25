@@ -111,7 +111,7 @@ internal sealed partial class FrameBuilder
             {
                 continue;
             }
-            ref readonly var image = ref GetImage(strike, run.Source, glyphs[i], matrix, ref position, out var place);
+            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, ref position, out var place);
             if (image.Size == 0)
             {
                 continue;
@@ -136,13 +136,13 @@ internal sealed partial class FrameBuilder
                 draw = Draws.Count;
                 Draws.Add(new(color, first + origin, clip));
             }
-            Instances.Add(GpuInstance.CreateImage(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, draw));
+            Instances.Add(GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, draw));
         }
     }
 
     // Rounds the position of a glyph to one that has an image. Where letters follow each other, their distances matter: there are four places
     // within a pixel. In the other direction there is one, so that a line looks the same everywhere, and letters stand on the same row.
-    private ref readonly GlyphImage GetImage(uint strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, ref PointF64 position, out Point32 place)
+    private ref readonly GlyphImage GetGlyph(uint strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, ref PointF64 position, out Point32 place)
     {
         const int shift = 2, unitsPerPixel = 16;
         var isUpright = matrix.M12 == 0 && matrix.M21 == 0;
@@ -209,7 +209,7 @@ internal sealed partial class FrameBuilder
             {
                 return;
             }
-            ref readonly var image = ref GetImage(strike, run.Source, glyphs[i], matrix, ref position, out var place);
+            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, ref position, out var place);
             if (image.Size == 0)
             {
                 continue;
@@ -220,7 +220,7 @@ internal sealed partial class FrameBuilder
             }
             var pixels = Rect32.FromSize(place.X + image.Left, place.Y + image.Top, (int)(image.Size & 0xFFFF), (int)(image.Size >> 16));
             bounds = count == 0 ? pixels : Rect32.Union(bounds, pixels);
-            instances[count++] = GpuInstance.CreateImage(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, 0);
+            instances[count++] = GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, 0);
         }
 
         // From here on, the first pixel is the one of the bounds.

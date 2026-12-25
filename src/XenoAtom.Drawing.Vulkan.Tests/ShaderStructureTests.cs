@@ -19,22 +19,36 @@ public sealed class ShaderStructureTests
         Check<GpuShape>(fragment[3]);
         Check<GpuPaint>(fragment[6]);
         Check<GpuGradientStop>(fragment[7]);
-        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Stride);
+        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Single().Stride);
         var solid = ReadBuffers(CompiledShaders.Shaders.Solid_vert);
         Check<GpuInstance>(solid[0]);
         Check<GpuDraw>(solid[1]);
         Check<GpuClip>(solid[2]);
         Check<GpuPaint>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[6]);
         Check<GpuGradientStop>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[7]);
+        foreach (var paints in new[]
+                 {
+                     ReadBuffers(CompiledShaders.Shaders.ShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.ShapeWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.SolidWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SolidWithImages_frag),
+                 })
+        {
+            // Images are among the paints, and have more members.
+            Assert.AreEqual(2, paints[6].Count());
+            Check<GpuPaint>(paints[6].MinBy(buffer => buffer.Offsets.Length));
+            Check<GpuImage>(paints[6].MaxBy(buffer => buffer.Offsets.Length));
+            Check<GpuGradientStop>(paints[7]);
+        }
         var atlas = ReadBuffers(CompiledShaders.Shaders.Atlas_comp);
         Check<GpuAtlasTile>(atlas[0]);
-        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), atlas[1].Stride);
+        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), atlas[1].Single().Stride);
         foreach (var image in new[] { ReadBuffers(CompiledShaders.Shaders.ImageRead8_comp), ReadBuffers(CompiledShaders.Shaders.ImageReduce16_comp) })
         {
             Check<GpuImageJob>(image[0]);
             Check<GpuImageBlock>(image[1]);
         }
     }
+
+    private static void Check<T>(IEnumerable<(int Stride, int[] Offsets)> buffers) where T : unmanaged => Check<T>(buffers.Single());
 
     private static void Check<T>((int Stride, int[] Offsets) buffer) where T : unmanaged
     {
@@ -46,8 +60,8 @@ public sealed class ShaderStructureTests
         Assert.IsNotEmpty(buffer.Offsets);
     }
 
-    // For each binding, the distance between two elements of its array, and where the members of an element are.
-    private static Dictionary<int, (int Stride, int[] Offsets)> ReadBuffers(ReadOnlySpan<byte> code)
+    // For each binding, the distance between two elements of its array, and where the members of an element are. Two buffers can share a binding.
+    private static ILookup<int, (int Stride, int[] Offsets)> ReadBuffers(ReadOnlySpan<byte> code)
     {
         const int OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpVariable = 59, OpDecorate = 71, OpMemberDecorate = 72;
         const int DecorationArrayStride = 6, DecorationBinding = 33, DecorationOffset = 35;
@@ -83,7 +97,7 @@ public sealed class ShaderStructureTests
         }
 
         // A variable points to a block, whose only member is an array of the elements, or to an image.
-        return bindings.Where(binding => types.ContainsKey(types[variables[binding.Key]][0])).ToDictionary(binding => binding.Value, binding =>
+        return bindings.Where(binding => offsets.ContainsKey(types[variables[binding.Key]][0])).ToLookup(binding => binding.Value, binding =>
         {
             var array = types[types[variables[binding.Key]][0]][0];
             return (strides[array], offsets.TryGetValue(types[array][0], out var members) ? members.Values.ToArray() : []);

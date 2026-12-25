@@ -11,7 +11,7 @@ layout(push_constant) uniform Constants
 {
     vec2 PixelToClip;  // 2 divided by the size of the target
     float DepthScale;  // The distance between the depths of two draws, or 0 if nothing is hidden by its depth
-    uint LastInstance; // Opaque instances are drawn from the last to the first one
+    uint LastInstance; // The first instance of the draw call plus the last one, because opaque ones are drawn from the last to the first
 };
 
 layout(location = 0) flat out vec4 OutColor;
@@ -42,7 +42,7 @@ void main()
     else
     {
         ivec2 first = ivec2(0), size = ivec2(TileSize);
-        if (kind == KindSolid || kind == KindShape || kind == KindImage)
+        if (kind == KindSolid || kind == KindShape || kind == KindGlyph)
         {
             size = ivec2(instance.Data & 0xFFFFu, instance.Data >> 16);
         }
@@ -61,7 +61,7 @@ void main()
         uint slot = instance.Data >> 16;
         index = (slot % AtlasColumns * TileSize) | ((slot / AtlasColumns * TileSize) << 16);
     }
-    else if (kind == KindImage)
+    else if (kind == KindGlyph)
     {
         kind = KindAtlas; // For a pixel, there is no difference
     }

@@ -101,6 +101,34 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    public void Image_GoesOverTheWholeRun()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "MMMMMMM", 20);
+        var matrix = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(3, 4);
+        var bands = new Bitmap(new(4, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]);
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(run, new ImagePattern(bands) { Transform = Matrix3x2F64.CreateScale(30), Filter = ImageFilter.Nearest }, matrix);
+        var expected = DrawReference([(run, Colors.White, matrix)]);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var color = Math.Clamp((int)Math.Floor((i % Width + 0.5 - 3) / 1.5 / 30), 0, 3) switch
+                {
+                    0 => new Vector4(1, 0, 0, 1),
+                    1 => new Vector4(0, 1, 0, 1),
+                    2 => new Vector4(0, 0, 1, 1),
+                    _ => new Vector4(1, 1, 0, 1),
+                };
+                CheckPixel(color * expected[i].W, pixels[i], 0.005, $"Frame {frame}", i);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Clip_CutsGlyphs()
     {
         using var target = new GpuTarget(Width, Height);
@@ -187,7 +215,7 @@ public sealed class GlyphRenderingTests
         }
     }
 
-    private static GlyphRun CreateRun(string font, string text, double size) => CreateRun(new Font(FontFace.Load(TestFonts.GetPath(font)), size), text);
+    internal static GlyphRun CreateRun(string font, string text, double size) => CreateRun(new Font(FontFace.Load(TestFonts.GetPath(font)), size), text);
 
     private static GlyphRun CreateRun(Font font, string text)
     {

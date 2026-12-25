@@ -29,8 +29,8 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     private readonly ImageWriter _writer = new(device, maxLength);
 
     /// <summary>
-    /// Brings the images of a frame to the GPU, before all commands that are submitted later. An image for which there is no memory has no
-    /// page afterwards.
+    /// Brings the images of a frame to the GPU, before all commands that are submitted later. If there is no memory for one, the cache has
+    /// <see cref="ImageCache.HasFailedImages"/>. After an exception, the cache has to forget everything.
     /// </summary>
     /// <param name="cache">The images, after <see cref="ImageCache.EndFrame"/>.</param>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> that is one of the images.</exception>
@@ -42,14 +42,14 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             var page = cache[images[0]].Page;
             if (page is null)
             {
-                images = images[1..]; // There was no memory for its page
+                images = images[1..]; // There was no memory for its page, which it shares with the one before
                 continue;
             }
 
             var count = 1;
             if (page.Texture is null && !TryCreateTexture(page))
             {
-                cache.Leave(page);
+                cache.Fail(page);
             }
             else if (page.IsShared)
             {
@@ -177,7 +177,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
         if (next is null && !TryCreateTexture(page, out next))
         {
-            cache.Leave(page);
+            cache.Fail(page);
             return;
         }
 
