@@ -82,20 +82,22 @@ Color.ToSrgb(colors, colors8);             // Color to ColorRgba8
 
 The values stay in registers. A test reads the machine code of the JIT for each operation and for the loops over many values, on x64 with and without AVX and on ARM64, and fails when one goes through the stack without need. Only the calls of x64 Linux and Windows that are not inlined still pass some values in memory.
 
-Nanoseconds on an Apple M4 Pro, for one value in a loop over 1000:
+Nanoseconds for one value in a loop over 1000, on an Apple M4 Pro (ARM64) and an AMD Ryzen 9 9950X (x64):
 
-| Operation | Time |
-| :--- | ---: |
-| `RectF64.Contains` of a point | 0.48 |
-| `RectF64.Intersect` | 0.73 |
-| `Matrix3x2F64.Transform` of a point | 0.49, with spans about 0.25 |
-| `Matrix3x2F64.TransformBounds` | 1.70 |
-| Product of two matrices | 1.06 |
-| `Matrix3x2F64.TryInvert` | 4.2 |
-| `ColorRgba8` to `Color` | 0.72, with spans 0.51 |
-| `Color` to `ColorRgba8` | 1.39, with spans 1.28 |
-| `Color.Lerp` in linear light | 0.97 |
-| `Color.Lerp` in Oklab | 18 |
-| `Color.Lerp` in encoded sRGB | 68 |
+| Operation | M4 Pro | Ryzen |
+| :--- | ---: | ---: |
+| `RectF64.Contains` of a point | 0.48 | 0.60 |
+| `RectF64.Intersect` | 0.73 | 0.58 |
+| `Matrix3x2F64.Transform` of a point | 0.49, with spans about 0.25 | 0.72, with spans 0.09 |
+| `Matrix3x2F64.TransformBounds` | 1.70 | 1.28 |
+| Product of two matrices | 1.06 | 0.98 |
+| `Matrix3x2F64.TryInvert` | 4.2 | 5.5 |
+| `ColorRgba8` to `Color` | 0.72, with spans 0.51 | 0.71, with spans 0.49 |
+| `Color` to `ColorRgba8` | 1.39, with spans 1.28 | 1.73, with spans 0.57 |
+| `Color.Lerp` in linear light | 0.97 | 1.01 |
+| `Color.Lerp` in Oklab | 18 | 61 |
+| `Color.Lerp` in encoded sRGB | 68 | 94 |
+
+On x64, `Color.ToSrgb` with spans uses AVX-512 or AVX2 if there is one. With AVX2 only, it takes 1.2 ns for each color, and without both 1.6 ns. NativeAOT leaves both out by default: set `IlcInstructionSet` to `native` or to a list to get them.
 
 The other spaces, such as `Color.FromOklch` or `Color.FromDisplayP3`, compute powers or roots with `double`: make such a color once, not for every pixel.

@@ -166,7 +166,13 @@ public sealed class MatrixTests
         }
         Refuses(default);
         Refuses(new(double.NaN, 0, 0, 1, 0, 0));
-        Refuses(new(1, double.NaN, 1, 1, 0, 0));
+        foreach (var number in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            Refuses(new(number, 2, 3, 4, 0, 0));
+            Refuses(new(1, number, 3, 4, 0, 0));
+            Refuses(new(1, 2, number, 4, 0, 0));
+            Refuses(new(1, 2, 3, number, 0, 0));
+        }
         Refuses(new(1, 0, 0, 1, double.PositiveInfinity, 0));
         Refuses(new(double.PositiveInfinity, 1, 1, 1, 0, 0));
         Refuses(Matrix3x2F64.CreateScale(double.PositiveInfinity, 1));

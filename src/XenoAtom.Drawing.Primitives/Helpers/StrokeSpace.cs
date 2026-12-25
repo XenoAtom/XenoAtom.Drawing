@@ -92,18 +92,23 @@ internal struct StrokeSpace
     }
 
     /// <summary>Gives a direction the length 1, also a tiny one whose square is 0.</summary>
+    /// <remarks>
+    /// The rare case is not a method of its own: on x64, its result would come back through memory, and so all results would go there. The next
+    /// one to read them as a vector then waits until both numbers are stored.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF64 Normalize(SizeF64 direction)
     {
-        var length2 = direction.LengthSquared;
-        return length2 < 1e-300 ? NormalizeTiny(direction) : direction * (1 / Math.Sqrt(length2));
-    }
-
-    // The longer side becomes 1 first, so that the square is not 0.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static SizeF64 NormalizeTiny(SizeF64 direction)
-    {
-        direction /= Math.Max(Math.Abs(direction.Width), Math.Abs(direction.Height));
-        return direction * (1 / Math.Sqrt(direction.LengthSquared));
+        double width = direction.Width, height = direction.Height, length2 = direction.LengthSquared;
+        if (length2 < 1e-300)
+        {
+            // The longer side becomes 1 first, so that the square is not 0. No number is NaN here.
+            var longest = double.MaxNative(Math.Abs(width), Math.Abs(height));
+            width /= longest;
+            height /= longest;
+            length2 = width * width + height * height;
+        }
+        var factor = 1 / Math.Sqrt(length2);
+        return new(width * factor, height * factor);
     }
 }

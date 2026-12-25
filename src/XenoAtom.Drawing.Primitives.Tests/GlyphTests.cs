@@ -69,6 +69,23 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Run_KnowsHowFarItsGlyphsDraw()
+    {
+        // In the space of a glyph, to all four sides. A glyph that is not drawn does not count.
+        const uint far = 2;
+        foreach (var box in new RectF64[] { new(0, 0, 40, 1), new(-40, 0, -39, 1), new(0, 0, 1, 40), new(0, -40, 1, 1) })
+        {
+            var font = new IconFont(new PathBuilder().Build(), new PathBuilder().AddRect(new(0.125, -0.5, 0.75, 0)).Build(), new PathBuilder().AddRect(box).Build());
+            var run = new GlyphRun(font, 16, [Square, 0, far, Square], [new(0, 0), new(500, 0), new(5, 0), new(0, 900)]);
+            Assert.AreEqual(40.0, run.ReachOfGlyphs);
+            Assert.AreEqual(0.75, run.Slice(0, 2).ReachOfGlyphs);
+            Assert.AreEqual(0.75, new GlyphRun(font, 16, [far, Square], [new(double.NaN, 0), new(0, 0)]).ReachOfGlyphs);
+        }
+        Assert.AreEqual(0.0, new GlyphRun(s_icons, 16, [0], [new(0, 0)]).ReachOfGlyphs);
+        Assert.AreEqual(0.0, new GlyphRun(s_icons, 16, [], []).ReachOfGlyphs);
+    }
+
+    [TestMethod]
     public void Run_HasParts()
     {
         var run = new GlyphRun(s_icons, 16, [Square, 0, Square, 55], [new(0, 0), new(1, 0), new(200, 0), new(3, 0)]);

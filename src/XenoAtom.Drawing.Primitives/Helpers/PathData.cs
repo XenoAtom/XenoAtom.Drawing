@@ -3,7 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -51,60 +53,70 @@ internal static class PathData
             return true;
         }
 
-        // Control points can be outside of the curve. So first the points on the curves, then what goes beyond them.
-        PointF64 min = points[0], max = points[0];
+        // Control points can be outside of the curve. So first the points on the curves, then what goes beyond them. All numbers are finite
+        // here, so the fast minimum and maximum are exact.
+        var min = GetVector(points[0]);
+        var max = min;
         var index = 0;
         foreach (var verb in verbs)
         {
             index += GetPointCount(verb);
             if (verb != PathVerb.Close)
             {
-                Add(points[index - 1]);
+                var point = GetVector(points[index - 1]);
+                min = Vector128.MinNative(min, point);
+                max = Vector128.MaxNative(max, point);
             }
         }
 
-        index = 0;
-        foreach (var verb in verbs)
+        // Most circles and glyphs have a point where they turn back, so nothing goes beyond.
+        if (RectF64.FromEdges(min, max) != controlBounds)
         {
-            if (verb == PathVerb.Quadratic)
+            index = 0;
+            foreach (var verb in verbs)
             {
-                AddQuadratic(points.Slice(index - 1, 3));
+                if (verb == PathVerb.Quadratic)
+                {
+                    var curve = points.Slice(index - 1, 3);
+                    if (!IsInside(curve[1], min, max))
+                    {
+                        var extremum = GetExtremum(curve);
+                        min = Vector128.MinNative(min, extremum);
+                        max = Vector128.MaxNative(max, extremum);
+                    }
+                }
+                else if (verb == PathVerb.Cubic)
+                {
+                    var curve = points.Slice(index - 1, 4);
+                    if (!IsInside(curve[1], min, max) || !IsInside(curve[2], min, max))
+                    {
+                        var (first, second) = GetExtrema(curve);
+                        min = Vector128.MinNative(min, Vector128.MinNative(first, second));
+                        max = Vector128.MaxNative(max, Vector128.MaxNative(first, second));
+                    }
+                }
+                index += GetPointCount(verb);
             }
-            else if (verb == PathVerb.Cubic)
-            {
-                AddCubic(points.Slice(index - 1, 4));
-            }
-            index += GetPointCount(verb);
         }
-        bounds = new(min, max);
+        bounds = RectF64.FromEdges(min, max);
         return true;
+    }
 
-        void Add(PointF64 point)
-        {
-            min = PointF64.Min(min, point);
-            max = PointF64.Max(max, point);
-        }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<double> GetVector(PointF64 point) => Vector128.Create(point.X, point.Y);
 
-        bool IsInside(PointF64 point) => point.X >= min.X && point.Y >= min.Y && point.X <= max.X && point.Y <= max.Y;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsInside(PointF64 point, Vector128<double> min, Vector128<double> max)
+        => VectorHelper.IsAllTrue(Vector128.GreaterThanOrEqual(GetVector(point), min) & Vector128.LessThanOrEqual(GetVector(point), max));
 
-        void AddQuadratic(ReadOnlySpan<PointF64> curve)
-        {
-            if (!IsInside(curve[1]))
-            {
-                Add(new(QuadraticExtremum(curve[0].X, curve[1].X, curve[2].X), QuadraticExtremum(curve[0].Y, curve[1].Y, curve[2].Y)));
-            }
-        }
+    private static Vector128<double> GetExtremum(ReadOnlySpan<PointF64> curve)
+        => Vector128.Create(QuadraticExtremum(curve[0].X, curve[1].X, curve[2].X), QuadraticExtremum(curve[0].Y, curve[1].Y, curve[2].Y));
 
-        void AddCubic(ReadOnlySpan<PointF64> curve)
-        {
-            if (!IsInside(curve[1]) || !IsInside(curve[2]))
-            {
-                var (x0, x1) = CubicExtrema(curve[0].X, curve[1].X, curve[2].X, curve[3].X);
-                var (y0, y1) = CubicExtrema(curve[0].Y, curve[1].Y, curve[2].Y, curve[3].Y);
-                Add(new(x0, y0));
-                Add(new(x1, y1));
-            }
-        }
+    private static (Vector128<double> First, Vector128<double> Second) GetExtrema(ReadOnlySpan<PointF64> curve)
+    {
+        var (x0, x1) = CubicExtrema(curve[0].X, curve[1].X, curve[2].X, curve[3].X);
+        var (y0, y1) = CubicExtrema(curve[0].Y, curve[1].Y, curve[2].Y, curve[3].Y);
+        return (Vector128.Create(x0, y0), Vector128.Create(x1, y1));
     }
 
     // The value where the curve turns back, or one of its ends if it does not.

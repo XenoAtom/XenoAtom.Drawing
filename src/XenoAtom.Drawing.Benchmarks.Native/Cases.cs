@@ -51,6 +51,14 @@ internal static class Cases
             yield return ($"Points {name}", () => GetPoints(measure));
         }
 
+        foreach (var name in (string[])["Circle", "Text32", "Cubics", "Polyline"])
+        {
+            // A new path, with its bounds.
+            var path = PathData.Create(name);
+            var matrix = Matrix3x2F64.CreateScale(1.5);
+            yield return ($"Transform {name}", () => path.Transform(matrix).Bounds.Left);
+        }
+
         const string icon = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z";
         yield return ("Parse Icon", () => GeometryPath.Parse(icon).Bounds.Left);
         foreach (var name in (string[])["Text32", "Cubics", "Polyline"])
@@ -63,7 +71,7 @@ internal static class Cases
         }
 
         Matrix3x2F64 translation = Matrix3x2F64.CreateTranslation(10.5, 20.25), scale = Matrix3x2F64.CreateScale(1.5) * translation, rotation = Matrix3x2F64.CreateRotation(0.3, new(100, 50));
-        foreach (var count in (int[])[4, 12])
+        foreach (var count in (int[])[4, 12, 1000])
         {
             var points = CreatePoints(count, new(0, 0, 1000, 1000));
             var result = new PointF64[count];
@@ -73,7 +81,7 @@ internal static class Cases
                 yield return ($"{name} {count} F64", () => Transform(matrix, points, result));
                 yield return ($"{name} {count} F32", () => Transform(matrix, points, result32));
             }
-            yield return ($"Bounds {count}", () => RectF64.FromPoints(points).Left);
+            yield return ($"Bounds {count}", () => GetBounds(points));
         }
     }
 
@@ -146,6 +154,16 @@ internal static class Cases
             matrix.Transform(points, result);
         }
         return result[0].X;
+    }
+
+    private static double GetBounds(PointF64[] points)
+    {
+        var sum = 0.0;
+        for (var i = 0; i < 100; i++)
+        {
+            sum += RectF64.FromPoints(points).Left;
+        }
+        return sum;
     }
 
     private static PointF64[] CreatePoints(int count, RectF64 bounds)

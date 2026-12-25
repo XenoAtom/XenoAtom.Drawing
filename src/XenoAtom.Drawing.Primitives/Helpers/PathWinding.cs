@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -19,7 +20,32 @@ internal static class PathWinding
     /// <summary>
     /// Returns the winding number of a path whose numbers are finite. All contours count as closed. A turn from +x to +y is positive.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetWinding(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
+    {
+        // Polylines are at the start of a path, or it has none. To look for them between all verbs makes text slower, also in the same method.
+        return X86Base.IsSupported && VerbHelper.HasManyLines(verbs, 1) ? GetWindingOfPolylines(verbs, points, point) : GetWindingOfContours(verbs, points, point);
+    }
+
+    private static int GetWindingOfPolylines(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
+    {
+        var winding = 0;
+        do
+        {
+            var count = 1 + VerbHelper.CountLines(verbs, 1);
+            if (count < verbs.Length && verbs[count] is PathVerb.Quadratic or PathVerb.Cubic)
+            {
+                break;
+            }
+            winding += GetLines(points[..count], point) + GetLine(points[count - 1], points[0], point);
+            points = points[count..];
+            verbs = verbs[(count < verbs.Length && verbs[count] == PathVerb.Close ? count + 1 : count)..];
+        }
+        while (VerbHelper.HasManyLines(verbs, 1));
+        return winding + GetWindingOfContours(verbs, points, point);
+    }
+
+    private static int GetWindingOfContours(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
     {
         PointF64 start = default, last = default;
         var winding = 0;
@@ -63,6 +89,25 @@ internal static class PathWinding
             last = next;
         }
         return winding + GetLine(last, start, point);
+    }
+
+    /// <summary>Returns the sum of <see cref="GetLine"/> for the lines from each point to the next.</summary>
+    /// <param name="points">The points, at least one.</param>
+    /// <param name="point">The point that the lines go around.</param>
+    public static int GetLines(ReadOnlySpan<PointF64> points, PointF64 point)
+    {
+        // Most lines do not go over the height of the point, and then they do not count.
+        var winding = 0;
+        while (true)
+        {
+            var count = PointKernels.CountOnSide(points, point.Y, points[0].Y <= point.Y);
+            if (count == points.Length)
+            {
+                return winding;
+            }
+            winding += GetLine(points[count - 1], points[count], point);
+            points = points[count..];
+        }
     }
 
     /// <summary>Returns 1 if a line crosses the way from the point to the left upwards, -1 if downwards, and otherwise 0.</summary>
@@ -185,6 +230,13 @@ internal struct WindingCounter(PointF64 point) : ILineSink
 
     public void AddLines(scoped ReadOnlySpan<PointF64> points)
     {
+        if (X86Base.IsSupported && !points.IsEmpty)
+        {
+            Winding += PathWinding.GetLine(_last, points[0], point) + PathWinding.GetLines(points, point);
+            _last = points[^1];
+            return;
+        }
+
         var last = _last;
         var winding = 0;
         foreach (var next in points)

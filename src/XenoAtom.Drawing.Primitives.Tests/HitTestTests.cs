@@ -1,3 +1,4 @@
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
@@ -65,9 +66,10 @@ public sealed class HitTestTests
     {
         // Among small whole numbers, many points are on an edge or at the height of a corner.
         var random = new RandomNumbers(1);
-        for (var round = 0; round < 3000; round++)
+        for (var round = 0; round < 4000; round++)
         {
-            var points = Enumerable.Range(0, 2 + random.NextInt(7)).Select(_ => new PointF64(random.NextSmall(), random.NextSmall())).ToArray();
+            // Many lines have a way of their own.
+            var points = Enumerable.Range(0, 2 + random.NextInt(round < 3000 ? 7 : 40)).Select(_ => new PointF64(random.NextSmall(), random.NextSmall())).ToArray();
             var path = new PathBuilder().MoveTo(points[0]).LinesTo(points.AsSpan(1)).Close().Build();
             for (var i = 0; i < 11 * 11 * 4; i++)
             {
@@ -94,6 +96,44 @@ public sealed class HitTestTests
                 }
             }
             return winding;
+        }
+    }
+
+    [TestMethod]
+    public void ManyLines_AgreeWithOneByOne()
+    {
+        // A path that starts with many lines goes another way than one that starts with a contour of a single line, which contains nothing.
+        var random = new RandomNumbers(8);
+        for (var round = 0; round < 3000; round++)
+        {
+            PointF64 Next() => new(random.NextSmall(), random.NextSmall());
+            PathBuilder path = new(), other = new PathBuilder().MoveTo(Next()).LineTo(Next());
+            for (var i = random.NextInt(4); i >= 0; i--)
+            {
+                var start = Next();
+                var lines = Enumerable.Range(0, random.NextInt(3) == 0 ? random.NextInt(3) : random.NextInt(30)).Select(_ => Next()).ToArray();
+                PointF64 control = Next(), end = Next();
+                var (hasCurve, isClosed) = (random.NextInt(3) == 0, random.NextInt(2) == 0);
+                foreach (var builder in new[] { path, other })
+                {
+                    builder.MoveTo(start).LinesTo(lines);
+                    if (hasCurve)
+                    {
+                        builder.QuadraticTo(control, end).LinesTo(lines);
+                    }
+                    if (isClosed)
+                    {
+                        builder.Close();
+                    }
+                }
+            }
+            GeometryPath first = path.Build(), second = other.Build();
+            for (var i = 0; i < 50; i++)
+            {
+                var point = Next() * 0.5;
+                var expected = PathWinding.GetWinding(second.Verbs, second.Points, point);
+                Assert.AreEqual(expected, PathWinding.GetWinding(first.Verbs, first.Points, point), $"Round {round} at {point}");
+            }
         }
     }
 

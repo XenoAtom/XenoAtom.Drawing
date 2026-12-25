@@ -136,14 +136,10 @@ public static class PathFlattener
                     break;
 
                 case PathVerb.Line:
-                    var end = i + 1;
-                    while (end < verbs.Length && verbs[end] == PathVerb.Line)
-                    {
-                        end++;
-                    }
-                    writer.AddLines(ref sink, points.Slice(index, end - i), matrix);
-                    index += end - i;
-                    i = end - 1;
+                    var count = VerbHelper.CountLines(verbs, i);
+                    writer.AddLines(ref sink, points.Slice(index, count), matrix);
+                    index += count;
+                    i += count - 1;
                     break;
 
                 case PathVerb.Quadratic:

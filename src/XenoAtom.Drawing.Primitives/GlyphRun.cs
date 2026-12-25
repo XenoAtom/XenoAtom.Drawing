@@ -23,7 +23,7 @@ public sealed class GlyphRun
     private readonly int _start;
 
     // Found when somebody asks. Two threads may both do the work, but they find the same.
-    private volatile object? _bounds;
+    private volatile Extent? _extent;
 
     /// <summary>Creates a run.</summary>
     /// <param name="source">What gives the shapes of the glyphs.</param>
@@ -85,7 +85,10 @@ public sealed class GlyphRun
     /// Gets a rectangle around everything that the glyphs draw. This is not the size of a line of text, and it is empty if there is nothing to
     /// see. The source is asked for each glyph the first time.
     /// </summary>
-    public RectF64 Bounds => (RectF64)(_bounds ??= FindBounds());
+    public RectF64 Bounds => (_extent ??= FindExtent()).Bounds;
+
+    // How far a glyph draws from its origin at most, in the space of a glyph. With this, a renderer can skip most of a long run by the positions.
+    internal double ReachOfGlyphs => (_extent ??= FindExtent()).ReachOfGlyphs;
 
     /// <summary>Returns a part of the run, such as one of its lines. It shares the memory, and its positions stay the same.</summary>
     /// <param name="start">The index of the first glyph.</param>
@@ -98,17 +101,30 @@ public sealed class GlyphRun
         return count == Count ? this : new(this, start, count);
     }
 
-    private object FindBounds()
+    private Extent FindExtent()
     {
         var bounds = default(RectF64);
+        var reach = 0.0;
         var positions = Positions;
         for (var i = 0; i < positions.Length; i++)
         {
             if (positions[i].IsFinite)
             {
-                bounds = RectF64.Union(bounds, (Source.GetBounds(Glyphs[i]) * Size).Offset(positions[i] - default(PointF64)));
+                var box = Source.GetBounds(Glyphs[i]);
+                bounds = RectF64.Union(bounds, (box * Size).Offset(positions[i] - default(PointF64)));
+                var reachOfGlyph = Math.Max(Math.Max(-box.Left, box.Right), Math.Max(-box.Top, box.Bottom));
+                if (reachOfGlyph > reach) // Not for NaN
+                {
+                    reach = reachOfGlyph;
+                }
             }
         }
-        return bounds;
+        return new(bounds, reach);
+    }
+
+    private sealed class Extent(RectF64 bounds, double reachOfGlyphs)
+    {
+        public readonly RectF64 Bounds = bounds;
+        public readonly double ReachOfGlyphs = reachOfGlyphs;
     }
 }
