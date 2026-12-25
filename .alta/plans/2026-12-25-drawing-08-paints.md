@@ -72,6 +72,18 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 - **An opaque gradient uses the depth** like an opaque color: its whole pixels are drawn first, from front to back, and hide what is below. A gradient is opaque if all its colors are, and its opacity is 1.
 - **The place in a gradient** is computed for each pixel from its coordinates in the target, not interpolated over a quad, so tiles of the same shape cannot differ. A gradient that repeats far away from its start counts again from a near one, because a `float` has too few digits.
 
+What scenes with colors only pay for it, on an Apple M4 Pro, `main` without paints and then with them, in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes |
+| :--- | --: | --: | --: | --: | --: |
+| Building a frame where nothing changed, in µs (`FrameBenchmarks`) | 30.6 → 30.9 | 29.8 → 29.8 | 181 → 179 | 256 → 238 | 522 → 547, then 559 → 540 |
+| The GPU, with a depth, all changed, in ms (`scenes --gpu`) | 0.504 → 0.501 | 0.298 → 0.298 | 0.593 → 0.592 | 0.898 → 0.900 | 0.485 → 0.484 |
+| The GPU, without a depth, in ms | 0.532 → 0.531 | 0.661 → 0.661 | 0.386 → 0.387 | 0.908 → 0.905 | 0.540 → 0.539 |
+
+- `Icons` and `Map` on the CPU are from the last version. The other numbers are from the steps just before it: the CPU before the draws of paths were written only once, the GPU before the fixes for tiny opacities.
+- The numbers of the CPU are the mean of 2 to 4 processes, those of the GPU of 3. On the CPU, they differ by up to 5 % from one process to the next in the last two scenes, in both directions, so a smaller change cannot be seen there.
+- A struct with the color and the source of a command made a frame 4 % slower in `Dashboard` and `List`, because it went through memory. The command itself is passed now, with its picture and its matrix.
+
 ## Not in this plan
 
 Shaders written by users, 3D transforms with perspective, meshes. Leave no trap for them, but build nothing.
