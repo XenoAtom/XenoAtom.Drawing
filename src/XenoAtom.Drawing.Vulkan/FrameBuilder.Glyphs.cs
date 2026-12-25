@@ -17,8 +17,7 @@ internal sealed partial class FrameBuilder
     // How far an image can be from the position of its glyph, with its size.
     private const int ReachOfImages = 2048;
 
-    // Rounding, the fit and the subpixels change less than two pixels around a glyph.
-    private const int RoomOfGlyphs = 2;
+    private const int RoomOfGlyphs = PictureContent.RoomOfGlyphs;
 
     // Of longer runs, often only a part is visible.
     private const int MaxGlyphsOfKeptRuns = 1 << 10;

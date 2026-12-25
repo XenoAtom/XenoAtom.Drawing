@@ -1,0 +1,315 @@
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests;
+using XenoAtom.Drawing.Text;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>What a <see cref="RandomScene"/> can have, besides shapes in one color.</summary>
+[Flags]
+public enum RandomSceneParts
+{
+    None = 0,
+    Gradients = 1,
+    Images = 2,
+    Text = 4,
+    Shadows = 8,
+    Clips = 16,
+    Layers = 32,
+    Modes = 64,
+    Seamless = 128,
+    Pictures = 256,
+    All = 511,
+}
+
+/// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
+internal sealed class RandomScene
+{
+    private const int MaxDepth = 3;
+
+    private static readonly Lazy<GlyphRun[]> s_runs = new(() =>
+        [.. from size in (double[])[9, 12.5, 24, 70] select GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv 0123", size)]);
+
+    private readonly Random _random;
+    private readonly Size32 _size;
+    private readonly RandomSceneParts _parts;
+    private readonly WritableBitmap _live;
+    private readonly ImageSource[] _images;
+    private readonly Group _root = new() { Kind = GroupKind.Root };
+
+    /// <summary>Creates a scene.</summary>
+    /// <param name="seed">The same number gives the same scene, with the same changes.</param>
+    /// <param name="size">The pixels where the objects are. Some reach beyond them.</param>
+    /// <param name="count">The number of objects.</param>
+    /// <param name="parts">What it can have.</param>
+    public RandomScene(int seed, Size32 size, int count, RandomSceneParts parts)
+    {
+        (_random, _size, _parts) = (new(seed), size, parts);
+        _live = new(TestImages.CreateSmooth(_random, new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight));
+        _images =
+        [
+            _live, TestImages.CreateSmooth(_random, new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque),
+            TestImages.CreateRandom(_random, new(7, 5), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
+        ];
+        for (var i = 0; i < count; i++)
+        {
+            _root.Items.Add(CreateItem(0));
+        }
+    }
+
+    /// <summary>Draws all objects.</summary>
+    public void Record(PictureRecorder recorder) => _root.Draw(recorder);
+
+    /// <summary>Changes one thing, somewhere.</summary>
+    /// <returns>What has changed, for messages.</returns>
+    public string Change()
+    {
+        var (group, depth) = (_root, 0);
+        while (true)
+        {
+            group.Picture = null;
+            var inner = group.Items.OfType<Group>().ToArray();
+            if (inner.Length == 0 || _random.Next(2) == 0)
+            {
+                break;
+            }
+            (group, depth) = (inner[_random.Next(inner.Length)], depth + 1);
+        }
+        var (items, index) = (group.Items, _random.Next(group.Items.Count));
+        switch (_random.Next(8))
+        {
+            case 0 or 1 when items.Count > 1:
+                items.RemoveAt(index);
+                return $"removed {index} from {group.Kind}";
+            case 2 when items.Count > 1:
+                var other = _random.Next(items.Count);
+                (items[index], items[other]) = (items[other], items[index]);
+                return $"swapped {index} and {other} in {group.Kind}";
+            case 3 when group.Kind != GroupKind.Root:
+                SetValues(group);
+                return $"changed {group.Kind}";
+            case 4 or 5 when Has(RandomSceneParts.Images):
+                var part = TestImages.CreateRandom(_random, new(_random.Next(1, 9), _random.Next(1, 9)), _live.Format, _live.Alpha);
+                _live.Write(Rect32.FromSize(_random.Next(_live.Width - part.Width), _random.Next(_live.Height - part.Height), part.Width, part.Height), part.Pixels, part.Stride);
+                return "wrote to the bitmap";
+            case 6 when items.Count > 1:
+                items[index] = CreateItem(depth);
+                return $"replaced {index} in {group.Kind}";
+            default:
+                items.Insert(index, CreateItem(depth));
+                return $"added {index} to {group.Kind}";
+        }
+    }
+
+    private bool Has(RandomSceneParts parts) => (_parts & parts) != 0;
+
+    private double Next(double from, double to) => from + _random.NextDouble() * (to - from);
+
+    private PointF64 NextPoint() => new(Next(-10, _size.Width + 10), Next(-10, _size.Height + 10));
+
+    private Color NextColor() => Color.FromLinear((float)Next(0, 1), (float)Next(0, 1), (float)Next(0, 1), _random.Next(2) == 0 ? 1 : (float)Next(0, 1));
+
+    private RectF64 NextRect(PointF64 center, double size)
+    {
+        var (width, height) = (Next(1, size), Next(1, size));
+        var rect = new RectF64(center.X - width, center.Y - height, center.X + width, center.Y + height);
+        return _random.Next(2) == 0 ? new(Math.Round(rect.Left), Math.Round(rect.Top), Math.Round(rect.Right), Math.Round(rect.Bottom)) : rect;
+    }
+
+    private GeometryPath NextPath(PointF64 center, double size)
+    {
+        var path = new PathBuilder().MoveTo(Near());
+        for (var i = _random.Next(2, 7); i > 0; i--)
+        {
+            _ = _random.Next(2) == 0 ? path.LineTo(Near()) : path.CubicTo(Near(), Near(), Near());
+        }
+        return path.Close().Build();
+
+        PointF64 Near() => new(center.X + Next(-size, size), center.Y + Next(-size, size));
+    }
+
+    private Paint NextPaint(PointF64 center, double size)
+    {
+        if (Has(RandomSceneParts.Images) && _random.Next(5) == 0)
+        {
+            return new ImagePattern(_images[_random.Next(_images.Length)])
+            {
+                Transform = Matrix3x2F64.CreateScale(Next(0.2, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
+                TileX = (ImageTile)_random.Next(3),
+                TileY = (ImageTile)_random.Next(3),
+            };
+        }
+        if (!Has(RandomSceneParts.Gradients) || _random.Next(2) == 0)
+        {
+            return NextColor();
+        }
+        var stops = new GradientStop[_random.Next(2, 5)];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            stops[i] = new((double)i / (stops.Length - 1), NextColor());
+        }
+        var spread = (GradientSpread)_random.Next(3);
+        return _random.Next(3) switch
+        {
+            0 => new LinearGradient(new(center.X - Next(0, size), center.Y), new(center.X + Next(1, size), center.Y + Next(-size, size)), stops) { Spread = spread },
+            1 => new RadialGradient(center, Next(1, size), stops) { Spread = spread },
+            _ => new SweepGradient(center, stops) { Spread = spread },
+        };
+    }
+
+    // Around a point, so that the object stays near its place.
+    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(5) switch
+    {
+        0 => Matrix3x2F64.CreateTranslation(_random.Next(-20, 20), _random.Next(-20, 20)),
+        1 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateRotation(Next(-0.5, 0.5)) * Matrix3x2F64.CreateScale(Next(0.5, 1.5)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
+        _ => Matrix3x2F64.Identity,
+    };
+
+    private Item CreateItem(int depth)
+    {
+        GroupKind[] kinds =
+        [
+            .. Has(RandomSceneParts.Clips) ? (GroupKind[])[GroupKind.ClipRect, GroupKind.ClipPath, GroupKind.ClipOut] : [],
+            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
+            .. Has(RandomSceneParts.Pictures) ? (GroupKind[])[GroupKind.Picture] : [],
+        ];
+        if (depth == MaxDepth || kinds.Length == 0 || _random.Next(3) != 0)
+        {
+            return new Shape { DrawShape = CreateShape() };
+        }
+        var group = new Group { Kind = kinds[_random.Next(kinds.Length)] };
+        SetValues(group);
+        for (var i = _random.Next(1, 5); i > 0; i--)
+        {
+            group.Items.Add(CreateItem(depth + 1));
+        }
+        return group;
+    }
+
+    private void SetValues(Group group)
+    {
+        var center = NextPoint();
+        group.Rect = NextRect(center, 100);
+        group.Path = NextPath(center, 150);
+        group.Matrix = NextMatrix(center);
+        group.Options = new()
+        {
+            Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
+            BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
+            IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
+        };
+        group.Picture = null;
+    }
+
+    private Action<PictureRecorder> CreateShape()
+    {
+        var center = NextPoint();
+        var size = _random.Next(4) == 0 ? 120 : 30;
+        var (rect, paint, matrix) = (NextRect(center, size), NextPaint(center, size), NextMatrix(center));
+        var stroke = new Stroke(_random.Next(4) == 0 ? 0 : Next(0.5, 8)) { Join = (LineJoin)_random.Next(3), Cap = (LineCap)_random.Next(3), Dashes = _random.Next(4) == 0 ? [3, 2] : [] };
+        var kind = _random.Next(14);
+        if (kind is 9 or 10 && !Has(RandomSceneParts.Text) || kind is 11 or 12 && !Has(RandomSceneParts.Images) || kind == 13 && !Has(RandomSceneParts.Shadows))
+        {
+            kind = _random.Next(9);
+        }
+        switch (kind)
+        {
+            case 0 or 1:
+                return recorder => recorder.FillRect(rect, paint, matrix);
+            case 2:
+                var rounded = new RoundedRectF64(rect, new SizeF64(Next(0, 20), Next(0, 20)));
+                return recorder => recorder.FillRoundedRect(rounded, paint, matrix);
+            case 3:
+                return recorder => recorder.FillEllipse(rect, paint, matrix);
+            case 4:
+                return recorder => recorder.StrokeRect(rect, stroke, paint, matrix);
+            case 5:
+                var to = _random.Next(2) == 0 ? new(rect.Right, rect.Top) : rect.BottomRight;
+                return recorder => recorder.StrokeLine(rect.TopLeft, to, stroke, paint, matrix);
+            case 6 or 7:
+                var (path, fillRule) = (NextPath(center, size), (FillRule)_random.Next(2));
+                return recorder => recorder.Fill(path, fillRule, paint, matrix);
+            case 8:
+                var line = NextPath(center, size);
+                return recorder => recorder.Stroke(line, stroke, paint, matrix);
+            case 9 or 10:
+                var run = s_runs.Value[_random.Next(s_runs.Value.Length)];
+                matrix *= Matrix3x2F64.CreateTranslation(center.X - 40, center.Y);
+                return recorder => recorder.DrawGlyphs(run, paint, matrix);
+            case 11 or 12:
+                var image = _images[_random.Next(_images.Length)];
+                var options = new ImageOptions { Opacity = _random.Next(2) == 0 ? 1 : 0.6f, Filter = (ImageFilter)_random.Next(2), Center = _random.Next(3) == 0 ? new(2, 2, 4, 3) : null };
+                return recorder => recorder.DrawImage(image, rect, options, matrix);
+            default:
+                var shadow = new Shadow { Color = NextColor(), Offset = new(Next(-5, 5), Next(-5, 5)), Blur = Next(0, 25), Spread = Next(-3, 3), IsInner = _random.Next(3) == 0 };
+                return recorder => recorder.DrawShadow(new(rect, new SizeF64(6, 6)), shadow, matrix);
+        }
+    }
+
+    private enum GroupKind
+    {
+        Root,
+        ClipRect,
+        ClipPath,
+        ClipOut,
+        Layer,
+        Picture,
+    }
+
+    private abstract class Item
+    {
+        public abstract void Draw(PictureRecorder recorder);
+    }
+
+    private sealed class Shape : Item
+    {
+        public required Action<PictureRecorder> DrawShape;
+
+        public override void Draw(PictureRecorder recorder) => DrawShape(recorder);
+    }
+
+    private sealed class Group : Item
+    {
+        public required GroupKind Kind;
+        public readonly List<Item> Items = [];
+        public RectF64 Rect;
+        public GeometryPath? Path;
+        public Matrix3x2F64 Matrix;
+        public LayerOptions Options;
+
+        /// <summary>The items, until one of them changes.</summary>
+        public Picture? Picture;
+
+        public override void Draw(PictureRecorder recorder)
+        {
+            if (Kind == GroupKind.Picture)
+            {
+                if (Picture is null)
+                {
+                    var inner = new PictureRecorder();
+                    DrawItems(inner);
+                    Picture = inner.Finish();
+                }
+                recorder.Draw(Picture);
+                recorder.Draw(Picture, Matrix);
+                return;
+            }
+            using var scope = Kind switch
+            {
+                GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
+                GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
+                GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
+                GroupKind.Layer => recorder.Layer(Options),
+                _ => default,
+            };
+            DrawItems(recorder);
+        }
+
+        private void DrawItems(PictureRecorder recorder)
+        {
+            foreach (var item in Items)
+            {
+                item.Draw(recorder);
+            }
+        }
+    }
+}

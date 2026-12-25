@@ -105,4 +105,9 @@ public readonly struct RenderOptions
     /// other. The precise way goes through a target with 16-bit floats, which takes 12 bytes more for each pixel, and more time.
     /// </summary>
     public bool IsPrecise { get; init; }
+
+    /// <summary>Gets whether a picture looks the same with other options.</summary>
+    internal bool HasSameLook(in RenderOptions other)
+        => Transform == other.Transform && Background == other.Background && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
+           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
 }

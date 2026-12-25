@@ -11,7 +11,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 
 ## Steps
 
-- [ ] **Partial redraws.** `Render` takes the area that changed. An image that was shown three frames ago lacks the changes of three frames. So the renderer keeps the changed areas of the last frames, unites those that the age of the image (plan 3) asks for, clears that area and draws all that meets it, in order. When the history is too short or the age is 0, it draws everything. A helper compares two pictures and gives the area that differs; a live bitmap adds its own. The test compares with full redraws, with images in another order, a new size, and frames that were dropped.
+- [ ] **Partial redraws.** A `RedrawHistory` compares each frame with the one before, and gives the area that an image of the window lacks. `Render` takes this area and only changes its pixels, to exactly those of a full redraw. [Steps and decisions](#partial-redraws).
 - [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix.
 - [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks/readme.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. The first run on Windows says that this translation is not why gradients and images are slower than with Skia: [what it has shown, and what the next run must confirm](#the-gpu-on-windows).
 - [ ] **Speed without a profile.** NativeAOT has no profile of the JIT, so small methods stay calls in hot loops. With `DOTNET_TieredPGO=0`, text takes 1.8 times as long to flatten and dashes 1.6 times (plan 4, task `6tr7`). Run all benchmarks both ways, with a mix of inputs, find the calls in the machine code, and inline what helps. Then compare with a program that NativeAOT compiled. The flattener, the stroker and the other primitives come first, in a session of their own. Done on ARM64 and x64: the kernels for points, the flattener, the stroker, the hit tests, `PathMeasure` and reading SVG, with the numbers and the way to measure in [plan 2](2026-12-25-drawing-02-paths.md). The colors are done on x64. Still open: a test of the machine code, then the tiles, the colors on ARM64 and the codecs.
@@ -26,6 +26,23 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [ ] **No task is left open.** The tasks that sessions proposed while they built these plans are done, in this repository and in XenoAtom.Interop.
 - [ ] **Ready for x64.** The primitives are measured and optimized on an AMD Ryzen 9 9950X ([plan 1](2026-12-25-drawing-01-values.md), [plan 2](2026-12-25-drawing-02-paths.md)). All other numbers in the plans are from an Apple M4 Pro, and the CI only shows that the tests pass on x64. After this plan, the user runs everything on an x64 machine and optimizes there if needed. One command, `all`, runs all benchmarks, and all scenes on each GPU, and writes one file. It finds new benchmarks, scenes and renderers by itself. [One page](../../doc/benchmarks/readme.md) says how to run it, how to read the file, and what to look at first. The tests of the renderer run on the GPU that the variable `XENOATOM_DRAWING_GPU` names. Still open: the numbers of this Mac beside the page, and how long the whole run takes.
 - [ ] **First packages.** Version 0.1.0 of all four on nuget.org, published by the tag `0.1.0` through `ci.yml`, which NuGet trusts. Installed and used by a project outside of the repository.
+
+## Partial redraws
+
+- [x] A pixel gets the same number when its coverage comes from edges as when it comes from the atlas. Before, the second frame of a picture could differ from the first by one step.
+- [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
+- [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
+- [ ] `RenderOptions.Area` in the renderer for Vulkan.
+- [ ] A render pass that only loads and stores the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0. In a trial on the Apple M4 Pro, a caret in `Editor` took 0.122 ms of the GPU with it, and 0.173 ms without it. A full redraw took 0.215 ms.
+- [ ] The renderer for the CPU. Until then, it refuses a background or an area.
+
+**What was decided**
+
+- **The history is a class of its own**, not a part of a renderer. So both renderers and a program with its own drawing can use it, and a program can skip a frame that changes nothing.
+- **It has the last 8 frames.** For an older image, or one whose content is undefined, the area is everything.
+- **An area has at most 4 rectangles.** Two become one if this adds at most 16,384 pixels.
+- **What is the same must be the same object:** paths, glyph runs, gradients, images and pictures. Everything else is compared by its value.
+- **An area without a background is an error,** because the old pixels would show through.
 
 ## The GPU on Windows
 

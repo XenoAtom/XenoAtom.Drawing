@@ -1,0 +1,693 @@
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with this name
+
+/// <summary>Tests which pixels <see cref="RedrawHistory"/> wants to be drawn again.</summary>
+[TestClass]
+public sealed class RedrawHistoryTests
+{
+    private static readonly Size32 s_size = new(2000, 1000);
+    private static readonly GeometryPath s_star = new PathBuilder().AddPolygon([new(0, 0), new(100, 40), new(0, 80), new(60, 0), new(60, 80)]).Build();
+
+    private static Matrix3x2F64 Move(double x, double y) => Matrix3x2F64.CreateTranslation(x, y);
+
+    [TestMethod]
+    public void AWindowWithSeveralImages_AlwaysShowsTheLastFrame()
+    {
+        // Each pixel of an image has the number of the change that it shows.
+        var random = new Random(3);
+        for (var run = 0; run < 60; run++)
+        {
+            var history = new RedrawHistory();
+            var size = new Size32(random.Next(1, 24), random.Next(1, 24));
+            var content = new int[32, 32];
+            var images = new (int[,] Pixels, Size32 Size, int LastFrame)[random.Next(1, run % 3 == 0 ? 12 : 5)];
+            Array.Fill(images, (new int[32, 32], default, -1));
+            var (shown, partial) = (0, 0);
+            for (var frame = 1; frame <= 200; frame++)
+            {
+                if (random.Next(40) == 0)
+                {
+                    size = new(random.Next(1, 24), random.Next(1, 24));
+                }
+                for (var changes = random.Next(4); changes > 0; changes--)
+                {
+                    Change(frame);
+                }
+
+                // Often the images come one after the other, but not always.
+                ref var image = ref images[random.Next(5) == 0 ? random.Next(images.Length) : frame % images.Length];
+                var age = image.LastFrame < 0 || image.Size != size || random.Next(50) == 0 ? 0 : shown - image.LastFrame + 1;
+                var area = history.GetArea(size, age);
+                if (random.Next(6) == 0)
+                {
+                    // Nobody sees this frame, and maybe the program never draws it.
+                    if (random.Next(2) == 0)
+                    {
+                        Draw(image.Pixels, area);
+                        image.LastFrame = -1;
+                    }
+                    continue;
+                }
+                Draw(image.Pixels, area);
+                partial += area.IsEverything ? 0 : 1;
+                if (random.Next(4) == 0)
+                {
+                    // Too late for this frame, but not for the next one
+                    Change(frame);
+                }
+                else
+                {
+                    for (var y = 0; y < size.Height; y++)
+                    {
+                        for (var x = 0; x < size.Width; x++)
+                        {
+                            Assert.AreEqual(content[x, y], image.Pixels[x, y], $"Run {run}, frame {frame}, age {age}, pixel {x}, {y}, area {area}");
+                        }
+                    }
+                }
+                history.EndFrame();
+                shown++;
+                (image.Size, image.LastFrame) = (size, shown);
+            }
+            Assert.IsGreaterThan(images.Length > RedrawHistory.MaxAge ? 0 : 40, partial, $"Run {run}, {images.Length} images");
+
+            void Change(int number)
+            {
+                var (x, y) = (random.Next(32), random.Next(32));
+                var rect = new Rect32(x, y, Math.Min(32, x + random.Next(6)), Math.Min(32, y + random.Next(6)));
+                history.Add(rect);
+                for (var i = rect.Top; i < rect.Bottom; i++)
+                {
+                    for (var j = rect.Left; j < rect.Right; j++)
+                    {
+                        content[j, i] = number;
+                    }
+                }
+            }
+
+            void Draw(int[,] pixels, PixelArea area)
+            {
+                for (var i = 0; i < area.Count; i++)
+                {
+                    var rect = Rect32.Intersect(area[i], new(0, 0, size.Width, size.Height));
+                    Assert.IsTrue(area.IsEverything || rect == area[i], "The area is outside of the target.");
+                    for (var y = rect.Top; y < rect.Bottom; y++)
+                    {
+                        for (var x = rect.Left; x < rect.Right; x++)
+                        {
+                            pixels[x, y] = content[x, y];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void WithoutAKnownImage_EverythingIsDrawn()
+    {
+        var history = new RedrawHistory();
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+        history.EndFrame();
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
+        foreach (var age in (int[])[0, -1, int.MinValue, 3, RedrawHistory.MaxAge + 1, int.MaxValue])
+        {
+            Assert.IsTrue(history.GetArea(s_size, age).IsEverything, $"{age}");
+        }
+
+        // The frame before had everything, also for an image that did not see it.
+        Assert.IsTrue(history.GetArea(s_size, 2).IsEverything);
+        for (var i = 0; i < 20; i++)
+        {
+            history.EndFrame();
+        }
+        Assert.IsTrue(history.GetArea(s_size, RedrawHistory.MaxAge).IsEmpty);
+        Assert.IsTrue(history.GetArea(s_size, RedrawHistory.MaxAge + 1).IsEverything);
+        Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEverything);
+        history.EndFrame();
+        history.Add(new Rect32(-5, -5, 5000, 5000));
+        Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEverything, "All pixels of the target are everything.");
+        history.EndFrame();
+        history.Add(new Rect32(2000, 0, 5000, 5000));
+        Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEmpty, "This is outside.");
+    }
+
+    [TestMethod]
+    public void TheSameContent_ChangesNothing()
+    {
+        var path = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(50, 0)).LineTo(new(0, 50)).Close().Build();
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        var bitmap = new Bitmap(new(2, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[8]);
+        var pattern = new ImagePattern(bitmap);
+        var recorder = new PictureRecorder();
+        Record();
+        var kept = recorder.Finish();
+        CheckNothing(Record);
+        CheckNothing(() =>
+        {
+            recorder.Draw(kept);
+            recorder.Draw(kept, Move(100, 100));
+        });
+
+        // A finished picture and a recorder with the same content are the same too.
+        var history = new RedrawHistory();
+        Record();
+        history.Update(recorder, default);
+        recorder.Clear();
+        history.GetArea(s_size, 0);
+        history.EndFrame();
+        Record();
+        history.Update(recorder.Finish(), default);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
+
+        void Record()
+        {
+            recorder.FillRect(new(0, 0, 100, 100), Colors.Red);
+            recorder.FillRoundedRect(new(new(0, 0, 100, 100), new SizeF64(5, 6)), gradient);
+            recorder.FillRoundedRect(new(new(0, 0, 100, 100), new SizeF64(1, 2), new SizeF64(3, 4), new SizeF64(5, 6), new SizeF64(7, 8)), Colors.Red, Move(3, 4));
+            recorder.StrokeEllipse(new(10, 10, 60, 50), new Stroke(3) { Dashes = [1, 2] }, Colors.Teal);
+            recorder.StrokeLine(new(0, 0), new(100, 50), new Stroke(2), Colors.Gold);
+            recorder.Fill(path, FillRule.EvenOdd, pattern);
+            using (recorder.Clip(path, Move(4, 4)))
+            using (recorder.ClipOut(new RectF64(10, 10, 20, 20)))
+            {
+                recorder.DrawImage(bitmap, new(0, 0, 200, 100));
+                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { Center = new(1, 0, 2, 1), Opacity = 0.5f });
+                using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply }))
+                {
+                    recorder.FillRect(new(0, 0, 50, 50), Colors.Red);
+                    recorder.FillEllipse(new(0, 0, 50, 50), Colors.Blue);
+                }
+            }
+        }
+
+        void CheckNothing(Action record)
+        {
+            var history = new RedrawHistory();
+            for (var i = 0; i < 4; i++)
+            {
+                recorder.Clear();
+                record();
+                history.Update(recorder, default);
+                var area = history.GetArea(s_size, 1);
+                Assert.IsTrue(i == 0 ? area.IsEverything : area.IsEmpty, $"Frame {i}: {area}");
+                history.EndFrame();
+            }
+            recorder.Clear();
+        }
+    }
+
+    [TestMethod]
+    public void OneChange_IsAroundItsObject()
+    {
+        // Each case has one object between others, before and after.
+        RectF64 rect = new(500, 300, 600, 400);
+        Check("color", new(498, 298, 602, 402), r => r.FillRect(rect, Colors.Red), r => r.FillRect(rect, Colors.Blue));
+        Check("opacity", new(498, 298, 602, 402), r => r.FillRect(rect, Colors.Red), r => r.FillRect(rect, Colors.Red.WithAlpha(0.5f)));
+        Check("added", new(498, 298, 602, 402), _ => { }, r => r.FillEllipse(rect, Colors.Red));
+        Check("removed", new(498, 298, 602, 402), r => r.FillEllipse(rect, Colors.Red), _ => { });
+        Check("moved", new(498, 298, 612, 402), r => r.FillEllipse(rect, Colors.Red), r => r.FillEllipse(rect, Colors.Red, Move(10, 0)));
+        Check("other kind", new(498, 298, 602, 402), r => r.FillRect(rect, Colors.Red), r => r.FillEllipse(rect, Colors.Red));
+        Check("rule", new(498, 298, 602, 382), r => r.Fill(s_star, FillRule.EvenOdd, Colors.Red, Move(500, 300)), r => r.Fill(s_star, FillRule.NonZero, Colors.Red, Move(500, 300)));
+        Check("clip", new(500, 300, 550, 400), r => Clip(r, new(500, 300, 540, 400)), r => Clip(r, new(500, 300, 550, 400)));
+        Check("order", new(498, 298, 602, 402), r => { r.FillRect(rect, Colors.Red); r.FillEllipse(rect, Colors.Blue); }, r => { r.FillEllipse(rect, Colors.Blue); r.FillRect(rect, Colors.Red); });
+
+        // A stroke reaches beyond its path, also at a corner with a long miter. Its matrix makes it wider.
+        Check("stroke", new(488, 288, 612, 412), r => r.StrokeRect(rect, new Stroke(20), Colors.Red), r => r.StrokeRect(rect, new Stroke(20), Colors.Blue));
+        Check("wide stroke", new(484, 284, 616, 416), r => r.StrokeLine(new(50, 30), new(60, 40), new Stroke(2), Colors.Red, Matrix3x2F64.CreateScale(10)), _ => { }, tolerance: 20);
+
+        // A kept picture, and what is in it
+        Check("picture", new(498, 298, 602, 402), r => r.Draw(GetPicture(Colors.Red), Move(480, 280)), r => r.Draw(GetPicture(Colors.Blue), Move(480, 280)));
+        Check("picture that moves", new(458, 258, 1512, 912), r => r.Draw(GetPicture(Colors.Red), Move(460, 260)), r => r.Draw(GetPicture(Colors.Red), Move(470, 270)), tolerance: 60);
+        Check("layer", new(498, 298, 602, 402), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.5f, Colors.Blue));
+        Check("opacity of a layer", new(448, 248, 652, 452), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.6f, Colors.Red));
+
+        void Clip(PictureRecorder recorder, RectF64 clip)
+        {
+            using (recorder.Clip(clip))
+            {
+                recorder.FillRect(rect, Colors.Red);
+            }
+        }
+
+        static Picture GetPicture(Color color)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, 1000, 600), Colors.White);
+            recorder.FillRect(new(20, 20, 120, 120), color);
+            recorder.FillRect(new(900, 20, 1000, 600), Colors.Gold);
+            return recorder.Finish();
+        }
+
+        void Layer(PictureRecorder recorder, float opacity, Color color)
+        {
+            using (recorder.Layer(opacity))
+            {
+                recorder.FillRect(new(450, 250, 650, 450), Colors.White);
+                recorder.FillRect(rect, color);
+                recorder.FillEllipse(new(450, 250, 650, 450), Colors.Gold);
+            }
+        }
+
+        // The area has all of the expected pixels, and not many more.
+        static void Check(string name, Rect32 expected, Action<PictureRecorder> before, Action<PictureRecorder> after, int tolerance = 2)
+        {
+            var area = GetArea(Record(before), Record(after), default);
+            Assert.AreEqual(1, area.Count, $"{name}: {area}");
+            Assert.IsTrue(area[0].Contains(expected) && expected.Inflate(tolerance).Contains(area[0]), $"{name}: {area} instead of {expected}");
+
+            Picture Record(Action<PictureRecorder> record)
+            {
+                var recorder = new PictureRecorder();
+                recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+                for (var i = 0; i < 20; i++)
+                {
+                    recorder.FillEllipse(new(i * 100, 0, i * 100 + 50, 1000), Colors.Teal);
+                }
+                record(recorder);
+                for (var i = 0; i < 20; i++)
+                {
+                    recorder.FillEllipse(new(0, i * 50, 2000, i * 50 + 20), Colors.Red.WithAlpha(0.1f));
+                }
+                return recorder.Finish();
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ChangesFarFromEachOther_StayApart()
+    {
+        var recorder = new PictureRecorder();
+        var area = GetArea(Record(0, 0), Record(1, 1), default);
+        Assert.AreEqual(2, area.Count);
+        Assert.IsTrue(new Rect32(5, 5, 25, 45).Contains(area[0]), $"{area}");
+        Assert.IsTrue(new Rect32(1895, 965, 2000, 1000).Contains(area[1]), $"{area}");
+
+        Picture Record(int caret, int clock)
+        {
+            recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+            if (caret != 0)
+            {
+                recorder.FillRect(new(10, 10, 12, 40), Colors.Black);
+            }
+            for (var i = 0; i < 300; i++)
+            {
+                recorder.FillRect(new(0, i * 3, 2000, i * 3 + 1), Colors.Teal);
+            }
+            recorder.FillRect(new(1900, 970, 1990, 990), clock == 0 ? Colors.Red : Colors.Blue);
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void AModeThatReachesOut_ChangesEverythingInItsClip()
+    {
+        var recorder = new PictureRecorder();
+        Assert.IsTrue(GetArea(Record(Colors.Red, false), Record(Colors.Red, false), default).IsEmpty);
+
+        // Another shape in the layer changes only its pixels, but another opacity changes all that the layer hides.
+        var area = GetArea(Record(Colors.Red, false), Record(Colors.Blue, false), default);
+        Assert.IsTrue(new Rect32(95, 95, 155, 155).Contains(area[0]), $"{area}");
+        Assert.IsTrue(GetArea(Record(Colors.Red, false), Record(Colors.Red, false, 0.5f), default).IsEverything);
+        area = GetArea(Record(Colors.Red, true), Record(Colors.Red, true, 0.5f), default);
+        Assert.AreEqual(1, area.Count);
+        Assert.AreEqual(new Rect32(50, 50, 400, 300), area[0]);
+
+        // Without any mode, the renderer can take another way for all pixels.
+        Assert.IsTrue(GetArea(Record(Colors.Red, true), Record(null, true), default).IsEverything);
+
+        Picture Record(Color? color, bool hasClip, float opacity = 1)
+        {
+            recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+            using (recorder.Clip(hasClip ? new RectF64(50, 50, 400, 300) : new RectF64(-1e9, -1e9, 1e9, 1e9)))
+            {
+                if (color is { } value)
+                {
+                    using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.SourceIn, Opacity = opacity }))
+                    {
+                        recorder.FillRect(new(100, 100, 150, 150), value);
+                        recorder.FillRect(new(200, 100, 250, 150), Colors.Gold);
+                    }
+                }
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void OtherOptions_ChangeEverything()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+        var picture = recorder.Finish();
+        RenderOptions options = new() { Transform = Matrix3x2F64.CreateScale(2), Background = Colors.White };
+        Assert.IsTrue(GetArea(picture, picture, options).IsEmpty);
+        foreach (var other in (RenderOptions[])[options with { Transform = Matrix3x2F64.CreateScale(2.01) }, options with { Background = Colors.Black }, options with { Background = null },
+                     options with { BlendSpace = BlendSpace.EncodedSrgb }, options with { TextWeightCorrection = 0.5 }, options with { IsSmallTextFitted = false },
+                     options with { SubpixelOrder = SubpixelOrder.Rgb }, options with { IsPrecise = true }])
+        {
+            Assert.IsTrue(GetArea(picture, picture, options, other).IsEverything);
+        }
+
+        // A matrix that draws nothing
+        Assert.IsTrue(GetArea(picture, picture, options with { Transform = Matrix3x2F64.CreateScale(double.NaN) }).IsEverything);
+    }
+
+    [TestMethod]
+    public void OnlyTheWrittenPixels_OfABitmapChange()
+    {
+        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, new(0, 0, 100, 100));
+        var inner = recorder.Finish();
+        recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+        recorder.Draw(inner, Matrix3x2F64.CreateScale(4) * Move(100, 200));
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(new(1000, 0, 1100, 1000), Colors.White);
+            recorder.DrawImage(bitmap, new(1000, 0, 1025, 25));
+        }
+        recorder.FillEllipse(new(1500, 500, 1600, 600), new ImagePattern(bitmap));
+        var picture = recorder.Finish();
+
+        var history = new RedrawHistory();
+        for (var i = 0; i < 2; i++)
+        {
+            history.Update(picture, default);
+            history.GetArea(s_size, 1);
+            history.EndFrame();
+        }
+        history.Update(picture, default);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
+
+        using (bitmap.Write(new(50, 50, 60, 52)))
+        {
+        }
+        history.Update(picture, default);
+        var area = history.GetArea(s_size, 1);
+        history.EndFrame();
+        Assert.IsTrue(Contains(area, new(300, 400, 340, 408)), $"{area}");
+        Assert.IsTrue(Contains(area, new(1012, 12, 1016, 14)), $"{area}");
+        Assert.IsTrue(Contains(area, new(1500, 500, 1600, 600)), $"{area}");
+        Assert.IsFalse(Contains(area, new(100, 200, 101, 201)), $"{area}");
+        Assert.IsFalse(Contains(area, new(1050, 500, 1051, 501)), $"{area}");
+        history.Update(picture, default);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
+
+        // This thread cannot read what it writes. Afterwards nobody knows what has changed.
+        using (bitmap.Write())
+        {
+        }
+        using (bitmap.Read())
+        {
+            Assert.Throws<InvalidOperationException>(() => history.Update(picture, default));
+        }
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+    }
+
+    [TestMethod]
+    public void AKeptPictureWithABitmap_CanHaveAnotherPlaceInTheList()
+    {
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var pattern = new ImagePattern(bitmap);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, new(100, 100, 110, 110));
+        var kept = recorder.Finish();
+        var history = new RedrawHistory();
+        for (var i = 0; i < 20; i++)
+        {
+            // The objects before it are others in each frame.
+            for (var k = 0; k < i * 7 % 5; k++)
+            {
+                recorder.FillEllipse(new(500, 500, 510, 510), pattern);
+            }
+            recorder.Draw(kept);
+            using (bitmap.Write(new(2, 2, 4, 4)))
+            {
+            }
+            history.Update(recorder, default);
+            recorder.Clear();
+            var area = history.GetArea(s_size, 1);
+            history.EndFrame();
+            Assert.IsTrue(area.IsEverything == (i == 0) && Contains(area, new(102, 102, 104, 104)), $"Frame {i}: {area}");
+        }
+    }
+
+    [TestMethod]
+    public void MoreChangesThanTheHistoryOfABitmap_ChangeAllOfIt()
+    {
+        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, new(0, 0, 100, 100));
+        var picture = recorder.Finish();
+        var history = new RedrawHistory();
+        history.Update(picture, default);
+        history.Update(picture, default);
+        history.GetArea(s_size, 1);
+        history.EndFrame();
+        for (var i = 0; i < 40; i++)
+        {
+            using (bitmap.Write(new(0, 0, 1, 1)))
+            {
+            }
+            _ = bitmap.Revision;
+        }
+        history.Update(picture, default);
+        Assert.IsTrue(Contains(history.GetArea(s_size, 1), new(0, 0, 100, 100)));
+    }
+
+    [TestMethod]
+    public void ManyChanges_AreEverything()
+    {
+        var recorder = new PictureRecorder();
+        var area = GetArea(Record(0), Record(1), default);
+        Assert.IsTrue(area.IsEverything);
+
+        // In a picture of its own, it is all of this picture.
+        area = GetArea(Draw(Record(0)), Draw(Record(1)), default);
+        Assert.AreEqual(1, area.Count);
+        Assert.IsTrue(area[0].Contains(new Rect32(100, 0, 199, 301)) && new Rect32(95, 0, 210, 310).Contains(area[0]), $"{area}");
+
+        Picture Record(double x)
+        {
+            for (var i = 0; i < 3000; i++)
+            {
+                recorder.FillRect(new(x + i % 99, i * 0.1, x + i % 99 + 1, i * 0.1 + 1), Colors.Red);
+            }
+            return recorder.Finish();
+        }
+
+        Picture Draw(Picture picture)
+        {
+            recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+            recorder.Draw(picture, Move(100, 0));
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void PicturesThatDrawEachOther_EndInTime()
+    {
+        // 2^63 rectangles, which differ or have an image that can change
+        var bitmap = new WritableBitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var (first, second, live) = (Create(r => r.FillRect(new(0, 0, 1, 1), Colors.Red)), Create(r => r.FillRect(new(0, 0, 1, 1), Colors.Blue)), Create(r => r.DrawImage(bitmap, new(0, 0, 1, 1))));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.IsTrue(GetArea(first, second, default).IsEverything);
+        Assert.IsTrue(GetArea(live, live, default).IsEverything);
+        var area = GetArea(CreateLayers(Colors.Red), CreateLayers(Colors.Blue), default);
+        Assert.IsTrue(area is { IsEverything: false, Count: 1 } && area[0].Contains(new Rect32(0, 0, 10, 10)), $"{area}");
+        Assert.IsLessThan(20, watch.Elapsed.TotalSeconds);
+
+        static Picture Create(Action<PictureRecorder> record)
+        {
+            var recorder = new PictureRecorder();
+            record(recorder);
+            var picture = recorder.Finish();
+            for (var i = 1; i < Picture.MaxDepth; i++)
+            {
+                recorder.Draw(picture);
+                recorder.Draw(picture, Move(1, 1));
+                picture = recorder.Finish();
+            }
+            return picture;
+        }
+
+        static Picture CreateLayers(Color color)
+        {
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < 10_000; i++)
+            {
+                recorder.Layer(0.99f);
+                recorder.FillRect(new(0, 0, 10, 10), color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void ARecorder_CanBeUsedAgainAfterTheCall()
+    {
+        var recorder = new PictureRecorder();
+        var history = new RedrawHistory();
+        for (var i = 0; i < 10; i++)
+        {
+            recorder.Clear();
+            Record(i);
+            history.Update(recorder, default);
+
+            // The next pictures in the same memory
+            recorder.Clear();
+            for (var j = 0; j < 50; j++)
+            {
+                recorder.FillEllipse(new(j, j, j + 500, j + 500), Colors.Red, Move(j, 0));
+            }
+            var area = history.GetArea(s_size, 1);
+            history.EndFrame();
+            if (i > 0)
+            {
+                Assert.AreEqual(1, area.Count, $"{area}");
+                Assert.IsTrue(area[0].Contains(new Rect32(i * 10 - 10, 100, i * 10 + 2, 130)) && area[0].Width < 24, $"{area}");
+            }
+        }
+
+        void Record(int caret)
+        {
+            recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+            using (recorder.Layer(0.9f))
+            using (recorder.Clip(new RectF64(0, 0, 1000, 1000)))
+            {
+                recorder.FillRect(new(caret * 10, 100, caret * 10 + 2, 130), Colors.Black);
+                recorder.FillRect(new(0, 500, 1000, 700), Colors.Gold, Move(1, 0));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Frames_AllocateNothing(bool isRecorder)
+    {
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 100; i++)
+        {
+            recorder.StrokeRect(new(i, i, i + 50, i + 50), new Stroke(1), Colors.Red, Move(i, 0));
+        }
+        var control = recorder.Finish();
+        Picture[] pictures = [Record(0).Finish(), Record(1).Finish()];
+        var history = new RedrawHistory();
+        for (var i = 0; i < 2; i++)
+        {
+            Frame(i);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 2; i < 40; i++)
+        {
+            Frame(i);
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Frame(int i)
+        {
+            using (bitmap.Write(new(i % 8, 0, 9, 9)))
+            {
+            }
+            if (isRecorder)
+            {
+                history.Update(Record(i % 2), default);
+            }
+            else
+            {
+                history.Update(pictures[i % 2], default);
+            }
+            history.GetArea(s_size, 1 + i % 3);
+            history.EndFrame();
+        }
+
+        PictureRecorder Record(int state)
+        {
+            recorder.Clear();
+            recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+            recorder.Draw(control);
+            recorder.DrawImage(bitmap, new(0, 0, 100, 100));
+            using (recorder.Layer(0.5f))
+            using (recorder.Clip(new RectF64(0, 0, 100, 100)))
+            {
+                recorder.FillRect(new(0, 0, 200, 200), state == 0 ? Colors.Red : Colors.Blue);
+                recorder.Draw(control, Move(50, state));
+            }
+            return recorder;
+        }
+    }
+
+    [TestMethod]
+    public void TheHistory_LetsGoOfOldObjects()
+    {
+        var recorder = new PictureRecorder();
+        var history = new RedrawHistory();
+        var paths = new[] { Add(false), Add(true), Add(false), Add(true) };
+        recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+        history.Update(recorder, default);
+        recorder.Clear();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.AreEqual(0, paths.Count(path => path.IsAlive));
+        GC.KeepAlive(history);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        WeakReference Add(bool isFinished)
+        {
+            var path = new PathBuilder().AddPolygon([new(0, 0), new(100, 40), new(0, 80)]).Build();
+            recorder.Fill(path, Colors.Red);
+            recorder.Fill(s_star, Colors.Red);
+            recorder.Fill(path, Colors.Blue);
+            if (isFinished)
+            {
+                history.Update(recorder.Finish(), default);
+            }
+            else
+            {
+                history.Update(recorder, default);
+                recorder.Clear();
+            }
+            return new(path);
+        }
+    }
+
+    [TestMethod]
+    public void Null_Throws()
+    {
+        var history = new RedrawHistory();
+        Assert.Throws<ArgumentNullException>(() => history.Update((Picture)null!, default));
+        Assert.Throws<ArgumentNullException>(() => history.Update((PictureRecorder)null!, default));
+    }
+
+    private static bool Contains(PixelArea area, Rect32 rect)
+    {
+        for (var i = 0; i < area.Count; i++)
+        {
+            if (area[i].Contains(rect))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // What has to be drawn when a window shows the first picture, and then the second one.
+    private static PixelArea GetArea(Picture before, Picture after, in RenderOptions options) => GetArea(before, after, options, options);
+
+    private static PixelArea GetArea(Picture before, Picture after, in RenderOptions options, in RenderOptions optionsAfter)
+    {
+        var history = new RedrawHistory();
+        history.Update(before, options);
+        history.GetArea(s_size, 0);
+        history.EndFrame();
+        history.Update(after, optionsAfter);
+        return history.GetArea(s_size, 1);
+    }
+}
