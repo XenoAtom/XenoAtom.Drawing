@@ -72,8 +72,9 @@ internal static class PngDecoder
                 // Only at its end, the decompression compares its checksum.
                 stream.ReadByte();
             }
-            catch (InvalidDataException e)
+            catch (Exception e) when (e is InvalidDataException or IOException)
             {
+                // The file is in memory, so an IOException comes only from zlib, such as when it wants a dictionary.
                 throw PngHeader.Damaged("Its pixels cannot be decompressed.", e);
             }
         }

@@ -242,6 +242,19 @@ public sealed class PngTests
     }
 
     [TestMethod]
+    public void Pixels_ThatNeedADictionary()
+    {
+        // zlib can start with a dictionary that both sides know. PNG has none.
+        var file = TestImages.CreateSmooth(new Random(8), new(9, 9), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight).Encode(PngEncodeOptions.Default);
+        var start = file.AsSpan().IndexOf("IDAT"u8);
+        var length = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(start - 4));
+        Assert.AreEqual(0x78, file[start + 4]);
+        file[start + 5] = 0xBB;
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(start + 4 + length), Crc32.Compute(file.AsSpan(start, length + 4)));
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file)).Error);
+    }
+
+    [TestMethod]
     public void Checksums_AreChecked()
     {
         // One wrong bit anywhere in the header or in the compressed pixels is found, and so is a wrong checksum of the pixels themselves.
