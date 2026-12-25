@@ -4,7 +4,6 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -24,7 +23,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// The color target has a format with sRGB, such as <see cref="PixelFormat.B8_G8_R8_A8_UNorm_SRgb"/>, or one with floats, which get linear
 /// light. Other formats with 8, 10 or 16 bits, such as <see cref="PixelFormat.B8_G8_R8_A8_UNorm"/>, get the numbers of sRGB. Because the GPU
 /// cannot blend these in linear light, the picture is first drawn into another target, unless <see cref="RenderOptions.BlendSpace"/> says
-/// that the numbers themselves are mixed.
+/// that the numbers themselves are mixed. For a target without floats, the numbers of a color are clipped to the range from 0 to 1 before that.
 /// </para>
 /// </remarks>
 public sealed class VulkanRenderer : IDisposable
@@ -54,6 +53,7 @@ public sealed class VulkanRenderer : IDisposable
     private int _lastNewEdges;
     private int _framesOfAtlas;
     private bool _hasFailed;
+    private bool _isDisposed;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device.</param>
@@ -96,8 +96,14 @@ public sealed class VulkanRenderer : IDisposable
 
     /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
     /// <remarks>
-    /// The command buffer can be submitted later, more than once, or never. Afterwards it has the framebuffer, with the viewport and the
-    /// scissor of all its pixels, but another pipeline and other resources than before.
+    /// <para>
+    /// The command buffer can be submitted later, more than once, or never, also after the renderer is disposed. Only what the renderer
+    /// prepares for its tiles is submitted at once, with commands of its own.
+    /// </para>
+    /// <para>
+    /// If the picture draws something, the command buffer has the framebuffer afterwards, with the viewport and the scissor of all its pixels,
+    /// but another pipeline and other resources than before.
+    /// </para>
     /// </remarks>
     /// <param name="commands">The command buffer, which is recording.</param>
     /// <param name="framebuffer">Where to draw.</param>
@@ -107,6 +113,8 @@ public sealed class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
     /// </exception>
+    /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
+    /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -123,6 +131,8 @@ public sealed class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
     /// </exception>
+    /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
+    /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
@@ -132,6 +142,11 @@ public sealed class VulkanRenderer : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        if (_isDisposed)
+        {
+            return;
+        }
+        _isDisposed = true;
         foreach (var pipelines in _pipelines.Values)
         {
             pipelines.Solid?.Dispose();
@@ -159,6 +174,7 @@ public sealed class VulkanRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
         var target = framebuffer.OutputDescription;
         if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
         {
@@ -168,6 +184,8 @@ public sealed class VulkanRenderer : IDisposable
         {
             throw new ArgumentException($"The format {target.ColorAttachments[0].Format} of the color target is not supported.", nameof(framebuffer));
         }
+
+        _targets.BeginFrame();
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
@@ -316,8 +334,7 @@ public sealed class VulkanRenderer : IDisposable
     // Blends a whole picture over what is in its target.
     private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion)
     {
-        ref var pipeline = ref CollectionsMarshal.GetValueRefOrAddDefault(_convertPipelines, framebuffer.OutputDescription, out var exists);
-        if (!exists)
+        if (!_convertPipelines.TryGetValue(framebuffer.OutputDescription, out var pipeline))
         {
             pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
                 BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
@@ -325,11 +342,12 @@ public sealed class VulkanRenderer : IDisposable
             {
                 PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
             });
+            _convertPipelines.Add(framebuffer.OutputDescription, pipeline);
         }
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
         commands.SetFullScissorRects();
-        commands.SetPipeline(pipeline!);
+        commands.SetPipeline(pipeline);
         commands.PushConstant(ShaderStages.Fragment, (int)conversion);
         commands.SetGraphicsResources(0, source);
         commands.Draw(4, 1, 0, 0);
@@ -337,8 +355,7 @@ public sealed class VulkanRenderer : IDisposable
 
     private Pipelines GetPipelines(OutputDescription output)
     {
-        ref var pipelines = ref CollectionsMarshal.GetValueRefOrAddDefault(_pipelines, output, out var exists);
-        if (!exists)
+        if (!_pipelines.TryGetValue(output, out var pipelines))
         {
             // What comes later has a larger depth. A shape does not blend its edges over its own inside.
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
@@ -347,6 +364,7 @@ public sealed class VulkanRenderer : IDisposable
             pipelines = new(
                 hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders) : null,
                 CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders));
+            _pipelines.Add(output, pipelines);
         }
         return pipelines;
 

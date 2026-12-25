@@ -176,12 +176,16 @@ public sealed class BlendingTests
 
         // A format with numbers up to 1 clips the color, and then takes the half.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
-        Assert.AreEqual(new ColorRgba8(255, 0, 0, 255), pixels[15 * Width + 15]);
-        var half = pixels[15 * Width + 20];
-        Assert.IsInRange(187, 188, (int)half.R); // 187.516
-        Assert.AreEqual((0, 0, 255), (half.G, half.B, half.A));
-        Assert.AreEqual(new ColorRgba8(0, 255, 0, 255), pixels[15 * Width + 35]);
+        foreach (var options in (RenderOptions[])[default, s_precise, s_encoded])
+        {
+            var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            Assert.AreEqual(new ColorRgba8(255, 0, 0, 255), pixels[15 * Width + 15]);
+            var half = pixels[15 * Width + 20];
+            var expected = options.BlendSpace == BlendSpace.EncodedSrgb ? 127 : 187; // 127.5 and 187.516, rounded up or down
+            Assert.IsInRange(expected, expected + 1, (int)half.R);
+            Assert.AreEqual((0, 0, 255), (half.G, half.B, half.A));
+            Assert.AreEqual(new ColorRgba8(0, 255, 0, 255), pixels[15 * Width + 35]);
+        }
     }
 
     [TestMethod]
@@ -212,6 +216,24 @@ public sealed class BlendingTests
             Assert.AreEqual(new ColorRgba8(red, 0, 0, 255), target.Submit<ColorRgba8>(commands)[10]);
         }
         recordings.ForEach(recording => recording.Commands.Dispose());
+    }
+
+    [TestMethod]
+    public void WorkingTargetWithoutAUse_IsFreed()
+    {
+        using var targets = new WorkingTargets(GpuTarget.Device);
+        targets.BeginFrame();
+        var old = targets.Get(Width, Height, PixelFormat.R16_G16_B16_A16_Float);
+        var used = targets.Get(Width + 1, Height, PixelFormat.R16_G16_B16_A16_Float);
+        for (var frame = 0; frame < WorkingTargets.MaxAge; frame++)
+        {
+            targets.BeginFrame();
+            Assert.AreSame(used, targets.Get(Width + 1, Height, PixelFormat.R16_G16_B16_A16_Float));
+        }
+        Assert.IsFalse(old.Texture.IsDisposed);
+        targets.BeginFrame();
+        Assert.IsTrue(old.Texture.IsDisposed && old.Framebuffer.IsDisposed);
+        Assert.IsFalse(used.Texture.IsDisposed);
     }
 
     [TestMethod]

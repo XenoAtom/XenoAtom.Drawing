@@ -15,15 +15,38 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
     // Windows with other sizes can take turns.
     private const int MaxCount = 4;
 
+    // How many frames a target is kept without a use. A window that was closed or has another size now does not need it again.
+    internal const int MaxAge = 120;
+
     private readonly GraphicsDevice _device = device;
 
     // The last one was used last.
     private readonly List<WorkingTarget> _targets = [];
 
+    private long _frame;
+
+    /// <summary>Says that a frame begins, whether it needs a target or not.</summary>
+    public void BeginFrame()
+    {
+        _frame++;
+        while (_targets.Count > 0 && _targets[0].LastFrame < _frame - MaxAge)
+        {
+            RemoveFirst();
+        }
+    }
+
     /// <summary>Gets a target with a depth.</summary>
     public WorkingTarget Get(uint width, uint height, PixelFormat format)
     {
-        var index = _targets.FindIndex(target => target.Texture.Width == width && target.Texture.Height == height && target.Texture.Format == format);
+        var index = _targets.Count - 1;
+        for (; index >= 0; index--)
+        {
+            var texture = _targets[index].Texture;
+            if (texture.Width == width && texture.Height == height && texture.Format == format)
+            {
+                break;
+            }
+        }
         WorkingTarget result;
         if (index >= 0)
         {
@@ -34,11 +57,11 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
         {
             if (_targets.Count == MaxCount)
             {
-                _targets[0].Dispose();
-                _targets.RemoveAt(0);
+                RemoveFirst();
             }
             result = new(_device, width, height, format);
         }
+        result.LastFrame = _frame;
         _targets.Add(result);
         return result;
     }
@@ -51,6 +74,12 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
             target.Dispose();
         }
         _targets.Clear();
+    }
+
+    private void RemoveFirst()
+    {
+        _targets[0].Dispose();
+        _targets.RemoveAt(0);
     }
 }
 
@@ -70,6 +99,9 @@ internal sealed class WorkingTarget : IDisposable
     public Texture Texture { get; }
 
     public Framebuffer Framebuffer { get; }
+
+    /// <summary>Gets or sets the last frame that used it.</summary>
+    public long LastFrame { get; set; }
 
     /// <inheritdoc />
     public void Dispose()
