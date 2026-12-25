@@ -18,6 +18,9 @@ internal struct GlyphImage
     /// <summary>The <see cref="Size"/> of a glyph that is too large.</summary>
     public const uint LargeSize = uint.MaxValue;
 
+    /// <summary>The <see cref="Size"/> of a glyph that has colors of its own, in <see cref="TileCache.Paintings"/>.</summary>
+    public const uint PaintingSize = uint.MaxValue - 1;
+
     /// <summary>The place in the atlas: x, and y in the upper 16 bits.</summary>
     public uint Place;
 
@@ -38,6 +41,9 @@ internal struct GlyphImage
 
     /// <summary>Gets whether the glyph is too large for an image. Then, nothing else is known.</summary>
     public readonly bool IsLarge => Size == LargeSize;
+
+    /// <summary>Gets whether the glyph is a painting. Then, nothing else is known.</summary>
+    public readonly bool IsPainting => Size == PaintingSize;
 }
 
 // The glyphs. Small ones have an image in the atlas from the first frame on, because a text draws the same letters again and again. The others
@@ -64,6 +70,10 @@ internal sealed partial class TileCache
     // Missing and oversized glyphs take no pixels, but their keys still take memory. Limit the table even within one frame.
     private const int MaxImages = 1 << 18;
     private static readonly GlyphImage s_useTiles = new() { Place = GlyphImage.NoPlace, Size = GlyphImage.LargeSize };
+    private static readonly GlyphImage s_usePainting = new() { Place = GlyphImage.NoPlace, Size = GlyphImage.PaintingSize };
+
+    /// <summary>Gets the glyphs that have colors of their own.</summary>
+    public GlyphPaintings Paintings { get; } = new();
 
     /// <summary>Gets whether some images need <see cref="MakeTiles"/>.</summary>
     public bool HasWaitingImages => _waitingImages.Count > 0;
@@ -106,7 +116,7 @@ internal sealed partial class TileCache
         if (_images.Count >= MaxImages && !_imageIndices.ContainsKey(key))
         {
             IsAtlasFull = true;
-            return ref s_useTiles;
+            return ref (IsPainting(source, glyph) ? ref s_usePainting : ref s_useTiles);
         }
         ref var index = ref _imageIndices.GetValueRefOrAddDefault(key, out var exists);
         if (!exists)
@@ -157,6 +167,11 @@ internal sealed partial class TileCache
         return isFitted ? new GlyphFit(source, matrix.M22).GetBounds(bounds) : bounds;
     }
 
+    /// <summary>Gets whether a glyph is in <see cref="Paintings"/>. A painting that cannot be recorded is drawn as an outline.</summary>
+    /// <param name="source">What paints it.</param>
+    /// <param name="glyph">The number of the glyph.</param>
+    public bool IsPainting(GlyphSource source, uint glyph) => source.GetKind(glyph) == GlyphKind.Painting && Paintings.Get(source, glyph, Colors.Black) is not null;
+
     private static int GetPartCount(SubpixelOrder order) => order == SubpixelOrder.None ? 1 : 3;
 
     private void AddImage(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, GlyphLook look)
@@ -164,6 +179,11 @@ internal sealed partial class TileCache
         const int maxDistance = 1 << 10;
         _images.Add(new() { Place = GlyphImage.NoPlace });
         ref var image = ref _images.UnsafeGetRefAt(_images.Count - 1);
+        if (IsPainting(source, glyph))
+        {
+            image.Size = GlyphImage.PaintingSize;
+            return;
+        }
         var bounds = matrix.TransformBounds(GetBounds(source, glyph, matrix, look.IsFitted));
         if (bounds.IsEmpty || !bounds.IsFinite)
         {

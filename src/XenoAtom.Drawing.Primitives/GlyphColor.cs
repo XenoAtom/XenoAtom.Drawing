@@ -23,7 +23,10 @@ public readonly struct GlyphColor
     /// <param name="alpha">What to multiply its alpha with, from 0 to 1.</param>
     public static GlyphColor FromText(float alpha) => new(alpha);
 
-    /// <summary>Gets whether this is the color of the text. A text with a gradient uses that one here.</summary>
+    /// <summary>
+    /// Gets whether this is the color of the text. It is always one color: if a gradient paints the text, the one of its first stop, and if an
+    /// image paints it, black. Then, its alpha is the opacity of the paint.
+    /// </summary>
     public bool IsTextColor { get; }
 
     /// <summary>Gets the alpha. If <see cref="IsTextColor"/>, multiply the one of the text with it.</summary>
