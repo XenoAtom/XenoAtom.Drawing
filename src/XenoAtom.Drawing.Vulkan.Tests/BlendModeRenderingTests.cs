@@ -315,6 +315,100 @@ public sealed class BlendModeRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void APathWithAMode_ChangesNothingBesideIt(bool hasSecondColor)
+    {
+        // The path ends inside of its last tiles. What is below them, but not below the path, stays.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        var path = new PathBuilder().AddPolygon(new(4, 4), new(70, 4), new(80, 24), new(4, 24)).Build();
+        var wrong = new List<string>();
+        foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination) && !mode.ReachesOut()))
+        {
+            var pixels = Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                recorder.Fill(path, Colors.Orange);
+            });
+            AddWrongPixels(wrong, mode.ToString(), pixels, new Rect32(4, 4, 80, 24), _ => s_below.ToPremultiplied());
+        }
+        Assert.IsEmpty(wrong, string.Join("\n", wrong));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TwoPathsWithAMode_DoNotChangeEachOther(bool hasSecondColor)
+    {
+        // Nothing of the second path is near the first one, so they share a pass and its copies. But its last tiles reach over the first one.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        var first = new PathBuilder().AddPolygon(new(4, 33), new(70, 33), new(80, 60), new(4, 60)).Build();
+        var second = new PathBuilder().AddPolygon(new(4, 4), new(70, 4), new(80, 24), new(4, 24)).Build();
+        var wrong = new List<string>();
+        foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination) && !mode.ReachesOut()))
+        {
+            foreach (var hasBackground in (bool[])[true, false])
+            {
+                var alone = DrawPaths(first);
+                var passes = renderer.Layers.Passes.Length;
+                var both = DrawPaths(first, second);
+                Assert.AreEqual(passes, renderer.Layers.Passes.Length, $"{mode}, {hasBackground}");
+                AddWrongPixels(wrong, $"{mode}, {hasBackground}", both, new Rect32(4, 4, 80, 24), i => alone[i]);
+
+                Vector4[] DrawPaths(params ReadOnlySpan<GeometryPath> paths)
+                {
+                    var recorder = new PictureRecorder();
+                    if (hasBackground)
+                    {
+                        recorder.FillRect(s_view, s_below);
+                    }
+                    foreach (var path in paths)
+                    {
+                        using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                        recorder.Fill(path, Colors.Orange);
+                    }
+                    return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                }
+            }
+        }
+        Assert.IsEmpty(wrong, string.Join("\n", wrong));
+    }
+
+    [TestMethod]
+    public void RandomPathsWithAMode_ChangeNothingBesideThem()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(5);
+        var wrong = new List<string>();
+        for (var i = 0; i < 600; i++)
+        {
+            // Some are in a clip that ends between two pixels, which divides the coverage by its share, and some in a clip with tiles of its own.
+            var points = new PointF64[5];
+            foreach (ref var point in points.AsSpan())
+            {
+                point = new(random.Next(5, 65), random.Next(5, 45));
+            }
+            var path = new PathBuilder().AddPolygon(points).Build();
+            var pixels = path.Bounds.RoundOut();
+            var clip = new RectF64(pixels.Left - random.Next(0, 4), pixels.Top - random.Next(0, 4), pixels.Right + random.Next(0, 12), pixels.Bottom + random.Next(0, 12));
+            var clipPath = new PathBuilder().AddPolygon(new(clip.Left + random.Next(0, 9), clip.Top), new(clip.Right, clip.Top), new(clip.Right, clip.Bottom), new(clip.Left, clip.Bottom)).Build();
+            var actual = Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                using var scope = (i % 3) switch { 0 => default, 1 => recorder.Clip(clip), _ => recorder.Clip(clipPath) };
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Darken });
+                recorder.Fill(path, Colors.Orange);
+            });
+            AddWrongPixels(wrong, $"Path {i}", actual, pixels, _ => s_below.ToPremultiplied());
+        }
+        Assert.IsEmpty(wrong, $"{wrong.Count} wrong paths\n" + string.Join("\n", wrong.Take(4)));
+    }
+
+    [TestMethod]
     public void APicture_IsNoGroup_AndALayerIsOne()
     {
         using var target = new GpuTarget(Width, Height);
@@ -612,6 +706,23 @@ public sealed class BlendModeRenderingTests
     {
         var picture = Record(draw);
         return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+    }
+
+    // Adds a line if pixels outside of a rectangle have another color.
+    private static void AddWrongPixels(List<string> wrong, string name, Vector4[] pixels, Rect32 changed, Func<int, Vector4D> getExpected)
+    {
+        var (count, first) = (0, 0);
+        for (var i = pixels.Length - 1; i >= 0; i--)
+        {
+            if (!changed.Contains(new Point32(i % Width, i / Width)) && Vector4D.GetError(getExpected(i), pixels[i]) > 0.5 / 255)
+            {
+                (count, first) = (count + 1, i);
+            }
+        }
+        if (count > 0)
+        {
+            wrong.Add($"{name}: {count} wrong pixels, the first is {first % Width}, {first / Width}: {pixels[first]} instead of {getExpected(first)}");
+        }
     }
 
     private static void Check(Vector4D expected, Vector4 actual, double error, string message)
