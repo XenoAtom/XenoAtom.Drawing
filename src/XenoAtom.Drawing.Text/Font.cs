@@ -92,7 +92,7 @@ public sealed class Font : IEquatable<Font>
     public Font WithSize(double size) => size.Equals(Size) ? this : new Font(Face, size, _variations, _features, Palette);
 
     /// <summary>Returns this font with another palette, for the glyphs that have colors.</summary>
-    /// <param name="palette">The number of the palette in <see cref="FontFace.Palettes"/>. 0 is always there.</param>
+    /// <param name="palette">The number of the palette in <see cref="FontFace.Palettes"/>, from 0. A face without palettes takes 0 too.</param>
     /// <returns>A font with the same face, size, places on the axes and features.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The face does not have the palette.</exception>
     public Font WithPalette(int palette)

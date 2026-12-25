@@ -622,6 +622,14 @@ public sealed class PaintingTests
     }
 
     [TestMethod]
+    public void PaletteLabel_WithoutAName_IgnoresTheReservedNameId()
+    {
+        var data = FontBuilder.WithTable(s_letters, "name", FontBuilder.CreateNames((0xFFFF, FontBuilder.English, "Wrong")));
+        var face = FontFace.Load(FontBuilder.WithTable(data, "CPAL", ColorTables.CreatePalettes([0], [0xFFFF], s_palette)));
+        Assert.AreEqual("", face.Palettes[0].Name);
+    }
+
+    [TestMethod]
     public void Layout_KeepsThePalette_WithLetterSpacing()
     {
         // Letter spacing turns ligatures off, which takes a font of its own.
@@ -633,6 +641,20 @@ public sealed class PaintingTests
             var layout = builder.Clear().Append("HOg", new TextStyle(font) { LetterSpacing = spacing }).Build();
             Assert.AreSame(font.Instance, layout.Runs[0].Glyphs!.Source);
         }
+    }
+
+    [TestMethod]
+    public void Layout_KeepsThePalette_WhenFallbackReturnsTheSameFace()
+    {
+        // The font has the people and not the family, and no other font has any of them.
+        var parts = FontBuilder.WithoutTables(File.ReadAllBytes(TestFonts.GetPath(TestFonts.EmojiLayers)), "GSUB");
+        var face = FontFace.Load(FontBuilder.WithTable(parts, "CPAL", ColorTables.CreatePalettes(s_palette, s_palette)));
+        var font = new Font(face, 16).WithPalette(1);
+        using var builder = new TextLayoutBuilder(FontCollection.FromFaces(face));
+        var layout = builder.Append("👨‍👩‍👧", new TextStyle(font)).Build();
+        Assert.AreSame(face, layout.Runs[0].Font.Face);
+        Assert.AreEqual(1, layout.Runs[0].Font.Palette);
+        Assert.AreSame(font.Instance, layout.Runs[0].Glyphs!.Source);
     }
 
     [TestMethod]

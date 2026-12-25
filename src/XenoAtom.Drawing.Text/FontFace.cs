@@ -338,7 +338,7 @@ public sealed unsafe class FontFace
             var name = hb_ot_color_palette_get_name_id(_face, (uint)i);
             var flags = hb_ot_color_palette_get_flags(_face, (uint)i);
             palettes[i] = new FontPalette(
-                GetName(name, name),
+                name == hb_ot_name_id_t.HB_OT_NAME_ID_INVALID ? "" : GetName(name, name),
                 (flags & hb_ot_color_palette_flags_t.HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_LIGHT_BACKGROUND) != 0,
                 (flags & hb_ot_color_palette_flags_t.HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_DARK_BACKGROUND) != 0);
         }
