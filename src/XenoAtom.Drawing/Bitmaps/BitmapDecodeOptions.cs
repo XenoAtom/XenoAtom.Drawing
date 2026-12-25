@@ -140,22 +140,22 @@ public sealed class BitmapDecodeOptions
     /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
     /// </exception>
     public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int stride)
-        => CreateBitmap(info, size, RowLayout.Rgba16, MemoryMarshal.AsBytes(pixels), checked(stride * 2));
+        => CreateBitmap(info, size, RowLayout.Rgba16, pixels, stride);
 
-    private Bitmap CreateBitmap(BitmapInfo info, Size32 size, RowLayout layout, ReadOnlySpan<byte> pixels, int stride)
+    private Bitmap CreateBitmap<T>(BitmapInfo info, Size32 size, RowLayout layout, ReadOnlySpan<T> pixels, int stride) where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
         ThrowIfTooLarge(size, RowWriter.GetMemory(size, Format));
-        var rowLength = size.Width * layout.BytesPerPixel;
+        var rowLength = size.Width * layout.Channels;
         BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels));
 
         var profile = GetProfile(info.Profile, info.IsGray);
         using var writer = new RowWriter(size, layout, IgnoreOrientation ? BitmapOrientation.Normal : info.Orientation, Format, profile);
         for (var y = 0; y < size.Height; y++)
         {
-            pixels.Slice(y * stride, rowLength).CopyTo(writer.GetRow());
+            MemoryMarshal.AsBytes(pixels.Slice(y * stride, rowLength)).CopyTo(writer.GetRow());
             writer.EndRow();
         }
         return writer.ToBitmap();

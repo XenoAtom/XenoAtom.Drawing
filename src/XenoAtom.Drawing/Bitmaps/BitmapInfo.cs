@@ -51,7 +51,7 @@ public sealed class BitmapInfo
     }
 
     /// <summary>Reads the information of an image from a stream.</summary>
-    /// <param name="stream">The stream, from its current position on. Afterwards, it is somewhere in the image.</param>
+    /// <param name="stream">The stream, from its current position on. It stays open. Reading ahead can move its position past the image.</param>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="IOException">The stream cannot be read.</exception>
     /// <exception cref="BitmapDecodeException">The file is no image, is damaged, or has something that is not supported.</exception>

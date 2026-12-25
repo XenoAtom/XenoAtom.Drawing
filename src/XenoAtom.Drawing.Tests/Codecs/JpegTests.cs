@@ -17,13 +17,14 @@ public sealed class JpegTests
         {
             for (var red = 0; red < 256; red++)
             {
-                Array.Fill(cb, (byte)blue);
-                Array.Fill(cr, (byte)red);
-                var r = (91881 * (red - 128) + 32768) >> 16;
-                var g = (-22554 * (blue - 128) - 46802 * (red - 128) + 32768) >> 16;
-                var b = (116130 * (blue - 128) + 32768) >> 16;
                 for (var i = 0; i < 256; i++)
                 {
+                    // Permute the two chroma ranges for each Y. Swapping lanes must change the result.
+                    cb[i] = (byte)(blue ^ i);
+                    cr[i] = (byte)(red ^ (255 - i));
+                    var r = (91881 * (cr[i] - 128) + 32768) >> 16;
+                    var g = (-22554 * (cb[i] - 128) - 46802 * (cr[i] - 128) + 32768) >> 16;
+                    var b = (116130 * (cb[i] - 128) + 32768) >> 16;
                     expected[i * 4] = (byte)Math.Clamp(i + r, 0, 255);
                     expected[i * 4 + 1] = (byte)Math.Clamp(i + g, 0, 255);
                     expected[i * 4 + 2] = (byte)Math.Clamp(i + b, 0, 255);
@@ -32,7 +33,8 @@ public sealed class JpegTests
                 JpegKernels.YCbCrToRgbx(y, cb, cr, actual);
                 if (!expected.AsSpan().SequenceEqual(actual))
                 {
-                    Assert.Fail($"Cb {blue}, Cr {red}, Y {expected.AsSpan().CommonPrefixLength(actual) / 4}");
+                    var i = expected.AsSpan().CommonPrefixLength(actual) / 4;
+                    Assert.Fail($"Cb {cb[i]}, Cr {cr[i]}, Y {i}");
                 }
             }
         }
@@ -313,18 +315,26 @@ public sealed class JpegTests
     }
 
     [TestMethod]
-    public void Orientation_ComesFromExif()
+    [DataRow("422.jpg", 0, 123, 85)]
+    [DataRow("progressive-420.jpg", 1, 16, 11)]
+    [DataRow("progressive-420.jpg", 12, 31, 22)]
+    [DataRow("progressive-420.jpg", 23, 62, 43)]
+    public void Orientation_ComesFromExif(string name, int minimum, int width, int height)
     {
-        var data = TestFiles.Read("Jpeg", "422.jpg");
-        var stored = Bitmap.Decode(data);
+        var data = TestFiles.Read("Jpeg", name);
+        var options = new BitmapDecodeOptions { MinimumSize = new(minimum, minimum) };
+        var stored = Bitmap.Decode(data, options);
+        Assert.AreEqual(new Size32(width, height), stored.Size);
         foreach (var orientation in Enum.GetValues<BitmapOrientation>())
         {
             var file = InsertExif(data, orientation);
             var info = BitmapInfo.Read(file);
             Assert.AreEqual(orientation, info.Orientation);
-            Assert.AreEqual(stored.Size, info.StoredSize);
-            var bitmap = Bitmap.Decode(file);
-            Assert.AreEqual(info.Size, bitmap.Size);
+            var swapsAxes = (int)orientation >= 5;
+            Assert.AreEqual(new Size32(123, 85), info.StoredSize);
+            Assert.AreEqual(swapsAxes ? new Size32(85, 123) : info.StoredSize, info.Size);
+            var bitmap = Bitmap.Decode(file, options);
+            Assert.AreEqual(swapsAxes ? new Size32(height, width) : stored.Size, bitmap.Size);
             for (var y = 0; y < stored.Height; y++)
             {
                 for (var x = 0; x < stored.Width; x++)

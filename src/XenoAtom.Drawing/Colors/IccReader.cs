@@ -147,7 +147,12 @@ internal static class IccReader
     private static string? Clean(string text)
     {
         var end = text.IndexOf('\0');
-        text = new string(Array.FindAll((end < 0 ? text : text[..end]).ToCharArray(), static letter => !char.IsControl(letter) && !char.IsSurrogate(letter))).Trim();
-        return text.Length == 0 ? null : text.Length > 100 ? text[..100] : text;
+        text = new string(Array.FindAll((end < 0 ? text : text[..end]).ToCharArray(), static letter => !char.IsControl(letter))).Trim();
+        if (text.Length <= 100)
+        {
+            return text.Length == 0 ? null : text;
+        }
+        // The text decoders give complete characters. Keep a surrogate pair together when shortening a name.
+        return text[..(char.IsHighSurrogate(text[99]) ? 99 : 100)];
     }
 }

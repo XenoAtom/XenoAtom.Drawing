@@ -70,6 +70,13 @@ public sealed class BitmapFileTests
         await s_bitmap.SaveAsync(copy, PngEncodeOptions.Default, TestContext.CancellationToken);
         CollectionAssert.AreEqual(data, copy.ToArray());
         CollectionAssert.AreEqual(data, s_bitmap.Encode(PngEncodeOptions.Default));
+
+        // The header reader may have read ahead. Start the next image at its known offset.
+        var first = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [1]).Encode(PngEncodeOptions.Default);
+        var pair = new MemoryStream([.. first, .. data]);
+        Assert.AreEqual(new Size32(1, 1), BitmapInfo.Read(pair).Size);
+        pair.Position = first.Length;
+        TestImages.AssertEqual(s_bitmap, Bitmap.Load(pair));
     }
 
     [TestMethod]
@@ -149,6 +156,18 @@ public sealed class BitmapFileTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Codecs_RefuseNullDecodeOptions(bool jpeg)
+    {
+        var bitmap = s_bitmap.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var file = bitmap.Encode(jpeg ? JpegEncodeOptions.Default : PngEncodeOptions.Default);
+        var codec = jpeg ? BitmapCodecs.Jpeg : BitmapCodecs.Png;
+        var error = Assert.ThrowsExactly<ArgumentNullException>(() => codec.Decode(file, null!, default));
+        Assert.AreEqual("options", error.ParamName);
+    }
+
+    [TestMethod]
     public void Options_RefuseWrongValues()
     {
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { Format = (BitmapFormat)99 });
@@ -181,8 +200,13 @@ public sealed class BitmapFileTests
         byte[] file = [.. "TEST"u8, 3, 1, 10, 20, 30];
         Assert.IsNull(BitmapCodecs.Find(file));
         var codec = new TestCodec();
-        BitmapCodecs.Register(codec);
-        BitmapCodecs.Register(codec);
+        var before = BitmapCodecs.All;
+        Parallel.For(0, 16, _ =>
+        {
+            BitmapCodecs.Register(codec);
+            Assert.AreSame(codec, BitmapCodecs.Find(file));
+        });
+        Assert.IsFalse(before.Contains(codec));
         Assert.AreEqual(1, BitmapCodecs.All.Count(other => other == codec));
         Assert.AreSame(codec, BitmapCodecs.All[0]);
         Assert.AreSame(codec, BitmapCodecs.Find(file));

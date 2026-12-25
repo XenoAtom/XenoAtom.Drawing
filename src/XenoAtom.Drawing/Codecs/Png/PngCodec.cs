@@ -42,7 +42,11 @@ internal sealed class PngCodec : IBitmapCodec
         return true;
     }
 
-    public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken) => PngDecoder.Decode(data, options, cancellationToken);
+    public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return PngDecoder.Decode(data, options, cancellationToken);
+    }
 
     public bool CanEncode => true;
 
