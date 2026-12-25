@@ -44,6 +44,96 @@ public sealed class ColorGlyphTests
     }
 
     [TestMethod]
+    public void Graphs_AreExact()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(9);
+        for (var i = 0; i < 150; i++)
+        {
+            var hasOutlineInOutline = false;
+            var graph = new Layers(CreateShape(i % 3 == 0, ref hasOutlineInOutline), CreateShape(i % 3 == 0, ref hasOutlineInOutline), CreateShape(false, ref hasOutlineInOutline));
+            var size = i % 2 == 0 ? random.Next(65, 100) : random.Next(20, 64);
+            var run = new GlyphRun(CreateFont().Add(12, graph), size, [12], [new(0, 0)]);
+            var matrix = Matrix3x2F64.CreateTranslation(random.Next(10, Width - 90), random.Next(90, Height - 10));
+            var color = Color.FromLinear(0.1f, 0.6f, 0.9f);
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(run, color, matrix);
+            var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+
+            // Where a color changes at once, a pixel can be on the other side. So the colors of the places beside it are right too.
+            var (min, max) = (new Vector4[Width * Height], new Vector4[Width * Height]);
+            Array.Fill(min, Vector4.One);
+            foreach (var (x, y) in ((double, double)[])[(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
+            {
+                var expected = DrawReference(run, color, matrix, new(x / 128, y / 128));
+                for (var j = 0; j < expected.Length; j++)
+                {
+                    (min[j], max[j]) = (Vector4.Min(min[j], expected[j]), Vector4.Max(max[j], expected[j]));
+                }
+            }
+            var nearest = actual.Select((pixel, j) => Vector4.Clamp(pixel, min[j], max[j])).ToArray();
+            if (hasOutlineInOutline)
+            {
+                // Where two edges cross in one pixel, 16 samples say what is in both. The reference multiplies.
+                var wrong = Enumerable.Range(0, actual.Length).Where(j => GetError(nearest[j], actual[j]) > 0.012).ToArray();
+                Assert.IsLessThan(80, wrong.Length, $"Graph {i}");
+                foreach (var j in wrong)
+                {
+                    Assert.IsLessThan(0.25, GetError(nearest[j], actual[j]), $"Graph {i}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {nearest[j]}");
+                }
+            }
+            else
+            {
+                CheckPixels(nearest, actual, 0.012, $"Graph {i}");
+            }
+        }
+
+        InventedFont.Paint CreateShape(bool isInOutline, ref bool hasOutlineInOutline)
+        {
+            InventedFont.Paint paint = CreatePaint();
+            if (random.NextInt(3) == 0)
+            {
+                paint = new Transformed(CreateMatrix(Math.PI), paint);
+            }
+            var glyph = (uint)random.NextInt(3) + 1;
+            if (isInOutline)
+            {
+                paint = new Transformed(CreateMatrix(), new Shape(glyph % 3 + 1, paint));
+                hasOutlineInOutline = true;
+            }
+            paint = new Shape(glyph, paint);
+            return random.NextInt(3) == 0 ? new Transformed(CreateMatrix(), paint) : paint;
+        }
+
+        // An outline that is turned more would leave the box of the font, which cuts it.
+        Matrix3x2F64 CreateMatrix(double maxAngle = 0.07) => Matrix3x2F64.CreateRotation(random.Next(-maxAngle, maxAngle)) * Matrix3x2F64.CreateScale(random.Next(0.6, 1), random.Next(0.6, 1));
+
+        PointF64 CreatePoint() => new(random.Next(100, 800), random.Next(100, 800));
+
+        InventedFont.Paint CreatePaint()
+        {
+            // The offsets of a font can be anywhere. Only if the last color goes on, all can be at the same place.
+            var spread = (GradientSpread)random.NextInt(3);
+            var stops = new (double Offset, int Color, float Alpha)[2 + random.NextInt(3)];
+            var offset = random.Next(-1, 0.5);
+            var step = spread == GradientSpread.Pad && random.NextInt(4) == 0 ? 0 : 1;
+            for (var i = 0; i < stops.Length; i++)
+            {
+                stops[i] = (offset, random.NextInt(4) == 0 ? TextColor : random.NextInt(3), (float)random.Next(0.3, 1));
+                offset += step * random.Next(0.2, 0.8);
+            }
+            return random.NextInt(4) switch
+            {
+                0 => new Solid(stops[0].Color, stops[0].Alpha),
+                1 => new Linear(CreatePoint(), CreatePoint(), CreatePoint(), spread, stops),
+                2 => new Radial(CreatePoint(), random.Next(0, 300), CreatePoint(), random.Next(0, 600), spread, stops),
+                _ => new Sweep(CreatePoint(), random.Next(0, 360), random.Next(0, 360), spread, stops),
+            };
+        }
+    }
+
+    [TestMethod]
     [DataRow(1f)]
     [DataRow(0.25f)]
     public void Bitmaps_AreImages(float alpha)
@@ -241,7 +331,7 @@ public sealed class ColorGlyphTests
     }
 
     // One glyph over the other, each as the reference paints it.
-    private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix)
+    private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix, SizeF64 offset = default)
     {
         var pixels = new Vector4[Width * Height];
         for (var i = 0; i < run.Count; i++)
@@ -251,6 +341,7 @@ public sealed class ColorGlyphTests
             {
                 position = new(Math.Floor(position.X * 4 + 0.5) / 4, Math.Floor(position.Y + 0.5));
             }
+            position += offset;
             var toPixels = Matrix3x2F64.CreateScale(run.Size) * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
             var painter = new ReferenceGlyphPainter(s_view, toPixels, color);
             if (!run.Source.TryPaint(run.Glyphs[i], painter))
@@ -274,9 +365,13 @@ public sealed class ColorGlyphTests
     {
         for (var i = 0; i < expected.Length; i++)
         {
-            var difference = Vector4.Abs(expected[i] - actual[i]);
-            Assert.IsLessThanOrEqualTo(error, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)),
-                $"{message}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+            Assert.IsLessThanOrEqualTo(error, GetError(expected[i], actual[i]), $"{message}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
         }
+    }
+
+    private static double GetError(Vector4 expected, Vector4 actual)
+    {
+        var difference = Vector4.Abs(expected - actual);
+        return Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
     }
 }
