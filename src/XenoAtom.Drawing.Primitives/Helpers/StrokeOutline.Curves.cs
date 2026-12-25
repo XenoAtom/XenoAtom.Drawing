@@ -311,15 +311,23 @@ internal partial struct StrokeOutline
 
         // Also next to the ends of the curve, where a tiny piece can turn a wide rib.
         var count = 0;
-        if (first > 0 && first < 1)
+        if (first > 0 && first < 1 && !IsAtEnd(curve, first))
         {
             result[count++] = first;
         }
-        if (second > first && second > 0 && second < 1)
+        if (second > first && second > 0 && second < 1 && !IsAtEnd(curve, second))
         {
             result[count++] = second;
         }
         return count;
+    }
+
+    // Whether the speed from a place to the end is not more than its rounding error. A curve whose last control point is its end stops there,
+    // and this error makes it turn back just before.
+    private static bool IsAtEnd(in StrokeCurve curve, double t)
+    {
+        var error = 1e-14 * (curve.X1.Length + (2 * curve.X2.Length + 3 * curve.X3.Length * t) * t);
+        return curve.GetSpeed(t).Length <= error && curve.GetBend(t).Length * (1 - t) <= error;
     }
 
     // A rib with its place on the curve, and the first and the second derivative there.

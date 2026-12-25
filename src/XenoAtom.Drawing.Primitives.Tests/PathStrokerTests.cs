@@ -161,6 +161,32 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void AControlPointAtAnEnd_CoversWhatTheReferenceCovers()
+    {
+        // The curve stops at that end. With numbers that are not whole, a rounding error can look like a turn back just before.
+        var random = new RandomNumbers(21);
+        for (var round = 0; round < 300; round++)
+        {
+            var size = Math.ScaleB(1, random.NextInt(10));
+            PointF64 Next() => new(random.Next(0, size), random.Next(0, size));
+            PointF64 start = Next(), control = Next(), end = Next();
+            var path = new PathBuilder().MoveTo(start).CubicTo(round % 3 == 0 ? start : control, round % 3 == 1 ? control : end, end).CubicTo(control, start, start).Build();
+            var stroke = NextStroke(random, size);
+            Check(path, round % 2 == 0 ? stroke : stroke with { Dashes = [size * random.Next(0.1, 0.5)] }, Matrix3x2F64.Identity, Tolerance, random, $"Round {round} of size {size}");
+        }
+    }
+
+    [TestMethod]
+    public void ADashThatEndsInATightBend_HasACapInTheRightDirection()
+    {
+        // The ellipse is a quarter of a pixel wide, and turns with a radius of 1/140 of the tolerance.
+        var path = new PathBuilder().AddEllipse(new(1.8558564511387872, 0.96903413765553115, 1.9031455507050945, 1.7729870927394307)).Build();
+        var stroke = new Stroke(7.1320568076949833) { Cap = LineCap.Square, Dashes = [0.0790381065285942, 0.284489397343476], DashOffset = 0.4419529244499061 };
+        var winding = GetOutline(path, stroke).ToRasterizer().GetWinding(new(5.5296, 0.7762));
+        Assert.IsTrue(winding > 0);
+    }
+
+    [TestMethod]
     [DataRow(1e-3, true)]
     [DataRow(1e-6, false)]
     [DataRow(1e-200, false)]

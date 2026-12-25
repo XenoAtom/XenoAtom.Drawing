@@ -44,7 +44,9 @@ internal struct DashWalker
         _space = space;
         _sum = sum;
         _offset = offset;
-        _accuracy = space.Tolerance / 256;
+
+        // A dash can end where the curve turns. A small error turns its cap, and the more so the wider it is.
+        _accuracy = space.Tolerance / 256 * Math.Min(1, space.Tolerance / space.Radius);
         _shortest = space.Tolerance / 65536;
     }
 
