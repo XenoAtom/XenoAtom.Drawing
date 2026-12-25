@@ -37,12 +37,10 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
     public void Fill(int column, int row, int count, Vector4 color)
     {
         // One pixel is converted, as it would be in a cell, and then copied.
-        color.W = 1;
-        Span<Color> colors = [Color.FromLinear(color)];
-        Decode(colors);
+        Span<Vector4> colors = [color];
         Span<byte> bytes = stackalloc byte[MaxBytesPerPixel];
         bytes = bytes[.._bytesPerPixel];
-        ColorKernels.Write(colors, _format, _alpha, bytes);
+        Convert(colors, BitmapAlpha.Opaque, bytes);
 
         int left = column * TileSize, top = row * TileSize;
         int width = Math.Min(count * TileSize, _size.Width - left), bottom = Math.Min(top + TileSize, _size.Height);
@@ -91,8 +89,8 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
                 continue;
             }
 
-            Decode(MemoryMarshal.Cast<Vector4, Color>(colors));
-            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, _alpha, bytes[..(rowsAtOnce * rowLength)]);
+            // The full alpha is the same with each kind of it, and this one needs no multiplication.
+            Convert(colors, BitmapAlpha.Opaque, bytes[..(rowsAtOnce * rowLength)]);
             for (var i = 0; i < rowCount; i++)
             {
                 bytes.Slice(i * rowLength, width * _bytesPerPixel).CopyTo(GetPixels(left, top + y + i, width));
@@ -120,8 +118,14 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
         {
             Span<Color> below = stackalloc Color[TileSize];
             below = below[..colors.Length];
-            ColorKernels.Read(pixels, _format, _alpha, below);
-            Encode(below);
+            if (_isEncoded)
+            {
+                ColorKernels.ReadEncoded(pixels, _format, _alpha, below);
+            }
+            else
+            {
+                ColorKernels.Read(pixels, _format, _alpha, below);
+            }
             for (var i = 0; i < colors.Length; i++)
             {
                 // Without an alpha, its byte can be anything in pixels that belong to somebody else.
@@ -131,8 +135,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
         }
 
         bytes = bytes[..pixels.Length];
-        Decode(MemoryMarshal.Cast<Vector4, Color>(colors));
-        ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, _alpha, bytes);
+        Convert(colors, _alpha, bytes);
         if (touched == all)
         {
             bytes.CopyTo(pixels);
@@ -145,27 +148,15 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
         }
     }
 
-    // From linear light to the numbers of the cells, if these are encoded, and back.
-    private void Encode(Span<Color> colors)
+    private void Convert(Span<Vector4> colors, BitmapAlpha alpha, Span<byte> bytes)
     {
         if (_isEncoded)
         {
-            foreach (ref var color in colors)
-            {
-                var (red, green, blue) = color.ToSrgbF32();
-                color = Color.FromLinear(red, green, blue, color.A);
-            }
+            ColorKernels.WriteEncoded(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes);
         }
-    }
-
-    private void Decode(Span<Color> colors)
-    {
-        if (_isEncoded)
+        else
         {
-            foreach (ref var color in colors)
-            {
-                color = Color.FromSrgbF32(color.R, color.G, color.B, color.A);
-            }
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes);
         }
     }
 

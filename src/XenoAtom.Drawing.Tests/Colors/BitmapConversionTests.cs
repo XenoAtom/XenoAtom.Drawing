@@ -139,6 +139,78 @@ public sealed class BitmapConversionTests
         Assert.AreEqual(BitmapFormat.Gray8Srgb, opaque.ConvertTo(BitmapFormat.Gray8Srgb).Format);
     }
 
+    [TestMethod]
+    public void NumbersOfSrgb_AreTheOnesOfTheBytes()
+    {
+        var bytes = Enumerable.Range(0, 1024).Select(i => (byte)(i * 37 + i / 256)).ToArray();
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb])
+        {
+            var numbers = new Color[256];
+            ColorKernels.ReadEncoded(bytes, format, BitmapAlpha.Straight, numbers);
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                var channel = format == BitmapFormat.Bgra8Srgb && i % 4 != 3 ? 2 - i % 4 : i % 4;
+                Assert.AreEqual(bytes[i] / 255f, numbers[i / 4].ToLinear()[channel], $"{format}, byte {i}");
+            }
+            var result = new byte[1024];
+            ColorKernels.WriteEncoded(numbers, format, BitmapAlpha.Straight, result);
+            CollectionAssert.AreEqual(bytes, result);
+        }
+    }
+
+    [TestMethod]
+    public void NumbersOfSrgb_GoToTheNearestStep()
+    {
+        // All lengths, because the last colors go another way than four at once.
+        var random = new Random(9);
+        float[] special = [float.NaN, float.NegativeInfinity, -0.1f, 1.1f, float.PositiveInfinity, float.Epsilon];
+        for (var length = 1; length <= 21; length++)
+        {
+            var colors = Enumerable.Range(0, length).Select(_ => Color.FromLinear(Next(), Next(), Next(), Next())).ToArray();
+            foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb])
+            {
+                foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Straight, BitmapAlpha.Opaque])
+                {
+                    var row = new byte[length * 4];
+                    ColorKernels.WriteEncoded(colors.ToArray(), format, alpha, row);
+                    for (var i = 0; i < row.Length; i++)
+                    {
+                        var channel = format == BitmapFormat.Bgra8Srgb && i % 4 != 3 ? 2 - i % 4 : i % 4;
+                        var number = channel == 3 && alpha == BitmapAlpha.Opaque ? 1 : colors[i / 4].ToLinear()[channel];
+                        Assert.AreEqual(float.IsNaN(number) ? 0 : Math.Clamp(number * 255.0, 0, 255), row[i], 0.5001, $"{format}, {alpha}, byte {i} of {row.Length}, {number}");
+                    }
+                }
+            }
+        }
+
+        float Next() => random.Next(6) == 0 ? special[random.Next(special.Length)] : random.NextSingle();
+    }
+
+    [TestMethod]
+    public void NumbersOfSrgb_InAllFormats()
+    {
+        // The other formats go through linear light, and so does a color that is multiplied by its alpha there.
+        foreach (var (format, alpha) in s_kinds)
+        {
+            var bitmap = CreatePixels(new Random(6), new(16, 1), format, alpha);
+            Color[] numbers = new Color[16], light = new Color[16];
+            ColorKernels.ReadEncoded(bitmap.Pixels, format, alpha, numbers);
+            ColorKernels.Read(bitmap.Pixels, format, alpha, light);
+            for (var i = 0; i < 16; i++)
+            {
+                var (red, green, blue) = light[i].ToSrgbF32();
+                var difference = numbers[i].ToLinear() - new System.Numerics.Vector4(red, green, blue, light[i].A);
+                Assert.IsLessThan(1e-5f, difference.Length(), $"{format}, {alpha}, pixel {i}");
+            }
+            byte[] expected = new byte[bitmap.Pixels.Length], result = new byte[expected.Length];
+            ColorKernels.Write(light, format, alpha, expected);
+            ColorKernels.WriteEncoded(numbers, format, alpha, result);
+            CollectionAssert.AreEqual(GetBytes(expected), GetBytes(result), $"{format}, {alpha}");
+
+            byte[] GetBytes(byte[] pixels) => new Bitmap(new(16, 1), format, alpha, pixels).ConvertTo(BitmapFormat.Rgba8Srgb, alpha).Pixels.ToArray();
+        }
+    }
+
     // Any bits, except for halves: there, numbers around those that a color has. Multiplied colors are not larger than the alpha.
     private static Bitmap CreatePixels(Random random, Size32 size, BitmapFormat format, BitmapAlpha alpha) => Bitmap.Create(size, format, alpha, (random, format, alpha), static (pixels, state) =>
     {
