@@ -311,9 +311,12 @@ public sealed partial class PictureRecorder : ITextTarget
     public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
-        // Nobody knows the size of a pixel here. But what a renderer changes is less than two of them, and so is no text that can be read.
+
+        // Nobody knows the size of a pixel here. But a renderer changes less than two pixels, and text that can be read is larger than that.
+        // The size of the run says nothing about a source with another square, such as icons of 24 units. There, the bounds do.
         var bounds = glyphs.Bounds;
-        if (!bounds.IsEmpty && paint.IsVisible && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(glyphs.Size))))
+        var room = Math.Max(glyphs.Size, Math.Min(bounds.Width, bounds.Height));
+        if (!bounds.IsEmpty && paint.IsVisible && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(room))))
         {
             Add(PictureCommandKind.Glyphs, AddObject(glyphs), 0, paint, transform);
         }

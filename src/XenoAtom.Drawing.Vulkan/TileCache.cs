@@ -284,6 +284,7 @@ internal sealed partial class TileCache(TileBatch batch)
     public bool BeginFrame()
     {
         _frame++;
+        Paintings.BeginFrame();
 
         // Each height that glyphs have needs a row that is not full.
         AtlasDemand = _atlasDemand + (int)((_imageDemand + _shelves.FreeArea) / PixelsPerSlot);
