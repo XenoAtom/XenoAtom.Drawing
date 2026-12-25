@@ -221,9 +221,9 @@ A first limit of 10,000 calls dropped two of them. 262 of their groups use `Soft
 
 | 😀 as | Calls | Outlines | Points | Time | Allocated |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Layers (COLRv0) | 32 | 10 | 649 | 7.2 µs | 20.9 KB |
-| Graph (COLRv1) | 68 | 10 | 296 | 4.1 µs | 8.6 KB |
-| Bitmap | 1 | 0 | 0 | 0.06 µs | 0 |
+| Layers (COLRv0) | 32 | 10 | 649 | 7.7 µs | 20.9 KB |
+| Graph (COLRv1) | 68 | 10 | 296 | 4.7 µs | 8.6 KB |
+| Bitmap | 1 | 0 | 0 | 0.12 µs | 0 |
 
 Every call of `TryPaint` allocates this, mostly the paths that the painter gets. The layers are other outlines of the same font, with more points. With one `PathBuilder` for a painting instead of one for each outline, it is less than half of what it was.
 
