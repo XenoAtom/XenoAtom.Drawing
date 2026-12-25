@@ -115,14 +115,14 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         var growth = endRadius - startRadius;
         Fill(FindCircle, colors);
 
-        // The largest t with a circle around start + way * t that goes through the point, and has a radius of 0 or more.
+        // The largest t with a circle around start + way * t that goes through the point, and has a positive radius.
         double FindCircle(PointF64 point)
         {
             var toPoint = point - startCenter;
             double a = way.LengthSquared - growth * growth, b = SizeF64.Dot(toPoint, way) + startRadius * growth, c = toPoint.LengthSquared - startRadius * startRadius;
             if (a == 0)
             {
-                return Accept(c / (2 * b));
+                return b == 0 ? double.NaN : Accept(c / (2 * b));
             }
             var root = Math.Sqrt(b * b - a * c);
             double first = (b + root) / a, second = (b - root) / a;
@@ -130,7 +130,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
             return double.IsNaN(largest) ? Accept(Math.Min(first, second)) : largest;
         }
 
-        double Accept(double t) => startRadius + growth * t >= 0 ? t : double.NaN;
+        double Accept(double t) => double.IsFinite(t) && startRadius + growth * t > 0 ? t : double.NaN;
     }
 
     /// <inheritdoc />
@@ -160,7 +160,10 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
             {
                 return default;
             }
-            int x = (int)((point.X - bounds.Left) / bounds.Width * size.Width), y = (int)((point.Y - bounds.Top) / bounds.Height * size.Height);
+
+            // The division can round up to 1 for a point that is just inside.
+            var x = Math.Min((int)((point.X - bounds.Left) / bounds.Width * size.Width), size.Width - 1);
+            var y = Math.Min((int)((point.Y - bounds.Top) / bounds.Height * size.Height), size.Height - 1);
             var pixel = data.AsSpan((y * size.Width + x) * 4, 4);
             var alpha = pixel[3] / 255f;
             return alpha == 0 ? default : Color.FromSrgbF32(pixel[2] / 255f / alpha, pixel[1] / 255f / alpha, pixel[0] / 255f / alpha, alpha).ToPremultiplied();
@@ -194,7 +197,15 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
                 var part = (offset - first) / length;
                 var turn = Math.Floor(part);
                 part -= turn;
-                offset = first + length * (spread == GradientSpread.Reflect && turn % 2 != 0 ? 1 - part : part);
+                // The end of each repetition belongs to it: with stops from 0 to 1, the next ones are for (1, 2] and (2, 3].
+                if (spread == GradientSpread.Repeat && part == 0 && turn > 0)
+                {
+                    offset = stops[^1].Offset;
+                }
+                else
+                {
+                    offset = first + length * (spread == GradientSpread.Reflect && turn % 2 != 0 ? 1 - part : part);
+                }
             }
 
             var next = Array.FindIndex(stops, stop => stop.Offset > offset);
