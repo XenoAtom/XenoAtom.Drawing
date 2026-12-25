@@ -15,7 +15,7 @@ public readonly struct FontStyle : IEquatable<FontStyle>
     private const int DefaultWeight = (int)FontWeight.Regular;
     private const double DefaultWidth = 100;
 
-    // The distances from the regular font, so that the default value is that font.
+    // 0 stands for the regular font, so that the default value is that font.
     private readonly int _weight;
     private readonly double _width;
 
@@ -56,7 +56,7 @@ public readonly struct FontStyle : IEquatable<FontStyle>
 
         _weight = (int)weight - DefaultWeight;
         Slant = slant;
-        _width = width - DefaultWidth;
+        _width = width == DefaultWidth ? 0 : width;
     }
 
     /// <summary>Gets the weight, from 1 to 1000.</summary>
@@ -66,7 +66,7 @@ public readonly struct FontStyle : IEquatable<FontStyle>
     public FontSlant Slant { get; }
 
     /// <summary>Gets the width of the letters in percent of the normal one.</summary>
-    public double Width => _width + DefaultWidth;
+    public double Width => _width == 0 ? DefaultWidth : _width;
 
     /// <inheritdoc />
     public bool Equals(FontStyle other) => _weight == other._weight && Slant == other.Slant && _width.Equals(other._width);

@@ -10,8 +10,9 @@ namespace XenoAtom.Drawing.Text;
 
 /// <summary>A feature of an OpenType font, turned on or off: other digits, small capitals, ligatures.</summary>
 /// <remarks>
-/// What a script needs, such as the forms of letters that join, is always on. So are ligatures (<c>liga</c>), kerning (<c>kern</c>) and
-/// forms that depend on the letters around (<c>calt</c>), until a value of 0 turns them off.
+/// Ligatures (<c>liga</c>), kerning (<c>kern</c>) and forms that depend on the letters around (<c>calt</c>) are on, until a value of 0 turns
+/// them off. So is what a script needs, such as the forms of letters that join (<c>init</c>, <c>medi</c>, <c>fina</c>): without them, the text
+/// is wrong.
 /// </remarks>
 [DebuggerDisplay("{ToString(),nq}")]
 public readonly struct FontFeature : IEquatable<FontFeature>

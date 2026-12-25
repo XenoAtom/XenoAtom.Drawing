@@ -69,6 +69,7 @@ public sealed class ShapingCacheTests
         const int budget = 50_000;
         using var shaper = new TextShaper(budget);
         var kept = Shape("The text that is used again and again");
+        var first = Shape("Text 0");
         for (var i = 0; i < 1000; i++)
         {
             Shape($"Text {i}");
@@ -80,10 +81,29 @@ public sealed class ShapingCacheTests
         var count = shaper.Cache.Count;
         Shape("Text 999");
         Assert.AreEqual(count, shaper.Cache.Count, "It was still there.");
-        var old = Shape("Text 0");
-        Assert.AreSame(old, Shape("Text 0"));
+        Assert.AreNotSame(first, Shape("Text 0"), "It had to go.");
 
         ShapedText Shape(string text) => shaper.Shape(text, 0, text.Length, s_latin, false, UnicodeScript.Latin, null);
+    }
+
+    [TestMethod]
+    public void Budget_DoesNotKeepAnIgnoredLanguage()
+    {
+        using var shaper = new TextShaper(4096);
+        var plain = shaper.Shape("a", 0, 1, s_latin, false, UnicodeScript.Latin, null);
+        Assert.AreSame(plain, shaper.Shape("a", 0, 1, s_latin, false, UnicodeScript.Latin, new string('a', 10_000)));
+
+        Assert.AreEqual(1, shaper.Cache.Count);
+    }
+
+    [TestMethod]
+    public void Budget_IncludesTheFeatures()
+    {
+        using var shaper = new TextShaper(4096);
+        var features = Enumerable.Range(0, 64).Select(i => new FontFeature(FormattableString.Invariant($"ss{i:D2}"))).ToArray();
+        var font = new Font(s_latin.Face, 16, [], features);
+        shaper.Shape("a", 0, 1, font, false, UnicodeScript.Latin, null);
+        Assert.AreEqual(0, shaper.Cache.Count, "The features alone take an eighth of the budget.");
     }
 
     [TestMethod]

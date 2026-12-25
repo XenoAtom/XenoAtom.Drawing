@@ -65,6 +65,17 @@ public sealed class FontFaceTests
     }
 
     [TestMethod]
+    [DataRow(0xD800, 1)]
+    [DataRow(0x110000, 1)]
+    [DataRow(0x41, 456)] // One past the last glyph
+    public void HasCharacter_RejectsInvalidMappings(int codePoint, int glyph)
+    {
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var face = FontFace.Load(FontBuilder.WithTable(data, "cmap", FontBuilder.CreateCharacters((codePoint, glyph))));
+        Assert.IsFalse(face.HasCharacter(codePoint));
+    }
+
+    [TestMethod]
     public void Load_GivesTheSameFont_FromAFileAStreamAndMemory()
     {
         var path = TestFonts.GetPath(TestFonts.Thai);
@@ -101,6 +112,21 @@ public sealed class FontFaceTests
     }
 
     [TestMethod]
+    public void Load_RejectsACollectionWithMoreThanSixteenBitsOfIndices()
+    {
+        // All offsets but the last point to the same face. Index 65536 must not select face 0.
+        var fonts = Enumerable.Repeat(new byte[8], 65_537).ToArray();
+        fonts[0] = File.ReadAllBytes(TestFonts.GetPath(TestFonts.Hebrew));
+        fonts[^1] = File.ReadAllBytes(TestFonts.GetPath(TestFonts.Thai));
+        var collection = FontBuilder.CreateCollection(fonts);
+        for (var i = 1; i < fonts.Length - 1; i++)
+        {
+            collection.AsSpan(12, 4).CopyTo(collection.AsSpan(12 + i * 4));
+        }
+        Assert.ThrowsExactly<InvalidDataException>(() => FontFace.Load(collection, 65_536));
+    }
+
+    [TestMethod]
     public void Load_RejectsWhatIsNoFont()
     {
         Assert.ThrowsExactly<InvalidDataException>(() => FontFace.Load(ReadOnlyMemory<byte>.Empty));
@@ -125,6 +151,25 @@ public sealed class FontFaceTests
     }
 
     [TestMethod]
+    public void Load_KeepsAnAlreadyPinnedArrayAlive()
+    {
+        var face = Load(out var array);
+        GC.Collect();
+        Assert.IsTrue(array.IsAlive);
+        GC.KeepAlive(face);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static FontFace Load(out WeakReference array)
+        {
+            var bytes = File.ReadAllBytes(TestFonts.GetPath(TestFonts.Hebrew));
+            var pinned = GC.AllocateArray<byte>(bytes.Length, pinned: true);
+            bytes.CopyTo(pinned, 0);
+            array = new WeakReference(pinned);
+            return FontFace.Load(MemoryMarshal.CreateFromPinnedArray(pinned, 0, pinned.Length));
+        }
+    }
+
+    [TestMethod]
     public void Load_ReleasesTheMemory_WhenNobodyUsesTheFont()
     {
         var memory = new CountingMemory(File.ReadAllBytes(TestFonts.GetPath(TestFonts.Hebrew)));
@@ -139,7 +184,9 @@ public sealed class FontFaceTests
         Assert.AreEqual(0, memory.PinCount);
 
         // A failure releases it at once.
-        Assert.ThrowsExactly<InvalidDataException>(() => FontFace.Load(new CountingMemory(new byte[100]).Memory));
+        var noGlyphs = new CountingMemory(FontBuilder.WithTable(File.ReadAllBytes(TestFonts.GetPath(TestFonts.Hebrew)), "maxp", []));
+        Assert.ThrowsExactly<InvalidDataException>(() => FontFace.Load(noGlyphs.Memory));
+        Assert.AreEqual(0, noGlyphs.PinCount);
         var invalid = new CountingMemory(new byte[100]);
         Assert.ThrowsExactly<InvalidDataException>(() => FontFace.Load(invalid.Memory));
         Assert.AreEqual(0, invalid.PinCount);

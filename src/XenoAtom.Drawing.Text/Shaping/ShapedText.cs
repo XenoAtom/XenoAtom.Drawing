@@ -11,10 +11,10 @@ namespace XenoAtom.Drawing.Text.Shaping;
 internal sealed class ShapedText
 {
     private readonly ShapedGlyph[] _glyphs;
-    private readonly int[] _advances;
+    private readonly long[] _advances;
     private readonly CharacterFlags[] _flags;
 
-    internal ShapedText(FontInstance instance, bool isRightToLeft, ShapedGlyph[] glyphs, int[] advances, CharacterFlags[] flags)
+    internal ShapedText(FontInstance instance, bool isRightToLeft, ShapedGlyph[] glyphs, long[] advances, CharacterFlags[] flags)
     {
         Instance = instance;
         IsRightToLeft = isRightToLeft;
@@ -64,10 +64,10 @@ internal sealed class ShapedText
 
     /// <summary>
     /// Gets a part of <see cref="Width"/> for each UTF-16 unit. The sum over a piece of text is the space that it takes, so the sum of
-    /// all units before a place is the distance of a caret from the start of the text, also inside of a ligature. What a reader takes for
-    /// one character has its whole advance at its first unit.
+    /// all units before a place is the distance of a caret from the start of the text, also inside of a ligature. A grapheme can span
+    /// several clusters of the font; only grapheme boundaries are caret positions.
     /// </summary>
-    public ReadOnlySpan<int> Advances => _advances;
+    public ReadOnlySpan<long> Advances => _advances;
 
     /// <summary>Tests whether both sides of a place keep their glyphs when the text is cut there. If not, both have to be shaped again.</summary>
     public bool CanCutAt(int index) =>

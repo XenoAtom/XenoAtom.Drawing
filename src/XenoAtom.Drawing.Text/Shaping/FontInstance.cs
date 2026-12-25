@@ -53,7 +53,7 @@ internal sealed unsafe class FontInstance
 
     public bool HasCharacter(int codePoint)
     {
-        var hasGlyph = hb_font_get_nominal_glyph(_font, (uint)codePoint, out _) != 0;
+        var hasGlyph = hb_font_get_nominal_glyph(_font, (uint)codePoint, out var glyph) != 0 && glyph < (uint)Face.GlyphCount;
         GC.KeepAlive(this);
         return hasGlyph;
     }

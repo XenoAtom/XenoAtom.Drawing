@@ -55,6 +55,15 @@ public sealed class FontValueTests
     }
 
     [TestMethod]
+    public void Style_KeepsTheWidth()
+    {
+        foreach (var width in new[] { double.Epsilon, 12.3, 100 })
+        {
+            Assert.AreEqual(width, new FontStyle(FontWeight.Regular, FontSlant.Upright, width).Width);
+        }
+    }
+
+    [TestMethod]
     public void Texts_AreTheSame_InEveryCulture()
     {
         var culture = CultureInfo.CurrentCulture;

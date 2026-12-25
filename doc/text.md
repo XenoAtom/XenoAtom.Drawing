@@ -45,7 +45,7 @@ if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bo
 - Load a font once and share it. Two faces of the same file are different ones, and each has its own caches.
 - A face and a `Font` never change, and several threads can use them. There is nothing to dispose: the garbage collector frees them.
 - A file is mapped into the memory, and memory is used without a copy. Neither may change while the font is in use.
-- The formats are TrueType and OpenType, also as a collection: `Load(path, index)` takes one of its `FaceCount` fonts. The fonts of web pages, WOFF and WOFF2, are not supported.
+- The formats are TrueType and OpenType, also as a collection of up to 65,536 fonts: `Load(path, index)` takes one of its `FaceCount` fonts. The fonts of web pages, WOFF and WOFF2, are not supported.
 - Data that is not a font gives an `InvalidDataException`. A damaged font can still be loaded. Its broken parts are ignored.
 
 **Fonts**
@@ -73,7 +73,7 @@ if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bo
 
 The glyphs and their places come from [HarfBuzz](https://harfbuzz.github.io/), a native library. The package brings it for Windows, macOS and Linux, also for Alpine, with the packages `HarfBuzzSharp.NativeAssets.*`. An application published for one platform gets one file of 2 to 4 MB.
 
-To use the HarfBuzz of the system instead, leave the binaries out in the project of the application:
+To use the HarfBuzz of the system instead, version 7.0 or later, leave the binaries out in the project of the application:
 
 ```xml
 <ItemGroup>

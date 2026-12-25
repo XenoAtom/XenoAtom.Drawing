@@ -37,10 +37,21 @@ internal static unsafe class FontData
             throw new InvalidDataException("A font cannot have more than 2 GB.");
         }
 
-        // HarfBuzz calls Release in any case, also when it cannot create the blob.
-        var handle = new GCHandle<IDisposable>(owner);
-        return hb_blob_create(data, (uint)length, hb_memory_mode_t.HB_MEMORY_MODE_READONLY,
-            (void*)GCHandle<IDisposable>.ToIntPtr(handle), new hb_destroy_func_t(&Release));
+        GCHandle<IDisposable> handle = default;
+        try
+        {
+            // Once called, HarfBuzz calls Release even when it cannot create the blob.
+            handle = new(owner);
+            return hb_blob_create(data, (uint)length, hb_memory_mode_t.HB_MEMORY_MODE_READONLY,
+                (void*)GCHandle<IDisposable>.ToIntPtr(handle), new hb_destroy_func_t(&Release));
+        }
+        catch
+        {
+            // The call itself can fail, e.g. when the native library is missing.
+            handle.Dispose();
+            owner.Dispose();
+            throw;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -57,9 +68,17 @@ internal static unsafe class FontData
         }
     }
 
-    private sealed class PinnedMemory(ReadOnlyMemory<byte> data) : IDisposable
+    private sealed class PinnedMemory : IDisposable
     {
-        public MemoryHandle Handle = data.Pin();
+        // For an already pinned array the handle has only a pointer, not a reference to the array.
+        private readonly ReadOnlyMemory<byte> _data;
+        public MemoryHandle Handle;
+
+        public PinnedMemory(ReadOnlyMemory<byte> data)
+        {
+            _data = data;
+            Handle = _data.Pin();
+        }
 
         public void Dispose() => Handle.Dispose();
     }

@@ -21,8 +21,8 @@ internal sealed unsafe class TextShaper : IDisposable
     /// <summary>How many characters around a text HarfBuzz looks at.</summary>
     private const int ContextLength = 5;
 
-    /// <summary>The longest tag of a language. HarfBuzz never forgets one, so what cannot be a tag must not reach it.</summary>
-    private const int MaximumLanguageLength = 35;
+    /// <summary>HarfBuzz 15 keeps at most 63 bytes of a language tag.</summary>
+    private const int MaximumLanguageLength = 63;
 
     /// <summary>After a text of more characters, the buffer is given back instead of kept.</summary>
     private const int MaximumKeptLength = 1 << 16;
@@ -68,7 +68,7 @@ internal sealed unsafe class TextShaper : IDisposable
     /// <param name="font">The font.</param>
     /// <param name="isRightToLeft">Whether the piece goes from right to left.</param>
     /// <param name="script">The script of the piece.</param>
-    /// <param name="language">The language as a tag of BCP 47, such as <c>sr</c>, or <see langword="null"/>.</param>
+    /// <param name="language">The language as a BCP 47 tag, such as <c>sr</c>, or <see langword="null"/>. Tags longer than 63 characters are ignored.</param>
     /// <exception cref="ArgumentOutOfRangeException">The piece is not inside of the paragraph.</exception>
     /// <exception cref="ObjectDisposedException">The shaper is disposed.</exception>
     public ShapedText Shape(ReadOnlySpan<char> paragraph, int start, int length, Font font, bool isRightToLeft, UnicodeScript script, string? language)
@@ -92,7 +92,7 @@ internal sealed unsafe class TextShaper : IDisposable
             Features = font.FeatureArray,
             IsRightToLeft = isRightToLeft,
             Script = script,
-            Language = language ?? "",
+            Language = language is { Length: <= MaximumLanguageLength } ? language : "",
         };
         if (!_cache.TryGet(request, out var result))
         {
@@ -193,15 +193,19 @@ internal sealed unsafe class TextShaper : IDisposable
         var infos = hb_buffer_get_glyph_infos(_buffer);
         var positions = hb_buffer_get_glyph_positions(_buffer);
         var glyphs = new ShapedGlyph[infos.Length];
-        var advances = new int[request.Length];
+        var advances = new long[request.Length];
         var flags = new CharacterFlags[request.Length];
+        var glyphCount = (uint)request.Instance.Face.GlyphCount;
         var clusterCount = 0;
         for (var i = 0; i < glyphs.Length; i++)
         {
             ref readonly var info = ref infos[i];
             ref readonly var position = ref positions[i];
             var cluster = (int)info.cluster;
-            glyphs[i] = new ShapedGlyph(info.codepoint, cluster, position.x_advance, position.x_offset, -position.y_offset);
+
+            // A damaged font can give the number of a glyph that it does not have.
+            var id = info.codepoint < glyphCount ? info.codepoint : 0;
+            glyphs[i] = new ShapedGlyph(id, cluster, position.x_advance, position.x_offset, -position.y_offset);
             advances[cluster] += position.x_advance;
 
             ref var flag = ref flags[cluster];
@@ -211,7 +215,7 @@ internal sealed unsafe class TextShaper : IDisposable
             {
                 flag |= CharacterFlags.UnsafeToCut;
             }
-            if (info.codepoint == 0)
+            if (id == 0)
             {
                 flag |= CharacterFlags.MissingGlyph;
             }
@@ -225,7 +229,7 @@ internal sealed unsafe class TextShaper : IDisposable
     }
 
     /// <summary>Gives each character of a ligature its part of the advance.</summary>
-    private static void SplitLigatures(in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, Span<int> advances)
+    private static void SplitLigatures(in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, Span<long> advances)
     {
         var properties = ArrayPool<CharacterProperties>.Shared.Rent(request.Length);
         var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(request.Length + 1);
@@ -274,45 +278,43 @@ internal sealed unsafe class TextShaper : IDisposable
     /// <param name="characterCount">How many characters a reader sees in the cluster.</param>
     /// <param name="advances">The advances of the cluster. The first one has the whole width.</param>
     private static void SplitLigature(
-        in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, ReadOnlySpan<TextBoundaries> boundaries, int characterCount, Span<int> advances)
+        in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, ReadOnlySpan<TextBoundaries> boundaries, int characterCount, Span<long> advances)
     {
         var width = advances[0];
         var carets = characterCount <= 64 ? stackalloc int[characterCount - 1] : new int[characterCount - 1];
-        if (!TryGetCarets(request, glyphs, width, carets))
-        {
-            for (var i = 0; i < carets.Length; i++)
-            {
-                carets[i] = (int)((long)width * (i + 1) / characterCount);
-            }
-        }
+        var hasCarets = TryGetCarets(request, glyphs, width, carets, out var origin);
 
         // The carets go from left to right, the characters in the direction of the text.
+        var previous = request.IsRightToLeft ? width : 0;
         var character = 0;
         for (var place = 0; place < advances.Length; place++)
         {
             if (place == 0 || (boundaries[place] & TextBoundaries.Cluster) != 0)
             {
-                var part = request.IsRightToLeft ? characterCount - 1 - character : character;
-                var left = part == 0 ? 0 : carets[part - 1];
-                var right = part == characterCount - 1 ? width : carets[part];
-                advances[place] = right - left;
                 character++;
+                var part = request.IsRightToLeft ? characterCount - character : character;
+                var caret = part == 0 ? 0 : part == characterCount ? width
+                    : hasCarets ? origin + carets[part - 1] : width / characterCount * part + width % characterCount * part / characterCount;
+                advances[place] = request.IsRightToLeft ? previous - caret : caret - previous;
+                previous = caret;
             }
         }
     }
 
     /// <summary>Reads the places between the letters of a ligature from the font.</summary>
-    private static bool TryGetCarets(in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, int width, Span<int> carets)
+    private static bool TryGetCarets(in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, long width, Span<int> carets, out long origin)
     {
-        var left = 0;
+        origin = 0;
+        long left = 0;
         foreach (ref readonly var glyph in glyphs)
         {
             if (hb_ot_layout_get_ligature_carets(request.Instance.Handle, GetDirection(request), glyph.Id, 0, out _, carets) == (uint)carets.Length)
             {
-                var previous = 0;
-                foreach (ref var caret in carets)
+                origin = left + glyph.OffsetX;
+                long previous = 0;
+                foreach (var position in carets)
                 {
-                    caret += left;
+                    var caret = origin + position;
                     if (caret < previous || caret > width)
                     {
                         return false;
@@ -336,14 +338,16 @@ internal sealed unsafe class TextShaper : IDisposable
         }
 
         var glyphs = new ShapedGlyph[glyphCount];
-        var advances = new int[request.Length];
+        var advances = new long[request.Length];
         var flags = new CharacterFlags[request.Length];
         var place = 0;
         for (var i = 0; i < glyphCount; i++)
         {
-            advances[place] = request.Instance.PartsPerEm / 2;
-            flags[place] = CharacterFlags.ClusterStart | CharacterFlags.MissingGlyph;
-            glyphs[request.IsRightToLeft ? glyphCount - 1 - i : i] = new ShapedGlyph(0, place, advances[place], 0, 0);
+            var advance = request.Instance.PartsPerEm / 2;
+            advances[place] = advance;
+            // A shorter piece may shape successfully, so neither side of a cut can reuse these glyphs.
+            flags[place] = CharacterFlags.ClusterStart | CharacterFlags.MissingGlyph | CharacterFlags.UnsafeToCut;
+            glyphs[request.IsRightToLeft ? glyphCount - 1 - i : i] = new ShapedGlyph(0, place, advance, 0, 0);
             Rune.DecodeFromUtf16(request.Text[place..], out _, out var length);
             place += length;
         }
@@ -357,12 +361,27 @@ internal sealed unsafe class TextShaper : IDisposable
     {
         if (_language != language)
         {
-            _nativeLanguage = language.Length is 0 or > MaximumLanguageLength || language.AsSpan().ContainsAnyExcept(s_languageCharacters)
-                ? default
-                : hb_language_from_string(language);
+            _nativeLanguage = CanBeLanguage(language) ? hb_language_from_string(language) : default;
             _language = language;
         }
         return _nativeLanguage;
+
+        // HarfBuzz never forgets a tag. Reject impossible subtags before interning it.
+        static bool CanBeLanguage(ReadOnlySpan<char> tag)
+        {
+            if (tag.IsEmpty || tag.ContainsAnyExcept(s_languageCharacters))
+            {
+                return false;
+            }
+            foreach (var part in tag.Split('-'))
+            {
+                if (tag[part].Length is 0 or > 8)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>

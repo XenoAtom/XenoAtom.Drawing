@@ -51,12 +51,13 @@ internal sealed class ShapingCache
     /// <summary>Adds a text that is not in the cache. A text that takes too much of the budget is left out.</summary>
     public void Add(in ShapingRequest request, ShapedText result)
     {
-        var entry = new Entry(request, result);
-        if (entry.Size > _budget / 8)
+        var size = Entry.GetSize(request, result);
+        if (size > _budget / 8)
         {
             return;
         }
 
+        var entry = new Entry(request, result, size);
         _entries.Add(entry);
         entry.InsertAfter(_list);
         Size += entry.Size;
@@ -91,7 +92,11 @@ internal sealed class ShapingCache
             Next = Previous = this;
         }
 
-        public Entry(in ShapingRequest request, ShapedText result)
+        public static unsafe long GetSize(in ShapingRequest request, ShapedText result) =>
+            FixedSize + 2L * request.Context.Length + 2L * request.Language.Length + (long)sizeof(FontFeature) * request.Features.Length
+            + (long)sizeof(ShapedGlyph) * result.Glyphs.Length + (sizeof(long) + 1L) * result.Length;
+
+        public Entry(in ShapingRequest request, ShapedText result, long size)
         {
             _context = request.Context.ToString();
             _start = request.Start;
@@ -103,10 +108,7 @@ internal sealed class ShapingCache
             _hashCode = request.GetHashCode();
             Result = result;
             Next = Previous = this;
-            unsafe
-            {
-                Size = FixedSize + 2L * _context.Length + (long)sizeof(ShapedGlyph) * result.Glyphs.Length + (sizeof(int) + 1L) * result.Length;
-            }
+            Size = size;
         }
 
         public ShapedText Result { get; }

@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Text;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Shaping;
 using static XenoAtom.Interop.harfbuzz;
@@ -37,22 +38,31 @@ public sealed unsafe class FontFace
     private readonly Lock _instancesLock = new();
     private int _instancesToClean = 16;
 
-    private FontFace(hb_face_t face, int index, int count)
+    private FontFace(hb_blob_t blob, int index, int count)
     {
-        _face = face; // First: the finalizer frees it, also when something below fails.
-        FaceIndex = index;
-        FaceCount = count;
-        GlyphCount = (int)hb_face_get_glyph_count(face);
-        if (GlyphCount == 0)
+        _face = hb_face_create(blob, (uint)index);
+        try
         {
-            throw new InvalidDataException("The font has no glyphs.");
-        }
+            FaceIndex = index;
+            FaceCount = count;
+            GlyphCount = (int)hb_face_get_glyph_count(_face);
+            if (GlyphCount == 0)
+            {
+                throw new InvalidDataException("The font has no glyphs.");
+            }
 
-        UnitsPerEm = (int)hb_face_get_upem(face);
-        _axes = ReadAxes();
-        _hasTracking = HasTable(s_tracking);
-        hb_face_make_immutable(face);
-        _defaultInstance = GetInstance([], 0);
+            UnitsPerEm = (int)hb_face_get_upem(_face);
+            _axes = ReadAxes();
+            _hasTracking = HasTable(s_tracking);
+            hb_face_make_immutable(_face);
+            _defaultInstance = GetInstance([], 0);
+        }
+        catch
+        {
+            GC.SuppressFinalize(this);
+            hb_face_destroy(_face);
+            throw;
+        }
     }
 
     /// <summary>Frees the native part of the face.</summary>
@@ -65,7 +75,7 @@ public sealed unsafe class FontFace
     /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
     /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
-    /// <exception cref="InvalidDataException">The file is not a font.</exception>
+    /// <exception cref="InvalidDataException">The file is not a supported font.</exception>
     public static FontFace Load(string path) => Load(path, 0);
 
     /// <summary>Loads a font of a file.</summary>
@@ -77,7 +87,7 @@ public sealed unsafe class FontFace
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the file has not so many fonts.</exception>
     /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
-    /// <exception cref="InvalidDataException">The file is not a font.</exception>
+    /// <exception cref="InvalidDataException">The file is not a supported font.</exception>
     public static FontFace Load(string path, int index)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -89,8 +99,10 @@ public sealed unsafe class FontFace
     /// <param name="stream">The stream. It is read from its position to its end, and stays open.</param>
     /// <returns>The font.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
-    /// <exception cref="IOException">The stream cannot be read.</exception>
-    /// <exception cref="InvalidDataException">The stream is not a font.</exception>
+    /// <exception cref="ObjectDisposedException">The stream is closed.</exception>
+    /// <exception cref="NotSupportedException">The stream does not support reading.</exception>
+    /// <exception cref="IOException">An error occurred while reading the stream.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a supported font.</exception>
     public static FontFace Load(Stream stream) => Load(stream, 0);
 
     /// <summary>Loads a font of a stream.</summary>
@@ -99,8 +111,10 @@ public sealed unsafe class FontFace
     /// <returns>The font.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the stream has not so many fonts.</exception>
-    /// <exception cref="IOException">The stream cannot be read.</exception>
-    /// <exception cref="InvalidDataException">The stream is not a font.</exception>
+    /// <exception cref="ObjectDisposedException">The stream is closed.</exception>
+    /// <exception cref="NotSupportedException">The stream does not support reading.</exception>
+    /// <exception cref="IOException">An error occurred while reading the stream.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a supported font.</exception>
     public static FontFace Load(Stream stream, int index)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -113,7 +127,7 @@ public sealed unsafe class FontFace
     /// <summary>Loads the first font of a piece of memory.</summary>
     /// <param name="data">The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font.</param>
     /// <returns>The font.</returns>
-    /// <exception cref="InvalidDataException">The data is not a font.</exception>
+    /// <exception cref="InvalidDataException">The data is not a supported font.</exception>
     public static FontFace Load(ReadOnlyMemory<byte> data) => Load(data, 0);
 
     /// <summary>Loads a font of a piece of memory.</summary>
@@ -121,7 +135,7 @@ public sealed unsafe class FontFace
     /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
     /// <returns>The font.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
-    /// <exception cref="InvalidDataException">The data is not a font.</exception>
+    /// <exception cref="InvalidDataException">The data is not a supported font.</exception>
     public static FontFace Load(ReadOnlyMemory<byte> data, int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -137,12 +151,18 @@ public sealed unsafe class FontFace
             {
                 throw new InvalidDataException("The data is not a font of the format TrueType or OpenType.");
             }
+
+            // The upper 16 bits of the index do not count for HarfBuzz: they name an instance of a variable font.
+            if (count > 65_536)
+            {
+                throw new InvalidDataException("A collection cannot have more than 65,536 fonts.");
+            }
             if (index >= count)
             {
                 throw new ArgumentOutOfRangeException(nameof(index), index, $"The data has only this number of fonts: {count}.");
             }
 
-            return new FontFace(hb_face_create(blob, (uint)index), index, count);
+            return new FontFace(blob, index, count);
         }
         finally
         {
@@ -187,7 +207,7 @@ public sealed unsafe class FontFace
     /// What a reader takes for one character can be several ones, such as a letter with an accent or a family of emoji. A font that has
     /// each of them can still not have a glyph for all together.
     /// </remarks>
-    public bool HasCharacter(int codePoint) => _defaultInstance.HasCharacter(codePoint);
+    public bool HasCharacter(int codePoint) => Rune.IsValid(codePoint) && _defaultInstance.HasCharacter(codePoint);
 
     /// <summary>Returns <see cref="FullName"/>.</summary>
     public override string ToString() => FullName;

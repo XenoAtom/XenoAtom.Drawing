@@ -39,7 +39,7 @@ public sealed class TextShaperTests
             var shaped = test.Shape(shaper);
             Assert.AreEqual(test.Length, shaped.Length, test.Name);
             Assert.AreEqual(shaped.Glyphs.ToArray().Sum(glyph => (long)glyph.Advance), shaped.Width, test.Name);
-            Assert.AreEqual(shaped.Advances.ToArray().Sum(advance => (long)advance), shaped.Width, test.Name);
+            Assert.AreEqual(shaped.Advances.ToArray().Sum(), shaped.Width, test.Name);
             Assert.AreEqual(shaped.Glyphs.ToArray().Any(glyph => glyph.Id == 0), shaped.HasMissingGlyphs, test.Name);
 
             // Only what a reader takes for the start of a character has an advance, or the start of a cluster of the font.
@@ -108,7 +108,7 @@ public sealed class TextShaperTests
             var after = test.Shape(shaper, place, test.Length - place);
             var message = $"{test.Name} cut at {place}: {Escape(test.Text)}";
             Assert.AreEqual(whole.Width, before.Width + after.Width, message);
-            CollectionAssert.AreEqual(whole.Advances.ToArray(), (int[])[.. before.Advances, .. after.Advances], message);
+            CollectionAssert.AreEqual(whole.Advances.ToArray(), (long[])[.. before.Advances, .. after.Advances], message);
             CompareGlyphs(whole.GetGlyphs(0, place), before.Glyphs, 0, message);
             CompareGlyphs(whole.GetGlyphs(place, test.Length), after.Glyphs, place, message);
             Assert.AreEqual(whole.Glyphs.Length, before.Glyphs.Length + after.Glyphs.Length, message);
@@ -133,7 +133,7 @@ public sealed class TextShaperTests
         // The table GDEF of the font has 315 and 631 for ffi, and 301 for ff.
         var ligature = shaper.Shape("ffi", 0, 3, s_latin, false, UnicodeScript.Latin, null);
         Assert.AreEqual(1, ligature.Glyphs.Length);
-        CollectionAssert.AreEqual(new[] { 315 * PartsPerUnit, (631 - 315) * PartsPerUnit, (int)ligature.Width - 631 * PartsPerUnit }, ligature.Advances.ToArray());
+        CollectionAssert.AreEqual(new[] { 315 * PartsPerUnit, (631 - 315) * PartsPerUnit, ligature.Width - 631 * PartsPerUnit }, ligature.Advances.ToArray());
         Assert.IsFalse(ligature.CanCutAt(1));
 
         // Marks do not change that. They have no advance of their own.
@@ -142,7 +142,22 @@ public sealed class TextShaperTests
 
         var fromRight = shaper.Shape("ff", 0, 2, s_latin, true, UnicodeScript.Latin, null);
         Assert.AreEqual(1, fromRight.Glyphs.Length);
-        CollectionAssert.AreEqual(new[] { (int)fromRight.Width - 301 * PartsPerUnit, 301 * PartsPerUnit }, fromRight.Advances.ToArray());
+        CollectionAssert.AreEqual(new[] { fromRight.Width - 301 * PartsPerUnit, 301 * PartsPerUnit }, fromRight.Advances.ToArray());
+    }
+
+    [TestMethod]
+    public void Ligature_CaretsMoveWithTheGlyph()
+    {
+        // GPOS: the kern feature has one lookup, moving ffi (glyph 256) by 50 units to the right.
+        var positioning = Convert.FromHexString(
+            "00010000000A001E002C" + "000144464C540008000400000000FFFF00010000" +
+            "00016B65726E0008000000010000" + "0001000400010000000100080001000800010032000100010100");
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var font = new Font(FontFace.Load(FontBuilder.WithTable(data, "GPOS", positioning)), 16);
+        using var shaper = new TextShaper();
+        var ffi = shaper.Shape("ffi", 0, 3, font, false, UnicodeScript.Latin, null);
+        Assert.AreEqual(50 * PartsPerUnit, ffi.Glyphs[0].OffsetX);
+        Assert.AreEqual((315 + 50) * PartsPerUnit, ffi.Advances[0]);
     }
 
     [TestMethod]
@@ -153,7 +168,7 @@ public sealed class TextShaperTests
         var face = FontFace.Load(FontBuilder.WithTable(font, "GDEF", []));
         var ligature = shaper.Shape("ffi", 0, 3, new Font(face, 16), false, UnicodeScript.Latin, null);
         Assert.AreEqual(1, ligature.Glyphs.Length);
-        var width = (int)ligature.Width;
+        var width = ligature.Width;
         CollectionAssert.AreEqual(new[] { width / 3, width * 2 / 3 - width / 3, width - width * 2 / 3 }, ligature.Advances.ToArray());
     }
 
@@ -165,6 +180,17 @@ public sealed class TextShaperTests
         Assert.IsTrue(shaped.HasMissingGlyphs);
         CollectionAssert.AreEqual(new[] { false, true, true, false, false }, Enumerable.Range(0, 5).Select(shaped.IsMissingAt).ToArray());
         Assert.IsFalse(shaper.Shape("ab", 0, 2, s_latin, false, UnicodeScript.Latin, null).HasMissingGlyphs);
+    }
+
+    [TestMethod]
+    public void InvalidGlyphNumbers_AreMissing()
+    {
+        using var shaper = new TextShaper();
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var face = FontFace.Load(FontBuilder.WithTable(data, "cmap", FontBuilder.CreateCharacters(('A', -1))));
+        var shaped = shaper.Shape("A", 0, 1, new Font(face, 16), false, UnicodeScript.Latin, null);
+        Assert.AreEqual(0U, shaped.Glyphs[0].Id);
+        Assert.IsTrue(shaped.IsMissingAt(0));
     }
 
     [TestMethod]
@@ -197,7 +223,7 @@ public sealed class TextShaperTests
             var script = (UnicodeScript)random.Next(Enum.GetValues<UnicodeScript>().Length);
             var shaped = shaper.Shape(text, 0, text.Length, test.Font, random.Next(2) == 0, script, null);
             Assert.AreEqual(text.Length, shaped.Length);
-            Assert.AreEqual(shaped.Advances.ToArray().Sum(advance => (long)advance), shaped.Width);
+            Assert.AreEqual(shaped.Glyphs.ToArray().Sum(glyph => (long)glyph.Advance), shaped.Width);
         }
     }
 
@@ -220,11 +246,11 @@ public sealed class TextShaperTests
     {
         using var shaper = new TextShaper();
         var expected = ShapingCase.Format(shaper.Shape("\u015F", 0, 1, s_latin, false, UnicodeScript.Latin, null), "\u015F");
-        foreach (var language in new[] { "", "r\u00F4", "ro ro", new string('a', 10_000), "\0" })
+        foreach (var language in new[] { "", "r\u00F4", "ro ro", "ro-", "ro--XX", "ro-abcdefghi", new string('a', 10_000), "\0" })
         {
             Assert.AreEqual(expected, ShapingCase.Format(shaper.Shape("\u015F", 0, 1, s_latin, false, UnicodeScript.Latin, language), "\u015F"));
         }
-        foreach (var language in new[] { "ro", "RO", "ro-RO", "ro-Latn-MD" })
+        foreach (var language in new[] { "ro", "RO", "ro-RO", "ro-Latn-MD", "ro-RO-x-abcdefgh-abcdefgh-abcdefgh-abcdefgh" })
         {
             Assert.AreNotEqual(expected, ShapingCase.Format(shaper.Shape("\u015F", 0, 1, s_latin, false, UnicodeScript.Latin, language), "\u015F"), language);
         }
@@ -240,6 +266,18 @@ public sealed class TextShaperTests
         Assert.AreEqual(once.Width * 20_000, shaped.Width);
         Assert.IsGreaterThan(int.MaxValue / 2, shaped.Width);
         Assert.AreEqual(1, shaper.Cache.Count, "The long text is not in the cache.");
+    }
+
+    [TestMethod]
+    public void OneCluster_CanBeWiderThanAnInt()
+    {
+        using var shaper = new TextShaper();
+        var text = "a" + new string('\u20DD', 60_000);
+        var shaped = shaper.Shape(text, 0, text.Length, s_latin, false, UnicodeScript.Latin, null);
+        var width = shaped.Glyphs.ToArray().Sum(glyph => (long)glyph.Advance);
+        Assert.IsGreaterThan(int.MaxValue, width);
+        Assert.AreEqual(width, shaped.Width);
+        Assert.AreEqual(width, shaped.Advances[0]);
     }
 
     [TestMethod]
@@ -263,9 +301,13 @@ public sealed class TextShaperTests
         using var shaper = new TextShaper();
         var letter = (ushort)shaper.Shape("a", 0, 1, s_latin, false, UnicodeScript.Latin, null).Glyphs[0].Id;
         var face = FontFace.Load(FontBuilder.WithTable(data, "GSUB", CreateDoublingLookups(letter, 24)));
-        var shaped = shaper.Shape("aa\U0001F600", 0, 4, new Font(face, 16), false, UnicodeScript.Latin, null);
+        var font = new Font(face, 16);
+        var shaped = shaper.Shape("ab\U0001F600", 0, 4, font, false, UnicodeScript.Latin, null);
         Assert.IsLessThan(100_000, shaped.Glyphs.Length);
         Assert.AreEqual(4, shaped.Length);
+        Assert.IsTrue(shaped.IsMissingAt(1));
+        Assert.IsFalse(shaper.Shape("b", 0, 1, font, false, UnicodeScript.Latin, null).HasMissingGlyphs);
+        Assert.IsFalse(shaped.CanCutAt(1), "The suffix shapes normally on its own.");
 
         // The shaper goes on with other fonts.
         Assert.AreEqual(2, shaper.Shape("ab", 0, 2, s_latin, false, UnicodeScript.Latin, null).Glyphs.Length);
