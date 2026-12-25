@@ -75,8 +75,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="hasDepth">Whether the target has a depth.</param>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
-    /// <param name="textWeight">How much the weight of glyphs is corrected, from 0 to 1. Without linear light, there is nothing to correct.</param>
-    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, double textWeight = 0)
+    /// <param name="text">How glyphs are drawn.</param>
+    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, TextOptions text = default)
     {
         Solids.Clear();
         Instances.Clear();
@@ -89,7 +89,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         (_commandsLeft, _clipsLeft) = (_maxDraws, _maxClips);
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
-        _textWeight = isEncoded ? 0 : (uint)Math.Round(textWeight * byte.MaxValue);
+        (_textWeight, _subpixelOrder) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Order);
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped);
         Images.Begin();

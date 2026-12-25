@@ -1,4 +1,4 @@
-// The color of a pixel of a shape. Shape.frag and the ones with images include it.
+// The color of a pixel of a shape. Shape.frag and the ones with images or with subpixels include it.
 #include "Shared.glsl"
 
 layout(set = 0, binding = 3, std430) readonly buffer ShapeBuffer { Shape Shapes[]; };
@@ -11,7 +11,12 @@ layout(location = 2) flat in ivec2 InCorner;
 layout(location = 3) flat in vec4 InClip;
 layout(location = 4) flat in uint InClipShape;
 
+#ifdef HAS_SUBPIXELS
+layout(location = 0, index = 0) out vec4 OutColor;
+layout(location = 0, index = 1) out vec4 OutCoverage; // How much of the target each color of the pixel hides
+#else
 layout(location = 0) out vec4 OutColor;
+#endif
 
 #include "TileCoverage.glsl"
 #include "Paint.glsl"
@@ -157,13 +162,28 @@ void main()
     }
 
     vec4 color = GetColor(InColor);
-    uint weight = InTile.w >> 1;
-    if (weight != 0)
+    float weight = ((InTile.w >> 1) & 0xFFu) / 255.0;
+    if (weight > 0)
     {
         // Before the clips: where one cuts a glyph is no edge of the glyph.
-        coverage = GetWeightedCoverage(coverage, color, weight / 255.0);
-        coverageOfByte = GetWeightedCoverage(coverageOfByte, color, weight / 255.0);
+        float light = clamp(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(color.a, MinAlpha), 0, 1);
+        coverage = GetWeightedCoverage(coverage, light, weight);
+        coverageOfByte = GetWeightedCoverage(coverageOfByte, light, weight);
     }
+#ifdef HAS_SUBPIXELS
+    vec3 coverageOfColors = vec3(1);
+    if (((InTile.w >> 1) & FlagSubpixels) != 0)
+    {
+        // Each color has an image and a weight of its own.
+        ivec2 place = ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner;
+        vec3 light = clamp(color.rgb / max(color.a, MinAlpha), 0, 1);
+        for (int i = 0; i < 3; i++)
+        {
+            coverageOfColors[i] = GetWeightedCoverage(texelFetch(Atlas, place + ivec2(i * int(InTile.y & 0xFFFFu), 0), 0).r, light[i], weight);
+        }
+        coverageOfByte = 1;
+    }
+#endif
 
     // A byte has no mask. Multiply it by the intersection of the clips, not by each clip separately.
     share *= coverageOfByte;
@@ -205,5 +225,12 @@ void main()
             coverage *= visible;
         }
     }
+#ifdef HAS_SUBPIXELS
+    coverageOfColors *= coverage * share;
+    float largest = max(coverageOfColors.r, max(coverageOfColors.g, coverageOfColors.b));
+    OutColor = vec4(color.rgb * coverageOfColors, color.a * largest);
+    OutCoverage = color.a * vec4(coverageOfColors, largest);
+#else
     OutColor = color * (coverage * share);
+#endif
 }

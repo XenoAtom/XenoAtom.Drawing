@@ -145,10 +145,12 @@ public sealed class TextWeightTests
     private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, GlyphRun glyphs, Paint paint, RenderOptions options, Matrix3x2F64? matrix = null)
         => target.Draw(commands => renderer.Render(commands, target.Framebuffer, Record(glyphs, paint, matrix), options));
 
-    // The coverage with which linear light gives the same as mixed numbers of sRGB, over the opposite of the color.
-    private static float GetWeighted(double coverage, Color color)
+    private static float GetWeighted(double coverage, Color color) => GetWeighted(coverage, 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B);
+
+    // The coverage with which linear light gives the same as mixed numbers of sRGB, over the opposite of the text.
+    internal static float GetWeighted(double coverage, double light)
     {
-        var text = ToSrgb(0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B);
+        var text = ToSrgb(light);
         var ground = 1 - text;
         if (Math.Abs(text - ground) < 0.02)
         {

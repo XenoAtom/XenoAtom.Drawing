@@ -20,6 +20,7 @@ public sealed class ShaderStructureTests
         Check<GpuPaint>(fragment[6]);
         Check<GpuGradientStop>(fragment[7]);
         Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Single().Stride);
+        Check<GpuShape>(ReadBuffers(CompiledShaders.Shaders.SubpixelShape_frag)[3]);
         var solid = ReadBuffers(CompiledShaders.Shaders.Solid_vert);
         Check<GpuInstance>(solid[0]);
         Check<GpuDraw>(solid[1]);
@@ -30,6 +31,7 @@ public sealed class ShaderStructureTests
                  {
                      ReadBuffers(CompiledShaders.Shaders.ShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.ShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SolidWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SolidWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImages_frag),
                  })
         {
             // Images are among the paints, and have more members.

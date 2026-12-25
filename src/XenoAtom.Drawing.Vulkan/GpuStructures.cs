@@ -204,6 +204,9 @@ internal readonly struct GpuInstance
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip, uint weight = 0)
 {
+    /// <summary>In <see cref="Weight"/>: the glyphs have three images side by side, for red, green and blue.</summary>
+    public const uint HasSubpixels = 1 << 8;
+
     /// <summary>
     /// The color, multiplied by its alpha. If the alpha is negative, it is the index of a <see cref="GpuPaint"/> and the opacity:
     /// (index, 0, 0, -opacity). The opacity is at least <see cref="Paint.MinAlpha"/>, so no GPU takes it as 0. A number of its own would make
@@ -215,7 +218,9 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip, uint w
     public readonly int Y = origin.Y;
     public readonly uint Clip = (uint)clip;
 
-    /// <summary>For glyphs, how much their weight is corrected, from 0 to 255.</summary>
+    /// <summary>
+    /// For glyphs, how much their weight is corrected, from 0 to 255. With <see cref="HasSubpixels"/>, each color has a coverage of its own.
+    /// </summary>
     public readonly uint Weight = weight;
 
     /// <summary>Creates the same draw at another place.</summary>

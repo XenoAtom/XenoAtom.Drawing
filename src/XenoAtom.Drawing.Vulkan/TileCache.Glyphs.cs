@@ -21,7 +21,10 @@ internal struct GlyphImage
     /// <summary>The place in the atlas: x, and y in the upper 16 bits.</summary>
     public uint Place;
 
-    /// <summary>The width, and the height in the upper 16 bits. It is 0 if there is nothing to see.</summary>
+    /// <summary>
+    /// The width, and the height in the upper 16 bits. It is 0 if there is nothing to see. With a coverage for each color, there are three images
+    /// of this size side by side, for red, green and blue.
+    /// </summary>
     public uint Size;
 
     /// <summary>The upper left corner, from the whole pixel in which the glyph has its position.</summary>
@@ -50,7 +53,7 @@ internal sealed partial class TileCache
     private UnsafeDictionary<StrikeKey, uint> _strikes = new();
     private UnsafeDictionary<ImageKey, int> _imageIndices = new();
     private UnsafeList<GlyphImage> _images = new();
-    private UnsafeList<(int Image, int Job)> _waitingImages = new();
+    private UnsafeList<(int Image, int Job, uint Place)> _waitingImages = new();
     private GlyphShelves _shelves;
     private long _imageDemand;
     private long _imagesInUse;
@@ -74,9 +77,10 @@ internal sealed partial class TileCache
     /// <summary>Gets the number for the glyphs of a source with a size, until <see cref="ResetAtlas"/> or <see cref="Clear"/>.</summary>
     /// <param name="source">What gives their outlines.</param>
     /// <param name="matrix">Moves these outlines to pixels, without a translation.</param>
-    public uint GetStrike(GlyphSource source, in Matrix3x2F64 matrix)
+    /// <param name="order">The colors in a pixel of the screen, if each one gets a coverage of its own.</param>
+    public uint GetStrike(GlyphSource source, in Matrix3x2F64 matrix, SubpixelOrder order = SubpixelOrder.None)
     {
-        ref var strike = ref _strikes.GetValueRefOrAddDefault(new(GetIdentity(source), matrix), out var exists);
+        ref var strike = ref _strikes.GetValueRefOrAddDefault(new(GetIdentity(source), matrix, order), out var exists);
         if (!exists)
         {
             strike = (uint)_strikes.Count - 1;
@@ -90,20 +94,21 @@ internal sealed partial class TileCache
     /// <param name="glyph">The number of the glyph.</param>
     /// <param name="fraction">Its place within a pixel, in units of 1/16 pixel: x, and y in the next four bits.</param>
     /// <param name="matrix">The matrix of the strike.</param>
+    /// <param name="order">The order of the strike.</param>
     /// <returns>The image, until the next call.</returns>
-    public ref readonly GlyphImage GetImage(uint strike, GlyphSource source, uint glyph, uint fraction, in Matrix3x2F64 matrix)
+    public ref readonly GlyphImage GetImage(uint strike, GlyphSource source, uint glyph, uint fraction, in Matrix3x2F64 matrix, SubpixelOrder order = SubpixelOrder.None)
     {
         ref var index = ref _imageIndices.GetValueRefOrAddDefault(new(strike, glyph, fraction), out var exists);
         if (!exists)
         {
             index = _images.Count;
-            AddImage(source, glyph, matrix * Matrix3x2F64.CreateTranslation((fraction & 15) / 16.0, (fraction >> 4) / 16.0));
+            AddImage(source, glyph, matrix * Matrix3x2F64.CreateTranslation((fraction & 15) / 16.0, (fraction >> 4) / 16.0), order);
         }
         ref var image = ref _images.UnsafeGetRefAt(index);
         if (image.LastFrame != (int)_frame)
         {
             image.LastFrame = (int)_frame;
-            var area = GlyphShelves.GetArea((int)(image.Size & 0xFFFF), (int)(image.Size >> 16));
+            var area = GlyphShelves.GetArea((int)(image.Size & 0xFFFF) * GetPartCount(order), (int)(image.Size >> 16));
             _imageDemand += area;
             _imagesInUse += image.Place == GlyphImage.NoPlace ? 0 : area;
         }
@@ -130,7 +135,9 @@ internal sealed partial class TileCache
         return index;
     }
 
-    private void AddImage(GlyphSource source, uint glyph, in Matrix3x2F64 matrix)
+    private static int GetPartCount(SubpixelOrder order) => order == SubpixelOrder.None ? 1 : 3;
+
+    private void AddImage(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, SubpixelOrder order)
     {
         const int maxDistance = 1 << 10;
         _images.Add(new() { Place = GlyphImage.NoPlace });
@@ -140,7 +147,8 @@ internal sealed partial class TileCache
         {
             return;
         }
-        var pixels = bounds.RoundOut();
+        var partCount = GetPartCount(order);
+        var pixels = (partCount == 1 ? bounds : new RectF64(bounds.Left - 1 / 3.0, bounds.Top, bounds.Right + 1 / 3.0, bounds.Bottom)).RoundOut();
         if (pixels.Height > GlyphShelves.MaxHeight || pixels.Width > byte.MaxValue || Math.Abs((long)pixels.Left) > maxDistance || Math.Abs((long)pixels.Top) > maxDistance)
         {
             image.Size = GlyphImage.LargeSize;
@@ -150,14 +158,24 @@ internal sealed partial class TileCache
         (image.Left, image.Top) = ((short)pixels.Left, (short)pixels.Top);
         image.Size = (uint)pixels.Width | ((uint)pixels.Height << 16);
         var height = AtlasCapacity / AtlasStore.Columns * TileBuilder.TileSize;
-        if (!_shelves.TryAdd(pixels.Width, pixels.Height, height - (AtlasCount + AtlasStore.Columns - 1) / AtlasStore.Columns * TileBuilder.TileSize, out var x, out var bottom))
+        if (!_shelves.TryAdd(pixels.Width * partCount, pixels.Height, height - (AtlasCount + AtlasStore.Columns - 1) / AtlasStore.Columns * TileBuilder.TileSize, out var x, out var bottom))
         {
             IsAtlasFull = true;
             return;
         }
         image.Place = (uint)x | ((uint)(height - bottom) << 16);
-        var toImage = matrix * Matrix3x2F64.CreateTranslation(-pixels.Left, -pixels.Top);
-        _waitingImages.Add((_images.Count - 1, _batch.Add(source, glyph, toImage, new(0, 0, pixels.Width, pixels.Height))));
+        for (var i = 0; i < partCount; i++)
+        {
+            // The part of the screen that shows one color is a third of a pixel beside the next one, and gets the coverage of a pixel around it.
+            var shift = order switch
+            {
+                SubpixelOrder.None => 0,
+                SubpixelOrder.Bgr => (i - 1) / 3.0,
+                _ => (1 - i) / 3.0,
+            };
+            var toImage = matrix * Matrix3x2F64.CreateTranslation(shift - pixels.Left, -pixels.Top);
+            _waitingImages.Add((_images.Count - 1, _batch.Add(source, glyph, toImage, new(0, 0, pixels.Width, pixels.Height)), image.Place + (uint)(i * pixels.Width)));
+        }
     }
 
     // Lets the GPU write all pixels of the images whose tiles were just made. The atlas can have other ones from before.
@@ -166,13 +184,13 @@ internal sealed partial class TileCache
         const int size = TileBuilder.TileSize;
         const int columns = (byte.MaxValue + size) / size, rows = GlyphShelves.MaxHeight / size;
         Span<GpuInstance> tiles = stackalloc GpuInstance[columns * rows];
-        foreach (var (index, job) in _waitingImages.AsSpan())
+        foreach (var (index, job, placeOfPart) in _waitingImages.AsSpan())
         {
             ref var image = ref _images.UnsafeGetRefAt(index);
             var result = _batch.GetResult(job);
             tiles.Fill(GpuInstance.CreateTile(new(0, 0, 0, TileFlags.None, 0, 0, TileBox.All), FillRule.NonZero, 0, 0));
             var firstEdge = EdgeCount + _newEdges.Count;
-            var place = new Point32((int)(image.Place & 0xFFFF), (int)(image.Place >> 16));
+            var place = new Point32((int)(placeOfPart & 0xFFFF), (int)(placeOfPart >> 16));
             int width = (int)(image.Size & 0xFFFF), height = (int)(image.Size >> 16);
             if (result.IsLeftOut || result.Edges.Length > maxNewEdges - _newEdges.Count)
             {
@@ -229,20 +247,21 @@ internal sealed partial class TileCache
     }
 
     /// <summary>What all glyphs of a source have in common, if their size on the screen is the same.</summary>
-    private readonly struct StrikeKey(object identity, in Matrix3x2F64 matrix) : IEquatable<StrikeKey>
+    private readonly struct StrikeKey(object identity, in Matrix3x2F64 matrix, SubpixelOrder order = SubpixelOrder.None) : IEquatable<StrikeKey>
     {
         private readonly object _identity = identity;
         private readonly double _m11 = matrix.M11;
         private readonly double _m12 = matrix.M12;
         private readonly double _m21 = matrix.M21;
         private readonly double _m22 = matrix.M22;
+        private readonly SubpixelOrder _order = order;
 
         public bool Equals(StrikeKey other)
-            => ReferenceEquals(_identity, other._identity) && _m11 == other._m11 && _m12 == other._m12 && _m21 == other._m21 && _m22 == other._m22;
+            => ReferenceEquals(_identity, other._identity) && _m11 == other._m11 && _m12 == other._m12 && _m21 == other._m21 && _m22 == other._m22 && _order == other._order;
 
         public override bool Equals(object? obj) => obj is StrikeKey other && Equals(other);
 
-        public override int GetHashCode() => HashCode.Combine(RuntimeHelpers.GetHashCode(_identity), _m11, _m12, _m21, _m22);
+        public override int GetHashCode() => HashCode.Combine(RuntimeHelpers.GetHashCode(_identity), _m11, _m12, _m21, _m22, _order);
     }
 
     /// <summary>What makes an image.</summary>

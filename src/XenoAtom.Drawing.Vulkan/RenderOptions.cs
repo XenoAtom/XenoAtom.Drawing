@@ -51,6 +51,22 @@ public readonly struct RenderOptions
     }
 
     /// <summary>
+    /// Gets the order of the colors in a pixel of the screen, for text that is sharper on it. By default, and for a value that does not exist, it
+    /// is <see cref="SubpixelOrder.None"/>, and text is gray at its edges.
+    /// </summary>
+    /// <remarks>
+    /// Only choose an order if everything below the text is opaque, and if the pixels of the framebuffer are the ones of the screen: not for a
+    /// texture that is drawn again at another size or place. The renderer cannot see this. Text is still gray if it is turned or larger than 64
+    /// pixels, where a clip cuts a letter in the middle of a pixel, if the picture is first drawn into another target, and on a device without
+    /// <c>GraphicsFeatures.DualSourceBlend</c>.
+    /// </remarks>
+    public SubpixelOrder SubpixelOrder
+    {
+        get;
+        init => field = value is SubpixelOrder.Rgb or SubpixelOrder.Bgr ? value : SubpixelOrder.None;
+    }
+
+    /// <summary>
     /// Gets whether the picture is first drawn into a target of the renderer with 16-bit floats, if the framebuffer has none, and converted
     /// once at its end. A target with 8 bits rounds after each draw, which can be seen when many shapes that are almost transparent lie on top
     /// of each other. This way is precise, but it takes 12 bytes more for each pixel, and more time. By default, the renderer only takes it if

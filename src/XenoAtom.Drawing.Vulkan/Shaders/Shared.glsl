@@ -29,12 +29,15 @@ struct Instance
     uint Draw;  // The draw (24 bits) and the kind (8)
 };
 
+// The glyphs have three images side by side, for red, green and blue.
+const uint FlagSubpixels = 1u << 8;
+
 struct Draw
 {
     vec4 Color;   // Multiplied by its alpha. If the alpha is negative, the index of a paint and the opacity: (index, 0, 0, -opacity)
     ivec2 Origin; // In pixels
     uint Clip;
-    uint Weight;  // For glyphs, how much their weight is corrected, from 0 to 255
+    uint Weight;  // For glyphs, how much their weight is corrected, from 0 to 255, and FlagSubpixels
 };
 
 struct Clip

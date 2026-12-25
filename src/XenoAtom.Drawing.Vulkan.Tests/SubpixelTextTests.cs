@@ -1,0 +1,226 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Tests text whose red, green and blue have a coverage of their own, for the places where a screen shows them.</summary>
+[TestClass]
+public sealed class SubpixelTextTests
+{
+    private const int Width = 200;
+    private const int Height = 150;
+    private const double AreaError = 1 / 255.0;
+
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+    private static readonly RgbaFloat s_ground = new(0.9f, 0.6f, 0.1f, 1);
+
+    [TestMethod]
+    public void EachColor_HasTheExactCoverageAroundItsPlace()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(1);
+        var textsWithoutOverlaps = 0;
+        for (var i = 0; i < 24; i++)
+        {
+            var order = i % 2 == 0 ? SubpixelOrder.Rgb : SubpixelOrder.Bgr;
+            var run = i % 3 == 0 ? GlyphRenderingTests.CreateRun(TestFonts.Japanese, "日本語の文字", random.Next(8, 40)) : GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv (@&%)", random.Next(8, 30));
+            var color = Color.FromLinear(0.1f, 0.2f, 0.8f, i % 4 == 0 ? 0.5f : 1);
+            var matrix = Matrix3x2F64.CreateScale(i % 5 == 0 ? -1 : 1, i % 7 == 0 ? -1 : 1)
+                         * Matrix3x2F64.CreateTranslation(i % 5 == 0 ? Width - 10 : random.Next(0, 20), random.Next(30, Height / 2));
+            var (expected, evenOdd) = (DrawReference(run, color, matrix, order, FillRule.NonZero), DrawReference(run, color, matrix, order, FillRule.EvenOdd));
+            var hasOverlaps = !expected.SequenceEqual(evenOdd); // There, 16 samples decide
+            textsWithoutOverlaps += hasOverlaps ? 0 : 1;
+
+            // The first frames look for each glyph, and the third one copies the run.
+            for (var frame = 0; frame < 3; frame++)
+            {
+                CheckPixels(expected, Draw(target, renderer, Record(run, color, matrix), Exact(order)), hasOverlaps ? 0.17 : AreaError, $"Text {i}, {order}, frame {frame}");
+            }
+        }
+        Assert.IsInRange(4, 24, textsWithoutOverlaps);
+    }
+
+    [TestMethod]
+    public void EachColor_HasTheWeightOfItsOwnValue()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H a m b u r g", 15); // Letters that do not touch each other
+        var coverage = Draw(target, renderer, Record(run, Colors.White), Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        foreach (var color in (Color[])[Colors.Black, Colors.White, Color.FromSrgb(0, 60, 160), Color.FromLinear(0.7f, 0.1f, 0, 0.5f)])
+        {
+            var pixels = Draw(target, renderer, Record(run, color), new() { SubpixelOrder = SubpixelOrder.Rgb });
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                for (var j = 0; j < 3; j++)
+                {
+                    var weighted = TextWeightTests.GetWeighted(coverage[i][j], j == 0 ? color.R : j == 1 ? color.G : color.B);
+                    var expected = color.ToPremultiplied()[j] * weighted + GetGround()[j] * (1 - weighted * color.A);
+                    Assert.AreEqual(expected, pixels[i][j], 0.02, $"{color}, number {j}, coverage {coverage[i][j]}");
+                }
+                Assert.AreEqual(1, pixels[i].W, 1e-5);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Paint_ReachesAllColors()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "M M M M", 30);
+        var coverage = Draw(target, renderer, Record(run, Colors.White), Exact(SubpixelOrder.Bgr), RgbaFloat.Black);
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
+        var image = new ImagePattern(new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 255, 255]));
+        foreach (var (paint, opacity) in ((Paint, float)[])[(gradient, 1), (image, 1), (new Paint(image).MultiplyOpacity(0.5f), 0.5f)])
+        {
+            var pixels = Draw(target, renderer, Record(run, paint), Exact(SubpixelOrder.Bgr));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                // The gradient is moved with the text.
+                var place = Math.Clamp((i % Width + 0.5f - 5) / Width, 0, 1);
+                var color = paint.Source == gradient ? new Vector4(1 - place, 0, place, 1) : new Vector4(1, 0, 1, 1) * opacity;
+                CheckPixel(color * coverage[i] + GetGround() * (Vector4.One - coverage[i] * color.W), pixels[i], 0.005, "Paint", i);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Text_IsGray_WhereTheColorsAreNotInTheirPlace()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburg", 16);
+        var large = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ham", 65);
+        var place = Matrix3x2F64.CreateTranslation(40, 30);
+        Assert.IsTrue(HasColors(run, place, default));
+        Assert.IsTrue(HasColors(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ham", 63), place, default));
+        Assert.IsFalse(HasColors(large, place, default), "A large text");
+        Assert.IsFalse(HasColors(run, new Matrix3x2F64(0, 1, -1, 0, 40, 30), default), "Turned by a quarter");
+        Assert.IsFalse(HasColors(run, Matrix3x2F64.CreateRotation(0.1) * place, default), "Turned");
+        Assert.IsFalse(HasColors(run, new Matrix3x2F64(1, 0, 0.2, 1, 40, 30), default), "Slanted");
+        Assert.IsFalse(HasColors(run, place, new() { BlendSpace = BlendSpace.EncodedSrgb }), "Drawn into another target first");
+        Assert.IsFalse(HasColors(run, place, new() { SubpixelOrder = (SubpixelOrder)7 }, isOrderSet: true), "No such order");
+        Assert.IsTrue(HasColors(run, place, new() { SubpixelOrder = SubpixelOrder.Bgr }, isOrderSet: true));
+
+        bool HasColors(GlyphRun run, Matrix3x2F64 matrix, RenderOptions options, bool isOrderSet = false)
+        {
+            var pixels = Draw(target, renderer, Record(run, Colors.Black, matrix), isOrderSet ? options : options with { SubpixelOrder = SubpixelOrder.Rgb }, RgbaFloat.White);
+            Assert.IsTrue(pixels.Any(pixel => pixel.X < 0.1f), "Nothing is drawn");
+            return pixels.Any(pixel => Math.Abs(pixel.X - pixel.Z) > 0.01f);
+        }
+    }
+
+    [TestMethod]
+    public void Device_WithoutTheFeature_DrawsGrayText()
+    {
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { OptionalFeatures = GraphicsFeatures.Default & ~GraphicsFeatures.DualSourceBlend });
+        using var target = new GpuTarget(Width, Height, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var recorder = Record(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburg", 16), Colors.Black);
+        CollectionAssert.AreEqual(Draw(target, renderer, recorder, default), Draw(target, renderer, recorder, new() { SubpixelOrder = SubpixelOrder.Rgb }));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EverythingElse_IsTheSame(bool hasDepth)
+    {
+        using var target = CreateTarget(hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var other = new VulkanRenderer(GpuTarget.Device);
+        var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Colors.Red, Colors.Blue);
+        var image = new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, [255, 0, 255, 100]);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10.5, 10.5, 60, 60), Colors.Blue);
+        recorder.FillEllipse(new(30, 30, 90, 80), Color.FromLinear(0, 1, 0, 0.5f));
+        recorder.Fill(path, gradient);
+        recorder.Stroke(path, new Stroke(5), Color.FromLinear(1, 1, 0, 0.3f));
+        recorder.DrawImage(image, new(100.5, 20, 180, 90));
+        using (recorder.Clip(new RoundedRectF64(new(20.5, 90, 150, 140), 20)))
+        {
+            recorder.Fill(path, Colors.White, Matrix3x2F64.CreateTranslation(3, 30));
+        }
+
+        // The tiles of the first frame have edges, and later they come from the atlas.
+        for (var frame = 0; frame < 3; frame++)
+        {
+            CheckPixels(Draw(target, renderer, recorder, default), Draw(target, other, recorder, new() { SubpixelOrder = SubpixelOrder.Rgb }), 1e-5, $"Frame {frame}");
+        }
+    }
+
+    [TestMethod]
+    public void Order_CanChangeInEachFrame()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = Record(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", 14), Colors.Black);
+        foreach (var order in (SubpixelOrder[])[SubpixelOrder.Rgb, SubpixelOrder.Rgb, SubpixelOrder.Rgb, SubpixelOrder.Bgr, SubpixelOrder.None, SubpixelOrder.None, SubpixelOrder.Rgb, SubpixelOrder.Bgr])
+        {
+            using var other = new VulkanRenderer(GpuTarget.Device);
+            CollectionAssert.AreEqual(Draw(target, other, recorder, new() { SubpixelOrder = order }), Draw(target, renderer, recorder, new() { SubpixelOrder = order }), $"{order}");
+        }
+    }
+
+    private static GpuTarget CreateTarget(bool hasDepth = false)
+    {
+        if ((GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) == 0)
+        {
+            Assert.Inconclusive("The device cannot blend with two colors.");
+        }
+        return new(Width, Height, hasDepth);
+    }
+
+    private static RenderOptions Exact(SubpixelOrder order) => new() { SubpixelOrder = order, TextWeightCorrection = 0 };
+
+    private static Vector4 GetGround() => new(s_ground.R, s_ground.G, s_ground.B, 1);
+
+    private static PictureRecorder Record(GlyphRun run, Paint paint, Matrix3x2F64? matrix = null)
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(run, paint, matrix ?? Matrix3x2F64.CreateTranslation(5, 20));
+        return recorder;
+    }
+
+    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, PictureRecorder recorder, RenderOptions options, RgbaFloat? ground = null)
+        => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground ?? s_ground);
+
+    // One glyph over the other. A screen shows red a third of a pixel at the left of green, or at its right.
+    private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix, SubpixelOrder order, FillRule fillRule)
+    {
+        var pixels = new Vector4[Width * Height];
+        pixels.AsSpan().Fill(GetGround());
+        var source = color.ToPremultiplied();
+        for (var i = 0; i < run.Count; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                var shift = (order == SubpixelOrder.Rgb ? 1 - j : j - 1) / 3.0;
+                var coverage = GlyphRenderingTests.Flatten(run, i, matrix, shift: shift).ToRasterizer().Rasterize(s_view, fillRule);
+                for (var k = 0; k < pixels.Length; k++)
+                {
+                    var share = (float)coverage[k % Width, k / Width];
+                    pixels[k][j] = source[j] * share + pixels[k][j] * (1 - source.W * share);
+                }
+            }
+        }
+        return pixels;
+    }
+
+    private static void CheckPixels(Vector4[] expected, Vector4[] actual, double error, string message)
+    {
+        for (var i = 0; i < expected.Length; i++)
+        {
+            CheckPixel(expected[i], actual[i], error, message, i);
+        }
+    }
+
+    private static void CheckPixel(Vector4 expected, Vector4 actual, double error, string message, int index)
+    {
+        var difference = Vector4.Abs(expected - actual);
+        Assert.IsLessThanOrEqualTo(error, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"{message}, pixel {index % Width}, {index / Width}: {actual} instead of {expected}");
+    }
+}

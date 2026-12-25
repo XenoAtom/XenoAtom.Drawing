@@ -284,8 +284,8 @@ public sealed class GlyphRenderingTests
         return pixels;
     }
 
-    // The renderer rounds the position of a small glyph that is not turned.
-    private static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1)
+    // The renderer rounds the position of a small glyph that is not turned. The outline can be moved after that, by parts of a pixel.
+    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0)
     {
         var builder = new PathBuilder();
         run.Source.TryGetOutline(run.Glyphs[index], builder);
@@ -297,7 +297,7 @@ public sealed class GlyphRenderingTests
         }
         var lines = new LineRecorder();
         PathFlattener.Flatten(builder, new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0) * Matrix3x2F64.CreateScale(run.Size)
-                                       * Matrix3x2F64.CreateTranslation(position.X, position.Y) * Matrix3x2F64.CreateScale(parts), PathFlattener.DefaultTolerance * parts, ref lines);
+                                       * Matrix3x2F64.CreateTranslation(position.X + shift, position.Y) * Matrix3x2F64.CreateScale(parts), PathFlattener.DefaultTolerance * parts, ref lines);
         return lines;
     }
 

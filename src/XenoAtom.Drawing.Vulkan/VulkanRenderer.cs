@@ -34,6 +34,10 @@ public sealed class VulkanRenderer : IDisposable
     // To fill an atlas again costs time, so it does not happen in each frame, unless there is little to fill in.
     private const int MinFramesOfAtlas = 60;
 
+    // The second color of a pixel says how much of each color of the target it hides.
+    private static readonly BlendStateDescription s_subpixelBlend = new(RgbaFloat.Black, new BlendAttachmentDescription(
+        true, BlendFactor.One, BlendFactor.InverseSource1Color, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSource1Alpha, BlendFunction.Add));
+
     private readonly GraphicsDevice _device;
     private readonly TileCache _cache = new(new TileBatch());
     private readonly FrameBuilder _frame;
@@ -47,10 +51,12 @@ public sealed class VulkanRenderer : IDisposable
     private readonly Shader[] _solidShaders;
     private readonly Shader[] _shapeShadersWithImages;
     private readonly Shader[] _solidShadersWithImages;
+    private readonly Shader[] _subpixelShaders = [];
+    private readonly Shader[] _subpixelShadersWithImages = [];
     private readonly Shader[] _convertShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<OutputDescription, Task<Pipelines>[]> _pipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), Task<Pipelines>[]> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private readonly WorkingTargets _targets;
     private readonly int _maxEdges;
@@ -87,6 +93,11 @@ public sealed class VulkanRenderer : IDisposable
         _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
         _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
         _solidShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SolidWithImages_frag : CompiledShaders.Shaders.SolidWithImage_frag)];
+        if ((device.Features & GraphicsFeatures.DualSourceBlend) != 0)
+        {
+            _subpixelShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SubpixelShape_frag)];
+            _subpixelShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SubpixelShapeWithImages_frag : CompiledShaders.Shaders.SubpixelShapeWithImage_frag)];
+        }
         _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
         _targets = new(device);
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
@@ -198,7 +209,7 @@ public sealed class VulkanRenderer : IDisposable
         _noAtlas.Dispose();
         _layout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _convertShaders])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), .. _convertShaders])
         {
             shader.Dispose();
         }
@@ -232,6 +243,10 @@ public sealed class VulkanRenderer : IDisposable
             _ => (1f / GpuInstance.MaxDraws, GpuInstance.MaxDraws / 2),
         };
 
+        // Three coverages for a pixel need something opaque below, and a target of the renderer is transparent at first.
+        var hasSubpixels = options.SubpixelOrder != SubpixelOrder.None && workingTarget is null && _subpixelShaders.Length > 0;
+        var text = new TextOptions(options.TextWeightCorrection, hasSubpixels ? options.SubpixelOrder : SubpixelOrder.None);
+
         // After an exception, nobody knows what is on the GPU.
         var hasFailed = _hasFailed;
         _hasFailed = true;
@@ -243,25 +258,25 @@ public sealed class VulkanRenderer : IDisposable
         _images.BeginFrame();
         MakeRoomForEdges();
         MakeRoomInAtlas();
-        Build(content, options, hasDepth: maxDraws > 0);
+        Build(content, options.Transform, hasDepth: maxDraws > 0);
         if (_frame.Draws.Count > maxDraws && maxDraws > 0)
         {
             // Two draws would have the same depth.
             depthScale = 0;
-            Build(content, options, hasDepth: false);
+            Build(content, options.Transform, hasDepth: false);
         }
         if (_cache.EdgeCount + (long)_cache.NewEdges.Length > _maxEdges)
         {
             // All others must leave.
             ForgetTiles();
-            Build(content, options, hasDepth: depthScale > 0);
+            Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _images.EndFrame();
         _imageStore.Upload(_images);
         if (_images.HasFailedImages)
         {
             // There is no memory for some, so the frame is drawn without them.
-            Build(content, options, hasDepth: depthScale > 0);
+            Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _frame.CompleteImages();
         ThrowIfTargetIsAnImage(framebuffer);
@@ -273,20 +288,19 @@ public sealed class VulkanRenderer : IDisposable
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
-                Draw(commands, framebuffer, depthScale);
+                Draw(commands, framebuffer, depthScale, hasSubpixels);
             }
             else
             {
                 commands.SetFramebuffer(workingTarget.Framebuffer);
                 commands.ClearColorTarget(0, default);
-                Draw(commands, workingTarget.Framebuffer, depthScale);
+                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false);
                 Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion);
             }
         }
         _hasFailed = false;
 
-        void Build(in PictureContent content, in RenderOptions options, bool hasDepth)
-            => _frame.Build(content, options.Transform, view, hasDepth, plan.IsEncoded, plan.IsClipped, options.TextWeightCorrection);
+        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, text);
     }
 
     private void ThrowIfTargetIsAnImage(Framebuffer framebuffer)
@@ -360,11 +374,11 @@ public sealed class VulkanRenderer : IDisposable
         }
     }
 
-    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale)
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels)
     {
         var output = framebuffer.OutputDescription;
         var hasImages = !_frame.Images.Uses.IsEmpty;
-        var pipelines = GetPipelines(output, hasImages ? PaintKinds.Images : _frame.Paints.Paints.Count > 0 ? PaintKinds.Gradients : PaintKinds.Colors);
+        var pipelines = GetPipelines((output, hasSubpixels), hasImages ? PaintKinds.Images : _frame.Paints.Paints.Count > 0 ? PaintKinds.Gradients : PaintKinds.Colors);
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
@@ -432,12 +446,12 @@ public sealed class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    private Pipelines GetPipelines(OutputDescription output, PaintKinds kinds)
+    private Pipelines GetPipelines((OutputDescription Output, bool HasSubpixels) target, PaintKinds kinds)
     {
-        if (!_pipelines.TryGetValue(output, out var pipelines))
+        if (!_pipelines.TryGetValue(target, out var pipelines))
         {
-            pipelines = CreatePipelines(output, kinds);
-            _pipelines.Add(output, pipelines);
+            pipelines = CreatePipelines(target.Output, target.HasSubpixels, kinds);
+            _pipelines.Add(target, pipelines);
         }
         try
         {
@@ -446,7 +460,7 @@ public sealed class VulkanRenderer : IDisposable
         catch
         {
             // The next frame tries it again.
-            _pipelines.Remove(output);
+            _pipelines.Remove(target);
             Dispose(pipelines);
             throw;
         }
@@ -454,7 +468,7 @@ public sealed class VulkanRenderer : IDisposable
 
     // Each kind takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
     // gradient or image would stop an animation.
-    private Task<Pipelines>[] CreatePipelines(OutputDescription output, PaintKinds firstKinds)
+    private Task<Pipelines>[] CreatePipelines(OutputDescription output, bool hasSubpixels, PaintKinds firstKinds)
     {
         var pipelines = new Task<Pipelines>[(int)PaintKinds.Images + 1];
         pipelines[(int)firstKinds] = Task.FromResult(Create(firstKinds));
@@ -476,7 +490,9 @@ public sealed class VulkanRenderer : IDisposable
             var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasImages ? _solidShadersWithImages : _solidShaders, hasPaints, hasImages) : null;
             try
             {
-                return new(solid, CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? _shapeShadersWithImages : _shapeShaders, hasPaints, hasImages));
+                var (blend, shaders, shadersWithImages) = hasSubpixels ? (s_subpixelBlend, _subpixelShaders, _subpixelShadersWithImages)
+                    : (BlendStateDescription.SinglePremultipliedAlphaBlend, _shapeShaders, _shapeShadersWithImages);
+                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, hasPaints, hasImages));
             }
             catch
             {

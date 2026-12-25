@@ -105,6 +105,13 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 
 **Text** would have the same fault, so the renderer corrects the weight of glyphs. Black text on white and white text on black then look as in a browser. The renderer does not know what is below a text, and assumes the opposite of its color. For a text in a middle gray, that can be either, and nothing changes. `TextWeightCorrection` of the `RenderOptions` goes from 1, the default, to 0 for none. Only glyphs are corrected: a text that you convert to paths is thinner or bolder.
 
+**LCD text.** Each pixel of most screens has a red, a green and a blue part side by side. With `SubpixelOrder.Rgb` or `Bgr` in the `RenderOptions`, small text uses them, so it is sharper on a screen with few pixels, at the price of slightly colored edges. The default is gray text, because only the program knows its screen. Choose an order if both is true:
+
+- Everything below the text is opaque. A window without transparency is, once it is cleared with an opaque color.
+- The framebuffer goes to the screen as it is: not a texture that is drawn again at another size, or moved by parts of a pixel.
+
+A text is gray by itself if it is turned, slanted or larger than 64 pixels, if its colors are [converted](#colors-and-formats) or `IsPrecise` is set, or if the device has no `GraphicsFeatures.DualSourceBlend`. A letter that a clip cuts in the middle of a pixel is gray too.
+
 | Format of the target | What it gets | Linear light | Numbers of sRGB |
 | :--- | :--- | :--- | :--- |
 | `R8_G8_B8_A8_UNorm_SRgb`, `B8_G8_R8_A8_UNorm_SRgb` | sRGB | **direct** | converted |
