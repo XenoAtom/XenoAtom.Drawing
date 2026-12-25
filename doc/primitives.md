@@ -1,6 +1,6 @@
 # Values: points, rectangles, matrices and colors
 
-`XenoAtom.Drawing.Primitives` has the values that everything else is made of. It has no dependency and knows nothing of pixels or of a GPU. All values are small `readonly struct` types in the namespace `XenoAtom.Drawing`.
+`XenoAtom.Drawing.Primitives` has the values that everything else is made of. It knows nothing of pixels or of a GPU, and its only dependency is `XenoAtom.Collections`. All values are small `readonly struct` types in the namespace `XenoAtom.Drawing`.
 
 ```csharp
 var card = RectF64.FromSize(left: 20, top: 10, width: 300, height: 200);

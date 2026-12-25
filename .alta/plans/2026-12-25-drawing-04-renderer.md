@@ -7,7 +7,7 @@ summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and k
 
 # Drawing 4: the renderer, first slice
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan creates `src/XenoAtom.Drawing/` and `src/XenoAtom.Drawing.Vulkan/`. It needs plans 1, 2 and 3 (XenoAtom.Graphics 1.1.0 from nuget.org).
+Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan adds pictures and tiles to `src/XenoAtom.Drawing/`, which plan 7 began with the bitmaps, and creates `src/XenoAtom.Drawing.Vulkan/`. It needs plans 1, 2 and 3 (XenoAtom.Graphics 1.1.0 from nuget.org).
 
 It is narrow and complete: few features, but recording, tiles, shaders, reuse, tests and measurements all exist at the end. Plans 6, 7 and 8 add to this without changing its shape.
 
@@ -52,6 +52,31 @@ flowchart LR
 - **Memory** has a budget and an order in which old data goes. A place in a buffer or an atlas is written again only when no recording needs it: pages only grow, and a full page is replaced by a new one, or `CommandBuffer.CurrentRecording` of plan 3 says that the recording has ended (`RecordingToken.IsReleased`). Recordings do not end in the order in which they began, so a page keeps the token of **every** recording that reads it. The token does not tell a recording that ran from one that was dropped: for that, the rule of `Render` stays.
 - **Few pipelines**, all created with the renderer, with the pipeline cache of XenoAtom.Graphics.
 - **C# structs for the shaders** are generated or checked by a test, so that a mistake in a layout fails a test.
+
+## What the other plans give
+
+**Values** (plan 1, `doc/primitives.md`)
+- Pass points, sizes, rectangles and colors by value, and matrices and `RoundedRectF64` with `in`.
+- `first * second` applies `first` first. `default(Matrix3x2F64)` is not the identity.
+- `RectF64.Union` ignores empty rectangles, so the bounds of points come from `RectF64.FromPoints`.
+- `Matrix3x2F64.Transform(points, result)` writes `PointF64` or `PointF32` for many points. The result must not overlap the points, except `PointF64` exactly in place.
+- The machine code test covers every public method of the `*Callers` classes and every method of the `*Kernels` classes of Primitives. Do the same for the kernels of the tiles.
+
+**Paths and strokes** (plan 2, `doc/paths.md`)
+- Of the budget of 0.25 pixels, the lines of a curve or of a stroke use 0.2 (`PathFlattener.DefaultTolerance`). The rest is for the coordinates of the tiles.
+- Lines arrive in an `ILineSink`, a struct, in batches. `Flatten` takes the view and does less work outside of it. The same for `PathStroker` is being made in plan 2.
+- Fill the outline of a stroke with `FillRule.NonZero`. Its winding number is at least 1 inside, never negative, and above 1 where the stroke covers itself.
+- Ask `TryGetLine`, `TryGetRect`, `TryGetRoundedRect` and `TryGetEllipse` before the stroker: Skia is faster for the outline of a plain circle or rectangle, and the formula shapes need none.
+- Hostile input can give very many lines: a stroke with 2 dash lengths and 6 segments gave 35 million in 0.6 s. The renderer has a limit of its own, and the docs say what is drawn beyond it.
+- `GeometryPath.ContentComparer` finds an equal path for a cache.
+- `XenoAtom.Drawing.Testing` has the exact reference (`ReferenceRasterizer`, `CoverageMap`), `StrokeReference`, `CurveVerifier`, and `PngFile` for pictures of a failure.
+
+**XenoAtom.Graphics 1.1** (plan 3)
+- `TextureUsage.MutableFormat` and `FramebufferAttachmentDescription.Format` give an sRGB view of a target. `GraphicsAdapter.Limits` has the limits.
+- `CommandBuffer.CurrentRecording` costs 1.3 ns, and `RecordingToken.IsReleased` 0.36 ns. A token stays unreleased until its command buffer begins again, is reset or is disposed.
+- On this Mac, `VK_DRIVER_FILES` must name KosmicKrisp, because an old MoltenVK is installed.
+
+**Bitmaps** (plan 7): `Bitmap.Encode` writes the golden images, and `Bitmap.Decode` reads them.
 
 ## Steps
 

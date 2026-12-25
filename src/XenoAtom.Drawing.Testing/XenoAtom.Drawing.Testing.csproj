@@ -4,4 +4,13 @@
     <RootNamespace>XenoAtom.Drawing.Testing</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Written by eng/fonts/subset.sh -->
+    <None Include="Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

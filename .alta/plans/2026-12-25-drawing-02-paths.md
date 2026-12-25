@@ -1,6 +1,6 @@
 ---
 title: "Drawing 2: paths, strokes and the exact reference"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: An immutable GeometryPath and its builder, flattening within a tolerance, strokes, dashes, bounds, hit testing, SVG path syntax, and a slow reference rasterizer that proves the curve code.
 ---
@@ -41,16 +41,31 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 
 ## Steps
 
-- [ ] The reference, in a shared test project `src/XenoAtom.Drawing.Testing/` (not packed), with tests against shapes whose area is known.
-- [ ] `PathBuilder` and `GeometryPath`, with bounds (exact for curves) and the detection of simple shapes.
-- [ ] The verifier of a curve: it divides the curve until the control points prove the distance to the lines, in both directions. Dense sampling proves nothing.
-- [ ] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it.
-- [ ] Strokes with joins and caps. Dashes.
+- [x] The reference, in a shared test project `src/XenoAtom.Drawing.Testing/` (not packed), with tests against shapes whose area is known.
+- [x] `PathBuilder` and `GeometryPath`, with bounds (exact for curves) and the detection of simple shapes.
+- [x] The verifier of a curve: it divides the curve until the control points prove the distance to the lines, in both directions. Dense sampling proves nothing. `CurveVerifier` decides the Fréchet distance, which counts the order of the lines too.
+- [x] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it. Curves become lines directly, without quadratics between: the bend gives the steps, and each line is proven.
+- [x] Strokes with joins and caps. Dashes. `StrokeReference` in the test helpers builds them from their definition.
 - [ ] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [ ] Hit testing and measure.
 - [ ] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
-- [ ] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in this plan.
+- [x] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in `doc/paths.md`.
 - [ ] `doc/paths.md`, and the review.
+
+## Decisions on the way
+
+- **The budget.** A shape may be 0.25 pixels away from the exact one. Curves that become lines get 0.2 (`PathFlattener.DefaultTolerance`), and the outline of a stroke gets the same 0.2, not both. Arcs that become curves need $4.25 \cdot 10^{-6}$ of their radius. The rest is for the renderer: two bytes per coordinate of a tile are 1/4096 of a pixel or better.
+- **Flattening** gives lines directly. The bend of the curve places the points, a bound proves each line, and a line that fails is divided. A sink gets batches of `PointF64`: the renderer converts them to `float` in one step.
+- **The verifier** decides the Fréchet distance, which is stricter than the distance in both directions: it also finds lines in the wrong order.
+- **The view.** `Flatten` has overloads with a rectangle: a piece of a curve outside of it becomes one line. `PathStroker` has none yet. It would help for long dashed lines of which only a part is visible.
+- **Strokes** are made of pieces that all turn the same way, so the winding is 1 or more inside, 0 outside, and never negative. A renderer that needs two neighboring winding numbers for exact areas has them, except where a stroke covers itself: at the inner side of tight bends, at some joins, and where the path crosses itself.
+- **Uneven scales.** The path gets the largest scale, the outline is made there, and the rest of the matrix transforms it. No distance grows, so the tolerance holds.
+- **Cusps** count as round, with any join: this is where the outline goes when a bend gets tighter and tighter until it is a cusp. Skia does the same.
+- **Limits** of time and memory are in `doc/paths.md`. Without them, a fuzzer found inputs that did not end.
+- **`GeometryPath.ContentComparer`** takes the place of a hash as a property: it compares the content too, so that equal hashes do no harm. `IsConvex` looks at the control points and can say no for a curve that is convex.
+- **Lists.** `PathBuilder` has two `UnsafeList<T>` of `XenoAtom.Collections`: as fast as arrays of its own. `PathStroker` has no object, so each thread keeps its lists (`StrokeLists`). With arrays of the shared pool, a stroke of one line took 82 ns, with kept lists 64 ns; from four lines on there is no difference. Lists with more than 16,384 points are given up after 1000 strokes that did not need them. `PathFlattener` has no list: it writes into 256 points on the stack and gives them to the sink when they are full.
+- **What the tests of strokes cannot decide.** Random strokes are compared with `StrokeReference` point by point. In 144,000 rounds with new seeds, one failed: a corner where two edges of one wide stroke cross. Each edge is within the tolerance there, but the corner is 1.5 times as far. The docs say it.
+- **Machine code.** Speed is measured on ARM64 only. This Mac cannot run x64, so its code is only read, as the compiler of NativeAOT gives it without AVX. `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
 
 ## Tests
 

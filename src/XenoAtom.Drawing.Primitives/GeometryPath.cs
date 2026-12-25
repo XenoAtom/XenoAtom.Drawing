@@ -1,0 +1,181 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>An outline of lines and curves, which can be filled or stroked. It never changes, and all threads can use it.</summary>
+/// <remarks>
+/// <para>
+/// A <see cref="PathBuilder"/> makes it. A path has any number of contours, one after the other. Each one starts with
+/// <see cref="PathVerb.Move"/>, has lines and curves, and ends with <see cref="PathVerb.Close"/> if it is closed. To fill a path, every
+/// contour counts as closed. A stroke has caps at the ends of the open ones.
+/// </para>
+/// <para>
+/// Two paths are equal if they are the same object. <see cref="ContentComparer"/> compares what is in them.
+/// </para>
+/// </remarks>
+[DebuggerDisplay("{_verbs.Length} verbs, {_points.Length} points, Bounds = {Bounds}")]
+public sealed class GeometryPath
+{
+    private readonly PathVerb[] _verbs;
+    private readonly PointF64[] _points;
+
+    // Found when somebody asks. Two threads may both do the work, but they find the same. 0 is unknown.
+    private volatile int _shape;
+    private volatile int _convexity;
+    private volatile int _contentHash;
+
+    // The arrays belong to the path from now on. There is at least one contour, each has more than its start, and none is empty.
+    internal GeometryPath(PathVerb[] verbs, PointF64[] points)
+    {
+        _verbs = verbs;
+        _points = points;
+        IsFinite = PathData.TryGetBounds(verbs, points, out var bounds);
+        Bounds = bounds;
+    }
+
+    /// <summary>Gets a path without contours.</summary>
+    public static GeometryPath Empty { get; } = new([], []);
+
+    /// <summary>
+    /// Gets a comparer for paths with the same verbs and exactly the same points. It is for a dictionary or a cache that finds a path that was
+    /// made again.
+    /// </summary>
+    public static IEqualityComparer<GeometryPath> ContentComparer { get; } = new Comparer();
+
+    /// <summary>Gets what the path does, step by step. Each step takes its number of <see cref="Points"/>.</summary>
+    public ReadOnlySpan<PathVerb> Verbs => _verbs;
+
+    /// <summary>Gets the points of all <see cref="Verbs"/>, in their order.</summary>
+    public ReadOnlySpan<PointF64> Points => _points;
+
+    /// <summary>Gets whether there is no contour.</summary>
+    public bool IsEmpty => _verbs.Length == 0;
+
+    /// <summary>
+    /// Gets whether all points are finite: neither infinite nor <c>NaN</c>. If one is not, nothing is drawn: the path has no lines, contains
+    /// no point, and its bounds are empty.
+    /// </summary>
+    public bool IsFinite { get; }
+
+    /// <summary>
+    /// Gets the smallest rectangle around the lines and the curves, up to rounding errors. The control points of a curve can be outside.
+    /// </summary>
+    /// <remarks>
+    /// Its right and its bottom edge go through the last points, so it is without a width or a height for a vertical or a horizontal line.
+    /// A stroke needs more space.
+    /// </remarks>
+    public RectF64 Bounds { get; }
+
+    /// <summary>Gets the simple shape that this path has, also if it was made by lines, or by a transform that keeps the shape.</summary>
+    /// <remarks>
+    /// The points must be where <see cref="PathBuilder"/> puts them for such a shape, up to a billionth of its size. They can start at
+    /// another corner and go in the other direction.
+    /// </remarks>
+    public PathShape Shape
+    {
+        get
+        {
+            if (_shape == 0)
+            {
+                _shape = (int)PathShapeFinder.Find(this, out _) + 1;
+            }
+            return (PathShape)(_shape - 1);
+        }
+    }
+
+    /// <summary>
+    /// Gets whether this is one contour without a dent, whose area is convex. The control points decide, so a curve with crossed control
+    /// points can be convex although this is <c>false</c>.
+    /// </summary>
+    public bool IsConvex
+    {
+        get
+        {
+            if (_convexity == 0)
+            {
+                _convexity = PathShapeFinder.IsConvex(this) ? 1 : -1;
+            }
+            return _convexity > 0;
+        }
+    }
+
+    /// <summary>Gets the two ends if this path is a <see cref="PathShape.Line"/>.</summary>
+    public bool TryGetLine(out PointF64 start, out PointF64 end)
+    {
+        var isLine = Shape == PathShape.Line;
+        (start, end) = isLine ? (_points[0], _points[1]) : default;
+        return isLine;
+    }
+
+    /// <summary>Gets the rectangle if this path is a <see cref="PathShape.Rectangle"/>.</summary>
+    public bool TryGetRect(out RectF64 rect)
+    {
+        var isRect = Shape == PathShape.Rectangle;
+        rect = isRect ? Bounds : default;
+        return isRect;
+    }
+
+    /// <summary>
+    /// Gets the rectangle and its corners if this path is a <see cref="PathShape.RoundedRectangle"/>, a <see cref="PathShape.Rectangle"/> or
+    /// an <see cref="PathShape.Ellipse"/>, which are special cases of it.
+    /// </summary>
+    public bool TryGetRoundedRect(out RoundedRectF64 roundedRect)
+    {
+        if (Shape is PathShape.General or PathShape.Line)
+        {
+            roundedRect = default;
+            return false;
+        }
+        PathShapeFinder.Find(this, out roundedRect);
+        return true;
+    }
+
+    /// <summary>Gets the rectangle around the ellipse if this path is an <see cref="PathShape.Ellipse"/>.</summary>
+    public bool TryGetEllipse(out RectF64 rect)
+    {
+        var isEllipse = Shape == PathShape.Ellipse;
+        rect = isEllipse ? Bounds : default;
+        return isEllipse;
+    }
+
+    /// <summary>Makes a path with transformed points.</summary>
+    /// <param name="matrix">What to do with the points.</param>
+    /// <returns>A new path, or this one if the matrix changes nothing.</returns>
+    public GeometryPath Transform(in Matrix3x2F64 matrix)
+    {
+        if (IsEmpty || matrix.IsIdentity)
+        {
+            return this;
+        }
+        var points = new PointF64[_points.Length];
+        matrix.Transform(_points, points);
+        return new(_verbs, points);
+    }
+
+    private sealed class Comparer : IEqualityComparer<GeometryPath>
+    {
+        public bool Equals(GeometryPath? x, GeometryPath? y)
+            => ReferenceEquals(x, y) || (x is not null && y is not null && MemoryMarshal.AsBytes(x.Verbs).SequenceEqual(MemoryMarshal.AsBytes(y.Verbs)) && MemoryMarshal.AsBytes(x.Points).SequenceEqual(MemoryMarshal.AsBytes(y.Points)));
+
+        public int GetHashCode([DisallowNull] GeometryPath obj)
+        {
+            ArgumentNullException.ThrowIfNull(obj);
+            if (obj._contentHash == 0)
+            {
+                var hash = new HashCode();
+                hash.AddBytes(MemoryMarshal.AsBytes(obj.Verbs));
+                hash.AddBytes(MemoryMarshal.AsBytes(obj.Points));
+                var value = hash.ToHashCode();
+                obj._contentHash = value == 0 ? 1 : value;
+            }
+            return obj._contentHash;
+        }
+    }
+}

@@ -6,12 +6,13 @@ namespace XenoAtom.Drawing.Tests;
 public sealed class AssemblyTests
 {
     [TestMethod]
-    public void Primitives_DependOnlyOnTheBaseLibraries()
+    public void Primitives_DependOnlyOnTheBaseLibrariesAndCollections()
     {
         var assembly = Assembly.Load("XenoAtom.Drawing.Primitives");
         foreach (var reference in assembly.GetReferencedAssemblies())
         {
-            Assert.IsTrue(reference.Name!.StartsWith("System.", StringComparison.Ordinal), $"The library must not depend on {reference.Name}.");
+            var isAllowed = reference.Name!.StartsWith("System.", StringComparison.Ordinal) || reference.Name == "XenoAtom.Collections";
+            Assert.IsTrue(isAllowed, $"The library must not depend on {reference.Name}.");
         }
     }
 }

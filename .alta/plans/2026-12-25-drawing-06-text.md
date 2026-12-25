@@ -23,24 +23,24 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 
 `XenoAtom.Drawing.Text` does not reference `XenoAtom.Drawing`: measuring text works without a renderer. The two meet in `GlyphRun` of the primitives.
 
-**The native library.** The package works after `dotnet add package` on Windows, macOS and Linux, with the binaries of `HarfBuzzSharp.NativeAssets.*` if plan 5 found that they export what is needed. On Alpine and Melody it uses `libharfbuzz.so.0` of the system. The docs say how to leave the binaries out.
+**The native library.** The package works after `dotnet add package` on Windows, macOS and Linux, with the binaries of `HarfBuzzSharp.NativeAssets.*` if plan 5 found that they export what is needed. The docs say how to leave the binaries out.
 
 ## First part: from a string to a paragraph
 
 - [x] Data of Unicode 18 as compact tables, written by a generator in `eng/`: every property that the rules of the pinned versions of UAX #9, #14, #24 and #29 name. Beside the obvious ones, these are the paired brackets and their type, `Indic_Conjunct_Break` for rule GB9c, East Asian width and general category for line breaks, and the defaults of characters that are not assigned. The tables have a test of their own, against the source files. Their size is part of the review.
 - [x] Bidirectional algorithm (UAX #9). All 582,553 test lines of Unicode pass.
 - [x] Line breaking (UAX #14), with all 19,346 test lines. Grapheme and word boundaries (UAX #29), with their tests. Thai, Lao, Khmer and Burmese need a dictionary: until there is one, they break between clusters, and the docs say it.
-- [ ] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Its key has everything that changes the result: the font instance, the features, the language, and the text around.
-- [ ] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
+- [x] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Its key has everything that changes the result: the font instance, the features, the language, and the text around.
+- [x] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
 - [ ] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
 - [ ] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
-- [ ] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
+- [x] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
 
 ### Results: Unicode
 
 The code is in `src/XenoAtom.Drawing.Text/Unicode/`, all internal. The generator and the files of Unicode are in `eng/unicode/`, whose readme says how to go to the next version.
 
-**Tables: 56,762 bytes.** One lookup gives all properties of a character, in 8 bytes: 1012 different records, found through three stages. One table for each property would need 94 KB. A test compares every code point with the files. Where Unicode has a property in two files, the generator reads one and the test the other.
+**Tables: 56,778 bytes.** One lookup gives all properties of a character, in 8 bytes: 1014 different records, found through three stages. One table for each property would need 94 KB. A test compares every code point with the files. Where Unicode has a property in two files, the generator reads one and the test the other.
 
 **Tests:** all 582,553 lines for directions, 19,346 for lines, 1944 for words and 853 for clusters. The lines for directions also run with characters of two UTF-16 units. Long random texts were compared once with the ICU of macOS, which differs only where a rule or a test line of Unicode says that ICU is wrong: a mark after a bracket that closes, and characters under an override beside an embedding.
 
@@ -62,6 +62,67 @@ The time grows with the length only. Tests check it with a million characters of
 - `Bidi_Mirrored` (rule L4) is not in the tables, although a rule names it: HarfBuzz turns the glyphs, with data of its own.
 - Without a dictionary, a line can end between two clusters of Thai, Lao, Khmer or Burmese, but not after a vowel that is written before its consonant (`Logical_Order_Exception`), such as เ. A vowel after its consonant can still start a line, as า does.
 - UAX #24 gives advice and no rules. A run follows `Script_Extensions`, a cluster is never cut, and a bracket that closes has the script of the one that opened.
+
+### Results: fonts and shaping
+
+`FontFace` and `Font` are public. `TextShaper` and `ShapedText` stay internal in `src/XenoAtom.Drawing.Text/Shaping/` until the `GlyphRun` of plan 2 is there.
+
+**How it works**
+
+- A `Font` points to an **instance**: the face at one place on its axes. Fonts of all sizes share it, because the shaper counts in 1/64 of a unit of the font. So one entry of the cache serves all sizes. Only a face with a table `trak` (fonts of Apple) or an axis `opsz` has other instances for other sizes.
+- `ShapedText` has an advance for each UTF-16 unit. The width of any piece of a text is a sum, and so is the place of a caret, also inside of a ligature: the table `GDEF` says where, otherwise the ligature is divided evenly.
+- The cache holds 4 MB by default. Its key is all that HarfBuzz gets, so a hit is always right. For scripts whose letters join, that includes up to five characters on each side. For the others, HarfBuzz does not look at them, so a word is there only once.
+- The cache uses the `HashSet` of .NET and not `XenoAtom.Collections`: it finds a piece of a text without a string for the key.
+- Nothing is disposable except the shaper. The garbage collector frees faces and instances, and with them the memory or the mapped file.
+
+**Tests:** 56 texts in all scripts of the test fonts give the glyphs, places and safe cuts of `hb-shape`. Random texts are cut at every safe place, and both sides give the glyphs of the whole. Damaged fonts, a font that makes 16 million glyphs of one letter, and random UTF-16 do not crash. The packed library works in a new application, also with NativeAOT, with the binaries of the package and with the HarfBuzz of the system.
+
+**Speed**, nanoseconds for one UTF-16 unit of lines of 40, on an Apple M4 Pro. A text in the cache does not allocate. A new one allocates its result, about 32 bytes for each unit, and its place in the cache.
+
+| | Latin | Arabic | Devanagari | Japanese |
+| :--- | ---: | ---: | ---: | ---: |
+| Shaped | 54 | 108 | 347 | 27 |
+| From the cache | 1.2 | 1.2 | 1.1 | 1.1 |
+
+**What HarfBuzz does not do**
+
+- When letters that join are forced into the other direction, HarfBuzz turns the text around, but not the characters around it. The shaper gives them on the other side.
+- A place can be marked as safe although it is not, in text that nobody writes: broken syllables of Devanagari that are exactly 15 apart, and half a flag before a variation selector and another half. So `TextLayout` takes the width of what it cut, and does not assume it.
+
+**What the review found.** The first round, by `gpt-6.3-astra`, had ten findings. All were right and are fixed, each with a test where one is possible. The ones to remember:
+
+- `Memory.Pin` of an array that is already pinned gives a pointer that keeps nothing alive. Whoever hands it to native code must keep the memory too.
+- One cluster can be wider than 32 bits have room for: a letter with 60,000 marks. So advances have 64 bits.
+- HarfBuzz gives the numbers of glyphs in a damaged `cmap` as they are, also when the font has no such glyph.
+
+**HarfBuzz of the system** must be version 7.0 or later, because `FontCollection` asks for color glyphs.
+
+**Deviation:** Alpine needs no HarfBuzz of the system. The package `HarfBuzzSharp.NativeAssets.Linux` has binaries for musl too.
+
+### Results: finding fonts
+
+`FontCollection` is public: `System`, `FromFolder`, `FromFaces`, `Combine`, `Empty`, `GetFamilyNames` and `TryGetFont`. `FindFallback` is internal until `TextLayout` uses it, because it needs a `TextShaper`. The code is in `src/XenoAtom.Drawing.Text/Matching/`.
+
+**Where the fonts of the system come from**
+
+- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`.
+- **Windows:** the folders of the system and of the user, and the files that the registry names elsewhere.
+- **macOS:** three folders and Core Text together. Core Text does not name the fonts of the user interface, and the folders do not have the fonts that macOS downloads.
+
+A font without outlines or bitmaps that HarfBuzz reads is left out, such as the PingFang of macOS 27 with its table `hvgl`. So is the font of last resort, which claims to have every character. Files are sorted, so that the same fonts give the same answers. A font of a file is only in memory while somebody uses it.
+
+**How a fallback is chosen**
+
+1. The look comes first, with the rules of UTS #51: text or emoji.
+2. Then come lists of families that the systems have for each script. For Han, the language chooses between Chinese (simplified, traditional, Hong Kong), Japanese and Korean. Without a language it is simplified Chinese.
+3. Then come all fonts that have the characters, those with the nearest style first. At most eight of them are shaped.
+4. A font is only taken when the shaped text has no missing glyph, and when an emoji sequence is one glyph. When no font has the sequence, one that shows its parts is taken.
+
+A character for private use gets no fallback, as in CSS: each font has another picture for it.
+
+**Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 0.3 s, and 0.05 to 0.14 s with NativeAOT. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayout` should remember the answers.
+
+**Not in it:** bold and italic are not imitated, and fonts that are installed later are not seen.
 
 ## Second part: from glyphs to pixels
 

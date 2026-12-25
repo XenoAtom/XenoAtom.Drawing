@@ -4,9 +4,13 @@
   <PropertyGroup>
     <!-- As System.Drawing.Primitives does: the types of all foundations are in one namespace. -->
     <RootNamespace>XenoAtom.Drawing</RootNamespace>
-    <Description>Points, rectangles, matrices, colors, paths and strokes for 2D graphics in .NET, made for speed. It has no dependency and draws nothing itself.</Description>
+    <Description>Points, rectangles, matrices, colors, paths and strokes for 2D graphics in .NET, made for speed. It draws nothing itself.</Description>
     <PackageTags>graphics;2d;geometry;path;bezier;color;matrix;simd</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="XenoAtom.Collections" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Drawing.Primitives.Tests" />
