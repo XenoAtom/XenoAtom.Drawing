@@ -1,0 +1,75 @@
+# XenoAtom.Drawing
+
+A 2D vector drawing stack for .NET: primitives, paths, text and images, drawn with Vulkan.
+
+Paths/commands below are relative to this directory.
+
+## Orientation
+
+- `src/XenoAtom.Drawing.Primitives/`: values, colors, paths, strokes. No dependency, knows nothing of pixels.
+- Tests: one `*.Tests` project beside each library (MSTest)
+- Plans: `.alta/plans/`. The overview, `2026-12-25-drawing-00-overview.md`, has the design decisions and the rules for all of them. Read it before you change a design.
+- Docs to keep in sync with behavior: `readme.md` and the docs under `doc/` (e.g., `doc/**/*.md`)
+
+## Build & Test
+
+```sh
+# from the project root (this folder)
+cd src
+dotnet build -c Release
+dotnet test -c Release
+```
+
+All tests must pass and docs must be updated before submitting.
+
+## Contribution Rules (Do/Don't)
+
+- Keep diffs focused; avoid drive-by refactors/formatting and unnecessary dependencies.
+- Follow existing patterns and naming; prefer clarity over cleverness.
+- New/changed behavior requires tests; bug fix = regression test first, then fix.
+- All public APIs require XML docs (avoid CS1591) and should document thrown exceptions.
+
+## C# Conventions (Project Defaults)
+
+- Naming: `PascalCase` public/types/namespaces, `camelCase` locals/params, `_camelCase` private fields, `s_camelCase` private static fields, `I*` interfaces.
+- Style: file-scoped namespaces; `using` outside namespace (`System` first); `var` when the type is obvious.
+- Nullability: enabled — respect annotations; use `ArgumentNullException.ThrowIfNull()`; prefer `is null`/`is not null`; don't suppress warnings without a justification comment.
+- Exceptions: validate inputs early; throw specific exceptions (e.g., `ArgumentException`/`ArgumentNullException`) with meaningful messages.
+- Culture: the code and the tests run on computers with different cultures, such as one that writes `4,5`. Format and parse text that a test compares or a program reads with `CultureInfo.InvariantCulture`.
+- Async: `Async` suffix; no `async void` (except event handlers); use `ConfigureAwait(false)` in library code.
+
+## Performance / AOT / Trimming
+
+Everything above is built on these libraries, so speed is part of their behavior.
+
+- **Values stay in registers.** A small value type is `readonly`, has public constructors that inline, and no method that takes its address in a hot path. Pass values of 16 bytes and less by value. A claim about a type is proven with the machine code of the JIT for x64 and ARM64, not with an opinion.
+- **Measure.** A change for speed comes with a benchmark before and after, on a hot path that somebody uses. Leave out what does not help.
+- **SIMD.** Write the `Vector128` version first: NativeAOT for x64 has no AVX2 by default. A wider or scalar version must give the same result, and a test compares them all.
+- **No managed allocation in the steady state** of recording and rendering. Tests check it with `GC.GetAllocatedBytesForCurrentThread()`.
+- No reflection, and no warning about trimming or NativeAOT.
+- Use `sealed` for non-inheritable classes; prefer `ReadOnlySpan<T>` for inputs.
+
+## Geometry and pixels
+
+- Callers see `double`. `float` begins where the coordinates are device pixels.
+- Curve, stroke and coverage code is tested with random and degenerate inputs against a slow and exact reference, before it gets SIMD.
+- NaN, infinity, empty and huge inputs never hang, crash or read outside of a buffer. The docs say what they give.
+
+## API Design
+
+- Follow .NET guidelines; keep APIs small and hard to misuse.
+- Prefer overloads over optional parameters (binary compatibility); consider `Try*` methods alongside throwing versions.
+- Types of a native library or of Vulkan are never visible in a public API, except `XenoAtom.Graphics` in `XenoAtom.Drawing.Vulkan`.
+- Mark APIs `[Obsolete("message", error: false)]` before removal once stable (can be skipped before 1.0.0).
+
+## Git / Pre-Submit
+
+- Commits: commit after each self-contained logical step; imperative subject, < 72 chars; one logical change per commit; reference issues when relevant; don't delete unrelated local files.
+- Commit subjects must start with a dotnet-releaser autolabel prefix: `Breaking Change`, `Add`, `Fix`/`Bugfix`, `Enhance`/`Refactor`, `Improve Perf`, `Add`/`Improve`/`Fix`/`Update` followed by `ci`/`doc`/`test`/`example`/`translation`/`accessibility`, or `Update Depend...`/`Bump <dependency>` for dependencies. Put any GitHub issue reference at the end in parentheses, e.g. `Fix parser error (#18)`.
+- A push to `main` builds and tests, except when it changes only `readme.md`, `doc/`, `img/`, `artifacts/` or `.alta/`.
+- Checklist: each self-contained step is committed; build+tests pass; docs updated if behavior changed; public APIs have XML docs; changes covered by unit tests.
+
+## Local References
+
+- `XenoAtom` libraries (`XenoAtom.Graphics`, `XenoAtom.Interop`...etc.) at `..` (e.g. `../XenoAtom.Graphics/`).
+- The research behind the design: `artifacts/drawing-stack/` (a page).
