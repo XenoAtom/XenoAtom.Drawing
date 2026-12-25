@@ -46,8 +46,9 @@ public sealed class BlendingTests
         };
         foreach (var isPrecise in (bool[])[false, true])
         {
-            // A half of the light has the number 188, and the half of the number 255 is 128. In the column 50, it is a quarter.
-            Check(new() { IsPrecise = isPrecise }, 188, 137);
+            // A half of the light has the number 187.5, and the half of the number 255 is 127.5: a driver can round both up or down. In the
+            // column 50, it is a quarter.
+            Check(new() { IsPrecise = isPrecise }, 187.516, 137);
             Check(new() { IsPrecise = isPrecise, BlendSpace = BlendSpace.EncodedSrgb }, 127.5, 63.75);
         }
 
@@ -59,7 +60,7 @@ public sealed class BlendingTests
             AreNear(new((float)quarter / 255), pixels[20 * Width + 50]);
             AreNear(new Vector3(200, 100, 50) / 255, pixels[20 * Width + 65]);
 
-            void AreNear(Vector3 expected, Vector3 actual) => Assert.IsLessThan(step, Vector3.Distance(expected, actual), $"{expected} and not {actual} with {options.BlendSpace}, precise: {options.IsPrecise}");
+            void AreNear(Vector3 expected, Vector3 actual) => Assert.IsLessThan(step, GetLargest(Vector3.Abs(expected - actual)), $"{expected} and not {actual} with {options.BlendSpace}, precise: {options.IsPrecise}");
         }
     }
 
@@ -150,7 +151,8 @@ public sealed class BlendingTests
             // The picture as a whole is mixed with the numbers that the target has.
             var mixed = pixels[15 * Width + 35];
             Assert.IsInRange(127, 128, (int)mixed.R);
-            Assert.AreEqual((153, 255), (mixed.G, mixed.A));
+            Assert.IsInRange(152, 153, (int)mixed.G); // 127.5 + 25.5, but some drivers round each of them
+            Assert.AreEqual(255, mixed.A);
             Assert.IsInRange(178, 179, (int)mixed.B);
         }
     }
@@ -176,7 +178,9 @@ public sealed class BlendingTests
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
         var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
         Assert.AreEqual(new ColorRgba8(255, 0, 0, 255), pixels[15 * Width + 15]);
-        Assert.AreEqual(new ColorRgba8(188, 0, 0, 255), pixels[15 * Width + 20]);
+        var half = pixels[15 * Width + 20];
+        Assert.IsInRange(187, 188, (int)half.R); // 187.516
+        Assert.AreEqual((0, 0, 255), (half.G, half.B, half.A));
         Assert.AreEqual(new ColorRgba8(0, 255, 0, 255), pixels[15 * Width + 35]);
     }
 
@@ -226,6 +230,8 @@ public sealed class BlendingTests
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, integerTarget, new PictureRecorder(), default));
         commands.End();
     }
+
+    private static float GetLargest(Vector3 value) => Math.Max(Math.Max(value.X, value.Y), value.Z);
 
     // The colors of all pixels, as numbers of sRGB from 0 to 1.
     private static Vector3[] Draw(GpuTarget target, PixelFormat format, Action<CommandBuffer> record)

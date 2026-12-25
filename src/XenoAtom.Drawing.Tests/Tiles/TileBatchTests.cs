@@ -133,12 +133,13 @@ public sealed class TileBatchTests
         var stroke = new Stroke(3);
         var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 3, 1);
 
-        // Which thread does what is different in each run, so the lists need some time until they are large enough. Others can allocate too.
+        // Which thread does what is different in each run, so the lists need some time until they are large enough. The rest of the process
+        // allocates a little about every 100 ms, so a round has to be much shorter, also without SIMD.
         var least = long.MaxValue;
-        for (var round = 0; round < 50 && least > 0; round++)
+        for (var round = 0; round < 500 && least > 0; round++)
         {
             var start = GC.GetTotalAllocatedBytes(precise: true);
-            for (var i = 0; i < 20; i++)
+            for (var i = 0; i < 2; i++)
             {
                 foreach (var path in paths)
                 {

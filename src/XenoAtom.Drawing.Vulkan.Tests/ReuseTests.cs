@@ -157,35 +157,58 @@ public sealed class ReuseTests
     [DataRow(false)]
     public void Frames_AllocateNothing(bool isMoving)
     {
-        // After some frames, the lists have their sizes, also when all tiles are new in each frame.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var recorder = new PictureRecorder();
         var commands = target.Commands;
-        long allocated = 0;
-        for (var frame = 0; frame < 400; frame++)
+
+        // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
+        // depends on the thread pool. It does everything while the pool is busy, so its lists are never larger than after that.
+        using (new BusyThreadPool())
+        {
+            DrawFrames(200);
+        }
+        DrawFrames(100);
+        Assert.AreEqual(0, DrawFrames(100));
+        GpuDevice.CheckMessages();
+
+        long DrawFrames(int count)
         {
             var start = GC.GetAllocatedBytesForCurrentThread();
-            recorder.Clear();
-            var matrix = isMoving ? Matrix3x2F64.CreateScale(1 + frame % 50 * 0.01) : Matrix3x2F64.CreateTranslation(frame % 50, 0);
-            for (var i = 0; i < s_paths.Length; i++)
+            for (var frame = 0; frame < count; frame++)
             {
-                recorder.Fill(s_paths[i], Colors.Teal, matrix);
-                recorder.Stroke(s_paths[i], new Stroke(2), Colors.Black, matrix);
-                recorder.StrokeLine(new(0, i), new(100, i * 3), new Stroke(3) { Join = LineJoin.Round, Cap = LineCap.Round }, Colors.Red, matrix);
-                recorder.FillRect(new(i, i, i + 20, i + 20), Colors.White, matrix);
+                recorder.Clear();
+                var matrix = isMoving ? Matrix3x2F64.CreateScale(1 + frame % 50 * 0.01) : Matrix3x2F64.CreateTranslation(frame % 50, 0);
+                for (var i = 0; i < s_paths.Length; i++)
+                {
+                    recorder.Fill(s_paths[i], Colors.Teal, matrix);
+                    recorder.Stroke(s_paths[i], new Stroke(2), Colors.Black, matrix);
+                    recorder.StrokeLine(new(0, i), new(100, i * 3), new Stroke(3) { Join = LineJoin.Round, Cap = LineCap.Round }, Colors.Red, matrix);
+                    recorder.FillRect(new(i, i, i + 20, i + 20), Colors.White, matrix);
+                }
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                renderer.Render(commands, target.Framebuffer, recorder, default);
+                commands.End();
+                GpuTarget.Device.Submit(commands).Wait();
             }
-            commands.Begin(CommandBufferBeginFlags.OneTime);
-            renderer.Render(commands, target.Framebuffer, recorder, default);
-            commands.End();
-            GpuTarget.Device.Submit(commands).Wait();
-            if (frame >= 300)
+            return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    // Keeps all threads of the thread pool busy until it is disposed: the pool starts others too slowly to get through all of these.
+    private sealed class BusyThreadPool : IDisposable
+    {
+        private readonly ManualResetEvent _isFree = new(false);
+
+        public BusyThreadPool()
+        {
+            for (var i = 0; i < 200; i++)
             {
-                allocated += GC.GetAllocatedBytesForCurrentThread() - start;
+                ThreadPool.UnsafeQueueUserWorkItem(static isFree => isFree.WaitOne(), _isFree, preferLocal: false);
             }
         }
-        GpuDevice.CheckMessages();
-        Assert.AreEqual(0, allocated);
+
+        public void Dispose() => _isFree.Set();
     }
 
     // Shapes that come back in other frames, at other places, and some with a scale of their own.
