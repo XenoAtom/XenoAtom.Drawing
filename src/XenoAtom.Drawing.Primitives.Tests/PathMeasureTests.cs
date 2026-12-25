@@ -84,6 +84,18 @@ public sealed class PathMeasureTests
     }
 
     [TestMethod]
+    [DataRow("M0 0C1e-200 0 1e-200 0 1 0")]
+    [DataRow("M1 0C1e-200 0 1e-200 0 0 0")]
+    [DataRow("M0 0Q1e-200 0 1 0")]
+    [DataRow("M1 0Q1e-200 0 0 0")]
+    public void ControlsThatAlmostTouchAnEnd_KeepTheDistance(string text)
+    {
+        var measure = new PathMeasure(GeometryPath.Parse(text));
+        Assert.IsTrue(measure.TryGetPoint(0.25, out var point, out _));
+        Assert.AreEqual(0.25, Math.Abs(point.X - measure.Path.Points[0].X), 1e-10, text);
+    }
+
+    [TestMethod]
     public void Lines_HaveExactPlaces()
     {
         // 4 + 6 + 4 + 6, where the last line is made by Close. Then an open contour with 5.

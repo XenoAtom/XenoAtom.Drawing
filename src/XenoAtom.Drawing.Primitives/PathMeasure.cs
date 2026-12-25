@@ -220,13 +220,15 @@ public sealed class PathMeasure
             return curve.GetParameter(piece.Start, piece.End, length, distance - startDistance, length * PointAccuracy);
         }
 
-        // A curve with all controls at one end covers a line, but not at a constant speed.
+        // A curve with all controls at one end covers a line, but not at a constant speed. They can also be so near that the square of the
+        // distance is 0.
         var part = (distance - startDistance) / length;
         if (piece.Verb is PathVerb.Line or PathVerb.Close)
         {
             return part;
         }
-        var atStart = Path.Points[piece.From] == Path.Points[piece.From + 1];
+        var control = Path.Points[piece.From + 1];
+        var atStart = StrokeRuler.LengthOf(control - Path.Points[piece.From]) < StrokeRuler.LengthOf(Path.Points[piece.To] - control);
         if (piece.Verb == PathVerb.Quadratic)
         {
             return atStart ? Math.Sqrt(part) : 1 - Math.Sqrt(1 - part);
