@@ -681,7 +681,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             var add = new BlendAttachmentDescription(true, BlendFactor.One, BlendFactor.One, BlendFunction.Add, BlendFactor.One, BlendFactor.One, BlendFunction.Add);
             _averagePipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                new BlendStateDescription(default, add), DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                new BlendStateDescription(default, add), DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
                 new ShaderSetDescription([], _averageShaders), _convertLayout, framebuffer.OutputDescription));
         }
         commands.SetFramebuffer(framebuffer);
@@ -702,7 +702,7 @@ public sealed partial class VulkanRenderer : IDisposable
         if (!_convertPipelines.TryGetValue(framebuffer.OutputDescription, out var pipeline))
         {
             pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
                 new ShaderSetDescription([], _convertShaders), _convertLayout, framebuffer.OutputDescription)
             {
                 PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
