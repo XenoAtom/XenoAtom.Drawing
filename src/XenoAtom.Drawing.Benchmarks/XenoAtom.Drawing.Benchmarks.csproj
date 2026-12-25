@@ -8,10 +8,15 @@
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+
+    <!-- Only to compare with. -->
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
   </ItemGroup>
 </Project>
