@@ -60,6 +60,9 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     private UnsafeList<TileRun> _runs = new(64);
     private UnsafeList<ulong> _edges = new(256);
 
+    // Where the outline crosses the left side of a tile. It goes out of the tile at the negative ones.
+    private UnsafeList<int> _heights = new();
+
     // The last run of each cell, with 1 for the first one of all, and 0 for none. The bits tell which cells have one. Both are 0 between two shapes.
     private int[] _lastRuns = [];
     private ulong[] _occupied = [];
@@ -73,7 +76,6 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     private int _row;
     private uint _last;
     private TileRun _run;
-    private bool _hasClosingEdge;
     private bool _isRunOpen;
 
     // The contour.
@@ -273,6 +275,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
                 if (stepX > 0)
                 {
                     AddEdge(TileUnits | (localY << 16));
+                    _run.CrossesRightSide = true;
                     CloseRun();
                     OpenRun(++column, row, localY << 16);
                     EnterFromLeft(localY);
@@ -283,6 +286,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
                     LeaveToLeft(localY);
                     CloseRun();
                     OpenRun(--column, row, TileUnits | (localY << 16));
+                    _run.CrossesRightSide = true;
                 }
             }
             else
@@ -451,16 +455,19 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     private void AddTile(TileList result, int column, int row, int lastRun, int winding, FillRule fillRule, bool isConvex)
     {
         ref var single = ref _runs.UnsafeGetRefAt(lastRun - 1);
-        var count = 0;
+        var (count, rightWinding, isRightCrossed) = (0, winding, false);
         for (var i = lastRun; i != 0; i = _runs[i - 1].Previous)
         {
             ref var run = ref _runs.UnsafeGetRefAt(i - 1);
             winding += run.Closed;
+            rightWinding += run.Delta;
+            isRightCrossed |= run.CrossesRightSide;
             count += run.EdgeCount;
         }
 
         // Each edge changes the winding number by one at most.
-        winding = fillRule == FillRule.EvenOdd ? winding & 1 : winding;
+        var mask = fillRule == FillRule.EvenOdd ? 1 : -1;
+        winding &= mask;
         if (count == 0 || (fillRule == FillRule.NonZero && Math.Abs((long)winding) > count))
         {
             if (winding != 0)
@@ -472,23 +479,109 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
 
         var first = result.Edges.Count;
         result.Edges.UnsafeSetCount(first + count);
-        var destination = MemoryMarshal.Cast<TileEdge, ulong>(result.Edges.AsSpan()[first..]);
-        var edges = _edges.AsSpan();
+        ref var firstEdge = ref Unsafe.As<TileEdge, ulong>(ref result.Edges.UnsafeGetRefAt(first));
+        ref var edge = ref firstEdge;
+        _heights.Clear();
         for (var i = lastRun; i != 0; i = _runs[i - 1].Previous)
         {
             ref var run = ref _runs.UnsafeGetRefAt(i - 1);
-            edges.Slice(run.FirstEdge, run.EdgeCount).CopyTo(destination);
-            destination = destination[run.EdgeCount..];
+            ref var source = ref _edges.UnsafeGetRefAt(run.FirstEdge);
+            var length = run.EdgeCount;
+            if (run.HasOpenStart)
+            {
+                _heights.Add((int)(source >> 48));
+                source = ref Unsafe.Add(ref source, 1);
+                length--;
+            }
+            if (run.HasOpenEnd)
+            {
+                length--;
+                _heights.Add(-(int)((Unsafe.Add(ref source, length) >> 16) & 0xFFFF));
+            }
+            MemoryMarshal.CreateReadOnlySpan(ref source, length).CopyTo(MemoryMarshal.CreateSpan(ref edge, length));
+            edge = ref Unsafe.Add(ref edge, length);
+        }
+        edge = ref AddClosingEdges(ref edge);
+        count = (int)(Unsafe.ByteOffset(ref firstEdge, ref edge) / sizeof(ulong));
+        result.Edges.UnsafeSetCount(first + count);
+        if (count == 0)
+        {
+            if (winding != 0)
+            {
+                AddSpan(result, column, row, 1);
+            }
+            return;
         }
 
         // One curve through the tile that never turns back has two sides, and nothing overlaps.
         var flags = isConvex || (single.Previous == 0 && single.IsSimple) ? TileFlags.None : TileFlags.MayOverlap;
+        var box = winding == 0 ? GetBox(MemoryMarshal.CreateReadOnlySpan(ref firstEdge, count), isRightEmpty: !isRightCrossed && (rightWinding & mask) == 0) : TileBox.All;
         if (count > maxEdgesPerTile)
         {
             TileCoverage.Replace(result, first, winding, fillRule, flags);
-            (count, flags, winding) = (0, TileFlags.HasCoverage, 0);
+            (count, flags, winding, box) = (0, TileFlags.HasCoverage, 0, TileBox.All);
         }
-        result.Tiles.Add(new(column, row, winding, flags, first, count));
+        result.Tiles.Add(new(column, row, winding, flags, first, count, box));
+    }
+
+    // An outline that comes from the left has an edge at the left side from the bottom to where it comes in, and one that goes there an edge from
+    // where it leaves to the bottom. Two of them make a single edge, which leaves out the rows below both.
+    private ref ulong AddClosingEdges(ref ulong edge)
+    {
+        var heights = _heights.AsSpan();
+        int starts = 0, ends = 0;
+        while (true)
+        {
+            while (starts < heights.Length && heights[starts] < 0)
+            {
+                starts++;
+            }
+            while (ends < heights.Length && heights[ends] > 0)
+            {
+                ends++;
+            }
+
+            // The outline ends at the left at one height, and starts there at the other one.
+            var start = starts < heights.Length ? heights[starts++] : TileUnits;
+            var end = ends < heights.Length ? -heights[ends++] : TileUnits;
+            if (start == TileUnits && end == TileUnits)
+            {
+                return ref edge;
+            }
+            if (start != end)
+            {
+                edge = ((ulong)end << 16) | ((ulong)start << 48);
+                edge = ref Unsafe.Add(ref edge, 1);
+            }
+        }
+    }
+
+    // The pixels of a tile with something inside, if its upper left corner is outside. Nothing changes along its right side if no outline crosses it.
+    private static TileBox GetBox(ReadOnlySpan<ulong> edges, bool isRightEmpty)
+    {
+        // Both ends of two edges at once.
+        var low = Vector128<ushort>.AllBitsSet;
+        var high = Vector128<ushort>.Zero;
+        for (; edges.Length >= 2; edges = edges[2..])
+        {
+            var pair = Vector128.Create(edges).AsUInt16();
+            low = Vector128.Min(low, pair);
+            high = Vector128.Max(high, pair);
+        }
+        if (edges.Length > 0)
+        {
+            var single = Vector128.Create(edges[0]).AsUInt16();
+            low = Vector128.Min(low, single);
+            high = Vector128.Max(high, single);
+        }
+        low = Vector128.Min(low, Vector128.Shuffle(low.AsUInt64(), Vector128.Create(1UL, 0)).AsUInt16());
+        high = Vector128.Max(high, Vector128.Shuffle(high.AsUInt64(), Vector128.Create(1UL, 0)).AsUInt16());
+        int left = Math.Min(low[0], low[2]), top = Math.Min(low[1], low[3]), right = Math.Max(high[0], high[2]), bottom = Math.Max(high[1], high[3]);
+
+        left = Math.Min(left >> UnitShift, TileSize - 1);
+        top = Math.Min(top >> UnitShift, TileSize - 1);
+        var lastColumn = isRightEmpty ? Math.Max((right - 1) >> UnitShift, left) : TileSize - 1;
+        return new(left, top, lastColumn, Math.Max((bottom - 1) >> UnitShift, top));
     }
 
     private void AddSpan(TileList result, int column, int row, int width)
@@ -526,7 +619,6 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         _row = row;
         _last = point;
         _run = new() { FirstEdge = _edges.Count };
-        _hasClosingEdge = false;
         _isRunOpen = true;
     }
 
@@ -571,15 +663,16 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         else if (y < TileUnits)
         {
             _edges.Add(((ulong)TileUnits << 16) | ((ulong)y << 48));
-            _hasClosingEdge = true;
+            _run.HasOpenStart = true;
         }
     }
 
     private void LeaveToLeft(uint y)
     {
-        if (_hasClosingEdge)
+        if (_run.HasOpenStart)
         {
             // Both ends of the outline are at the left side: the edge goes from one to the other.
+            _run.HasOpenStart = false;
             ref var edge = ref _edges.UnsafeGetRefAt(_run.FirstEdge);
             edge = (edge & 0xFFFF_0000_0000_0000) | (y << 16);
             if (edge >> 48 == y)
@@ -595,6 +688,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         else if (y < TileUnits)
         {
             _edges.Add((y << 16) | ((ulong)TileUnits << 48));
+            _run.HasOpenEnd = true;
         }
     }
 
@@ -636,6 +730,15 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
 
         /// <summary>A bit for each quarter of the circle that contains the direction of a line.</summary>
         public uint Directions;
+
+        /// <summary>Whether the first edge goes along the left side from the bottom to where the outline comes in.</summary>
+        public bool HasOpenStart;
+
+        /// <summary>Whether the last edge goes along the left side from where the outline leaves to the bottom.</summary>
+        public bool HasOpenEnd;
+
+        /// <summary>Whether the outline comes from the right or goes there. Its edge there can be missing, if it has no height.</summary>
+        public bool CrossesRightSide;
 
         /// <summary>Gets whether the curve only goes up or only down, or only left or only right, so that it cannot cross itself.</summary>
         public readonly bool IsSimple => (Directions & 0b0011) == 0 || (Directions & 0b1100) == 0 || (Directions & 0b0101) == 0 || (Directions & 0b1010) == 0;

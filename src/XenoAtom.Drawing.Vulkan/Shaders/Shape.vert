@@ -40,10 +40,19 @@ void main()
     }
     else
     {
-        ivec2 size = kind == KindSolid || kind == KindShape ? ivec2(instance.Data & 0xFFFFu, instance.Data >> 16) : ivec2(TileSize);
+        ivec2 first = ivec2(0), size = ivec2(TileSize);
+        if (kind == KindSolid || kind == KindShape)
+        {
+            size = ivec2(instance.Data & 0xFFFFu, instance.Data >> 16);
+        }
+        else if (((instance.Data >> 24) & FlagBox) != 0)
+        {
+            first = ivec2(instance.Data & 0xFu, (instance.Data >> 4) & 0xFu);
+            size = ivec2((instance.Data >> 8) & 0xFu, (instance.Data >> 12) & 0xFu) + 1 - first;
+        }
 
         // All pixels that the clip touches.
-        position = clamp(corner + size * vertex, ivec2(floor(clip.Rect.xy)), ivec2(ceil(clip.Rect.zw)));
+        position = clamp(corner + first + size * vertex, ivec2(floor(clip.Rect.xy)), ivec2(ceil(clip.Rect.zw)));
     }
 
     OutColor = draw.Color;

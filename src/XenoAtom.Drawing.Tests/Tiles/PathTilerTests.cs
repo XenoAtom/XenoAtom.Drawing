@@ -43,6 +43,54 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    public void HorizontalStroke_NeedsOnlyItsRows()
+    {
+        // From the left to the right through all tiles: two lines, and one edge at the left side of the tile between them.
+        Draw(new PathBuilder().AddRect(new(-10, 20.5, 200, 23.25)).Build(), FillRule.NonZero, Matrix3x2F64.Identity, s_view);
+        Assert.AreEqual(10, _tiles.Tiles.Count);
+        foreach (var tile in _tiles.Tiles.AsSpan())
+        {
+            Assert.AreEqual(3, tile.EdgeCount);
+            Assert.AreEqual(new TileBox(0, 0, 15, 3).Value, tile.Box.Value);
+        }
+    }
+
+    [TestMethod]
+    public void VerticalStroke_NeedsOnlyItsColumns()
+    {
+        Draw(new PathBuilder().AddRect(new(20.5, -10, 23, 200)).Build(), FillRule.NonZero, Matrix3x2F64.Identity, s_view);
+        Assert.AreEqual(8, _tiles.Tiles.Count);
+        foreach (var tile in _tiles.Tiles.AsSpan())
+        {
+            Assert.AreEqual(2, tile.EdgeCount);
+            Assert.AreEqual(new TileBox(0, 0, 2, 15).Value, tile.Box.Value);
+        }
+    }
+
+    [TestMethod]
+    public void LineThatEntersAndLeavesATileAtItsLeft_HasOneClosingEdge()
+    {
+        // A spike with its point in the second tile, drawn as one curve, and as two that end at the border of the tile.
+        var spike = new PathBuilder().AddPolygon(new(2, 3), new(20, 6), new(2, 9)).Build();
+        CheckExact(spike, FillRule.NonZero, Matrix3x2F64.Identity, "Spike");
+        Assert.AreEqual(2, _tiles.Tiles.Count);
+        Assert.AreEqual(3, _tiles.Tiles[1].EdgeCount);
+
+        // Many of them below each other: one edge at the left for each, none of which goes down to the bottom.
+        var spikes = new PathBuilder();
+        for (var i = 0; i < 4; i++)
+        {
+            spikes.AddPolygon(new(2, i * 4 + 0.5), new(20, i * 4 + 2), new(2, i * 4 + 3.5));
+        }
+        CheckExact(spikes.Build(), FillRule.NonZero, Matrix3x2F64.Identity, "Spikes");
+        Assert.AreEqual(2, _tiles.Tiles.Count);
+        Assert.AreEqual(12, _tiles.Tiles[1].EdgeCount);
+
+        // The first tile begins with the first pixel, so the second one has two columns of the spikes.
+        Assert.AreEqual(1, _tiles.Tiles[1].Box.LastColumn);
+    }
+
+    [TestMethod]
     [DataRow(FillRule.NonZero)]
     [DataRow(FillRule.EvenOdd)]
     public void ConvexPaths_AreExact(FillRule fillRule)
@@ -269,7 +317,7 @@ public sealed class PathTilerTests
                 TileCoverage.Compute(edges, winding, fillRule, flags, coverage);
                 for (var pixel = 0; pixel < 256; pixel++)
                 {
-                    var expected = TileShader.GetCoverage(_tiles, new(0, 0, winding, flags, 0, edges.Length), fillRule, pixel % 16, pixel / 16);
+                    var expected = TileShader.GetCoverage(_tiles, new(0, 0, winding, flags, 0, edges.Length, TileBox.All), fillRule, pixel % 16, pixel / 16);
                     Assert.AreEqual(expected, coverage[pixel] / 255f, 0.0025f, $"Tile {i}, {flags}, pixel {pixel}");
                 }
             }

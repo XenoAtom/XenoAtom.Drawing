@@ -17,8 +17,8 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
     private const int TileSize = TileBuilder.TileSize;
 
-    // A smaller rectangle in a shape is not worth a draw of its own.
-    private const int MinSolidSize = 8;
+    // A smaller rectangle in a shape is not worth the quads around it.
+    private const int MinInnerSize = 24;
 
     private readonly TileCache _cache = cache;
     private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
@@ -195,14 +195,30 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
 
         var draw = AddDraw(color, pixels.TopLeft, clip);
-        Instances.Add(GpuInstance.CreateShape(pixels.Width, pixels.Height, Shapes.Count, formula.IsTurned, draw));
+        var (shape, isTurned) = (Shapes.Count, formula.IsTurned);
         Shapes.Add(formula.Shape);
-        if (_hasDepth && color.A >= 1)
+
+        // The formula is only needed around the middle of a large shape.
+        var inner = Rect32.Intersect(RoundIn(formula.Inner), pixels);
+        if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
-            var solid = Rect32.Intersect(RoundIn(formula.Solid), clipState.Solid);
-            if (solid.Width >= MinSolidSize && solid.Height >= MinSolidSize)
+            AddPart(pixels);
+            return;
+        }
+        AddPart(new(pixels.Left, pixels.Top, pixels.Right, inner.Top));
+        AddPart(new(pixels.Left, inner.Top, inner.Left, inner.Bottom));
+        AddPart(new(inner.Right, inner.Top, pixels.Right, inner.Bottom));
+        AddPart(new(pixels.Left, inner.Bottom, pixels.Right, pixels.Bottom));
+        if (!formula.IsHollow)
+        {
+            AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, color, clip);
+        }
+
+        void AddPart(Rect32 part)
+        {
+            if (!part.IsEmpty)
             {
-                Solids.Add(GpuInstance.CreateSolid(solid.Left - pixels.Left, solid.Top - pixels.Top, solid.Width, solid.Height, draw));
+                Instances.Add(GpuInstance.CreateShape(part.Left - pixels.Left, part.Top - pixels.Top, part.Width, part.Height, shape, isTurned, draw));
             }
         }
     }
@@ -282,7 +298,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
         formula.Shape.Next = outer.Shape;
         Shapes.Add(formula.Shape);
-        return AddClip(RectF64.Intersect(formula.Bounds, outer.Rect), Rect32.Intersect(RoundIn(formula.Solid), outer.Solid), (uint)Shapes.Count - 1);
+        return AddClip(RectF64.Intersect(formula.Bounds, outer.Rect), Rect32.Intersect(RoundIn(formula.Inner), outer.Solid), (uint)Shapes.Count - 1);
     }
 
     private int AddClip(RectF64 rect, Rect32 solid, uint shape)

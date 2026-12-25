@@ -19,6 +19,7 @@ struct Box
 {
     vec2 Corner; // In pixels of the target
     vec2 Size;
+    vec2 Scale;  // 1 divided by the size
 };
 
 // Of 16 samples, each has a row and a column of its own.
@@ -28,7 +29,7 @@ const vec4 SampleColumns[4] = vec4[](vec4(13.5, 4.5, 9.5, 0.5) / 16, vec4(5.5, 1
 vec4 ToBox(uvec2 edge, Box box)
 {
     vec4 points = vec4(edge.x & 0xFFFFu, edge.x >> 16, edge.y & 0xFFFFu, edge.y >> 16) * (1.0 / 2048);
-    return (points - box.Corner.xyxy) / box.Size.xyxy;
+    return (points - box.Corner.xyxy) * box.Scale.xyxy;
 }
 
 // The area at the right of an edge, with the sign of its direction, and whether the edge goes through the inside of the pixel.
@@ -107,9 +108,14 @@ float GetInsideOfSamples(float area, int winding, uint first, uint count, bool i
         : float(bitCount(GetMask(windings, isEvenOdd))) / 16;
 }
 
+int GetWinding()
+{
+    return ((InTile.y >> 24) & FlagBox) != 0 ? 0 : int(InTile.y << 16) >> 16;
+}
+
 float GetCoverageOfEdges(Box box)
 {
-    int winding = int(InTile.y << 16) >> 16;
+    int winding = GetWinding();
     uint count = (InTile.y >> 16) & 0xFFu, flags = InTile.y >> 24, first = InTile.z;
     bool isEvenOdd = (flags & FlagEvenOdd) != 0;
 
@@ -121,6 +127,11 @@ float GetCoverageOfEdges(Box box)
     for (uint i = 0; i < count; i++)
     {
         uvec2 edge = Edges[first + i];
+        vec2 heights = vec2(edge >> 16) * (1.0 / 2048);
+        if (min(heights.x, heights.y) >= box.Corner.y + box.Size.y || max(heights.x, heights.y) <= box.Corner.y)
+        {
+            continue; // Most edges: this saves up to a tenth of the time
+        }
         bool isInside;
         area += GetArea(ToBox(edge, box), isInside);
         if (isInside)
@@ -231,7 +242,7 @@ uint GetMaskOfShape(Shape shape, Box box)
 void main()
 {
     vec2 pixel = floor(gl_FragCoord.xy);
-    Box box = Box(pixel, vec2(1));
+    Box box = Box(pixel, vec2(1), vec2(1));
     float share = 1;
     if (InTile.w != 0)
     {
@@ -243,10 +254,11 @@ void main()
         {
             discard;
         }
+        box.Scale = 1 / box.Size;
     }
 
     uint kind = InTile.x;
-    Box tileBox = Box(box.Corner - vec2(InCorner), box.Size);
+    Box tileBox = Box(box.Corner - vec2(InCorner), box.Size, box.Scale);
     float coverage = 1;
     if (kind == KindEdges)
     {
@@ -277,9 +289,8 @@ void main()
                 hasMask = true;
                 if (kind == KindEdges)
                 {
-                    int winding = int(InTile.y << 16) >> 16;
                     ivec4 windings[4];
-                    GetWindings(winding, InTile.z, (InTile.y >> 16) & 0xFFu, tileBox, windings);
+                    GetWindings(GetWinding(), InTile.z, (InTile.y >> 16) & 0xFFu, tileBox, windings);
                     mask = GetMask(windings, ((InTile.y >> 24) & FlagEvenOdd) != 0);
                 }
                 else if (kind >= KindShape)

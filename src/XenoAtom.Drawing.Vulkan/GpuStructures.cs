@@ -52,7 +52,10 @@ internal readonly struct GpuInstance
     /// <summary>The upper left corner in pixels from the origin of the draw: x, and y in the upper 16 bits.</summary>
     public readonly uint Place;
 
-    /// <summary>The size of a rectangle, or of a tile the winding number (16 bits), the number of edges (8) and the flags (8).</summary>
+    /// <summary>
+    /// The size of a rectangle. For a tile, its winding number, or its <see cref="TileBox"/> if that is 0 (16 bits), the number of edges (8) and the
+    /// flags (8).
+    /// </summary>
     public readonly uint Data;
 
     /// <summary>The first edge, or the shape.</summary>
@@ -111,18 +114,18 @@ internal readonly struct GpuInstance
     public static GpuInstance CreateSolid(int x, int y, int width, int height, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), 0, (uint)draw);
 
-    public static GpuInstance CreateShape(int width, int height, int shape, bool isTurned, int draw)
-        => new(0, (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
+    public static GpuInstance CreateShape(int x, int y, int width, int height, int shape, bool isTurned, int draw)
+        => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
 
     public static GpuInstance CreateTile(in PathTile tile, FillRule fillRule, int firstEdge, int draw)
     {
         const int size = TileBuilder.TileSize;
         var hasCoverage = (tile.Flags & TileFlags.HasCoverage) != 0;
-        var flags = (uint)(tile.Flags & TileFlags.MayOverlap) | (fillRule == FillRule.EvenOdd ? 2u : 0);
+        var flags = (uint)(tile.Flags & TileFlags.MayOverlap) | (fillRule == FillRule.EvenOdd ? 2u : 0) | (tile.Winding == 0 ? 4u : 0);
         var kind = hasCoverage ? GpuInstanceKind.Coverage : GpuInstanceKind.Edges;
         return new(
             (uint)tile.Column * size | ((uint)tile.Row * size << 16),
-            (ushort)tile.Winding | ((uint)tile.EdgeCount << 16) | (flags << 24),
+            (tile.Winding == 0 ? tile.Box.Value : (ushort)tile.Winding) | ((uint)tile.EdgeCount << 16) | (flags << 24),
             (uint)(firstEdge + tile.FirstEdge),
             (uint)draw | ((uint)kind << 24));
     }

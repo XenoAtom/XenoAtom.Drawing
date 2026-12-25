@@ -13,11 +13,12 @@ const uint KindTurnedShape = 4; // A formula whose sides are not horizontal and 
 // The flags of a tile.
 const uint FlagMayOverlap = 1;
 const uint FlagEvenOdd = 2;
+const uint FlagBox = 4; // The winding number is 0, and in its place are the pixels that matter
 
 struct Instance
 {
     uint Place; // The upper left corner in pixels from the origin of the draw: x, and y in the upper 16 bits
-    uint Data;  // The size of a rectangle, or of a tile the winding number (16 bits), the number of edges (8) and the flags (8)
+    uint Data;  // The size of a rectangle, or of a tile the winding number or the box (16 bits), the number of edges (8) and the flags (8)
     uint First; // The first edge, or the shape
     uint Draw;  // The draw (24 bits) and the kind (8)
 };

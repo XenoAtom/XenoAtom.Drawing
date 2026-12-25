@@ -22,8 +22,11 @@ internal struct ShapeFormula
     /// <summary>A rectangle around the shape, in pixels.</summary>
     public RectF64 Bounds;
 
-    /// <summary>A rectangle in the shape, in pixels, or an empty one.</summary>
-    public RectF64 Solid;
+    /// <summary>A large rectangle in the shape, in pixels, or an empty one. All of it is inside, or none of it if the shape is hollow.</summary>
+    public RectF64 Inner;
+
+    /// <summary>Whether the shape is an outline, with nothing in its middle.</summary>
+    public bool IsHollow;
 
     /// <summary>Whether its sides are neither horizontal nor vertical.</summary>
     public bool IsTurned;
@@ -128,19 +131,39 @@ internal struct ShapeFormula
         double reachY = Math.Abs(matrix.M12) * halfSize.Width + Math.Abs(matrix.M22) * halfSize.Height;
         Bounds = new(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
         IsTurned = !matrix.IsAxisAligned;
-        if (!IsTurned && inset == 0)
+        IsHollow = inset > 0;
+        if (!IsTurned)
         {
-            // Without the corners, either from the left to the right or from the top to the bottom.
-            double radiusX = Max(Shape.RadiusX), radiusY = Max(Shape.RadiusY);
+            double insetX = Shape.Inset.X, insetY = Shape.Inset.Y;
+            double radiusX = Math.Max(Max(Shape.RadiusX) - insetX, 0), radiusY = Math.Max(Max(Shape.RadiusY) - insetY, 0);
             if (matrix.M11 == 0)
             {
-                (radiusX, radiusY) = (radiusY, radiusX);
+                (radiusX, radiusY, insetX, insetY) = (radiusY, radiusX, insetY, insetX);
             }
-            Solid = (reachX - radiusX) * reachY > reachX * (reachY - radiusY)
-                ? new(Bounds.Left + radiusX, Bounds.Top, Bounds.Right - radiusX, Bounds.Bottom)
-                : new(Bounds.Left, Bounds.Top + radiusY, Bounds.Right, Bounds.Bottom - radiusY);
+            Inner = GetInner(position, reachX - insetX, reachY - insetY, radiusX, radiusY);
         }
         return true;
+
+        // The largest of three rectangles: from the left to the right between the corners, from the top to the bottom between them, and the one
+        // that touches the corners in the middle of their curves.
+        static RectF64 GetInner(PointF64 center, double reachX, double reachY, double radiusX, double radiusY)
+        {
+            const double cut = 0.293; // A little more than 1 - sqrt(0.5)
+            double wide = reachX * (reachY - radiusY), high = (reachX - radiusX) * reachY, middle = (reachX - radiusX * cut) * (reachY - radiusY * cut);
+            if (middle > wide && middle > high)
+            {
+                (reachX, reachY) = (reachX - radiusX * cut, reachY - radiusY * cut);
+            }
+            else if (wide > high)
+            {
+                reachY -= radiusY;
+            }
+            else
+            {
+                reachX -= radiusX;
+            }
+            return reachX > 0 && reachY > 0 ? new(center.X - reachX, center.Y - reachY, center.X + reachX, center.Y + reachY) : default;
+        }
 
         static float Max(Vector4 values) => MathF.Max(MathF.Max(values.X, values.Y), MathF.Max(values.Z, values.W));
     }
