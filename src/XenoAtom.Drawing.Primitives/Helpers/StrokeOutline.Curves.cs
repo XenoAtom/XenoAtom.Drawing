@@ -82,9 +82,10 @@ internal partial struct StrokeOutline
                 }
                 var t1 = Math.Min(target, stops[stop]);
                 Rib next;
+                bool isStop;
                 while (true)
                 {
-                    next = GetRib(curve, t1);
+                    next = GetRib(curve, t1, out isStop);
                     var step = t1 - t0;
                     if (sparePieceCount <= 0 || step < 1e-14 || IsNear(rib, next, third, step))
                     {
@@ -92,16 +93,16 @@ internal partial struct StrokeOutline
                         break;
                     }
                     var middle = rib.Speed + rib.Bend * (step * 0.5);
-                    if (step * step * Math.Max(middle.LengthSquared, Math.Max(rib.Speed.LengthSquared, next.Speed.LengthSquared)) <= _smallTolerance * _smallTolerance)
+                    if (step * step * double.MaxNative(middle.LengthSquared, double.MaxNative(rib.Speed.LengthSquared, next.Speed.LengthSquared)) <= _smallTolerance * _smallTolerance)
                     {
                         AddTurn(rib, middle, next);
                         break;
                     }
                     t1 = t0 + step * 0.5;
                 }
-                if (next.IsStop)
+                if (isStop)
                 {
-                    var back = next with { Tangent = -next.Tangent, IsStop = false };
+                    var back = next with { Tangent = -next.Tangent };
                     AddTurn(next, default, back);
                     next = back;
                 }
@@ -114,8 +115,9 @@ internal partial struct StrokeOutline
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Rib GetRib(in StrokeCurve curve, double t)
+    private static Rib GetRib(in StrokeCurve curve, double t, out bool isStop)
     {
+        isStop = false;
         SizeF64 speed = curve.GetSpeed(t), bend = curve.GetBend(t);
         if (t >= 1)
         {
@@ -123,9 +125,9 @@ internal partial struct StrokeOutline
         }
 
         var speed2 = speed.LengthSquared;
-        var isStop = StrokeCurve.IsStop(speed2, bend);
+        isStop = StrokeCurve.IsStop(speed2, bend);
         var tangent = isStop || speed2 == 0 ? curve.GetTangent(t, true) : speed * (1 / Math.Sqrt(speed2));
-        return new Rib { Point = curve.GetPoint(t), Tangent = tangent, Speed = speed, Bend = bend, IsStop = isStop };
+        return new Rib { Point = curve.GetPoint(t), Tangent = tangent, Speed = speed, Bend = bend };
     }
 
     // A place where the curve turns while it does not move: a cusp, or nearly one. The rib turns around its middle.
@@ -151,7 +153,8 @@ internal partial struct StrokeOutline
         AddPiece(_point, to.Tangent, false);
     }
 
-    // Proves that the piece between two ribs covers what the stroke covers there.
+    // Proves that the piece between two ribs covers what the stroke covers there. All numbers are finite here and in the next method, so no
+    // order of NaN is needed, which costs many instructions on x64.
     private readonly bool IsNear(in Rib from, in Rib to, SizeF64 third, double step)
     {
         // The curve goes forward: the three control points of its derivative say it. Then its pieces have the right direction.
@@ -178,14 +181,14 @@ internal partial struct StrokeOutline
         // The inner side. While the radius of the bend is larger than that of the stroke, its edge goes forward, like the outer one.
         double bend0 = side * SizeF64.Cross(from.Speed, from.Bend), bend2 = side * SizeF64.Cross(to.Speed, to.Bend);
         var bend1 = bend0 + side * step * 0.5 * SizeF64.Cross(from.Speed, third);
-        var largestBend = Math.Max(bend0, Math.Max(bend1, bend2));
-        var leastSpeed = Math.Min(forward0, Math.Min(forward1, forward2)) / length;
+        var largestBend = double.MaxNative(bend0, double.MaxNative(bend1, bend2));
+        var leastSpeed = double.MinNative(forward0, double.MinNative(forward1, forward2)) / length;
         var leastSpeed3 = leastSpeed * leastSpeed * leastSpeed;
         if (!isInnerNear || !(_radius * largestBend <= leastSpeed3))
         {
             // It can also go backward all the time.
-            var leastBend = Math.Max(0, Math.Min(bend0, Math.Min(bend1, bend2)));
-            var largestSpeed = Math.Sqrt(Math.Max(middle.LengthSquared, Math.Max(from.Speed.LengthSquared, to.Speed.LengthSquared)));
+            var leastBend = double.MaxNative(0, double.MinNative(bend0, double.MinNative(bend1, bend2)));
+            var largestSpeed = Math.Sqrt(double.MaxNative(middle.LengthSquared, double.MaxNative(from.Speed.LengthSquared, to.Speed.LengthSquared)));
             var largestSpeed3 = largestSpeed * largestSpeed * largestSpeed;
             if (!(_radius * leastBend > largestSpeed3 && AreEdgesNear(from, to, -chord, turnWay, step).IsOuterNear))
             {
@@ -193,7 +196,7 @@ internal partial struct StrokeOutline
                 // difference between 1 and the radius of the stroke divided by that of the bend.
                 double least = 1 - _radius * largestBend / leastSpeed3, largest = 1 - _radius * leastBend / largestSpeed3;
                 var way = step * largestSpeed;
-                var edge = Math.Min(way * Math.Max(Math.Abs(least), Math.Abs(largest)), way + 1.2 * turnWay.Length);
+                var edge = double.MinNative(way * double.MaxNative(Math.Abs(least), Math.Abs(largest)), way + 1.2 * turnWay.Length);
                 if (!(edge <= 2 * _tolerance))
                 {
                     return false;
@@ -209,7 +212,7 @@ internal partial struct StrokeOutline
             var toCrossing = GetNormal(from.Tangent) * (-side * distance0 / reach);
             var second0 = SizeF64.Dot(toCrossing, third) - 3 * SizeF64.Dot(from.Speed, from.Bend);
             var second1 = SizeF64.Dot(toCrossing - chord, third) - 3 * SizeF64.Dot(to.Speed, to.Bend);
-            return step * step * 0.125 * Math.Max(Math.Abs(second0), Math.Abs(second1)) <= _tolerance * leastSpeed;
+            return step * step * 0.125 * double.MaxNative(Math.Abs(second0), Math.Abs(second1)) <= _tolerance * leastSpeed;
         }
         return true;
     }
@@ -222,10 +225,10 @@ internal partial struct StrokeOutline
         var edgeX = Vector128.Create(chord.Width) + Vector128.Create(turnWay.Width, -turnWay.Width);
         var edgeY = Vector128.Create(chord.Height) + Vector128.Create(turnWay.Height, -turnWay.Height);
         var length = Vector128.Sqrt(edgeX * edgeX + edgeY * edgeY);
-        var direction = Vector128.Min(edgeX * from.Tangent.Width + edgeY * from.Tangent.Height, edgeX * to.Tangent.Width + edgeY * to.Tangent.Height);
+        var direction = Vector128.MinNative(edgeX * from.Tangent.Width + edgeY * from.Tangent.Height, edgeX * to.Tangent.Width + edgeY * to.Tangent.Height);
         Vector128<double> across0 = edgeY * from.Bend.Width - edgeX * from.Bend.Height, across1 = edgeY * to.Bend.Width - edgeX * to.Bend.Height;
-        var largest = Vector128.Max(Vector128.Abs(across0), Vector128.Abs(across1));
-        var across = AcrossFactor * largest + (0.125 - AcrossFactor) * Vector128.Max(Vector128<double>.Zero, Vector128.Abs(across0 + across1) - largest);
+        var largest = Vector128.MaxNative(Vector128.Abs(across0), Vector128.Abs(across1));
+        var across = AcrossFactor * largest + (0.125 - AcrossFactor) * Vector128.MaxNative(Vector128<double>.Zero, Vector128.Abs(across0 + across1) - largest);
         var lean = Vector128.Abs(edgeY * chord.Width - edgeX * chord.Height);
         var isNear = Vector128.GreaterThan(direction, Vector128<double>.Zero)
                      & Vector128.LessThanOrEqual(step * step * across + _radius * (length - direction) + lean, _tolerance * length);
@@ -311,6 +314,5 @@ internal partial struct StrokeOutline
         public SizeF64 Tangent;
         public SizeF64 Speed;
         public SizeF64 Bend;
-        public bool IsStop;
     }
 }

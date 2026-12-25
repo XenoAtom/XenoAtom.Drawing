@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -165,7 +166,8 @@ public static class PathFlattener
     // Collects the points, and gives them to the sink when the space is full or the contour ends.
     private struct Writer
     {
-        private RectF64 _view;
+        private Vector128<double> _viewTopLeft;
+        private Vector128<double> _viewBottomRight;
         private double _tolerance;
         private PointF64 _start;
         private PointF64 _last;
@@ -176,7 +178,8 @@ public static class PathFlattener
         // All but the buffer, which would take longer to clear than many paths take to flatten.
         public void Initialize(double tolerance, RectF64 view)
         {
-            _view = view;
+            _viewTopLeft = Vector128.Create(view.Left, view.Top);
+            _viewBottomRight = Vector128.Create(view.Right, view.Bottom);
             _tolerance = tolerance;
             _start = default;
             _last = default;
@@ -314,25 +317,29 @@ public static class PathFlattener
         private readonly bool IsOutside(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
         {
             GetBounds(p0, p1, p2, p3, out var min, out var max);
-            return max.X <= _view.Left || max.Y <= _view.Top || min.X >= _view.Right || min.Y >= _view.Bottom;
+            return Vector128.LessThanOrEqualAny(max, _viewTopLeft) || Vector128.GreaterThanOrEqualAny(min, _viewBottomRight);
         }
 
         private readonly bool IsInside(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
         {
             GetBounds(p0, p1, p2, p3, out var min, out var max);
-            return min.X >= _view.Left && min.Y >= _view.Top && max.X <= _view.Right && max.Y <= _view.Bottom;
+            return Vector128.GreaterThanOrEqualAll(min, _viewTopLeft) && Vector128.LessThanOrEqualAll(max, _viewBottomRight);
         }
 
         private readonly bool IsLargerThanView(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
         {
             GetBounds(p0, p1, p2, p3, out var min, out var max);
-            return Math.Max(max.X - min.X, max.Y - min.Y) > Math.Max(_view.Width, _view.Height) * 2;
+            Vector128<double> size = max - min, view = _viewBottomRight - _viewTopLeft;
+            return Math.Max(size[0], size[1]) > Math.Max(view[0], view[1]) * 2;
         }
 
-        private static void GetBounds(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, out PointF64 min, out PointF64 max)
+        // The points are finite, so no order of NaN is needed, which costs many instructions on x64.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void GetBounds(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, out Vector128<double> min, out Vector128<double> max)
         {
-            min = PointF64.Min(PointF64.Min(p0, p1), PointF64.Min(p2, p3));
-            max = PointF64.Max(PointF64.Max(p0, p1), PointF64.Max(p2, p3));
+            Vector128<double> v0 = Vector128.Create(p0.X, p0.Y), v1 = Vector128.Create(p1.X, p1.Y), v2 = Vector128.Create(p2.X, p2.Y), v3 = Vector128.Create(p3.X, p3.Y);
+            min = Vector128.MinNative(Vector128.MinNative(v0, v1), Vector128.MinNative(v2, v3));
+            max = Vector128.MaxNative(Vector128.MaxNative(v0, v1), Vector128.MaxNative(v2, v3));
         }
     }
 
