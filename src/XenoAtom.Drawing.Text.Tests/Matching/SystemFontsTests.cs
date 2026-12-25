@@ -98,28 +98,30 @@ public sealed class SystemFontsTests
     }
 
     [TestMethod]
-    public void FreeDesktopFiles_AreNeverInTheCurrentFolder()
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public void FreeDesktopFolders_HaveADefault_WhenAVariableHasNoAbsolutePath()
     {
-        // The specification says that a path which is not absolute does not count. The home is empty for a user without one.
-        using var folder = new TemporaryFolder(Path.Combine(AppContext.BaseDirectory, Path.GetRandomFileName()));
-        folder.AddFont("fonts/a.ttf");
-        Assert.IsNotEmpty(SystemFonts.GetFiles(folder.Root));
-        folder.AddFont(".fonts/b.ttf");
-        folder.AddFont(".local/share/fonts/c.ttf");
-        var relative = Path.GetRelativePath(Environment.CurrentDirectory, folder.Root);
-        Assert.IsEmpty(SystemFonts.GetFreeDesktopFiles(relative, relative, relative));
-        Assert.IsEmpty(SystemFonts.GetFreeDesktopFiles(relative, null, relative));
+        string[] user = ["/home/me/.local/share/fonts", "/home/me/.fonts"];
+        string[] system = ["/usr/local/share/fonts", "/usr/share/fonts"];
+        foreach (var nothing in new[] { null, "", "share", "./share", "../share" })
+        {
+            CollectionAssert.AreEqual((string[])[.. user, .. system], SystemFonts.GetFreeDesktopFolders("/home/me", nothing, nothing), nothing);
+        }
+        CollectionAssert.AreEqual((string[])[.. user, .. system], SystemFonts.GetFreeDesktopFolders("/home/me", null, ":one:./two::"));
+
+        // One absolute path is enough for a variable to count.
+        CollectionAssert.AreEqual((string[])[.. user, "/data/fonts"], SystemFonts.GetFreeDesktopFolders("/home/me", null, "one:/data:two"));
+        CollectionAssert.AreEqual((string[])["/own/fonts", "/home/me/.fonts", .. system], SystemFonts.GetFreeDesktopFolders("/home/me", "/own", null));
+
+        // A user without a home.
+        CollectionAssert.AreEqual(system, SystemFonts.GetFreeDesktopFolders("", null, null));
+        CollectionAssert.AreEqual((string[])["/own/fonts", .. system], SystemFonts.GetFreeDesktopFolders("", "/own", null));
     }
 
     /// <summary>A folder with fonts, which is deleted at the end.</summary>
-    private sealed class TemporaryFolder(string path) : IDisposable
+    private sealed class TemporaryFolder : IDisposable
     {
-        public TemporaryFolder()
-            : this(Directory.CreateTempSubdirectory("fonts").FullName)
-        {
-        }
-
-        public string Root { get; } = path;
+        public string Root { get; } = Directory.CreateTempSubdirectory("fonts").FullName;
 
         public string Create(string name) => Directory.CreateDirectory(Path.Combine(Root, name)).FullName;
 

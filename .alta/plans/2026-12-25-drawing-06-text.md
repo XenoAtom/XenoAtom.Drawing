@@ -105,7 +105,7 @@ The time grows with the length only. Tests check it with a million characters of
 
 **Where the fonts of the system come from**
 
-- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`. A relative path in a variable is ignored, as the specification says.
+- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`. A relative path in a variable is ignored, as the specification says, and a variable without an absolute path counts as not set: its default is used.
 - **Windows:** the folders of the system and of the user, and the files that the registry names elsewhere.
 - **macOS:** three folders and Core Text together. Core Text does not name the fonts of the user interface, and the folders do not have the fonts that macOS downloads.
 
