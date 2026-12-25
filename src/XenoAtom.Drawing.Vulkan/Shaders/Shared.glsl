@@ -12,6 +12,9 @@ const uint KindShape = 4;       // A formula, in a rectangle of whole pixels
 const uint KindTurnedShape = 5; // A formula whose sides are not horizontal and vertical
 const uint KindGlyph = 6;       // A small glyph: a rectangle of whole pixels whose coverage is in the atlas
 
+// What a rectangle becomes on the way to its pixels if no clip cuts it. No instance has this kind.
+const uint KindWhole = 7;
+
 // How many tiles the atlas has in a row.
 const uint AtlasColumns = 256;
 

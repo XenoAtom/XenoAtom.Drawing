@@ -244,10 +244,9 @@ void main()
 {
     // Most pixels of a large shape are completely inside, and the code for its edges costs more than the color of a pixel.
     vec4 color = GetColor(InColor);
-    bool isWhole = InTile.x == KindSolid && (InTile.w & 1u) == 0 && InClipShape == None;
     float coverage = 1;
     vec3 coverageOfColors = vec3(1);
-    if (!isWhole)
+    if (InTile.x != KindWhole)
     {
         coverage = GetCoverage(color, coverageOfColors);
     }
