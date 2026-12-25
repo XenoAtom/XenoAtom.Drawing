@@ -72,9 +72,53 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Slow curves by chance.** Lines and curves share the method that adds a piece of an outline. When a program draws many straight strokes first, the profile of the JIT says that the calls for curves are rare, and it does not inline them. Curves were then 40 to 60 % slower, in some runs and not in others, because the moment of the profile is chance. `GetNormal` and `GetSide` are always inlined now, and the slow runs are gone. A benchmark with only one kind of path does not show this: mix them.
 - **Two more faults of strokes**, found by fuzzers while the view was made. A curve whose last control point is its end stops there, and a rounding error of its speed looked like a turn just before: 6 % of such cubics got a half circle at the wrong side. The more exact inflections from the review caused it. The first fix looked at the size of the error and still missed 1 of 5000. Now the curve knows that its speed is exactly 0 there, and that it has no inflection. And 1 of 1000 random curves ran out of pieces at tolerances far below a pixel, which left the rest of the curve without a proof. A curve can now have 16 times the pieces that it asks for; none of 100,000 needed more.
 - **What the tests of strokes cannot decide.** Random strokes are compared with `StrokeReference` point by point. In 144,000 rounds with new seeds, one failed: a corner where two edges of one wide stroke cross. Each edge is within the tolerance there, but the corner is 1.5 times as far. The docs say it.
-- **Machine code.** Speed is measured on ARM64 only. This Mac cannot run x64, so its code is only read, as the compiler of NativeAOT gives it without AVX. `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
+- **Machine code.** The speed in this plan is measured on ARM64 only. This Mac cannot run x64, so its code is only read, as the compiler of NativeAOT gives it without AVX. `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
 - **Glyphs.** A `GlyphSource` is a font with its axes and palette. The size is in the `GlyphRun`, so that 12 pixels with a scale of 2 and 24 pixels share what a renderer keeps, and an animated size makes no new sources. The reference is the identity of a source, and caches hold it weakly. A painting is a visitor, `IGlyphPainter`. Its linear gradient has two points: the third one of `COLR` only turns the line, and the source does that. `ReferenceGlyphPainter` in the test helpers judges the painters of both renderers.
 - **For plan 8.** `BlendMode` and `GradientSpread` are in the primitives, because paintings need them. The paints should use the same types. `COLR` asks for gradients and blending in linear light, whatever the default of a paint is.
+
+## Speed without a profile
+
+NativeAOT has no profile of the JIT, so small methods stayed calls in the hot loops. The JIT behaves the same with `DOTNET_TieredPGO=0`. Now the methods that most segments need are always inlined, and what is rare is a method of its own that is not. The machine code showed the calls, and only what helped in a measurement stayed.
+
+**Results on an Apple M4 Pro (ARM64), macOS.** The first column is the JIT with a profile before all changes, which is the goal. The others are before → after:
+
+| Case | JIT with a profile, before | JIT without a profile | NativeAOT |
+| :--- | ---: | ---: | ---: |
+| Translate 4 points to `double`, one call | 1.6 ns | 3.4 → 1.6 ns | 4.3 → 1.6 ns |
+| Rotate 4 points to `double`, one call | 1.9 ns | 4.1 → 2.6 ns | 4.8 → 2.6 ns |
+| `Flatten Text32` | 10.3 µs | 18.5 → 10.7 µs | 24.3 → 10.8 µs |
+| `Stroke Rect` | 176 ns | 189 → 161 ns | 198 → 161 ns |
+| `Stroke Text32` | 95 µs | 103 → 96 µs | 109 → 95 µs |
+| `Stroke Polyline` | 304 µs | 372 → 285 µs | 386 → 276 µs |
+| `Dashes Rect` | 1.23 µs | 1.57 → 1.20 µs | 1.53 → 1.20 µs |
+| `Dashes Circle` | 3.73 µs | 4.41 → 4.18 µs | 4.58 → 4.10 µs |
+| `View Polyline` | 114 µs | 147 → 109 µs | 154 → 110 µs |
+| `Contains Text32`, 16 points | 56 µs | 71 → 35 µs | 79 → 36 µs |
+| `Contains Polyline`, 16 points | 163 µs | 179 → 127 µs | 169 → 125 µs |
+
+The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 39.2 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests.
+
+**How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths in turns, so that the profile is that of a mix. From the folder `src`:
+
+```sh
+dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.Native                      # the JIT with a profile
+DOTNET_TieredPGO=0 dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.Native   # without; in PowerShell: $env:DOTNET_TieredPGO = 0
+dotnet publish -c Release XenoAtom.Drawing.Benchmarks.Native -p:PublishAot=true --use-current-runtime -o <folder>
+```
+
+After `--`, a number gives the rounds, and parts of names choose the cases: `-- 40 Stroke Dashes`. To compare two versions, build each into a folder of its own and run both in turns, at least three times, with nothing else running. Where NativeAOT puts the code matters too: `Stroke Circle` took 1.3 times as long in two builds with the same code for strokes. So look at several cases, and at the JIT and NativeAOT.
+
+`DOTNET_TieredCompilation=0`, `DOTNET_JitDisasm='*'`, `DOTNET_JitDisasmAssemblies=XenoAtom.Drawing.Primitives` and `DOTNET_JitStdOutFile=<file>` write the machine code that the JIT makes without a profile. It names the method of each call.
+
+**What stays a call on ARM64**, because inlining it gave nothing: `StrokeOutline.AddPiece` (4 KB more), `StartPart`, the runs of lines and the full buffer of the flattener (1 KB). A line is not a case of the `switch` in `PathWinding.GetWinding`: with the curves inside of the loop and the line behind the jump, a long polyline was up to 40 % slower.
+
+**To check on x64**, where nothing of this was measured. It has 16 vector registers and not 32, no register for a `double` survives a call on Linux, and on Windows a point goes to a method through memory. So a call costs more there, and so does a large method that runs out of registers:
+
+- `AddPiece`, `StartPart` and the other calls above.
+- The hit tests, for lines and for curves.
+- All of it without AVX2, which NativeAOT does not use by default.
+
+A change has to be good for both, or it has its reason in the source.
 
 ## Tests
 

@@ -133,7 +133,7 @@ The kernels to `double` with 1000 points have one speed in a process and another
 
 The short way for a translation saves one multiplication: 15 to 17 % of the time to `float` in three runs with 1000 points, and nothing that repeats to `double`. The renderer needs `float`, so it stays.
 
-With a profile, the JIT copies the loops into the method that chooses between them. Loops marked with `NoInlining` took about 0.3 ns more for each call with 12 points, and the rotation to `float` 14 instead of 4 ns, so they are not marked. Without a profile, which NativeAOT does not have by default, a call with 12 points takes 4.2 to 6.2 instead of 3.3 to 4.4 ns, measured with the JIT and `DOTNET_TieredPGO=0`.
+With a profile, the JIT copies the loops into the method that chooses between them. Loops marked with `NoInlining` took about 0.3 ns more for each call with 12 points, and the rotation to `float` 14 instead of 4 ns, so they are not marked. Without a profile, which NativeAOT does not have by default, a call with 12 points took 4.2 to 6.2 instead of 3.3 to 4.4 ns, measured with the JIT and `DOTNET_TieredPGO=0`. So the loops are always inlined now: see "Speed without a profile" in [plan 2](2026-12-25-drawing-02-paths.md).
 
 The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
 
