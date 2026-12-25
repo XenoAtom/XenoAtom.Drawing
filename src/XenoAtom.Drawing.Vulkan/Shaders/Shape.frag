@@ -16,6 +16,7 @@ layout(location = 4) flat in uint InClipShape;
 layout(location = 0) out vec4 OutColor;
 
 #include "TileCoverage.glsl"
+#include "Paint.glsl"
 
 // The share of a pixel where a linear function is negative. It has this value in the middle and this gradient.
 float GetHalfPlane(float value, vec2 gradient)
@@ -184,5 +185,5 @@ void main()
             coverage *= visible;
         }
     }
-    OutColor = InColor * (coverage * share);
+    OutColor = GetColor(InColor) * (coverage * share);
 }

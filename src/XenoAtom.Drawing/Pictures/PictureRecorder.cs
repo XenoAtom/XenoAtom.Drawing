@@ -18,7 +18,7 @@ namespace XenoAtom.Drawing;
 /// what is in a recorder without a picture, and then there is nothing to allocate. One thread at a time can use a recorder.
 /// </para>
 /// <para>
-/// Nothing throws because of what is drawn. A shape, a color or a matrix with a number that is infinite or <c>NaN</c> draws nothing, and
+/// Nothing throws because of what is drawn. A shape, a paint or a matrix with a number that is infinite or <c>NaN</c> draws nothing, and
 /// nothing can be seen through such a clip.
 /// </para>
 /// </remarks>
@@ -47,6 +47,9 @@ public sealed class PictureRecorder
     private RectF64 _bounds;
     private int _depth;
     private int _clip;
+
+    // The index of the source that was used last, or -1.
+    private int _source = -1;
 
     // Scopes of an earlier picture end nothing.
     private long _recording;
@@ -365,6 +368,7 @@ public sealed class PictureRecorder
         _bounds = default;
         _depth = 0;
         _clip = 0;
+        _source = -1;
         _recording++;
     }
 
@@ -386,10 +390,10 @@ public sealed class PictureRecorder
         }
     }
 
-    private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+    private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
         => stroke.Width > 0 && shape.Left <= shape.Right && shape.Top <= shape.Bottom && TryAddBounds(shape.Inflate(reach), paint, transform);
 
-    private bool TryAddBounds(RectF64 shape, Paint paint, in Matrix3x2F64 transform) => paint.IsVisible && TryAddBounds(transform.TransformBounds(shape));
+    private bool TryAddBounds(RectF64 shape, in Paint paint, in Matrix3x2F64 transform) => paint.IsVisible && TryAddBounds(transform.TransformBounds(shape));
 
     // Returns whether something of the shape can be seen.
     private bool TryAddBounds(RectF64 bounds)
@@ -407,10 +411,18 @@ public sealed class PictureRecorder
         return true;
     }
 
-    private void Add(PictureCommandKind kind, int shape, int stroke, Paint paint, in Matrix3x2F64 transform, FillRule fillRule = FillRule.NonZero)
+    private void Add(PictureCommandKind kind, int shape, int stroke, in Paint paint, in Matrix3x2F64 transform, FillRule fillRule = FillRule.NonZero)
     {
         _depth = Math.Max(_depth, 1);
-        _commands.Add(new(kind, fillRule, shape, stroke, AddTransform(transform), _clip, paint.Color));
+        var matrix = AddTransform(transform);
+        if (paint.Source is null)
+        {
+            _commands.Add(new(kind, fillRule, shape, stroke, matrix, _clip, paint.Color));
+        }
+        else
+        {
+            _commands.Add(new(kind, fillRule, shape, stroke, matrix, _clip, AddSource(paint.Source), paint.Color.A));
+        }
     }
 
     private RecordingScope AddClip(PictureCommandKind kind, int shape, RectF64 rect, in Matrix3x2F64 transform)
@@ -477,6 +489,16 @@ public sealed class PictureRecorder
             _strokes.AddByRef(stroke);
         }
         return _strokes.Count;
+    }
+
+    // Paths can be between the sources.
+    private int AddSource(PaintSource source)
+    {
+        if (_source < 0 || !ReferenceEquals(_objects[_source], source))
+        {
+            _source = AddObject(source);
+        }
+        return _source;
     }
 
     private int AddObject(object value)

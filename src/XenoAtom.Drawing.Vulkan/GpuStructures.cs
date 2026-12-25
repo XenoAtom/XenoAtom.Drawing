@@ -167,13 +167,19 @@ internal readonly struct GpuInstance
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip)
 {
-    /// <summary>The color, multiplied by its alpha.</summary>
+    /// <summary>
+    /// The color, multiplied by its alpha. If the alpha is negative, it is the index of a <see cref="GpuPaint"/> and the opacity:
+    /// (index, 0, 0, -opacity). A number of its own would make each pixel slower, also with a color.
+    /// </summary>
     public readonly Vector4 Color = color;
 
     public readonly int X = origin.X;
     public readonly int Y = origin.Y;
     public readonly uint Clip = (uint)clip;
     public readonly uint Reserved;
+
+    /// <summary>Creates the same draw at another place.</summary>
+    public GpuDraw WithOrigin(Point32 origin) => new(Color, origin, (int)Clip);
 }
 
 /// <summary>A clip in pixels.</summary>

@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>What a command of a picture draws.</summary>
@@ -30,34 +32,57 @@ internal enum PictureCommandKind
 }
 
 /// <summary>One call of a recorder.</summary>
-/// <param name="kind">What it draws.</param>
-/// <param name="fillRule">The rule for a path that is filled.</param>
-/// <param name="shape">The index of its first number, or of its object.</param>
-/// <param name="stroke">The index of its stroke, starting with 1, or 0 to fill the shape.</param>
-/// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
-/// <param name="clip">The index of its clip, starting with 1, or 0 for none.</param>
-/// <param name="color">Its color.</param>
-internal readonly struct PictureCommand(PictureCommandKind kind, FillRule fillRule, int shape, int stroke, int transform, int clip, Color color)
+internal readonly struct PictureCommand
 {
-    // The kind in the lowest 4 bits, then the rule.
-    private readonly uint _kind = (uint)kind | ((uint)fillRule << 4);
+    private const uint FlagSource = 1 << 8;
 
-    public readonly int Shape = shape;
-    public readonly int Stroke = stroke;
-    public readonly int Transform = transform;
-    public readonly int Clip = clip;
+    // The kind in the lowest 4 bits, then the rule in 4 bits, then the flag.
+    private readonly uint _kind;
 
-    // Four numbers, because a Color is aligned like a vector and would leave a gap.
-    private readonly float _r = color.R;
-    private readonly float _g = color.G;
-    private readonly float _b = color.B;
-    private readonly float _a = color.A;
+    public readonly int Shape;
+    public readonly int Stroke;
+    public readonly int Transform;
+    public readonly int Clip;
+
+    // Not a Color, which is aligned like a vector and would leave a gap. The color of a paint with a source is white, so only its alpha is
+    // needed, and the bits of the first number are the index of the source.
+    private readonly Vector4 _color;
+
+    /// <summary>Creates a command whose paint is a color.</summary>
+    /// <param name="kind">What it draws.</param>
+    /// <param name="fillRule">The rule for a path that is filled.</param>
+    /// <param name="shape">The index of its first number, or of its object.</param>
+    /// <param name="stroke">The index of its stroke, starting with 1, or 0 to fill the shape.</param>
+    /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
+    /// <param name="clip">The index of its clip, starting with 1, or 0 for none.</param>
+    /// <param name="color">Its color. An alpha above 1 counts as 1.</param>
+    public PictureCommand(PictureCommandKind kind, FillRule fillRule, int shape, int stroke, int transform, int clip, Color color)
+    {
+        _kind = (uint)kind | ((uint)fillRule << 4);
+        Shape = shape;
+        Stroke = stroke;
+        Transform = transform;
+        Clip = clip;
+        _color = Vector4.MinNative(color.ToLinear(), new(float.MaxValue, float.MaxValue, float.MaxValue, 1));
+    }
+
+    /// <summary>Creates a command whose paint has a source: the index of this object, and the opacity. The others are the same.</summary>
+    public PictureCommand(PictureCommandKind kind, FillRule fillRule, int shape, int stroke, int transform, int clip, int source, float opacity)
+        : this(kind, fillRule, shape, stroke, transform, clip, Color.FromLinear(BitConverter.Int32BitsToSingle(source), 1, 1, opacity))
+        => _kind |= FlagSource;
 
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
-    public FillRule FillRule => (FillRule)(_kind >> 4);
+    public FillRule FillRule => (FillRule)(_kind >> 4 & 0xF);
 
-    public Color Color => Color.FromLinear(_r, _g, _b, _a);
+    /// <summary>Whether the paint has a source, which is <see cref="PictureContent.GetSource"/>.</summary>
+    public bool HasSource => (_kind & FlagSource) != 0;
+
+    /// <summary>The index of the source, if there is one.</summary>
+    public int Source => BitConverter.SingleToInt32Bits(_color.X);
+
+    /// <summary>The color of the paint. With a source, it is white, and its alpha is the opacity.</summary>
+    public Color Color => Color.FromLinear(HasSource ? Vector4.One with { W = _color.W } : _color);
 }
 
 /// <summary>A clip, inside of its parent.</summary>
@@ -90,6 +115,9 @@ internal readonly ref struct PictureContent
     public ref readonly PictureClip GetClip(int index) => ref Clips[index - 1];
 
     public ref readonly Stroke GetStroke(int index) => ref Strokes[index - 1];
+
+    /// <summary>Gets what has the colors of a command, or <c>null</c> if it has one color.</summary>
+    public PaintSource? GetSource(in PictureCommand command) => command.HasSource ? (PaintSource)Objects[command.Source] : null;
 
     public RectF64 GetRect(int shape) => new(Numbers[shape], Numbers[shape + 1], Numbers[shape + 2], Numbers[shape + 3]);
 

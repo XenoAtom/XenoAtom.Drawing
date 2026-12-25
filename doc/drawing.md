@@ -26,8 +26,8 @@ There is no current color, no current matrix, and nothing to save and to restore
 | Line | | `StrokeLine` |
 | Any path | `Fill` | `Stroke` |
 
-- A `Paint` is what fills a shape. A `Color` and a `ColorRgba8` become one by themselves.
-- A matrix applies to the shape **and** to its outline: a stroke of 2 with a scale of 3 is 6 pixels wide.
+- A `Paint` is what fills a shape: a color, or a [gradient](paints.md). A `Color`, a `ColorRgba8` and a gradient become one by themselves.
+- A matrix applies to the shape, to its outline **and** to its paint: a stroke of 2 with a scale of 3 is 6 pixels wide, and a gradient stays where it is on the shape.
 - `Fill` takes a `FillRule` for a path that crosses itself. Without one, it is `NonZero`.
 - A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such, so it does not matter how you made it.
 
@@ -62,8 +62,8 @@ One thread at a time can use a recorder. Several threads record with one each, a
 
 Nothing throws because of what is drawn, so that a wrong number in a file or in a layout does not end a program:
 
-- A shape with a number that is infinite or `NaN`, in its points, its stroke, its color or its matrix, is not drawn.
-- An empty rectangle, a stroke without a width and a color without alpha are not drawn. A line without a length has its caps, if they are round or square.
+- A shape with a number that is infinite or `NaN`, in its points, its stroke, its paint or its matrix, is not drawn.
+- An empty rectangle, a stroke without a width and a paint without alpha are not drawn. A line without a length has its caps, if they are round or square.
 - Nothing is visible through a clip that is empty or not finite.
 - A path or a stroke with more than 4 million edges in the view is not drawn. Its curves count as the short lines that they become, and a line counts again for each square of 16 × 16 pixels that it enters. A stroke with very short dashes along a very long path can get there.
 
