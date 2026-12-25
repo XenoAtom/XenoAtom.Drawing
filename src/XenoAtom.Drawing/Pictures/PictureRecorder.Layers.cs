@@ -124,12 +124,12 @@ public sealed partial class PictureRecorder
             {
                 if (command.Opacity * open.Opacity >= Paint.MinAlpha)
                 {
-                    _commands.Add(command.InsteadOfLayer(open.Opacity, _clip));
+                    _commands.Add(command.MultiplyOpacity(open.Opacity, _clip));
                 }
             }
             else
             {
-                _commands.Add(new(_layers.Add(outerBounds, open.Opacity, commands, clips), _clip));
+                _commands.Add(new(_layers.Add(outerBounds, commands, clips), open.Opacity, _clip));
                 _layerCount++;
             }
         }
@@ -154,8 +154,8 @@ public sealed partial class PictureRecorder
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            var layer = _layers.Add(open.Opacity >= Paint.MinAlpha ? bounds : default, open.Opacity, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount]);
-            _commands[open.Command] = new(layer, open.Clip);
+            var layer = _layers.Add(open.Opacity >= Paint.MinAlpha ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount]);
+            _commands[open.Command] = new(layer, open.Opacity, open.Clip);
             (commandCount, clipCount, firstClip, bounds) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(bounds, RectF64.Union(open.Bounds, open.GlyphBounds)));
         }
         return GetContent(commandCount, clipCount);

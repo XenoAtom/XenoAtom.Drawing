@@ -38,20 +38,18 @@ internal sealed class GlyphPaintings(long maxSize = 64 << 20)
     /// <summary>Gets the picture of a glyph, in the space of the glyph.</summary>
     /// <param name="source">What paints it.</param>
     /// <param name="glyph">Its number.</param>
-    /// <param name="textColor">The color of the text. Its alpha makes all of the picture transparent.</param>
+    /// <param name="textColor">
+    /// The color of the text. Its alpha changes nothing: it is the opacity with which to draw the picture. So a text that fades has one picture.
+    /// </param>
     /// <returns>The picture, or null if the glyph is no painting that can be recorded.</returns>
     public Picture? Get(GlyphSource source, uint glyph, Color textColor)
     {
         var paintings = _sources.GetOrCreateValue(source);
 
-        // Nearly all paintings have only colors of their own, and nearly all texts are opaque. So this one is enough for them.
+        // Nearly all paintings have only colors of their own. So this one is enough for them.
         ref var painting = ref GetPainting(paintings, source, new(glyph, Colors.Black));
-        if (painting.Picture is null)
-        {
-            return null;
-        }
-        var color = (painting.HasTextColor ? textColor : Colors.Black).WithAlpha(Math.Clamp(textColor.A, 0, 1));
-        return color == Colors.Black ? painting.Picture : GetPainting(paintings, source, new(glyph, color)).Picture;
+        textColor = textColor.WithAlpha(1);
+        return painting is { HasTextColor: true, Picture: not null } && textColor != Colors.Black ? GetPainting(paintings, source, new(glyph, textColor)).Picture : painting.Picture;
     }
 
     private ref Painting GetPainting(SourcePaintings paintings, GlyphSource source, PaintingKey key)

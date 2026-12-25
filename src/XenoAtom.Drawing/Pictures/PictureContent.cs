@@ -39,7 +39,7 @@ internal enum PictureCommandKind
     /// <summary>The same, split in nine parts: 5 numbers more, the pixels in the middle and the scale.</summary>
     ImageInParts,
 
-    /// <summary>A <see cref="PictureLayer"/>, which has the opacity. The command has neither a color nor a stroke.</summary>
+    /// <summary>A <see cref="PictureLayer"/>. The command has its opacity, but neither a color nor a stroke.</summary>
     Layer,
 }
 
@@ -91,16 +91,17 @@ internal readonly struct PictureCommand
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
         => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 4;
 
-    /// <summary>Creates a command that draws a layer: its index, and the clip around it.</summary>
-    public PictureCommand(int layer, int clip) : this(PictureCommandKind.Layer, FillRule.NonZero, layer, 0, 0, clip, default(Color))
+    /// <summary>Creates a command that draws a layer: its index, its opacity, and the clip around it.</summary>
+    public PictureCommand(int layer, float opacity, int clip)
+        : this(PictureCommandKind.Layer, FillRule.NonZero, layer, 0, 0, clip, Color.FromLinear(new(0, 0, 0, opacity)))
     {
     }
 
-    private PictureCommand(in PictureCommand other, float opacity, int clip)
+    private PictureCommand(in PictureCommand command, float alpha, int clip)
     {
-        this = other;
+        this = command;
+        _color.W = alpha;
         Clip = clip;
-        _color.W *= opacity;
     }
 
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
@@ -125,11 +126,18 @@ internal readonly struct PictureCommand
     /// <summary>The index of the source in the objects of the picture, if there is one.</summary>
     public int Source => BitConverter.SingleToInt32Bits(_color.X);
 
-    /// <summary>The opacity of the paint, or the alpha of its color.</summary>
+    /// <summary>The opacity of the paint or of the layer, or the alpha of the color.</summary>
     public float Opacity => Math.Abs(_color.W);
 
-    /// <summary>Creates what is drawn in place of a layer with only this command: the opacity of the layer, and the clip around it.</summary>
-    public PictureCommand InsteadOfLayer(float opacity, int clip) => new(this, opacity, clip);
+    /// <summary>Gets the same command, more transparent.</summary>
+    /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
+    public PictureCommand MultiplyOpacity(float opacity) => MultiplyOpacity(opacity, Clip);
+
+    /// <summary>Gets the same command, more transparent and with another clip.</summary>
+    /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
+    /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
+    public PictureCommand MultiplyOpacity(float opacity, int clip)
+        => new(this, HasSource ? Math.Min(_color.W * opacity, -Paint.MinAlpha) : _color.W * opacity, clip); // A source stays one, whatever is left
 }
 
 /// <summary>What a clip hides.</summary>

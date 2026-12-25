@@ -41,7 +41,7 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(1, content.Clips.Length);
 
         ref readonly var layer = ref content.GetLayer(content.Commands[1]);
-        Assert.AreEqual((0.5f, s_rect), (layer.Opacity, layer.Bounds));
+        Assert.AreEqual((0.5f, s_rect), (content.Commands[1].Opacity, layer.Bounds));
         var inner = content.GetContent(layer);
         Assert.AreEqual("Rect, Rect", GetKinds(inner));
         Assert.AreEqual((0, 1), (inner.Commands[0].Clip, inner.Commands[1].Clip));
@@ -243,13 +243,12 @@ public sealed class LayerRecordingTests
         {
             Assert.AreEqual("Rect, Layer", GetKinds(content));
             Assert.AreEqual(1, content.Commands[1].Clip);
-            ref readonly var outer = ref content.GetLayer(content.Commands[1]);
-            Assert.AreEqual(0.5f, outer.Opacity);
-            content = content.GetContent(outer);
+            Assert.AreEqual(0.5f, content.Commands[1].Opacity);
+            content = content.GetContent(content.GetLayer(content.Commands[1]));
             Assert.AreEqual("Rect, Layer, Layer", GetKinds(content));
-            Assert.AreEqual(0.25f, content.GetLayer(content.Commands[1]).Opacity);
+            Assert.AreEqual(0.25f, content.Commands[1].Opacity);
             ref readonly var inner = ref content.GetLayer(content.Commands[2]);
-            Assert.AreEqual((0.75f, new RectF64(50, 30, 200, 40)), (inner.Opacity, inner.Bounds));
+            Assert.AreEqual((0.75f, new RectF64(50, 30, 200, 40)), (content.Commands[2].Opacity, inner.Bounds));
             Assert.AreEqual("Rect, Rect", GetKinds(content.GetContent(inner)));
         }
     }
@@ -317,8 +316,7 @@ public sealed class LayerRecordingTests
                 }
                 if (command.Kind == PictureCommandKind.Layer)
                 {
-                    ref readonly var layer = ref content.GetLayer(command);
-                    AddShapes(content.GetContent(layer), opacity * layer.Opacity, count, result);
+                    AddShapes(content.GetContent(content.GetLayer(command)), opacity * command.Opacity, count, result);
                 }
                 else
                 {
@@ -350,9 +348,8 @@ public sealed class LayerRecordingTests
         var picture = Draw(0.5f, Colors.Red);
         Draw(0.25f, Colors.Blue);
         var content = picture.Content;
-        ref readonly var layer = ref content.GetLayer(content.Commands[0]);
-        Assert.AreEqual(0.5f, layer.Opacity);
-        Assert.AreEqual(Colors.Red, content.GetContent(layer).Commands[0].Color);
+        Assert.AreEqual(0.5f, content.Commands[0].Opacity);
+        Assert.AreEqual(Colors.Red, content.GetContent(content.GetLayer(content.Commands[0])).Commands[0].Color);
         Assert.IsNull(Record(recorder => recorder.FillRect(s_rect, Colors.Red)).Content.Layers);
 
         Picture Draw(float opacity, Color color)

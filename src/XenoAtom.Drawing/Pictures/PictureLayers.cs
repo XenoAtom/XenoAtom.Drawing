@@ -10,15 +10,13 @@ namespace XenoAtom.Drawing;
 /// <param name="bounds">
 /// What is in it, with room for small text, as <see cref="Picture.OuterBounds"/>. It is in the space of the picture. If nothing can be seen, it is empty.
 /// </param>
-/// <param name="opacity">What its alpha is multiplied with. If something can be seen, it is at least <see cref="Paint.MinAlpha"/>, and less than 1.</param>
 /// <param name="firstCommand">Its first command, in <see cref="PictureLayers.Commands"/>.</param>
 /// <param name="commandCount">The number of its commands.</param>
 /// <param name="firstClip">Its first clip, in <see cref="PictureLayers.Clips"/>.</param>
 /// <param name="clipCount">The number of its clips.</param>
-internal readonly struct PictureLayer(RectF64 bounds, float opacity, int firstCommand, int commandCount, int firstClip, int clipCount)
+internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount)
 {
     public readonly RectF64 Bounds = bounds;
-    public readonly float Opacity = opacity;
     public readonly int FirstCommand = firstCommand;
     public readonly int CommandCount = commandCount;
     public readonly int FirstClip = firstClip;
@@ -37,9 +35,9 @@ internal sealed class PictureLayers
 
     /// <summary>Adds a layer.</summary>
     /// <returns>Its index.</returns>
-    public int Add(RectF64 bounds, float opacity, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips)
+    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips)
     {
-        Layers.Add(new(bounds, opacity, Commands.Count, commands.Length, Clips.Count, clips.Length));
+        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length));
         Append(ref Commands, commands);
         Append(ref Clips, clips);
         return Layers.Count - 1;

@@ -44,10 +44,11 @@ internal sealed partial class FrameBuilder
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
+    private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
+        ref readonly var layer = ref content.GetLayer(command);
         var bounds = RectF64.Intersect(transform.TransformBounds(layer.Bounds), _clips[clip].Rect);
-        if (bounds.IsEmpty || _clips.Count >= _maxClips)
+        if (bounds.IsEmpty || command.Opacity < Paint.MinAlpha || _clips.Count >= _maxClips)
         {
             return;
         }
@@ -82,7 +83,7 @@ internal sealed partial class FrameBuilder
             _commandsLeft = 0; // This was the last one that has a place
         }
         Images.Add(Draws.Count, page, index, 1);
-        var draw = AddDraw(new System.Numerics.Vector4(index, 0, 0, -layer.Opacity), pixels.TopLeft, clip);
+        var draw = AddDraw(new System.Numerics.Vector4(index, 0, 0, -command.Opacity), pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
     }
 }

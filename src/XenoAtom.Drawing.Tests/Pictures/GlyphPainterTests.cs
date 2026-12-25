@@ -21,8 +21,8 @@ public sealed class GlyphPainterTests
 
         var commands = picture.Content.Commands;
         Assert.AreEqual(2, commands.Length);
-        Assert.AreEqual(Color.FromLinear(1, 0, 0, 0.25f), commands[0].Color);
-        Assert.AreEqual(Color.FromLinear(0, 0, 1, 0.25f), commands[1].Color);
+        Assert.AreEqual(Color.FromLinear(1, 0, 0, 0.5f), commands[0].Color);
+        Assert.AreEqual(Color.FromLinear(0, 0, 1, 0.5f), commands[1].Color, "The alpha of the text belongs to where the picture is drawn.");
         Assert.IsLessThan(1e-9, Math.Abs(picture.Bounds.Left) + Math.Abs(picture.Bounds.Right - 0.6) + Math.Abs(picture.Bounds.Top + 0.5) + Math.Abs(picture.Bounds.Bottom), $"{picture.Bounds}");
     }
 
@@ -44,7 +44,7 @@ public sealed class GlyphPainterTests
         var gradient = (LinearGradient)Record(new Linear(new(0, 0), new(100, 0), new(0, 100), GradientSpread.Repeat, (-0.5, 0, 1), (0, TextColor, 0.5f), (1.5, 0, 0.5f)), s_blue);
         Assert.AreEqual((new PointF64(-50, 0), new PointF64(150, 0), GradientSpread.Repeat, ColorInterpolation.Linear), (gradient.Start, gradient.End, gradient.Spread, gradient.Interpolation));
         CollectionAssert.AreEqual(
-            (GradientStop[])[new(0, Color.FromLinear(1, 0, 0, 0.5f)), new(0.25, Color.FromLinear(0, 0, 1, 0.25f)), new(1, Color.FromLinear(1, 0, 0, 0.25f))], gradient.Stops.ToArray());
+            (GradientStop[])[new(0, Color.FromLinear(1, 0, 0)), new(0.25, Color.FromLinear(0, 0, 1, 0.5f)), new(1, Color.FromLinear(1, 0, 0, 0.5f))], gradient.Stops.ToArray());
 
         // The first color ends where the last one starts.
         gradient = (LinearGradient)Record(new Linear(new(0, 0), new(100, 0), new(0, 100), GradientSpread.Pad, (0.5, 0, 1), (0.5, TextColor, 1)), Colors.Black);
@@ -140,7 +140,7 @@ public sealed class GlyphPainterTests
             var content = picture.Content;
             Assert.AreEqual(1, content.Commands.Length);
             Assert.AreEqual(bounds, picture.Bounds);
-            Assert.AreEqual(0.5f, content.Commands[0].Opacity);
+            Assert.AreEqual(1, content.Commands[0].Opacity);
             var image = (Bitmap)content.GetImage(content.Commands[0]);
             Assert.AreEqual((new Size32(2, 1), format), (image.Size, image.Format));
         }
