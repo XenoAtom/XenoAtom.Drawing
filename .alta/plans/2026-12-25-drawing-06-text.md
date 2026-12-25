@@ -105,7 +105,7 @@ The time grows with the length only. Tests check it with a million characters of
 
 **Where the fonts of the system come from**
 
-- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`.
+- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`. A relative path in a variable is ignored, as the specification says.
 - **Windows:** the folders of the system and of the user, and the files that the registry names elsewhere.
 - **macOS:** three folders and Core Text together. Core Text does not name the fonts of the user interface, and the folders do not have the fonts that macOS downloads.
 
@@ -121,6 +121,8 @@ A font without outlines or bitmaps that HarfBuzz reads is left out, such as the 
 A character for private use gets no fallback, as in CSS: each font has another picture for it.
 
 **Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 0.3 s, and 0.05 to 0.14 s with NativeAOT. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayoutBuilder` remembers the answers.
+
+**Tests of the systems:** Windows and macOS must find four families that each of them has, the generic names, and a fallback. A Linux can be without fonts, so there the search gets temporary folders, with folders in folders and links that lead back, and must give the exact files.
 
 **Not in it:** bold and italic are not imitated, and fonts that are installed later are not seen.
 

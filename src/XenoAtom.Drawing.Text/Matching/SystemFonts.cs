@@ -29,10 +29,29 @@ internal static partial class SystemFonts
         }
         else
         {
-            foreach (var folder in GetFreeDesktopFolders())
-            {
-                AddFolder(folder, ref files);
-            }
+            return GetFreeDesktopFiles(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+                Environment.GetEnvironmentVariable("XDG_DATA_DIRS"));
+        }
+        return Sort(ref files);
+    }
+
+    /// <summary>
+    /// Gets the files of the fonts in the folders of the XDG base directory specification, which all desktops of Linux use, and in the old
+    /// folder in the home of the user.
+    /// </summary>
+    /// <param name="home">The home of the user.</param>
+    /// <param name="userData">The value of <c>XDG_DATA_HOME</c>, if there is one.</param>
+    /// <param name="data">The value of <c>XDG_DATA_DIRS</c>, if there is one: folders with a colon between them.</param>
+    public static string[] GetFreeDesktopFiles(string home, string? userData, string? data)
+    {
+        var files = new UnsafeHashSet<string>();
+        AddFolder(Path.Combine(string.IsNullOrEmpty(userData) ? Path.Combine(home, ".local", "share") : userData, "fonts"), ref files);
+        AddFolder(Path.Combine(home, ".fonts"), ref files);
+        foreach (var folder in (string.IsNullOrEmpty(data) ? "/usr/local/share:/usr/share" : data).Split(':', StringSplitOptions.RemoveEmptyEntries))
+        {
+            AddFolder(Path.Combine(folder, "fonts"), ref files);
         }
         return Sort(ref files);
     }
@@ -63,8 +82,12 @@ internal static partial class SystemFonts
     /// <summary>Adds the fonts of a folder and of the folders in it. What cannot be read is left out.</summary>
     private static void AddFolder(string folder, ref UnsafeHashSet<string> files)
     {
-        var visited = new UnsafeHashSet<string>();
-        AddFolder(folder, ref files, ref visited, MaximumDepth);
+        // A variable can have a relative path, which the XDG specification ignores. A user without a home has an empty one.
+        if (Path.IsPathFullyQualified(folder))
+        {
+            var visited = new UnsafeHashSet<string>();
+            AddFolder(folder, ref files, ref visited, MaximumDepth);
+        }
     }
 
     private static void AddFolder(string folder, ref UnsafeHashSet<string> files, ref UnsafeHashSet<string> visited, int depth)
@@ -106,21 +129,6 @@ internal static partial class SystemFonts
             || extension.Equals(".otf", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".ttc", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".otc", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Gets the folders of the XDG base directory specification, which all desktops of Linux use, and the old one in the home of the user.</summary>
-    private static IEnumerable<string> GetFreeDesktopFolders()
-    {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var userData = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        yield return Path.Combine(string.IsNullOrEmpty(userData) ? Path.Combine(home, ".local", "share") : userData, "fonts");
-        yield return Path.Combine(home, ".fonts");
-
-        var data = Environment.GetEnvironmentVariable("XDG_DATA_DIRS");
-        foreach (var folder in (string.IsNullOrEmpty(data) ? "/usr/local/share:/usr/share" : data).Split(':', StringSplitOptions.RemoveEmptyEntries))
-        {
-            yield return Path.Combine(folder, "fonts");
-        }
     }
 
     [SupportedOSPlatform("windows")]
