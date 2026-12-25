@@ -1,14 +1,29 @@
-# The files whose pictures are not the ones of resvg, and why. One line per file: name, what differs, and which side the specification supports.
-paint-servers/linearGradient/gradientTransform=none-via-href: resvg takes the matrix of the other gradient. SVG 2 supports us: `none` is a value, so nothing is taken from there.
-paint-servers/linearGradient/invalid-gradientTransform: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
-paint-servers/radialGradient/fr=0.5: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
-paint-servers/radialGradient/invalid-gradientTransform: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
-paint-servers/radialGradient/negative-r: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
-painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
-painting/fill/invalid-FuncIRI-with-a-fallback-color: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
-painting/fill/rgba-0-127-0-50percent: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
-painting/stroke-width/negative: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
-painting/stroke/control-points-clamping-1: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
-painting/stroke/line-as-curve-1: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
-painting/stroke/line-as-curve-2: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
-structure/symbol/with-transform: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.
+# The files whose pictures are not the ones of resvg, and why. One line per file: name, how much differs (one pixel, mean square, mean: see SvgComparison), what differs,
+# and which side the specification supports.
+paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.823 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: `none` is a value, so nothing is taken from there.
+paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.903 0.854: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/pattern/invalid-patternTransform: 0.99 0.841 0.691: resvg ignores a matrix without an inverse, we paint nothing. SVG 2 does not say.
+paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent: 0.58 0.221 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
+paint-servers/pattern/with-x-and-y: 0.63 0.215 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
+paint-servers/radialGradient/fr=0.5: 0.99 0.947 0.885: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
+paint-servers/radialGradient/invalid-gradientTransform: 0.99 0.780 0.727: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/radialGradient/negative-r: 0.98 0.540 0.582: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
+painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: 0.99 0.970 0.932: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
+painting/fill/invalid-FuncIRI-with-a-fallback-color: 0.99 0.970 0.932: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
+painting/fill/rgba-0-127-0-50percent: 0.98 0.877 0.859: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
+painting/mix-blend-mode/color: 0.85 0.053 0.064: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/mix-blend-mode/hue: 0.60 0.028 0.039: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/mix-blend-mode/saturation: 0.94 0.109 0.113: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/stroke-width/negative: 0.99 0.437 0.199: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
+painting/stroke/control-points-clamping-1: 0.99 0.099 0.008: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
+painting/stroke/line-as-curve-1: 0.99 0.194 0.040: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+painting/stroke/line-as-curve-2: 0.99 0.193 0.032: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+structure/image/no-height-non-square: 0.63 0.132 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=none: 0.96 0.228 0.111: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMaxYMax-meet: 0.93 0.199 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMaxYMax-slice: 0.96 0.287 0.155: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMidYMid-meet: 0.93 0.195 0.085: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMidYMid-slice: 0.94 0.245 0.124: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMinYMin-meet: 0.93 0.198 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMinYMin-slice: 0.96 0.287 0.155: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/symbol/with-transform: 0.99 0.933 0.438: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.

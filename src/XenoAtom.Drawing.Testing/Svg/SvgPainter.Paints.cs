@@ -7,22 +7,26 @@ internal sealed partial class SvgPainter
     /// <summary>The number of parts into which the way between two stops with different alphas is cut.</summary>
     private const int StopParts = 32;
 
-    /// <summary>Gets the paint of a shape, or <c>null</c> for none.</summary>
-    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, string initial)
+    /// <summary>Gets the paint of a shape, or <c>null</c> for none and for a pattern.</summary>
+    private Paint? GetPaint(SvgNode node, SvgStyle style, string name, string initial, out XElement? pattern)
     {
+        pattern = null;
         TryParse(initial, style, out var first);
         var (link, color) = style.Get(name, first, (string text, SvgStyle _, out (string?, Color?) value) => TryParse(text, style, out value));
         var paint = color is { } own ? own : (Paint?)null;
         if (link is not null && reader.Find(link) is { } element)
         {
-            paint = element.Name.LocalName switch
+            switch (element.Name.LocalName)
             {
-                "linearGradient" or "radialGradient" => CreateGradient(element, node, paint),
-                "pattern" => throw new SvgNotSupportedException("pattern"),
-                _ => paint,
-            };
+                case "linearGradient" or "radialGradient":
+                    paint = CreateGradient(element, node, paint);
+                    break;
+                case "pattern" when node.Path!.Bounds is { Width: > 0, Height: > 0 } || !IsRelative(reader.GetChain(element, "pattern"), "patternUnits", true):
+                    pattern = element;
+                    return null;
+            }
         }
-        return paint?.MultiplyOpacity((float)style.Get(name + "-opacity", 1.0, SvgText.TryParseShare));
+        return paint?.MultiplyOpacity((float)GetOpacity(style, name));
 
         // The color after a link is for a link that leads to nothing
         static bool TryParse(string text, SvgStyle style, out (string? Link, Color? Color) value)
@@ -42,6 +46,9 @@ internal sealed partial class SvgPainter
             return isColor;
         }
     }
+
+    /// <summary>Gets the opacity of <c>fill</c> or <c>stroke</c>.</summary>
+    private static double GetOpacity(SvgStyle style, string name) => style.Get(name + "-opacity", 1.0, SvgText.TryParseShare);
 
     /// <summary>Creates the paint for a gradient.</summary>
     /// <param name="element">The gradient.</param>

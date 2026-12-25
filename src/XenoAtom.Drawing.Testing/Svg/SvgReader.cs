@@ -56,9 +56,13 @@ internal sealed class SvgReader
         return new()
         {
             Transform = Matrix3x2F64.CreateScale(pixels.Width / size.Width, pixels.Height / size.Height),
-            Children = Passes(_root) && !IsHidden(style) ? [new() { Style = style, Transform = GetTransform(style, "transform", size, initialOrigin: size / 2), Viewport = size, Children = [content] }] : [],
+            Children = Passes(_root) && !IsHidden(style) ? [GetBackground(style, size), new() { Style = style, Transform = GetTransform(style, "transform", size, initialOrigin: size / 2), Viewport = size, Children = [content] }] : [],
         };
     }
+
+    /// <summary>Gets the color behind the whole picture, which only a style can set.</summary>
+    private static SvgNode GetBackground(SvgStyle style, SizeF64 size)
+        => new() { Style = new(null, new Dictionary<string, string> { ["fill"] = style.GetText("background-color") }), Viewport = size, Path = new PathBuilder().AddRect(new(default, size)).Build() };
 
     /// <summary>Gets the style of an element at its place in the file.</summary>
     public SvgStyle GetStyle(XElement element)
@@ -136,6 +140,9 @@ internal sealed class SvgReader
         try
         {
             GeometryPath? path = null;
+            Bitmap? image = null;
+            RectF64 imageRect = default;
+            var imageTransform = Matrix3x2F64.Identity;
             IReadOnlyList<SvgNode> children = [];
             switch (name)
             {
@@ -148,7 +155,10 @@ internal sealed class SvgReader
                 case "use":
                     children = GetTarget(element) is { } target && ReadUse(element, target, style, viewport) is { } used ? [used] : [];
                     break;
-                case "image" or "text":
+                case "image":
+                    image = ReadImage(element, style, viewport, out imageRect, out imageTransform);
+                    break;
+                case "text":
                     throw new SvgNotSupportedException(name);
                 default:
                     path = ReadShape(element, style, viewport);
@@ -161,6 +171,9 @@ internal sealed class SvgReader
                 Viewport = viewport,
                 Path = path,
                 PathLength = GetNumber(element, "pathLength"),
+                Image = image,
+                ImageRect = imageRect,
+                ImageTransform = imageTransform,
                 Children = children,
             };
         }
@@ -168,6 +181,49 @@ internal sealed class SvgReader
         {
             _open.Remove(element);
         }
+    }
+
+    /// <summary>Reads the shapes of a clip. A <c>use</c> can bring one, but no group.</summary>
+    public List<SvgNode> ReadClip(XElement clip, SizeF64 viewport)
+    {
+        var style = GetStyle(clip);
+        return [.. clip.Elements().Where(element => element.Name.Namespace == Namespace).Where(IsShape).Select(element => Read(element, style, viewport)).OfType<SvgNode>()];
+
+        bool IsShape(XElement element)
+            => s_shapes.Contains(element.Name.LocalName) || element.Name.LocalName == "text" || (element.Name.LocalName == "use" && GetTarget(element) is { Name.LocalName: not "use" } target && IsShape(target));
+    }
+
+    /// <summary>Reads an image that is in the file itself. No other file is read.</summary>
+    private static Bitmap? ReadImage(XElement element, SvgStyle style, SizeF64 viewport, out RectF64 rect, out Matrix3x2F64 transform)
+    {
+        (rect, transform) = (default, Matrix3x2F64.Identity);
+        var link = (string?)(element.Attribute("href") ?? element.Attribute(s_link + "href")) ?? "";
+        var start = link.IndexOf(";base64,", StringComparison.Ordinal);
+        if (!link.StartsWith("data:", StringComparison.Ordinal) || start < 0)
+        {
+            throw new SvgNotSupportedException("an image that is not in the file");
+        }
+        var data = Convert.FromBase64String(link[(start + 8)..]);
+        Bitmap image;
+        try
+        {
+            image = Bitmap.Decode(data);
+        }
+        catch (BitmapDecodeException e) when (e.Error == BitmapDecodeError.UnknownFormat)
+        {
+            throw new SvgNotSupportedException("a format of images");
+        }
+
+        // One length that is missing follows from the other one
+        var (width, height) = (GetLength(element, style, "width", viewport.Width), GetLength(element, style, "height", viewport.Height));
+        var size = new SizeF64(width ?? (height ?? image.Height) * image.Width / image.Height, height ?? (width ?? image.Width) * image.Height / image.Width);
+        rect = RectF64.FromSize(GetLength(element, style, "x", viewport.Width) ?? 0, GetLength(element, style, "y", viewport.Height) ?? 0, size.Width, size.Height);
+        if (rect.IsEmpty)
+        {
+            return null;
+        }
+        transform = FitViewBox(element, new(0, 0, image.Width, image.Height), rect);
+        return image;
     }
 
     private SvgNode? ReadUse(XElement use, XElement target, SvgStyle style, SizeF64 viewport)
@@ -291,7 +347,7 @@ internal sealed class SvgReader
 
     private static bool IsHidden(SvgStyle style) => style.GetWord("display", "inline", "none") == "none";
 
-    /// <summary>Gets whether an element is for a program that speaks English and has no extensions.</summary>
+    /// <summary>Gets whether an element is for a program without extensions, whose user reads British and American English.</summary>
     private static bool Passes(XElement element)
         => element.Attribute("requiredExtensions") is null
            && ((string?)element.Attribute("systemLanguage") is not { } languages || languages.Split(',').Any(language => language.Trim() == "en" || language.Trim().StartsWith("en-")));
