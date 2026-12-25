@@ -296,9 +296,30 @@ internal struct DashWalker
     {
         _isDone = false;
         var segments = new StrokeSegments(verbs, points, space.Before, outline.Shortest2);
+        var isLimited = _lists.View.IsLimited && !_isLast;
         while (!_isDone && segments.MoveNext())
         {
-            AddSegment(segments.Current, space, ref outline, ref sink);
+            // Most lines of a long path can be hidden, and those need only their length. AddSegment would do the same: a line that is completely
+            // on one side of the view has no part that FindNext can find.
+            ref readonly var segment = ref segments.Current;
+            if (isLimited && !_isDrawing && !segment.IsCurve && _lists.View.IsHidden(segment.Start, segment.End))
+            {
+                SkipLine(segment.End - segment.Start);
+                continue;
+            }
+            AddSegment(segment, space, ref outline, ref sink);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SkipLine(SizeF64 way)
+    {
+        var length = StrokeRuler.LengthOf(way);
+        if (length > 0)
+        {
+            _isBehind = true;
+            _hiddenTangent = StrokeSpace.Normalize(way);
+            _position += length;
         }
     }
 

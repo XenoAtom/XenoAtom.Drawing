@@ -37,6 +37,7 @@ internal ref struct StrokeSegments
 
     /// <summary>Goes to the next segment. The end of a closed contour is a line too, back to its start.</summary>
     /// <returns><c>false</c> if there are no more.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // Long paths have mostly lines
     public bool MoveNext()
     {
         if (_verbIndex >= _verbs.Length)
@@ -44,10 +45,25 @@ internal ref struct StrokeSegments
             return false;
         }
 
+        Current.Start = Current.End;
+        Current.IsCurve = false;
+        var verb = _verbs[_verbIndex++];
+        if (verb == PathVerb.Line)
+        {
+            Current.End = GetPoint(0);
+            _pointIndex++;
+        }
+        else
+        {
+            SetCurveOrClose(verb);
+        }
+        return true;
+    }
+
+    private void SetCurveOrClose(PathVerb verb)
+    {
         ref var current = ref Current;
-        current.Start = current.End;
-        current.IsCurve = false;
-        switch (_verbs[_verbIndex++])
+        switch (verb)
         {
             case PathVerb.Quadratic:
                 current.End = GetPoint(1);
@@ -61,16 +77,10 @@ internal ref struct StrokeSegments
                 _pointIndex += 3;
                 break;
 
-            case PathVerb.Close:
+            default: // Close
                 current.End = _matrix.Transform(_points[0]);
                 break;
-
-            default:
-                current.End = GetPoint(0);
-                _pointIndex++;
-                break;
         }
-        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
