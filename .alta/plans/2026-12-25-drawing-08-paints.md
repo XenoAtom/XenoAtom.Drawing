@@ -65,7 +65,7 @@ using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.M
 
 ### What the recorder keeps
 
-- A command `Layer` with its options, its bounds and the number of commands in it, which follow it. The bounds are the outer ones, as `Picture.OuterBounds`: they have room for small text, which a renderer can move up to 2 pixels. A clip in the layer has no parent outside.
+- One command for each layer. Its options, its bounds and the commands and clips in it are in lists of their own (`PictureLayers`), so what goes over the commands of a picture never has to skip the ones of a layer. The bounds are the outer ones, as `Picture.OuterBounds`: they have room for small text, which a renderer can move up to 2 pixels. A clip in the layer has no parent outside.
 - A layer without content is removed, unless its mode changes empty pixels. A picture knows whether it has layers, so a frame without them pays nothing.
 
 ### The frame

@@ -6,11 +6,14 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>Draws that follow each other, and read no more textures than a shader can have at once.</summary>
+/// <summary>Draws of a pass that follow each other, and read no more textures than a shader can have at once.</summary>
 internal struct ImageBatch
 {
-    /// <summary>The first draw. The batch ends where the next one begins.</summary>
+    /// <summary>The first draw, or 0 in the first batch of a pass.</summary>
     public int FirstDraw;
+
+    /// <summary>The draw after the last one, or <see cref="int.MaxValue"/> in the last batch of a pass.</summary>
+    public int EndDraw;
 
     /// <summary>The first texture, in <see cref="ImageBatches.Pages"/>.</summary>
     public int FirstPage;
@@ -18,7 +21,7 @@ internal struct ImageBatch
     public int PageCount;
 }
 
-/// <summary>A draw that shows an image.</summary>
+/// <summary>A draw that shows an image or a layer.</summary>
 internal struct ImageUse
 {
     public int Draw;
@@ -29,14 +32,14 @@ internal struct ImageUse
     /// <summary>The number of its paints: more than one if the image is split.</summary>
     public int PaintCount;
 
-    public ImagePage Page;
+    public TexturePage Page;
 
     /// <summary>The place of the texture in the array of its batch.</summary>
     public int Slot;
 }
 
 /// <summary>
-/// Gives each image of a frame a place in the array of textures. If the frame has more textures than the array can have, it is drawn in several
+/// Gives each image of a frame a place in the array of textures. If a pass has more textures than the array can have, it is drawn in several
 /// batches with an array each. It knows no object of the GPU.
 /// </summary>
 /// <param name="maxTextures">How many textures an array can have.</param>
@@ -45,17 +48,17 @@ internal sealed class ImageBatches(int maxTextures)
     private readonly int _maxTextures = maxTextures;
     private UnsafeList<ImageUse> _uses = new();
     private UnsafeList<ImageBatch> _batches = new();
-    private readonly List<ImagePage> _pages = [];
+    private readonly List<TexturePage> _pages = [];
     private long _stamp;
 
     /// <summary>Gets the images, in the order of their draws.</summary>
     public ReadOnlySpan<ImageUse> Uses => _uses.AsSpan();
 
-    /// <summary>Gets the batches after <see cref="Complete"/>: at least one, and the first one begins with draw 0.</summary>
+    /// <summary>Gets the batches of all passes: at least one for each.</summary>
     public ReadOnlySpan<ImageBatch> Batches => _batches.AsSpan();
 
     /// <summary>Gets what has the textures of the batches, one batch after the other.</summary>
-    public List<ImagePage> Pages => _pages;
+    public List<TexturePage> Pages => _pages;
 
     /// <summary>Starts a frame.</summary>
     public void Begin()
@@ -66,56 +69,88 @@ internal sealed class ImageBatches(int maxTextures)
     }
 
     /// <summary>Adds an image. Its draw comes after the ones that were added before.</summary>
-    public void Add(int draw, ImagePage page, int paint, int paintCount) => _uses.Add(new() { Draw = draw, Page = page, Paint = paint, PaintCount = paintCount });
+    public void Add(int draw, TexturePage page, int paint, int paintCount) => _uses.Add(new() { Draw = draw, Page = page, Paint = paint, PaintCount = paintCount });
 
-    /// <summary>Finds the batches, and the place of each texture.</summary>
-    public void Complete()
+    /// <summary>Finds the batches of a pass, and the place of each of its textures. A pass has no texture that is only for another one.</summary>
+    /// <param name="draws">The draws of the pass, in their order.</param>
+    /// <returns>The first batch, and the number of batches.</returns>
+    public (int First, int Count) AddPass(ReadOnlySpan<DrawRange> draws)
     {
         _stamp++;
-        var batch = new ImageBatch();
-        foreach (ref var use in _uses.AsSpan())
+        var (firstBatch, batch) = (_batches.Count, new ImageBatch { FirstPage = _pages.Count });
+        foreach (var range in draws)
         {
-            var page = use.Page;
-            if (page.Batch != _stamp)
+            for (var i = FindUse(range.First); i < _uses.Count && _uses[i].Draw < range.End; i++)
             {
-                if (batch.PageCount == _maxTextures)
+                ref var use = ref _uses.UnsafeGetRefAt(i);
+                var page = use.Page;
+                if (page.Batch != _stamp)
                 {
-                    _batches.Add(batch);
-                    batch = new() { FirstDraw = use.Draw, FirstPage = _pages.Count };
-                    _stamp++;
+                    if (batch.PageCount == _maxTextures)
+                    {
+                        batch.EndDraw = use.Draw;
+                        _batches.Add(batch);
+                        batch = new() { FirstDraw = use.Draw, FirstPage = _pages.Count };
+                        _stamp++;
+                    }
+                    (page.Batch, page.Slot) = (_stamp, batch.PageCount++);
+                    _pages.Add(page);
                 }
-                (page.Batch, page.Slot) = (_stamp, batch.PageCount++);
-                _pages.Add(page);
+                use.Slot = page.Slot;
             }
-            use.Slot = page.Slot;
         }
+        batch.EndDraw = int.MaxValue;
         _batches.Add(batch);
+        return (firstBatch, _batches.Count - firstBatch);
     }
 
     /// <summary>Gets the instances of a batch.</summary>
-    /// <param name="index">The index of the batch.</param>
-    /// <param name="instances">The instances of all batches. If there are several, they are in the order of their draws.</param>
+    /// <param name="batch">The batch.</param>
+    /// <param name="instances">The instances of its pass. If it has several batches, they are in the order of their draws.</param>
     /// <returns>The first one, and the end.</returns>
-    public (int First, int End) GetInstances(int index, ReadOnlySpan<GpuInstance> instances)
-    {
-        return (index == 0 ? 0 : Find(_batches[index].FirstDraw, instances), index == _batches.Count - 1 ? instances.Length : Find(_batches[index + 1].FirstDraw, instances));
+    public static (int First, int End) GetInstances(in ImageBatch batch, ReadOnlySpan<GpuInstance> instances)
+        => (Find(batch.FirstDraw, instances), Find(batch.EndDraw, instances));
 
-        static int Find(int draw, ReadOnlySpan<GpuInstance> instances)
+    /// <summary>Finds the first instance of a draw or of the ones after it.</summary>
+    /// <param name="draw">The draw. For 0 and <see cref="int.MaxValue"/>, the order of the instances does not matter.</param>
+    /// <param name="instances">The instances, in the order of their draws.</param>
+    public static int Find(int draw, ReadOnlySpan<GpuInstance> instances)
+    {
+        if (draw is 0 or int.MaxValue)
         {
-            var (first, end) = (0, instances.Length);
-            while (first < end)
-            {
-                var middle = (first + end) >>> 1;
-                if (instances[middle].DrawIndex < draw)
-                {
-                    first = middle + 1;
-                }
-                else
-                {
-                    end = middle;
-                }
-            }
-            return first;
+            return draw == 0 ? 0 : instances.Length;
         }
+        var (first, end) = (0, instances.Length);
+        while (first < end)
+        {
+            var middle = (first + end) >>> 1;
+            if (instances[middle].DrawIndex < draw)
+            {
+                first = middle + 1;
+            }
+            else
+            {
+                end = middle;
+            }
+        }
+        return first;
+    }
+
+    private int FindUse(int draw)
+    {
+        var (first, end) = (0, draw == 0 ? 0 : _uses.Count);
+        while (first < end)
+        {
+            var middle = (first + end) >>> 1;
+            if (_uses[middle].Draw < draw)
+            {
+                first = middle + 1;
+            }
+            else
+            {
+                end = middle;
+            }
+        }
+        return first;
     }
 }

@@ -49,6 +49,8 @@ public sealed partial class PictureRecorder : ITextTarget
     // Around the glyphs, with room for what a renderer changes.
     private RectF64 _glyphBounds;
     private int _depth;
+
+    // The innermost open clip, starting with 1, or 0 for none.
     private int _clip;
 
     // The index of the source that was used last, or -1.
@@ -58,23 +60,18 @@ public sealed partial class PictureRecorder : ITextTarget
     private long _recording;
 
     /// <summary>Gets whether nothing was recorded that can be seen.</summary>
-    public bool IsEmpty => _commands.Count == 0;
+    public bool IsEmpty => _commands.Count == _openLayers.Count;
 
     /// <summary>Gets a rectangle that contains everything recorded until now. It can be larger than needed, for example for a stroke.</summary>
-    public RectF64 Bounds => _bounds;
+    public RectF64 Bounds => _openLayers.Count == 0 ? _bounds : GetBoundsWithOpenLayers();
 
     internal int Depth => _depth;
 
     /// <summary>Gets what was recorded. It is only valid until the next call.</summary>
-    internal PictureContent Content => new()
-    {
-        Commands = _commands.AsSpan(),
-        Numbers = _numbers.AsSpan(),
-        Transforms = _transforms.AsSpan(),
-        Clips = _clips.AsSpan(),
-        Strokes = _strokes.AsSpan(),
-        Objects = _objects.AsSpan(),
-    };
+    internal PictureContent Content => _openLayers.Count == 0 ? GetContent(_commands.Count, _clips.Count) : GetContentWithOpenLayers();
+
+    // The bounds with room for what a renderer changes.
+    private RectF64 OuterBounds => RectF64.Union(_bounds, _glyphBounds);
 
     /// <summary>Fills a rectangle.</summary>
     /// <param name="rect">The rectangle.</param>
@@ -402,10 +399,11 @@ public sealed partial class PictureRecorder : ITextTarget
     }
 
     /// <summary>Makes a picture of everything recorded, and starts again with nothing.</summary>
-    /// <returns>The picture. A clip that is still open ends with it.</returns>
+    /// <returns>The picture. A clip or a layer that is still open ends with it.</returns>
     public Picture Finish()
     {
-        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, RectF64.Union(_bounds, _glyphBounds), Math.Max(_depth, 1));
+        EndLayers(0);
+        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, Math.Max(_depth, 1));
         Clear();
         return picture;
     }
@@ -424,8 +422,22 @@ public sealed partial class PictureRecorder : ITextTarget
         _depth = 0;
         _clip = 0;
         _source = -1;
+        _layers.RemoveFrom(0);
+        _openLayers.Clear();
+        (_layer, _lastLayer, _layerCount, _firstClip) = (0, 0, 0, 0);
         _recording++;
     }
+
+    private PictureContent GetContent(int commandCount, int clipCount) => new()
+    {
+        Commands = _commands.AsSpan()[..commandCount],
+        Numbers = _numbers.AsSpan(),
+        Transforms = _transforms.AsSpan(),
+        Clips = _clips.AsSpan()[..clipCount],
+        Strokes = _strokes.AsSpan(),
+        Objects = _objects.AsSpan(),
+        Layers = _layers,
+    };
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
         => stroke.Width > 0 && shape.Left <= shape.Right && shape.Top <= shape.Bottom && TryAddBounds(shape.Inflate(reach), paint, transform);
@@ -439,7 +451,7 @@ public sealed partial class PictureRecorder : ITextTarget
         {
             return false;
         }
-        bounds = RectF64.Intersect(bounds, _clip == 0 ? s_everything : _clips[_clip - 1].Bounds);
+        bounds = RectF64.Intersect(bounds, GetClipBounds());
         if (bounds.IsEmpty)
         {
             return false;
@@ -455,7 +467,7 @@ public sealed partial class PictureRecorder : ITextTarget
         {
             return false;
         }
-        var clip = _clip == 0 ? s_everything : _clips[_clip - 1].Bounds;
+        var clip = GetClipBounds();
         outerBounds = RectF64.Intersect(outerBounds, clip);
         if (outerBounds.IsEmpty)
         {

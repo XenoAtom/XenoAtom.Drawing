@@ -83,6 +83,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
+        Layers.Begin(new(view.Width, view.Height));
         BeginClips(view);
         if (matrix.IsFinite)
         {
@@ -91,6 +92,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (_waiting.Count > 0 || _cache.HasWaitingImages)
         {
             _cache.MakeTiles(_maxNewEdges);
+            _hasDepth = true; // Each one knows whether it can be opaque where it goes
             AddWaitingTiles();
         }
     }
@@ -145,6 +147,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                     break;
                 case PictureCommandKind.Image or PictureCommandKind.ImageInParts:
                     AddImageShape(content, command, transform, clip);
+                    break;
+                case PictureCommandKind.Layer:
+                    AddLayer(content, content.GetLayer(command), transform, clip);
                     break;
                 default:
                     AddShape(content, command, transform, clip);
@@ -309,7 +314,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
         var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
-        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = _hasDepth && content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
         if (isReady)
         {
             AddTiles(tiles);

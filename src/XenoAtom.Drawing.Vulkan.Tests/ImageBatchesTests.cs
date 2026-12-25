@@ -3,16 +3,18 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 [TestClass]
 public sealed class ImageBatchesTests
 {
+    private static readonly DrawRange s_all = new(0, int.MaxValue);
+
     [TestMethod]
     public void WithoutImages_ThereIsOneBatch()
     {
         var batches = new ImageBatches(4);
         batches.Begin();
-        batches.Complete();
+        Assert.AreEqual((0, 1), batches.AddPass([s_all]));
         Assert.AreEqual(1, batches.Batches.Length);
         Assert.AreEqual(0, batches.Batches[0].FirstDraw);
         Assert.AreEqual(0, batches.Batches[0].PageCount);
-        Assert.AreEqual((0, 0), batches.GetInstances(0, []));
+        Assert.AreEqual((0, 0), ImageBatches.GetInstances(batches.Batches[0], []));
     }
 
     [TestMethod]
@@ -42,7 +44,8 @@ public sealed class ImageBatchesTests
                     instances.Add(i == 1 ? GpuInstance.CreateSolid(0, 0, 1, 1, draw) : GpuInstance.CreateShape(0, 0, 1, 1, 0, isTurned: true, draw));
                 }
             }
-            batches.Complete();
+            var pass = batches.AddPass([s_all]);
+            Assert.AreEqual((0, batches.Batches.Length), pass);
 
             // The batches have all instances, in their order.
             var all = instances.ToArray();
@@ -52,7 +55,7 @@ public sealed class ImageBatchesTests
                 var batch = batches.Batches[i];
                 var endDraw = i == batches.Batches.Length - 1 ? drawCount : batches.Batches[i + 1].FirstDraw;
                 Assert.IsLessThanOrEqualTo(maxTextures, batch.PageCount);
-                var (first, end) = batches.GetInstances(i, all);
+                var (first, end) = ImageBatches.GetInstances(batch, all);
                 Assert.AreEqual(last, first);
                 foreach (var instance in all[first..end])
                 {
@@ -84,7 +87,7 @@ public sealed class ImageBatchesTests
         {
             batches.Add(draw, pages[page], 0, 1);
         }
-        batches.Complete();
+        batches.AddPass([s_all]);
         CollectionAssert.AreEqual(new[] { 0, 7, 12 }, Array.ConvertAll(batches.Batches.ToArray(), batch => batch.FirstDraw));
         CollectionAssert.AreEqual(new[] { 0, 1, 0, 1, 0, 1, 0, 0 }, Array.ConvertAll(batches.Uses.ToArray(), use => use.Slot));
     }

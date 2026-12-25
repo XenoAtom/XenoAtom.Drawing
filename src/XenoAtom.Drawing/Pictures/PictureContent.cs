@@ -38,6 +38,9 @@ internal enum PictureCommandKind
 
     /// <summary>The same, split in nine parts: 5 numbers more, the pixels in the middle and the scale.</summary>
     ImageInParts,
+
+    /// <summary>A <see cref="PictureLayer"/>, which has the opacity. The command has neither a color nor a stroke.</summary>
+    Layer,
 }
 
 /// <summary>One call of a recorder.</summary>
@@ -88,7 +91,22 @@ internal readonly struct PictureCommand
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
         => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 4;
 
+    /// <summary>Creates a command that draws a layer: its index, and the clip around it.</summary>
+    public PictureCommand(int layer, int clip) : this(PictureCommandKind.Layer, FillRule.NonZero, layer, 0, 0, clip, default(Color))
+    {
+    }
+
+    private PictureCommand(in PictureCommand other, float opacity, int clip)
+    {
+        this = other;
+        Clip = clip;
+        _color.W *= opacity;
+    }
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
+
+    /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
+    public bool CanHaveOpacityOfLayer => Kind is not (PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Layer);
 
     public FillRule FillRule => (FillRule)(_kind >> 4);
 
@@ -109,6 +127,9 @@ internal readonly struct PictureCommand
 
     /// <summary>The opacity of the paint, or the alpha of its color.</summary>
     public float Opacity => Math.Abs(_color.W);
+
+    /// <summary>Creates what is drawn in place of a layer with only this command: the opacity of the layer, and the clip around it.</summary>
+    public PictureCommand InsteadOfLayer(float opacity, int clip) => new(this, opacity, clip);
 }
 
 /// <summary>What a clip hides.</summary>
@@ -152,6 +173,19 @@ internal readonly ref struct PictureContent
     public required ReadOnlySpan<PictureClip> Clips { get; init; }
     public required ReadOnlySpan<Stroke> Strokes { get; init; }
     public required ReadOnlySpan<object> Objects { get; init; }
+
+    /// <summary>The layers, or null for a finished picture without one.</summary>
+    public required PictureLayers? Layers { get; init; }
+
+    /// <summary>Gets the layer that a command draws.</summary>
+    public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
+
+    /// <summary>Gets what is in a layer, as if it was a picture.</summary>
+    public PictureContent GetContent(in PictureLayer layer) => this with
+    {
+        Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
+        Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
+    };
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];
 

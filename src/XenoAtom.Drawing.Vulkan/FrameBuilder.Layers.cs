@@ -1,0 +1,88 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing.Vulkan;
+
+// The layers. What is in one goes into a page, moved by whole pixels. So all shapes, clips and tiles work there as in the target of the frame.
+// Then the page is drawn like an image that covers whole pixels.
+internal sealed partial class FrameBuilder
+{
+    private UnsafeList<GpuInstance> _instancesOfPass = new();
+
+    /// <summary>The passes of the frame, and the pages of its layers.</summary>
+    public readonly LayerPlan Layers = new();
+
+    /// <summary>Gets the instances of a pass, until the next call.</summary>
+    /// <param name="pass">The pass, after <see cref="Complete()"/>.</param>
+    /// <param name="all"><see cref="Solids"/> or <see cref="Instances"/>.</param>
+    public ReadOnlySpan<GpuInstance> GetInstances(in LayerPass pass, ReadOnlySpan<GpuInstance> all)
+    {
+        if (!Layers.HasLayers)
+        {
+            return all;
+        }
+        var ranges = Layers.GetRanges(pass);
+        if (ranges.Length == 1)
+        {
+            return Get(ranges[0], all);
+        }
+        _instancesOfPass.Clear();
+        foreach (var range in ranges)
+        {
+            var instances = Get(range, all);
+            var count = _instancesOfPass.Count;
+            _instancesOfPass.UnsafeSetCount(count + instances.Length);
+            instances.CopyTo(_instancesOfPass.AsSpan()[count..]);
+        }
+        return _instancesOfPass.AsSpan();
+
+        static ReadOnlySpan<GpuInstance> Get(DrawRange range, ReadOnlySpan<GpuInstance> all) => all[ImageBatches.Find(range.First, all)..ImageBatches.Find(range.End, all)];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, int clip)
+    {
+        var bounds = RectF64.Intersect(transform.TransformBounds(layer.Bounds), _clips[clip].Rect);
+        if (bounds.IsEmpty || _clips.Count >= _maxClips)
+        {
+            return;
+        }
+        var pixels = bounds.RoundOut();
+        var firstDraw = Draws.Count;
+        if (!Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, out var page, out var place))
+        {
+            return;
+        }
+
+        // The clip only cuts the finished layer. In a layer, nothing opaque is below a text, and only the last target gets a pattern.
+        var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
+        var area = pixels.Offset(way);
+        var (hasDepth, look, target, gradientCount) = (_hasDepth, _textLook, Paints.Target, Paints.GradientCount);
+        (_hasDepth, _textLook, Paints.Target) = (true, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
+        Add(content.GetContent(layer), transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
+        (_hasDepth, _textLook, Paints.Target) = (hasDepth, look, target);
+        Layers.EndLayer(Draws.Count);
+
+        if (Draws.Count == firstDraw || Paints.IsFull || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
+        {
+            return;
+        }
+        if (Paints.GradientCount == gradientCount)
+        {
+            target &= ~GpuPaintTarget.Dithered;
+        }
+        var index = Paints.Paints.Count;
+        Paints.Paints.Add(AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)target << 16 }));
+        if (Paints.IsFull)
+        {
+            _commandsLeft = 0; // This was the last one that has a place
+        }
+        Images.Add(Draws.Count, page, index, 1);
+        var draw = AddDraw(new System.Numerics.Vector4(index, 0, 0, -layer.Opacity), pixels.TopLeft, clip);
+        AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
+    }
+}
