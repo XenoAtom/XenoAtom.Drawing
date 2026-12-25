@@ -27,9 +27,9 @@ foreach (var run in layout.Runs)
         // Draw the GlyphRun with run.Style.Color.
     }
 }
-foreach (var line in layout.Decorations)
+foreach (var decoration in layout.Decorations)
 {
-    // Fill line.Bounds with line.Color.
+    // Fill decoration.Bounds with decoration.Color.
 }
 ```
 
