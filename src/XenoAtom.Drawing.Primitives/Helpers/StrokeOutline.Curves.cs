@@ -13,8 +13,9 @@ internal partial struct StrokeOutline
     // The most pieces that the density asks for.
     private const int MaxPiecesPerCurve = PathFlattener.MaxLinesPerCurve / 2;
 
-    // A curve gets twice the pieces that it asks for, and these for its cusps. The rest is not checked any more. Rounding errors can make that
-    // necessary, if the coordinates are much larger than the curve.
+    // A curve can have many times the pieces that it asks for, and these for its cusps. A few need them where a bend is about as tight as the
+    // stroke. The rest is not checked any more, because rounding errors can make all checks fail, if the coordinates are much larger than the
+    // curve.
     private const int SparePieceCount = 256;
 
     // A cubic curve turns by less than this. Rounding errors can turn it more often.
@@ -52,7 +53,7 @@ internal partial struct StrokeOutline
         var rib = new Rib { Point = curve.Start, Tangent = curve.StartTangent, Speed = curve.X1, Bend = curve.X2 * 2 };
         var third = curve.X3 * 6;
         var t0 = 0.0;
-        var sparePieceCount = 2 * pieceCount + SparePieceCount;
+        var sparePieceCount = Math.Min(16 * pieceCount, 2 * MaxPiecesPerCurve) + SparePieceCount;
         _turnLeft = LargestTurn;
         int stop = 0, sample = 0;
         double before = 0, density = densities[0];

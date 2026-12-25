@@ -177,6 +177,25 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void ABendThatNeedsManyPieces_KeepsAFineTolerance()
+    {
+        // With a tolerance of 0.0001, the inner side needs many times the pieces that the density of the curve asks for. When there were not
+        // enough, edges were 5 units away.
+        var path = new PathBuilder().MoveTo(new(71.8, 91)).CubicTo(new(72.2, 94.4), new(69.5, 19.7), new(71.4, 77.5)).Build();
+        var stroke = new Stroke(34.5);
+        var coarse = GetOutline(path, stroke, Matrix3x2F64.Identity, 0.02).ToRasterizer();
+        var fine = GetOutline(path, stroke, Matrix3x2F64.Identity, 0.0001).ToRasterizer();
+        for (var y = 0; y < 120; y++)
+        {
+            for (var x = 40; x < 105; x++)
+            {
+                var point = new PointF64(x + 0.4567, y + 0.1234);
+                Assert.AreEqual(coarse.GetWinding(point) != 0, fine.GetWinding(point) != 0, $"{point}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void ADashThatEndsInATightBend_HasACapInTheRightDirection()
     {
         // The ellipse is a quarter of a pixel wide, and turns with a radius of 1/140 of the tolerance.
