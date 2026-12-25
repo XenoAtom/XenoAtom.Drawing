@@ -202,7 +202,7 @@ internal readonly struct GpuInstance
 
 /// <summary>What all instances of a shape have in common.</summary>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip)
+internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip, uint weight = 0)
 {
     /// <summary>
     /// The color, multiplied by its alpha. If the alpha is negative, it is the index of a <see cref="GpuPaint"/> and the opacity:
@@ -214,10 +214,12 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip)
     public readonly int X = origin.X;
     public readonly int Y = origin.Y;
     public readonly uint Clip = (uint)clip;
-    public readonly uint Reserved;
+
+    /// <summary>For glyphs, how much their weight is corrected, from 0 to 255.</summary>
+    public readonly uint Weight = weight;
 
     /// <summary>Creates the same draw at another place.</summary>
-    public GpuDraw WithOrigin(Point32 origin) => new(Color, origin, (int)Clip);
+    public GpuDraw WithOrigin(Point32 origin) => new(Color, origin, (int)Clip, Weight);
 }
 
 /// <summary>A clip in pixels.</summary>
