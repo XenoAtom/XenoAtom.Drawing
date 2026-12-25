@@ -82,11 +82,13 @@ public sealed class UnicodeDataTests
             Fill(conjunctBreaks, fields[0], fields[2]);
         }
         var emoji = ReadSet("emoji-data.txt", "Extended_Pictographic");
+        var presentations = ReadSet("emoji-data.txt", "Emoji_Presentation");
         for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
         {
             var properties = UnicodeData.GetProperties(codePoint);
             Assert.AreEqual(conjunctBreaks[codePoint], properties.IndicConjunctBreak.ToString(), $"U+{codePoint:X4}");
             Assert.AreEqual(emoji[codePoint], properties.IsExtendedPictographic, $"U+{codePoint:X4}");
+            Assert.AreEqual(presentations[codePoint], properties.IsEmojiPresentation, $"U+{codePoint:X4}");
         }
     }
 

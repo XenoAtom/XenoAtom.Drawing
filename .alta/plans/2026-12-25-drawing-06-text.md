@@ -40,7 +40,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 
 The code is in `src/XenoAtom.Drawing.Text/Unicode/`, all internal. The generator and the files of Unicode are in `eng/unicode/`, whose readme says how to go to the next version.
 
-**Tables: 56,762 bytes.** One lookup gives all properties of a character, in 8 bytes: 1012 different records, found through three stages. One table for each property would need 94 KB. A test compares every code point with the files. Where Unicode has a property in two files, the generator reads one and the test the other.
+**Tables: 56,778 bytes.** One lookup gives all properties of a character, in 8 bytes: 1014 different records, found through three stages. One table for each property would need 94 KB. A test compares every code point with the files. Where Unicode has a property in two files, the generator reads one and the test the other.
 
 **Tests:** all 582,553 lines for directions, 19,346 for lines, 1944 for words and 853 for clusters. The lines for directions also run with characters of two UTF-16 units. Long random texts were compared once with the ICU of macOS, which differs only where a rule or a test line of Unicode says that ICU is wrong: a mark after a bracket that closes, and characters under an override beside an embedding.
 

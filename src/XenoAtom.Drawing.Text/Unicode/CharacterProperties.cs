@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing.Text.Unicode;
 
-/// <summary>All that the rules of UAX #9, #14, #24 and #29 ask about a character, in 8 bytes.</summary>
+/// <summary>All that the rules of UAX #9, #14, #24 and #29 and the choice of a font ask about a character, in 8 bytes.</summary>
 /// <remarks>
 /// A text has one value for each UTF-16 unit. The second unit of a surrogate pair has the default value, see <see cref="IsTrailingUnit"/>. The
 /// generator in <c>eng/unicode</c> compiles this file too, so the bits have one definition.
@@ -27,6 +27,7 @@ internal readonly struct CharacterProperties
         IndicConjunctBreak indicConjunctBreak,
         bool isExtendedPictographic,
         WordBreakClass wordBreak,
+        bool isEmojiPresentation,
         UnicodeScript script,
         int scriptExtensions)
     {
@@ -40,6 +41,7 @@ internal readonly struct CharacterProperties
             | (ulong)indicConjunctBreak << 21
             | (isExtendedPictographic ? 1UL : 0) << 23
             | (ulong)wordBreak << 24
+            | (isEmojiPresentation ? 1UL : 0) << 29
             | (ulong)script << 32
             | (ulong)scriptExtensions << 40;
     }
@@ -69,6 +71,9 @@ internal readonly struct CharacterProperties
     public bool IsExtendedPictographic => ((uint)_bits & 1 << 23) != 0;
 
     public WordBreakClass WordBreak => (WordBreakClass)((uint)_bits >> 24 & 0x1F);
+
+    /// <summary>Gets whether the character looks like an emoji when no variation selector follows it (<c>Emoji_Presentation</c>).</summary>
+    public bool IsEmojiPresentation => ((uint)_bits & 1 << 29) != 0;
 
     /// <summary>Gets the property <c>Script</c>.</summary>
     public UnicodeScript Script => (UnicodeScript)(byte)(_bits >> 32);
