@@ -48,9 +48,14 @@ internal static class VectorHelper
             return Vector128.EqualsAll(comparison.AsInt64(), Vector128<long>.AllBitsSet);
         }
 
-        // The mask is needed: where a comparison is negated, the JIT of .NET 11 also sets bits above those of the lanes with AVX-512.
         var lanes = (1u << Vector128<T>.Count) - 1;
-        return (comparison.ExtractMostSignificantBits() & lanes) == lanes;
+        var bits = comparison.ExtractMostSignificantBits();
+        if (Avx512F.VL.IsSupported)
+        {
+            // Where a comparison is negated, the JIT of .NET 11 also sets the bits above those of the lanes.
+            bits &= lanes;
+        }
+        return bits == lanes;
     }
 
     /// <summary>Compares as <see cref="double.Equals(double)"/> does: NaN equals NaN.</summary>
