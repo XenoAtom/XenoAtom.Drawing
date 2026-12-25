@@ -42,6 +42,15 @@ public sealed partial class MachineCode
     /// <summary>Gets the instructions that call another method.</summary>
     public List<string> Calls { get; } = [];
 
+    /// <summary>Gets whether the method has a loop.</summary>
+    public bool HasLoop { get; private set; }
+
+    /// <summary>
+    /// Gets those of <see cref="StackInstructions"/> and <see cref="Calls"/> that are inside of a loop: between the target of a jump
+    /// backwards and the jump. No part of a loop is missed, but code that the JIT has put between its parts counts too.
+    /// </summary>
+    public List<string> StackInstructionsAndCallsInLoops { get; } = [];
+
     /// <summary>
     /// Reads all listings of a file written with <c>DOTNET_JitStdOutFile</c>.
     /// </summary>
@@ -158,12 +167,15 @@ public sealed partial class MachineCode
 
     private void Read(Architecture architecture, bool isWindows)
     {
-        // The JIT writes the code in groups: the first one is the prologue, and a group that ends with a return is an epilogue.
+        // The JIT writes the code in groups, each with a label: the first one is the prologue, and a group that ends with a return is an
+        // epilogue. Splitting gives the text before the first label, then a label and its code, and so on.
         var groups = GroupRegex().Split(Text);
-        for (var i = 1; i < groups.Length; i++)
+        var code = new List<(string Instruction, bool IsFrame)>();
+        var labels = new Dictionary<string, int>();
+        for (var i = 1; i + 1 < groups.Length; i += 2)
         {
             var instructions = new List<string>();
-            foreach (var line in groups[i].Split('\n').Skip(1))
+            foreach (var line in groups[i + 1].Split('\n').Skip(1))
             {
                 var text = line.Split(';')[0].Trim();
                 if (text.Length > 0 && !DataRegex().IsMatch(text) && !text.StartsWith("align", StringComparison.Ordinal))
@@ -174,23 +186,48 @@ public sealed partial class MachineCode
 
             var isPrologue = i == 1;
             var isEpilogue = instructions.Count > 0 && instructions[^1].StartsWith("ret", StringComparison.Ordinal);
-            foreach (var instruction in instructions)
+            labels.Add(groups[i], code.Count);
+            code.AddRange(instructions.Select(instruction => (instruction, (isPrologue || isEpilogue) && IsSaveOrRestore(instruction, architecture, isWindows))));
+        }
+
+        var isInLoop = new bool[code.Count];
+        for (var i = 0; i < code.Count; i++)
+        {
+            if (LabelRegex().Match(code[i].Instruction) is { Success: true } label && labels[label.Value] <= i)
             {
-                if ((isPrologue || isEpilogue) && IsSaveOrRestore(instruction, architecture, isWindows))
-                {
-                    continue;
-                }
+                HasLoop = true;
+                isInLoop.AsSpan(labels[label.Value]..(i + 1)).Fill(true);
+            }
+        }
 
-                InstructionCount++;
-                if (architecture == Architecture.X64 ? X64StackRegex().IsMatch(instruction) : Arm64StackRegex().IsMatch(instruction))
-                {
-                    StackInstructions.Add(instruction);
-                }
+        // Without a frame pointer, rbp is a register as any other one.
+        var hasFramePointer = code.Any(c => X64FramePointerRegex().IsMatch(c.Instruction));
+        var stackRegex = architecture != Architecture.X64 ? Arm64StackRegex() : hasFramePointer ? X64StackOrFrameRegex() : X64StackRegex();
+        var callRegex = architecture != Architecture.X64 ? Arm64CallRegex() : X64CallRegex();
+        for (var i = 0; i < code.Count; i++)
+        {
+            var (instruction, isFrame) = code[i];
+            if (isFrame)
+            {
+                continue;
+            }
 
-                if (architecture == Architecture.X64 ? X64CallRegex().IsMatch(instruction) : Arm64CallRegex().IsMatch(instruction))
-                {
-                    Calls.Add(instruction);
-                }
+            InstructionCount++;
+            var usesStack = stackRegex.IsMatch(instruction);
+            var isCall = callRegex.IsMatch(instruction);
+            if (usesStack)
+            {
+                StackInstructions.Add(instruction);
+            }
+
+            if (isCall)
+            {
+                Calls.Add(instruction);
+            }
+
+            if (isInLoop[i] && (usesStack || isCall))
+            {
+                StackInstructionsAndCallsInLoops.Add(instruction);
             }
         }
     }
@@ -210,8 +247,11 @@ public sealed partial class MachineCode
     [GeneratedRegex(@"^; Assembly listing for method (?<method>.+) \((?<tier>[^()]+)\)\r?$", RegexOptions.Multiline)]
     private static partial Regex HeaderRegex();
 
-    [GeneratedRegex(@"^G_M\d+_IG\d+:", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^(G_M\d+_IG\d+):", RegexOptions.Multiline)]
     private static partial Regex GroupRegex();
+
+    [GeneratedRegex(@"G_M\d+_IG\d+")]
+    private static partial Regex LabelRegex();
 
     [GeneratedRegex(@"^RWD\d+|^d[bdq]\s")]
     private static partial Regex DataRegex();
@@ -219,8 +259,14 @@ public sealed partial class MachineCode
     [GeneratedRegex(@"\s+")]
     private static partial Regex SpacesRegex();
 
-    [GeneratedRegex(@"\[(rsp|rbp)")]
+    [GeneratedRegex(@"\[rsp")]
     private static partial Regex X64StackRegex();
+
+    [GeneratedRegex(@"\[(rsp|rbp)")]
+    private static partial Regex X64StackOrFrameRegex();
+
+    [GeneratedRegex(@"^(lea rbp, \[rsp|mov rbp, rsp)")]
+    private static partial Regex X64FramePointerRegex();
 
     [GeneratedRegex(@"^(rex\.jmp|tail\.jmp|call|jmp \[)")]
     private static partial Regex X64CallRegex();

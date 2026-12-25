@@ -80,7 +80,7 @@ Color.ToSrgb(colors, colors8);             // Color to ColorRgba8
 
 - A span of values is a span of their numbers, in the order of the constructor and without a gap. `MemoryMarshal.Cast<byte, ColorRgba8>` makes colors of the bytes of an image, and `MemoryMarshal.Cast<PointF32, float>` makes numbers for a GPU.
 
-The values stay in registers. A test reads the machine code of the JIT for each operation, on x64 with and without AVX and on ARM64, and fails when one goes through the stack without need. Only the calls of x64 Linux and Windows that are not inlined still pass some values in memory.
+The values stay in registers. A test reads the machine code of the JIT for each operation and for the loops over many values, on x64 with and without AVX and on ARM64, and fails when one goes through the stack without need. Only the calls of x64 Linux and Windows that are not inlined still pass some values in memory.
 
 Nanoseconds on an Apple M4 Pro, for one value in a loop over 1000:
 
