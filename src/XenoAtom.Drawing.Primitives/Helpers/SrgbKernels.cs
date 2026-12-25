@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -37,20 +38,14 @@ internal static class SrgbKernels
         var blue = color.AsUInt32().GetElement(2);
 
         // The product is exact with double. With float, some numbers beside the middle of two values would be rounded to the middle first.
-        var alpha = (uint)(int)(color.GetElement(3) * 255.0 + 0.5);
-        return EncodeChannel((uint)redGreen) | EncodeChannel((uint)(redGreen >> 32)) << 8 | EncodeChannel(blue) << 16 | alpha << 24;
+        var alpha = (uint)double.ConvertToIntegerNative<int>(color.GetElement(3) * 255.0 + 0.5);
+        return GetStep((uint)redGreen) >> 16 | GetStep((uint)(redGreen >> 32)) >> 8 & 0xFF00 | GetStep(blue) & 0xFF0000 | alpha << 24;
     }
 
-    // The bits are between the lowest and the highest ones, so no index is outside of a table.
+    // The value, in the bits from 16 on. The bits are between the lowest and the highest ones, so no index is outside of the table.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint EncodeChannel(uint bits)
-    {
-        uint upper = Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Upper), (nuint)((bits >> SrgbTables.BucketShift) - (SrgbTables.LowestBits >> SrgbTables.BucketShift)));
-        var threshold = Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Thresholds), (nuint)upper);
-
-        // Minus 1 if the bits are below the threshold: the difference is negative then.
-        return upper - ((bits - threshold) >> 31);
-    }
+    private static uint GetStep(uint bits)
+        => Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Steps), (nuint)((bits >> SrgbTables.BucketShift) - (SrgbTables.LowestBits >> SrgbTables.BucketShift))) + (ushort)bits;
 
     public static void Decode(ReadOnlySpan<ColorRgba8> colors, Span<Color> result)
     {
@@ -62,11 +57,54 @@ internal static class SrgbKernels
         }
     }
 
+    /// <summary>Gets the nearest colors with 8 bits, as <see cref="Encode(Vector128{float})"/> does.</summary>
+    /// <remarks>
+    /// Without vectors that are wider than one color, the tables are faster than any formula. With them, a formula gives several colors at once,
+    /// but not exactly. If a number is so near to the middle of two values that the formula can miss it, the tables decide.
+    /// </remarks>
     public static void Encode(ReadOnlySpan<Color> colors, Span<ColorRgba8> result)
     {
         ref var source = ref Unsafe.As<Color, float>(ref MemoryMarshal.GetReference(colors));
         ref var destination = ref Unsafe.As<ColorRgba8, uint>(ref MemoryMarshal.GetReference(result));
-        for (nuint i = 0; i < (nuint)colors.Length; i++)
+        var length = (nuint)colors.Length;
+        nuint i = 0;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            for (; i + 4 <= length; i += 4)
+            {
+                if (SrgbCurve.TryEncode(Vector512.LoadUnsafe(ref source, i * 4), out var values))
+                {
+                    Avx512F.ConvertToVector128Byte(values).AsUInt32().StoreUnsafe(ref destination, i);
+                }
+                else
+                {
+                    EncodeOneByOne(ref source, ref destination, i, 4);
+                }
+            }
+        }
+        else if (Vector256.IsHardwareAccelerated)
+        {
+            // Not four colors at once here: there are not enough registers for them.
+            for (; i + 2 <= length; i += 2)
+            {
+                if (SrgbCurve.TryEncode(Vector256.LoadUnsafe(ref source, i * 4), out var values))
+                {
+                    var narrow = Sse2.PackSignedSaturate(values.GetLower(), values.GetUpper());
+                    Sse2.PackUnsignedSaturate(narrow, narrow).GetLower().AsUInt32().StoreUnsafe(ref destination, i);
+                }
+                else
+                {
+                    EncodeOneByOne(ref source, ref destination, i, 2);
+                }
+            }
+        }
+        EncodeOneByOne(ref source, ref destination, i, length - i);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EncodeOneByOne(ref float source, ref uint destination, nuint start, nuint count)
+    {
+        for (var i = start; i < start + count; i++)
         {
             Unsafe.Add(ref destination, i) = Encode(Vector128.LoadUnsafe(ref source, i * 4));
         }

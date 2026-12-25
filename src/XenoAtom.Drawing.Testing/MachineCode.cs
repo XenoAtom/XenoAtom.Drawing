@@ -96,6 +96,9 @@ public sealed partial class MachineCode
             // Count calls from the first one, and compile at once: the highest tier then comes in milliseconds.
             start.Environment["DOTNET_TC_CallCountingDelayMs"] = "0";
             start.Environment["DOTNET_TC_BackgroundWorkerTimeoutMs"] = "0";
+            // A loop that is replaced while it runs is compiled by its own thread, at the same time as other methods in the background, and
+            // both would mix what they print.
+            start.Environment["DOTNET_TC_OnStackReplacement"] = "0";
             foreach (var (name, value) in environment)
             {
                 start.Environment[name] = value;

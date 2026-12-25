@@ -2,10 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -199,7 +201,7 @@ internal static class PointKernels
                 min1 = Vector256.MinNative(min1, b);
                 max0 = Vector256.MaxNative(max0, a);
                 max1 = Vector256.MaxNative(max1, b);
-                isNumbers &= Vector256.Equals(a, a) & Vector256.Equals(b, b);
+                isNumbers &= Avx.CompareOrdered(a, b);
             }
             min0 = Vector256.MinNative(min0, min1);
             max0 = Vector256.MaxNative(max0, max1);
@@ -225,7 +227,7 @@ internal static class PointKernels
                 max1 = Vector128.MaxNative(max1, b);
                 max2 = Vector128.MaxNative(max2, c);
                 max3 = Vector128.MaxNative(max3, d);
-                isNumber &= Vector128.Equals(a, a) & Vector128.Equals(b, b) & Vector128.Equals(c, c) & Vector128.Equals(d, d);
+                isNumber &= AreNumbers(a, b) & AreNumbers(c, d);
             }
             min = Vector128.MinNative(Vector128.MinNative(min, min1), Vector128.MinNative(min2, min3));
             max = Vector128.MaxNative(Vector128.MaxNative(max, max1), Vector128.MaxNative(max2, max3));
@@ -241,5 +243,68 @@ internal static class PointKernels
 
         // A lane with all bits set is NaN.
         return RectF64.FromEdges(min | ~isNumber, max | ~isNumber);
+    }
+
+    // One instruction of x64 looks for NaN in two vectors.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<double> AreNumbers(Vector128<double> a, Vector128<double> b)
+        => Sse2.IsSupported ? Sse2.CompareOrdered(a, b) : Vector128.Equals(a, a) & Vector128.Equals(b, b);
+
+    /// <summary>Counts the points before the first one that is on the other side of a height. A point at the height counts as above it.</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="y">The height.</param>
+    /// <param name="isAbove">Whether to count the points that are above it, and not those below.</param>
+    /// <remarks>
+    /// On x64, one instruction makes bits of a comparison. ARM64 has none, and nobody measured there whether other ones are faster than one point
+    /// after the other.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int CountOnSide(ReadOnlySpan<PointF64> points, double y, bool isAbove)
+    {
+        ref var source = ref Unsafe.As<PointF64, double>(ref MemoryMarshal.GetReference(points));
+        var length = (nuint)points.Length * 2;
+        nuint i = 0;
+        if (X86Base.IsSupported)
+        {
+            // The bits of x and y of four points. Those of x mean nothing.
+            const uint yBits = 0b10101010;
+            var side = isAbove ? yBits : 0;
+            for (; i + 8 <= length; i += 8)
+            {
+                uint bits;
+                if (Vector512.IsHardwareAccelerated)
+                {
+                    bits = (uint)Vector512.LessThanOrEqual(Vector512.LoadUnsafe(ref source, i), Vector512.Create(y)).ExtractMostSignificantBits();
+                }
+                else if (Vector256.IsHardwareAccelerated)
+                {
+                    var height = Vector256.Create(y);
+                    bits = Vector256.LessThanOrEqual(Vector256.LoadUnsafe(ref source, i), height).ExtractMostSignificantBits()
+                           | Vector256.LessThanOrEqual(Vector256.LoadUnsafe(ref source, i + 4), height).ExtractMostSignificantBits() << 4;
+                }
+                else
+                {
+                    var height = Vector128.Create(y);
+                    bits = Vector128.LessThanOrEqual(Vector128.LoadUnsafe(ref source, i), height).ExtractMostSignificantBits()
+                           | Vector128.LessThanOrEqual(Vector128.LoadUnsafe(ref source, i + 2), height).ExtractMostSignificantBits() << 2
+                           | Vector128.LessThanOrEqual(Vector128.LoadUnsafe(ref source, i + 4), height).ExtractMostSignificantBits() << 4
+                           | Vector128.LessThanOrEqual(Vector128.LoadUnsafe(ref source, i + 6), height).ExtractMostSignificantBits() << 6;
+                }
+                var others = (bits ^ side) & yBits;
+                if (others != 0)
+                {
+                    return (int)(i / 2) + BitOperations.TrailingZeroCount(others) / 2;
+                }
+            }
+        }
+
+        for (; i < length; i += 2)
+        {
+            if (Unsafe.Add(ref source, i + 1) <= y != isAbove)
+            {
+                break;
+            }
+        }
+        return (int)(i / 2);
     }
 }

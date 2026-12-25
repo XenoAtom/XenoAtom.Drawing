@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
@@ -20,27 +21,34 @@ public sealed class ColorTests
         {
             Assert.AreEqual((float)Decode(i / 255.0), SrgbTables.Linear[i], $"{i}");
             Assert.AreEqual((float)(i / 255.0), SrgbTables.Alpha[i], $"{i}");
-            if (i > 0)
-            {
-                // The first float that is rounded to this value.
-                var middle = Decode((i - 0.5) / 255);
-                var threshold = BitConverter.UInt32BitsToSingle(SrgbTables.Thresholds[i]);
-                Assert.IsTrue(threshold >= middle && MathF.BitDecrement(threshold) < middle, $"{i}");
-            }
         }
 
-        // The highest value in each part of the numbers.
-        for (var i = 0; i < SrgbTables.Upper.Length; i++)
+        // The sum grows with the low bits, so the first and the last number of each piece, and those around a threshold, say all.
+        var value = 0;
+        for (var i = 0; i < SrgbTables.Steps.Length; i++)
         {
-            var last = SrgbTables.LowestBits + ((uint)(i + 1) << SrgbTables.BucketShift) - 1;
-            var expected = 0;
-            while (expected < 255 && SrgbTables.Thresholds[expected + 1] <= last)
+            var first = SrgbTables.LowestBits + ((uint)i << SrgbTables.BucketShift);
+            var next = first + (1u << SrgbTables.BucketShift);
+            Check(first, value += value < 255 && GetThreshold(value + 1) == first ? 1 : 0);
+            if (value < 255 && GetThreshold(value + 1) is var threshold && threshold < next)
             {
-                expected++;
+                Check(threshold - 1, value);
+                Check(threshold, ++value);
             }
-            Assert.AreEqual(expected, SrgbTables.Upper[i], $"{i}");
+            Check(next - 1, value);
+
+            void Check(uint bits, int expected) => Assert.AreEqual((uint)expected, SrgbTables.Steps[i] + bits - first >> SrgbTables.BucketShift, $"{i}, {bits:X}");
         }
-        Assert.AreEqual((SrgbTables.HighestBits - SrgbTables.LowestBits >> SrgbTables.BucketShift) + 1, (uint)SrgbTables.Upper.Length);
+        Assert.AreEqual(255, value);
+        Assert.AreEqual((SrgbTables.HighestBits - SrgbTables.LowestBits >> SrgbTables.BucketShift) + 1, (uint)SrgbTables.Steps.Length);
+    }
+
+    // The bits of the first float that is rounded to a value.
+    private static uint GetThreshold(int value)
+    {
+        var middle = Decode((value - 0.5) / 255);
+        var threshold = (float)middle;
+        return BitConverter.SingleToUInt32Bits(threshold >= middle ? threshold : MathF.BitIncrement(threshold));
     }
 
     [TestMethod]
@@ -66,7 +74,7 @@ public sealed class ColorTests
     {
         for (var i = 1; i < 256; i++)
         {
-            var threshold = BitConverter.UInt32BitsToSingle(SrgbTables.Thresholds[i]);
+            var threshold = BitConverter.UInt32BitsToSingle(GetThreshold(i));
             var below = MathF.BitDecrement(threshold);
             Assert.AreEqual(new ColorRgba8((byte)i, (byte)(i - 1), (byte)i, 255), (ColorRgba8)Color.FromLinear(threshold, below, threshold));
             Assert.AreEqual(new ColorRgba8((byte)(i - 1), (byte)i, (byte)(i - 1), 255), (ColorRgba8)Color.FromLinear(below, threshold, below));
@@ -150,6 +158,37 @@ public sealed class ColorTests
                 Assert.AreEqual(i < count ? (ColorRgba8)linear[i] : untouched8, toSrgb[i], $"{i} of {count}");
             }
         }
+    }
+
+    [TestMethod]
+    public void ManyColors_AreExactForAllNumbers()
+    {
+        // The vectors of one color use the tables, which another test proves. Wider ones compute the curve: here with each number that is not
+        // cut off, for the colors and for the alpha.
+        if (!Vector256.IsHardwareAccelerated)
+        {
+            return;
+        }
+
+        const int count = 1 << 16;
+        Parallel.For(0x3900, 0x3F81, high =>
+        {
+            var colors = new Color[count];
+            var result = new ColorRgba8[count];
+            for (var i = 0; i < count; i++)
+            {
+                var number = BitConverter.Int32BitsToSingle(high << 16 | i);
+                colors[i] = Color.FromLinear(number, number, number, number);
+            }
+            Color.ToSrgb(colors, result);
+            for (var i = 0; i < count; i++)
+            {
+                if (result[i] != (ColorRgba8)colors[i])
+                {
+                    Assert.Fail($"{colors[i].R:G9}: {result[i]} and not {(ColorRgba8)colors[i]}");
+                }
+            }
+        });
     }
 
     [TestMethod]

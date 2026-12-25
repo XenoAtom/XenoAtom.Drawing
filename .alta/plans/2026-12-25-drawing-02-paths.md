@@ -72,7 +72,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Slow curves by chance.** Lines and curves share the method that adds a piece of an outline. When a program draws many straight strokes first, the profile of the JIT says that the calls for curves are rare, and it does not inline them. Curves were then 40 to 60 % slower, in some runs and not in others, because the moment of the profile is chance. `GetNormal` and `GetSide` are always inlined now, and the slow runs are gone. A benchmark with only one kind of path does not show this: mix them.
 - **Two more faults of strokes**, found by fuzzers while the view was made. A curve whose last control point is its end stops there, and a rounding error of its speed looked like a turn just before: 6 % of such cubics got a half circle at the wrong side. The more exact inflections from the review caused it. The first fix looked at the size of the error and still missed 1 of 5000. Now the curve knows that its speed is exactly 0 there, and that it has no inflection. And 1 of 1000 random curves ran out of pieces at tolerances far below a pixel, which left the rest of the curve without a proof. A curve can now have 16 times the pieces that it asks for; none of 100,000 needed more.
 - **What the tests of strokes cannot decide.** Random strokes are compared with `StrokeReference` point by point. In 144,000 rounds with new seeds, one failed: a corner where two edges of one wide stroke cross. Each edge is within the tolerance there, but the corner is 1.5 times as far. The docs say it.
-- **Machine code.** The speed in this plan is measured on ARM64 only. This Mac cannot run x64, so its code is only read, as the compiler of NativeAOT gives it without AVX. `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
+- **Machine code.** `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke on x64, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
 - **Glyphs.** A `GlyphSource` is a font with its axes and palette. The size is in the `GlyphRun`, so that 12 pixels with a scale of 2 and 24 pixels share what a renderer keeps, and an animated size makes no new sources. The reference is the identity of a source, and caches hold it weakly. A painting is a visitor, `IGlyphPainter`. Its linear gradient has two points: the third one of `COLR` only turns the line, and the source does that. `ReferenceGlyphPainter` in the test helpers judges the painters of both renderers.
 - **For plan 8.** `BlendMode` and `GradientSpread` are in the primitives, because paintings need them. The paints should use the same types. `COLR` asks for gradients and blending in linear light, whatever the default of a paint is.
 
@@ -119,13 +119,52 @@ After `--`, a number gives the rounds, and parts of names choose the cases: `-- 
 
 **What is still slower without a profile:** dashes of curves take 1.07 to 1.09 times as long as before with a profile, points on a long polyline 1.17 times, and reading SVG 1.0 to 1.3 times, where two builds of the same code already differ by up to 15 %. Writing SVG takes 1.6 to 1.7 times as long, in the code of .NET that formats numbers.
 
-**To check on x64**, where nothing of this was measured. It has 16 vector registers and not 32, no register for a `double` survives a call on Linux, and on Windows a point goes to a method through memory. So a call costs more there, and so does a large method that runs out of registers:
+A change has to be good for ARM64 and x64, or it has its reason in the source.
 
-- `AddPiece`, `StartPart` and the other calls above.
-- The hit tests, for lines and for curves.
-- All of it without AVX2, which NativeAOT does not use by default.
+## Speed on x64
 
-A change has to be good for both, or it has its reason in the source.
+Measured on an AMD Ryzen 9 9950X (Zen 5) with Windows 11, after all changes of the section above. Before → after, as the low quartile of processes that ran in turns:
+
+| Case | JIT | JIT without a profile | JIT without AVX-512 | NativeAOT, without AVX2 |
+| :--- | ---: | ---: | ---: | ---: |
+| `Flatten Polyline`, 10,000 lines | 4.3 → 2.4 µs | 4.3 → 2.3 µs | 4.3 → 2.5 µs | 6.0 → 3.9 µs |
+| `Contains Polyline`, 16 points | 98 → 19.0 µs | 119 → 18.4 µs | 123 → 23.8 µs | 101 → 33 µs |
+| `Transform Circle`, a new path | 58 → 25.8 ns | 80 → 40 ns | 50 → 26.5 ns | 98 → 45 ns |
+| `Transform Text32` | 6.8 → 1.9 µs | 8.2 → 2.4 µs | 5.6 → 2.0 µs | 10.3 → 3.1 µs |
+| `Transform Cubics` | 6.6 → 3.1 µs | 8.5 → 3.2 µs | 5.8 → 3.1 µs | 10.5 → 3.8 µs |
+| `Measure Text32`, `PathMeasure` | 55 → 48 µs | 58 → 52 µs | 66 → 52 µs | 74 → 66 µs |
+| `Measure Cubics` | 297 → 264 µs | 349 → 274 µs | 312 → 254 µs | 362 → 365 µs |
+| `Points Text32` | 953 → 704 ns | 836 → 767 ns | 957 → 734 ns | 954 → 884 ns |
+| `Points Cubics` | 1.8 → 1.3 µs | 1.5 → 1.4 µs | 1.9 → 1.4 µs | 1.7 → 1.6 µs |
+| `Dashes Circle` | 4.1 → 3.9 µs | 4.3 → 4.1 µs | 4.4 → 4.3 µs | 5.1 → 4.9 µs |
+| `Dashes Text32` | 190 → 173 µs | 196 → 180 µs | 205 → 193 µs | 247 → 226 µs |
+| `Dashes Cubics` | 3.5 → 3.3 ms | 3.6 → 3.3 ms | 3.6 → 3.4 ms | 4.0 → 3.9 ms |
+| `Parse Icon`, SVG | 698 → 602 ns | 621 → 573 ns | 706 → 615 ns | 737 → 648 ns |
+| `Parse Text32`, SVG | 63 → 54 µs | 60 → 54 µs | 66 → 54 µs | 62 → 55 µs |
+
+Everything else is within the noise: flattening of curves, strokes without dashes, hit tests of curves and of strokes, writing SVG. The same process gives numbers within 1 %, but one process in five is 1.1 to 1.9 times slower as a whole, so a comparison needs several of them. Below 4 % nothing is proven.
+
+What helped, and why:
+
+- **Runs of lines.** A long polyline spent its time in the loop over the verbs. `VerbHelper` finds how many lines follow each other, 16 to 64 verbs at a time. The flattener takes their points at once. The hit test jumps over the lines that stay above or below the point, four at a time with `PointKernels.CountOnSide`, and does with the others what it did before. It does so only on x64, where one instruction makes bits of a comparison.
+- **A choice before the loop, not in it.** A hit test looks for runs of lines only at the start of a path. To look for them between all verbs made text 9 to 18 % slower, and 8 % when both loops were in one method. So they are two methods.
+- **No value that is written in halves and read as a whole.** x64 cannot forward two writes of 8 bytes to a read of 16 or 32 bytes: the read waits until both are in the cache. `StrokeSpace.Normalize` did this to the direction of each curve, because of a call for tiny vectors that is hardly ever made.
+- **The bounds of a new path** are a loop over vectors instead of `Math.Min` and `Math.Max` for each number, which cost nine instructions on x64 because of NaN.
+- **The length of a curve** takes the square roots of its samples with 256 bits. The sum has the same order, so the result is the same.
+
+What did not help and is not in the code:
+
+- **`AddPiece` inlined**, for all pieces or only for lines. With a profile nothing changes. Without one, lines are 2 to 6 % faster and dashes in a view 5 to 9 % slower. It stays a call, as `StartPart` and the others on ARM64.
+- **`MinNative` and `MaxNative`** in the count of the lines of a curve, in `IsNear` and in `AddPiece`: 0.98 to 1.03.
+- **Vectors for the test of a line against the view** of a stroke with dashes: 0.98 to 1.01.
+- **256 bits for the samples of the flattener.** The `float` sums would have another order, and so other results.
+- **Counting the first eight lines one by one** before the flattener looks for a long run. It adds five instructions to each line on ARM64, and nothing is faster on x64.
+
+`gpt-6.3-astra` reviewed these changes and compared them with the code of before, with and without vectors. It found the values that were not equal to themselves (plan 1), and two places where a `NaN` has other bits than before. Those stay: nothing says which `NaN` a sum gives. To find such faults, run the tests of the primitives also with `DOTNET_TieredCompilation=0`, where the JIT optimizes everything at once, and with `DOTNET_PreferredVectorBitWidth=100` (hexadecimal), which is what some processors of Intel choose.
+
+A line of a stroke takes 10 ns when the line before had the same turn, and 24 to 28 ns in a zigzag. Mispredicted branches are about 4 ns of it, the rest is the work of the join.
+
+**ARM64** was not measured again. Its machine code was compared before and after: the hit test of text is the same, a stroke of a curve has 24 instructions less, dashes have 3 % more because a rare case is inlined now, and the flattener looks at eight verbs at once before it counts lines, which is six instructions for each run of lines.
 
 ## Tests
 
