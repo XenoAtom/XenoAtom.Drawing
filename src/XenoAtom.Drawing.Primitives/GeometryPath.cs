@@ -145,6 +145,23 @@ public sealed class GeometryPath
         return isEllipse;
     }
 
+    /// <summary>Returns whether a point is inside of the filled path.</summary>
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    /// <param name="fillRule">What is inside where contours cross or contain each other.</param>
+    /// <remarks>
+    /// The curves themselves decide, not lines that are near them. Edges belong to a path as they do to a <see cref="RectF64"/>: the left and
+    /// the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
+    /// </remarks>
+    public bool Contains(PointF64 point, FillRule fillRule)
+    {
+        if (!Bounds.Contains(point))
+        {
+            return false;
+        }
+        var winding = PathWinding.GetWinding(_verbs, _points, point);
+        return fillRule == FillRule.EvenOdd ? (winding & 1) != 0 : winding != 0;
+    }
+
     /// <summary>Makes a path with transformed points.</summary>
     /// <param name="matrix">What to do with the points.</param>
     /// <returns>A new path, or this one if the matrix changes nothing.</returns>

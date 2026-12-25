@@ -104,6 +104,53 @@ internal struct SumSink : ILineSink
     }
 }
 
+/// <summary>Finds out for 256 points, spread over the bounds, whether they are inside. SkiaSharp does the same.</summary>
+public class HitTestBenchmarks
+{
+    private const int PointCount = 256;
+    private readonly PointF64[] _points = new PointF64[PointCount];
+    private GeometryPath _path = GeometryPath.Empty;
+    private SKPath _skiaPath = new();
+
+    [Params("Rect", "Circle", "Text32", "Cubics", "Polyline")]
+    public string Path { get; set; } = "";
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _path = PathData.Create(Path);
+        _skiaPath = PathData.ToSkia(_path);
+        var random = new Random(1);
+        var bounds = _path.Bounds;
+        for (var i = 0; i < PointCount; i++)
+        {
+            _points[i] = bounds.TopLeft + new SizeF64(random.NextDouble() * bounds.Width, random.NextDouble() * bounds.Height);
+        }
+    }
+
+    [Benchmark(Baseline = true, OperationsPerInvoke = PointCount)]
+    public int Contains()
+    {
+        var count = 0;
+        foreach (var point in _points)
+        {
+            count += _path.Contains(point, FillRule.NonZero) ? 1 : 0;
+        }
+        return count;
+    }
+
+    [Benchmark(OperationsPerInvoke = PointCount)]
+    public int Skia()
+    {
+        var count = 0;
+        foreach (var point in _points)
+        {
+            count += _skiaPath.Contains((float)point.X, (float)point.Y) ? 1 : 0;
+        }
+        return count;
+    }
+}
+
 internal static class PathData
 {
     public static GeometryPath Create(string name) => name switch
