@@ -199,7 +199,7 @@ public sealed class BlendingTests
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0.2f, 0.2f, 0.2f));
         recorder.FillRect(new(10, 10, 20.5, 20), Color.FromLinear(0.5f, 0.25f, 0, 2));
-        recorder.FillRect(new(30, 10, 40.5, 20), new Paint(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Color.FromLinear(0.5f, 0.25f, 0, 3))).WithOpacity(4));
+        recorder.FillRect(new(30, 10, 40.5, 20), new Paint(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Color.FromLinear(0.5f, 0.25f, 0, 3))).MultiplyOpacity(4));
         foreach (var options in (RenderOptions[])[default, s_encoded])
         {
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));

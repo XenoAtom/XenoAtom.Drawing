@@ -68,10 +68,10 @@ public readonly struct Paint : IEquatable<Paint>
         get => _color.W >= MinAlpha && Color.IsFinite && (Source is null || Source.IsVisible);
     }
 
-    /// <summary>Returns the same paint, but more transparent.</summary>
+    /// <summary>Returns the same paint, with its alpha multiplied. Two calls with 0.5 give 0.25.</summary>
     /// <param name="opacity">What to multiply the alpha with, from 0 to 1. With <c>NaN</c>, nothing is drawn.</param>
     /// <returns>The paint.</returns>
-    public Paint WithOpacity(float opacity) => new(_color with { W = _color.W * opacity }, Source);
+    public Paint MultiplyOpacity(float opacity) => new(_color with { W = _color.W * opacity }, Source);
 
     /// <summary>Returns whether another paint has the same color and refers to the same source.</summary>
     /// <param name="other">The other paint.</param>

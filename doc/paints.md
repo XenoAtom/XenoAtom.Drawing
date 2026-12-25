@@ -9,19 +9,40 @@ recorder.FillRect(card, new LinearGradient(card.TopLeft, card.BottomLeft, Colors
 
 A paint is a small value. A source is an object that never changes, and all threads can use it. Keep one that you draw again: a paint only refers to it, and an equal gradient is another object.
 
-`WithOpacity` makes any paint more transparent:
+`MultiplyOpacity` makes any paint more transparent. It multiplies, so two calls with 0.5 give 0.25:
 
 ```csharp
-recorder.FillEllipse(circle, new Paint(gradient).WithOpacity(0.5f));
+recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
 ```
 
-## Linear gradients
+## Gradients
 
-The colors of a `LinearGradient` change along a line from `Start` to `End`, and are the same across it.
+| Type | Its colors change |
+| :--- | :--- |
+| `LinearGradient` | Along a line from `Start` to `End`, and are the same across it |
+| `RadialGradient` | From the center of a circle to its edge, or from one circle to another, as SVG and the canvas of HTML have it |
+| `SweepGradient` | Around a point, as the `conic-gradient` of CSS |
+
+```csharp
+var ball = new RadialGradient(new(40, 40), 0, new(50, 50), 50, Colors.White, Colors.SteelBlue);
+recorder.FillEllipse(new RectF64(0, 0, 100, 100), ball);
+```
+
+All of them take two colors or a list of stops, only the sweep always a list. A stop is a color at an offset from 0, the start, to 1, the end:
+
+```csharp
+recorder.FillRect(card, new LinearGradient(card.TopLeft, card.TopRight, [new(0, Colors.Red), new(0.3, Colors.Gold), new(1, Colors.Teal)]));
+
+var wheel = new SweepGradient(new(50, 50), [new(0, Colors.Red), new(1.0 / 3, Colors.Lime), new(2.0 / 3, Colors.Blue), new(1, Colors.Red)]);
+recorder.FillEllipse(new RectF64(0, 0, 100, 100), wheel);
+```
+
+Two stops at the same offset are a hard change from the first color to the second. There can be any number of stops, and each counts, also if they are very close.
 
 - **The points are in the space of the shape**, not relative to its size. The matrix of a call moves the shape and its gradient together.
 - `Transform` is a matrix for the gradient alone. It goes from the space of the gradient to the one of the shape.
-- `Spread` says what is before the start and after the end: `Pad` goes on with the first and the last color, `Repeat` starts again, and `Reflect` goes back and forth.
+- `Spread` says what is before the start and after the end: `Pad` goes on with the first and the last color, `Repeat` starts again, and `Reflect` goes back and forth. The start and the end are the offsets 0 and 1, also if the first and the last stop are at other ones.
+- The angles of a `SweepGradient` are in radians from the direction of x, clockwise if y points down. A point has an angle from 0 to 2π, and no other one.
 
 ```csharp
 var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect };
@@ -44,7 +65,11 @@ Colors are multiplied by their alpha before they are mixed. So a color that goes
 
 ## Special cases
 
-- A gradient without a length, whose start is its end or whose matrix has no inverse, is its last color everywhere.
+- A gradient without a length is its last color everywhere: its start is its end, both circles are almost the same one, both angles are equal, or its matrix has no inverse.
+- If no circle of a `RadialGradient` contains the other, some points are on no circle between or beyond them. Nothing is drawn there. Where several circles go through a point, the largest offset counts.
+- A `RadialGradient` with a negative radius, or between two points, draws nothing. Neither does a gradient without stops.
+- A stop with an offset below the one before it counts as if both had the same. Offsets are clipped to 0 to 1.
+- A frame has room for a million stops. The first gradient without a place is its last color, and ends the frame.
 - A gradient with a number that is infinite or `NaN`, in its points, its colors or its matrix, draws nothing. So does one whose colors are all transparent.
 - An alpha below 0 counts as 0, and one above 1 as 1. An alpha or an opacity below 1.2e-38 draws nothing, because a GPU can take such a number as 0.
 - Light above 1e30 counts as 1e30 in a gradient.
