@@ -299,9 +299,9 @@ Milliseconds per frame on an Apple M4 Pro: the CPU until the frame is submitted,
 - **0.21 ms are for the edges,** and half of that for the samples. The scene has 6,083 tiles with 6.7 edges on average, and 44 % of them are marked for overlaps: the outlines of the lines in the charts. Each pixel of a tile looks at all its edges.
 - 1.3 times Skia is 0.43 ms, so two thirds of the time for the edges would have to go.
 
-Two ideas, not tried yet. What they could give is an estimate. The bands are a step of plan 6, once text is drawn on the GPU: they stay if both `Dashboard` and a scene with much text gain. The compute shader is not planned.
+Two ideas. The first one was tried in plan 6, and the second one is an estimate that is not planned.
 
-1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. Perhaps half of the 0.21 ms, so 0.46 to 0.48 for the frame. The CPU has room for it in this scene, but not in `Icons` and `Map`, where it is the slower one: only tiles with many edges should get bands.
+1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. The hope was half of the 0.21 ms. The better of two versions made the frame 7 % faster, but `Map` 2 to 4 % slower, and text not faster. So they are [not kept](2026-12-25-drawing-06-text.md#results-the-bands-of-edges).
 2. **The compute shader for new tiles too,** which visits each edge once for each row that it crosses, and not once for each pixel. Perhaps 0.42 to 0.46. It needs a counter for each of the 16 samples, or another rule for overlaps, so it is much more work.
 
 ### What is built in another way than planned

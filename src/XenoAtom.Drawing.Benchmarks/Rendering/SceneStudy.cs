@@ -81,7 +81,7 @@ internal static class SceneStudy
         foreach (var name in scenes.Select(scene => scene.Name))
         {
             // Each renderer has a scene of its own.
-            var items = CreateRenderers(device).Select(renderer => (Scene: Scene.CreateAll().First(scene => scene.Name == name), Renderer: renderer)).ToArray();
+            var items = SceneRenderer.CreateAll(device, [0, 4, 1], name == scenes[0].Name ? Console.Error.WriteLine : _ => { }).Select(renderer => (Scene: Scene.CreateAll().First(scene => scene.Name == name), Renderer: renderer)).ToArray();
             var results = Enum.GetValues<FrameKind>().Select(kind => Measure(items, kind)).ToArray();
             for (var i = 0; i < items.Length; i++)
             {
@@ -98,11 +98,26 @@ internal static class SceneStudy
         }
     }
 
+    /// <summary>Submits a frame in which all changed: the next one of a scene that moves by itself, and otherwise the same picture with another scale.</summary>
+    /// <param name="index">The number of the frame. After 250 frames, the same scales come again.</param>
+    public static void SubmitChanged(SceneRenderer renderer, Scene scene, object picture, int index)
+    {
+        if (scene is MovingShapesScene)
+        {
+            renderer.Submit(scene, new(index, 0));
+        }
+        else
+        {
+            renderer.Submit(picture, Matrix3x2F64.CreateScale(0.95 + index % 250 * 0.0002));
+        }
+    }
+
     // Only our renderer, for work on the shaders: the fastest tenth of many frames, because other programs use the same GPU.
     private static void MeasureGpu(string[] names)
     {
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
+        Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         var scenes = Scene.CreateAll().Where(scene => names.Length == 0 || names.Contains(scene.Name)).ToArray();
         Console.WriteLine($"| Time of the GPU in ms | {string.Join(" | ", scenes.Select(scene => scene.Name))} |");
         Console.WriteLine($"|---|{string.Concat(scenes.Select(_ => "--:|"))}");
@@ -114,10 +129,10 @@ internal static class SceneStudy
                 scene.Load(renderer.Canvas);
                 var picture = renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
                 var times = new List<double>();
-                for (var i = 0; i < 500; i++)
+                for (var i = 0; i < 100; i++)
                 {
-                    renderer.Submit(picture, isChanged ? Matrix3x2F64.CreateScale(0.95 + i % 250 * 0.0002) : Matrix3x2F64.Identity);
-                    renderer.Wait();
+                    var matrix = isChanged ? Matrix3x2F64.CreateScale(0.95 + i * 0.0005) : Matrix3x2F64.Identity;
+                    renderer.MeasureGpuTime(() => renderer.Submit(picture, matrix));
                     times.Add(renderer.GetGpuTime());
                 }
                 times.Sort();
@@ -252,12 +267,6 @@ internal static class SceneStudy
         }
     }
 
-    private static SceneRenderer[] CreateRenderers(GraphicsDevice device)
-    {
-        SceneRenderer[] result = [new VulkanSceneRenderer(device, hasDepth: true), new VulkanSceneRenderer(device, hasDepth: false)];
-        return SkiaSceneRenderer.IsSupported ? [.. result, new SkiaSceneRenderer(0), new SkiaSceneRenderer(4), new SkiaSceneRenderer(1)] : result;
-    }
-
     // Each renderer draws a block of frames without waiting for the GPU in between, so what counts is the slower one of both processors. The
     // blocks take turns, so that the other work of the computer is the same for all. Before each block, some frames that do not count raise the
     // clock of the GPU, which is low after a renderer that mostly needs the CPU.
@@ -315,11 +324,8 @@ internal static class SceneStudy
                         case FrameKind.Scroll:
                             renderer.Submit(scene, new(0, frame * 7));
                             break;
-                        case FrameKind.Changed when scene is MovingShapesScene:
-                            renderer.Submit(scene, new(block * frames + frame, 0));
-                            break;
                         default:
-                            renderer.Submit(pictures[i], Matrix3x2F64.CreateScale(0.95 + (block * frames + frame) * 0.0002));
+                            SubmitChanged(renderer, scene, pictures[i], block * frames + frame);
                             break;
                     }
                     submitTime += Stopwatch.GetTimestamp() - frameStart;

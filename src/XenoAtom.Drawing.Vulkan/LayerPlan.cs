@@ -89,6 +89,12 @@ internal sealed class LayerPlan
     private int _interruptsLeft;
     private int _firstPassOfFrame;
 
+    // How many segments follow each other, because each one needs the one before it: the most of all chains until now, the most that have ended, and
+    // the ones before the last time when pages were ended, which come before all later ones.
+    private int _longestChain;
+    private int _endedChain;
+    private int _chainOfEndedPages;
+
     // What is mixed with another mode, in the order of the draws, and then in the order of the passes.
     private UnsafeList<BlendUse> _uses = new();
     private int _groupCount;
@@ -101,8 +107,9 @@ internal sealed class LayerPlan
     public Size32 MaxSizeWithSamples { get; set; } = new(2048, 1024);
 
     /// <summary>
-    /// Gets or sets how often a frame can begin a target again because of a blend mode. Each time costs as much as to copy the whole target, and
-    /// copies of a picture could need it again and again. Tests have less.
+    /// Gets or sets how many passes blend modes can add after each other. Each one costs as much as to copy the whole target, and copies of a picture
+    /// could need it again and again. Layers that do not need each other share their passes, so hundreds of them count as one. Nothing is copied
+    /// twice for a pass, so the copies need no limit of their own. Tests have less.
     /// </summary>
     public int MaxInterrupts { get; set; } = 256;
 
@@ -138,7 +145,7 @@ internal sealed class LayerPlan
         _uses.Clear();
         _groupCount = 0;
         _usesOfPasses.Clear();
-        _interruptsLeft = MaxInterrupts;
+        (_interruptsLeft, _longestChain, _endedChain, _chainOfEndedPages) = (MaxInterrupts, 0, 0, 0);
         Array.Clear(_levels);
         for (; _pageCount > 0; _pageCount--)
         {
@@ -195,11 +202,15 @@ internal sealed class LayerPlan
     /// <returns>Whether the frame could do so once more.</returns>
     public bool TryInterrupt(int level, int draw)
     {
-        if (_interruptsLeft == 0)
+        // The next segment comes after this one, and before one of each layer around it.
+        if (GetSegment(level).Chain + 1 + level > _longestChain)
         {
-            return false;
+            if (_interruptsLeft == 0)
+            {
+                return false;
+            }
+            _interruptsLeft--;
         }
-        _interruptsLeft--;
         Interrupt(level, draw, hasSamples: false, endsPages: false);
         return true;
     }
@@ -285,7 +296,8 @@ internal sealed class LayerPlan
         var segment = _open.RemoveLast();
         var reader = _open[_open.Count - 1];
         _segments[segment].Reader = reader;
-        _ended.Add(segment);
+        End(segment);
+        _segments[reader].Chain = Math.Max(_segments[reader].Chain, _segments[segment].Chain + 1);
         _runs.Add(new() { FirstDraw = draw, Segment = reader });
     }
 
@@ -302,7 +314,7 @@ internal sealed class LayerPlan
             AddUses();
             return;
         }
-        _ended.Add(_open.RemoveLast());
+        End(_open.RemoveLast());
         for (var i = 0; i < _runs.Count; i++)
         {
             var range = GetRange(i, drawCount);
@@ -356,13 +368,20 @@ internal sealed class LayerPlan
     private void Open(LayerPage? page, int draw, bool hasSamples)
     {
         _open.Add(_segments.Count);
-        AddSegment(page, draw, hasSamples);
+        AddSegment(page, draw, hasSamples, _chainOfEndedPages + 1, Level);
     }
 
-    private void AddSegment(LayerPage? page, int draw, bool hasSamples)
+    private void AddSegment(LayerPage? page, int draw, bool hasSamples, int chain, int level)
     {
-        _segments.Add(new() { Page = page, HasSamples = hasSamples, FirstRun = _runs.Count, Reader = -1, Pass = -1 });
+        _longestChain = Math.Max(_longestChain, chain + level);
+        _segments.Add(new() { Page = page, HasSamples = hasSamples, Chain = chain, FirstRun = _runs.Count, Reader = -1, Pass = -1 });
         _runs.Add(new() { FirstDraw = draw, Segment = _segments.Count - 1 });
+    }
+
+    private void End(int segment)
+    {
+        _ended.Add(segment);
+        _endedChain = Math.Max(_endedChain, _segments[segment].Chain);
     }
 
     // Ends the segment of a level. What comes next in the same target goes into another one, and is drawn over it.
@@ -371,9 +390,13 @@ internal sealed class LayerPlan
         ref var segment = ref GetSegment(level);
         segment.Reader = _segments.Count;
         segment.EndsPages = endsPages;
-        _ended.Add(_open[level]);
+        End(_open[level]);
+        if (endsPages)
+        {
+            _chainOfEndedPages = _endedChain;
+        }
         _open[level] = _segments.Count;
-        AddSegment(segment.Page, draw, hasSamples);
+        AddSegment(segment.Page, draw, hasSamples, (endsPages ? _endedChain : segment.Chain) + 1, level);
         if (level < Level)
         {
             // The layers in it go on
@@ -523,6 +546,9 @@ internal sealed class LayerPlan
         public LayerPage? Page;
 
         public bool HasSamples;
+
+        /// <summary>How many segments follow each other until this one, with it. It grows with each layer that is shown.</summary>
+        public int Chain;
 
         /// <summary>The index of its first run.</summary>
         public int FirstRun;
