@@ -107,10 +107,18 @@ internal readonly struct TilePlacement
     /// <param name="view">The pixels that can be seen.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TilePlacement(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, Rect32 view)
+        : this(stroke is null ? GetLocalBounds(bounds, transform) : GetLocalBounds(bounds, stroke.GetValueOrDefault(), transform), transform, view)
+    {
+    }
+
+    /// <summary>Finds the place of a shape. If somebody can see it, <see cref="Visible"/> is not empty.</summary>
+    /// <param name="local">What <c>GetLocalBounds</c> gives for the shape.</param>
+    /// <param name="transform">Moves it to pixels.</param>
+    /// <param name="view">The pixels that can be seen.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public TilePlacement(RectF64 local, in Matrix3x2F64 transform, Rect32 view)
     {
         this = default;
-        var linear = new Matrix3x2F64(transform.M11, transform.M12, transform.M21, transform.M22, 0, 0);
-        var local = stroke is null ? linear.TransformBounds(bounds) : PathTiler.GetStrokeBounds(bounds, stroke.GetValueOrDefault(), linear);
         double x = transform.M31, y = transform.M32;
         if (!local.IsFinite || !double.IsFinite(x) || !double.IsFinite(y))
         {
@@ -139,6 +147,18 @@ internal readonly struct TilePlacement
         Bounds = local.Offset(new(x - left, y - top)).RoundOut();
         Visible = Rect32.Intersect(Bounds, view.Offset(new(-X, -Y)));
     }
+
+    /// <summary>Gets a rectangle around a shape in pixels, before it is moved by the last row of the matrix.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static RectF64 GetLocalBounds(RectF64 bounds, in Matrix3x2F64 transform) => WithoutMove(transform).TransformBounds(bounds);
+
+    /// <summary>Gets the same for the stroke of a shape.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static RectF64 GetLocalBounds(RectF64 bounds, in Stroke stroke, in Matrix3x2F64 transform)
+        => PathTiler.GetStrokeBounds(bounds, stroke, WithoutMove(transform));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Matrix3x2F64 WithoutMove(in Matrix3x2F64 transform) => new(transform.M11, transform.M12, transform.M21, transform.M22, 0, 0);
 
     /// <summary>The pixels for which it is worth to make tiles.</summary>
     public Rect32 GetRegion()
