@@ -8,32 +8,33 @@ public class TileBenchmarks
 {
     private readonly PathTiler _tiler = new();
     private readonly TileList _tiles = new();
-    private GeometryPath _path = GeometryPath.Empty;
-    private Stroke? _stroke;
-    private Rect32 _view;
+    private (GeometryPath Path, Stroke? Stroke, Rect32 View)[] _shapes = [];
 
-    [Params("Star48", "Star192", "Star768", "Circle", "Text32", "Cubics", "Polyline", "PolylineInPart", "DashesInPart")]
+    // With a single kind of path, the profile of the JIT hides the cost of the code for the other kinds. The mix has all of them.
+    [Params("Star48", "Star192", "Star768", "Circle", "Text32", "Cubics", "Polyline", "PolylineInPart", "DashesInPart", "Mix")]
     public string Path { get; set; } = "";
 
     [GlobalSetup]
     public void Setup()
     {
-        _path = Path.StartsWith("Star", StringComparison.Ordinal) ? CreateStar(Path) : PathData.Create(Path.Replace("InPart", "").Replace("Dashes", "Polyline"));
-        _stroke = Path.StartsWith("Dashes", StringComparison.Ordinal) ? new Stroke(3) { Dashes = [12, 6] } : null;
-        _view = Path.EndsWith("InPart", StringComparison.Ordinal) ? new(9000, 0, 11000, 1000) : new(0, -2000, 30000, 3000);
+        string[] names = Path == "Mix" ? ["Star48", "Circle", "DashesInPart", "Text32", "Star768", "PolylineInPart"] : [Path];
+        _shapes = Array.ConvertAll(names, CreateShape);
     }
 
     [Benchmark(Baseline = true)]
     public int Tile()
     {
         _tiles.Clear();
-        if (_stroke is { } stroke)
+        foreach (ref readonly var shape in _shapes.AsSpan())
         {
-            _tiler.TryAdd(_path, stroke, Matrix3x2F64.Identity, _view, _tiles, out _);
-        }
-        else
-        {
-            _tiler.TryAdd(_path, FillRule.NonZero, Matrix3x2F64.Identity, _view, _tiles, out _);
+            if (shape.Stroke is { } stroke)
+            {
+                _tiler.TryAdd(shape.Path, stroke, Matrix3x2F64.Identity, shape.View, _tiles, out _);
+            }
+            else
+            {
+                _tiler.TryAdd(shape.Path, FillRule.NonZero, Matrix3x2F64.Identity, shape.View, _tiles, out _);
+            }
         }
         return _tiles.Tiles.Count;
     }
@@ -42,9 +43,17 @@ public class TileBenchmarks
     public double FlattenOnly()
     {
         var sink = new SumSink();
-        PathFlattener.Flatten(_path, Matrix3x2F64.CreateTranslation(0.5, 0.25), PathFlattener.DefaultTolerance, ref sink);
+        foreach (ref readonly var shape in _shapes.AsSpan())
+        {
+            PathFlattener.Flatten(shape.Path, Matrix3x2F64.CreateTranslation(0.5, 0.25), PathFlattener.DefaultTolerance, ref sink);
+        }
         return sink.Sum;
     }
+
+    private static (GeometryPath Path, Stroke? Stroke, Rect32 View) CreateShape(string name) => (
+        name.StartsWith("Star", StringComparison.Ordinal) ? CreateStar(name) : PathData.Create(name.Replace("InPart", "").Replace("Dashes", "Polyline")),
+        name.StartsWith("Dashes", StringComparison.Ordinal) ? new Stroke(3) { Dashes = [12, 6] } : null,
+        name.EndsWith("InPart", StringComparison.Ordinal) ? new(9000, 0, 11000, 1000) : new(0, -2000, 30000, 3000));
 
     // 48 lines around a center.
     private static GeometryPath CreateStar(string name)
