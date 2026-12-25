@@ -165,10 +165,17 @@ void main()
     float weight = ((InTile.w >> 1) & 0xFFu) / 255.0;
     if (weight > 0)
     {
-        // Before the clips: where one cuts a glyph is no edge of the glyph.
+        // Before the clips: where one cuts a glyph is no edge of the glyph. Two calls would make all other shapes slower too.
         float light = clamp(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(color.a, MinAlpha), 0, 1);
-        coverage = GetWeightedCoverage(coverage, light, weight);
-        coverageOfByte = GetWeightedCoverage(coverageOfByte, light, weight);
+        float weighted = GetWeightedCoverage(min(coverage, coverageOfByte), light, weight);
+        if (kind == KindEdges)
+        {
+            coverage = weighted;
+        }
+        else
+        {
+            coverageOfByte = weighted;
+        }
     }
 #ifdef HAS_SUBPIXELS
     vec3 coverageOfColors = vec3(1);
