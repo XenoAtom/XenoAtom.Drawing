@@ -21,6 +21,9 @@ internal static class PaintStudy
     /// <summary>The name of the same with a target like the one of Skia.</summary>
     public const string LeastEncodedRenderer = "The least, sRGB numbers";
 
+    /// <summary>The renderers that are not measured here. The edges are the only difference between the two kinds of Graphite, and a whole layer has none.</summary>
+    public static readonly string[] LeftOut = [SkiaSceneRenderer.GetName(1)];
+
     private const string OneColor = "one color";
     private const int Many = 20;
 
@@ -37,9 +40,9 @@ internal static class PaintStudy
         }
 
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
-        var renderers = SceneRenderer.CreateAll(device, [0, 4], Console.Error.WriteLine);
+        var renderers = SceneRenderer.CreateAll(device, LeftOut, Console.Error.WriteLine);
         Console.WriteLine($"{device.Adapter.DeviceName}, {Scene.Width} x {Scene.Height}, time of the GPU in ns per pixel: the first layer / each further one");
         string[] names = [LeastRenderer, LeastEncodedRenderer, .. renderers.Select(renderer => renderer.Name)];
         Console.WriteLine($"| Layer | {string.Join(" | ", names)} |");
@@ -55,7 +58,7 @@ internal static class PaintStudy
     private static void WriteImages(string folder)
     {
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         using var renderer = new VulkanSceneRenderer(device, hasDepth: false);
 
         foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
@@ -289,7 +292,12 @@ internal static class PaintStudy
                     items = [(LeastRenderer, layers => clock.Measure(() => least.Submit(layers))), (LeastEncodedRenderer, layers => clock.Measure(() => leastEncoded.Submit(layers))), .. items];
                 }
                 name = alpha < 1 ? $"Alpha 0.5: {name}" : $"Opaque: {name}";
-                report(MeasureInTurns(name, [.. items], isQuick));
+                var times = MeasureInTurns(name, [.. items], isQuick);
+                if (times.Length > renderers.Length)
+                {
+                    times = [.. times.Select(time => time with { Least = time.Renderer == LeastRenderer || renderers.Any(renderer => renderer.Name == time.Renderer && renderer.IsLinear) ? LeastRenderer : LeastEncodedRenderer })];
+                }
+                report(times);
                 if (name.Contains("image"))
                 {
                     reportPictures(PictureStudy.Compare(name, [.. renderers.Select((renderer, i) => (renderer, pictures[i][1]))]));
@@ -344,6 +352,9 @@ internal static class PaintStudy
 /// <param name="Further">The time of each layer above it.</param>
 internal sealed record LayerTime(string Layer, string Renderer, Spread First, Spread Further)
 {
+    /// <summary>Gets the name of the least that is possible with a target like the one of this renderer, if it was measured with this layer.</summary>
+    public string? Least { get; init; }
+
     /// <summary>Gets the row of a table with a column for each renderer.</summary>
     public static string FormatRow(IReadOnlyList<LayerTime> times, IEnumerable<string> renderers)
         => $"| {times[0].Layer} | {string.Join(" | ", renderers.Select(name => times.FirstOrDefault(time => time.Renderer == name) is { } time ? $"{time.First.ToString("F4")} / {time.Further.ToString("F4")}" : ""))} |";

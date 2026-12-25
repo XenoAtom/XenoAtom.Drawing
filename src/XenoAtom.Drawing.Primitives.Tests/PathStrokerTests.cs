@@ -206,8 +206,15 @@ public sealed class PathStrokerTests
     [TestMethod]
     public void ADashThatEndsInATightBend_HasACapInTheRightDirection()
     {
-        // The ellipse is a quarter of a pixel wide, and turns with a radius of 1/140 of the tolerance.
-        var path = new PathBuilder().AddEllipse(new(1.8558564511387872, 0.96903413765553115, 1.9031455507050945, 1.7729870927394307)).Build();
+        // The ellipse is a quarter of a pixel wide, and turns with a radius of 1/140 of the tolerance. Its contour starts at the top, in the bend.
+        var points = new PathBuilder().AddEllipse(new(1.8558564511387872, 0.96903413765553115, 1.9031455507050945, 1.7729870927394307)).Build().Points;
+        var builder = new PathBuilder().MoveTo(points[18]);
+        for (var i = 0; i < 8; i++)
+        {
+            var curve = points.Slice((i + 6) % 8 * 3 + 1, 3);
+            builder.CubicTo(curve[0], curve[1], curve[2]);
+        }
+        var path = builder.Close().Build();
         var stroke = new Stroke(7.1320568076949833) { Cap = LineCap.Square, Dashes = [0.0790381065285942, 0.284489397343476], DashOffset = 0.4419529244499061 };
         var winding = GetOutline(path, stroke).ToRasterizer().GetWinding(new(5.5296, 0.7762));
         Assert.IsTrue(winding > 0);

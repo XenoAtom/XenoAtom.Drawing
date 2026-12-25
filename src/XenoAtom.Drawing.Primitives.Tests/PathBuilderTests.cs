@@ -188,6 +188,24 @@ public sealed class PathBuilderTests
     }
 
     [TestMethod]
+    [DataRow("M 30 10 A 20 5 0 0 1 10 15 A 20 5 0 0 1 -10 10 A 20 5 0 0 1 10 5 A 20 5 0 0 1 30 10 Z", false, DisplayName = "An ellipse")]
+    [DataRow("M -4 5 H 24 A 6 2 0 0 1 30 7 V 13 A 6 2 0 0 1 24 15 H -4 A 6 2 0 0 1 -10 13 V 7 A 6 2 0 0 1 -4 5 Z", true, DisplayName = "A rounded rectangle")]
+    public void Shapes_AreThePathsOfSvg(string text, bool isRoundedRect)
+    {
+        // SVG says where the outline of a shape starts, and dashes show it.
+        var rect = new RectF64(-10, 5, 30, 15);
+        var expected = GeometryPath.Parse(text);
+        var path = (isRoundedRect ? new PathBuilder().AddRoundedRect(new(rect, new SizeF64(6, 2))) : new PathBuilder().AddEllipse(rect)).Build();
+        CollectionAssert.AreEqual(expected.Verbs.ToArray(), path.Verbs.ToArray());
+        for (var i = 0; i < expected.Points.Length; i++)
+        {
+            Assert.AreEqual(0, PointF64.Distance(expected.Points[i], path.Points[i]), 1e-12, $"Point {i}: {expected.Points[i]} and {path.Points[i]}");
+        }
+        Assert.AreEqual(expected.Shape, path.Shape);
+        Assert.AreEqual(isRoundedRect ? PathShape.RoundedRectangle : PathShape.Ellipse, path.Shape);
+    }
+
+    [TestMethod]
     public void RoundedRect_HasNoLineThatRoundingLeft()
     {
         // Two radii that fill a side, at places where their sum is rounded.

@@ -7,10 +7,15 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+    <!-- Only for Svg. The tests of the primitives must not see it -->
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Written by eng/fonts/subset.sh -->
     <None Include="Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Written by eng/svg/pack.py -->
+    <None Include="Svg\Suite\resvg.zip" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Svg\Suite\differences.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
