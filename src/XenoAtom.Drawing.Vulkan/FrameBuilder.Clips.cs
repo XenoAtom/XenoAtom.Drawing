@@ -88,7 +88,7 @@ internal sealed partial class FrameBuilder
                 var rect = transform.TransformBounds(shape.Rect);
                 return AddClip(rect, RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
             }
-            if (ShapeFormula.TryCreate(shape, transform, out var formula) && !(_joinsEdges && formula.HasCurves))
+            if (ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
             {
                 return AddClip(formula.Bounds, RoundIn(formula.Inner), ref formula.Shape, parent);
             }
@@ -369,7 +369,7 @@ internal sealed partial class FrameBuilder
         var clip = _clips[item.Clip];
         var region = Rect32.Intersect(tiles.Region.Offset(item.Place), clip.Pixels);
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: false);
-        var instancesInside = _cache.GetInstances(ref tiles, canUseAtlas: !_joinsEdges && _clips[clip.Inner].Solid.Contains(region));
+        var instancesInside = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip.Inner].Solid.Contains(region));
         for (var i = 0; i < instances.Length && _looksLeft > 0 && Instances.Count + _laterInstances < _maxInstances; i++)
         {
             ref readonly var instance = ref instances[i];

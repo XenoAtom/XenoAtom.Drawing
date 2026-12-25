@@ -46,6 +46,7 @@ public sealed class Picture
         _strokes = content.Strokes.ToArray();
         _objects = content.Objects.ToArray();
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
+        Effects = content.Effects;
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
@@ -58,7 +59,8 @@ public sealed class Picture
 
     /// <summary>
     /// Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke. Small text can go
-    /// beyond it by about a pixel, because a renderer moves it to whole pixels.
+    /// beyond it by about a pixel, because a renderer moves it to whole pixels. A layer can also hide what is below the picture and outside of this
+    /// rectangle: see <see cref="LayerOptions.BlendMode"/>.
     /// </summary>
     public RectF64 Bounds { get; }
 
@@ -73,6 +75,9 @@ public sealed class Picture
 
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
     internal int Depth { get; }
+
+    /// <summary>Gets what it does with the pixels below it.</summary>
+    internal PictureEffects Effects { get; }
 
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
     /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
@@ -106,5 +111,6 @@ public sealed class Picture
         Strokes = _strokes,
         Objects = _objects,
         Layers = _layers,
+        Effects = Effects,
     };
 }

@@ -50,6 +50,9 @@ public sealed partial class PictureRecorder : ITextTarget
     private RectF64 _glyphBounds;
     private int _depth;
 
+    // What this layer does with the pixels below it.
+    private PictureEffects _effects;
+
     // The innermost open clip, starting with 1, or 0 for none.
     private int _clip;
 
@@ -68,7 +71,7 @@ public sealed partial class PictureRecorder : ITextTarget
     internal int Depth => _depth;
 
     /// <summary>Gets what was recorded. It is only valid until the next call.</summary>
-    internal PictureContent Content => _openLayers.Count == 0 ? GetContent(_commands.Count, _clips.Count) : GetContentWithOpenLayers();
+    internal PictureContent Content => _openLayers.Count == 0 ? GetContent(_commands.Count, _clips.Count, _effects) : GetContentWithOpenLayers();
 
     // The bounds with room for what a renderer changes.
     private RectF64 OuterBounds => RectF64.Union(_bounds, _glyphBounds);
@@ -391,10 +394,11 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(picture);
         if (picture.Depth is > 0 and < Picture.MaxDepth
-            && TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)))
+            && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
         {
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);
+            _effects |= picture.Effects;
         }
     }
 
@@ -420,6 +424,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _bounds = default;
         _glyphBounds = default;
         _depth = 0;
+        _effects = PictureEffects.None;
         _clip = 0;
         _source = -1;
         _layers.RemoveFrom(0);
@@ -428,7 +433,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _recording++;
     }
 
-    private PictureContent GetContent(int commandCount, int clipCount) => new()
+    private PictureContent GetContent(int commandCount, int clipCount, PictureEffects effects) => new()
     {
         Commands = _commands.AsSpan()[..commandCount],
         Numbers = _numbers.AsSpan(),
@@ -437,6 +442,7 @@ public sealed partial class PictureRecorder : ITextTarget
         Strokes = _strokes.AsSpan(),
         Objects = _objects.AsSpan(),
         Layers = _layers,
+        Effects = effects,
     };
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)

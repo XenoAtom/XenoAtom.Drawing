@@ -203,8 +203,9 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
             }
             else if (command.Kind == PictureCommandKind.Picture)
             {
+                // A blend mode in it can change pixels outside of its bounds.
                 var picture = (Picture)content.Objects[command.Shape];
-                if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _visible).IsEmpty)
+                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _visible).IsEmpty)
                 {
                     Add(picture.Content, transform);
                 }

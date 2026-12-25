@@ -4,9 +4,9 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
-/// <summary>Layers with <see cref="LayerOptions.JoinsEdges"/>.</summary>
+/// <summary>Layers with <see cref="LayerOptions.IsSeamless"/>.</summary>
 [TestClass]
-public sealed class JoinedEdgesTests
+public sealed class SeamlessLayerTests
 {
     private const int Width = 160;
     private const int Height = 120;
@@ -14,7 +14,7 @@ public sealed class JoinedEdgesTests
     // The target has 16-bit floats.
     private const double Error = 0.002;
 
-    private static readonly LayerOptions s_joined = new() { JoinsEdges = true };
+    private static readonly LayerOptions s_seamless = new() { IsSeamless = true };
     private static readonly Rect32 s_view = new(0, 0, Width, Height);
     private static readonly RectF64 s_window = new(0, 0, Width, Height);
     private static readonly Color s_red = Color.FromLinear(1, 0, 0);
@@ -53,7 +53,7 @@ public sealed class JoinedEdgesTests
             var recorder = new PictureRecorder();
             Record(default);
             largestWithout = Math.Max(largestWithout, GetLargestGreen());
-            Record(s_joined);
+            Record(s_seamless);
             Assert.IsLessThanOrEqualTo(1e-6f, GetLargestGreen(), $"Offset {offset}");
 
             void Record(LayerOptions options)
@@ -87,7 +87,7 @@ public sealed class JoinedEdgesTests
             var opacity = (float)random.Next(0.3, 1);
             var samples = new Vector4D[Width * Height * 16];
             var isUnsure = new bool[Width * Height];
-            using (recorder.Layer(new LayerOptions { JoinsEdges = true, Opacity = opacity }))
+            using (recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = opacity }))
             {
                 for (var j = 0; j < 12; j++)
                 {
@@ -197,7 +197,7 @@ public sealed class JoinedEdgesTests
         var recorder = new PictureRecorder();
         recorder.FillRect(s_view, Colors.White);
         using (recorder.Clip(new RoundedRectF64(new(3.5, 3.5, Width - 3.5, Height - 3.5), 20)))
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true, Opacity = 0.8f }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = 0.8f }))
         {
             recorder.FillRect(s_view, new LinearGradient(new(0, 0), new(Width, Height), Colors.Yellow, Colors.Blue));
             recorder.FillEllipse(new(20.3, 10.2, 90, 80), Colors.Red.WithAlpha(0.5f));
@@ -208,7 +208,7 @@ public sealed class JoinedEdgesTests
                 using var layer = recorder.Layer(0.5f);
                 recorder.FillRect(new(5 + i * 38, 70, 35 + i * 38, 100), Colors.Purple);
                 recorder.FillRect(new(15 + i * 38, 80, 38 + i * 38, 112), Colors.Orange);
-                using var inner = recorder.Layer(new LayerOptions { JoinsEdges = true, Opacity = 0.5f });
+                using var inner = recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = 0.5f });
                 recorder.FillEllipse(new(6 + i * 38, 72, 30 + i * 38, 110), Colors.Lime);
                 recorder.FillEllipse(new(12 + i * 38, 82, 36 + i * 38, 110), Colors.Black);
             }
@@ -236,7 +236,7 @@ public sealed class JoinedEdgesTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         renderer.Layers.MaxPagesPerLevel = 1;
         var recorder = new PictureRecorder();
-        using (recorder.Layer(s_joined))
+        using (recorder.Layer(s_seamless))
         {
             for (var i = 0; i < 4; i++)
             {
@@ -271,7 +271,7 @@ public sealed class JoinedEdgesTests
         Record(new LayerOptions { Opacity = 0.9f });
         var expected = Draw(target, renderer, recorder);
         Assert.IsGreaterThan(500, expected.Count(static pixel => pixel.W > 0));
-        Record(new LayerOptions { Opacity = 0.9f, JoinsEdges = true });
+        Record(new LayerOptions { Opacity = 0.9f, IsSeamless = true });
         Compare(expected, Draw(target, renderer, recorder), Error, "Text");
 
         void Record(LayerOptions options)
@@ -292,7 +292,7 @@ public sealed class JoinedEdgesTests
         var source = new ThrowingSource();
         var glyphs = new GlyphRun(source, 20, [1], [new PointF64(10, 50)]);
         var recorder = new PictureRecorder();
-        using (recorder.Layer(s_joined))
+        using (recorder.Layer(s_seamless))
         {
             recorder.FillEllipse(s_window, Colors.Red);
             recorder.DrawGlyphs(glyphs, Colors.Blue);
@@ -357,7 +357,7 @@ public sealed class JoinedEdgesTests
             recorder.FillRect(s_view, Colors.White);
             if (hasLayer)
             {
-                using var layer = recorder.Layer(s_joined);
+                using var layer = recorder.Layer(s_seamless);
                 for (var i = 0; i < 3; i++)
                 {
                     recorder.FillEllipse(new(i * 20, 0, i * 20 + 80, Height), Colors.Red);
@@ -376,7 +376,7 @@ public sealed class JoinedEdgesTests
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var recorder = new PictureRecorder();
-        using (recorder.Layer(s_joined))
+        using (recorder.Layer(s_seamless))
         {
             foreach (var value in new[] { double.NaN, double.PositiveInfinity, double.MaxValue, 1e300, 1e9, 1e-300 })
             {

@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
-using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -24,7 +23,7 @@ internal static class PathWinding
     public static int GetWinding(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
     {
         // Polylines are at the start of a path, or it has none. To look for them between all verbs makes text slower, also in the same method.
-        return X86Base.IsSupported && VerbHelper.HasManyLines(verbs, 1) ? GetWindingOfPolylines(verbs, points, point) : GetWindingOfContours(verbs, points, point);
+        return VerbHelper.HasManyLines(verbs, 1) ? GetWindingOfPolylines(verbs, points, point) : GetWindingOfContours(verbs, points, point);
     }
 
     private static int GetWindingOfPolylines(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
@@ -230,22 +229,11 @@ internal struct WindingCounter(PointF64 point) : ILineSink
 
     public void AddLines(scoped ReadOnlySpan<PointF64> points)
     {
-        if (X86Base.IsSupported && !points.IsEmpty)
+        if (!points.IsEmpty)
         {
             Winding += PathWinding.GetLine(_last, points[0], point) + PathWinding.GetLines(points, point);
             _last = points[^1];
-            return;
         }
-
-        var last = _last;
-        var winding = 0;
-        foreach (var next in points)
-        {
-            winding += PathWinding.GetLine(last, next, point);
-            last = next;
-        }
-        _last = last;
-        Winding += winding;
     }
 
     public void EndContour(bool isClosed) => Winding += PathWinding.GetLine(_last, _start, point);

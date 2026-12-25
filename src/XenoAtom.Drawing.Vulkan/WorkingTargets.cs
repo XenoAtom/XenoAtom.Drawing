@@ -88,14 +88,14 @@ internal sealed class WorkingTarget : IDisposable
 {
     private readonly Texture? _depth;
 
-    /// <summary>Creates a target. One with several samples for each pixel has no depth.</summary>
-    public WorkingTarget(GraphicsDevice device, uint width, uint height, PixelFormat format, TextureSampleCount sampleCount = TextureSampleCount.Count1)
+    /// <summary>Creates a target. One with several samples for each pixel never has a depth.</summary>
+    public WorkingTarget(GraphicsDevice device, uint width, uint height, PixelFormat format, TextureSampleCount sampleCount = TextureSampleCount.Count1, bool hasDepth = true)
     {
         var description = TextureDescription.Texture2D(width, height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled, sampleCount);
         Texture = device.CreateTexture(description);
         try
         {
-            _depth = sampleCount == TextureSampleCount.Count1 ? device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil }) : null;
+            _depth = hasDepth && sampleCount == TextureSampleCount.Count1 ? device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil }) : null;
             Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, Texture));
         }
         catch
@@ -107,6 +107,8 @@ internal sealed class WorkingTarget : IDisposable
     }
 
     public Texture Texture { get; }
+
+    public bool HasDepth => _depth is not null;
 
     public Framebuffer Framebuffer { get; }
 

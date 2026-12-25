@@ -16,8 +16,9 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(1, default(LayerOptions).Opacity);
         Assert.AreEqual(1, new LayerOptions().Opacity);
         Assert.AreEqual(0, new LayerOptions { Opacity = 0 }.Opacity);
-        Assert.IsFalse(default(LayerOptions).JoinsEdges);
-        Assert.AreEqual(1, new LayerOptions { JoinsEdges = true }.Opacity);
+        Assert.IsFalse(default(LayerOptions).IsSeamless);
+        Assert.AreEqual(BlendMode.SourceOver, default(LayerOptions).BlendMode);
+        Assert.AreEqual(1, new LayerOptions { IsSeamless = true }.Opacity);
     }
 
     [TestMethod]
@@ -74,14 +75,14 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
-    public void ALayerWithJoinedEdges_IsRecorded()
+    public void ASeamlessLayer_IsRecorded()
     {
         var recorder = new PictureRecorder();
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true, Opacity = 2 }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = 2 }))
         {
             recorder.FillRect(s_rect, Colors.Red);
             recorder.FillRect(s_rect, Colors.Blue);
-            Assert.IsTrue(recorder.Content.GetLayer(recorder.Content.Commands[0]).JoinsEdges);
+            Assert.IsTrue(recorder.Content.GetLayer(recorder.Content.Commands[0]).Style.IsSeamless);
         }
         using (recorder.Layer(0.5f))
         {
@@ -90,14 +91,115 @@ public sealed class LayerRecordingTests
         }
 
         // A single shape has no other one to join.
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
         {
             recorder.FillRect(s_rect, Colors.Red);
         }
         var content = recorder.Finish().Content;
         Assert.AreEqual("Layer, Layer, Rect", GetKinds(content));
-        Assert.AreEqual((1f, true), (content.Commands[0].Opacity, content.GetLayer(content.Commands[0]).JoinsEdges));
-        Assert.IsFalse(content.GetLayer(content.Commands[1]).JoinsEdges);
+        Assert.AreEqual((1f, true), (content.Commands[0].Opacity, content.GetLayer(content.Commands[0]).Style.IsSeamless));
+        Assert.IsFalse(content.GetLayer(content.Commands[1]).Style.IsSeamless);
+    }
+
+    [TestMethod]
+    public void AMode_IsRecordedWithItsEffects()
+    {
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            var picture = Record(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                recorder.FillRect(s_rect, Colors.Red);
+            });
+            if (mode is BlendMode.SourceOver or BlendMode.Destination)
+            {
+                // The one is a shape without its layer, and the other one changes nothing.
+                Assert.AreEqual((mode == BlendMode.SourceOver ? "Rect" : "", PictureEffects.None), (GetKinds(picture.Content), picture.Effects), $"{mode}");
+                continue;
+            }
+            var hasContent = mode != BlendMode.Clear;
+            Assert.AreEqual("Layer", GetKinds(picture.Content), $"{mode}");
+            Assert.AreEqual(mode.GetEffects(), picture.Effects, $"{mode}");
+            Assert.AreEqual(hasContent ? s_rect : default, picture.Bounds, $"{mode}");
+            ref readonly var layer = ref picture.Content.GetLayer(picture.Content.Commands[0]);
+            Assert.AreEqual((mode, hasContent ? "Rect" : ""), (layer.Style.BlendMode, GetKinds(picture.Content.GetContent(layer))), $"{mode}");
+
+            // A picture does the same as its commands, and a layer around it hides what it does.
+            Assert.AreEqual(mode.GetEffects(), Record(recorder => recorder.Draw(picture)).Effects, $"{mode}");
+            var group = Record(recorder =>
+            {
+                using var layer = recorder.Layer(1);
+                recorder.Draw(picture);
+            });
+            Assert.AreEqual((hasContent ? "Layer" : "", PictureEffects.None), (GetKinds(group.Content), group.Effects), $"{mode}"); // An empty group stays empty
+        }
+    }
+
+    [TestMethod]
+    [DataRow((BlendMode)(-1))]
+    [DataRow((BlendMode)28)]
+    [DataRow((BlendMode)int.MaxValue)]
+    public void AModeThatDoesNotExist_IsSourceOver(BlendMode mode) => Assert.AreEqual("Rect", GetKinds(Record(recorder =>
+    {
+        using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+        recorder.FillRect(s_rect, Colors.Red);
+    }).Content));
+
+    [TestMethod]
+    public void AnEmptyLayer_IsRecordedIfItChangesSomething()
+    {
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            var expected = mode.ReachesOut() ? "Layer" : "";
+            Assert.AreEqual(expected, GetKinds(Record(recorder => recorder.Layer(new LayerOptions { BlendMode = mode }).Dispose()).Content), $"{mode}");
+
+            // Nobody sees its content, but it is there.
+            var hidden = Record(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode, Opacity = 0 });
+                recorder.FillRect(s_rect, Colors.Red);
+            });
+            Assert.AreEqual(expected, GetKinds(hidden.Content), $"{mode}");
+            Assert.IsTrue(hidden.Bounds.IsEmpty, $"{mode}");
+            Assert.AreEqual(expected == "", hidden == Picture.Empty, $"{mode}");
+            Assert.AreEqual(expected == "" ? "" : "Picture", GetKinds(Record(recorder => recorder.Draw(hidden)).Content), $"{mode}");
+
+            // Nothing can change in an empty clip.
+            Assert.AreEqual("", GetKinds(Record(recorder =>
+            {
+                using var clip = recorder.Clip(RectF64.Empty);
+                recorder.Layer(new LayerOptions { BlendMode = mode }).Dispose();
+                recorder.Draw(hidden);
+            }).Content), $"{mode}");
+        }
+    }
+
+    [TestMethod]
+    public void ALayerAroundAMode_IsAGroup()
+    {
+        // The mode only sees what is in the layer around it, so this must stay, also if it has no opacity. The next one has nothing to hide.
+        var content = Record(recorder =>
+        {
+            using (recorder.Layer(1))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                using var inner = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply });
+                recorder.FillRect(s_rect, Colors.Blue);
+                recorder.FillRect(s_rect, Colors.Lime);
+            }
+            using (recorder.Layer(1))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                using var inner = recorder.Layer(0.5f);
+                recorder.FillRect(s_rect, Colors.Blue);
+                recorder.FillRect(s_rect, Colors.Lime);
+            }
+        }).Content;
+        Assert.AreEqual("Layer, Rect, Layer", GetKinds(content));
+        Assert.AreEqual(PictureEffects.None, content.Effects);
+        ref readonly var layer = ref content.GetLayer(content.Commands[0]);
+        Assert.AreEqual(PictureEffects.Blends, layer.Style.Effects);
+        Assert.AreEqual("Rect, Layer", GetKinds(content.GetContent(layer)));
     }
 
     [TestMethod]
@@ -432,12 +534,29 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(new RectF64(0, 0, 150, 150), recorder.Bounds);
         Assert.AreEqual("Layer", GetKinds(recorder.Content));
 
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
         {
             recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(70, 0), new(30, 100), new(0, 100)).Build(), Colors.Teal);
             recorder.Fill(new PathBuilder().AddPolygon(new(70, 0), new(100, 0), new(100, 100), new(30, 100)).Build(), Colors.Orange);
         }
         Assert.AreEqual("Layer, Layer", GetKinds(recorder.Content));
+
+        var list = recorder.Finish();
+        recorder.FillRect(new RectF64(0, 0, 200, 100), Colors.Gold);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+        {
+            recorder.FillEllipse(new RectF64(20, 20, 120, 80), Colors.LightSkyBlue);
+        }
+        using (recorder.Clip(new RectF64(0, 0, 200, 300)))
+        using (recorder.Layer(1))
+        {
+            recorder.Draw(list);
+            using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn }))
+            {
+                recorder.FillRect(new RectF64(0, 0, 200, 300), new LinearGradient(new(0, 250), new(0, 300), Colors.Black, Colors.Transparent));
+            }
+        }
+        Assert.AreEqual("Rect, Layer, Layer", GetKinds(recorder.Content));
     }
 
     private static string GetKinds(PictureContent content) => string.Join(", ", content.Commands.ToArray().Select(command => command.Kind));

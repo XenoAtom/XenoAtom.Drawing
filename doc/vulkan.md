@@ -50,7 +50,7 @@ Glyphs are kept once for all texts. They are found again by the `GlyphSource` ob
 - **Small glyphs** are images: up to 64 pixels for the size of the font, in a text that is upright or turned by quarters. Their places are rounded, to quarters of a pixel along the line and to whole pixels across it. So a letter has four images at most for each size, orientation, fit and subpixel order, and all lines of a text look the same. If a text scrolls by parts of a pixel, its lines jump by a pixel, each at another moment. This is one more reason to round the scroll position.
 - **Larger glyphs, and the ones of a text with another rotation,** have tiles like a path, at their exact place.
 
-**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and outlines as paths with a color or a gradient. An outline in another one is a clip. Small ones have their places rounded like the letters beside them. A transparent text makes each of them transparent as a whole, in a [layer](#layers) if it has several parts. Nothing is recorded again for another opacity, so a text with emoji can fade. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
+**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and outlines as paths with a color or a gradient. An outline in another one is a clip, and a group with a [blend mode](layers.md#blend-modes) or inside of an outline is a [layer](#layers). Small ones have their places rounded like the letters beside them. A transparent text makes each of them transparent as a whole, in a [layer](#layers) if it has several parts. Nothing is recorded again for another opacity, so a text with emoji can fade. Their gradients change in linear light in every frame, and their parts are blended like all other shapes, also with `BlendSpace.EncodedSrgb`. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
 
 When the same `GlyphRun` object comes back, the renderer can keep the list of its images and copy it on later frames, also after a move by whole pixels. This is for runs of up to 1,024 glyphs whose images all fit in the atlas.
 
@@ -68,7 +68,7 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 - The textures have up to 256 MB. Beyond that, the images that nobody has drawn for the longest time leave, but never those of the frame.
 - The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
 
-**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. A thread of the thread pool creates the other pipelines meanwhile, so the first gradient or image does not stop an animation.
+**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
 
 ## Layers
 
@@ -76,8 +76,15 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 
 - A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
 - Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
-- A layer with [joined edges](layers.md#shapes-that-share-an-edge) is drawn in parts of at most 2048 × 1024 pixels into a texture with 4 samples for each pixel, one part after the other. All of them share this texture, which needs up to 64 MB. Each part is drawn 4 times with other samples, because some devices have no more than 4 for a pixel, and changes the target 8 times.
+- A [seamless layer](layers.md#shapes-that-share-an-edge) is drawn in parts of at most 2048 × 1024 pixels into a texture with 4 samples for each pixel, one part after the other. All of them share this texture, which needs up to 64 MB. Each part is drawn 4 times with other samples, because some devices have no more than 4 for a pixel, and changes the target 8 times.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
+
+**[Blend modes](layers.md#blend-modes)** have a price that depends on the mode:
+
+- **A picture that has one outside of any layer** is drawn into a texture of the size of the target first, with 16-bit floats, and has no LCD text. Put a layer with an opacity of 1 around the part that needs the mode, and the rest of the picture is drawn as before.
+- **The modes up to `Screen`, and `Exclusion`, are mixed by the GPU itself**, and cost as much as a layer without a mode. If the device cannot mix with two colors of a shader, `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` and `Multiply` belong to the others.
+- **The others read what is below them.** The GPU cannot do this while it draws, so the target is interrupted, and the pixels of the layer are copied. Layers beside each other share one interruption, and layers on top of each other need one each. If nothing was drawn below them yet, they need none.
+- In a seamless layer, each mode interrupts it.
 
 ## Recordings
 
@@ -161,7 +168,7 @@ An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The cove
 - Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
 - Where the edge of a shape and the edge of a clip meet in one pixel, 16 samples say how much of the one is in the other. Their mean error is 0.02, and the largest 0.13. A clip that is a straight rectangle is exact, and so is a shape in a clip with the same path and matrix.
 
-Two shapes that share an edge are blended one after the other, as in every renderer that does not keep samples: a little of the background shines through between them. Draw one shape a little below the other, put both into one path, or into a [layer that joins its edges](layers.md#shapes-that-share-an-edge).
+Two shapes that share an edge are blended one after the other, as in every renderer that does not keep samples: a little of the background shines through between them. Draw one shape a little below the other, put both into one path, or into a [seamless layer](layers.md#shapes-that-share-an-edge).
 
 ## Limits
 
@@ -171,10 +178,11 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips that are not straight rectangles is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely inside of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A clip by a path needs 8 bytes for each square of 16 × 16 pixels in its bounds, also for the empty ones. If all new ones of a frame need more than 32 MB, what is in the last ones is not drawn in this frame.
-- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. The pixels of a layer with joined edges count four times. What is deeper or beyond that is not drawn.
+- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. The pixels of a seamless layer count four times. What is deeper or beyond that is not drawn.
+- Blend modes can interrupt a frame 256 times after each other. In layers beside each other, they do so together, and hundreds of them count as one. What needs one more is not drawn.
 - A frame has at most as many gradients, images and layers as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
 - A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.
-- An image is not drawn if the GPU has no memory for it, and neither is a layer. The rest of the frame is there, and the next frame tries again.
+- An image is not drawn if the GPU has no memory for it, and neither is a layer or what needs a copy of the pixels below it. The rest of the frame is there, and the next frame tries again.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 
 A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.

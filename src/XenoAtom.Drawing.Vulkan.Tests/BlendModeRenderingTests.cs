@@ -1,0 +1,756 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>What the blend modes of layers do to the pixels below them.</summary>
+[TestClass]
+public sealed class BlendModeRenderingTests
+{
+    private const int Width = 96;
+    private const int Height = 64;
+
+    // What is stored in a page is wrong by as much.
+    private const double HalfError = 1.0 / 2048;
+
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+    private static readonly RectF64 s_everything = new(-1000, -1000, 1000, 1000);
+    private static readonly BlendMode[] s_modes = Enum.GetValues<BlendMode>();
+    private static readonly Color s_below = Color.FromLinear(0.2f, 0.7f, 0.4f, 0.8f);
+
+    [TestMethod]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, BlendSpace.EncodedSrgb, true, 4, true)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, BlendSpace.EncodedSrgb, false, 1, false)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, BlendSpace.Linear, true, 1, true)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, BlendSpace.Linear, false, 4, false)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, true, 4, true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, false, 1, false)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.EncodedSrgb, true, 1, false)]
+    public void RandomTrees_AreTheSameAsTheReference(PixelFormat format, BlendSpace blendSpace, bool hasDepth, int maxPages, bool hasSecondColor)
+    {
+        // The recorder and a reference with double get the same shapes. The ones of the reference are rectangles, whose coverage is exact.
+        using var target = new GpuTarget(Width, Height, hasDepth, format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        renderer.Layers.MaxPagesPerLevel = maxPages;
+        renderer.Layers.MaxSizeWithSamples = maxPages == 1 ? new(40, 25) : new(64, 64);
+        var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
+        var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
+        var random = new RandomNumbers(maxPages + (isEncoded ? 10 : 0) + (isFloat ? 20 : 0));
+        var (mostPasses, direct, uses) = (0, 0, new Dictionary<(BlendMode, BlendWay), int>());
+        for (var i = 0; i < 80; i++)
+        {
+            // Some more pictures get the errors of a page on purpose. They say how far a small error can go: some modes divide by small numbers.
+            var recorder = new PictureRecorder();
+            var pictures = CreatePictures();
+            var hasModesInFrame = random.NextInt(3) > 0;
+            Fill(recorder, pictures, s_everything, s_everything, Color.FromLinear(0.2f, 0.7f, 0.4f, random.NextInt(2) == 0 ? 1 : 0.5f));
+            var left = 30;
+            AddNodes(recorder, pictures, s_everything, 0, isJoined: false);
+
+            var options = new RenderOptions { BlendSpace = blendSpace };
+            var pixels = isFloat ? target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options))
+                : Array.ConvertAll(target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)), ReadPixel);
+            mostPasses = Math.Max(mostPasses, renderer.Layers.Passes.Length);
+            foreach (ref readonly var pass in renderer.Layers.Passes)
+            {
+                direct += renderer.Layers.Passes.Length == 1 ? 1 : 0;
+                foreach (ref readonly var use in renderer.Layers.GetUses(pass))
+                {
+                    Assert.IsFalse(use.IsLeftOut);
+                    uses[(use.Mode, use.Way)] = uses.GetValueOrDefault((use.Mode, use.Way)) + 1;
+                }
+            }
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                // In the numbers of sRGB, so that an error is as large as it looks.
+                var expected = EncodeResult(pictures[0][j]);
+                var allowed = pictures.Skip(1).Max(picture => Vector4D.GetError(EncodeResult(picture[j]), expected));
+                var actual = isFloat ? Encode(pixels[j]) : (Vector4D)pixels[j]; // A target with floats has linear light
+                Assert.IsLessThanOrEqualTo(0.6 + allowed * 255 * 3, Vector4D.GetError(expected, actual) * 255, $"Tree {i}, pixel {j % Width}, {j / Width}: {actual} instead of {expected}");
+            }
+
+            void AddNodes(PictureRecorder recorder, Vector4D[][] pictures, RectF64 clip, int depth, bool isJoined)
+            {
+                for (var count = 1 + random.NextInt(5); count > 0 && left > 0; count--)
+                {
+                    left--;
+                    var rect = CreateRect(isJoined);
+                    switch (random.NextInt(6))
+                    {
+                        case 0 when depth < 5:
+                            using (recorder.Clip(rect))
+                            {
+                                AddNodes(recorder, pictures, RectF64.Intersect(clip, rect), depth + 1, isJoined);
+                            }
+                            break;
+                        case 1 or 2 or 3 when depth < 5:
+                            // A layer that changes nothing is none, so a clip cuts each of its shapes. An opacity of almost 1 keeps it.
+                            var options = new LayerOptions
+                            {
+                                Opacity = random.NextInt(2) == 0 ? MathF.BitDecrement(1) : (float)random.Next(0.1, 1),
+                                BlendMode = depth > 0 || hasModesInFrame ? s_modes[random.NextInt(s_modes.Length)] : BlendMode.SourceOver,
+                                IsSeamless = random.NextInt(4) == 0,
+                            };
+                            if (isFloat && options.BlendMode == BlendMode.Plus)
+                            {
+                                options = options with { BlendMode = BlendMode.Xor }; // More light than 1 has a test of its own
+                            }
+
+                            // Some are empty, and some have one shape.
+                            var layers = CreatePictures();
+                            using (recorder.Layer(options))
+                            {
+                                switch (random.NextInt(6))
+                                {
+                                    case 0:
+                                        break;
+                                    case 1 or 2:
+                                        Fill(recorder, layers, random.NextInt(2) == 0 ? s_everything : CreateRect(isJoined || options.IsSeamless), s_everything, CreateColor());
+                                        break;
+                                    default:
+                                        AddNodes(recorder, layers, s_everything, depth + 1, isJoined || options.IsSeamless);
+                                        break;
+                                }
+                            }
+                            for (var j = 0; j < pictures.Length; j++)
+                            {
+                                for (var k = 0; k < layers[j].Length; k++)
+                                {
+                                    Blend(j, ref pictures[j][k], layers[j][k] * options.Opacity, options.BlendMode, GetCoverage(clip, k));
+                                }
+                            }
+                            break;
+                        default:
+                            Fill(recorder, pictures, rect, clip, CreateColor());
+                            break;
+                    }
+                }
+            }
+        }
+
+        // Each mode was mixed in all ways that it has here.
+        foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination) && !(isFloat && mode == BlendMode.Plus)))
+        {
+            Assert.IsTrue(uses.ContainsKey((mode, BlendUse.GetWay(mode, renderer.HasSecondColor))), $"{mode}");
+        }
+        Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
+        Assert.IsGreaterThan(0, direct);
+
+        static Vector4D[][] CreatePictures() => [.. Enumerable.Range(0, 5).Select(_ => new Vector4D[Width * Height])];
+
+        static Vector4 ReadPixel(ulong pixel) => new Vector4(pixel & 0xFFFF, pixel >> 16 & 0xFFFF, pixel >> 32 & 0xFFFF, pixel >> 48) / 0xFFFF;
+
+        Vector4D EncodeResult(Vector4D color) => isEncoded ? color : Encode(color);
+
+        RectF64 CreateRect(bool isWhole)
+        {
+            var rect = RectF64.FromPoints(new(random.Next(-20, Width + 20), random.Next(-20, Height + 20)), new(random.Next(-20, Width + 20), random.Next(-20, Height + 20)));
+            return isWhole || random.NextInt(3) == 0 ? (RectF64)rect.RoundOut() : rect;
+        }
+
+        Color CreateColor() => Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(2) == 0 ? 1 : (float)random.Next(0, 1));
+
+        void Fill(PictureRecorder recorder, Vector4D[][] pictures, RectF64 rect, RectF64 clip, Color color)
+        {
+            recorder.FillRect(rect, color);
+            var source = isEncoded ? GetEncoded(color) : (Vector4D)color.ToPremultiplied();
+            var visible = RectF64.Intersect(rect, clip);
+            for (var i = 0; i < pictures.Length; i++)
+            {
+                for (var j = 0; j < pictures[i].Length; j++)
+                {
+                    Blend(i, ref pictures[i][j], source, BlendMode.SourceOver, GetCoverage(visible, j));
+                }
+            }
+        }
+
+        void Blend(int picture, ref Vector4D pixel, Vector4D source, BlendMode mode, double coverage)
+        {
+            if (coverage == 0)
+            {
+                return;
+            }
+            pixel = Mix(pixel, source, mode, coverage, isClipped: !isFloat);
+            if (picture > 0)
+            {
+                pixel = new(pixel.X * CreateError(), pixel.Y * CreateError(), pixel.Z * CreateError(), Math.Min(pixel.W * CreateError(), 1));
+            }
+        }
+
+        double CreateError() => 1 + (random.NextInt(2) * 2 - 1) * HalfError;
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AModeWithoutContent_StillChangesWhatIsBelow(bool hasSecondColor)
+    {
+        // The layer is empty, or what is in it is outside of the window or of the clip, or has no opacity.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        var clip = new RectF64(10, 8, 40.5, 30);
+        foreach (var mode in s_modes)
+        {
+            var options = new LayerOptions { BlendMode = mode, Opacity = MathF.BitDecrement(1) }; // With 1, SourceOver has no layer
+            foreach (var (name, content) in new (string, Action<PictureRecorder>)[]
+                     {
+                         ("Empty", recorder => recorder.Layer(options).Dispose()),
+                         ("Outside of the window", recorder => AddLayer(recorder, options, new(-500, -500, -400, -400))),
+                         ("Outside of the clip", recorder => AddLayer(recorder, options, new(60, 40, 80, 50))),
+                         ("Without opacity", recorder => AddLayer(recorder, options with { Opacity = 0 }, clip)),
+                         ("Partly", recorder => AddLayer(recorder, options, new(20, 20, 70, 25))),
+                     })
+            {
+                foreach (var isPicture in new[] { false, true })
+                {
+                    var pixels = Draw(target, renderer, recorder =>
+                    {
+                        recorder.FillRect(new(4, 4, 90, 60), s_below);
+                        using var scope = recorder.Clip(clip);
+                        if (isPicture)
+                        {
+                            // The picture around it knows it too. Moved, and again by a second one.
+                            var picture = Record(content);
+                            recorder.Draw(Record(recorder => recorder.Draw(picture, Matrix3x2F64.CreateTranslation(-300, 0))), Matrix3x2F64.CreateTranslation(300, 0));
+                        }
+                        else
+                        {
+                            content(recorder);
+                        }
+                    });
+                    for (var i = 0; i < pixels.Length; i++)
+                    {
+                        var below = (Vector4D)s_below.ToPremultiplied() * GetCoverage(new(4, 4, 90, 60), i);
+                        var source = name == "Partly" ? (Vector4D)Colors.Blue.ToPremultiplied() * GetCoverage(new(20, 20, 70, 25), i) : default;
+                        Check(Mix(below, source, mode, GetCoverage(clip, i), isClipped: false), pixels[i], 0.001, $"{mode}, {name}, picture: {isPicture}, pixel {i % Width}, {i / Width}");
+                    }
+                }
+            }
+        }
+
+        static void AddLayer(PictureRecorder recorder, LayerOptions options, RectF64 rect)
+        {
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(rect, Colors.Red);
+            recorder.FillRect(rect, Colors.Blue);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void OneShape_LooksTheSameAsItsPage(bool hasSecondColor, bool hasClip)
+    {
+        // A second shape that nobody sees keeps the page.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Colors.Red, Colors.Blue.WithAlpha(0.3f));
+        var image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i * 41 + 50);
+            }
+        });
+        var path = new PathBuilder().AddPolygon(new(5, 60), new(48, 3), new(90, 50)).Build();
+        var directModes = new HashSet<BlendMode>();
+        var clipRect = new RoundedRectF64(new(8, 6, 85.5, 55), 12);
+        var clipCoverage = BlendModeRenderingTests.Draw(target, renderer, recorder =>
+        {
+            using var clip = recorder.Clip(clipRect);
+            recorder.FillRect(s_everything, Colors.White);
+        });
+        foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination)))
+        {
+            foreach (var (name, reachesAll, draw) in new (string, bool, Action<PictureRecorder>)[]
+                     {
+                         ("Color", true, recorder => recorder.FillRect(s_everything, Colors.Orange.WithAlpha(0.7f))),
+                         ("Gradient", true, recorder => recorder.FillRect(s_everything, gradient)),
+                         ("Image", true, recorder => recorder.DrawImage(image, new RectF64(-3.5, -4, Width + 3, Height + 5.5))),
+                         ("Rect", false, recorder => recorder.FillRect(new(10.5, 10.25, 80, 50.5), Colors.Orange)),
+                         ("Path", false, recorder => recorder.Fill(path, gradient)),
+                         ("Ellipse", false, recorder => recorder.FillEllipse(new(20.5, 10, 70, 50), Colors.Orange.WithAlpha(0.7f))),
+                         ("Stroke", false, recorder => recorder.StrokeRect(new(20.5, 10, 70, 50), new Stroke(5), gradient)),
+                         ("Turned", false, recorder => recorder.FillRect(new(-30, -30, 60, 41), Colors.Orange, Matrix3x2F64.CreateRotation(0.3))), // Its corner is not near the edge of a pixel, or the formula reaches beyond the bounds
+                     })
+            {
+                var isDirect = Draw(isAlone: true, out var simple);
+                Assert.AreEqual(mode == BlendMode.Clear, Draw(isAlone: false, out var complete), $"{mode}, {name}"); // Its content does not matter
+                Assert.AreEqual(mode == BlendMode.Clear || reachesAll || !mode.ReachesOut(), isDirect, $"{mode}, {name}");
+                if (isDirect)
+                {
+                    directModes.Add(mode);
+                }
+                for (var i = 0; i < simple.Length; i++)
+                {
+                    // Where an edge of the clip and one of the shape can be in one pixel, only the single draw knows both of them.
+                    if (hasClip && !reachesAll && clipCoverage[i].W is > 0 and < 1)
+                    {
+                        continue;
+                    }
+                    Check(complete[i], simple[i], 0.004, $"{mode}, {name}, pixel {i % Width}, {i / Width}");
+                }
+
+                bool Draw(bool isAlone, out Vector4[] pixels)
+                {
+                    pixels = BlendModeRenderingTests.Draw(target, renderer, recorder =>
+                    {
+                        recorder.FillRect(new(4, 4, 90, 60), s_below);
+                        using var clip = hasClip ? recorder.Clip(clipRect) : default;
+                        using var layer = recorder.Layer(new LayerOptions { BlendMode = mode, Opacity = 0.8f });
+                        draw(recorder);
+                        if (!isAlone)
+                        {
+                            recorder.FillRect(s_everything, Colors.Black.WithAlpha(1e-6f));
+                        }
+                    });
+                    return renderer.Layers.Passes.ToArray().All(pass => pass.Page is null);
+                }
+            }
+        }
+        Assert.HasCount(s_modes.Length - 2, directModes);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void APathWithAMode_ChangesNothingBesideIt(bool hasSecondColor)
+    {
+        // The path ends inside of its last tiles. What is below them, but not below the path, stays.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        var path = new PathBuilder().AddPolygon(new(4, 4), new(70, 4), new(80, 24), new(4, 24)).Build();
+        var wrong = new List<string>();
+        foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination) && !mode.ReachesOut()))
+        {
+            var pixels = Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                recorder.Fill(path, Colors.Orange);
+            });
+            AddWrongPixels(wrong, mode.ToString(), pixels, new Rect32(4, 4, 80, 24), _ => s_below.ToPremultiplied());
+        }
+        Assert.IsEmpty(wrong, string.Join("\n", wrong));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TwoPathsWithAMode_DoNotChangeEachOther(bool hasSecondColor)
+    {
+        // Nothing of the second path is near the first one, so they share a pass and its copies. But its last tiles reach over the first one.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        var first = new PathBuilder().AddPolygon(new(4, 33), new(70, 33), new(80, 60), new(4, 60)).Build();
+        var second = new PathBuilder().AddPolygon(new(4, 4), new(70, 4), new(80, 24), new(4, 24)).Build();
+        var wrong = new List<string>();
+        foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination) && !mode.ReachesOut()))
+        {
+            foreach (var hasBackground in (bool[])[true, false])
+            {
+                var alone = DrawPaths(first);
+                var passes = renderer.Layers.Passes.Length;
+                var both = DrawPaths(first, second);
+                Assert.AreEqual(passes, renderer.Layers.Passes.Length, $"{mode}, {hasBackground}");
+                AddWrongPixels(wrong, $"{mode}, {hasBackground}", both, new Rect32(4, 4, 80, 24), i => alone[i]);
+
+                Vector4[] DrawPaths(params ReadOnlySpan<GeometryPath> paths)
+                {
+                    var recorder = new PictureRecorder();
+                    if (hasBackground)
+                    {
+                        recorder.FillRect(s_view, s_below);
+                    }
+                    foreach (var path in paths)
+                    {
+                        using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                        recorder.Fill(path, Colors.Orange);
+                    }
+                    return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                }
+            }
+        }
+        Assert.IsEmpty(wrong, string.Join("\n", wrong));
+    }
+
+    [TestMethod]
+    public void RandomPathsWithAMode_ChangeNothingBesideThem()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(5);
+        var wrong = new List<string>();
+        for (var i = 0; i < 600; i++)
+        {
+            // Some are in a clip that ends between two pixels, which divides the coverage by its share, and some in a clip with tiles of its own.
+            var points = new PointF64[5];
+            foreach (ref var point in points.AsSpan())
+            {
+                point = new(random.Next(5, 65), random.Next(5, 45));
+            }
+            var path = new PathBuilder().AddPolygon(points).Build();
+            var pixels = path.Bounds.RoundOut();
+            var clip = new RectF64(pixels.Left - random.Next(0, 4), pixels.Top - random.Next(0, 4), pixels.Right + random.Next(0, 12), pixels.Bottom + random.Next(0, 12));
+            var clipPath = new PathBuilder().AddPolygon(new(clip.Left + random.Next(0, 9), clip.Top), new(clip.Right, clip.Top), new(clip.Right, clip.Bottom), new(clip.Left, clip.Bottom)).Build();
+            var actual = Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                using var scope = (i % 3) switch { 0 => default, 1 => recorder.Clip(clip), _ => recorder.Clip(clipPath) };
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Darken });
+                recorder.Fill(path, Colors.Orange);
+            });
+            AddWrongPixels(wrong, $"Path {i}", actual, pixels, _ => s_below.ToPremultiplied());
+        }
+        Assert.IsEmpty(wrong, $"{wrong.Count} wrong paths\n" + string.Join("\n", wrong.Take(4)));
+    }
+
+    [TestMethod]
+    public void APicture_IsNoGroup_AndALayerIsOne()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var mode in s_modes.Where(mode => mode is not BlendMode.Destination))
+        {
+            Action<PictureRecorder> content = recorder =>
+            {
+                recorder.FillRect(new(20, 0, 50, Height), Color.FromLinear(0.9f, 0.1f, 0.5f, 0.6f));
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                recorder.FillRect(new(0, 0, 60, 30), Color.FromLinear(0.5f, 0.3f, 0.8f, 0.9f));
+                recorder.FillRect(new(0, 0, 40, 30), Color.FromLinear(0.2f, 0.8f, 0.4f));
+            };
+            var picture = Record(content);
+            var alone = Draw(target, renderer, content);
+            var expected = Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                content(recorder);
+            });
+            CollectionAssert.AreEqual(expected, Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                recorder.Draw(picture);
+            }), $"{mode}");
+
+            var group = Draw(target, renderer, recorder =>
+            {
+                recorder.FillRect(s_view, s_below);
+                using var layer = recorder.Layer(1);
+                recorder.Draw(picture);
+            });
+            for (var i = 0; i < group.Length; i++)
+            {
+                Check(Mix(s_below.ToPremultiplied(), alone[i], BlendMode.SourceOver, 1, isClipped: false), group[i], 0.001, $"{mode}, pixel {i % Width}, {i / Width}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void WhatWasInTheTarget_IsNotBelowThePicture(PixelFormat format)
+    {
+        // A hole in the picture shows the target, and all modes work as over nothing.
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 60, Height), Color.FromLinear(1, 0, 0));
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOut }))
+        {
+            recorder.FillRect(new(20, 0, Width, Height), Colors.Black);
+        }
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+        {
+            recorder.FillRect(new(40, 0, 80, Height), Color.FromLinear(0, 0, 1));
+        }
+        var background = new RgbaFloat(0, 1, 0, 1);
+        var pixels = format == PixelFormat.R32_G32_B32_A32_Float ? target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), background)
+            : Array.ConvertAll(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, default), background), pixel => new Vector4(pixel & 255, pixel >> 8 & 255, pixel >> 16 & 255, pixel >> 24) / 255);
+        Vector4 red = new(1, 0, 0, 1), green = new(0, 1, 0, 1), blue = new(0, 0, 1, 1);
+        CollectionAssert.AreEqual(new[] { red, green, blue, green }, new[] { pixels[10], pixels[30], pixels[60], pixels[90] });
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, 1.5f)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, 1f)]
+    public void Plus_IsLimitedAfterTheSum(PixelFormat format, float largest)
+    {
+        // Half of a pixel adds half of the light. A target with more light than 1 keeps it, but no alpha is more than 1.
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, Color.FromLinear(0.75f, 0.25f, 0));
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Plus }))
+        {
+            recorder.FillRect(new(10, 10, 20.5, 20), Color.FromLinear(0.75f, 0.25f, 0.5f));
+        }
+
+        // The sum is taken away again, and shows what was there.
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+        {
+            recorder.FillRect(s_view, Color.FromLinear(0.5f, 0.5f, 0.5f));
+        }
+        var options = new RenderOptions { BlendSpace = format == PixelFormat.R32_G32_B32_A32_Float ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
+        if (options.BlendSpace == BlendSpace.Linear)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            Check(new(largest / 2, 0.25, 0.25, 1), pixels[15 * Width + 15], 0.001, "Inside");
+            Check(new(0.5625, 0.1875, 0.125, 1), pixels[15 * Width + 20], 0.001, "Edge");
+            Check(new(0.375, 0.125, 0, 1), pixels[15 * Width + 30], 0.001, "Outside");
+        }
+        else
+        {
+            // 0.75 as light is more than 0.5 as a number of sRGB, so the sum is limited to 1 before it is multiplied.
+            var pixels = target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            var half = Color.FromLinear(0.5f, 0.5f, 0.5f).ToSrgbF32().Red;
+            Assert.AreEqual(half * largest, (pixels[15 * Width + 15] & 0xFFFF) / 65535f, 0.001f);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendMode.Overlay, 2, 3)]
+    [DataRow(BlendMode.Screen, 1, 1)]
+    public void OnlyShapesOnTopOfEachOther_NeedACopyEach(BlendMode mode, int passesBesideEachOther, int passesOnTop)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        Assert.AreEqual(passesBesideEachOther, CountPasses(new(0, 0, 30, 60), new(33, 0, 60, 60), new(65, 0, 90, 30)));
+        Assert.AreEqual(passesOnTop, CountPasses(new(0, 0, 30, 60), new(20, 0, 60, 60), new(65, 0, 90, 30)));
+
+        // Nothing is below them.
+        Assert.AreEqual(1, CountPasses(new(0, 0, 30, 60), new(33, 0, 60, 60), new(65, 0, 90, 30), hasBackground: false));
+
+        int CountPasses(RectF64 first, RectF64 second, RectF64 third, bool hasBackground = true)
+        {
+            Draw(target, renderer, recorder =>
+            {
+                if (hasBackground)
+                {
+                    recorder.FillRect(s_view, s_below);
+                }
+                foreach (var rect in (ReadOnlySpan<RectF64>)[first, second, third])
+                {
+                    using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                    recorder.FillRect(rect, Colors.Orange);
+                }
+            });
+            return renderer.Layers.Passes.Length;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(0, "Page")]
+    [DataRow(1, "Copy")]
+    [DataRow(2, "Both")]
+    public void ModesWithoutMemory_AreNotDrawn(int failing, string name)
+    {
+        // The copy has no depth, so it is the first color texture of a frame: the pages come after it.
+        var textures = new List<Texture>();
+        var isFailing = false;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (resource is Texture { Format: PixelFormat.R16_G16_B16_A16_Float } texture)
+                {
+                    textures.Add(texture);
+                    var isCopy = textures.Count == 2; // After the working target
+                    if (isFailing && textures.Count > 1 && (failing == 2 || isCopy == (failing == 1)))
+                    {
+                        throw new GraphicsException("There is no memory.");
+                    }
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
+        using var other = new VulkanRenderer(device);
+        var all = Draw(target, other, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true));
+        Assert.HasCount(4, textures);
+
+        // The layer needs a page and a copy, the shape only a copy, and the mask only a page. Both pages do not fit into one texture.
+        var expected = Draw(target, other, recorder => Record(recorder, hasLayer: false, hasShape: failing == 0, hasMask: failing == 1));
+        CollectionAssert.AreNotEqual(all, expected);
+        using var renderer = new VulkanRenderer(device);
+        textures.Clear();
+        isFailing = true;
+        var actual = Draw(target, renderer, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true));
+        for (var i = 0; i < actual.Length; i++)
+        {
+            Check(expected[i], actual[i], 0.0005, $"{name}, pixel {i % Width}, {i / Width}"); // Without modes, there is no target between that rounds
+        }
+        isFailing = false;
+        CollectionAssert.AreEqual(all, Draw(target, renderer, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true)), name);
+
+        static void Record(PictureRecorder recorder, bool hasLayer, bool hasShape, bool hasMask)
+        {
+            recorder.FillRect(s_view, s_below);
+            if (hasLayer)
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Overlay });
+                recorder.FillRect(new(0, 0, 30, 30), Colors.Orange);
+                recorder.FillEllipse(new(0, 0, 30, 30), Colors.Purple);
+            }
+            if (hasShape)
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Overlay });
+                recorder.FillEllipse(new(64, 0, 90, 30), Colors.Purple);
+            }
+            if (hasMask)
+            {
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn });
+                recorder.FillEllipse(new(0, 0, Width, Height), Colors.Black);
+                recorder.FillRect(new(0, 0, 20, 20), Colors.Black);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void HundredsOfLayersWithAMode_AreAllDrawn()
+    {
+        // Each mode has to read what is below it in its layer. All layers share the passes for that.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        const int size = 4;
+        var pixels = Draw(target, renderer, recorder =>
+        {
+            for (var i = 0; i < Width * Height / (size * size); i++)
+            {
+                var rect = RectF64.FromSize(i % (Width / size) * size, i / (Width / size) * size, size - 1, size - 1);
+                using var group = recorder.Layer(1);
+                recorder.FillRect(rect, Color.FromLinear(1, 0.5f, 0));
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+                recorder.FillRect(rect, Color.FromLinear(1, 1, 1));
+            }
+        });
+        Assert.AreEqual(3, renderer.Layers.Passes.Length);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var isInside = Math.Max(i % Width % size, i / Width % size) < size - 1;
+            Check(isInside ? new(0, 0.5f, 1, 1) : default, pixels[i], 0.001, $"Pixel {i % Width}, {i / Width}");
+        }
+    }
+
+    [TestMethod]
+    public void CopiesOfAPictureWithModes_HaveALimit()
+    {
+        // 4^12 copies that all need what is below them. The frame ends, and what comes too late is not drawn.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        renderer.Layers.MaxInterrupts = 5;
+        var picture = Record(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference });
+            recorder.FillRect(s_view, Color.FromLinear(1, 1, 1));
+        });
+        for (var i = 0; i < 12; i++)
+        {
+            var inner = picture;
+            picture = Record(recorder =>
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    recorder.Draw(inner);
+                }
+            });
+        }
+        var pixels = Draw(target, renderer, recorder =>
+        {
+            recorder.FillRect(s_view, Color.FromLinear(1, 0, 0));
+            recorder.Draw(picture);
+        });
+        Assert.AreEqual(6, renderer.Layers.Passes.Length);
+
+        // An odd number of times, white makes the other color.
+        Check(new(0, 1, 1, 1), pixels[Width * 30 + 30], 0.001, "Middle");
+    }
+
+    [TestMethod]
+    public void TheEdgeOfAMask_IsTheOneOfAClip()
+    {
+        // The two ways to hide something around an ellipse.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var ellipse = new PathBuilder().AddEllipse(new(10, 5, 80, 60)).Build();
+        var clipped = Draw(target, renderer, recorder =>
+        {
+            using var clip = recorder.Clip(ellipse);
+            recorder.FillRect(s_view, s_below);
+        });
+        var masked = Draw(target, renderer, recorder =>
+        {
+            using var layer = recorder.Layer(MathF.BitDecrement(1));
+            recorder.FillRect(s_view, s_below);
+            using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn });
+            recorder.Fill(ellipse, Colors.Black);
+        });
+        for (var i = 0; i < clipped.Length; i++)
+        {
+            Check(clipped[i], masked[i], 0.004, $"Pixel {i % Width}, {i / Width}");
+        }
+    }
+
+    // What a layer does to a pixel where the clip around it shows a part of it.
+    private static Vector4D Mix(Vector4D below, Vector4D source, BlendMode mode, double coverage, bool isClipped)
+    {
+        if (mode == BlendMode.Plus)
+        {
+            // The sum is limited, and not each part of it.
+            var sum = below + source * coverage;
+            var largest = isClipped ? 1 : double.PositiveInfinity;
+            return new(Math.Min(sum.X, largest), Math.Min(sum.Y, largest), Math.Min(sum.Z, largest), Math.Min(sum.W, 1));
+        }
+        return below * (1 - coverage) + ReferenceBlender.Blend(source, below, mode) * coverage;
+    }
+
+    private static Vector4D GetEncoded(Color color)
+    {
+        var (red, green, blue) = color.ToSrgbF32();
+        return new Vector4D(red, green, blue, 1) * color.A;
+    }
+
+    // The color itself has the numbers of sRGB, and is then multiplied by its alpha again.
+    private static Vector4D Encode(Vector4D color) => color.W <= 0 ? color
+        : new Vector4D(ExactImage.Encode(color.X / color.W), ExactImage.Encode(color.Y / color.W), ExactImage.Encode(color.Z / color.W), 1) * color.W;
+
+    private static double GetCoverage(RectF64 rect, int pixel)
+    {
+        var (x, y) = (pixel % Width, pixel / Width);
+        return Math.Max(0, Math.Min(rect.Right, x + 1) - Math.Max(rect.Left, x)) * Math.Max(0, Math.Min(rect.Bottom, y + 1) - Math.Max(rect.Top, y));
+    }
+
+    private static Picture Record(Action<PictureRecorder> draw)
+    {
+        var recorder = new PictureRecorder();
+        draw(recorder);
+        return recorder.Finish();
+    }
+
+    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw)
+    {
+        var picture = Record(draw);
+        return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+    }
+
+    // Adds a line if pixels outside of a rectangle have another color.
+    private static void AddWrongPixels(List<string> wrong, string name, Vector4[] pixels, Rect32 changed, Func<int, Vector4D> getExpected)
+    {
+        var (count, first) = (0, 0);
+        for (var i = pixels.Length - 1; i >= 0; i--)
+        {
+            if (!changed.Contains(new Point32(i % Width, i / Width)) && Vector4D.GetError(getExpected(i), pixels[i]) > 0.5 / 255)
+            {
+                (count, first) = (count + 1, i);
+            }
+        }
+        if (count > 0)
+        {
+            wrong.Add($"{name}: {count} wrong pixels, the first is {first % Width}, {first / Width}: {pixels[first]} instead of {getExpected(first)}");
+        }
+    }
+
+    private static void Check(Vector4D expected, Vector4 actual, double error, string message)
+        => Assert.IsLessThanOrEqualTo(error, Vector4D.GetError(expected, actual), $"{message}: {actual} instead of {expected}");
+}

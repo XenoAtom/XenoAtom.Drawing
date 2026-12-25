@@ -38,6 +38,9 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         Float,
     }
 
+    /// <summary>Gets the same way with a target of the renderer itself. The pixels of this can be copied, and it is transparent at first.</summary>
+    public TargetPlan WithWorkingTarget() => this with { WorkingFormat = WorkingFormat ?? PixelFormat.R16_G16_B16_A16_Float };
+
     /// <summary>Finds the way for a format, or returns <c>false</c> if there is none.</summary>
     public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan)
     {

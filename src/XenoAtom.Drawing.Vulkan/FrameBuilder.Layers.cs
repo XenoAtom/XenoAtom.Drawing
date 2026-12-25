@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
@@ -13,8 +14,8 @@ internal sealed partial class FrameBuilder
 {
     private UnsafeList<GpuInstance> _instancesOfPass = new();
 
-    // Whether what comes next goes into a layer with joined edges.
-    private bool _joinsEdges;
+    // Whether what comes next goes into a seamless layer.
+    private bool _isSeamless;
 
     /// <summary>The passes of the frame, and the pages of its layers.</summary>
     public readonly LayerPlan Layers = new();
@@ -49,7 +50,9 @@ internal sealed partial class FrameBuilder
     /// <summary>Removes the layers whose page has no texture. What is below and above them stays.</summary>
     public void RemoveLayersWithoutTarget()
     {
-        var paints = Images.RemoveLayersWithoutTarget();
+        var (paints, draws) = (new HashSet<int>(), new List<int>());
+        Images.RemoveLayersWithoutTarget(paints, draws);
+        Layers.LeaveOut(draws);
         var count = 0;
         foreach (ref readonly var instance in Instances.AsSpan())
         {
@@ -66,34 +69,54 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.JoinsEdges, transform, clip);
+        if (layer.Style.BlendMode == BlendMode.SourceOver)
+        {
+            AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.Style.IsSeamless, transform, clip);
+        }
+        else
+        {
+            AddBlendedLayer(content.GetContent(layer), layer, command.Opacity, transform, clip);
+        }
     }
 
-    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool joinsEdges, in Matrix3x2F64 transform, int clip)
+    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
         var bounds = RectF64.Intersect(transform.TransformBounds(outerBounds), _clips[clip].Rect);
-        if (bounds.IsEmpty || opacity < Paint.MinAlpha)
+        if (!bounds.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            return;
+            var pixels = bounds.RoundOut();
+            AddLayerInParts(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);
         }
-        var pixels = bounds.RoundOut();
-        if (!joinsEdges)
+    }
+
+    private void AddLayerInParts(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
+    {
+        var pixels = use.Pixels;
+        if (!use.IsSeamless)
         {
-            AddLayer(content, pixels, opacity, joinsEdges, transform, clip);
+            AddLayer(content, pixels, use, transform, clip);
             return;
         }
 
-        // The target with samples has a limited size. Whole pixels join without help, so a larger layer is several ones.
+        // The target with samples has a limited size. Whole pixels have no seams, so a larger layer is several ones.
         var size = Layers.MaxSizeWithSamples;
         for (var top = pixels.Top; top < pixels.Bottom; top += size.Height)
         {
             for (var left = pixels.Left; left < pixels.Right; left += size.Width)
             {
-                if ((left > pixels.Left || top > pixels.Top) && !TryReserveDraws(clip))
+                var part = Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height));
+                if (part.TopLeft == pixels.TopLeft)
+                {
+                    AddLayer(content, part, use, transform, clip);
+                }
+                else if (TryReserveDraws(clip))
+                {
+                    AddLayer(content, part, use with { Pixels = part, Area = part }, transform, clip);
+                }
+                else
                 {
                     return;
                 }
-                AddLayer(content, Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height)), opacity, joinsEdges, transform, clip);
             }
         }
     }
@@ -109,10 +132,11 @@ internal sealed partial class FrameBuilder
         return TryReserveInnerDraw(clip);
     }
 
-    private void AddLayer(in PictureContent content, Rect32 pixels, float opacity, bool joinsEdges, in Matrix3x2F64 transform, int clip)
+    // Draws the layer, or one of its parts. The first part also draws around the whole layer.
+    private void AddLayer(in PictureContent content, Rect32 pixels, in LayerUse use, in Matrix3x2F64 transform, int clip)
     {
         var firstDraw = Draws.Count;
-        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, joinsEdges, out var page, out var place))
+        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, use.IsSeamless, out var page, out var place))
         {
             return;
         }
@@ -121,28 +145,44 @@ internal sealed partial class FrameBuilder
         // with samples has no depth.
         var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
         var area = pixels.Offset(way);
-        var (hasDepth, isInJoined, look, target, gradientCount) = (_hasDepth, _joinsEdges, _textLook, Paints.Target, Paints.GradientCount);
-        (_hasDepth, _joinsEdges, _textLook, Paints.Target) = (!joinsEdges, joinsEdges, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
+        var (hasDepth, isSeamless, look, target, gradientCount) = (_hasDepth, _isSeamless, _textLook, Paints.Target, Paints.GradientCount);
+        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (!use.IsSeamless, use.IsSeamless, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
         Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
-        (_hasDepth, _joinsEdges, _textLook, Paints.Target) = (hasDepth, isInJoined, look, target);
-        Layers.EndLayer(Draws.Count);
+        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (hasDepth, isSeamless, look, target);
 
-        if (Draws.Count == firstDraw || Paints.IsFull || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
+        var hasContent = Draws.Count > firstDraw;
+        var isVisible = (hasContent || use.Mode.ReachesOut()) && !Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula
+            && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level - 1));
+        Layers.EndLayer(Draws.Count);
+        if (!isVisible)
         {
             return;
         }
-        if (Paints.GradientCount == gradientCount)
+
+        firstDraw = Draws.Count;
+        var color = Vector4.Zero;
+        if (hasContent)
         {
-            target &= ~GpuPaintTarget.Dithered;
+            var paintTarget = GetPaintTarget(use.Mode);
+            if (Paints.GradientCount == gradientCount)
+            {
+                paintTarget &= ~GpuPaintTarget.Dithered;
+            }
+            var index = Paints.Paints.Count;
+            Paints.Paints.Add(AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)paintTarget << 16 }));
+            if (Paints.IsFull)
+            {
+                _commandsLeft = 0; // This was the last one that has a place
+            }
+            Images.Add(firstDraw, page, index, 1);
+            color = new(index, 0, 0, -use.Opacity);
         }
-        var index = Paints.Paints.Count;
-        Paints.Paints.Add(AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)target << 16 }));
-        if (Paints.IsFull)
-        {
-            _commandsLeft = 0; // This was the last one that has a place
-        }
-        Images.Add(Draws.Count, page, index, 1);
-        var draw = AddDraw(new System.Numerics.Vector4(index, 0, 0, -opacity), pixels.TopLeft, clip);
+        var draw = AddDraw(color, pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
+        if (use.Mode != BlendMode.SourceOver)
+        {
+            AddTransparentAround(use.Pixels, use.Area, clip);
+            EndBlending(use.Mode, use.Area, use.Group, firstDraw);
+        }
     }
 }

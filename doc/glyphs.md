@@ -65,9 +65,9 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 
 `TryPaint` calls the painter step by step: push and pop of a transform, a clip or a group, fills with a color or a gradient, and bitmaps. This is enough for the layers, the bitmaps and the graphs (`COLR` version 1) of color fonts.
 
-- **Light.** Color fonts want linear light for gradients and for blending, with premultiplied colors.
+- **Light.** The gradients of color fonts change in linear light, with colors that are multiplied by their alpha before. What they draw, and the modes of the groups, are blended as the renderer blends everything else.
 - **Color of the text.** A `GlyphColor` is a color, or the color of the text with an alpha. That is always one color. If a gradient paints the text, it is the one of its first stop, and if an image paints it, black. Then its alpha is the opacity of the paint.
-- **Groups.** A group starts empty. `PopGroup` puts it on what is under it, with a `BlendMode`. The clips around the group apply once, to the whole group. Otherwise a pixel at the edge of a clip would be cut twice.
+- **Groups.** A group starts empty. `PopGroup` puts it on what is under it, with a `BlendMode`. The clips around the group apply once, to the whole group. Otherwise a pixel at the edge of a clip would be cut twice. The painting itself is a group too: a mode in it does not see what is below the glyph.
 - **Bitmaps.** A font can have a bitmap in several sizes. The source gives the largest one, because it does not know the scale on the screen, and the renderer makes it smaller.
 - **Gradients.** Offsets can be below 0 and above 1. A linear gradient has two points: a source that has the third one of `COLR` turns it into two. A radial gradient paints only circles with a radius above 0.
 - **Balance.** Each push has its pop, also for a damaged font. Only when the painter throws, the source calls nothing more, and the exception comes back. The source limits the depth and the number of calls, because the graph of a font can contain itself.

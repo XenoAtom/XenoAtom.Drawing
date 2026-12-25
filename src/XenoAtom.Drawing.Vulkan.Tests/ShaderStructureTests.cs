@@ -34,10 +34,16 @@ public sealed class ShaderStructureTests
                      ReadBuffers(CompiledShaders.Shaders.SolidWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SolidWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SampledShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SampledShapeWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag),
                  })
         {
             // Images are among the paints, and have more members.
             Assert.AreEqual(2, paints[6].Count());
+            if (paints.Contains(3))
+            {
+                Check<GpuShape>(paints[3]);
+            }
             Check<GpuPaint>(paints[6].MinBy(buffer => buffer.Offsets.Length));
             Check<GpuImage>(paints[6].MaxBy(buffer => buffer.Offsets.Length));
             Check<GpuGradientStop>(paints[7]);
