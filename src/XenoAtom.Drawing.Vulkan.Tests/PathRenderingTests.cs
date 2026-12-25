@@ -75,6 +75,28 @@ public sealed class PathRenderingTests
     }
 
     [TestMethod]
+    [DataRow(64)]
+    [DataRow(128)]
+    public void ThinRepeatedStrip_DoesNotFillAPixel(int count)
+    {
+        // With 64 contours the shader has the edges. With 128 the CPU gives it the coverage.
+        var builder = new PathBuilder();
+        for (var i = 0; i < count; i++)
+        {
+            builder.AddRect(new(0, 0, 1.0 / count, 5));
+        }
+        var recorder = new PictureRecorder();
+        recorder.Fill(builder.Build(), Colors.White);
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        for (var frame = 0; frame < 2; frame++)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(1.0 / count, pixels[0].W, 1.0 / TileCoverage.SampleCount);
+        }
+    }
+
+    [TestMethod]
     public void TileWithManyEdges_IsDrawnFromItsCoverage()
     {
         using var target = new GpuTarget(Width, Height);

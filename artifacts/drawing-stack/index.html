@@ -291,7 +291,7 @@ public sealed class Animation&lt;T, TInterpolator&gt; where TInterpolator : stru
       <div class="plan"><b>2</b><b>Paths</b><p>Paths, flattening, strokes, dashes and hit testing. A slow and exact reference judges them with random curves. <b>Done.</b></p></div>
       <div class="plan"><b>7</b><b>Images, the codecs</b><p>PNG and JPEG against the files of PngSuite, and against files that were damaged on purpose. <b>Done.</b></p></div></div></li>
     <li><h3>First pictures</h3><div>
-      <div class="plan gate"><b>4</b><b>Renderer, first slice</b><p>Recording, tiles, formula shapes, an atlas, data that stays on the GPU. Its end is a gate: against Skia on the same machine, frames that reuse data must be at least as fast, and frames where all changed at most 1.3 times as slow. <b>Passed.</b></p></div>
+      <div class="plan gate"><b>4</b><b>Renderer, first slice</b><p>Recording, tiles, formula shapes, an atlas, data that stays on the GPU. Its end is a gate: against Skia on the same machine, frames that reuse data must be at least as fast, and frames where all changed at most 1.3 times as slow. <b>Done, and the gate is passed.</b></p></div>
       <div class="plan"><b>6</b><b>Text, without drawing</b><p>Fonts, shaping, directions, line breaks and paragraphs. All test files of Unicode pass. <b>Done.</b></p></div></div></li>
     <li><h3>Breadth</h3><div>
       <div class="plan"><b>6</b><b>Text on the screen</b><p>Glyph atlas, the right weight in linear light, LCD text. Color glyphs come last, because they need gradients and bitmaps.</p></div>

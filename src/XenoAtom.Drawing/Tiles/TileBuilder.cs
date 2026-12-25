@@ -188,7 +188,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         ref var end = ref Unsafe.Add(ref point, points.Length);
         while (Unsafe.IsAddressLessThan(ref point, ref end))
         {
-            if (_edges.Count > MaxEdges || _runs.Count > MaxEdges)
+            if (IsOverLimit)
             {
                 _isTooLarge = true;
                 return;
@@ -381,6 +381,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     /// <returns><c>false</c> if the outline was too large. There are no tiles then.</returns>
     public bool End(FillRule fillRule, bool isConvex, TileList result)
     {
+        _isTooLarge |= IsOverLimit; // The last lines are not followed by a check
         var mask = fillRule == FillRule.EvenOdd ? 1 : -1;
         _firstSpan = result.Spans.Count;
         for (var row = 0; row <= _rows; row++)
@@ -480,15 +481,18 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         }
         edge = ref AddClosingEdges(ref edge);
         count = (int)(Unsafe.ByteOffset(ref firstEdge, ref edge) / sizeof(ulong));
-        result.Edges.UnsafeSetCount(first + count);
-        if (count == 0)
+
+        // Closing edges can cancel each other. Then this can be true only now, and the winding number may not fit into its 16 bits.
+        if (count == 0 || Math.Abs((long)winding) > count)
         {
+            result.Edges.UnsafeSetCount(first);
             if (winding != 0)
             {
                 AddSpan(result, column, row, 1);
             }
             return;
         }
+        result.Edges.UnsafeSetCount(first + count);
 
         // One curve through the tile that never turns back has two sides, and nothing overlaps.
         var flags = isConvex || (single.Previous == 0 && single.IsSimple) ? TileFlags.None : TileFlags.MayOverlap;
@@ -534,6 +538,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     }
 
     // The pixels of a tile with something inside, if its upper left corner is outside. Nothing changes along its right side if no outline crosses it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static TileBox GetBox(ReadOnlySpan<ulong> edges, bool isRightEmpty)
     {
         // Both ends of two edges at once.
@@ -577,6 +582,9 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         result.Spans.Add(new(column, row, width));
     }
 
+    private bool IsOverLimit => _edges.Count > MaxEdges || _runs.Count > MaxEdges;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // NativeAOT has no profile that tells it
     private bool IsInView(PointF64 point) => point.X >= 0 && point.Y >= 0 && point.X < _right && point.Y < _bottom;
 
     // A matrix whose numbers almost cancel each other can move a point far out of the bounds that it gives.
@@ -590,6 +598,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         OpenRun(column, row, (uint)(x - (column << TileShift)) | ((uint)(y - (row << TileShift)) << 16));
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void OpenRun(int column, int row, uint point)
     {
         _column = column;
@@ -599,11 +608,14 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         _isRunOpen = true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CloseRun()
     {
         _isRunOpen = false;
         _run.EdgeCount = _edges.Count - _run.FirstEdge;
-        if (_run.EdgeCount == 0 && _run.Delta == 0 && _run.Closed == 0)
+
+        // A horizontal line has no edge, but the box of the tile must reach to the right side if it leaves there.
+        if (_run.EdgeCount == 0 && _run.Delta == 0 && _run.Closed == 0 && !_run.CrossesRightSide)
         {
             return;
         }
@@ -616,6 +628,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         _occupied[_row * _words + (cell >> 6)] |= 1UL << (cell & 63);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddEdge(uint next)
     {
         if ((next ^ _last) == (uint)TileUnits << 16 && (next & 0xFFFF) == 0)
@@ -631,6 +644,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     }
 
     // Below this height, the outline is no longer at the left of the tile.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void EnterFromLeft(uint y)
     {
         if (y == 0)
@@ -644,6 +658,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void LeaveToLeft(uint y)
     {
         if (_run.HasOpenStart)
@@ -690,8 +705,10 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int RoundToInt(double value) => (int)BitConverter.DoubleToInt64Bits(value + Rounder);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int ClampBetween(int value, int first, int second) => first < second ? Math.Clamp(value, first, second) : Math.Clamp(value, second, first);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double ClampBetween(double value, double first, double second) => first < second ? Math.Clamp(value, first, second) : Math.Clamp(value, second, first);
 
     private struct TileRun

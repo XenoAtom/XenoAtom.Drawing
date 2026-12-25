@@ -93,6 +93,21 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
+    public void DisposedRenderer_Throws()
+    {
+        using var target = new GpuTarget(Width, Height);
+        var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        var picture = recorder.Finish();
+        renderer.Dispose();
+        renderer.Dispose();
+        target.Commands.Begin();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        target.Commands.End();
+    }
+
+    [TestMethod]
     public void RendererDisposedBeforeTheSubmission_DrawsItsPicture()
     {
         using var target = new GpuTarget(Width, Height);
@@ -102,6 +117,30 @@ public sealed class ReuseTests
             target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, picture, default));
         }
         CheckSame(target.Submit<Vector4>(target.Commands), DrawAlone(target, picture), "Picture");
+    }
+
+    [TestMethod]
+    public void FailedFrame_DoesNotChangeEarlierRecordingsOrTheNextFrame()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var late = GpuTarget.Device.CreateCommandBuffer();
+        var picture = CreatePicture(new(5), 1);
+        var other = CreatePicture(new(6), 2);
+        var expected = DrawAlone(target, picture);
+        using (var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity))
+        {
+            target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            target.Commands.Reset();
+            target.Record(late, commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            Assert.AreNotEqual(0, renderer.AtlasCount);
+
+            // Without Begin, getting the recording fails after making and uploading the tiles.
+            Assert.Throws<GraphicsException>(() => renderer.Render(target.Commands, target.Framebuffer, other, default));
+            var next = target.Draw(commands => renderer.Render(commands, target.Framebuffer, other, default));
+            CheckSame(DrawAlone(target, other), next, "After the failure");
+        }
+        CheckSame(expected, target.Submit<Vector4>(late), "Late");
+        CheckSame(expected, target.Submit<Vector4>(late), "Again");
     }
 
     [TestMethod]
@@ -150,6 +189,31 @@ public sealed class ReuseTests
             var isVisible = new Rect32(40, 30, 71, 50).Contains(new Point32(i % Width, i / Width));
             Assert.AreEqual(isVisible ? all[i] : default, part[i], $"Pixel {i % Width}, {i / Width}");
         }
+    }
+
+    [TestMethod]
+    public void FramesWithAWorkingTarget_AllocateNothing()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        var commands = target.Commands;
+        var allocated = 0L;
+        for (var frame = 0; frame < 100; frame++)
+        {
+            commands.Begin(CommandBufferBeginFlags.OneTime);
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            renderer.Render(commands, target.Framebuffer, recorder, default);
+            if (frame >= 50)
+            {
+                allocated += GC.GetAllocatedBytesForCurrentThread() - start;
+            }
+            commands.End();
+            GpuTarget.Device.Submit(commands).Wait();
+        }
+        GpuDevice.CheckMessages();
+        Assert.AreEqual(0, allocated);
     }
 
     [TestMethod]

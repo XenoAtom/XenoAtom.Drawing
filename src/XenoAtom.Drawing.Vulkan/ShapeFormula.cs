@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -15,6 +16,9 @@ internal struct ShapeFormula
 
     // Two axes with a smaller angle between them, in radians, give a shape that is almost a line.
     private const double MinAngle = 0.05;
+
+    // Numbers that should be the same can differ by the rounding of a rectangle, such as the radius of a circle and half the size of its bounds.
+    private const double Tolerance = 1e-6;
 
     /// <summary>What the shader reads.</summary>
     public GpuShape Shape;
@@ -97,7 +101,15 @@ internal struct ShapeFormula
         // shader can compute with.
         double scaleX = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12), scaleY = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
         double determinant = matrix.Determinant, width = halfSize.Width * scaleX, height = halfSize.Height * scaleY;
-        if (!(Math.Abs(determinant) >= MinAngle * scaleX * scaleY && scaleX * scaleY > 0 && width <= MaxSize && height <= MaxSize))
+        if (!(double.IsNormal(determinant) && Math.Abs(determinant) >= MinAngle * scaleX * scaleY && scaleX * scaleY > 0 && width <= MaxSize && height <= MaxSize))
+        {
+            return false;
+        }
+
+        // The point where the four corners meet is the middle, unless one of them reaches beyond it.
+        double left = Math.Max(radii.TopX[0], radii.BottomX[1]), right = Math.Max(radii.TopX[1], radii.BottomX[0]);
+        double top = Math.Max(radii.TopY[0], radii.TopY[1]), bottom = Math.Max(radii.BottomY[0], radii.BottomY[1]);
+        if (!(left + right <= halfSize.Width * (2 + Tolerance) && top + bottom <= halfSize.Height * (2 + Tolerance)))
         {
             return false;
         }
@@ -116,15 +128,14 @@ internal struct ShapeFormula
         Shape.Matrix = new((float)m11, (float)m12, (float)m21, (float)m22);
         Shape.Offset = new((float)(offsetX * m11 + offsetY * m21), (float)(offsetX * m12 + offsetY * m22));
         Shape.HalfSize = new((float)width, (float)height);
-        Shape.RadiusX = radii.X * (float)scaleX;
-        Shape.RadiusY = radii.Y * (float)scaleY;
+        Shape.RadiusX = Vector128.Narrow(radii.TopX * scaleX, radii.BottomX * scaleX).AsVector4();
+        Shape.RadiusY = Vector128.Narrow(radii.TopY * scaleY, radii.BottomY * scaleY).AsVector4();
+        Shape.Split = new(
+            (float)((Math.Max(left - halfSize.Width, 0) + Math.Min(halfSize.Width - right, 0)) * scaleX),
+            (float)((Math.Max(top - halfSize.Height, 0) + Math.Min(halfSize.Height - bottom, 0)) * scaleY));
+        double insetX = inset * scaleX, insetY = inset * scaleY;
+        Shape.Inset = inset > 0 ? new((float)insetX, (float)insetY) : Shape.HalfSize;
         Shape.Next = GpuShape.None;
-        if (inset > 0)
-        {
-            double insetX = inset * scaleX, insetY = inset * scaleY;
-            Shape.Inset = new((float)insetX, (float)insetY);
-            Shape.InnerHalfSize = new((float)(width - insetX), (float)(height - insetY));
-        }
 
         // The box around a turned shape.
         double reachX = Math.Abs(matrix.M11) * halfSize.Width + Math.Abs(matrix.M21) * halfSize.Height;
@@ -134,8 +145,7 @@ internal struct ShapeFormula
         IsHollow = inset > 0;
         if (!IsTurned)
         {
-            double insetX = Shape.Inset.X, insetY = Shape.Inset.Y;
-            double radiusX = Math.Max(Max(Shape.RadiusX) - insetX, 0), radiusY = Math.Max(Max(Shape.RadiusY) - insetY, 0);
+            double radiusX = Math.Max(Math.Max(left, right) * scaleX - insetX, 0), radiusY = Math.Max(Math.Max(top, bottom) * scaleY - insetY, 0);
             if (matrix.M11 == 0)
             {
                 (radiusX, radiusY, insetX, insetY) = (radiusY, radiusX, insetY, insetX);
@@ -164,43 +174,56 @@ internal struct ShapeFormula
             }
             return reachX > 0 && reachY > 0 ? new(center.X - reachX, center.Y - reachY, center.X + reachX, center.Y + reachY) : default;
         }
-
-        static float Max(Vector4 values) => MathF.Max(MathF.Max(values.X, values.Y), MathF.Max(values.Z, values.W));
     }
 
     // The radii of the four corners, in the order of the shader.
     private struct Radii
     {
-        public Vector4 X;
-        public Vector4 Y;
+        // Top left, top right
+        public Vector128<double> TopX;
+        public Vector128<double> TopY;
 
-        public Radii(double radius) => X = Y = new((float)radius);
+        // Bottom right, bottom left
+        public Vector128<double> BottomX;
+        public Vector128<double> BottomY;
+
+        public Radii(double radius) => TopX = TopY = BottomX = BottomY = Vector128.Create(radius);
 
         public Radii(in RoundedRectF64 rect)
         {
-            X = new((float)rect.TopLeftRadius.Width, (float)rect.TopRightRadius.Width, (float)rect.BottomRightRadius.Width, (float)rect.BottomLeftRadius.Width);
-            Y = new((float)rect.TopLeftRadius.Height, (float)rect.TopRightRadius.Height, (float)rect.BottomRightRadius.Height, (float)rect.BottomLeftRadius.Height);
+            SizeF64 topLeft = rect.TopLeftRadius, topRight = rect.TopRightRadius, bottomRight = rect.BottomRightRadius, bottomLeft = rect.BottomLeftRadius;
+            TopX = Vector128.Create(topLeft.Width, topRight.Width);
+            TopY = Vector128.Create(topLeft.Height, topRight.Height);
+            BottomX = Vector128.Create(bottomRight.Width, bottomLeft.Width);
+            BottomY = Vector128.Create(bottomRight.Height, bottomLeft.Height);
         }
 
         /// <summary>Makes them the radii of the outer side of a stroke.</summary>
         public bool TryAddStroke(in Stroke stroke)
         {
-            var halfWidth = (float)(stroke.Width * 0.5);
-            for (var i = 0; i < 4; i++)
+            // The outline of an ellipse is not an ellipse.
+            if (Vector128.GreaterThanAny(Vector128.Abs(TopX - TopY), TopX * Tolerance) || Vector128.GreaterThanAny(Vector128.Abs(BottomX - BottomY), BottomX * Tolerance))
             {
-                if (X[i] != Y[i])
-                {
-                    return false;
-                }
-                if (X[i] > 0 || stroke.Join == LineJoin.Round)
-                {
-                    X[i] = Y[i] = X[i] + halfWidth;
-                }
-                else if (stroke.Join != LineJoin.Miter || stroke.MiterLimit < 1.4143)
-                {
-                    return false;
-                }
+                return false;
             }
+
+            var halfWidth = Vector128.Create(stroke.Width * 0.5);
+            Vector128<double> addTop = halfWidth, addBottom = halfWidth;
+            if (stroke.Join != LineJoin.Round)
+            {
+                // A corner without a radius stays sharp, if the stroke does not cut it.
+                Vector128<double> isRoundTop = Vector128.GreaterThan(TopX, Vector128<double>.Zero), isRoundBottom = Vector128.GreaterThan(BottomX, Vector128<double>.Zero);
+                if ((stroke.Join != LineJoin.Miter || !(stroke.MiterLimit >= 1.4143)) && (isRoundTop & isRoundBottom).AsInt64() != Vector128<long>.AllBitsSet)
+                {
+                    return false;
+                }
+                addTop &= isRoundTop;
+                addBottom &= isRoundBottom;
+            }
+            TopX += addTop;
+            TopY += addTop;
+            BottomX += addBottom;
+            BottomY += addBottom;
             return true;
         }
     }

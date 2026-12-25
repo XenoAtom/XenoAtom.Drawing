@@ -18,8 +18,8 @@ namespace XenoAtom.Drawing;
 /// what is in a recorder without a picture, and then there is nothing to allocate. One thread at a time can use a recorder.
 /// </para>
 /// <para>
-/// Nothing throws because of what is drawn. A shape, a paint or a matrix with a number that is infinite or <c>NaN</c> draws nothing, and
-/// nothing can be seen through such a clip.
+/// Nothing throws because of what is drawn. A shape draws nothing if a point, its paint, its matrix or the width of its stroke has a number
+/// that is infinite or <c>NaN</c>, and nothing can be seen through such a clip.
 /// </para>
 /// </remarks>
 /// <example>

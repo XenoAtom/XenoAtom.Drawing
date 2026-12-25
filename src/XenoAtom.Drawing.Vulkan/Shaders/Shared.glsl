@@ -54,8 +54,8 @@ struct Shape
     vec2 HalfSize;
     vec4 RadiusX;      // Of the corners: top left, top right, bottom right, bottom left
     vec4 RadiusY;
-    vec2 InnerHalfSize; // Not above 0 if there is no smaller one
-    vec2 Inset;        // How much smaller the inner radii are
+    vec2 Split;        // Where the four corners meet: the middle, unless one reaches beyond it
+    vec2 Inset;        // How much smaller the inner one is, or the half size if there is none
     ivec2 Origin;      // The pixel from which the matrix counts
     uint Next;         // For a clip, the shape around it that hides something too
     uint Reserved;

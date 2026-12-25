@@ -18,7 +18,7 @@ internal enum ColorConversion
 /// <param name="WorkingFormat">The format in which it is drawn first, or null to draw into the target.</param>
 /// <param name="Conversion">What happens on the way from there to the target.</param>
 /// <param name="IsEncoded">Whether the colors that are drawn have the numbers of sRGB, and not linear light.</param>
-/// <param name="IsClipped">Whether the format in which the picture is drawn only has numbers from 0 to 1.</param>
+/// <param name="IsClipped">Whether the final target only has numbers from 0 to 1.</param>
 internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConversion Conversion, bool IsEncoded, bool IsClipped)
 {
     private enum Kind
@@ -51,7 +51,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         }
         else
         {
-            plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: false);
+            plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float);
         }
         return true;
     }

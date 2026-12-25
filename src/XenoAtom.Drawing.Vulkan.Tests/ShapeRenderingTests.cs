@@ -63,6 +63,36 @@ public sealed class ShapeRenderingTests
     }
 
     [TestMethod]
+    public void OneCorner_CanReachBeyondTheMiddle()
+    {
+        var rect = new RoundedRectF64(new(10, 10, 110, 110), 90, 0, 0, 0);
+        var path = new PathBuilder().AddRoundedRect(rect).Build();
+        Check(0.01, Color.FromLinear(1, 1, 1), true, _ => (path, null, Matrix3x2F64.Identity));
+    }
+
+    [TestMethod]
+    [DataRow(1e-50)]
+    [DataRow(1e50)]
+    public void Radius_IsScaledBeforeItBecomesAFloat(double scale)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillEllipse(new(0, 0, 80 / scale, 80 / scale), Colors.White, Matrix3x2F64.CreateScale(scale));
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.AreEqual(0, pixels[2 * Width + 2].X);
+        Assert.AreEqual(1, pixels[40 * Width + 40].X);
+    }
+
+    [TestMethod]
+    public void MiterWithoutAValue_GivesTheSameCornersAsTheStroker()
+    {
+        var path = new PathBuilder().AddRect(new(10, 10, 110, 110)).Build();
+        var stroke = new Stroke(8) { MiterLimit = double.NaN };
+        Check(0.002, Color.FromLinear(1, 1, 1), false, _ => (path, stroke, Matrix3x2F64.Identity));
+    }
+
+    [TestMethod]
     public void ShapesWithoutAFormula_AreDrawnAsPaths()
     {
         // The lines of a curve can be 0.2 pixels away from it.

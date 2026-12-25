@@ -281,6 +281,43 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
+    public void ClippedTriangles_OnTileBorders_AreExact(FillRule rule)
+    {
+        var random = new RandomNumbers(12);
+        var view = new Rect32(0, 0, 48, 48);
+        // The first edge leaves the first tile to the right, but has no area of its own.
+        var triangle = new PathBuilder().AddPolygon(new(0.5, 16), new(32.5, 16), new(32, 64)).Build();
+        CheckExact(triangle, rule, Matrix3x2F64.Identity, "Horizontal edge", view: view);
+        for (var i = 0; i < 250; i++)
+        {
+            var a = Next();
+            var b = Next();
+            var c = Next();
+            var path = new PathBuilder().MoveTo(a).LineTo(b).LineTo(c).Build();
+            var matrix = i % 2 == 0 ? Matrix3x2F64.Identity : new Matrix3x2F64(-1, 0, 0, 1, 48, 0);
+            CheckExact(path, rule, matrix, $"{a}, {b}, {c}", view: view);
+        }
+
+        PointF64 Next() => new(Coordinate(), Coordinate());
+        double Coordinate() => (random.NextInt(6) - 1) * 16 + (random.NextInt(3) == 0 ? 0.5 : 0);
+    }
+
+    [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
+    public void ManyEqualContours_BetweenSamples(FillRule rule)
+    {
+        var builder = new PathBuilder();
+        for (var i = 0; i < 64; i++)
+        {
+            builder.AddRect(new(0, 0, 1.0 / 64, 5));
+        }
+        CheckExact(builder.Build(), rule, Matrix3x2F64.Identity, "Strip", SampleError, new(0, 0, 2, 5));
+    }
+
+    [TestMethod]
     public void Origin_FollowsThePath()
     {
         // Moved by whole pixels, the tiles are the same, so that a renderer can keep them.
@@ -440,6 +477,54 @@ public sealed class PathTilerTests
             Assert.IsTrue(_tiler.TryAdd(path, FillRule.NonZero, Matrix3x2F64.Identity, view, _tiles, out _));
             Assert.AreEqual(0, _tiles.Tiles.Count + _tiles.Spans.Count);
         }
+    }
+
+    [TestMethod]
+    public void ClosingEdgesThatCancel_LeaveALargeWinding()
+    {
+        const int unit = TileBuilder.UnitsPerPixel;
+        var builder = new TileBuilder();
+        builder.Begin(2, 1, isClipped: false);
+        PointF64[] rect = [new(32 * unit, 0), new(32 * unit, 16 * unit), new(0, 16 * unit)];
+        PointF64[] across = [new(32 * unit, unit)];
+        for (var i = 0; i < 1 << 16; i++)
+        {
+            builder.BeginContour(default);
+            builder.AddLines(rect);
+            builder.EndContour();
+
+            // There and back at the same height. Its two closing edges in the second tile cancel.
+            builder.BeginContour(new(0, unit));
+            builder.AddLines(across);
+            builder.EndContour();
+        }
+        builder.BeginContour(new(18 * unit, 2 * unit));
+        builder.AddLines([new(20 * unit, 5 * unit), new(22 * unit, 2 * unit)]);
+        builder.EndContour();
+        Assert.IsTrue(builder.End(FillRule.NonZero, isConvex: false, _tiles));
+        var pixels = TileShader.Draw(_tiles, FillRule.NonZero, default, new(0, 0, 32, 16));
+        Assert.AreEqual(32 * 16, pixels.Area);
+    }
+
+    [TestMethod]
+    public void LastBatchOfLines_CanGoOverTheLimit()
+    {
+        var builder = new TileBuilder();
+        var points = new PointF64[4096];
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = new(1 + i % 2, 1);
+        }
+        builder.Begin(1, 1, isClipped: false);
+        builder.BeginContour(points[^1]);
+        for (var i = 0; i < TileBuilder.MaxEdges; i += points.Length)
+        {
+            builder.AddLines(points);
+        }
+        builder.AddLines(points.AsSpan(0, 2));
+        builder.EndContour();
+        Assert.IsFalse(builder.End(FillRule.NonZero, isConvex: false, _tiles));
+        Assert.AreEqual(0, _tiles.Tiles.Count + _tiles.Spans.Count + _tiles.Edges.Count);
     }
 
     [TestMethod]

@@ -9,7 +9,10 @@ using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>What fills a shape or a stroke: a color, or a <see cref="PaintSource"/> such as a gradient. Both convert to it.</summary>
+/// <summary>
+/// What fills a shape or a stroke: a color, or a <see cref="PaintSource"/> such as a gradient. A <see cref="Drawing.Color"/>, a
+/// <see cref="ColorRgba8"/> and a source convert to it.
+/// </summary>
 /// <remarks>
 /// A paint is a small value: pass it as it is. It only refers to its source, which never changes, so keep a gradient that is used again.
 /// <c>default</c> is transparent, and draws nothing.

@@ -118,6 +118,43 @@ public sealed class TileBatchTests
     }
 
     [TestMethod]
+    public void Helpers_LeaveOutTheSameShapesAtTheLimit()
+    {
+        // The first chunk takes much longer than the others. The later ones can finish first.
+        var line = new PathBuilder().MoveTo(new(1, 1)).LineTo(new(390, 1)).Build();
+        var stroke = new Stroke(1) { Dashes = [0.02, 0.02] };
+        var triangle = new PathBuilder().AddPolygon(new(1, 1), new(6, 8), new(1, 9)).Build();
+        var tiler = new PathTiler();
+        var tiles = new TileList();
+        tiler.TryAdd(line, stroke, Matrix3x2F64.Identity, s_view, tiles, out _);
+        var first = tiles.Edges.Count;
+        tiles.Clear();
+        tiler.TryAdd(triangle, FillRule.NonZero, Matrix3x2F64.Identity, s_view, tiles, out var origin);
+        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 4, costPerHelper: 1);
+        for (var run = 0; run < 10; run++)
+        {
+            batch.Add(line, FillRule.NonZero, stroke, Matrix3x2F64.Identity, s_view);
+            for (var i = 0; i < 100; i++)
+            {
+                batch.Add(triangle, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
+            }
+            var kept = run % 8;
+            batch.Run(maxEdges: first + kept * tiles.Edges.Count);
+            Assert.AreEqual(first, batch.GetResult(0).Edges.Length);
+            for (var i = 1; i <= kept; i++)
+            {
+                Check(tiles, origin, batch.GetResult(i));
+            }
+            for (var i = kept + 1; i < batch.Count; i++)
+            {
+                Assert.IsTrue(batch.GetResult(i).IsLeftOut, $"Shape {i}");
+                Assert.IsTrue(batch.GetResult(i).Edges.IsEmpty);
+            }
+            batch.Clear();
+        }
+    }
+
+    [TestMethod]
     public void EmptyBatch_DoesNothing()
     {
         var batch = new TileBatch();

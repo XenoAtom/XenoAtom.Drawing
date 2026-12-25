@@ -84,7 +84,7 @@ internal static class TileShader
                 (min, max) = (Math.Min(min, winding), Math.Max(max, winding));
                 inside += (fillRule == FillRule.EvenOdd ? winding & 1 : winding) != 0 ? 1 : 0;
             }
-            if (max - min > 1)
+            if (TileCoverage.NeedsSamples(area, min, max))
             {
                 return inside / (float)TileCoverage.SampleCount;
             }

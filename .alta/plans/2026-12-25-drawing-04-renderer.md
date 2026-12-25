@@ -1,6 +1,6 @@
 ---
 title: "Drawing 4: the renderer, first slice"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and keep its data on the GPU. Solid colors only. The comparison with Skia at its end decides whether the architecture stands.
 ---
@@ -94,7 +94,7 @@ flowchart LR
 - [x] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
 - [x] **The three ways to get coverage** once more, in the real renderer on Vulkan, with the upload: edges in the shader, bytes from the CPU, the atlas.
 - [x] **The comparison with Skia** on this Mac: the same scenes, the same quality of the edges, time of the CPU with the upload, and time until the GPU is done, for a first frame, a frame where nothing changed, a scroll, and a frame where all changed. Median and spread of repeated runs.
-- [ ] `doc/drawing.md` and `doc/vulkan.md`, and the review.
+- [x] `doc/drawing.md` and `doc/vulkan.md`, and the review.
 
 ## Results
 
@@ -128,7 +128,8 @@ A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns 
 - **The view** goes to the flattener and to the stroker. For a long dashed line of which a part is visible, the tiles take 164 µs instead of 708. A stroke in a view gives the same pixels as the whole one: 300 random strokes, with dashes, curves and widths beyond the view, in all 1.5 million pixels.
 - **The pattern of the samples** is a permutation of 16 rows and columns that a search found. For a straight edge at any angle, its mean error is 0.025 and the worst one 0.12. For random polygons that cross themselves, 8 of 20,480 pixels are more than 0.002 away from the exact picture, and the worst one 0.17.
 - **Limits:** a tile with more than 255 edges becomes 256 bytes of coverage, in the place of 32 edges, by the CPU in one pass over its edges. So there is no atlas for it. A shape with more than 4 million edges in the view is not drawn.
-- **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.2 µs with 192 pixels, 7.7 µs with 768 pixels; 0.75 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; 114 µs for a chart of 10,000 lines.
+- **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.5 µs with 192 pixels, 10.4 µs with 768 pixels; 0.8 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; about 145 µs for a chart of 10,000 lines.
+- **Without the profile of the JIT**, as with NativeAOT, calls stay in the hot loops that a profile removes. The small methods of `TileBuilder` are now always inlined, which helps in both cases, and `Star768` takes 12.5 µs instead of 13.6 there. The flattener still takes 1.8 times as long for text (17.7 and 9.9 µs), and dashes take 1.6 times as long (255 and 158 µs), mostly in the stroker. Measure with `DOTNET_TieredPGO=0` too, and with the case `Mix`, which has all kinds of paths.
 
 ### The shader, and the ways to get coverage
 
@@ -159,7 +160,7 @@ One formula draws all shapes: a rounded rectangle, without a smaller one in it, 
 | Lines with butt ends | 0.02 |
 | Round ends of a line of 0.25 pixels | 0.14 |
 
-- **Tiles instead of the formula:** dashes, bevel joins, strokes of ellipses and of corners that are not circles, shapes with a half size above 16,384 pixels or more than 32,768 pixels away, and matrices that are almost flat.
+- **Tiles instead of the formula:** dashes, bevel joins, strokes of ellipses and of corners that are not circles, two opposite corners that reach beside each other, shapes with a half size above 16,384 pixels or more than 32,768 pixels away, and matrices that are almost flat.
 - **Clips.** A rectangle cuts the box of a pixel, which is exact. Every other clip is a formula too, and one shape names the clip around it. Where the edge of a shape meets the edge of such a clip in one pixel, 16 samples of both decide, so two equal edges count once.
 - **Depth.** Whole pixels of opaque shapes are drawn first, from the last to the first one, and write depth; all others follow in their order. `Render` clears the depth, so a target has no depth of its own below a picture. A frame with more draws than the depth has values (65,534 with 16 bits, 8 million otherwise) is drawn without depth, in place of a pass that is split: it is right, only slower.
 
@@ -298,10 +299,43 @@ Milliseconds per frame on an Apple M4 Pro: the CPU until the frame is submitted,
 - **0.21 ms are for the edges,** and half of that for the samples. The scene has 6,083 tiles with 6.7 edges on average, and 44 % of them are marked for overlaps: the outlines of the lines in the charts. Each pixel of a tile looks at all its edges.
 - 1.3 times Skia is 0.43 ms, so two thirds of the time for the edges would have to go.
 
-Not tried yet. What it could give is an estimate:
+Two ideas, not tried yet. What they could give is an estimate. The bands are a step of plan 6, once text is drawn on the GPU: they stay if both `Dashboard` and a scene with much text gain. The compute shader is not planned.
 
 1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. Perhaps half of the 0.21 ms, so 0.46 to 0.48 for the frame. The CPU has room for it in this scene, but not in `Icons` and `Map`, where it is the slower one: only tiles with many edges should get bands.
 2. **The compute shader for new tiles too,** which visits each edge once for each row that it crosses, and not once for each pixel. Perhaps 0.42 to 0.46. It needs a counter for each of the 16 samples, or another rule for overlaps, so it is much more work.
+
+### What is built in another way than planned
+
+- **There is no list of passes.** One pass and the conversion did not need it. Plan 8 adds it with the layers, and the working target is the place to start from.
+- **Flattened lines are not kept** for other scales, because the threads make new tiles fast enough (see "Threads").
+- **The atlas** holds single tiles, not whole small paths. The bytes of a tile with more than 255 edges are in the buffer of the edges.
+- **Pipelines** are created at the first frame that has their format, because the renderer does not know the framebuffers before.
+- **More draws than the depth has values** are drawn without depth. The pass is not split.
+
+### The review
+
+A second model reviewed the code in a worktree of its own. It wrote a failing test for each fault that it found, and I checked each change before I took it. None of the faults was in the design:
+
+- **Tiles:** a triangle with a horizontal side lost pixels at the right border of a tile. 65,536 equal rectangles gave a winding number that did not fit into its 16 bits. 64 strips of 1/64 pixel each, one on the other, filled a pixel that they only touch. A path could have a few more edges than the limit. With threads, it depended on their timing which shapes a frame with too many edges left out.
+- **Clips:** two clips that hide the two halves of the same pixels left up to a half of them visible. A flat clip showed its bounds.
+- **Formula shapes:** a corner that reaches beyond the middle of the shape was cut there. A radius became a `float` before its scale, so a circle of $10^{50}$ units was wrong.
+- **Limits:** pictures that draw each other twice, 64 levels deep, never ended if nobody saw their shapes. A matrix of the frame with `NaN` could fill the view.
+- **Colors:** a color outside of the range of the target was clipped before the clip shape with a direct target, and after it with a working target.
+- **Memory:** the search for a working target allocated 88 bytes in each frame.
+
+What I changed in its solutions:
+
+- **Large corners.** Its shader searched all four corners for each pixel of such a shape. Now the CPU gives each shape the point where its corners meet, and the shader compares with that instead of the middle. Two opposite corners that reach beside each other have no such point: such a shape is a path, and such a clip takes two formulas.
+- **The limit of edges** was checked for each run, which made paths of many small lines up to 7 % slower. It is now checked once at the end of the path.
+- **Pipelines** are only kept when their creation succeeded. The review had named this as open.
+
+The orchestrator read the code too, which gave three more changes:
+
+- **Clips in each other.** The shader looks at all of them for each pixel: 0.2 ms for each clip over 3072 × 2048 pixels, so 13 ms for 64 of them, and 405 ms for 2,048. More than 64 hide what is in them. A clip that hides nothing is left out, and so are the ones around a clip that lies between their corners.
+- **Working targets** are freed when 120 calls of `Render` in a row did not use them.
+- **`Render` after `Dispose`** throws an `ObjectDisposedException`.
+
+**Speed.** With all these fixes, the scenes take the same time as before within 0.02 ms, in three runs of the old and the new version in turns. `Moving shapes` takes 0.53 ms instead of 0.57 when nothing changes, because the radii of a shape are computed with vectors.
 
 ## The gate
 

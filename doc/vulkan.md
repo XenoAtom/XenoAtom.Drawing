@@ -53,7 +53,7 @@ If a frame has many new paths, threads of the thread pool help to cut them.
 
 ## Recordings
 
-`Render` only records commands. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
+`Render` records the picture and does not submit it. Only the tiles that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
 
 One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
 
@@ -67,7 +67,7 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 | `R8_G8_B8_A8_UNorm`, `B8_G8_R8_A8_UNorm`, `R10_G10_B10_A2_UNorm`, `R16_G16_B16_A16_UNorm`, `R5_G6_B5_UNorm` | sRGB | converted | **direct** |
 | `R16_G16_B16_A16_Float`, `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted |
 
-*Converted* means that the GPU cannot mix like this in the target. Then the picture is drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. In a target without sRGB, the finished picture is then mixed with what was there before in the numbers of sRGB, so draw an opaque background as the first shape of the picture.
+*Converted* means that the GPU cannot mix like this in the target. Then the picture is drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. The renderer frees such a target when 120 calls of `Render` in a row did not use it, as after a window was closed or got another size. In a target without sRGB, the finished picture is then mixed with what was there before in the numbers of sRGB, so draw an opaque background as the first shape of the picture.
 
 A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
 
@@ -87,9 +87,11 @@ Two shapes that share an edge are blended one after the other, as in every rende
 
 ## Limits
 
-Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has two limits of its own:
+Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has four limits of its own:
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
+- A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. The ones that nobody sees count too.
+- What is in more than 64 clips with round corners, or with a transform that turns them, is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely between the corners of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 
 A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.

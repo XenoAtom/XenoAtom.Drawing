@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing;
 /// The sum of the areas at the right of all edges, each with the sign of its direction, is the mean of the winding numbers in a pixel. That
 /// gives the exact coverage as long as there are only two numbers in the pixel, one above the other. This is so if one edge goes through the
 /// pixel, or two that follow each other. Others can overlap, and 16 samples tell. If they find more than two numbers, the share of the samples
-/// that are inside is the result.
+/// that are inside is the result. The samples also decide if the mean rounds outside their range.
 /// </para>
 /// <para>
 /// The shader of the GPU does the same, but looks at all edges for each pixel. This code looks at each edge once.
@@ -104,7 +104,7 @@ internal static class TileCoverage
                         max = Math.Max(max, sample);
                         count += (fillRule == FillRule.EvenOdd ? (sample & 1) != 0 : sample != 0) ? 1 : 0;
                     }
-                    if (inside[y * Stride + x].MayOverlap && max - min > 1)
+                    if (inside[y * Stride + x].MayOverlap && NeedsSamples(area, min, max))
                     {
                         value = count * (1f / SampleCount);
                     }
@@ -113,6 +113,9 @@ internal static class TileCoverage
             }
         }
     }
+
+    // A thin part repeated many times can miss every sample. Do not trust an area that rounds outside the sampled range.
+    public static bool NeedsSamples(float area, int min, int max) => max - min > 1 || area < min - 0.5f || area > max + 0.5f;
 
     /// <summary>Gets how much is inside for a mean winding number, if there are at most two of them, one above the other.</summary>
     public static float GetInside(float winding, FillRule fillRule)
