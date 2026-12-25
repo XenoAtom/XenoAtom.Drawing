@@ -143,6 +143,7 @@ internal partial struct StrokeOutline
     public bool IsDone { get; private set; }
 
     /// <summary>Starts a contour.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Begin(PointF64 start, bool isClosed)
     {
         _lists.Clear();

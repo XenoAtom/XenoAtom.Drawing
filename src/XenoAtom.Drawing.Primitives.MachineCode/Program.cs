@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace XenoAtom.Drawing.MachineCode;
 
 /// <summary>
-/// Lets the JIT compile all callers and the kernels of the library, so that a test can read their machine code.
+/// Lets the JIT compile all callers and the kernels of the library, or its code for paths, so that a test can read the machine code.
 /// </summary>
 public static class Program
 {
@@ -26,6 +26,12 @@ public static class Program
 
     private static void Main(string[] args)
     {
+        if (args is ["paths"])
+        {
+            PathWork.Run();
+            return;
+        }
+
         if (args is not ["tiered"])
         {
             // Without tiers, the first code of a method is the final one.
