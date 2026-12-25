@@ -195,15 +195,15 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 - **So whole pixels leave the shader early**, before the code for edges. See below.
 - **What remains** is for the schedule of layers: a small pipeline of its own for large transparent areas.
 
-What the early exit gives, in ms of the GPU for a frame, the old shader → the new one. The fastest of 8 rounds in turns:
+What the early exit gives, in ms of the GPU for a frame: without it → decided for each pixel → decided in the vertex shader, once for each rectangle. The fastest of 6 rounds in turns:
 
-| | List | Icons | Moving shapes | Editor |
-| :--- | --: | --: | --: | --: |
-| With a depth, nothing changed | 0.226 → 0.227 | 0.266 → 0.271 | 0.412 → 0.417 | 0.161 → 0.163 |
-| With a depth, all changed | 0.297 → 0.298 | 0.593 → 0.595 | 0.483 → 0.485 | 0.383 → 0.384 |
-| Without a depth | 0.657 → 0.601 | 0.383 → 0.326 | 0.533 → 0.482 | 0.295 → 0.215 |
+| | Icons | Moving shapes |
+| :--- | --: | --: |
+| With a depth, nothing changed | 0.266 → 0.272 → 0.263 | 0.415 → 0.416 → 0.414 |
+| With a depth, all changed | 0.594 → 0.598 → 0.592 | 0.484 → 0.485 → 0.482 |
+| Without a depth | 0.384 → 0.328 → 0.306 | 0.533 → 0.485 → 0.468 |
 
-All gradients take 14 to 26 % less time for each pixel. Up to 2 % more in small shapes with a depth is a good price for that.
+So the vertex shader decides. The version for each pixel was measured in more scenes: without a depth, `List` went from 0.657 to 0.601 and `Editor` from 0.295 to 0.215, and with a depth both stayed within 1 %. All gradients took 14 to 26 % less time for each pixel.
 
 ### Clips by a path
 
