@@ -201,15 +201,15 @@ internal sealed class GpuReport
 
         void AddDecision()
         {
-            if (_result.Layers.FirstOrDefault(time => time.Renderer == PaintStudy.LeastRenderer) is not { } least)
+            if (_result.Layers.FirstOrDefault(time => time.Renderer == PaintStudy.LeastRenderer) is not { } leastLinear)
             {
                 return;
             }
             AddSection("What our large shader costs");
-            AddLine("One transparent color over the whole target, in ns of the GPU for each pixel. The least that is possible is a shader that only writes the color.");
+            AddLine($"One transparent color over the whole target, in ns of the GPU for each pixel. The least that is possible is a shader that only writes the color. Skia and *{VulkanSceneRenderer.EncodedName}* mix the numbers of sRGB in a target without a conversion, so they are compared with the least for such a target.");
             AddLine();
             AddHeader(["", "The first layer", "times the least", "Each further layer", "times the least"], labels: 1);
-            foreach (var time in _result.Layers.Where(time => time.Layer == least.Layer))
+            foreach (var time in _result.Layers.Where(time => time.Layer == leastLinear.Layer))
             {
                 AddLine(string.Create(CultureInfo.InvariantCulture, $"| {time.Renderer} | {time.First.ToString("F4")} | **{time.First.Median / least.First.Median:F1}** | {time.Further.ToString("F4")} | **{time.Further.Median / least.Further.Median:F1}** |"));
             }
@@ -233,3 +233,5 @@ internal sealed class GpuReport
     private static (string Version, string Commit) GetVersion(Type type)
         => type.Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+') is [var version, .. var commit] ? (version, commit is [var hash, ..] ? hash : "unknown") : ("unknown", "unknown");
 }
+            var leastEncoded = _result.Layers.First(time => time.Renderer == PaintStudy.LeastEncodedRenderer);
+                var least = time.Renderer is PaintStudy.LeastEncodedRenderer or VulkanSceneRenderer.EncodedName || time.Renderer.StartsWith("Skia", StringComparison.Ordinal) ? leastEncoded : leastLinear;
