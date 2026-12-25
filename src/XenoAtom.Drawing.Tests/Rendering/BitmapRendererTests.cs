@@ -478,6 +478,7 @@ public sealed class BitmapRendererTests
                 recorder.FillEllipse(rect, Colors.Black);
             }
         });
+        Check("Shadow", recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 4 }));
 
         void Check(string name, Action<PictureRecorder> draw)
         {
