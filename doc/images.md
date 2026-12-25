@@ -1,6 +1,6 @@
 # Images: bitmaps, PNG and JPEG
 
-`XenoAtom.Drawing` has images in memory, and reads and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
+`XenoAtom.Drawing` has images in memory, [draws](#drawing) them, and reads and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
 
 ```csharp
 Bitmap photo = Bitmap.Load("photo.jpg");        // or LoadAsync, or Decode for bytes in memory
@@ -82,6 +82,95 @@ using (var reader = plot.Read())
     revision = reader.Revision;
 }
 ```
+
+## Drawing
+
+```csharp
+recorder.DrawImage(photo, new RectF64(0, 0, 320, 240));
+
+// One picture of a sheet
+recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
+
+// Half transparent, and turned
+recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5f }, Matrix3x2F64.CreateRotation(0.1));
+```
+
+The image is stretched to the destination, so give both the same proportions. The edges of a destination between two pixels, or of a turned one, are smooth.
+
+| `ImageOptions` | Meaning | Default |
+| :--- | :--- | :--- |
+| `Source` | The part to draw, in pixels of the image. The pixels around it are never mixed into it. Outside of the image, its border goes on | The whole image |
+| `Center` | The middle of an image in [nine parts](#nine-parts) | Not split |
+| `Scale` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
+| `Filter` | How pixels are mixed | `LinearMipmap` |
+| `Opacity` | What the alpha is multiplied with, from 0 to 1 | 1 |
+
+### Filters
+
+| `ImageFilter` | For | When the image gets smaller |
+| :--- | :--- | :--- |
+| `LinearMipmap` | Everything. The default | Smaller copies of the image are used, so nothing flickers |
+| `Linear` | An image that is a bit smaller and must stay sharp | Below half of the size, pixels are skipped, and fine lines get holes |
+| `Nearest` | Pixel art, and looking at pixels | Pixels are skipped |
+| `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
+
+- Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
+- An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter.
+- `LinearMipmap` takes the direction in which the image gets smaller the most. An image that is only squeezed in one direction also gets softer in the other one.
+
+### Nine parts
+
+A button or a frame of any size can come from one small image. `Center` is the part of the image that stretches:
+
+```csharp
+// 64 × 64 pixels for a display with a scale of 2. The corners have 16 pixels, which are 8 units.
+recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { Center = new RectF64(16, 16, 48, 48), Scale = 2 });
+```
+
+- The corners keep their size: a pixel of the image is one unit of the destination, or `1 / Scale`. A matrix changes them like everything else.
+- The parts between the corners stretch along their side, and the middle in both directions.
+- If the destination is too small for the corners, all of them shrink by the same factor until they fit.
+- `Center` can touch a side of the image. Then there are no corners at this side.
+
+No line can be seen between the parts, also if the image is turned.
+
+### Patterns, and images in other shapes
+
+An `ImagePaint` is a [paint](paints.md) for any shape and any stroke:
+
+```csharp
+// A pattern
+recorder.FillRect(new RectF64(0, 0, 800, 600), new ImagePaint(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+
+// A photo of 400 × 400 pixels in a circle of 100 units
+recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePaint(photo)
+{
+    Transform = Matrix3x2F64.CreateScale(0.25) * Matrix3x2F64.CreateTranslation(20, 20),
+});
+```
+
+A pixel of the image is one unit of the shape, and the image begins at the origin and not at the shape. `Transform` changes both.
+
+| `ImageTile` | What is outside of the image |
+| :--- | :--- |
+| `Clamp` | Its border goes on. The default |
+| `Repeat` | The image starts again |
+| `Mirror` | It starts again, and every second one is mirrored |
+| `None` | Nothing. Each filter except `Nearest` makes the edge of the image soft |
+
+### Pictures with a `WritableBitmap`
+
+A `Picture` never changes, but the pixels of a `WritableBitmap` in it can. They are the ones that the bitmap has when a renderer draws the picture, so the same picture shows a new frame of a video without being recorded again. A frame that is on its way to the screen keeps its pixels.
+
+A renderer reads the bitmap in `Render`. It waits while another thread writes. If the thread that calls it still reads or writes the bitmap itself, it throws an `InvalidOperationException`.
+
+### What draws nothing
+
+- A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
+- A `Scale` that is not above 0, and an `Opacity` of 0 or `NaN`.
+- An `ImagePaint` or a call with a matrix that is not finite.
+
+Huge numbers draw something finite: an image that is much smaller than a pixel is one color. An `ImageFilter` or an `ImageTile` that does not exist counts as the default.
 
 ## Colors
 

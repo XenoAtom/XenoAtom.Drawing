@@ -11,9 +11,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>Draws pictures with a <see cref="GraphicsDevice"/>.</summary>
 /// <remarks>
 /// <para>
-/// Keep one renderer for all frames, and the <see cref="GeometryPath"/> and <see cref="Picture"/> objects too: what a frame draws again is still
-/// on the GPU, also at another place if it moved by whole pixels. One thread at a time can use a renderer. For many new paths, it takes
-/// threads of the thread pool to help.
+/// Keep one renderer for all frames, and the <see cref="GeometryPath"/>, <see cref="Bitmap"/> and <see cref="Picture"/> objects too: what a
+/// frame draws again is still on the GPU. A path can also be at another place if it moved by whole pixels. One thread at a time can use a
+/// renderer. For many new paths, it takes threads of the thread pool to help.
 /// </para>
 /// <para>
 /// Give the framebuffer a depth target. It is not needed for a right picture, but with it the GPU skips what opaque shapes hide, which can
@@ -112,7 +112,10 @@ public sealed class VulkanRenderer : IDisposable
     /// <remarks>
     /// <para>
     /// The command buffer can be submitted later, more than once, or never, also after the renderer is disposed. Only what the renderer
-    /// prepares for its tiles is submitted at once, with commands of its own.
+    /// prepares for its tiles and images is submitted at once, with commands of its own.
+    /// </para>
+    /// <para>
+    /// The pixels of a <see cref="WritableBitmap"/> are the ones that it has now. If another thread writes to it, this call waits.
     /// </para>
     /// <para>
     /// If the picture draws something, the command buffer has the framebuffer afterwards, with the viewport and the scissor of all its pixels,
@@ -127,6 +130,7 @@ public sealed class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
     /// </exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
     /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
@@ -145,6 +149,7 @@ public sealed class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
     /// </exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
     /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
