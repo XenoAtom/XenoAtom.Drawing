@@ -254,6 +254,31 @@ public sealed class PictureRecorderTests
     }
 
     [TestMethod]
+    [DataRow(20.5, true)]
+    [DataRow(30.5, false)]
+    public void GlyphsBesideAClip_AreOnlyRecordedIfTheyAreNear(double top, bool isRecorded)
+    {
+        // They end at 20, but a renderer moves them to whole pixels.
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(s_glyphs, Colors.Red);
+        var glyphs = recorder.Finish();
+        using (recorder.Clip(new RectF64(0, top, 100, 100)))
+        {
+            recorder.DrawGlyphs(s_glyphs, Colors.Red);
+            recorder.Draw(glyphs);
+        }
+        Assert.AreEqual(isRecorded ? 2 : 0, recorder.Content.Commands.Length);
+        Assert.IsTrue(recorder.Bounds.IsEmpty);
+
+        var picture = recorder.Finish();
+        Assert.IsTrue(picture.Bounds.IsEmpty);
+        Assert.AreEqual(isRecorded ? new RectF64(0, top, 35, 30) : default, picture.OuterBounds);
+        Assert.AreEqual(new RectF64(0, 10, 25, 20), glyphs.Bounds);
+        Assert.AreEqual(new RectF64(-10, 0, 35, 30), glyphs.OuterBounds);
+    }
+
+
+    [TestMethod]
     public void AMiterWithoutALimit_HasFiniteBounds()
     {
         var recorder = new PictureRecorder();
@@ -393,8 +418,8 @@ public sealed class PictureRecorderTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.IsFalse(picture.IsEmpty);
 
-        // The object itself has 6 arrays, its bounds and its depth.
-        Assert.IsLessThanOrEqualTo(expected + 128, allocated);
+        // The object itself has 6 arrays, two rectangles and its depth.
+        Assert.IsLessThanOrEqualTo(expected + 144, allocated);
         Assert.AreEqual(36, Unsafe.SizeOf<PictureCommand>());
 
         static long Array<T>(int length) => 24 + (((long)length * Unsafe.SizeOf<T>() + 7) & ~7);
