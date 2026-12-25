@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- What the tests and the benchmarks of all packages share. It is not a package. -->
+    <RootNamespace>XenoAtom.Drawing.Testing</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

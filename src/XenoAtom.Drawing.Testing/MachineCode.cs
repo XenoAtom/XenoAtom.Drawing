@@ -1,0 +1,197 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace XenoAtom.Drawing.Testing;
+
+/// <summary>
+/// The machine code of one method, as the JIT printed it, and what it does with the stack.
+/// </summary>
+public sealed partial class MachineCode
+{
+    private MachineCode(string method, string tier, Architecture architecture, bool isWindows, string text)
+    {
+        Method = method;
+        Tier = tier;
+        Text = text;
+        Read(architecture, isWindows);
+    }
+
+    /// <summary>Gets the name of the method with its type and its parameters, as the JIT writes it.</summary>
+    public string Method { get; }
+
+    /// <summary>Gets the tier, such as <c>Tier1</c>, <c>FullOpts</c> or <c>Tier0</c>.</summary>
+    public string Tier { get; }
+
+    /// <summary>Gets whether the JIT used all its optimizations, for the whole method.</summary>
+    public bool IsOptimized => Tier is "Tier1" or "FullOpts";
+
+    /// <summary>Gets the listing.</summary>
+    public string Text { get; }
+
+    /// <summary>Gets the number of instructions, without the ones that save and restore registers.</summary>
+    public int InstructionCount { get; private set; }
+
+    /// <summary>
+    /// Gets the instructions that read or write a value on the stack, or take the address of one. Those that only save and restore
+    /// registers for the caller are not in the list.
+    /// </summary>
+    public List<string> StackInstructions { get; } = [];
+
+    /// <summary>Gets the instructions that call another method.</summary>
+    public List<string> Calls { get; } = [];
+
+    /// <summary>
+    /// Reads all listings of a file written with <c>DOTNET_JitStdOutFile</c>.
+    /// </summary>
+    /// <param name="listing">The content of the file.</param>
+    /// <param name="architecture">The architecture the code is for.</param>
+    /// <param name="isWindows">Whether the code follows the calling convention of Windows.</param>
+    /// <returns>The methods, in the order in which they were compiled.</returns>
+    public static List<MachineCode> Parse(string listing, Architecture architecture, bool isWindows)
+    {
+        var methods = new List<MachineCode>();
+        var headers = HeaderRegex().Matches(listing);
+        for (var i = 0; i < headers.Count; i++)
+        {
+            var start = headers[i].Index;
+            var end = i + 1 < headers.Count ? headers[i + 1].Index : listing.Length;
+            methods.Add(new(headers[i].Groups["method"].Value, headers[i].Groups["tier"].Value, architecture, isWindows, listing[start..end].TrimEnd()));
+        }
+        return methods;
+    }
+
+    /// <summary>
+    /// Runs a .NET program with a JIT that prints the code of some of its methods.
+    /// </summary>
+    /// <param name="assemblyPath">The path of the assembly of the program.</param>
+    /// <param name="arguments">The arguments of the program.</param>
+    /// <param name="methods">The methods to print, in the syntax of <c>DOTNET_JitDisasm</c>.</param>
+    /// <param name="environment">Other settings, such as <c>DOTNET_EnableAVX2</c>.</param>
+    /// <returns>The code of the methods, one entry for each time the JIT compiled one.</returns>
+    /// <exception cref="InvalidOperationException">The program failed.</exception>
+    public static List<MachineCode> Run(string assemblyPath, string[] arguments, string methods, params (string Name, string Value)[] environment)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var start = new ProcessStartInfo("dotnet") { RedirectStandardError = true, RedirectStandardOutput = true };
+            start.ArgumentList.Add(assemblyPath);
+            foreach (var argument in arguments)
+            {
+                start.ArgumentList.Add(argument);
+            }
+            start.Environment["DOTNET_JitDisasm"] = methods;
+            start.Environment["DOTNET_JitStdOutFile"] = file;
+            // Count calls from the first one, and compile at once: the highest tier then comes in milliseconds.
+            start.Environment["DOTNET_TC_CallCountingDelayMs"] = "0";
+            start.Environment["DOTNET_TC_BackgroundWorkerTimeoutMs"] = "0";
+            foreach (var (name, value) in environment)
+            {
+                start.Environment[name] = value;
+            }
+
+            using var process = Process.Start(start)!;
+            var error = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"{Path.GetFileName(assemblyPath)} ended with the code {process.ExitCode}.\n{output}\n{error.Result}");
+            }
+
+            return Parse(File.ReadAllText(file), RuntimeInformation.ProcessArchitecture, OperatingSystem.IsWindows());
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => $"{Method} ({Tier})";
+
+    private void Read(Architecture architecture, bool isWindows)
+    {
+        // The JIT writes the code in groups: the first one is the prologue, and a group that ends with a return is an epilogue.
+        var groups = GroupRegex().Split(Text);
+        for (var i = 1; i < groups.Length; i++)
+        {
+            var instructions = new List<string>();
+            foreach (var line in groups[i].Split('\n').Skip(1))
+            {
+                var text = line.Split(';')[0].Trim();
+                if (text.Length > 0 && !DataRegex().IsMatch(text) && !text.StartsWith("align", StringComparison.Ordinal))
+                {
+                    instructions.Add(SpacesRegex().Replace(text, " "));
+                }
+            }
+
+            var isPrologue = i == 1;
+            var isEpilogue = instructions.Count > 0 && instructions[^1].StartsWith("ret", StringComparison.Ordinal);
+            foreach (var instruction in instructions)
+            {
+                if ((isPrologue || isEpilogue) && IsSaveOrRestore(instruction, architecture, isWindows))
+                {
+                    continue;
+                }
+
+                InstructionCount++;
+                if (architecture == Architecture.X64 ? X64StackRegex().IsMatch(instruction) : Arm64StackRegex().IsMatch(instruction))
+                {
+                    StackInstructions.Add(instruction);
+                }
+
+                if (architecture == Architecture.X64 ? X64CallRegex().IsMatch(instruction) : Arm64CallRegex().IsMatch(instruction))
+                {
+                    Calls.Add(instruction);
+                }
+            }
+        }
+    }
+
+    private static bool IsSaveOrRestore(string instruction, Architecture architecture, bool isWindows)
+    {
+        if (architecture == Architecture.X64)
+        {
+            // push rbx | pop rbx | sub rsp, 32 | lea rbp, [rsp+0x20] | mov rbp, rsp | ret | vmovaps xmmword ptr [rsp+0x20], xmm6
+            return X64FrameRegex().IsMatch(instruction) || (isWindows && X64WindowsSavedVectorRegex().IsMatch(instruction));
+        }
+
+        // stp fp, lr, [sp, #-0x20]! | mov fp, sp | sub sp, sp, #32 | stp d8, d9, [sp, #0x10] | ldr x19, [sp, #0x18] | ret lr
+        return Arm64FrameRegex().IsMatch(instruction);
+    }
+
+    [GeneratedRegex(@"^; Assembly listing for method (?<method>.+) \((?<tier>[^()]+)\)\r?$", RegexOptions.Multiline)]
+    private static partial Regex HeaderRegex();
+
+    [GeneratedRegex(@"^G_M\d+_IG\d+:", RegexOptions.Multiline)]
+    private static partial Regex GroupRegex();
+
+    [GeneratedRegex(@"^RWD\d+|^d[bdq]\s")]
+    private static partial Regex DataRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex SpacesRegex();
+
+    [GeneratedRegex(@"\[(rsp|rbp)")]
+    private static partial Regex X64StackRegex();
+
+    [GeneratedRegex(@"^(rex\.jmp|tail\.jmp|call|jmp \[)")]
+    private static partial Regex X64CallRegex();
+
+    [GeneratedRegex(@"^(push|pop|ret|vzeroupper|(sub|add) rsp, |lea rbp, \[rsp|lea rsp, \[rbp|mov rbp, rsp|mov rsp, rbp)")]
+    private static partial Regex X64FrameRegex();
+
+    [GeneratedRegex(@"^v?mov[au]ps (xmmword ptr \[(rsp|rbp)[^\]]*\], xmm([6-9]|1[0-5])|xmm([6-9]|1[0-5]), xmmword ptr \[(rsp|rbp)[^\]]*\])$")]
+    private static partial Regex X64WindowsSavedVectorRegex();
+
+    [GeneratedRegex(@"\[(sp|fp)|^add x\d+, (sp|fp), ")]
+    private static partial Regex Arm64StackRegex();
+
+    [GeneratedRegex(@"^(bl|blr|br) ")]
+    private static partial Regex Arm64CallRegex();
+
+    [GeneratedRegex(@"^(ret|(sub|add) sp, sp, |mov (fp, sp|sp, fp)|(stp|str|ldp|ldr) ((fp|lr|x(19|2[0-8])|d([89]|1[0-5]))(, )?){1,2}, ?\[sp)")]
+    private static partial Regex Arm64FrameRegex();
+}

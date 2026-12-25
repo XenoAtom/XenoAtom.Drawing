@@ -20,3 +20,30 @@ jobs:
     steps:
       - name: "Build, Test, Pack and Publish"
         uses: xoofx/.github/.github/actions/dotnet-releaser-action@main
+
+  # The values must stay in registers with every calling convention: x64 of Windows, x64 of Linux, and ARM64.
+  values:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['windows-latest', 'ubuntu-latest', 'macos-latest']
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: src
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The version comes from the tags
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: src/global.json
+      - name: Test
+        run: dotnet test -c Release XenoAtom.Drawing.Primitives.Tests
+      - name: Study of the layouts
+        run: |
+          dotnet build -c Release XenoAtom.Drawing.Benchmarks
+          dotnet XenoAtom.Drawing.Benchmarks/bin/Release/net11.0/XenoAtom.Drawing.Benchmarks.dll layouts | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,6 @@
 ---
 title: "Drawing 1: values that stay in registers"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: Points, sizes, rectangles, rounded rectangles, insets, matrices and colors, with batch kernels. The machine code of the JIT is checked by tests, for x64 and ARM64.
 ---
