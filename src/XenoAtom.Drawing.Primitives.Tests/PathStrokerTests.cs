@@ -1,0 +1,432 @@
+using System.Globalization;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests;
+
+/// <summary>Strokes are compared with <see cref="StrokeReference"/>, which builds them from their definition.</summary>
+[TestClass]
+public sealed class PathStrokerTests
+{
+    private const double Tolerance = PathFlattener.DefaultTolerance;
+
+    [TestMethod]
+    public void RandomPaths_CoverWhatTheReferenceCovers()
+    {
+        var random = new RandomNumbers(11);
+        foreach (var size in new[] { 1.0, 10, 100, 1000 })
+        {
+            for (var round = 0; round < 100; round++)
+            {
+                PointF64 Next() => new(random.Next(0, size), random.Next(0, size));
+                Check(NextPath(random, Next), NextStroke(random, size), Matrix3x2F64.Identity, Tolerance, random, $"Round {round} of size {size}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void DegeneratePaths_CoverWhatTheReferenceCovers()
+    {
+        // Small whole numbers give equal points, points on a line, curves that turn back, cusps, and corners of 180°.
+        var random = new RandomNumbers(12);
+        for (var round = 0; round < 600; round++)
+        {
+            var scale = Math.ScaleB(1, random.NextInt(9) - 1);
+            PointF64 Next() => new(random.NextSmall() * scale, random.NextSmall() * scale);
+            Check(NextPath(random, Next), NextStroke(random, 8 * scale), Matrix3x2F64.Identity, Tolerance, random, $"Round {round} of scale {scale}");
+        }
+    }
+
+    [TestMethod]
+    public void Dashes_CoverWhatTheReferenceCovers()
+    {
+        var random = new RandomNumbers(13);
+        for (var round = 0; round < 600; round++)
+        {
+            var size = Math.ScaleB(1, random.NextInt(10));
+            PointF64 Next() => round % 2 == 0 ? new(random.Next(0, size), random.Next(0, size)) : new(random.NextSmall() * size / 8, random.NextSmall() * size / 8);
+            var dashes = new double[random.NextInt(4) + 1];
+            foreach (ref var dash in dashes.AsSpan())
+            {
+                dash = random.NextInt(5) == 0 ? 0 : size * random.Next(0.02, 0.5);
+            }
+            var stroke = NextStroke(random, size) with { Dashes = dashes, DashOffset = random.NextInt(3) == 0 ? 0 : random.Next(-size, size) };
+            Check(NextPath(random, Next), stroke, Matrix3x2F64.Identity, Tolerance, random, $"Round {round} of size {size}");
+        }
+    }
+
+    [TestMethod]
+    public void AnyMatrixAndTolerance()
+    {
+        // Matrices that mirror, skew and scale differently in both directions. The line gets wider in one direction than in the other.
+        var random = new RandomNumbers(14);
+        for (var round = 0; round < 400; round++)
+        {
+            PointF64 Next() => new(random.Next(0, 10), random.Next(0, 10));
+            var matrix = new Matrix3x2F64(random.Next(-9, 9), random.Next(-9, 9), random.Next(-9, 9), random.Next(-9, 9), random.Next(-1e3, 1e3), 7);
+            var stroke = NextStroke(random, 10) with { Dashes = random.NextInt(4) == 0 ? [1.5, 0.7, 0.1] : default };
+            Check(NextPath(random, Next), stroke, matrix, Math.ScaleB(1, -random.NextInt(8)), random, $"Round {round}");
+        }
+    }
+
+    [TestMethod]
+    public void Cusps_CoverWhatTheReferenceCovers()
+    {
+        var random = new RandomNumbers(15);
+        foreach (var width in new[] { 0.5, 20, 700 })
+        {
+            for (var exponent = 0; exponent < 50; exponent += 3)
+            {
+                foreach (var sign in new[] { -1, 0, 1 })
+                {
+                    // At 0, the curve stops and goes back in the middle. Beside it, it has a very tight bend, or a tiny loop.
+                    var distance = 1 + sign * Math.ScaleB(1, -exponent);
+                    var stroke = new Stroke(width) { Join = LineJoin.Round };
+                    var cubic = new PathBuilder().MoveTo(new(0, 0)).CubicTo(new(50 + 50 * distance, 100), new(50 - 50 * distance, 100), new(100, 0)).Build();
+                    Check(cubic, stroke, Matrix3x2F64.Identity, Tolerance, random, $"1 + {sign} / 2^{exponent}");
+                    var quadratic = new PathBuilder().MoveTo(new(0, 0)).QuadraticTo(new(100, sign * Math.ScaleB(50, -exponent)), new(30, 0)).Build();
+                    Check(quadratic, stroke, Matrix3x2F64.Identity, Tolerance, random, $"Quadratic {sign} / 2^{exponent}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Pictures_AreTheSameAsThoseOfTheReference()
+    {
+        // The coverage of each pixel, with a small tolerance. Edges that move by the tolerance change a pixel by not much more.
+        var random = new RandomNumbers(16);
+        for (var round = 0; round < 12; round++)
+        {
+            PointF64 Next() => new(random.Next(5, 35), random.Next(5, 35));
+            var path = NextPath(random, Next);
+            var stroke = NextStroke(random, 40) with { MiterLimit = 2, Dashes = round % 3 == 0 ? [9, 5] : default };
+            var pixels = new Rect32(0, 0, 40, 40);
+            var actual = GetOutline(path, stroke, Matrix3x2F64.Identity, 0.005).ToRasterizer().Rasterize(pixels, FillRule.NonZero);
+            var expected = new StrokeReference(path, stroke, Matrix3x2F64.Identity, 0.005).ToRasterizer().Rasterize(pixels, FillRule.NonZero);
+            var (difference, pixel) = actual.FindLargestDifference(expected);
+            Assert.IsTrue(difference < 0.05, $"Round {round}: pixel {pixel} differs by {difference}: {Describe(path, stroke, Matrix3x2F64.Identity, 0.005)}");
+        }
+    }
+
+    [TestMethod]
+    public void SimpleShapes_HaveTheFewestLines()
+    {
+        // A line, with and without a cap.
+        var line = new PathBuilder().MoveTo(new(10, 5)).LineTo(new(20, 5)).Build();
+        AssertContours(GetOutline(line, new Stroke(2)), [[new(10, 4), new(20, 4), new(20, 6), new(10, 6)]]);
+        AssertContours(GetOutline(line, new Stroke(2) { Cap = LineCap.Square }), [[new(9, 4), new(21, 4), new(21, 6), new(9, 6)]]);
+
+        // A rectangle has an outer and an inner contour, and all of its corners.
+        var rect = new PathBuilder().AddRect(new(10, 10, 30, 20)).Build();
+        AssertContours(GetOutline(rect, new Stroke(2)), [[new(9, 9), new(31, 9), new(31, 21), new(9, 21)], [new(11, 19), new(29, 19), new(29, 11), new(11, 11)]]);
+
+        // The same, mirrored: the direction does not change.
+        var mirrored = GetOutline(rect, new Stroke(2), Matrix3x2F64.CreateScale(-1, 1));
+        AssertContours(mirrored, [[new(-29, 19), new(-11, 19), new(-11, 11), new(-29, 11)], [new(-31, 9), new(-9, 9), new(-9, 21), new(-31, 21)]]);
+
+        // Nothing is covered twice where lines are longer than the width, also at the inner side of the corners.
+        var zigzag = new PathBuilder().MoveTo(new(0, 0)).LinesTo(new(30, 10), new(0, 20), new(30, 25), new(3, 50)).Build();
+        foreach (var join in Enum.GetValues<LineJoin>())
+        {
+            var outline = GetOutline(zigzag, new Stroke(3) { Join = join }).ToRasterizer();
+            var random = new RandomNumbers(17);
+            for (var i = 0; i < 2000; i++)
+            {
+                Assert.IsTrue(outline.GetWinding(new(random.Next(-5, 35), random.Next(-5, 55))) is 0 or 1);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ThinStrokes_KeepTheirArea()
+    {
+        // Curves are up to the tolerance away from their place, and much farther than the width, but the area of a pixel gets its part.
+        var circle = new PathBuilder().AddEllipse(new(0, 0, 100, 100)).Build();
+        foreach (var width in new[] { 1e-6, 0.001, 0.05, 1 })
+        {
+            var area = GetOutline(circle, new Stroke(width)).ToRasterizer().GetArea(FillRule.NonZero);
+            Assert.AreEqual(1, area / (width * Math.PI * 100), 0.01, $"Width {width}");
+        }
+    }
+
+    [TestMethod]
+    public void PathsWithoutLength_HaveOnlyCaps()
+    {
+        var nothing = new PathBuilder().MoveTo(new(5, 5)).Build();
+        var line = new PathBuilder().MoveTo(new(5, 5)).LineTo(new(5, 5)).Build();
+        var curve = new PathBuilder().MoveTo(new(5, 5)).CubicTo(new(5, 5), new(5, 5), new(5, 5)).Build();
+        var closed = new PathBuilder().MoveTo(new(5, 5)).Close().Build();
+        Assert.AreEqual(0, GetOutline(nothing, new Stroke(2) { Cap = LineCap.Round }).Contours.Count);
+        foreach (var path in new[] { line, curve, closed })
+        {
+            Assert.AreEqual(0, GetOutline(path, new Stroke(2)).Contours.Count);
+            AssertContours(GetOutline(path, new Stroke(2) { Cap = LineCap.Square }), [[new(4, 4), new(6, 4), new(6, 6), new(4, 6)]]);
+            var circle = GetOutline(path, new Stroke(20) { Cap = LineCap.Round }).Single;
+            foreach (var point in circle)
+            {
+                Assert.AreEqual(10, PointF64.Distance(point, new(5, 5)), 1e-9);
+            }
+
+            // The square has the direction of the path, not that of the pixels.
+            var turned = GetOutline(path, new Stroke(2) { Cap = LineCap.Square }, Matrix3x2F64.CreateRotation(1)).Single;
+            Assert.AreEqual(0, PointF64.Distance(turned[0], Matrix3x2F64.CreateRotation(1).Transform(new PointF64(4, 4))), 1e-12);
+        }
+    }
+
+    [TestMethod]
+    public void Dashes_FollowTheirLengths()
+    {
+        var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
+        AssertContours(GetOutline(line, new Stroke(2) { Dashes = [4, 2] }), [Dash(0, 4), Dash(6, 10)]);
+        AssertContours(GetOutline(line, new Stroke(2) { Dashes = [4, 2], DashOffset = 5 }), [Dash(1, 5), Dash(7, 10)]);
+        AssertContours(GetOutline(line, new Stroke(2) { Dashes = [4, 2], DashOffset = -1 }), [Dash(1, 5), Dash(7, 10)]);
+
+        // An odd number of lengths: 3 dash, 1 gap, 2 dash, 3 gap, 1 dash, 2 gap.
+        AssertContours(GetOutline(line, new Stroke(2) { Dashes = [3, 1, 2] }), [Dash(0, 3), Dash(4, 6), Dash(9, 10)]);
+
+        // A dash that ends at a corner does not turn around it, and one that starts there does not start before.
+        var corner = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).LineTo(new(10, 10)).Build();
+        AssertContours(GetOutline(corner, new Stroke(2) { Dashes = [10.0 / 3] }), [Dash(0, 10 / 3.0), Dash(20 / 3.0, 10), [new(11, 10 / 3.0), new(11, 20 / 3.0), new(9, 20 / 3.0), new(9, 10 / 3.0)]]);
+
+        // Dots at every 5.
+        var dots = GetOutline(line, new Stroke(2) { Cap = LineCap.Square, Dashes = [0, 5] });
+        AssertContours(dots, [Dash(-1, 1), Dash(4, 6)]);
+
+        // In a closed contour, the last dash goes on into the first one. A dash that is longer than the contour closes it.
+        var square = new PathBuilder().AddRect(new(0, 0, 10, 10)).Build();
+        AssertContours(GetOutline(square, new Stroke(2) { Dashes = [5, 25, 10, 90] }), [[new(-1, 10), new(-1, -1), new(5, -1), new(5, 1), new(1, 1), new(1, 10)]]);
+        Assert.AreEqual(2, GetOutline(square, new Stroke(2) { Dashes = [100, 1] }).Contours.Count);
+
+        // These lengths make no sense, so the line is solid.
+        foreach (var dashes in new double[][] { [], [0], [0, 0], [-1, 5], [double.NaN], [1, double.PositiveInfinity] })
+        {
+            AssertContours(GetOutline(line, new Stroke(2) { Dashes = dashes }), [Dash(0, 10)]);
+        }
+        AssertContours(GetOutline(line, new Stroke(2) { Dashes = [1, 1], DashOffset = double.NaN }), [Dash(0, 10)]);
+
+        static PointF64[] Dash(double from, double to) => [new(from, -1), new(to, -1), new(to, 1), new(from, 1)];
+    }
+
+    [TestMethod]
+    public void MiterLimit_IsTheOneOfSvg()
+    {
+        // At an angle of 60°, a miter is twice as long as the width.
+        var corner = new PathBuilder().MoveTo(new(10, 0)).LineTo(new(0, 0)).LineTo(new(5, 5 * Math.Sqrt(3))).Build();
+        Assert.AreEqual(6, GetOutline(corner, new Stroke(1) { MiterLimit = 2.001 }).Single.Length);
+        foreach (var limit in new[] { 1.999, 1, 0.5, 0, -1, double.NaN })
+        {
+            Assert.AreEqual(7, GetOutline(corner, new Stroke(1) { MiterLimit = limit }).Single.Length, $"Limit {limit}");
+        }
+        Assert.AreEqual(6, GetOutline(corner, new Stroke(1) { MiterLimit = double.PositiveInfinity }).Single.Length);
+    }
+
+    [TestMethod]
+    public void HugeAndTinyInputs_StayWithinTheLimits()
+    {
+        // Every combination of extreme numbers ends, and gives finite points. The recorder checks that.
+        var random = new RandomNumbers(18);
+        for (var round = 0; round < 300; round++)
+        {
+            var exponent = random.NextInt(600) - 300;
+            double NextNumber() => random.NextInt(8) == 0 ? random.NextAny() : random.NextInt(4) == 0 ? 0 : Math.ScaleB(random.Next(-1, 1), exponent + random.NextInt(40));
+            PointF64 Next() => new(NextNumber(), NextNumber());
+            var stroke = NextStroke(random, Math.ScaleB(1, exponent + random.NextInt(60) - 30)) with { Dashes = random.NextInt(3) == 0 ? [Math.Abs(NextNumber()), Math.Abs(NextNumber())] : default, DashOffset = random.NextInt(3) == 0 ? NextNumber() : 0 };
+            var matrix = random.NextInt(2) == 0 ? Matrix3x2F64.Identity : new Matrix3x2F64(NextNumber(), NextNumber(), NextNumber(), NextNumber(), NextNumber(), NextNumber());
+            var sink = new CountingSink();
+            PathStroker.Stroke(NextPath(random, Next), stroke, matrix, Math.ScaleB(1, exponent + random.NextInt(40) - 10), ref sink);
+            Assert.IsTrue(sink.IsFinite, $"Round {round}");
+        }
+
+        // A curve that needs more lines than the limit, and more dashes than the limit.
+        var curve = new PathBuilder().MoveTo(new(0, 0)).CubicTo(new(1e12, 0), new(0, 1e12), new(1e12, 1e12)).Build();
+        var recorder = GetOutline(curve, new Stroke(1e10));
+        Assert.IsTrue(recorder.LineCount is > 1000 and < 300_000, $"{recorder.LineCount} lines");
+        Assert.AreEqual(1, GetOutline(curve, new Stroke(1e10) { Dashes = [1, 1] }).Contours.Count);
+    }
+
+    [TestMethod]
+    public void PathsWithoutAnOutline()
+    {
+        var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
+        foreach (var width in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.AreEqual(0, GetOutline(line, new Stroke(width)).Contours.Count, $"Width {width}");
+        }
+        Assert.AreEqual(0, GetOutline(line, default).Contours.Count);
+        Assert.AreEqual(0, GetOutline(GeometryPath.Empty, new Stroke(1)).Contours.Count);
+        Assert.AreEqual(0, GetOutline(new PathBuilder().MoveTo(new(0, 0)).LineTo(new(double.NaN, 0)).Build(), new Stroke(1)).Contours.Count);
+        Assert.AreEqual(0, GetOutline(line, new Stroke(1), Matrix3x2F64.CreateScale(double.PositiveInfinity)).Contours.Count);
+        Assert.AreEqual(0, GetOutline(line, new Stroke(1), Matrix3x2F64.CreateScale(0)).Contours.Count);
+        Assert.AreEqual(0, GetOutline(line, new Stroke(1), Matrix3x2F64.CreateScale(1, 0)).ToRasterizer().GetArea(FillRule.NonZero), "Everything is on one line");
+    }
+
+    [TestMethod]
+    public void BuilderAndPath_GiveTheSame()
+    {
+        var random = new RandomNumbers(19);
+        for (var round = 0; round < 50; round++)
+        {
+            var builder = new PathBuilder();
+            for (var i = random.NextInt(4); i >= 0; i--)
+            {
+                builder.AddPath(NextPath(random, () => new(random.Next(0, 50), random.Next(0, 50))));
+            }
+            LineRecorder expected = GetOutline(builder.Build(), new Stroke(3)), actual = new();
+            PathStroker.Stroke(builder, new Stroke(3), Matrix3x2F64.Identity, Tolerance, ref actual);
+            AssertContours(actual, [.. expected.Contours.Select(contour => contour.Points)]);
+        }
+    }
+
+    [TestMethod]
+    public void WrongArguments_Throw()
+    {
+        var sink = new LineRecorder();
+        Assert.ThrowsExactly<ArgumentNullException>(() => PathStroker.Stroke((GeometryPath)null!, new Stroke(1), Matrix3x2F64.Identity, 1, ref sink));
+        Assert.ThrowsExactly<ArgumentNullException>(() => PathStroker.Stroke((PathBuilder)null!, new Stroke(1), Matrix3x2F64.Identity, 1, ref sink));
+        foreach (var tolerance in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PathStroker.Stroke(GeometryPath.Empty, new Stroke(1), Matrix3x2F64.Identity, tolerance, ref sink));
+        }
+    }
+
+    [TestMethod]
+    public void Strokes_AreNotAllocated()
+    {
+        var path = new PathBuilder().AddEllipse(new(0, 0, 500, 300)).AddRect(new(0, 0, 40, 40)).MoveTo(new(0, 0)).CubicTo(new(90, 0), new(-10, 70), new(200, 200)).Build();
+        var stroke = new Stroke(60) { Join = LineJoin.Round, Cap = LineCap.Round };
+        var dashed = stroke with { Dashes = [30, 10, 0, 5] };
+        var skew = Matrix3x2F64.CreateSkew(1, 0.2);
+        var sink = new CountingSink();
+        for (var i = 0; i < 50; i++)
+        {
+            Draw();
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 50; i++)
+        {
+            Draw();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.IsTrue(sink.LineCount > 0);
+
+        void Draw()
+        {
+            PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
+            PathStroker.Stroke(path, dashed, skew, Tolerance, ref sink);
+        }
+    }
+
+    private static Stroke NextStroke(RandomNumbers random, double size) => new(size * Math.ScaleB(1, 1 - random.NextInt(9)) * random.Next(0.5, 1))
+    {
+        Join = (LineJoin)random.NextInt(3),
+        Cap = (LineCap)random.NextInt(3),
+        MiterLimit = random.NextInt(3) == 0 ? random.Next(0, 20) : 4,
+    };
+
+    private static GeometryPath NextPath(RandomNumbers random, Func<PointF64> next)
+    {
+        var builder = new PathBuilder().MoveTo(next());
+        for (var i = random.NextInt(4); i >= 0; i--)
+        {
+            switch (random.NextInt(3))
+            {
+                case 0:
+                    builder.LineTo(next());
+                    break;
+                case 1:
+                    builder.QuadraticTo(next(), next());
+                    break;
+                default:
+                    builder.CubicTo(next(), next(), next());
+                    break;
+            }
+        }
+        return random.NextInt(2) == 0 ? builder.Close().Build() : builder.Build();
+    }
+
+    private static LineRecorder GetOutline(GeometryPath path, in Stroke stroke) => GetOutline(path, stroke, Matrix3x2F64.Identity);
+
+    private static LineRecorder GetOutline(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix) => GetOutline(path, stroke, matrix, Tolerance);
+
+    private static LineRecorder GetOutline(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance)
+    {
+        var recorder = new LineRecorder();
+        PathStroker.Stroke(path, stroke, matrix, tolerance, ref recorder);
+        return recorder;
+    }
+
+    // Looks at points beside the outline and beside the edge of the reference. What is deeper inside than the tolerance has to be covered,
+    // what is farther outside must not be, and nowhere is the winding negative.
+    private static void Check(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RandomNumbers random, string name)
+    {
+        var outline = GetOutline(path, stroke, matrix, tolerance);
+        var reference = new StrokeReference(path, stroke, matrix, tolerance / 100);
+        var lines = outline.ToRasterizer();
+        var description = $"{name}: {Describe(path, stroke, matrix, tolerance)}";
+        var limit = tolerance * 1.03;
+        var edges = outline.Contours.SelectMany(contour => contour.Points.Select((point, i) => (From: point, To: contour.Points[(i + 1) % contour.Points.Length]))).ToArray();
+        var others = reference.GetPoints();
+        Assert.AreEqual(others.Length > 0, edges.Length > 0, description);
+        if (edges.Length == 0)
+        {
+            return;
+        }
+        for (var i = 0; i < 60; i++)
+        {
+            PointF64 point;
+            if (i % 2 == 0)
+            {
+                var (from, to) = edges[random.NextInt(edges.Length)];
+                point = PointF64.Lerp(from, to, random.Next(0, 1));
+            }
+            else
+            {
+                point = others[random.NextInt(others.Length)];
+            }
+            var distance = i % 3 == 0 ? stroke.Width : limit * 1.2;
+            point += new SizeF64(random.Next(-distance, distance), random.Next(-distance, distance));
+
+            var winding = lines.GetWinding(point);
+            Assert.IsTrue(reference.Allows(point, winding, limit), $"{description}, at {point}: the winding is {winding}");
+        }
+    }
+
+    private static string Describe(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance)
+        => string.Create(CultureInfo.InvariantCulture, $"{string.Join(' ', path.Verbs.ToArray())} {string.Join(' ', path.Points.ToArray())}, {stroke.Width}, {stroke.Join} {stroke.MiterLimit}, {stroke.Cap}, [{string.Join(' ', stroke.Dashes.ToArray())}] {stroke.DashOffset}, by {matrix} within {tolerance}");
+
+    // The same contours, whatever their first point is.
+    private static void AssertContours(LineRecorder recorder, PointF64[][] expected)
+    {
+        var actual = string.Join(" | ", recorder.Contours.Select(contour => string.Join(' ', contour.Points)));
+        Assert.AreEqual(expected.Length, recorder.Contours.Count, actual);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var points = recorder.Contours[i].Points;
+            Assert.IsTrue(recorder.Contours[i].IsClosed);
+            Assert.AreEqual(expected[i].Length, points.Length, actual);
+            Assert.IsTrue(Enumerable.Range(0, points.Length).Any(start => expected[i].Select((point, j) => PointF64.Distance(point, points[(start + j) % points.Length])).All(distance => distance < 1e-9)), actual);
+        }
+    }
+
+    private struct CountingSink() : ILineSink
+    {
+        public int LineCount { get; private set; }
+
+        public bool IsFinite { get; private set; } = true;
+
+        public void BeginContour(PointF64 start) => IsFinite &= start.IsFinite;
+
+        public void AddLines(scoped ReadOnlySpan<PointF64> points)
+        {
+            LineCount += points.Length;
+            foreach (var point in points)
+            {
+                IsFinite &= point.IsFinite;
+            }
+        }
+
+        public void EndContour(bool isClosed)
+        {
+        }
+    }
+}
