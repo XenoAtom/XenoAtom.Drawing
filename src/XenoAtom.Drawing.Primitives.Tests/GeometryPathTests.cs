@@ -59,6 +59,15 @@ public sealed class GeometryPathTests
     }
 
     [TestMethod]
+    public void Bounds_OfAQuadraticAtTheEndsOfTheNumberRange()
+    {
+        const double large = double.MaxValue;
+        var path = new PathBuilder().MoveTo(new(-large, 0)).QuadraticTo(new(large, double.Epsilon), new(-large, 0)).Build();
+        Assert.AreEqual(0, path.Bounds.Right);
+        Assert.IsTrue(path.Bounds.IsFinite);
+    }
+
+    [TestMethod]
     public void Shapes_AreFound()
     {
         var random = new RandomNumbers(2);

@@ -50,9 +50,23 @@ internal readonly struct Arc
         // Half of the way from the end to the start, seen by a circle with a radius of 1.
         var (sin, cos) = Matrix3x2F64.SinCos(rotation);
         var half = (start - end) * 0.5;
-        var x = (half.Width * cos + half.Height * sin) / radiusX;
-        var y = (half.Height * cos - half.Width * sin) / radiusY;
+        var alongX = half.Width * cos + half.Height * sin;
+        var alongY = half.Height * cos - half.Width * sin;
+        var x = alongX / radiusX;
+        var y = alongY / radiusY;
         var length = double.Hypot(x, y);
+        if (double.IsInfinity(length))
+        {
+            // The ellipse is so small that the factor below would be infinite. It grows by a power of 2 before.
+            var shiftX = alongX == 0 ? 0 : Math.ILogB(Math.Abs(alongX)) - Math.ILogB(radiusX);
+            var shiftY = alongY == 0 ? 0 : Math.ILogB(Math.Abs(alongY)) - Math.ILogB(radiusY);
+            var shift = Math.Max(shiftX, shiftY) - 2;
+            radiusX = Math.ScaleB(radiusX, shift);
+            radiusY = Math.ScaleB(radiusY, shift);
+            x = alongX / radiusX;
+            y = alongY / radiusY;
+            length = double.Hypot(x, y);
+        }
         if (length > 1)
         {
             // The ellipse is too small, so it grows until the two points are on opposite sides.
@@ -89,6 +103,12 @@ internal readonly struct Arc
         var (sin, cos) = Matrix3x2F64.SinCos(rotation);
         SizeF64 axisX = new(radiusX * cos, radiusX * sin), axisY = new(-radiusY * sin, radiusY * cos);
         var (startSin, startCos) = Matrix3x2F64.SinCos(startAngle);
+
+        // A step would vanish in a huge angle. The direction counts, not the number of turns.
+        if (Math.Abs(startAngle) > Math.Tau)
+        {
+            startAngle = Math.Atan2(startSin, startCos);
+        }
         var start = center + axisX * startCos + axisY * startSin;
         if (Math.Abs(sweepAngle) >= 2 * Math.PI)
         {
