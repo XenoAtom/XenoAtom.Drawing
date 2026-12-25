@@ -281,6 +281,8 @@ Zooming looks nearly as without rounding. In a text that scrolls by parts of a p
 
 A run that is new in each frame is never kept, so a program that makes all of them again does not fill the memory.
 
+**Very long lines.** A line of 100,000 letters, as in a log file or a minified script, is mostly outside of the window. A letter is skipped by its position alone, unless the run has a glyph that draws far away from its origin, which no common font has. The run finds this out once, together with its bounds. When each letter outside of the window was looked at instead, a frame took 0.58 ms of the CPU, and now 0.15 to 0.16 ms (`LongLineBenchmarks`). Runs that are drawn only once do not pay for it: recording 10,000 new ones of 10 letters takes 1.05 instead of 1.04 ms (`ShortRunBenchmarks`).
+
 **Compared with Skia.** `Editor` shows two files of code side by side with 26 pixels, for a screen with a scale of 2, and `Page` four columns of text with 14 pixels. The numbers are those of [plan 4](2026-12-25-drawing-04-renderer.md#the-comparison-with-skia): the time of the CPU, and in bold the time until both processors are done, in ms, on an Apple M4 Pro. This is the atlas of `42a10c0`:
 
 | Scene | Renderer | First | Unchanged | Scroll | All changed |
