@@ -24,5 +24,7 @@
   <Project Path="XenoAtom.Drawing.Tests/XenoAtom.Drawing.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Text.Tests/XenoAtom.Drawing.Text.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" />
+  <Project Path="XenoAtom.Drawing.Vulkan.Tests/XenoAtom.Drawing.Vulkan.Tests.csproj" />
+  <Project Path="XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" />
   <Project Path="XenoAtom.Drawing/XenoAtom.Drawing.csproj" />
 </Solution>

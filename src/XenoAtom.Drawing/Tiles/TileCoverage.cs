@@ -11,8 +11,9 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// <para>
 /// The sum of the areas at the right of all edges, each with the sign of its direction, is the mean of the winding numbers in a pixel. That
-/// gives the exact coverage as long as there are only two numbers in the pixel, one above the other. Where contours overlap within a pixel,
-/// that is no longer true, and the share of 16 samples that are inside decides.
+/// gives the exact coverage as long as there are only two numbers in the pixel, one above the other. This is so if one edge goes through the
+/// pixel, or two that follow each other. Others can overlap, and 16 samples tell. If they find more than two numbers, the share of the samples
+/// that are inside is the result.
 /// </para>
 /// <para>
 /// The shader of the GPU does the same, but looks at all edges for each pixel. This code looks at each edge once.
@@ -62,15 +63,14 @@ internal static class TileCoverage
     [SkipLocalsInit]
     public static void Compute(ReadOnlySpan<TileEdge> edges, int winding, FillRule fillRule, TileFlags flags, Span<byte> coverage)
     {
-        // For each pixel, what it has more than its left neighbor: covered area, and edges that cover it partly. The last column takes what
-        // begins behind the tile.
+        // For each pixel, the area that it has more than its left neighbor. The last column takes what begins behind the tile.
         Span<float> areas = stackalloc float[TileSize * Stride];
-        Span<int> counts = stackalloc int[TileSize * Stride];
+        Span<PixelEdges> inside = stackalloc PixelEdges[TileSize * Stride];
         areas.Clear();
-        counts.Clear();
+        inside.Clear();
         foreach (var edge in edges)
         {
-            AddArea(edge, areas, counts);
+            AddArea(edge, areas, inside);
         }
 
         // The same for the winding number at each sample.
@@ -88,26 +88,25 @@ internal static class TileCoverage
         Span<int> windings = stackalloc int[SampleCount];
         for (var y = 0; y < TileSize; y++)
         {
-            var (area, count) = ((float)winding, 0);
+            var area = (float)winding;
             windings.Fill(winding);
             for (var x = 0; x < TileSize; x++)
             {
                 area += areas[y * Stride + x];
-                count += counts[y * Stride + x];
                 var value = GetInside(area, fillRule);
                 if (hasSamples)
                 {
-                    var (min, max, inside) = (int.MaxValue, int.MinValue, 0);
+                    var (min, max, count) = (int.MaxValue, int.MinValue, 0);
                     for (var i = 0; i < SampleCount; i++)
                     {
                         var sample = windings[i] += samples[(y * SampleCount + i) * Stride + x];
                         min = Math.Min(min, sample);
                         max = Math.Max(max, sample);
-                        inside += (fillRule == FillRule.EvenOdd ? (sample & 1) != 0 : sample != 0) ? 1 : 0;
+                        count += (fillRule == FillRule.EvenOdd ? (sample & 1) != 0 : sample != 0) ? 1 : 0;
                     }
-                    if (count > 1 && max - min > 1)
+                    if (inside[y * Stride + x].MayOverlap && max - min > 1)
                     {
-                        value = inside * (1f / SampleCount);
+                        value = count * (1f / SampleCount);
                     }
                 }
                 coverage[y * TileSize + x] = (byte)(value * 255 + 0.5f);
@@ -122,10 +121,23 @@ internal static class TileCoverage
         return fillRule == FillRule.EvenOdd ? Math.Abs(winding - 2 * MathF.Round(winding * 0.5f)) : Math.Min(winding, 1);
     }
 
-    private static void AddArea(TileEdge edge, Span<float> areas, Span<int> counts)
+    private static void AddArea(TileEdge edge, Span<float> areas, Span<PixelEdges> inside)
     {
         const float scale = 1f / TileBuilder.UnitsPerPixel;
         float x0 = edge.X0 * scale, y0 = edge.Y0 * scale, x1 = edge.X1 * scale, y1 = edge.Y1 * scale;
+        if (y0 == y1)
+        {
+            if (y0 != MathF.Floor(y0))
+            {
+                var end = Math.Max(x0, x1);
+                for (var column = (int)Math.Min(x0, x1); column < end; column++)
+                {
+                    inside[(int)y0 * Stride + column].Add(edge);
+                }
+            }
+            return;
+        }
+
         var sign = 1f;
         if (y0 > y1)
         {
@@ -143,17 +155,18 @@ internal static class TileCoverage
 
             // Pixels that it touches, and then all at their right, which it covers with its whole height.
             var (last, column) = (0f, (int)left);
-            var lastCount = 0;
+            if (left == right && left != column)
+            {
+                right = column + 1; // Vertical, through a pixel
+            }
             for (; column < right; column++)
             {
-                var area = height * GetShare(left - column, right - column);
-                var count = area is not 0 and not 1 and not -1 ? 1 : 0;
+                var area = height * GetShare(Math.Min(xTop, xBottom) - column, Math.Max(xTop, xBottom) - column);
                 areas[row * Stride + column] += area - last;
-                counts[row * Stride + column] += count - lastCount;
-                (last, lastCount) = (area, count);
+                inside[row * Stride + column].Add(edge);
+                last = area;
             }
             areas[row * Stride + column] += height - last;
-            counts[row * Stride + column] += (height is 1 or -1 ? 0 : 1) - lastCount;
         }
     }
 
@@ -172,6 +185,10 @@ internal static class TileCoverage
     private static void AddSamples(TileEdge edge, Span<int> samples)
     {
         int x0 = edge.X0, y0 = edge.Y0, x1 = edge.X1, y1 = edge.Y1, sign = 1;
+        if (y0 == y1)
+        {
+            return;
+        }
         if (y0 > y1)
         {
             (x0, y0, x1, y1, sign) = (x1, y1, x0, y0, -1);
@@ -186,6 +203,23 @@ internal static class TileCoverage
             var x = x0 + (row * SampleUnits + half - y0) * slope;
             var first = (x - (SampleColumns[row & (SampleCount - 1)] * SampleUnits + half)) * (1f / TileBuilder.UnitsPerPixel);
             samples[row * Stride + (int)MathF.Ceiling(Math.Clamp(first, 0, TileSize))] += sign;
+        }
+    }
+
+    // The edges that go through the inside of a pixel, in their order.
+    private struct PixelEdges
+    {
+        private int _count;
+        private ushort _lastX;
+        private ushort _lastY;
+
+        public readonly bool MayOverlap => _count > 2;
+
+        public void Add(TileEdge edge)
+        {
+            // Two that do not follow each other are as many as three that do.
+            _count += _count == 1 && (edge.X0 != _lastX || edge.Y0 != _lastY) ? 2 : 1;
+            (_lastX, _lastY) = (edge.X1, edge.Y1);
         }
     }
 }

@@ -84,15 +84,15 @@ flowchart LR
 
 - [x] `PictureRecorder` and `Picture`, compact in memory. Recording and drawing again without a snapshot allocates nothing once warm; `Finish()` allocates the arrays of the picture and nothing else. Measure all threads, not only the one that calls.
 - [x] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture. Equal contours on top of each other, both fill rules, outlines beyond every side of the view.
-- [ ] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
+- [x] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
 - [ ] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
 - [ ] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
 - [ ] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
 - [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
-- [ ] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
+- [x] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
 - [ ] Scenes: a dashboard, a list that scrolls with a clip, icons, a large map, thousands of moving shapes. They stay in the repository as code or small files, and every later plan measures with them. Text joins them in plan 6.
 - [x] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
-- [ ] **The three ways to get coverage** once more, in the real renderer on Vulkan, with the upload: edges in the shader, bytes from the CPU, the atlas.
+- [x] **The three ways to get coverage** once more, in the real renderer on Vulkan, with the upload: edges in the shader, bytes from the CPU, the atlas.
 - [ ] **The comparison with Skia** on this Mac: the same scenes, the same quality of the edges, time of the CPU with the upload, and time until the GPU is done, for a first frame, a frame where nothing changed, a scroll, and a frame where all changed. Median and spread of repeated runs.
 - [ ] `doc/drawing.md` and `doc/vulkan.md`, and the review.
 
@@ -123,10 +123,27 @@ A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns 
 - **Coordinates** are multiples of 1/2048 of a pixel, so both borders of a tile fit into 16 bits. The largest error of a pixel with one contour is below 0.002, half a step of 8 bits.
 - **The origin** of the tiles is the first pixel of the shape, not of the screen. A small icon needs fewer tiles, and a shape moved by whole pixels has the same tiles.
 - **Moves count, not places.** The outline walks from tile to tile. A move over the border between two rows changes the winding number of everything at its right, and a move over the border between two columns leaves a closing edge. The result does not depend on which tile a point on a border belongs to.
-- **The mark for overlaps** is cheap: a convex path has none, and a tile that one curve crosses without turning back has none. In a marked tile, a pixel that at least two edges cover partly takes 16 samples. Only if their winding numbers are more than one apart, the samples decide; otherwise the area is right.
+- **The mark for overlaps** is cheap: a convex path has none, and a tile that one curve crosses without turning back has none. In a marked tile, the shader looks at the edges that go through the inside of a pixel. One edge cannot overlap itself, and neither can two that follow each other. Only other pixels take 16 samples, and only if these find winding numbers that are more than one apart, the samples decide; otherwise the area is right. Horizontal edges cover nothing, but are kept for this rule.
 - **The pattern of the samples** is a permutation of 16 rows and columns that a search found. For a straight edge at any angle, its mean error is 0.025 and the worst one 0.10. For random polygons that cross themselves, 8 of 20,480 pixels are more than 0.002 away from the exact picture, and the worst one 0.17.
 - **Limits:** a tile with more than 255 edges becomes 256 bytes of coverage, in the place of 32 edges, by the CPU in one pass over its edges. So there is no atlas for it. A shape with more than 4 million edges in the view is not drawn.
 - **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.2 µs with 192 pixels, 7.7 µs with 768 pixels; 0.75 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; 114 µs for a chart of 10,000 lines.
+
+### The shader, and the ways to get coverage
+
+The GPU gives the exact coverage of paths without overlaps within 1/255 in a float target, and the same as the C# version of the shader for paths that cross themselves. The layer for validation, with the check of barriers, says nothing. All of this ran on KosmicKrisp on this Mac.
+
+Stars of 48 lines that fill 3072 × 2048 pixels, median of 140 frames, in milliseconds until the GPU is done (`dotnet run -c Release -- coverage` in the benchmarks). "New" builds all tiles for another scale and uploads them, with one thread. "Kept" draws what is already on the GPU.
+
+| Size and number | Edges, new | Edges, kept | Bytes of the CPU, new | Bytes, kept | Skia, 4 samples |
+|---|--:|--:|--:|--:|--:|
+| 24 px, 10,880 | 7.4 | 3.5 | 203 | 0.85 | not measured yet |
+| 48 px, 2,688 | 2.2 | 1.2 | 102 | 0.56 | 2.0 |
+| 192 px, 160 | 0.92 | 0.58 | 46 | 0.76 | 0.4 to 1.1 |
+| 768 px, 8 | 0.43 | 0.39 | 4.8 | 0.80 | 0.24 |
+
+- **Edges in the shader win in frames that change.** The code that makes the bytes was written to be right, not fast, but the raster atlas of Skia, which is tuned, also takes 21.6 ms for the second row.
+- **Finished coverage wins for small paths that stay**, by 2 to 4 times. The bytes that are kept show what an atlas can give. Above about 100 pixels, it gives nothing.
+- The first version of the shader took the samples whenever two edges covered a pixel partly, also at its left. That was half of the time of the GPU.
 
 ## The gate
 
