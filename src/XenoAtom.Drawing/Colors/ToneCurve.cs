@@ -7,8 +7,8 @@ namespace XenoAtom.Drawing;
 /// <summary>What the numbers of a channel mean: the way from a stored value, from 0 to 1, to linear light.</summary>
 internal sealed class ToneCurve
 {
-    // The values with 8 and with 10 bits, and between which linear light each one stays the same.
-    private static readonly (double Value, double Low, double High)[] s_srgbLimits = CreateSrgbLimits();
+    // The values with 8 and with 10 bits, and between which linear light each one stays the same. Only files with a profile need them.
+    private static (double Value, double Low, double High)[]? s_srgbLimits;
 
     private readonly Func<double, double> _function;
     private float[]? _table8;
@@ -68,7 +68,7 @@ internal sealed class ToneCurve
     /// <summary>Gets whether values with 8 and with 10 bits stay the same when they are taken for sRGB.</summary>
     public bool IsCloseToSrgb()
     {
-        foreach (var (value, low, high) in s_srgbLimits)
+        foreach (var (value, low, high) in s_srgbLimits ??= CreateSrgbLimits())
         {
             var light = Evaluate(value);
             if (light < low || light > high)
@@ -81,16 +81,17 @@ internal sealed class ToneCurve
 
     private static (double Value, double Low, double High)[] CreateSrgbLimits()
     {
-        var limits = new List<(double, double, double)>();
+        var limits = new (double, double, double)[256 + 1024];
+        var index = 0;
         foreach (var max in (ReadOnlySpan<int>)[255, 1023])
         {
             for (var i = 0; i <= max; i++)
             {
                 // Between the middles to both neighbors, with some distance.
-                limits.Add((i / (double)max, i == 0 ? double.NegativeInfinity : DecodeSrgb((i - 0.45) / max), i == max ? double.PositiveInfinity : DecodeSrgb((i + 0.45) / max)));
+                limits[index++] = (i / (double)max, i == 0 ? double.NegativeInfinity : DecodeSrgb((i - 0.45) / max), i == max ? double.PositiveInfinity : DecodeSrgb((i + 0.45) / max));
             }
         }
-        return limits.ToArray();
+        return limits;
     }
 
     private float[] CreateTable(int count)

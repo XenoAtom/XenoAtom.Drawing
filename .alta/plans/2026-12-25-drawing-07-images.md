@@ -68,6 +68,7 @@ The first part is everything up to the codecs, without the GPU. Where it differs
 | `Premultiplied` means multiplied in linear light | The stack blends in linear light. Pixels that were multiplied after encoding would get wrong edges |
 | `Rgb10Srgb` is always opaque | Two bits of alpha are of no use, and GPU formats with them are for screens |
 | A profile that cannot be converted is refused by default, and `IgnoreUnsupportedProfile` takes the plain numbers | Wrong colors that nobody notices are worse than an exception with the name of the profile |
+| A profile that fits sRGB at 8 and at 10 bits is sRGB, with the exact curve | The usual file has 1024 rounded points. It means sRGB, and its rounding would get into images with 16 bits. Real files are 0.1 steps of 10 bits away, and the limit is 0.45 |
 | A damaged or truncated file gives an exception, never half of an image | One rule that is easy to test. libpng and libjpeg-turbo show what they have |
 | `MaxMemory` counts the rows in work too, and no image is wider than $2^{25}$ pixels, whatever the options | A file with one very wide row could ask for gigabytes that nobody had counted |
 | One exception, `BitmapDecodeException`, with a `BitmapDecodeError` | A program that opens files from strangers catches one type, and can still tell a limit from damage |
@@ -87,7 +88,8 @@ The first part is everything up to the codecs, without the GPU. Where it differs
 - JPEG: 50 files at 4 scales have the hash of what libjpeg-turbo decodes. The encoder writes the same bytes as `cjpeg`.
 - Colors: against the formulas in `double`, and against the colors of plan 1. The conversion of the ICC profiles that macOS has differs from SkiaSharp by one step of 255 at most. SkiaSharp ignores `cICP`, so that chunk has no second decoder.
 - Damage: random changes to valid files, with a page behind the data that must not be read. In all, 36 million changed JPEG files and 63 million changed PNG files, some decoded and most refused, without another exception or a read behind the end. The slowest took 71 ms. The first runs found two faults in PNG, which have a test now. All code without bounds checks was also read once more, line by line, with the callers that check its lengths. This found nothing.
-- Every test also runs without vectors. The paths for x64 run only in the CI.
+- Every test also runs without vectors. The CI runs them on x64 and ARM64.
+- The orchestrator and a second model (codex) have reviewed the code. The second one proved 11 faults with tests, and all are fixed: copies of a reader or a writer that ended the change of somebody else, rounding at the middle between two numbers (10 bits, half floats, the alpha), a curve that fits sRGB only at 8 bits, a NaN as the alpha, wrong exceptions for strides and options, names of profiles, a sentence of the docs, and a test that could not fail.
 
 ### Numbers
 
