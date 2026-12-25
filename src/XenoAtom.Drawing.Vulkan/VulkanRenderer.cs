@@ -241,7 +241,7 @@ public sealed class VulkanRenderer : IDisposable
         }
         _hasFailed = false;
 
-        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped);
+        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits);
     }
 
     // Before a frame, while no instance of it has the place of an edge.

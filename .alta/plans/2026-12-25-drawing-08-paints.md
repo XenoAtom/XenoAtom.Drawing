@@ -47,7 +47,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
 - [ ] Gradients, with golden images of the reference and a comparison with Skia.
-- [ ] Dithering of gradients against bands on targets with 8 bits.
+- [x] Dithering of gradients against bands on targets with 8 bits.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
@@ -93,6 +93,9 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 - **A gradient has its stops once in a frame**, also if several take turns, as in the rows of a list. A dictionary with the references finds them. Only gradients with stops use it.
 - **What a frame costs on the CPU**, for 1000 rectangles (`PaintBenchmarks`, in ns for each): 31 with two gradients of 16 stops in turns, and 62 when each draw had its own copy. Two colors and one color need the same number of instructions as before the dictionary. With `DOTNET_TieredCompilation=0`, one color also needs the same number of cycles, and so do the scenes `List` and `Dashboard` with the default settings. With these settings, the benchmark of one color alone varies between 13 and 50 ns with the same instructions, depending on the build: do not decide anything with it.
 - **`Repeat` and `Reflect`** repeat from 0 to 1, as in SVG and CSS. The fonts repeat from the first to the last stop: the text of plan 6 moves the start and the end of the gradient there.
+- **Against bands**, a gradient adds an ordered pattern of 8 × 8 pixels with less than half a step of the final target, also if a working target is between them. Only pixels whose color changes get it, so a plain color and the ends of a gradient keep their exact numbers. A pattern in the final conversion would reach shadows and blur too, but it would also change plain colors that are mixed.
+- **The pattern comes after the opacity** and does not shrink with the alpha, because a shadow that is almost transparent has the widest bands. Black has nothing to take away, and in linear light a bright ground has larger steps than the color itself. So a part of the pattern goes into the alpha. The mean of a block of 8 × 8 pixels is at most 0.3 steps wrong for a transparent gradient over a gray ground, and 0.06 for a black shadow on white. Without the pattern it is 0.5.
+- **It costs** 7 to 15 % of the pixels of a gradient (three runs): two colors take 0.056 ns instead of 0.049, 8 stops 0.070 instead of 0.065. One color costs the same as before.
 - **Stops are one list and no `params`**, because `new(0, a), new(1, b)` could also be the two colors or the two angles of another constructor.
 
 ## Not in this plan

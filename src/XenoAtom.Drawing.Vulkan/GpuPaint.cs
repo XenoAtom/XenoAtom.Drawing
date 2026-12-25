@@ -43,6 +43,12 @@ internal enum GpuPaintTarget : uint
 
     /// <summary>Only numbers from 0 to 1.</summary>
     Clipped = 2,
+
+    /// <summary>The final target has 8 bits for each number, and gradients get a pattern against bands.</summary>
+    Dithered8 = 4,
+
+    /// <summary>The same with 10 bits.</summary>
+    Dithered10 = 8,
 }
 
 /// <summary>A paint that is not one color, for one draw.</summary>

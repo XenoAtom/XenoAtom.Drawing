@@ -49,7 +49,6 @@ Two stops at the same offset are a hard change from the first color to the secon
 var fromTop = new SweepGradient(center, -0.5 * Math.PI, 1.5 * Math.PI, stops) { Spread = GradientSpread.Repeat };
 ```
 
-
 ```csharp
 var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect };
 recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
@@ -68,6 +67,12 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
 This has nothing to do with the [blending](vulkan.md#colors-and-formats) of the finished color with what is below it.
 
 Colors are multiplied by their alpha before they are mixed. So a color that goes over into a transparent one only fades, and `Colors.Transparent` leaves no gray in it.
+
+## No bands
+
+A target with 8 bits has 256 steps for each number. In a gradient that changes slowly, such as a shadow that fades out, each step would be a band that the eye sees. So a gradient gets a fine pattern there: 8 × 8 pixels that differ by at most one step, with the right color as their mean. A target with 10 bits gets it with its smaller steps, and one with 16 bits or floats needs none.
+
+Only pixels between two different colors have the pattern. Before the start and after the end of a gradient, and in a shape with one color, each pixel has the same color.
 
 ## Special cases
 

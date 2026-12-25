@@ -20,6 +20,8 @@ const uint SpaceOklab = 2;
 // What the target gets: the next bits.
 const uint TargetEncoded = 1; // The numbers of sRGB, and not linear light
 const uint TargetClipped = 2; // Only numbers from 0 to 1
+const uint TargetDithered8 = 4; // The final target has 8 bits, and slow gradients would have bands
+const uint TargetDithered10 = 8;
 
 // Paint.MinAlpha: below, a GPU can take a number as 0, or get infinity when it divides by it.
 const float MinAlpha = 1.17549435e-38;
@@ -85,6 +87,34 @@ vec4 ToTarget(vec4 color, uint flags)
     return vec4(light * color.a, color.a);
 }
 
+// An ordered pattern of 8 x 8 pixels with the numbers from -63/128 to 63/128, each once.
+float GetPattern(uvec2 pixel)
+{
+    uint x = pixel.x, y = pixel.x ^ pixel.y;
+    uint order = (y & 1u) << 5 | (x & 1u) << 4 | (y & 2u) << 2 | (x & 2u) << 1 | (y & 4u) >> 1 | (x & 4u) >> 2;
+    return (float(order) - 31.5) / 64;
+}
+
+// Moves a color, multiplied by its alpha, by less than half a step of the final target. So a slow gradient has a pattern there and no bands.
+vec4 AddPattern(vec4 color, uint target)
+{
+    float pattern = GetPattern(uvec2(gl_FragCoord.xy)) / ((target & TargetDithered8) != 0 ? 255 : 1023);
+
+    // The steps are equal for the numbers of sRGB. In light, a step is the derivative of Decode: at the color itself, and at the color over white.
+    float largest = max(max(color.r, color.g), color.b);
+    vec4 steps = vec4(1);
+    if ((target & TargetEncoded) == 0)
+    {
+        steps = max(vec4(1 / 12.92), 2.275 * pow(vec4(color.rgb, largest + (1 - color.a)), vec4(0.58333333)));
+    }
+    vec3 light = color.rgb + pattern * steps.rgb;
+
+    // What is below has larger steps if it is brighter, and black has nothing to take away. The part that is missing goes into the alpha. It is
+    // never too much, whatever is below.
+    float below = 1 - color.a + pattern * (steps.a - max(max(steps.r, steps.g), steps.b)) + min(min(min(light.r, light.g), light.b), 0);
+    return vec4(clamp(light, 0, 1), clamp(1 - below, 0, 1));
+}
+
 // Where a place of a gradient is between its start (0) and its end (1).
 float GetPlaceInGradient(float place, uint spread)
 {
@@ -128,8 +158,8 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, out float place)
     return radius + growth * place >= 0;
 }
 
-// The color of a gradient with stops, at a place that already repeats.
-vec4 GetColorOfStops(uint first, uint count, float place)
+// The color of a gradient with stops, at a place that already repeats. Returns also whether the color changes there.
+vec4 GetColorOfStops(uint first, uint count, float place, out bool isChanging)
 {
     // The first stop behind the place
     uint low = 0, high = count;
@@ -145,23 +175,28 @@ vec4 GetColorOfStops(uint first, uint count, float place)
             low = middle + 1;
         }
     }
+    isChanging = false;
     if (low == 0 || low == count)
     {
         return Stops[first + (low == 0 ? 0 : count - 1)].Color;
     }
     GradientStop from = Stops[first + low - 1], to = Stops[first + low];
+    isChanging = from.Color != to.Color;
     return mix(from.Color, to.Color, (place - from.Offset) / (to.Offset - from.Offset));
 }
 
-// The color of the pixel, multiplied by its alpha. Only in a fragment shader.
-vec4 GetColorOfPaint(Paint paint)
+// The color of the pixel, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes. Only in a fragment shader.
+vec4 GetColorOfPaint(Paint paint, out bool isChanging)
 {
+    isChanging = false;
     vec2 position = mat2(paint.Matrix.xy, paint.Matrix.zw) * gl_FragCoord.xy + paint.Offset;
     uint kind = paint.Flags & 0xFFu, spread = (paint.Flags >> 8) & 0xFu;
     float place = position.x;
     if (kind == PaintLinearGradient)
     {
-        return ToTarget(mix(paint.Start, paint.End, GetPlaceInGradient(place, spread)), paint.Flags);
+        place = GetPlaceInGradient(place, spread);
+        isChanging = place > 0 && place < 1 && paint.Start != paint.End;
+        return ToTarget(mix(paint.Start, paint.End, place), paint.Flags);
     }
     if (kind == PaintRadialStops)
     {
@@ -177,7 +212,7 @@ vec4 GetColorOfPaint(Paint paint)
     }
     // Two stops at the start are a hard change there, which a place before it must not see.
     place = spread == SpreadPad ? place : GetPlaceInGradient(place, spread);
-    return ToTarget(GetColorOfStops(paint.FirstStop, uint(paint.End.x), place), paint.Flags);
+    return ToTarget(GetColorOfStops(paint.FirstStop, uint(paint.End.x), place, isChanging), paint.Flags);
 }
 
 // Whether a paint of the frame is not one color. Without this constant, all other pixels would take 1 to 5 % longer.
@@ -186,5 +221,13 @@ layout(constant_id = 0) const bool HasPaints = true;
 // The color of a draw, or the one of its paint.
 vec4 GetColor(vec4 color)
 {
-    return HasPaints && color.a < 0 ? GetColorOfPaint(Paints[uint(color.x)]) * -color.a : color;
+    if (!(HasPaints && color.a < 0))
+    {
+        return color;
+    }
+    Paint paint = Paints[uint(color.x)];
+    uint target = paint.Flags >> 16;
+    bool isChanging;
+    vec4 result = GetColorOfPaint(paint, isChanging) * -color.a;
+    return isChanging && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(result, target) : result;
 }

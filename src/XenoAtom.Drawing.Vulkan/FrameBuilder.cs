@@ -70,7 +70,8 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     /// <param name="hasDepth">Whether the target has a depth.</param>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
-    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false)
+    /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
+    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0)
     {
         Solids.Clear();
         Instances.Clear();
@@ -84,7 +85,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         (_commandsLeft, _clipsLeft) = (_maxDraws, _maxClips);
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
         (_lastColor, _lastValues) = (default, default);
-        Paints.Begin(isEncoded, isClipped);
+        Paints.Begin(isEncoded, isClipped, bits);
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
         if (matrix.IsFinite)
         {
