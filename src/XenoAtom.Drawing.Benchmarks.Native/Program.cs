@@ -4,8 +4,8 @@ using System.Runtime.CompilerServices;
 using XenoAtom.Drawing;
 using XenoAtom.Drawing.Benchmarks;
 
-// Times all that XenoAtom.Drawing.Primitives does with paths, in one process and in turns. The JIT then has a profile of all kinds of paths, as
-// in a program that draws, and not of a single one. From the folder `src`:
+// Times paths, tiles, colors and files, in one process and in turns. The JIT then has a profile of all kinds of paths, as in a program that
+// draws, and not of a single one. From the folder `src`:
 //
 // dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.Native                       the JIT with a profile
 // DOTNET_TieredPGO=0 dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.Native    the JIT without one
@@ -22,7 +22,7 @@ var shortestRound = TimeSpan.FromMilliseconds(1);
 // The JIT waits for a tenth of a second without new methods before it makes the final code. NativeAOT has it from the start.
 var warmUp = TimeSpan.FromSeconds(RuntimeFeature.IsDynamicCodeCompiled ? 1.5 : 0.1);
 
-var cases = Cases.Create().Where(c => args.Length == 0 || args.Any(a => c.Name.Contains(a, StringComparison.OrdinalIgnoreCase))).ToArray();
+var cases = Cases.Create().Concat(DrawingCases.Create()).Where(c => args.Length == 0 || args.Any(a => c.Name.Contains(a, StringComparison.OrdinalIgnoreCase))).ToArray();
 var sum = 0.0;
 for (var start = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(start) < warmUp;)
 {

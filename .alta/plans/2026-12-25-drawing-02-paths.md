@@ -98,7 +98,7 @@ NativeAOT has no profile of the JIT, so small methods stayed calls in the hot lo
 
 The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 39.2 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests.
 
-**How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths in turns, so that the profile is that of a mix. From the folder `src`:
+**How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths, tiles, colors and files in turns, so that the profile is that of a mix. From the folder `src`:
 
 ```sh
 dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.Native                      # the JIT with a profile

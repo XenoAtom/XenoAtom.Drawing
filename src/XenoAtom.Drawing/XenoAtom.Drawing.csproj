@@ -13,6 +13,7 @@
     <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks.Native" />
   </ItemGroup>
 
   <ItemGroup>
