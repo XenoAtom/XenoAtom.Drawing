@@ -90,7 +90,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             Add(content, matrix, 0);
         }
-        if (_waiting.Count > 0)
+        if (_waiting.Count > 0 || _cache.HasWaitingImages)
         {
             _cache.MakeTiles(_maxNewEdges);
             AddWaitingTiles();

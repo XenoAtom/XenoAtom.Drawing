@@ -31,7 +31,7 @@ public sealed class VulkanRenderer : IDisposable
     // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
     private const int MaxKeptEdges = 1 << 23;
 
-    // To fill an atlas again costs time, so it does not happen in each frame.
+    // To fill an atlas again costs time, so it does not happen in each frame, unless there is little to fill in.
     private const int MinFramesOfAtlas = 60;
 
     private readonly GraphicsDevice _device;
@@ -95,6 +95,9 @@ public sealed class VulkanRenderer : IDisposable
 
     /// <summary>Gets the number of tiles in the atlas.</summary>
     internal int AtlasCount => _cache.AtlasCount;
+
+    /// <summary>Gets how many slots of the atlas are taken, by tiles and by glyphs.</summary>
+    internal int AtlasTaken => _cache.AtlasTaken;
 
     /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
     /// <remarks>
@@ -260,13 +263,17 @@ public sealed class VulkanRenderer : IDisposable
     private void MakeRoomInAtlas()
     {
         _framesOfAtlas++;
-        if (_atlas is null || !_cache.IsAtlasFull)
+        if (!_cache.IsAtlasFull)
         {
             return;
         }
+        if (_atlas is null)
+        {
+            _cache.ResetAtlas(0);
+            return;
+        }
         var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, _minAtlasCapacity, AtlasStore.MaxCapacity);
-        var isMostlyOld = _cache.AtlasCount - _cache.AtlasInUse > _cache.AtlasCapacity / 4;
-        if (capacity > _cache.AtlasCapacity || (isMostlyOld && _framesOfAtlas >= MinFramesOfAtlas))
+        if (capacity > _cache.AtlasCapacity || _cache.IsAtlasOld(_framesOfAtlas >= MinFramesOfAtlas ? 0.25 : 0.75))
         {
             _atlas.Replace(capacity);
             _cache.ResetAtlas(capacity);

@@ -43,19 +43,42 @@ internal enum GpuInstanceKind : uint
 
     /// <summary>A formula whose sides are not horizontal and vertical.</summary>
     TurnedShape = 5,
+
+    /// <summary>A rectangle of whole pixels whose coverage is in the atlas.</summary>
+    Image = 6,
 }
 
 /// <summary>A tile whose coverage the GPU computes and keeps in the atlas.</summary>
-/// <param name="data">The <see cref="GpuInstance.Data"/> of the tile.</param>
-/// <param name="first">Its first edge.</param>
-/// <param name="slot">Its place in the atlas.</param>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly struct GpuAtlasTile(uint data, uint first, uint slot)
+internal readonly struct GpuAtlasTile
 {
-    public readonly uint Data = data;
-    public readonly uint First = first;
-    public readonly uint Slot = slot;
-    public readonly uint Reserved;
+    private const uint FlagCoverage = 1 << 16;
+
+    /// <summary>The <see cref="GpuInstance.Data"/> of the tile.</summary>
+    public readonly uint Data;
+
+    /// <summary>Its first edge.</summary>
+    public readonly uint First;
+
+    /// <summary>Its place in the atlas: x, and y in the upper 16 bits.</summary>
+    public readonly uint Place;
+
+    /// <summary>How many of its columns (8 bits) and rows (8) are written, and whether it has the coverage of its pixels in place of edges.</summary>
+    public readonly uint Size;
+
+    /// <summary>Creates a tile.</summary>
+    /// <param name="tile">An instance with edges or with coverage.</param>
+    /// <param name="firstEdge">What is added to its first edge.</param>
+    /// <param name="place">Where it goes.</param>
+    /// <param name="width">The number of columns.</param>
+    /// <param name="height">The number of rows.</param>
+    public GpuAtlasTile(in GpuInstance tile, int firstEdge, Point32 place, int width = TileBuilder.TileSize, int height = TileBuilder.TileSize)
+    {
+        Data = tile.Data;
+        First = (uint)firstEdge + tile.First;
+        Place = (uint)place.X | ((uint)place.Y << 16);
+        Size = (uint)width | ((uint)height << 8) | (tile.Draw >> 24 == (uint)GpuInstanceKind.Coverage ? FlagCoverage : 0);
+    }
 }
 
 /// <summary>A quad: a rectangle, a tile or a shape.</summary>
@@ -80,7 +103,7 @@ internal readonly struct GpuInstance
     /// </summary>
     public readonly uint Data;
 
-    /// <summary>The first edge, or the shape.</summary>
+    /// <summary>The first edge, the shape, or the place of an image in the atlas: x, and y in the upper 16 bits.</summary>
     public readonly uint First;
 
     /// <summary>The draw (24 bits) and the kind (8).</summary>
@@ -138,6 +161,15 @@ internal readonly struct GpuInstance
 
     public static GpuInstance CreateShape(int x, int y, int width, int height, int shape, bool isTurned, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
+
+    /// <summary>Creates a rectangle whose coverage is in the atlas.</summary>
+    /// <param name="x">Its place from the origin of the draw.</param>
+    /// <param name="y"><inheritdoc cref="CreateImage" path="/param[@name='x']"/></param>
+    /// <param name="size">Its width, and its height in the upper 16 bits.</param>
+    /// <param name="place">Its place in the atlas: x, and y in the upper 16 bits.</param>
+    /// <param name="draw">The draw.</param>
+    public static GpuInstance CreateImage(int x, int y, uint size, uint place, int draw)
+        => new((uint)x | ((uint)y << 16), size, place, (uint)draw | ((uint)GpuInstanceKind.Image << 24));
 
     /// <summary>Gets whether this is a tile that takes the GPU so long that its coverage is worth a place in the atlas.</summary>
     public bool IsWorthAtlas => Draw >> 24 == (uint)GpuInstanceKind.Edges && ((Data >> 24 & (uint)TileFlags.MayOverlap) != 0 || (Data >> 16 & 0xFF) >= MinAtlasEdges);

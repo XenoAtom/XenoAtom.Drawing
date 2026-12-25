@@ -10,6 +10,7 @@ const uint KindCoverage = 2;    // A tile with 256 bytes
 const uint KindAtlas = 3;       // A tile whose coverage is in the atlas
 const uint KindShape = 4;       // A formula, in a rectangle of whole pixels
 const uint KindTurnedShape = 5; // A formula whose sides are not horizontal and vertical
+const uint KindImage = 6;       // A rectangle of whole pixels whose coverage is in the atlas
 
 // How many tiles the atlas has in a row.
 const uint AtlasColumns = 256;
@@ -24,7 +25,7 @@ struct Instance
     uint Place; // The upper left corner in pixels from the origin of the draw: x, and y in the upper 16 bits
     uint Data;  // The size of a rectangle, or of a tile the winding number or the box (16 bits), the number of edges (8) and the flags (8).
                 // In the atlas, the box and the slot (16 bits each)
-    uint First; // The first edge, or the shape
+    uint First; // The first edge, the shape, or the place of an image in the atlas: x, and y in the upper 16 bits
     uint Draw;  // The draw (24 bits) and the kind (8)
 };
 

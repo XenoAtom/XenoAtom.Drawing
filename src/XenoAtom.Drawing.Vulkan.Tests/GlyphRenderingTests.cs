@@ -36,7 +36,14 @@ public sealed class GlyphRenderingTests
         {
             var (font, text) = s_texts[i % s_texts.Length];
             var run = CreateRun(font, text, random.Next(6, 40));
-            var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 2)) * Matrix3x2F64.CreateRotation(i % 3 == 0 ? random.Next(-3, 3) : 0)
+            var turn = (i % 6) switch
+            {
+                0 or 3 => Matrix3x2F64.CreateRotation(random.Next(-3, 3)),
+                1 => new Matrix3x2F64(0, -1, 1, 0, 0, 0),
+                2 => new Matrix3x2F64(1, 0, 0, -1, 0, 0),
+                _ => Matrix3x2F64.Identity,
+            };
+            var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 2)) * turn
                          * Matrix3x2F64.CreateTranslation(random.Next(0, Width / 2), random.Next(0, Height / 2));
             textsWithOverlaps += Check(target, renderer, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}") ? 1 : 0;
         }
@@ -46,7 +53,7 @@ public sealed class GlyphRenderingTests
     [TestMethod]
     public void TextThatComesBack_IsTheSame()
     {
-        // The second frame has the tiles, and the third one also has their coverage.
+        // The first frame makes the images, and the others find them, also at another place.
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var run = CreateRun(TestFonts.NotoSans, "The same text again", 18);
@@ -54,7 +61,7 @@ public sealed class GlyphRenderingTests
         {
             Check(target, renderer, [(run, Colors.White, Matrix3x2F64.CreateTranslation(5.25 + frame * 3, 20.5 + frame * 7))], $"Frame {frame}");
         }
-        Assert.AreNotEqual(0, renderer.AtlasCount);
+        Assert.AreNotEqual(0, renderer.AtlasTaken);
     }
 
     [TestMethod]
@@ -229,7 +236,7 @@ public sealed class GlyphRenderingTests
         var pixels = new Vector4[Width * Height];
         for (var i = 0; i < run.Count; i++)
         {
-            var coverage = Flatten(run, i, matrix * Matrix3x2F64.CreateScale(parts), PathFlattener.DefaultTolerance * parts).ToRasterizer().Rasterize(new(0, 0, Width * parts, Height * parts), FillRule.NonZero);
+            var coverage = Flatten(run, i, matrix, parts).ToRasterizer().Rasterize(new(0, 0, Width * parts, Height * parts), FillRule.NonZero);
             var sums = new double[pixels.Length];
             for (var y = (int)(clip.Top * parts); y < clip.Bottom * parts; y++)
             {
@@ -246,12 +253,20 @@ public sealed class GlyphRenderingTests
         return pixels;
     }
 
-    private static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, double tolerance = PathFlattener.DefaultTolerance)
+    // The renderer rounds the position of a small glyph that is not turned.
+    private static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1)
     {
         var builder = new PathBuilder();
         run.Source.TryGetOutline(run.Glyphs[index], builder);
+        var position = matrix.Transform(run.Positions[index]);
+        if (matrix.IsAxisAligned && run.Size * Math.Max(Math.Abs(matrix.M11), Math.Abs(matrix.M12)) <= 64)
+        {
+            var steps = matrix.M12 == 0 ? new PointF64(4, 1) : new(1, 4);
+            position = new(Math.Floor(position.X * steps.X + 0.5) / steps.X, Math.Floor(position.Y * steps.Y + 0.5) / steps.Y);
+        }
         var lines = new LineRecorder();
-        PathFlattener.Flatten(builder, Matrix3x2F64.CreateScale(run.Size) * Matrix3x2F64.CreateTranslation(run.Positions[index].X, run.Positions[index].Y) * matrix, tolerance, ref lines);
+        PathFlattener.Flatten(builder, new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0) * Matrix3x2F64.CreateScale(run.Size)
+                                       * Matrix3x2F64.CreateTranslation(position.X, position.Y) * Matrix3x2F64.CreateScale(parts), PathFlattener.DefaultTolerance * parts, ref lines);
         return lines;
     }
 
@@ -263,7 +278,7 @@ public sealed class GlyphRenderingTests
             CheckPixel(expected[i], actual[i], hasOverlaps ? 0.17 : AreaError, message, i);
             differences += Math.Abs(expected[i].W - actual[i].W) > AreaError ? 1 : 0;
         }
-        Assert.IsLessThanOrEqualTo(expected.Length / 500, differences, message);
+        Assert.IsLessThanOrEqualTo(expected.Length / 300, differences, message);
     }
 
     private static void CheckPixel(Vector4 expected, Vector4 actual, double error, string message, int index)

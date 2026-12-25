@@ -15,7 +15,7 @@ layout(push_constant) uniform Constants
 };
 
 layout(location = 0) flat out vec4 OutColor;
-layout(location = 1) flat out uvec4 OutTile; // The kind, the data, the first edge or the shape, and whether the clip cuts pixels
+layout(location = 1) flat out uvec4 OutTile; // The kind, the data, the first edge, the shape or the place in the atlas, and whether the clip cuts pixels
 layout(location = 2) flat out ivec2 OutCorner;
 layout(location = 3) flat out vec4 OutClip;
 layout(location = 4) flat out uint OutClipShape;
@@ -29,6 +29,7 @@ void main()
 
     ivec2 vertex = ivec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
     ivec2 corner = draw.Origin + ivec2(instance.Place & 0xFFFFu, instance.Place >> 16);
+    uint index = instance.First;
     vec2 position;
     if (kind == KindTurnedShape)
     {
@@ -41,7 +42,7 @@ void main()
     else
     {
         ivec2 first = ivec2(0), size = ivec2(TileSize);
-        if (kind == KindSolid || kind == KindShape)
+        if (kind == KindSolid || kind == KindShape || kind == KindImage)
         {
             size = ivec2(instance.Data & 0xFFFFu, instance.Data >> 16);
         }
@@ -55,8 +56,18 @@ void main()
         position = clamp(corner + first + size * vertex, ivec2(floor(clip.Rect.xy)), ivec2(ceil(clip.Rect.zw)));
     }
 
+    if (kind == KindAtlas)
+    {
+        uint slot = instance.Data >> 16;
+        index = (slot % AtlasColumns * TileSize) | ((slot / AtlasColumns * TileSize) << 16);
+    }
+    else if (kind == KindImage)
+    {
+        kind = KindAtlas; // For a pixel, there is no difference
+    }
+
     OutColor = draw.Color;
-    OutTile = uvec4(kind, instance.Data, instance.First, fract(clip.Rect) == vec4(0) && kind != KindTurnedShape ? 0 : 1);
+    OutTile = uvec4(kind, instance.Data, index, fract(clip.Rect) == vec4(0) && kind != KindTurnedShape ? 0 : 1);
     OutCorner = corner;
     OutClip = clip.Rect;
     OutClipShape = clip.Shape;

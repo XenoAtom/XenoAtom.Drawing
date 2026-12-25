@@ -160,8 +160,8 @@ internal readonly struct TilePlacement
 /// to another buffer. So it does not matter when the GPU draws a frame, and whether it does.
 /// </para>
 /// <para>
-/// The coverage of tiles that come back is kept too, in the slots of an atlas, if it takes the GPU long to compute it from the edges. When all
-/// slots are used, the atlas starts again with none.
+/// The coverage of tiles that come back is kept too, in the slots of an atlas, if it takes the GPU long to compute it from the edges. Small
+/// glyphs are always there. When all slots are used, the atlas starts again with none.
 /// </para>
 /// <para>
 /// In a frame, first call <c>GetTiles</c> for all shapes, then <see cref="MakeTiles"/>, which makes all new ones at once.
@@ -172,6 +172,8 @@ internal sealed partial class TileCache(TileBatch batch)
 {
     // Tiles that no frame has drawn for so long are old. With 60 frames in a second, these are 2 seconds.
     private const int MaxAge = 120;
+
+    private const int PixelsPerSlot = TileBuilder.TileSize * TileBuilder.TileSize;
 
     private readonly TileBatch _batch = batch;
     private UnsafeDictionary<PathKey, int> _paths = new();
@@ -222,6 +224,9 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets the number of slots that have a tile.</summary>
     public int AtlasCount { get; private set; }
 
+    /// <summary>Gets how many slots are taken: by tiles, and by the images of glyphs.</summary>
+    public int AtlasTaken => AtlasCount + SlotsOfImages - _shelves.FreeArea / PixelsPerSlot;
+
     /// <summary>Gets whether there were not enough slots for a shape since the last reset.</summary>
     public bool IsAtlasFull { get; private set; }
 
@@ -242,6 +247,7 @@ internal sealed partial class TileCache(TileBatch batch)
         AtlasCount = 0;
         IsAtlasFull = false;
         _newAtlasTiles.Clear();
+        ClearImages();
         foreach (ref var entry in _entries.AsSpan())
         {
             entry.IsInAtlas = false;
@@ -256,8 +262,15 @@ internal sealed partial class TileCache(TileBatch batch)
     public bool BeginFrame()
     {
         _frame++;
-        (AtlasDemand, AtlasInUse) = (_atlasDemand, _atlasInUse);
-        (_atlasDemand, _atlasInUse) = (0, 0);
+
+        // Each height that glyphs have needs a row that is not full.
+        AtlasDemand = _atlasDemand + (int)((_imageDemand + _shelves.FreeArea) / PixelsPerSlot);
+        AtlasInUse = _atlasInUse + (int)(_imagesInUse / PixelsPerSlot);
+        (_atlasDemand, _atlasInUse, _imageDemand, _imagesInUse) = (0, 0, 0, 0);
+        if (AtlasCapacity == 0 || _strikes.Count > MaxStrikes)
+        {
+            IsAtlasFull = true;
+        }
         if (_frame % MaxAge != 0)
         {
             return false;
@@ -290,6 +303,7 @@ internal sealed partial class TileCache(TileBatch batch)
         _instances.Clear();
         _newAtlasTiles.Clear();
         _firstWaiting = 0;
+        ClearImages();
         EdgeCount = 0;
         AtlasCount = 0;
         IsAtlasFull = false;
@@ -403,6 +417,7 @@ internal sealed partial class TileCache(TileBatch batch)
             Complete(ref tiles, _batch.GetResult(tiles.Job), maxNewEdges);
         }
         _firstWaiting = _entries.Count;
+        CompleteImages(maxNewEdges);
         _batch.Clear();
     }
 
@@ -498,7 +513,7 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             return true;
         }
-        if (tiles.AtlasCount > AtlasCapacity - AtlasCount)
+        if (tiles.AtlasCount > AtlasCapacity - AtlasCount - SlotsOfImages)
         {
             IsAtlasFull = true;
             return false;
@@ -513,7 +528,7 @@ internal sealed partial class TileCache(TileBatch batch)
             ref readonly var tile = ref source[i];
             if (tile.IsWorthAtlas)
             {
-                _newAtlasTiles.Add(new(tile.Data, (uint)tiles.FirstEdge + tile.First, (uint)AtlasCount));
+                _newAtlasTiles.Add(new(tile, tiles.FirstEdge, AtlasStore.GetPlace(AtlasCount)));
                 withSlots[i] = tile.WithSlot(AtlasCount++);
             }
             else

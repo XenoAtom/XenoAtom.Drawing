@@ -103,6 +103,14 @@ int GetWinding(uint data)
     return ((data >> 24) & FlagBox) != 0 ? 0 : int(data << 16) >> 16;
 }
 
+// How much of a pixel of a tile is inside, if the tile has 256 bytes in place of its edges.
+float GetCoverageOfBytes(uint first, uvec2 pixel)
+{
+    uvec2 bytes = Edges[first + pixel.y * 2 + (pixel.x >> 3)];
+    uint x = pixel.x & 7u;
+    return float(((x < 4 ? bytes.x : bytes.y) >> ((x & 3u) * 8)) & 0xFFu) / 255;
+}
+
 // How much of a pixel of a tile is inside, from the data of its instance and its first edge.
 float GetCoverageOfEdges(uint data, uint first, Box box)
 {

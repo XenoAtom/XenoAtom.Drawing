@@ -7,6 +7,7 @@ public sealed class TileCacheTests
 {
     private static readonly Rect32 s_view = new(0, 0, 1000, 800);
     private static readonly Matrix3x2F64 s_scale = Matrix3x2F64.CreateScale(1.5);
+    private static readonly Matrix3x2F64 s_small = Matrix3x2F64.CreateScale(60);
 
     private readonly TileCache _cache = new(new TileBatch());
 
@@ -264,6 +265,74 @@ public sealed class TileCacheTests
         _cache.BeginFrame();
         _cache.BeginFrame();
         Assert.AreEqual(0, _cache.AtlasInUse);
+    }
+
+    [TestMethod]
+    public void SmallGlyphs_ShareTheirImages()
+    {
+        var font = new InventedFont().Add(1, CreatePath(1)).Add(2, CreatePath(2));
+        _cache.ResetAtlas(1 << 12);
+        _cache.BeginFrame();
+        var strike = _cache.GetStrike(font, s_small);
+        var image = _cache.GetImage(strike, font, 1, 4, s_small);
+        Assert.AreNotEqual(GlyphImage.NoPlace, image.Place);
+        Assert.AreNotEqual(0u, image.Size);
+        Assert.IsTrue(_cache.HasWaitingImages);
+        _cache.MakeTiles(int.MaxValue);
+        Assert.IsFalse(_cache.HasWaitingImages);
+        Assert.AreNotEqual(0, _cache.NewAtlasTiles.Length);
+        _cache.OnUploaded();
+        _cache.OnAtlasWritten();
+
+        // The next frame has it, and only another size, place, glyph or font needs another one.
+        _cache.BeginFrame();
+        Assert.AreEqual(strike, _cache.GetStrike(font, s_small));
+        Assert.AreEqual(image.Place, _cache.GetImage(strike, font, 1, 4, s_small).Place);
+        Assert.IsFalse(_cache.HasWaitingImages);
+        var larger = s_small * Matrix3x2F64.CreateScale(1.01);
+        var other = new InventedFont().Add(1, CreatePath(1));
+        uint[] places =
+        [
+            image.Place, _cache.GetImage(strike, font, 1, 8, s_small).Place, _cache.GetImage(strike, font, 2, 4, s_small).Place,
+            _cache.GetImage(_cache.GetStrike(font, larger), font, 1, 4, larger).Place, _cache.GetImage(_cache.GetStrike(other, s_small), other, 1, 4, s_small).Place,
+        ];
+        Assert.HasCount(places.Length, places.Distinct());
+
+        // Neither a glyph that the font does not have nor a large one takes a place.
+        var taken = _cache.AtlasTaken;
+        Assert.AreEqual(0u, _cache.GetImage(strike, font, 1000, 4, s_small).Size);
+        var large = Matrix3x2F64.CreateScale(10_000);
+        Assert.IsTrue(_cache.GetImage(_cache.GetStrike(font, large), font, 1, 0, large).IsLarge);
+        Assert.AreEqual(taken, _cache.AtlasTaken);
+    }
+
+    [TestMethod]
+    public void AtlasFullOfGlyphs_StartsAgain()
+    {
+        // A size of its own for each frame, as in an animation.
+        var font = new InventedFont().Add(1, CreatePath(1)).Add(2, CreatePath(2));
+        const int capacity = 1 << 9;
+        _cache.ResetAtlas(capacity);
+        var resets = 0;
+        for (var frame = 0; frame < 5000; frame++)
+        {
+            _cache.BeginFrame();
+            if (_cache.IsAtlasFull)
+            {
+                Assert.IsTrue(_cache.IsAtlasOld(0.75));
+                _cache.ResetAtlas(capacity);
+                resets++;
+            }
+            var matrix = s_small * Matrix3x2F64.CreateScale(1 + frame * 1e-5);
+            var strike = _cache.GetStrike(font, matrix);
+            Assert.AreNotEqual(0u, _cache.GetImage(strike, font, 1, 0, matrix).Size);
+            Assert.AreNotEqual(0u, _cache.GetImage(strike, font, 2, 0, matrix).Size);
+            _cache.MakeTiles(int.MaxValue);
+            _cache.OnUploaded();
+            _cache.OnAtlasWritten();
+            Assert.IsInRange(0, capacity, _cache.AtlasTaken);
+        }
+        Assert.IsInRange(2, 500, resets);
     }
 
     // Draws a path, and gets the slots of its tiles.

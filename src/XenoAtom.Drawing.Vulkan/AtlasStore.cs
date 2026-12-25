@@ -50,6 +50,9 @@ internal sealed class AtlasStore : IDisposable
         _page = new(device, capacity);
     }
 
+    /// <summary>Gets the pixel of the texture in the upper left corner of a slot.</summary>
+    public static Point32 GetPlace(int slot) => new(slot % Columns * TileBuilder.TileSize, slot / Columns * TileBuilder.TileSize);
+
     /// <summary>Gets whether a device can write the texture.</summary>
     public static bool IsSupported(GraphicsDevice device)
         => (device.Features & GraphicsFeatures.StorageImageExtendedFormats) != 0 && device.GetPixelFormatSupport(PixelFormat.R8_UNorm, TextureKind.Texture2D, Usage);
