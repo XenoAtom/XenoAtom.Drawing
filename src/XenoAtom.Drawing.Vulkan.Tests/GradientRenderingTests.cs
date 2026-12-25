@@ -257,36 +257,118 @@ public sealed class GradientRenderingTests
     [TestMethod]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
-    public void TargetsWith8Bits_AreRoundedOnce(PixelFormat format)
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    public void TargetsWithFewBits_HaveAPatternAgainstBands(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
 
-        // Near the middle of two numbers, both are right. A step of the working target with 16 bits is up to 0.13 of these. The GPU that encodes
-        // by itself is not exact either: on an Apple M4 Pro, a dark plain color is up to 0.84 away.
-        var limit = format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? 0.9f : 0.7f;
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        // The pattern moves a pixel by less than half a step, and the rounding by half a step at most. A block of the whole pattern has the right mean:
+        // without the pattern, it is up to 0.5 away. What is left comes from colors that are not black and have less than one step to take away, and
+        // from the GPU that encodes by itself: on an Apple M4 Pro, a dark plain color is up to 0.84 away. For 10 bits, a step of the working target
+        // is up to 0.5.
+        var (pixelLimit, blockLimit, max) = format switch
         {
-            // Two colors of sRGB, and two that it does not have. Then each number is clipped.
-            foreach (var (from, to) in new[] { (Colors.Orange, Colors.DarkBlue), (Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f)) })
+            PixelFormat.R8_G8_B8_A8_UNorm => (1.3f, 0.3f, 255),
+            PixelFormat.R8_G8_B8_A8_UNorm_SRgb => (1.5f, 0.4f, 255),
+            _ => (1.5f, 0.4f, 1023),
+        };
+
+        // A gray that the target has: 128 of 255 is 513.5 of 1023, and 170 is 682.
+        var gray = max == 255 ? Color.FromSrgb(128, 128, 128) : Color.FromSrgb(170, 170, 170);
+        foreach (var (name, from, to, background) in new[]
+                 {
+                     ("dark", Color.FromSrgb(60, 61, 62), Color.FromSrgb(63, 65, 61), Colors.Black),
+                     ("bright", Color.FromSrgb(200, 190, 215), Color.FromSrgb(203, 195, 214), Colors.Black),
+                     ("fast", Colors.Orange, Colors.DarkBlue, Colors.Black),
+                     ("clipped", Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f), Colors.Black),
+                     ("shadow on white", Colors.Black.WithAlpha(0.03f), Colors.Transparent, Colors.White),
+                     ("shadow on gray", Colors.Black.WithAlpha(0.05f), Colors.Transparent, gray),
+                     ("light on black", Colors.White.WithAlpha(0.02f), Colors.Transparent, Colors.Black),
+                     ("light on gray", Colors.White.WithAlpha(0.03f), Colors.Transparent, gray),
+                     ("red on white", Colors.Red.WithAlpha(0.03f), Colors.Transparent, Colors.White),
+                     ("half blue on gray", Colors.Blue.WithAlpha(0.5f), Colors.Navy.WithAlpha(0.48f), gray),
+                 })
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
-                var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, to) { Interpolation = interpolation };
-                var recorder = new PictureRecorder();
-                recorder.FillRect(s_all, gradient);
+                var (worstPixel, worstBlock) = (0f, 0f);
+                foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+                {
+                    var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, to) { Interpolation = interpolation };
+                    var recorder = new PictureRecorder();
+                    recorder.FillRect(s_all, background);
+                    recorder.FillRect(s_all, gradient);
+                    var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                    var reference = GetReference(gradient, Matrix3x2F64.Identity);
+                    for (var top = 0; top < Height; top += 8)
+                    {
+                        for (var left = 0; left < Width; left += 8)
+                        {
+                            var sum = Vector3.Zero;
+                            for (var i = 0; i < 64; i++)
+                            {
+                                int x = left + i % 8, y = top + i / 8;
+                                var pixel = pixels[y * Width + x];
+                                var numbers = max == 255 ? new Vector3(pixel & 0xFF, (pixel >> 8) & 0xFF, (pixel >> 16) & 0xFF) : new(pixel & 0x3FF, (pixel >> 10) & 0x3FF, (pixel >> 20) & 0x3FF);
+                                var difference = numbers - GetNumbers(reference(x, y), background, blendSpace) * max;
+                                worstPixel = Math.Max(worstPixel, GetLargest(difference));
+                                sum += difference;
+                            }
+                            worstBlock = Math.Max(worstBlock, GetLargest(sum / 64));
+                        }
+                    }
+                }
+                Assert.IsLessThan(pixelLimit, worstPixel, $"{name}, {blendSpace}: a pixel");
+                Assert.IsLessThan(blockLimit, worstBlock, $"{name}, {blendSpace}: the mean of a block");
+            }
+        }
+
+        static float GetLargest(Vector3 value) => Math.Max(Math.Abs(value.X), Math.Max(Math.Abs(value.Y), Math.Abs(value.Z)));
+
+        // The numbers of sRGB that the target should have for a color over the background
+        static Vector3 GetNumbers(Vector4 premultiplied, Color background, BlendSpace blendSpace)
+        {
+            var alpha = premultiplied.W;
+            var light = Vector3.Clamp(premultiplied.AsVector3() / alpha, Vector3.Zero, Vector3.One);
+            var below = background.ToPremultiplied().AsVector3();
+            return alpha == 0 ? Encode(below) : blendSpace == BlendSpace.EncodedSrgb ? Encode(light) * alpha + Encode(below) * (1 - alpha) : Encode(light * alpha + below * (1 - alpha));
+        }
+
+        static Vector3 Encode(Vector3 light)
+        {
+            var (red, green, blue) = Color.FromLinear(light.X, light.Y, light.Z).ToSrgbF32();
+            return new(red, green, blue);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void ThePatternAgainstBands_KeepsColorsOfTheTarget(PixelFormat format)
+    {
+        // Beside a gradient that is over, its last color goes on. It must look like the plain color.
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var wrong = new List<string>();
+        for (var i = 0; i < 256; i += 3)
+        {
+            var color = new ColorRgba8((byte)i, (byte)(255 - i), (byte)(i * 7), 255);
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
                 foreach (var blendSpace in Enum.GetValues<BlendSpace>())
                 {
-                    var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
-                    var reference = GetReference(gradient, Matrix3x2F64.Identity);
-                    for (var i = 0; i < pixels.Length; i++)
+                    var recorder = new PictureRecorder();
+                    recorder.FillRect(s_all, new LinearGradient(new(-20, 0), new(-10, 0), Colors.Gray, color) { Interpolation = interpolation });
+                    var others = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })).Count(pixel => pixel != color);
+                    if (others > 0)
                     {
-                        var (red, green, blue) = Color.FromLinear(Vector4.Clamp(reference(i % Width, i / Width), Vector4.Zero, Vector4.One)).ToSrgbF32();
-                        var expected = new Vector3(red, green, blue) * 255;
-                        var difference = Vector3.Abs(expected - new Vector3(pixels[i].R, pixels[i].G, pixels[i].B));
-                        Assert.IsLessThan(limit, Math.Max(difference.X, Math.Max(difference.Y, difference.Z)), $"{interpolation}, {blendSpace}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {expected}");
+                        wrong.Add($"{color}, {interpolation}, {blendSpace}: {others} pixels");
                     }
                 }
             }
         }
+        Assert.IsEmpty(wrong, $"{wrong.Count}: {string.Join("; ", wrong.Take(12))}");
     }
 
     [TestMethod]

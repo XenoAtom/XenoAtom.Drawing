@@ -124,7 +124,7 @@ A text is gray by itself if it is turned, slanted or larger than 64 pixels, if i
 
 A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
 
-**What 8 bits cost.** A target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `new RenderOptions { IsPrecise = true }` takes the way through 16-bit floats for every target, and gives 240 or 241.
+**What 8 bits cost.** A target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `new RenderOptions { IsPrecise = true }` takes the way through 16-bit floats for every target, and gives 240 or 241. Gradients have a [pattern against bands](paints.md#no-bands).
 
 Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets get the nearest color that they have: each number is clipped to the range from 0 to 1 before it is mixed.
 

@@ -17,6 +17,7 @@
   <ItemGroup>
     <!-- Makes a font with layers, which the test fonts do not have -->
     <Compile Include="..\XenoAtom.Drawing.Text.Tests\ColorTables.cs;..\XenoAtom.Drawing.Text.Tests\FontBuilder.cs" LinkBase="Fonts" />
+    <Compile Include="..\XenoAtom.Drawing.Vulkan.Tests\GradientReference.cs" LinkBase="Rendering" />
   </ItemGroup>
 
   <ItemGroup>

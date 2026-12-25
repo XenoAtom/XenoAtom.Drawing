@@ -29,7 +29,7 @@ Two different shapes that share an edge leave a line of the background between t
 
 ## Layers
 
-`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after.
+`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after. Gradients get their pattern against bands only in the last target: in a layer that is blurred or scaled, they would get it twice.
 
 ## Blend modes
 
@@ -43,11 +43,75 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 - **Blur** of a layer, with a quality that does not flicker when the radius is animated: a chain of smaller sizes. Blur of what is below (backdrop): it takes a copy of what was drawn before it, never of what comes later, although opaque parts are drawn first.
 - Drop shadow of any shape, color matrix, opacity masks by alpha and by luminance.
 
+## The design of the layers
+
+A proposal. Nothing of it is built yet.
+
+### For the user
+
+```csharp
+using (recorder.Layer(0.5f)) { ... }
+using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
+```
+
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing. Later steps add a filter, a filter for what is below, and joined edges.
+- **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
+- **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
+- **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
+- **A mask is a layer** with `DestinationIn` as the last thing in another layer. For a mask by luminance, it has a filter that turns the luminance into the alpha. So a mask needs no type of its own, and `doc/layers.md` shows both.
+- **A picture is a group of its own:** blend modes see what the picture has drawn, and not what was in the target before. Only this gives the same result with and without a working target.
+
+### What the recorder keeps
+
+- A command `Layer` with its options, its bounds and the number of commands in it, which follow it. A clip in the layer has no parent outside.
+- A layer without content is removed, unless its mode changes empty pixels. A picture knows whether it has layers, so a frame without them pays nothing.
+
+### The frame
+
+- **A layer is a rectangle of whole pixels in a page**, a texture with 16-bit floats and a depth. Many small layers share a page. The content is recorded with a matrix that is moved by whole pixels to this place. So tiles, clips, paints and the depth work as they do now, the tiles are found again in the cache, and all layers of a page are one draw call.
+- **A page belongs to a depth of nesting.** A layer only reads layers that are one level deeper, so no page is read and written at once.
+- **A target is drawn in segments.** It has one, unless something reads what is below it. Each segment has a range of draws, and says what it reads: layers, and the segment before it.
+- **The time of a segment** is counted back from the end: one before the earliest segment that reads it. Segments of the same page and time are one pass. Without blend modes that read the target, a frame has as many passes as layers are nested, plus one, however many layers there are. The target is entered once, at the end.
+- **Instances stay in the order of their draws.** A pass writes its ranges one after the other into its buffer. A frame without layers has one range, as now.
+- **A finished layer is a draw like all others:** a rectangle of whole pixels, whose paint is a layer. So all clips work for it, and it has no code in the shader for colors. Its place in the page is read without a filter.
+- **The pattern against bands** is added when a layer with a gradient or a blur reaches the last target. Less than half a step does not change colors that the target has exactly.
+
+### When a layer is removed
+
+Only when the result is the same. The first version has one case: the layer has one command, a shape or an image, and its mode is one where a shape with less coverage is the same as a paint with less alpha. Then the opacity goes to the paint. Runs of glyphs stay, because glyphs can overlap. Shapes whose pixels do not touch come next, if a scene shows that they are worth it.
+
+### Blend modes
+
+| Modes | How |
+| :--- | :--- |
+| `SourceOver`, `SourceAtop`, `Xor`, `DestinationOver`, `DestinationOut`, `Plus`, `Screen` | The GPU blends, and the coverage multiplies the source. |
+| `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` | The GPU blends with two sources: the second one is $1 - c + c\,F_b$ for the coverage $c$ and the factor $F_b$ of the pixels below. A device without this reads the pixels below. |
+| The others | The shader reads a copy of the pixels below and computes $\alpha_s (1 - \alpha_b)\,C_s + \alpha_s \alpha_b\,B(C_b, C_s)$. This is blended like `SourceOver`, so the coverage and the clips work as always. |
+
+- **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. So twenty cards of frosted glass beside each other need one end and not twenty.
+- **A frame with a mode at its root** is drawn into a working target. This is known before the first command is recorded, so a swapchain image that cannot be copied is no problem.
+- **`Plus` in a target with floats** can go above 1. It is clipped when the layer is read. Only what is drawn over such pixels in the same layer sees the difference.
+
+### Large transparent areas
+
+A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pipeline without the code for shapes when its area is above a threshold. Finished layers are such rectangles. Each one splits the draw call of its pass. The threshold is where the saved 0.005 ns per pixel are more than this costs. I expect about 512 × 512 pixels, and measure it. A test draws areas above and below the threshold on top of each other, transparent and opaque, and compares them with the same frame without the threshold.
+
+### Memory and limits
+
+- **Pages come from a pool.** Their coordinates are pixels, so a page can be larger than needed, and its size is only known when the frame is built. A page is used again in the same frame after its last reader. What no frame has used for 120 frames is freed, as with the working targets.
+- **If the layers beside each other need more than four times the area of the target**, the segment of their parent ends, and their pages are free again. This is the other case in which a target is entered twice.
+- **A frame has a limit for the area of all its layers** (64 times the target), and one for their nesting (64). What is above is not drawn. Pictures that draw copies of each other make this necessary.
+- XenoAtom.Graphics always stores the depth at the end of a pass. On GPUs that work in tiles, this costs 4 bytes per pixel for nothing. If the measurement shows it, an option there is a proposal for that library.
+
+### What is measured
+
+The scenes of plan 4 before and after, because they must not get slower. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
+
 ## Steps
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
-- [ ] Gradients, with golden images of the reference and a comparison with Skia.
-- [ ] Dithering of gradients against bands on targets with 8 bits.
+- [x] Gradients, with golden images of the reference and a comparison with Skia.
+- [x] Dithering of gradients against bands on targets with 8 bits.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
@@ -87,12 +151,18 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 ### Gradients
 
 - **Stops are in a buffer of the frame**, and the shader finds the right two with a binary search. The plan had rows of one shared texture, and the stops themselves only where they are too close for it. The buffer is always exact, and needs no cache, no upload before the frame and no second way for close stops.
-- **What it costs** on an Apple M4 Pro, in ns per pixel (`scenes --paints`, one run): one color 0.023, two colors 0.048, 8 stops 0.065, 32 stops 0.073, 256 stops 0.086. With 8 stops, a radial gradient takes 0.074 and a sweep 0.076. So 8 stops on a whole target of 1920 × 1080 take 0.13 ms.
+- **What it costs** on an Apple M4 Pro, in ns per pixel (`paints --time`, two rounds that differ by 0.001 at most, with the pattern against bands): one color 0.021, two colors 0.055, 8 stops 0.069, 32 stops 0.078, 256 stops 0.089. With 8 stops, a radial gradient takes 0.084 and a sweep 0.083. So 8 stops on a whole target of 1920 × 1080 take 0.14 ms.
 - **Two circles** are one quadratic equation. In the space of the paint, the first center is the origin, the second one is on the axis of x, and the larger one of their distance and the difference of the radii is 1. The discriminant is $(gx + dr)^2 - (d^2 - g^2)\,y^2$ with the distance $d$, the difference $g$ and the first radius $r$: this form subtracts no large numbers from each other when the circles are in each other.
 - **A radial gradient is only opaque** if one circle is inside of the other, because otherwise there are points without a color. Circles that touch have such points too, and rounding made some of them look as if they did not touch. So opaque circles are at least $10^{-6}$ of the difference of their radii apart, and the shader takes circles for touching ones only below a tenth of that.
 - **A gradient has its stops once in a frame**, also if several take turns, as in the rows of a list. A dictionary with the references finds them. Only gradients with stops use it.
 - **What a frame costs on the CPU**, for 1000 rectangles (`PaintBenchmarks`, in ns for each): 31 with two gradients of 16 stops in turns, and 62 when each draw had its own copy. Two colors and one color need the same number of instructions as before the dictionary. With `DOTNET_TieredCompilation=0`, one color also needs the same number of cycles, and so do the scenes `List` and `Dashboard` with the default settings. With these settings, the benchmark of one color alone varies between 13 and 50 ns with the same instructions, depending on the build: do not decide anything with it.
 - **`Repeat` and `Reflect`** repeat from 0 to 1, as in SVG and CSS. The fonts repeat from the first to the last stop: the text of plan 6 moves the start and the end of the gradient there.
+- **The default is Oklab**, because of the pictures in `doc/paints.md`: sRGB goes through gray from blue to yellow, and linear light is almost white for half of the way from white to blue. `paints --images doc/img` writes them again.
+- **The golden images are not files.** 400 random gradients of all kinds are compared with a reference in `double`, pixel by pixel, which a file could not do better.
+- **Skia has the same colors.** The reference and the shader could share a mistake, so the command `paints` of the benchmarks also compares the reference with Skia on the CPU: 800 random gradients of all kinds and spreads, mixed in linear light and in sRGB. Of 15.4 million pixels, 537 are more than one step of 255 away, 508 of them in sweeps. SkiaSharp cannot mix in Oklab.
+- **Against bands**, a gradient adds an ordered pattern of 8 × 8 pixels with less than half a step of the final target, also if a working target is between them. Only pixels whose color changes get it, so a plain color and the ends of a gradient keep their exact numbers. A pattern in the final conversion would reach shadows and blur too, but it would also change plain colors that are mixed.
+- **The pattern comes after the opacity** and does not shrink with the alpha, because a shadow that is almost transparent has the widest bands. Black has nothing to take away, and in linear light a bright ground has larger steps than the color itself. So a part of the pattern goes into the alpha. The mean of a block of 8 × 8 pixels is at most 0.3 steps wrong for a transparent gradient over a gray ground, and 0.06 for a black shadow on white. Without the pattern it is 0.5.
+- **It costs** 6 to 15 % of the pixels of a gradient (two rounds in turns, alone on the computer): two colors take 0.055 ns instead of 0.048, 8 stops 0.069 instead of 0.064, and a radial gradient with 8 stops 0.084 instead of 0.074. One color costs the same as before.
 - **Stops are one list and no `params`**, because `new(0, a), new(1, b)` could also be the two colors or the two angles of another constructor.
 
 ## Not in this plan
