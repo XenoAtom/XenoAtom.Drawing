@@ -3,8 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers;
-using System.IO.Compression;
-using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Png;
 
@@ -35,7 +33,7 @@ internal static class PngDecoder
         var (end, compressedLength) = header.CheckData(data);
         if (compressedLength * MaxCompression < GetRawLength(header))
         {
-            throw Truncated();
+            throw PngHeader.Damaged("Some of its pixels are missing.");
         }
 
         var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : header.Orientation;
@@ -50,40 +48,33 @@ internal static class PngDecoder
     /// <param name="header">The header of the file.</param>
     /// <param name="sink">Where the rows go.</param>
     /// <param name="cancellationToken">Stops the work.</param>
-    internal static unsafe void DecodeRows(ReadOnlySpan<byte> data, PngHeader header, RowSink sink, CancellationToken cancellationToken)
+    internal static void DecodeRows(ReadOnlySpan<byte> data, PngHeader header, RowSink sink, CancellationToken cancellationToken)
     {
-        fixed (byte* start = data)
+        var reader = new RowReader(data, header, cancellationToken);
+        try
         {
-            using var stream = new ZLibStream(new PngDataStream(start, data.Length, header.DataStart), CompressionMode.Decompress);
-            try
+            if (header.IsInterlaced)
             {
-                if (header.IsInterlaced)
-                {
-                    DecodeInterlaced(header, stream, sink, cancellationToken);
-                }
-                else
-                {
-                    foreach (var row in new RowReader(header, header.Size, stream, cancellationToken))
-                    {
-                        PngSamples.Expand(header, row, sink.GetRow());
-                        sink.EndRow();
-                    }
-                }
-
-                // Only at its end, the decompression compares its checksum.
-                stream.ReadByte();
+                DecodeInterlaced(header, ref reader, sink);
             }
-            catch (Exception e) when (e is InvalidDataException or IOException)
+            else
             {
-                // The file is in memory, so an IOException comes only from zlib, such as when it wants a dictionary.
-                throw PngHeader.Damaged("Its pixels cannot be decompressed.", e);
+                reader.StartPass(header.Size);
+                while (reader.MoveNext())
+                {
+                    PngSamples.Expand(header, reader.Current, sink.GetRow());
+                    sink.EndRow();
+                }
             }
+            reader.CheckEnd();
+        }
+        finally
+        {
+            reader.Dispose();
         }
     }
 
-    private static BitmapDecodeException Truncated() => PngHeader.Damaged("Some of its pixels are missing.");
-
-    private static void DecodeInterlaced(PngHeader header, Stream stream, RowSink sink, CancellationToken cancellationToken)
+    private static void DecodeInterlaced(PngHeader header, ref RowReader reader, RowSink sink)
     {
         var (width, height) = header.Size;
         var bytesPerPixel = PngSamples.GetLayout(header).BytesPerPixel;
@@ -107,10 +98,11 @@ internal static class PngDecoder
                 }
 
                 var y = startY * stride;
-                foreach (var row in new RowReader(header, passSize, stream, cancellationToken))
+                reader.StartPass(passSize);
+                while (reader.MoveNext())
                 {
                     var pixels = passRow.AsSpan(0, passSize.Width * bytesPerPixel);
-                    PngSamples.Expand(header, row, pixels);
+                    PngSamples.Expand(header, reader.Current, pixels);
                     Scatter(pixels, image.AsSpan(y, stride), startX * bytesPerPixel, stepX * bytesPerPixel, bytesPerPixel);
                     y += stepY * stride;
                 }
@@ -161,38 +153,47 @@ internal static class PngDecoder
         return length;
     }
 
-    /// <summary>Decompresses the rows of an image, or of one pass of it, and removes their filters.</summary>
+    /// <summary>Decompresses the rows of an image, or of its passes one after the other, and removes their filters.</summary>
     private ref struct RowReader : IDisposable
     {
-        private readonly Stream _stream;
+        private readonly PngHeader _header;
         private readonly CancellationToken _cancellationToken;
         private readonly int _bytesPerPixel;
-
-        // The filter and the bytes of a row.
-        private readonly int _rowLength;
-        private readonly int _rowsPerBatch;
+        private PngInflater _inflater;
 
         // The row above the first one, and then the rows of a batch.
         private readonly byte[] _buffer;
+
+        // The filter and the bytes of a row.
+        private int _rowLength;
         private int _remainingRows;
         private int _rowsInBatch;
         private int _row;
 
-        public RowReader(PngHeader header, Size32 size, Stream stream, CancellationToken cancellationToken)
+        public RowReader(ReadOnlySpan<byte> data, PngHeader header, CancellationToken cancellationToken)
         {
-            _stream = stream;
+            _header = header;
             _cancellationToken = cancellationToken;
             _bytesPerPixel = Math.Max(1, header.Channels * header.BitDepth / 8);
-            _rowLength = header.GetRowLength(size.Width) + 1;
-            _rowsPerBatch = Math.Clamp(BatchLength / _rowLength, 1, size.Height);
+            _inflater = new(data, header.DataStart);
+
+            // No pass has longer rows than the image.
+            var rowLength = header.GetRowLength(header.Size.Width) + 1;
+            _buffer = ArrayPool<byte>.Shared.Rent(rowLength + Math.Max(rowLength, BatchLength));
+        }
+
+        public readonly ReadOnlySpan<byte> Current => _buffer.AsSpan(_row * _rowLength + 1, _rowLength - 1);
+
+        public void StartPass(Size32 size)
+        {
+            _rowLength = _header.GetRowLength(size.Width) + 1;
             _remainingRows = size.Height;
-            _buffer = ArrayPool<byte>.Shared.Rent((_rowsPerBatch + 1) * _rowLength);
+            (_rowsInBatch, _row) = (0, 0);
             _buffer.AsSpan(0, _rowLength).Clear();
         }
 
-        public readonly RowReader GetEnumerator() => this;
-
-        public readonly ReadOnlySpan<byte> Current => _buffer.AsSpan(_row * _rowLength + 1, _rowLength - 1);
+        /// <summary>Checks the end of the compressed bytes, after all rows were read.</summary>
+        public void CheckEnd() => _inflater.CheckEnd();
 
         public bool MoveNext()
         {
@@ -207,13 +208,9 @@ internal static class PngDecoder
                 // The last row of a batch is above the first one of the next.
                 _buffer.AsSpan(_row * _rowLength, _rowLength).CopyTo(_buffer);
                 _row = 0;
-                _rowsInBatch = Math.Min(_rowsPerBatch, _remainingRows);
+                _rowsInBatch = Math.Min(Math.Max(1, BatchLength / _rowLength), _remainingRows);
                 _remainingRows -= _rowsInBatch;
-                var batch = _buffer.AsSpan(_rowLength, _rowsInBatch * _rowLength);
-                if (_stream.ReadAtLeast(batch, batch.Length, throwOnEndOfStream: false) != batch.Length)
-                {
-                    throw Truncated();
-                }
+                _inflater.Read(_buffer.AsSpan(_rowLength, _rowsInBatch * _rowLength));
             }
 
             _row++;
@@ -226,62 +223,10 @@ internal static class PngDecoder
             return true;
         }
 
-        public readonly void Dispose() => ArrayPool<byte>.Shared.Return(_buffer);
-    }
-
-    /// <summary>The contents of the chunks with pixels, one after the other. <see cref="PngHeader.CheckData"/> has checked them.</summary>
-    private sealed unsafe class PngDataStream(byte* data, int length, int position) : Stream
-    {
-        // The position of the next chunk, and what is left of the current one.
-        private int _nextChunk = position;
-        private int _contentStart;
-        private int _contentLength;
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
+        public readonly void Dispose()
         {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
+            _inflater.Dispose();
+            ArrayPool<byte>.Shared.Return(_buffer);
         }
-
-        public override int Read(Span<byte> buffer)
-        {
-            var file = new ReadOnlySpan<byte>(data, length);
-            while (_contentLength == 0)
-            {
-                if (_nextChunk == file.Length)
-                {
-                    return 0;
-                }
-                _contentStart = _nextChunk + 8;
-                _contentLength = PngHeader.GetChunk(file, _nextChunk).Length;
-                _nextChunk = _contentStart + _contentLength + 4;
-            }
-
-            var count = Math.Min(buffer.Length, _contentLength);
-            file.Slice(_contentStart, count).CopyTo(buffer);
-            _contentStart += count;
-            _contentLength -= count;
-            return count;
-        }
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

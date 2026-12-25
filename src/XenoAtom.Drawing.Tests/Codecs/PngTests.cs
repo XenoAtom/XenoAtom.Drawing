@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Codecs.Png;
 using XenoAtom.Drawing.Helpers;
 
@@ -179,19 +180,6 @@ public sealed class PngTests
             var isKnown = false;
             for (var length = 0; length < data.Length - 12; length++)
             {
-                if (length > data.Length - 12 - 6 * 13)
-                {
-                    // In the last file, each byte has a chunk of its own. When only a part of the checksum is missing, all pixels are there.
-                    try
-                    {
-                        TestImages.AssertEqual(whole, Bitmap.Decode(data.AsSpan(0, length)));
-                        Assert.AreEqual("oi9n2c16.png", name);
-                        continue;
-                    }
-                    catch (BitmapDecodeException)
-                    {
-                    }
-                }
                 var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data.AsSpan(0, length)), $"{name}, {length} bytes");
                 Assert.AreEqual(length < 8 ? BitmapDecodeError.UnknownFormat : BitmapDecodeError.Damaged, exception.Error);
                 if (length >= 8)
@@ -280,6 +268,79 @@ public sealed class PngTests
     }
 
     [TestMethod]
+    public void Pixels_InChunksOfAnyLength()
+    {
+        // The compressed bytes can be split at each place, also inside of the first two and of the checksum. Bytes after the end do no harm.
+        var random = new Random(14);
+        foreach (var size in new Size32[] { new(1, 1), new(30, 20), new(300, 400) })
+        {
+            var bitmap = TestImages.CreateSmooth(random, size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+            var file = bitmap.Encode(PngEncodeOptions.Default);
+            var start = file.AsSpan().IndexOf("IDAT"u8) - 4;
+            var content = new List<byte>();
+            for (var position = start; file.AsSpan(position + 4, 4).SequenceEqual("IDAT"u8);)
+            {
+                var length = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(position));
+                content.AddRange(file.AsSpan(position + 8, length));
+                position += length + 12;
+            }
+            content.AddRange([1, 2, 3, 4, 5]);
+            foreach (var maxLength in new[] { 1, 7, 1000, 100_000 })
+            {
+                var chunks = new List<byte>();
+                for (var position = 0; position < content.Count;)
+                {
+                    // Empty chunks are allowed.
+                    var length = Math.Min(random.Next(maxLength + 1), content.Count - position);
+                    chunks.AddRange(CreateChunk("IDAT"u8, CollectionsMarshal.AsSpan(content).Slice(position, length)));
+                    position += length;
+                }
+                TestImages.AssertEqual(bitmap, Bitmap.Decode([.. file.AsSpan(0, start), .. chunks, .. CreateChunk("IEND"u8, [])]), $"{size}, {maxLength}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Pixels_WithMoreRowsThanTheImage()
+    {
+        // The image gets two rows less than were compressed. libpng ignores the rest too.
+        var bitmap = TestImages.CreateSmooth(new Random(15), new(12, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var file = bitmap.Encode(PngEncodeOptions.Default);
+        file[23] = 8;
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(29), Crc32.Compute(file.AsSpan(12, 17)));
+        TestImages.AssertEqual(new Bitmap(new(12, 8), bitmap.Format, bitmap.Alpha, bitmap.Pixels[..(12 * 8 * 4)]), Bitmap.Decode(file));
+    }
+
+    [TestMethod]
+    public void Adler_OfKnownBytes()
+    {
+        Assert.AreEqual(0x11E60398u, Adler32.Append(Adler32.Start, "Wikipedia"u8));
+        Assert.AreEqual(1u, Adler32.Append(Adler32.Start, []));
+
+        // The largest sums come from 255. Two parts give the same as the whole.
+        var random = new Random(16);
+        var full = new byte[70_000];
+        full.AsSpan().Fill(255);
+        var other = new byte[70_000];
+        random.NextBytes(other);
+        foreach (var bytes in new[] { full, other })
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var length = i < 100 ? i : random.Next(bytes.Length);
+                var part = random.Next(length + 1);
+                var (sum, sumOfSums) = (1L, 0L);
+                foreach (var value in bytes.AsSpan(0, length))
+                {
+                    sum = (sum + value) % 65521;
+                    sumOfSums = (sumOfSums + sum) % 65521;
+                }
+                Assert.AreEqual((uint)(sumOfSums << 16 | sum), Adler32.Append(Adler32.Append(Adler32.Start, bytes.AsSpan(0, part)), bytes.AsSpan(part, length - part)), $"{part} of {length}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void Checksum_OfKnownBytes()
     {
         Assert.AreEqual(0xCBF43926, Crc32.Compute("123456789"u8));
@@ -305,13 +366,16 @@ public sealed class PngTests
 
     // Adds a chunk after the header.
     internal static byte[] InsertChunk(ReadOnlySpan<byte> file, ReadOnlySpan<byte> type, ReadOnlySpan<byte> content)
+        => [.. file[..33], .. CreateChunk(type, content), .. file[33..]];
+
+    private static byte[] CreateChunk(ReadOnlySpan<byte> type, ReadOnlySpan<byte> content)
     {
         var chunk = new byte[content.Length + 12];
         BinaryPrimitives.WriteInt32BigEndian(chunk, content.Length);
         type.CopyTo(chunk.AsSpan(4));
         content.CopyTo(chunk.AsSpan(8));
         BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(content.Length + 8), Crc32.Compute(chunk.AsSpan(4, content.Length + 4)));
-        return [.. file[..33], .. chunk, .. file[33..]];
+        return chunk;
     }
 
     // One directory with another number before the orientation.
