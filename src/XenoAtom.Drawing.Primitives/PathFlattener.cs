@@ -15,6 +15,9 @@ namespace XenoAtom.Drawing;
 /// lines is farther from the curve. The number of lines is close to the smallest one that is possible with points on the curve.
 /// </para>
 /// <para>
+/// A curve and its reverse get the same points, so two shapes with a common edge have no gap there.
+/// </para>
+/// <para>
 /// Three things end the promise. The points are rounded, which matters when a coordinate is more than about 10¹³ times the tolerance. A
 /// curve gets at most <see cref="MaxLinesPerCurve"/> lines, which are enough for one with a size of a billion times the tolerance. And one
 /// whose bend is too large to compute becomes a single line.
@@ -224,11 +227,12 @@ public static class PathFlattener
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddQuadratic<TSink>(ref TSink sink, PointF64 control, PointF64 end) where TSink : ILineSink, allows ref struct
         {
-            var curve = new CurveFlattener(_last, control, end);
+            var isBackward = IsBackward(_last, control, control, end);
+            var curve = isBackward ? new CurveFlattener(end, control, _last) : new CurveFlattener(_last, control, end);
             var steps = curve.GetStepCount(_tolerance);
             if (steps <= 1 || (steps <= CurveFlattener.MaxLineCount && IsInside(_last, control, control, end)))
             {
-                AddCurve(ref sink, curve, steps, _tolerance, end);
+                AddCurve(ref sink, curve, steps, _tolerance, end, isBackward);
             }
             else
             {
@@ -243,11 +247,12 @@ public static class PathFlattener
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddCubic<TSink>(ref TSink sink, PointF64 control1, PointF64 control2, PointF64 end) where TSink : ILineSink, allows ref struct
         {
-            var curve = new CurveFlattener(_last, control1, control2, end);
+            var isBackward = IsBackward(_last, control1, control2, end);
+            var curve = isBackward ? new CurveFlattener(end, control2, control1, _last) : new CurveFlattener(_last, control1, control2, end);
             var steps = curve.GetStepCount(_tolerance);
             if (steps <= 1 || (steps <= CurveFlattener.MaxLineCount && IsInside(_last, control1, control2, end)))
             {
-                AddCurve(ref sink, curve, steps, _tolerance, end);
+                AddCurve(ref sink, curve, steps, _tolerance, end, isBackward);
             }
             else
             {
@@ -255,8 +260,13 @@ public static class PathFlattener
             }
         }
 
+        // Whether a curve starts at the larger one of its ends. Then it is computed from the other end, and its points are written backwards.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void AddCurve<TSink>(ref TSink sink, in CurveFlattener curve, double steps, double tolerance, PointF64 end) where TSink : ILineSink, allows ref struct
+        private static bool IsBackward(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
+            => p0.X != p3.X ? p0.X > p3.X : p0.Y != p3.Y ? p0.Y > p3.Y : p1.X != p2.X ? p1.X > p2.X : p1.Y > p2.Y;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void AddCurve<TSink>(ref TSink sink, in CurveFlattener curve, double steps, double tolerance, PointF64 end, bool isBackward) where TSink : ILineSink, allows ref struct
         {
             // A bend that is too large to compute has 0 steps, and becomes a line.
             var stepCount = Math.Max(1, (int)Math.Ceiling(steps));
@@ -264,7 +274,17 @@ public static class PathFlattener
             {
                 Flush(ref sink);
             }
-            _count += curve.Flatten(stepCount, tolerance, _buffer[_count..]);
+            var result = _buffer[_count..];
+            var count = curve.Flatten(stepCount, tolerance, result);
+            if (isBackward)
+            {
+                result[count - 1] = end;
+                if (count > 2)
+                {
+                    result[..(count - 1)].Reverse();
+                }
+            }
+            _count += count;
             _last = end;
         }
 
@@ -283,11 +303,12 @@ public static class PathFlattener
                 return;
             }
 
-            var curve = new CurveFlattener(p0, p1, p2, p3);
+            var isBackward = IsBackward(p0, p1, p2, p3);
+            var curve = isBackward ? new CurveFlattener(p3, p2, p1, p0) : new CurveFlattener(p0, p1, p2, p3);
             var steps = curve.GetStepCount(tolerance);
             if (steps <= budget && (steps <= MaxLinesAcrossView || (steps <= CurveFlattener.MaxLineCount && IsInside(p0, p1, p2, p3))))
             {
-                AddCurve(ref sink, curve, steps, tolerance, p3);
+                AddCurve(ref sink, curve, steps, tolerance, p3, isBackward);
                 return;
             }
 

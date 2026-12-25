@@ -144,7 +144,7 @@ public sealed class PathBuilder : ILineSink
     /// <param name="end">The end of the arc. If it is the last point, nothing is added.</param>
     /// <remarks>
     /// The arc becomes cubic curves of at most an eighth of a turn. They are nowhere farther from the ellipse than 4.3 millionths of its
-    /// radius: 0.004 pixels for a radius of 1000 pixels.
+    /// radius: 0.004 pixels for a radius of 1000 pixels. The arc back from the end to the start has the same curves.
     /// </remarks>
     /// <exception cref="InvalidOperationException">There is no contour. Start one with <see cref="MoveTo"/>.</exception>
     public PathBuilder ArcTo(SizeF64 radius, double rotation, bool isLargeArc, bool isClockwise, PointF64 end)
@@ -152,7 +152,7 @@ public sealed class PathBuilder : ILineSink
         Continue();
         if (Arc.TryCreate(CurrentPoint, radius, rotation, isLargeArc, isClockwise, end, out var arc))
         {
-            AddArc(arc, end);
+            AddArc(arc);
         }
         else if (end != CurrentPoint)
         {
@@ -184,7 +184,7 @@ public sealed class PathBuilder : ILineSink
     /// </remarks>
     public PathBuilder ArcAround(PointF64 center, SizeF64 radius, double rotation, double startAngle, double sweepAngle)
     {
-        var arc = Arc.Create(center, radius, rotation, startAngle, sweepAngle, out var end);
+        var arc = Arc.Create(center, radius, rotation, startAngle, sweepAngle);
         if (!_isOpen)
         {
             MoveTo(arc.Start);
@@ -193,7 +193,7 @@ public sealed class PathBuilder : ILineSink
         {
             LineTo(arc.Start);
         }
-        AddArc(arc, end);
+        AddArc(arc);
         return this;
     }
 
@@ -341,11 +341,11 @@ public sealed class PathBuilder : ILineSink
         }
     }
 
-    private void AddArc(in Arc arc, PointF64 end)
+    private void AddArc(in Arc arc)
     {
         if (arc.CurveCount > 0)
         {
-            arc.GetCurves(end, Add(PathVerb.Cubic, arc.CurveCount * 3, arc.CurveCount));
+            arc.GetCurves(Add(PathVerb.Cubic, arc.CurveCount * 3, arc.CurveCount));
         }
     }
 

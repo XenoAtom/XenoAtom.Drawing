@@ -16,6 +16,11 @@ internal readonly struct Arc
 
     private const double MaxCurveAngle = 2 * Math.PI / MaxCurveCount;
 
+    // The ends in the order in which the points are computed. A backward arc goes from the last one to the first one.
+    private readonly PointF64 _first;
+    private readonly PointF64 _last;
+    private readonly bool _isBackward;
+
     // The point for an angle is the center + axisX * cos + axisY * sin. The center itself is never needed: it can be so far away that the
     // points would lose their precision.
     private readonly SizeF64 _axisX;
@@ -23,19 +28,21 @@ internal readonly struct Arc
     private readonly double _startAngle;
     private readonly double _sweepAngle;
 
-    private Arc(PointF64 start, SizeF64 axisX, SizeF64 axisY, double startAngle, double sweepAngle)
+    private Arc(PointF64 first, PointF64 last, SizeF64 axisX, SizeF64 axisY, double startAngle, double sweepAngle, bool isBackward)
     {
-        Start = start;
+        _first = first;
+        _last = last;
         _axisX = axisX;
         _axisY = axisY;
         _startAngle = startAngle;
         _sweepAngle = sweepAngle;
+        _isBackward = isBackward;
 
         // Without the small factor, a rounding error could cut a quarter of a turn into three. NaN gives one curve, which has it too.
         CurveCount = sweepAngle == 0 ? 0 : Math.Clamp((int)Math.Ceiling(Math.Abs(sweepAngle) / MaxCurveAngle * (1 - 1e-9)), 1, MaxCurveCount);
     }
 
-    public PointF64 Start { get; }
+    public PointF64 Start => _isBackward ? _last : _first;
 
     public int CurveCount { get; }
 
@@ -48,6 +55,14 @@ internal readonly struct Arc
         {
             arc = default;
             return false;
+        }
+
+        // An arc and its reverse get the same points, to the last bit: both are computed from the smaller one of their ends.
+        var isBackward = start.X != end.X ? start.X > end.X : start.Y > end.Y;
+        if (isBackward)
+        {
+            (start, end) = (end, start);
+            isClockwise = !isClockwise;
         }
 
         // Half of the way from the end to the start, seen by a circle with a radius of 1.
@@ -95,12 +110,12 @@ internal readonly struct Arc
             sweepAngle = -sweepAngle;
             middle = Math.Atan2(-x, y);
         }
-        arc = new(start, new(radiusX * cos, radiusX * sin), new(-radiusY * sin, radiusY * cos), middle - sweepAngle * 0.5, sweepAngle);
+        arc = new(start, end, new(radiusX * cos, radiusX * sin), new(-radiusY * sin, radiusY * cos), middle - sweepAngle * 0.5, sweepAngle, isBackward);
         return true;
     }
 
     /// <summary>Creates an arc around a point.</summary>
-    public static Arc Create(PointF64 center, SizeF64 radius, double rotation, double startAngle, double sweepAngle, out PointF64 end)
+    public static Arc Create(PointF64 center, SizeF64 radius, double rotation, double startAngle, double sweepAngle)
     {
         double radiusX = Math.Abs(radius.Width), radiusY = Math.Abs(radius.Height);
         var (sin, cos) = Matrix3x2F64.SinCos(rotation);
@@ -113,36 +128,35 @@ internal readonly struct Arc
             startAngle = Math.Atan2(startSin, startCos);
         }
         var start = center + axisX * startCos + axisY * startSin;
+        var end = start;
         if (Math.Abs(sweepAngle) >= 2 * Math.PI)
         {
             sweepAngle = Math.CopySign(2 * Math.PI, sweepAngle);
-            end = start;
         }
         else
         {
             var (endSin, endCos) = Matrix3x2F64.SinCos(startAngle + sweepAngle);
             end = center + axisX * endCos + axisY * endSin;
         }
-        return new(start, axisX, axisY, startAngle, sweepAngle);
+        return new(start, end, axisX, axisY, startAngle, sweepAngle, isBackward: false);
     }
 
     /// <summary>Writes the curves.</summary>
-    /// <param name="end">The end of the arc, which is not computed again.</param>
     /// <param name="points">Three points for each curve: two control points and the end.</param>
-    public void GetCurves(PointF64 end, Span<PointF64> points)
+    public void GetCurves(Span<PointF64> points)
     {
         var step = _sweepAngle / CurveCount;
         var length = 4.0 / 3 * Math.Tan(step / 4);
         var tangent = GetTangent(_startAngle) * length;
-        points[0] = Start + tangent;
+        points[0] = _first + tangent;
         for (var i = 1; i <= CurveCount; i++)
         {
-            var point = end;
+            var point = _last;
             if (i < CurveCount)
             {
                 // The way from the start to another point has the direction of the tangent in the middle between both.
                 var angle = step * i;
-                point = Start + GetTangent(_startAngle + angle * 0.5) * (2 * Math.Sin(angle * 0.5));
+                point = _first + GetTangent(_startAngle + angle * 0.5) * (2 * Math.Sin(angle * 0.5));
             }
             tangent = GetTangent(_startAngle + step * i) * length;
             points[i * 3 - 2] = point - tangent;
@@ -151,6 +165,11 @@ internal readonly struct Arc
             {
                 points[i * 3] = point + tangent;
             }
+        }
+        if (_isBackward)
+        {
+            points[^1] = _first;
+            points[..^1].Reverse();
         }
     }
 
