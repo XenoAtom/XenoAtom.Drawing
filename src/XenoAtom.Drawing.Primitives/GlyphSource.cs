@@ -20,7 +20,7 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// <b>To write a source:</b> it never changes. Other axes of a variable font or another palette are another source, and another size is not. It
 /// can be used by several threads at the same time, and for as long as something refers to it. A damaged font gives empty glyphs, and no
-/// exception.
+/// exception. A renderer asks for the outlines of thousands of glyphs, so a source that gives one again allocates nothing for it.
 /// </para>
 /// <para>
 /// <b>To draw from a source:</b> its identity is its reference. A cache of pixels has the source and the whole scale of a glyph on the screen in
