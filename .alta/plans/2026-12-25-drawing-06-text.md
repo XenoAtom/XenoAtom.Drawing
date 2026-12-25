@@ -157,7 +157,6 @@ A label of 20 units takes 0.59 µs. 23 kinds of hostile texts of 131,072 units t
 **Deviations**
 
 - `TextShaper` and `ShapedText` stay internal. `TextLayout` gives the runs, and nobody needs the shaper alone yet.
-- Colored glyphs have a place, but `GetKind` says `Empty` or `Outline` for them. `TryPaint` comes with the color glyphs of the second part.
 
 **What the review found.** The second round, on the layout and `FontCollection`, had 17 findings. All were right and are fixed with tests. The ones to remember:
 
@@ -172,6 +171,77 @@ Two of its fixes went further here:
 - **Tabs.** A place just before a stop, by rounding, goes to the next stop too, not only the exact stop.
 - **Equal places.** Where two runs meet, both sides are different sums, and their rounding grows with the number of characters. The tolerance follows that. Four rounding steps were too few, and a part of the distance from the origin is too much for a line that is far away.
 
+### Results: color glyphs
+
+- [x] `TryPaint` of a font: COLRv0, COLRv1 and bitmaps (`sbix`, `CBDT`), with palettes. It needs only the contracts of plan 2, so it is in the first part.
+
+HarfBuzz walks through the graphs. `PaintingReader` turns its calls into those of `IGlyphPainter`:
+
+- It leaves out what a painter cannot draw: transforms that have no inverse together, with everything inside, and a gradient without a length or without colors.
+- The axes of a variable font can make the radius of a gradient negative. Two other circles of the same cone replace it then.
+- A sweep that starts and ends at the same angle is a hard change of color with `Pad`, and nothing with the other two.
+- A fill without a clip is drawn when a group gives it an end, as the specification says for each blend mode. The painter gets a clip around the glyph for it.
+- A glyph whose painting draws nothing, has no bounds or is over a limit is its outline or empty.
+- The bounds of a painting are those of its clips, measured once for each glyph.
+- SVG is not read.
+
+**Palettes.** `FontFace.Palettes` has the names and the flags for light and dark backgrounds, `Font.WithPalette` chooses one. A palette is a part of the key of a `FontInstance`, so it is another `GlyphSource`. Colors of one's own instead of those of a palette are left out until somebody needs them.
+
+**Limits.** HarfBuzz 15 cuts a graph off after 16,384 steps, but a step can have several calls, a large outline and many colors. The limits here come from all 4,012 emoji of the color font of Noto:
+
+| | Median | Largest glyph | Limit |
+| :--- | ---: | ---: | ---: |
+| Calls of the painter | 135 | 16,603 | 32,768 |
+| Depth of transforms, clips and groups | 6 | 10 | 64 |
+| Points of the outlines | 726 | 80,582 | 262,144 |
+| Color stops, counted before they are read | 3 | 203 | 8,192 |
+
+Two more limits are for work that these numbers do not show:
+
+- **Time for the outlines: 100 ms.** A glyph of a few kilobytes with 1,023 parts and thousands of variations takes 25 ms and can end without a point. HarfBuzz stops a single one there, but a painting can clip with it thousands of times. The time only counts when a glyph is measured, and the answer is kept.
+
+  Only time that repeats counts, because the first read of an outline can wait for the disk, and a busy computer can pause it. So an outline that takes more than 6 µs is read again at once, and the shorter time counts. The 6 µs are the limit divided by the number of clips that the calls allow: shorter outlines cannot reach it together, however many there are. The most for one emoji of Noto is 1.1 ms, its longest outline takes 0.14 ms, and 1 of 1,000 outlines is read twice. Apple Color Emoji has only bitmaps, without outlines.
+- **Regions of the axes: 1,024 numbers for one value** (regions times axes). HarfBuzz reads all of them again for each value of a graph that changes with the axes, and nothing can stop it on the way. A table with 65,535 regions took 2.8 s for 2,000 transforms. A font over the limit has no paintings. The variable fonts of macOS need at most 128.
+
+**The slowest glyphs** that were found inside of all limits, on an M4 Pro, for fonts of 70 to 350 KB:
+
+| Glyph | Time |
+| :--- | ---: |
+| Thousands of clips with an outline that takes 25 ms: cut off, no painting | 240 ms |
+| 16,000 transforms that change with the axes, in 1,024 regions | 184 ms |
+| 4,000 gradients with two stops that change with the axes, in 1,024 regions | 147 ms |
+| 8,000 stops in the wrong order | 3 ms |
+| 250,000 points in 2,500 clips | 7 ms |
+
+They share the limit of the steps, so a glyph with all of it needs less than half a second.
+
+A first limit of 10,000 calls dropped two of them. 262 of their groups use `SoftLight`, 313 `SourceIn`, and the others `SourceOver`. So `ReferenceGlyphPainter` has `SoftLight` now, with a test of numbers computed by hand.
+
+**Speed** on an M4 Pro, for one emoji and a painter that draws nothing. A renderer does this once for each emoji and records it:
+
+| 😀 as | Calls | Outlines | Points | Time | Allocated |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Layers (COLRv0) | 32 | 10 | 649 | 7.7 µs | 20.9 KB |
+| Graph (COLRv1) | 68 | 10 | 296 | 4.7 µs | 8.6 KB |
+| Bitmap | 1 | 0 | 0 | 0.12 µs | 0 |
+
+Every call of `TryPaint` allocates this, mostly the paths that the painter gets. The layers are other outlines of the same font, with more points. With one `PathBuilder` for a painting instead of one for each outline, it is less than half of what it was.
+
+**Review** (the third round, only for the paintings, without damaged files). What it found and what is fixed with tests:
+
+- Fills without a clip that a group limits were left out, and transforms that have no inverse only together were drawn.
+- The limits did not count the transform into the space of the font, and a refused painting did not get its last pops.
+- A fallback for an emoji could go back to the first palette when the font of the text itself was the best one.
+- A blend mode that does not exist is `Clear`, as the specification says. A palette with the name 0xFFFF has none.
+- `ReferenceGlyphPainter` painted circles without a radius, and the end of a repeated gradient had the color of its start. `InventedFont` went over its own limit.
+
+Left out of it:
+
+- A glyph whose bitmap is only in a smaller size of the font has none. Apple Color Emoji has nine sizes, and the largest one has all glyphs of the others. The search would read the two tables itself for a font that nobody knows.
+- HarfBuzz gives angles as `float`, so 90° is not exact by 4e-8. Only a point exactly on the ray could show it.
+
+**Tests.** Graphs of `InventedFont` are written as real tables. Read through HarfBuzz, they give the same pictures as `InventedFont` itself: all gradients and spreads, and the blend modes that `ReferenceGlyphPainter` has. The emoji of the test fonts look the same as layers and as bitmaps. 400 damaged fonts keep the rules of a painter.
+
 ## Second part: from glyphs to pixels
 
 - [ ] Drawing of a `GlyphRun` in `PictureRecorder`, with the rules for a renderer in `doc/glyphs.md`.
@@ -179,7 +249,7 @@ Two of its fixes went further here:
 - [ ] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage in the shader brings back most of the weight that people know. It is an approximation: the right value depends on the background too, which the shader does not know. To match encoded blending, half-covered black needs a coverage of 0.786 on white, but 0.641 on dark gray. So choose the background for which it is calibrated, and say it in the docs. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the width of stems, the contrast and the darkness of a page with encoded blending, for black on white, white on black and gray. Keep the strength as an option, with 0 for none.
 - [ ] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. The first output is the color times its three coverages, the second one the three coverages; the factors are `One` and `InverseSource1Color`, and the alpha of the target stays 1. It is only right when these pixels reach the screen as they are, over something opaque. So it falls back to grayscale by itself: in any layer that is moved by a part of a pixel, scaled, filtered or transparent, over a target without opaque content, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
 - [ ] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
-- [ ] Color glyphs, when plans 7 and 8 are merged: COLRv0, COLRv1 and bitmaps, through the visitor of the primitives, recorded once as pictures.
+- [ ] Color glyphs, when plans 7 and 8 are merged: the paintings of `TryPaint`, recorded once as pictures.
 - [ ] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] `doc/text.md` with pictures, and the review.
 

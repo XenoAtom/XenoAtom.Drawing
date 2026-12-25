@@ -219,7 +219,8 @@ internal readonly ref struct FallbackFinder
         }
 
         attempts++;
-        var font = new Font(face, _font.Size, entry.GetVariations(face, _style), _font.Features);
+        // The face of the text itself can be the best one for the parts of an emoji. Its font has the palette and the axes that the caller chose.
+        var font = ReferenceEquals(face, _font.Face) ? _font : new Font(face, _font.Size, entry.GetVariations(face, _style), _font.Features);
         var shaped = _shaper.Shape(_text, 0, _text.Length, font, isRightToLeft: false, _script, _language);
         if (shaped.HasMissingGlyphs)
         {

@@ -10,13 +10,16 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// <summary>What makes two instances of the same face different.</summary>
 /// <param name="coordinates">A value for each axis of the face, inside of its range.</param>
 /// <param name="pointSize">The size, or 0 for a face whose glyphs have the same distances at all sizes.</param>
-internal readonly struct FontInstanceKey(float[] coordinates, float pointSize) : IEquatable<FontInstanceKey>
+/// <param name="palette">The number of the palette.</param>
+internal readonly struct FontInstanceKey(float[] coordinates, float pointSize, int palette) : IEquatable<FontInstanceKey>
 {
     public readonly float[] Coordinates = coordinates;
 
     public readonly float PointSize = pointSize;
 
-    public bool Equals(FontInstanceKey other) => PointSize == other.PointSize && Coordinates.AsSpan().SequenceEqual(other.Coordinates);
+    public readonly int Palette = palette;
+
+    public bool Equals(FontInstanceKey other) => PointSize == other.PointSize && Palette == other.Palette && Coordinates.AsSpan().SequenceEqual(other.Coordinates);
 
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is FontInstanceKey other && Equals(other);
 
@@ -24,6 +27,7 @@ internal readonly struct FontInstanceKey(float[] coordinates, float pointSize) :
     {
         var hash = new HashCode();
         hash.Add(PointSize);
+        hash.Add(Palette);
         hash.AddBytes(MemoryMarshal.AsBytes(Coordinates.AsSpan()));
         return hash.ToHashCode();
     }

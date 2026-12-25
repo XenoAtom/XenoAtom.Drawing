@@ -92,10 +92,11 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     private void Draw(Paint paint, IGlyphPainter painter, int depth, ref int count)
     {
         // A graph that contains itself ends here. If it does so twice, the depth alone would not help.
-        if (depth == LargestDepth || count++ == LargestCount)
+        if (depth == LargestDepth || count == LargestCount)
         {
             return;
         }
+        count++;
         depth++;
         switch (paint)
         {

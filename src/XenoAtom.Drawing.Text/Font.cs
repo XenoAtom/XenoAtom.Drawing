@@ -10,7 +10,7 @@ using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text;
 
-/// <summary>A <see cref="FontFace"/> with a size, places on its axes and features: all that text needs to be written with it.</summary>
+/// <summary>A <see cref="FontFace"/> with a size, places on its axes, features and a palette: all that text needs to be written with it.</summary>
 /// <remarks>
 /// A font does not change, and several threads can use it. Two fonts with the same values are equal.
 /// </remarks>
@@ -42,11 +42,11 @@ public sealed class Font : IEquatable<Font>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
     public Font(FontFace face, double size, ReadOnlySpan<FontVariation> variations, ReadOnlySpan<FontFeature> features)
-        : this(face, size, Normalize(variations, static variation => variation.Tag), Normalize(features, static feature => feature.Tag))
+        : this(face, size, Normalize(variations, static variation => variation.Tag), Normalize(features, static feature => feature.Tag), 0)
     {
     }
 
-    private Font(FontFace face, double size, FontVariation[] variations, FontFeature[] features)
+    private Font(FontFace face, double size, FontVariation[] variations, FontFeature[] features, int palette)
     {
         ArgumentNullException.ThrowIfNull(face);
         ThrowIfNotASize(size);
@@ -55,7 +55,7 @@ public sealed class Font : IEquatable<Font>
         Size = size;
         _variations = variations;
         _features = features;
-        Instance = face.GetInstance(variations, size);
+        Instance = face.GetInstance(variations, size, palette);
     }
 
     /// <summary>Gets the face.</summary>
@@ -69,6 +69,9 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Gets the features that were turned on or off, in the order of their tags.</summary>
     public ReadOnlySpan<FontFeature> Features => _features;
+
+    /// <summary>Gets the number of the palette in <see cref="FontFace.Palettes"/>. It is 0 for a font without palettes.</summary>
+    public int Palette => Instance.Key.Palette;
 
     /// <summary>Gets the measures for a line of text, in the unit of <see cref="Size"/>.</summary>
     public FontMetrics Metrics => Instance.UnitMetrics.Scale(Size);
@@ -84,9 +87,26 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Returns this font with another size.</summary>
     /// <param name="size">The size, usually in logical pixels.</param>
-    /// <returns>A font with the same face, places on the axes and features.</returns>
+    /// <returns>A font with the same face, places on the axes, features and palette.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
-    public Font WithSize(double size) => size.Equals(Size) ? this : new Font(Face, size, _variations, _features);
+    public Font WithSize(double size) => size.Equals(Size) ? this : new Font(Face, size, _variations, _features, Palette);
+
+    /// <summary>Returns this font with another palette, for the glyphs that have colors.</summary>
+    /// <param name="palette">The number of the palette in <see cref="FontFace.Palettes"/>, from 0. A face without palettes takes 0 too.</param>
+    /// <returns>A font with the same face, size, places on the axes and features.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The face does not have the palette.</exception>
+    public Font WithPalette(int palette)
+    {
+        if (palette < 0 || palette >= Math.Max(1, Face.Palettes.Length))
+        {
+            throw new ArgumentOutOfRangeException(nameof(palette), palette, $"The face has only this number of palettes: {Face.Palettes.Length}.");
+        }
+        return palette == Palette ? this : new Font(Face, Size, _variations, _features, palette);
+    }
+
+    /// <summary>Returns this font with these features before its own ones, which win.</summary>
+    internal Font WithFeaturesBefore(ReadOnlySpan<FontFeature> features)
+        => new(Face, Size, _variations, Normalize<FontFeature>([.. features, .. _features], static feature => feature.Tag), Palette);
 
     /// <inheritdoc />
     public bool Equals([NotNullWhen(true)] Font? other) =>
@@ -130,6 +150,10 @@ public sealed class Font : IEquatable<Font>
         foreach (var feature in _features)
         {
             text += $", {feature}";
+        }
+        if (Palette != 0)
+        {
+            text += string.Create(CultureInfo.InvariantCulture, $", palette {Palette}");
         }
         return text;
     }

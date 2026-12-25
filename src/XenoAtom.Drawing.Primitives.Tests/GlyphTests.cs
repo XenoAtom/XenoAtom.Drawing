@@ -227,6 +227,73 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void RadialGradient_DoesNotPaintTheTangentOrTheTip()
+    {
+        var painter = new ReferenceGlyphPainter(new(0, 0, 2, 2), Matrix3x2F64.Identity, s_text);
+        var line = new GlyphColorLine([new(0, new(s_red)), new(1, new(s_blue))], GradientSpread.Pad);
+        painter.FillRadial(new(0.5, 0.5), 0, new(1.5, 0.5), 1, line);
+        AssertColor(default, painter[0, 1]); // No finite circle touches the tangent away from the origin.
+        AssertColor(s_blue, painter[1, 1]);
+
+        painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+        painter.FillRadial(new(0.5, 0.5), 0, new(0.5, 0.5), 1, line);
+        AssertColor(default, painter[0, 0]); // The only solution has radius zero.
+    }
+
+    [TestMethod]
+    public void Repeat_KeepsTheEndpointsOfTheDefinedInterval()
+    {
+        var painter = new ReferenceGlyphPainter(new(-1, 0, 3, 1), Matrix3x2F64.Identity, s_text);
+        var line = new GlyphColorLine([new(0, new(s_red)), new(1, new(s_blue))], GradientSpread.Repeat);
+        painter.FillLinear(new(0.5, 0), new(1.5, 0), line);
+        AssertColor(s_red, painter[-1, 0]);
+        AssertColor(s_red, painter[0, 0]);
+        AssertColor(s_blue, painter[1, 0]);
+        AssertColor(s_blue, painter[2, 0]);
+    }
+
+    [TestMethod]
+    public void Graphs_StopAtTheirCallLimit()
+    {
+        var paint = new Layers([.. Enumerable.Repeat(new Solid(0, 1), 1100)]);
+        var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), s_size, s_text);
+        Assert.IsTrue(CreateFont().Add(Painted, paint).TryPaint(Painted, painter));
+        Assert.IsLessThanOrEqualTo(1000, painter.DrawCount);
+    }
+
+    [TestMethod]
+    public void SoftLight_HasTheNumbersOfTheFormula()
+    {
+        // Red has a dark source: 0.5 - (1 - 2 * 0.25) * 0.5 * (1 - 0.5).
+        // Green has a light source over a dark color: D = ((16 * 0.125 - 12) * 0.125 + 4) * 0.125 = 0.34375, and 0.125 + 0.5 * (D - 0.125).
+        // Blue has a light source over a light color: D = 0.8, the root of 0.64, and 0.64 + 0.5 * (D - 0.64).
+        AssertColor(Color.FromLinear(0.375f, 0.234375f, 0.72f), Blend(Color.FromLinear(0.25f, 0.75f, 0.75f), Color.FromLinear(0.5f, 0.125f, 0.64f)));
+
+        // A source of one half changes nothing. A white one gives D, a black one the square.
+        AssertColor(Color.FromLinear(0.2f, 0.5f, 0.9f), Blend(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.FromLinear(0.2f, 0.5f, 0.9f)));
+        AssertColor(Color.FromLinear(0.8f, 0.34375f, 1), Blend(Color.FromLinear(1, 1, 1), Color.FromLinear(0.64f, 0.125f, 1)));
+        AssertColor(Color.FromLinear(0.25f, 0.04f, 0), Blend(Color.FromLinear(0, 0, 0), Color.FromLinear(0.5f, 0.2f, 0)));
+
+        // With alpha: 0.5 of the source, 0.8 of the destination. Alpha is 0.5 + 0.8 * 0.5 = 0.9.
+        // Red times alpha is 0.25 * 0.5 * 0.2 for the source alone, 0.5 * 0.8 * 0.5 for the destination alone, 0.375 * 0.5 * 0.8 for both: 0.375.
+        AssertColor(Color.FromLinear(0.375f / 0.9f, 0, 0, 0.9f), Blend(Color.FromLinear(0.25f, 0, 0, 0.5f), Color.FromLinear(0.5f, 0, 0, 0.8f)));
+
+        // Where one of them has nothing, the other one stays.
+        AssertColor(s_red, Blend(default, s_red));
+        AssertColor(s_red, Blend(s_red, default));
+
+        static Color Blend(Color source, Color destination)
+        {
+            var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+            painter.Fill(new GlyphColor(destination));
+            painter.PushGroup();
+            painter.Fill(new GlyphColor(source));
+            painter.PopGroup(BlendMode.SoftLight);
+            return painter[0, 0];
+        }
+    }
+
+    [TestMethod]
     public void Clips_ApplyOnceToAGroup()
     {
         // The square is moved by half of a pixel, so its left edge covers half of the pixel at 10.
@@ -249,6 +316,14 @@ public sealed class GlyphTests
         // The transform and the clip of the glyph, and a group for each turn of the graph. Reading a pixel checks that all are closed again.
         Assert.IsInRange(8, 64, painter.LargestDepth, "depth");
         Assert.IsInRange(2, 1000, painter.DrawCount, "draws");
+    }
+
+    [TestMethod]
+    public void Bitmap_InsideTheLastPixel_CannotRoundPastTheBuffer()
+    {
+        var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+        painter.DrawBitmap(GlyphBitmap.FromPixels([0, 0, 255, 255], new(1, 1), new(-1e20, -1e20, 1, 1)));
+        AssertColor(s_red, painter[0, 0]);
     }
 
     [TestMethod]
@@ -324,7 +399,7 @@ public sealed class GlyphTests
                 double first = stops[0].Offset, last = stops[^1].Offset;
                 if (spread != GradientSpread.Pad)
                 {
-                    while (offset < first || offset >= last)
+                    while (offset < first || offset > last)
                     {
                         var isBefore = offset < first;
                         offset = spread == GradientSpread.Repeat ? offset + (isBefore ? last - first : first - last) : 2 * (isBefore ? first : last) - offset;

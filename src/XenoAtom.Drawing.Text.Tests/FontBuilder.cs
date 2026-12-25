@@ -128,6 +128,65 @@ internal static class FontBuilder
         return data;
     }
 
+    /// <summary>
+    /// Gives a variable font with two axes an outline that takes a long time and has few points or none: a thousand times the same triangle, which
+    /// has thousands of variations. The other glyphs become empty.
+    /// </summary>
+    public static byte[] WithSlowOutline(byte[] font, int triangle, int glyph)
+    {
+        const int PartCount = 1023, VariationCount = 4095;
+        var tables = ReadTables(font);
+        var glyphCount = BinaryPrimitives.ReadUInt16BigEndian(tables["maxp"].AsSpan(4));
+
+        List<byte> outlines = [], variations = [];
+        Write(outlines, 1, 0, 0, 500, 500, 2, 0); // One contour, its box, its last point, no instructions
+        outlines.AddRange([1, 1, 1]); // Three points on the line
+        Write(outlines, 0, 500, 0, 0, 0, 500);
+        outlines.Add(0);
+        var outlineEnd = outlines.Count;
+        Write(outlines, -1, 0, 0, 0, 0); // It has parts.
+        for (var i = 0; i < PartCount; i++)
+        {
+            Write(outlines, i < PartCount - 1 ? 0x22 : 2, triangle, 0);
+        }
+
+        Write(variations, VariationCount, 4 + 8 * VariationCount); // The offset of the numbers
+        for (var i = 0; i < VariationCount; i++)
+        {
+            Write(variations, 2, 0x8000, 1 << 14, 0); // Two bytes, with its own place on the axes: the end of the first one
+        }
+        for (var i = 0; i < VariationCount; i++)
+        {
+            variations.AddRange([0x86, 0x86]); // Seven times 0 for x and for y
+        }
+
+        tables["glyf"] = [.. outlines];
+        tables["loca"] = CreateOffsets(i => i <= triangle ? 0 : i <= glyph ? outlineEnd : outlines.Count);
+        tables["head"][51] = 1; // The offsets have 32 bits.
+        List<byte> header = [];
+        Write(header, 1, 0, 2, 0, 0, 0, glyphCount, 1, 0, 20 + 4 * (glyphCount + 1)); // Two axes, nothing shared, offsets of 32 bits
+        tables["gvar"] = [.. header, .. CreateOffsets(i => i <= triangle ? 0 : variations.Count), .. variations];
+        return Create(font, tables);
+
+        static void Write(List<byte> data, params ReadOnlySpan<int> values)
+        {
+            foreach (var value in values)
+            {
+                data.AddRange([(byte)(value >> 8), (byte)value]);
+            }
+        }
+
+        byte[] CreateOffsets(Func<int, int> getOffset)
+        {
+            var offsets = new byte[4 * (glyphCount + 1)];
+            for (var i = 0; i <= glyphCount; i++)
+            {
+                BinaryPrimitives.WriteInt32BigEndian(offsets.AsSpan(4 * i), getOffset(i));
+            }
+            return offsets;
+        }
+    }
+
     /// <summary>Creates a table <c>cmap</c>.</summary>
     /// <param name="characters">Each character with its glyph.</param>
     public static byte[] CreateCharacters(params ReadOnlySpan<(int Character, int Glyph)> characters)

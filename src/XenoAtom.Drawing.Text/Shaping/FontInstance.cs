@@ -7,7 +7,7 @@ using static XenoAtom.Interop.harfbuzz;
 namespace XenoAtom.Drawing.Text.Shaping;
 
 /// <summary>
-/// A face at one place on its axes. All fonts with the same place share it, whatever their size: the numbers it gives are parts of
+/// A face at one place on its axes, with one palette. All fonts with the same ones share it, whatever their size: the numbers it gives are parts of
 /// a unit of the font. It is immutable, and several threads can use it.
 /// </summary>
 internal sealed unsafe class FontInstance : GlyphSource
@@ -20,6 +20,8 @@ internal sealed unsafe class FontInstance : GlyphSource
 
     private readonly hb_font_t _font;
     private Metrics? _metrics;
+
+    private readonly bool _hasColor;
 
     // What is known of the glyphs, because somebody asked for them.
     private readonly GlyphInfo[]?[] _pages;
@@ -40,6 +42,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             hb_font_set_ptem(_font, key.PointSize);
         }
         hb_font_make_immutable(_font);
+        _hasColor = face.HasColor && PaintingReader.CanVary(nativeFace);
         _pages = new GlyphInfo[]?[(face.GlyphCount + PageLength - 1) / PageLength];
     }
 
@@ -69,26 +72,48 @@ internal sealed unsafe class FontInstance : GlyphSource
     public override GlyphKind GetKind(uint glyph) => GetInfo(glyph).Kind;
 
     /// <inheritdoc />
-    public override RectF64 GetBounds(uint glyph)
-    {
-        var bounds = GetInfo(glyph).Bounds;
-        var scale = 1.0 / PartsPerEm;
-        return bounds.IsEmpty ? default : new RectF64(bounds.Left * scale, -bounds.Bottom * scale, bounds.Right * scale, -bounds.Top * scale);
-    }
+    public override RectF64 GetBounds(uint glyph) => GetInfo(glyph).Bounds;
 
     /// <inheritdoc />
     public override bool TryGetOutline(uint glyph, PathBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (GetInfo(glyph).Kind != GlyphKind.Outline)
+        if (!GetInfo(glyph).HasOutline)
         {
             return false;
         }
 
-        OutlineReader.Read(_font, glyph, 1.0 / PartsPerEm, builder);
+        OutlineReader.Read(_font, glyph, Scale, -Scale, builder);
         GC.KeepAlive(this);
         return true;
     }
+
+    /// <inheritdoc />
+    public override bool TryPaint(uint glyph, IGlyphPainter painter)
+    {
+        ArgumentNullException.ThrowIfNull(painter);
+        var info = GetInfo(glyph);
+        if (info.Kind != GlyphKind.Painting)
+        {
+            return false;
+        }
+
+        if (info.NeedsClip)
+        {
+            // It must not cut what is drawn, or a pixel at the edge would be cut twice. So it is a unit larger on each side.
+            painter.PushClip(info.Bounds.Inflate(1));
+        }
+        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter, clock: null);
+        if (info.NeedsClip)
+        {
+            painter.PopClip();
+        }
+        GC.KeepAlive(this);
+        return true;
+    }
+
+    /// <summary>Gets what goes from the units of HarfBuzz to the space of a glyph.</summary>
+    private double Scale => 1.0 / PartsPerEm;
 
     private GlyphInfo GetInfo(uint glyph)
     {
@@ -102,11 +127,31 @@ internal sealed unsafe class FontInstance : GlyphSource
         ref var info = ref infos[glyph % PageLength];
         if (!Volatile.Read(ref info.IsKnown))
         {
-            // Several threads can do this at the same time, but they write the same.
-            info.Kind = OutlineReader.TryMeasure(_font, glyph, out var bounds) ? GlyphKind.Outline : GlyphKind.Empty;
-            info.Bounds = bounds;
+            var hasOutline = OutlineReader.TryMeasure(_font, glyph, out var parts);
+            var bounds = parts.IsEmpty ? default : new RectF64(parts.Left * Scale, -parts.Bottom * Scale, parts.Right * Scale, -parts.Top * Scale);
+            var kind = hasOutline ? GlyphKind.Outline : GlyphKind.Empty;
+            var needsClip = false;
+            if (_hasColor && PaintingReader.HasPainting(_font, glyph))
+            {
+                var painting = new PaintingBounds();
+                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting, TimeProvider.System) && !painting.Bounds.IsEmpty)
+                {
+                    (kind, bounds, needsClip) = (GlyphKind.Painting, painting.Bounds, painting.NeedsClip);
+                }
+            }
             GC.KeepAlive(this);
-            Volatile.Write(ref info.IsKnown, true);
+            lock (infos)
+            {
+                // Another thread can have done the same. The first answer stays, because a limit of time can give two.
+                if (!info.IsKnown)
+                {
+                    info.Bounds = bounds;
+                    info.Kind = kind;
+                    info.HasOutline = hasOutline;
+                    info.NeedsClip = needsClip;
+                    Volatile.Write(ref info.IsKnown, true);
+                }
+            }
         }
         return info;
     }
@@ -155,9 +200,15 @@ internal sealed unsafe class FontInstance : GlyphSource
     /// <summary>What a glyph shows.</summary>
     private struct GlyphInfo
     {
-        /// <summary>The place of its control points, in parts of a unit of the font, with y pointing up.</summary>
-        public RectF32 Bounds;
+        /// <summary>The place of its control points or of its painting, in the space of the glyph.</summary>
+        public RectF64 Bounds;
         public GlyphKind Kind;
+
+        /// <summary>Whether it has an outline, which a painting can have too.</summary>
+        public bool HasOutline;
+
+        /// <summary>Whether its painting has a fill without a clip.</summary>
+        public bool NeedsClip;
 
         /// <summary>Whether the other fields are set. It is written last.</summary>
         public bool IsKnown;

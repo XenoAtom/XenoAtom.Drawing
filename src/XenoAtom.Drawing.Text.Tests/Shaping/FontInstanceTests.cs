@@ -41,8 +41,12 @@ public sealed class FontInstanceTests
             for (var glyph = 0u; glyph < face.GlyphCount; glyph++)
             {
                 var hasOutline = source.TryGetOutline(glyph, builder.Clear());
-                Assert.AreEqual(hasOutline ? GlyphKind.Outline : GlyphKind.Empty, source.GetKind(glyph));
                 Assert.AreEqual(!hasOutline, builder.IsEmpty);
+                if (source.GetKind(glyph) == GlyphKind.Painting)
+                {
+                    continue; // Its bounds are those of what it paints.
+                }
+                Assert.AreEqual(hasOutline ? GlyphKind.Outline : GlyphKind.Empty, source.GetKind(glyph));
                 if (!hasOutline)
                 {
                     Assert.AreEqual(default, source.GetBounds(glyph));
