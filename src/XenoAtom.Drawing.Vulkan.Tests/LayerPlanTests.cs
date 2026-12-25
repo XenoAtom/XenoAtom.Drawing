@@ -171,6 +171,65 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    public void OnlyInterruptionsAfterEachOther_HaveALimit()
+    {
+        // 300 layers beside each other are interrupted three times each, together.
+        var plan = new LayerPlan { MaxInterrupts = 3 };
+        var draw = 0;
+        plan.Begin(s_target);
+        for (var i = 0; i < 300; i++)
+        {
+            AddLayer(new(5, 5), interrupts: 3);
+        }
+        Check(expectedPasses: 5);
+
+        // While the frame goes on, there is time for the layers that it shows later: only the first two and the ones of the frame count.
+        plan.MaxInterrupts = 4;
+        plan.Begin(s_target);
+        AddLayer(new(5, 5), interrupts: 2);
+        Interrupt(0);
+        AddLayer(new(5, 5), interrupts: 3);
+        Interrupt(0);
+        AddLayer(new(5, 5), interrupts: 4);
+        Check(expectedPasses: 5 + 3);
+
+        // An inner layer has the time of the parts before the one that shows it.
+        plan.MaxInterrupts = 2;
+        plan.Begin(s_target);
+        AddLayer(new(20, 20), interrupts: 2, () => AddLayer(new(5, 5), interrupts: 1));
+        Check(expectedPasses: 2 + 3 + 1);
+
+        // Pages that share their memory cannot be drawn together.
+        (plan.MaxInterrupts, plan.MaxPagesPerLevel) = (5, 1);
+        plan.Begin(s_target);
+        for (var i = 0; i < 5; i++)
+        {
+            AddLayer(s_target, interrupts: 1);
+        }
+        Check(expectedPasses: 15);
+
+        void AddLayer(Size32 size, int interrupts, Action? addInner = null)
+        {
+            Assert.IsTrue(plan.TryBeginLayer(size, draw++, hasSamples: false, out _, out _));
+            for (var i = 0; i < interrupts; i++)
+            {
+                Interrupt(plan.Level);
+            }
+            addInner?.Invoke();
+            plan.EndLayer(draw++);
+        }
+
+        void Interrupt(int level) => Assert.IsTrue(plan.TryInterrupt(level, draw++));
+
+        void Check(int expectedPasses)
+        {
+            Assert.IsFalse(plan.TryInterrupt(0, draw));
+            plan.Complete(draw);
+            Assert.AreEqual(expectedPasses, plan.Passes.Length);
+        }
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
     [DataRow(4)]

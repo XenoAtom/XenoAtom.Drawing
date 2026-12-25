@@ -573,24 +573,24 @@ public sealed partial class VulkanRenderer : IDisposable
                             break;
                         }
 
-                        // Uses that follow each other with the same mode are one draw call. The shader for areas takes one at a time.
-                        var endOfUse = ImageBatches.Find(use.EndDraw, instances);
-                        while (endOfUse < end && uses.Length > 1 && use.Way != BlendWay.Area && uses[1].Mode == use.Mode && uses[1].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[1].FirstDraw, instances) == endOfUse)
+                        // Uses that follow each other with the same mode are drawn together. The shader for areas takes one at a time.
+                        var (endOfUse, count) = (ImageBatches.Find(use.EndDraw, instances), 1);
+                        while (endOfUse < end && count < uses.Length && use.Way != BlendWay.Area && uses[count].Mode == use.Mode && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
                         {
-                            uses = uses[1..];
-                            endOfUse = ImageBatches.Find(uses[0].EndDraw, instances);
+                            endOfUse = ImageBatches.Find(uses[count++].EndDraw, instances);
                         }
                         DrawShapes(batch, first, firstOfUse);
                         first = Math.Min(endOfUse, end);
                         if (!use.IsLeftOut && firstOfUse < first)
                         {
-                            DrawUse(batch, use, firstOfUse, first);
+                            DrawUses(batch, uses[..count], instances, firstOfUse, first);
                         }
                         if (endOfUse > end)
                         {
+                            uses = uses[(count - 1)..];
                             break; // The rest is in the next batch
                         }
-                        uses = uses[1..];
+                        uses = uses[count..];
                     }
                     DrawShapes(batch, first, end);
                 }
@@ -608,8 +608,9 @@ public sealed partial class VulkanRenderer : IDisposable
                     }
                 }
 
-                void DrawUse(in ImageBatch batch, in BlendUse use, int first, int end)
+                void DrawUses(in ImageBatch batch, ReadOnlySpan<BlendUse> uses, ReadOnlySpan<GpuInstance> instances, int first, int end)
                 {
+                    ref readonly var use = ref uses[0];
                     if (use.Way == BlendWay.Area)
                     {
                         areas ??= GetPipelineOfAreas(pass, target, hasSubpixels) ?? pipelines;
@@ -625,6 +626,17 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (use.Way != BlendWay.Factors)
                     {
                         commands.PushConstant(ShaderStages.Fragment, new GpuBlendConstants((int)use.Mode, isNew ? 1 : 0), (uint)Unsafe.SizeOf<GpuConstants>());
+                    }
+                    if (use.Way == BlendWay.Copy)
+                    {
+                        // The shader also writes the pixels of a tile that the shape does not cover, and only these have a copy.
+                        foreach (ref readonly var part in uses)
+                        {
+                            var pixels = part.Pixels;
+                            commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
+                            DrawRange(Math.Max(ImageBatches.Find(part.FirstDraw, instances), first), Math.Min(ImageBatches.Find(part.EndDraw, instances), end));
+                        }
+                        return;
                     }
                     DrawRange(first, end);
                     if (use.Mode == BlendMode.Plus)
