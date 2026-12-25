@@ -1,0 +1,114 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using System.Globalization;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>What the numbers of an image mean as colors. A file has a name for it or describes it. Without either, it is sRGB.</summary>
+/// <remarks>
+/// Decoding converts the colors to the primaries of sRGB, so a <see cref="Bitmap"/> has no profile. This is possible for gray with a curve, and
+/// for red, green and blue with a curve each and a matrix, such as Display P3 and Adobe RGB. Profiles that describe their colors by large
+/// tables, as those for printing with four inks do, are recognized but not converted: <see cref="IsSupported"/> is <c>false</c>.
+/// </remarks>
+[DebuggerDisplay("{Name}")]
+public sealed class ColorProfile
+{
+    // Three curves for colors, one for gray, none if the profile is not supported.
+    private readonly ToneCurve[] _curves;
+
+    private ColorProfile(string name, ToneCurve[] curves, ColorMatrix? toSrgb)
+    {
+        Name = name;
+        _curves = curves;
+        ToSrgb = toSrgb is { IsCloseToIdentity: false } ? toSrgb : null;
+        IsSrgb = curves.Length > 0 && ToSrgb is null && Array.TrueForAll(curves, static curve => curve == ToneCurve.Srgb || curve.IsCloseToSrgb());
+    }
+
+    /// <summary>Gets the profile of images that have none.</summary>
+    public static ColorProfile Srgb { get; } = new("sRGB", [ToneCurve.Srgb, ToneCurve.Srgb, ToneCurve.Srgb], null);
+
+    /// <summary>Gets the profile of Display P3: the curve of sRGB, but stronger red and green. Many phones store their photos in it.</summary>
+    public static ColorProfile DisplayP3 { get; } = FromCicp(12, 13);
+
+    /// <summary>Gets a name for a person: the one that the file has, or one made of its numbers.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets whether the colors can be converted.</summary>
+    public bool IsSupported => _curves.Length > 0;
+
+    /// <summary>
+    /// Gets whether the profile is sRGB. A file rounds the numbers that describe it, which does not count, so the pixels of such an image stay
+    /// exactly as they are.
+    /// </summary>
+    public bool IsSrgb { get; }
+
+    /// <summary>Gets whether the profile is only for gray.</summary>
+    internal bool IsGray => _curves.Length == 1;
+
+    /// <summary>Gets the matrix from the linear light of the profile to the one of sRGB, or <c>null</c> if it changes nothing.</summary>
+    internal ColorMatrix? ToSrgb { get; }
+
+    /// <summary>Reads an ICC profile, such as the one inside of an image.</summary>
+    /// <param name="data">The profile.</param>
+    /// <returns>The profile. If it is damaged or cannot be converted, <see cref="IsSupported"/> is <c>false</c>.</returns>
+    public static ColorProfile FromIcc(ReadOnlySpan<byte> data) => IccReader.Read(data);
+
+    /// <summary>Creates a profile from the numbers of ITU-T H.273, which video, PNG, AVIF and HEIF use.</summary>
+    /// <param name="primaries">The number of the primaries, such as 1 for sRGB, 9 for Rec. 2020 or 12 for Display P3.</param>
+    /// <param name="transfer">The number of the curve, such as 13 for sRGB, 8 for linear light, or 16 for PQ.</param>
+    /// <returns>The profile. If it has another number, <see cref="IsSupported"/> is <c>false</c>.</returns>
+    /// <remarks>
+    /// Supported are the primaries 1, 5, 6, 7, 9, 11 and 12, and the curves 1, 4, 5, 6, 8, 13, 14, 15 and 16. The curves of video (1, 6, 14 and
+    /// 15) are those of the reference display, a power of 2.4. White in PQ has 203 candelas per square meter, and brighter colors have
+    /// numbers above 1.
+    /// </remarks>
+    public static ColorProfile FromCicp(int primaries, int transfer)
+    {
+        (string?, ColorMatrix) space = primaries switch
+        {
+            1 => ("sRGB", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06))),
+            5 => ("BT.470 BG", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.29, 0.60), (0.15, 0.06))),
+            6 or 7 => ("SMPTE 170M", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.630, 0.340), (0.310, 0.595), (0.155, 0.070))),
+            9 => ("Rec. 2020", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046))),
+            11 => ("DCI-P3", ColorMatrix.ToSrgb((0.314, 0.351), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
+            12 => ("Display P3", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
+            _ => (null, default),
+        };
+        (string?, ToneCurve?) response = transfer switch
+        {
+            1 or 6 or 14 or 15 => (", BT.1886", ToneCurve.CreateGamma(2.4)),
+            4 => (", gamma 2.2", ToneCurve.CreateGamma(2.2)),
+            5 => (", gamma 2.8", ToneCurve.CreateGamma(2.8)),
+            8 => (", linear", ToneCurve.Linear),
+            13 => ("", ToneCurve.Srgb),
+            16 => (", PQ", ToneCurve.PerceptualQuantizer),
+            _ => (null, null),
+        };
+        var (primariesName, matrix) = space;
+        var (transferName, curve) = response;
+        return primariesName is null || curve is null
+            ? CreateUnsupported(string.Create(CultureInfo.InvariantCulture, $"H.273 primaries {primaries}, transfer {transfer}"))
+            : new(primariesName + transferName, [curve, curve, curve], matrix);
+    }
+
+    /// <inheritdoc cref="Name"/>
+    public override string ToString() => Name;
+
+    internal static ColorProfile CreateUnsupported(string name) => new(name, [], null);
+
+    /// <summary>Creates a profile for red, green and blue.</summary>
+    /// <param name="name">Its name.</param>
+    /// <param name="curves">Three curves for colors, or one for gray.</param>
+    /// <param name="toSrgb">The matrix to linear sRGB. It is <c>null</c> for gray.</param>
+    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorMatrix? toSrgb)
+        => toSrgb is { IsUsable: false } ? CreateUnsupported(name) : new(name, curves, toSrgb);
+
+    /// <summary>Gets the curve of a channel. All channels of a profile for gray have the same.</summary>
+    internal ToneCurve GetCurve(int channel) => _curves[IsGray ? 0 : channel];
+
+    /// <summary>Gets the profile for an image. One for gray says nothing about colors, so it is not supported for them.</summary>
+    internal ColorProfile ForImage(bool isGrayImage) => IsGray && !isGrayImage ? CreateUnsupported($"{Name}, only for gray") : this;
+}

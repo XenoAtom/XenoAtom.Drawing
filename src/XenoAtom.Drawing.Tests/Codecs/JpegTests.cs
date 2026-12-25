@@ -1,0 +1,466 @@
+using System.Buffers.Binary;
+using XenoAtom.Drawing.Codecs.Jpeg;
+
+namespace XenoAtom.Drawing.Tests.Codecs;
+
+[TestClass]
+public sealed class JpegTests
+{
+    [TestMethod]
+    public void Colors_OfAllValues()
+    {
+        // All 2^24 colors against the formula of JFIF with 16 bits behind the point, which is the one of libjpeg.
+        var y = Enumerable.Range(0, 256).Select(value => (byte)value).ToArray();
+        var (cb, cr) = (new byte[256], new byte[256]);
+        var (expected, actual) = (new byte[1024], new byte[1024]);
+        for (var blue = 0; blue < 256; blue++)
+        {
+            for (var red = 0; red < 256; red++)
+            {
+                Array.Fill(cb, (byte)blue);
+                Array.Fill(cr, (byte)red);
+                var r = (91881 * (red - 128) + 32768) >> 16;
+                var g = (-22554 * (blue - 128) - 46802 * (red - 128) + 32768) >> 16;
+                var b = (116130 * (blue - 128) + 32768) >> 16;
+                for (var i = 0; i < 256; i++)
+                {
+                    expected[i * 4] = (byte)Math.Clamp(i + r, 0, 255);
+                    expected[i * 4 + 1] = (byte)Math.Clamp(i + g, 0, 255);
+                    expected[i * 4 + 2] = (byte)Math.Clamp(i + b, 0, 255);
+                    expected[i * 4 + 3] = 255;
+                }
+                JpegKernels.YCbCrToRgbx(y, cb, cr, actual);
+                if (!expected.AsSpan().SequenceEqual(actual))
+                {
+                    Assert.Fail($"Cb {blue}, Cr {red}, Y {expected.AsSpan().CommonPrefixLength(actual) / 4}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Rows_AreMixedByTheirFormulas()
+    {
+        var random = new Random(1);
+        for (var width = 1; width < 70; width++)
+        {
+            // One more sample at each end. The target has some bytes more, which have to stay.
+            var (near, far) = (new byte[width + 2], new byte[width + 2]);
+            random.NextBytes(near);
+            random.NextBytes(far);
+            int Near(int x) => near[x + 1];
+            int Sum(int x) => 3 * near[x + 1] + far[x + 1];
+
+            Check(2, target => JpegKernels.DoubleWidth(near, target), x => x % 2 == 0 ? (3 * Near(x / 2) + Near(x / 2 - 1) + 1) >> 2 : (3 * Near(x / 2) + Near(x / 2 + 1) + 2) >> 2);
+            Check(2, target => JpegKernels.DoubleBoth(near, far, target), x => x % 2 == 0 ? (3 * Sum(x / 2) + Sum(x / 2 - 1) + 8) >> 4 : (3 * Sum(x / 2) + Sum(x / 2 + 1) + 7) >> 4);
+            Check(1, target => JpegKernels.DoubleHeight(near, far, true, target), x => (Sum(x) + 1) >> 2);
+            Check(1, target => JpegKernels.DoubleHeight(near, far, false, target), x => (Sum(x) + 2) >> 2);
+            Check(4, target => JpegKernels.Repeat(near, 4, target), x => Near(x / 4));
+            Check(4, target => JpegKernels.RgbToRgbx(near.AsSpan(0, width), far.AsSpan(0, width), near.AsSpan(1, width), target[..(4 * width)]),
+                x => (x % 4) switch { 0 => near[x / 4], 1 => far[x / 4], 2 => near[x / 4 + 1], _ => 255 });
+
+            void Check(int factor, Kernel kernel, Func<int, int> expected)
+            {
+                var target = new byte[factor * width + 40];
+                Array.Fill(target, (byte)77);
+                kernel(target);
+                for (var x = 0; x < target.Length; x++)
+                {
+                    Assert.AreEqual(x < factor * width ? expected(x) : 77, target[x], $"width {width}, sample {x}");
+                }
+            }
+        }
+    }
+
+    private delegate void Kernel(Span<byte> target);
+
+    [TestMethod]
+    public void Ink_IsMultipliedExactly()
+    {
+        var black = Enumerable.Range(0, 256).Select(value => (byte)value).ToArray();
+        var pixels = new byte[1024];
+        for (var color = 0; color < 256; color++)
+        {
+            foreach (var isInverted in new[] { true, false })
+            {
+                Array.Fill(pixels, (byte)color);
+                JpegKernels.MultiplyByBlack(black, isInverted, pixels);
+                for (var i = 0; i < 256; i++)
+                {
+                    var expected = (byte)Math.Round((isInverted ? 255 - color : color) * i / 255.0);
+                    Assert.IsTrue(pixels.AsSpan(i * 4, 4).SequenceEqual((byte[])[expected, expected, expected, (byte)color]), $"{color} × {i}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void InverseTransform_IsCloseToTheDefinition()
+    {
+        var random = new Random(2);
+        var (coefficients, factors, samples) = (new short[64], new short[64], new byte[8 * 11]);
+        double sum = 0, squares = 0;
+        const int count = 3000;
+        for (var i = 0; i < count; i++)
+        {
+            // The coefficients of samples that exist, rounded to multiples of the factors.
+            var original = new double[64];
+            var (level, contrast) = (random.Next(256), random.Next(1, 200));
+            for (var j = 0; j < 64; j++)
+            {
+                original[j] = Math.Clamp(level + (random.NextDouble() - 0.5) * contrast, 0, 255) - 128;
+                factors[j] = (short)random.Next(1, 20);
+            }
+            var last = 0;
+            for (var k = 0; k < 64; k++)
+            {
+                var j = JpegReader.NaturalOrder[k];
+                coefficients[j] = k <= i % 64 ? (short)Math.Round(Transform(original, j) / factors[j]) : (short)0;
+                last = coefficients[j] != 0 ? k : last;
+            }
+
+            JpegInverseTransform.Transform(coefficients, factors, last, 8, samples, 11);
+            for (var y = 0; y < 8; y++)
+            {
+                for (var x = 0; x < 8; x++)
+                {
+                    var exact = Math.Clamp(InverseTransform(coefficients, factors, x, y) + 128, 0, 255);
+                    var error = samples[y * 11 + x] - exact;
+                    Assert.IsLessThan(1.0, Math.Abs(error), $"block {i}, sample {x}, {y}");
+                    sum += error;
+                    squares += error * error;
+                }
+            }
+
+            // The shorter ways give the same as the long one.
+            var others = new byte[8 * 11];
+            JpegInverseTransform.Transform(coefficients, factors, 63, 8, others, 11);
+            Assert.IsTrue(samples.AsSpan().SequenceEqual(others), $"block {i}");
+        }
+
+        // Rounding alone has a variance of 1/12.
+        Assert.IsLessThan(0.01, Math.Abs(sum / (count * 64)));
+        Assert.IsLessThan(1 / 12.0 + 0.01, squares / (count * 64));
+
+        static double Cosine(int x, int u) => Math.Cos((2 * x + 1) * u * Math.PI / 16) * (u == 0 ? Math.Sqrt(0.125) : 0.5);
+
+        static double Transform(double[] samples, int index)
+        {
+            var result = 0.0;
+            for (var i = 0; i < 64; i++)
+            {
+                result += samples[i] * Cosine(i % 8, index % 8) * Cosine(i / 8, index / 8);
+            }
+            return result;
+        }
+
+        static double InverseTransform(short[] coefficients, short[] factors, int x, int y)
+        {
+            var result = 0.0;
+            for (var i = 0; i < 64; i++)
+            {
+                result += coefficients[i] == 0 ? 0 : coefficients[i] * factors[i] * Cosine(x, i % 8) * Cosine(y, i / 8);
+            }
+            return result;
+        }
+    }
+
+    [TestMethod]
+    public void InverseTransform_StaysInItsArea()
+    {
+        // Any numbers, also those that no encoder writes. The bytes between the rows stay.
+        var random = new Random(3);
+        var (coefficients, factors) = (new short[64], new short[64]);
+        for (var i = 0; i < 2000; i++)
+        {
+            for (var j = 0; j < 64; j++)
+            {
+                coefficients[j] = (short)random.Next(-32768, 32768);
+                factors[j] = (short)random.Next(-32768, 32768);
+            }
+            foreach (var size in new[] { 1, 2, 4, 8 })
+            {
+                var samples = new byte[size * 13];
+                Array.Fill(samples, (byte)77);
+                JpegInverseTransform.Transform(coefficients, factors, random.Next(64), size, samples.AsSpan(0, (size - 1) * 13 + size), 13);
+                for (var j = 0; j < samples.Length; j++)
+                {
+                    Assert.IsTrue(j % 13 < size || samples[j] == 77);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Info_IsReadFromTheHeader()
+    {
+        foreach (var (name, isGray) in new[] { ("420.jpg", false), ("gray.jpg", true), ("progressive-420.jpg", false), ("cmyk.jpg", false) })
+        {
+            var data = TestFiles.Read("Jpeg", name);
+            var info = BitmapInfo.Read(data);
+            Assert.AreSame(BitmapCodecs.Jpeg, info.Codec, name);
+            Assert.AreEqual(new Size32(123, 85), info.Size, name);
+            Assert.AreEqual(BitmapOrientation.Normal, info.Orientation, name);
+            Assert.AreEqual(isGray, info.IsGray, name);
+            Assert.AreEqual(8, info.BitsPerColor, name);
+            Assert.IsFalse(info.HasAlpha, name);
+        }
+    }
+
+    [TestMethod]
+    public void Formats_OfTheBitmap()
+    {
+        var color = TestFiles.Read("Jpeg", "420.jpg");
+        var gray = TestFiles.Read("Jpeg", "gray.jpg");
+        var rgba = Bitmap.Decode(color);
+        var bgra = Bitmap.Decode(color, new BitmapDecodeOptions { Format = BitmapFormat.Bgra8Srgb });
+        var rgb10 = Bitmap.Decode(color, new BitmapDecodeOptions { Format = BitmapFormat.Rgb10Srgb });
+        var gray8 = Bitmap.Decode(gray, new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb });
+        var grayRgba = Bitmap.Decode(gray);
+        for (var y = 0; y < rgba.Height; y++)
+        {
+            for (var x = 0; x < rgba.Width; x++)
+            {
+                var pixel = rgba.GetRow(y).Slice(x * 4, 4);
+                Assert.IsTrue(bgra.GetRow(y).Slice(x * 4, 4).SequenceEqual((byte[])[pixel[2], pixel[1], pixel[0], 255]));
+                var bits = BinaryPrimitives.ReadUInt32LittleEndian(rgb10.GetRow(y)[(x * 4)..]);
+                Assert.AreEqual((uint)Math.Round(pixel[0] * 1023 / 255.0) | (uint)Math.Round(pixel[1] * 1023 / 255.0) << 10 | (uint)Math.Round(pixel[2] * 1023 / 255.0) << 20 | 3u << 30, bits);
+                var sample = gray8.GetRow(y)[x];
+                Assert.IsTrue(grayRgba.GetRow(y).Slice(x * 4, 4).SequenceEqual((byte[])[sample, sample, sample, 255]));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void MinimumSize_ChoosesTheScale()
+    {
+        // 123 × 85 pixels, or 62 × 43, 31 × 22 and 16 × 11.
+        var data = TestFiles.Read("Jpeg", "420.jpg");
+        foreach (var (minimum, expected) in new[]
+        {
+            (new Size32(1, 1), new Size32(16, 11)), (new(16, 11), new(16, 11)), (new(17, 0), new(31, 22)), (new(0, 12), new(31, 22)), (new(31, 22), new(31, 22)),
+            (new(32, 22), new(62, 43)), (new(62, 43), new(62, 43)), (new(62, 44), new(123, 85)), (new(0, 0), new(123, 85)), (new(1000, 1), new(123, 85)),
+        })
+        {
+            Assert.AreEqual(expected, Bitmap.Decode(data, new BitmapDecodeOptions { MinimumSize = minimum }).Size, minimum.ToString());
+        }
+
+        // The size is the one of the upright image.
+        var turned = InsertExif(data, BitmapOrientation.Rotate90);
+        Assert.AreEqual(new Size32(22, 31), Bitmap.Decode(turned, new BitmapDecodeOptions { MinimumSize = new(17, 0) }).Size);
+        Assert.AreEqual(new Size32(11, 16), Bitmap.Decode(turned, new BitmapDecodeOptions { MinimumSize = new(0, 16) }).Size);
+        Assert.AreEqual(new Size32(31, 22), Bitmap.Decode(turned, new BitmapDecodeOptions { MinimumSize = new(17, 0), IgnoreOrientation = true }).Size);
+    }
+
+    [TestMethod]
+    public void Orientation_ComesFromExif()
+    {
+        var data = TestFiles.Read("Jpeg", "422.jpg");
+        var stored = Bitmap.Decode(data);
+        foreach (var orientation in Enum.GetValues<BitmapOrientation>())
+        {
+            var file = InsertExif(data, orientation);
+            var info = BitmapInfo.Read(file);
+            Assert.AreEqual(orientation, info.Orientation);
+            Assert.AreEqual(stored.Size, info.StoredSize);
+            var bitmap = Bitmap.Decode(file);
+            Assert.AreEqual(info.Size, bitmap.Size);
+            for (var y = 0; y < stored.Height; y++)
+            {
+                for (var x = 0; x < stored.Width; x++)
+                {
+                    var (toX, toY) = TestImages.Turn(orientation, x, y, stored.Size);
+                    Assert.IsTrue(stored.GetRow(y).Slice(x * 4, 4).SequenceEqual(bitmap.GetRow(toY).Slice(toX * 4, 4)), $"{orientation}: {x}, {y}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void EveryPrefix_IsRefused()
+    {
+        foreach (var name in new[] { "420.jpg", "422-restart-rows.jpg", "planar-420.jpg", "progressive-steps.jpg", "size-1x1-2x2.jpg" })
+        {
+            var data = TestFiles.Read("Jpeg", name);
+            var whole = Bitmap.Decode(data);
+            var scan = data.AsSpan().IndexOf((byte[])[0xFF, 0xDA]);
+            var pixels = scan + 2 + BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(scan + 2));
+            for (var length = 0; length < data.Length; length++)
+            {
+                if (length >= 3)
+                {
+                    Assert.AreEqual(length >= pixels, BitmapCodecs.Jpeg.TryReadInfo(data.AsSpan(0, length), out _), $"{name}, {length} bytes");
+                }
+
+                // The mark of the end is not needed when the pixels are complete. The last byte can have nothing but bits that fill it up.
+                if (length >= data.Length - 4)
+                {
+                    try
+                    {
+                        TestImages.AssertEqual(whole, Bitmap.Decode(data.AsSpan(0, length)), $"{name}, {length} bytes");
+                        continue;
+                    }
+                    catch (BitmapDecodeException) when (length < data.Length - 2)
+                    {
+                    }
+                }
+                var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data.AsSpan(0, length)), $"{name}, {length} bytes");
+                Assert.AreEqual(length < 3 ? BitmapDecodeError.UnknownFormat : BitmapDecodeError.Damaged, exception.Error);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BytesBetweenSegments_AreSkipped()
+    {
+        var data = TestFiles.Read("Jpeg", "420.jpg");
+        var bitmap = Bitmap.Decode(data);
+        TestImages.AssertEqual(bitmap, Bitmap.Decode((byte[])[.. data, 1, 2, 3]));
+        TestImages.AssertEqual(bitmap, Bitmap.Decode((byte[])[0xFF, 0xD8, 0xFF, 0xFF, 0xFF, .. data.AsSpan(3)]));
+        TestImages.AssertEqual(bitmap, Bitmap.Decode((byte[])[.. data.AsSpan(0, 2), 0xFF, 0xFE, 0, 4, 65, 66, 1, 2, .. data.AsSpan(2)]));
+    }
+
+    [TestMethod]
+    public void Restarts_AreChecked()
+    {
+        var data = TestFiles.Read("Jpeg", "420-restart-units.jpg");
+        var first = data.AsSpan().IndexOf((byte[])[0xFF, 0xD0]);
+        var second = data.AsSpan().IndexOf((byte[])[0xFF, 0xD1]);
+        Assert.IsGreaterThan(first, second);
+
+        // A mark with a wrong number, one that is missing, and a part that is missing.
+        var wrong = data.ToArray();
+        wrong[first + 1] = 0xD1;
+        AssertDamaged(wrong);
+        AssertDamaged([.. data.AsSpan(0, first), .. data.AsSpan(first + 2)]);
+        AssertDamaged([.. data.AsSpan(0, first), .. data.AsSpan(second)]);
+        AssertDamaged([.. data.AsSpan(0, first + 5), .. data.AsSpan(second)]);
+    }
+
+    [TestMethod]
+    public void OtherKinds_AreNotSupported()
+    {
+        var data = TestFiles.Read("Jpeg", "420.jpg");
+        var frame = data.AsSpan().IndexOf((byte[])[0xFF, 0xC0]);
+        foreach (var marker in new byte[] { 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF })
+        {
+            AssertError(BitmapDecodeError.Unsupported, Change(1, marker));
+        }
+        AssertError(BitmapDecodeError.Unsupported, Change(4, 12));
+        AssertError(BitmapDecodeError.Unsupported, Change(5, 0, 0));
+        AssertError(BitmapDecodeError.Unsupported, Change(11, 0x32, 0, 2, 0x21));
+        AssertDamaged(Change(7, 0, 0));
+        AssertDamaged(Change(11, 0x52));
+        AssertDamaged(Change(11, 0x20));
+        AssertDamaged(Change(12, 4));
+        AssertDamaged(Change(12, 3));
+
+        byte[] Change(int offset, params ReadOnlySpan<byte> bytes)
+        {
+            var changed = data.ToArray();
+            bytes.CopyTo(changed.AsSpan(frame + offset));
+            return changed;
+        }
+    }
+
+    [TestMethod]
+    public void Scans_HaveToFitTogether()
+    {
+        // The same scan twice, a scan that is missing, and one that comes before those that it needs.
+        var data = TestFiles.Read("Jpeg", "progressive-steps.jpg");
+        var scans = GetScans(data);
+        Assert.HasCount(17, scans);
+        TestImages.AssertEqual(Bitmap.Decode(data), Bitmap.Decode(Join(scans)));
+        AssertDamaged(Join([.. scans[..5], scans[4], .. scans[5..]]));
+        AssertDamaged(Join([.. scans[..7], .. scans[8..]]));
+        AssertDamaged(Join([scans[0], .. scans[2..]]));
+
+        // An image can end before its last details, but not without the average of each block, or without a mark of its end.
+        Assert.AreEqual(new Size32(123, 85), Bitmap.Decode(Join([.. scans[..8], scans[^1][^2..]])).Size);
+        AssertDamaged(Join(scans[..8]));
+        AssertDamaged(Join([scans[0], scans[^1][^2..]]));
+
+        static byte[] Join(byte[][] parts) => parts.SelectMany(part => part).ToArray();
+    }
+
+    // The part before the first scan, and then each scan with its tables.
+    private static byte[][] GetScans(byte[] data)
+    {
+        var parts = new List<byte[]>();
+        var start = 0;
+        var position = 2;
+        while (position < data.Length)
+        {
+            var marker = data[position + 1];
+            if (marker == 0xD9)
+            {
+                break;
+            }
+            var next = position + 2 + BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position + 2));
+            if (marker == 0xDA)
+            {
+                while (data[next] != 0xFF || data[next + 1] == 0)
+                {
+                    next++;
+                }
+            }
+            if (marker is 0xDA or 0xC2)
+            {
+                parts.Add(data[start..next]);
+                start = next;
+            }
+            position = next;
+        }
+        parts[^1] = [.. parts[^1], .. data[start..]];
+        return [.. parts];
+    }
+
+    [TestMethod]
+    public void SmallFiles_CannotAskForMuchMemory()
+    {
+        foreach (var name in new[] { "420.jpg", "progressive-420.jpg" })
+        {
+            var data = TestFiles.Read("Jpeg", name);
+            var frame = data.AsSpan().IndexOf((byte[])(name[0] == 'p' ? [0xFF, 0xC2] : [0xFF, 0xC0]));
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(frame + 5), 0xFFFF_FFFF);
+            AssertError(BitmapDecodeError.LimitExceeded, data);
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data, new BitmapDecodeOptions { MaxWidth = 100_000, MaxHeight = 100_000, MaxMemory = long.MaxValue }));
+            Assert.AreEqual(BitmapDecodeError.Damaged, exception.Error, name);
+            Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated, name);
+        }
+
+        // The coefficients of a progressive file count.
+        var progressive = TestFiles.Read("Jpeg", "progressive-420.jpg");
+        const int memory = 123 * 85 * 4 + 123 * 48 + (16 * 12 + 2 * 8 * 6) * 64 * 2;
+        Assert.AreEqual(new Size32(123, 85), Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxMemory = memory }).Size);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxMemory = memory - 1 })).Error);
+    }
+
+    [TestMethod]
+    public void Decode_CanBeStopped()
+    {
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        foreach (var name in new[] { "420.jpg", "progressive-420.jpg" })
+        {
+            var data = TestFiles.Read("Jpeg", name);
+            Assert.ThrowsExactly<OperationCanceledException>(() => BitmapCodecs.Jpeg.Decode(data, BitmapDecodeOptions.Default, source.Token), name);
+        }
+    }
+
+    private static void AssertDamaged(byte[] data) => AssertError(BitmapDecodeError.Damaged, data);
+
+    private static void AssertError(BitmapDecodeError error, byte[] data)
+    {
+        var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data));
+        Assert.AreEqual(error, exception.Error, exception.Message);
+    }
+
+    private static byte[] InsertExif(byte[] data, BitmapOrientation orientation)
+    {
+        var exif = PngTests.CreateExif((ushort)orientation, isLittleEndian: false);
+        var length = (ushort)(8 + exif.Length);
+        return [0xFF, 0xD8, 0xFF, 0xE1, (byte)(length >> 8), (byte)length, .. "Exif\0\0"u8, .. exif, .. data.AsSpan(2)];
+    }
+}

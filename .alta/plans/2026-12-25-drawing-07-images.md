@@ -1,6 +1,6 @@
 ---
 title: "Drawing 7: images"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: A Bitmap in memory, managed PNG and JPEG codecs without native code, a place for other formats, and drawing of images with mipmaps, filters and patterns.
 ---
@@ -24,11 +24,12 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. The codecs need pl
 
 | Type | Notes |
 | :--- | :--- |
-| `Bitmap` | Pixels in memory: size, stride, format, kind of alpha, color profile. Immutable once shared, so that a renderer can keep it on the GPU by identity. `Bitmap.Load(path)`, `Load(stream)`, `Decode(bytes)`, async forms, `Save` |
-| `LiveBitmap` or a better name | For programs that change pixels. A `Picture` that contains a `Bitmap` never changes, one that contains a live bitmap may. It has a revision, and knows which part changed since a revision, so that the GPU copy gets only that part and a partial redraw finds it. A frame that is still on its way keeps its pixels |
+| `Bitmap` | Pixels in memory: size, format, kind of alpha. It never changes, so that a renderer can keep it on the GPU by identity. `Bitmap.Load(path)`, `Load(stream)`, `Decode(bytes)`, async forms, `Save`, `ConvertTo` |
+| `WritableBitmap` | For programs that change pixels. A `Picture` that contains a `Bitmap` never changes, one that contains a live bitmap may. It has a revision, and knows which part changed since a revision, so that the GPU copy gets only that part and a partial redraw finds it. A frame that is still on its way keeps its pixels |
 | `BitmapFormat` | RGBA and BGRA with 8 bits, gray 8, RGBA half float, RGB 10 bits. Each says whether it is sRGB or linear |
-| `BitmapInfo` | Size, format, orientation, without decoding the pixels |
-| `DecodeOptions` | Limits for width, height and memory, with safe defaults. A size to decode to: JPEG can decode at 1/2, 1/4 and 1/8 for thumbnails |
+| `BitmapInfo` | Codec, size, orientation, color profile, without decoding the pixels |
+| `ColorProfile` | What the numbers of a file mean: made of an ICC profile or of the numbers of `cICP` |
+| `BitmapDecodeOptions` | Limits for width, height and memory, with safe defaults. A size to decode to: JPEG can decode at 1/2, 1/4 and 1/8 for thumbnails |
 | Image source | What a picture refers to: a bitmap, a live bitmap, or something a renderer knows. A renderer that cannot draw a source says so before it draws |
 | `ImagePaint` | An image as a paint: transform, tile modes (clamp, repeat, mirror, none), filter |
 
@@ -38,16 +39,17 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. The codecs need pl
 
 ## Steps
 
-- [ ] `Bitmap`, the live form, their formats, and conversions between them with SIMD.
-- [ ] PNG: all color types and bit depths, interlaced, palette, transparency, `gAMA`, `sRGB`, `iCCP`, `cICP`. Writing with filters and compression levels. All files of PngSuite.
-- [ ] JPEG: baseline and progressive, all usual subsampling, restart intervals, gray, YCbCr, RGB, CMYK as Adobe writes it. Smooth upsampling of colors. Decoding at a smaller size. Writing baseline with a quality.
-- [ ] Limits and damaged files: a fuzzing test with random changes to valid files finds no crash, no hang and no large allocation.
-- [ ] `IBitmapCodec` and the choice of the codec by the first bytes.
+- [x] `Bitmap`, the live form, their formats, and conversions between them with SIMD.
+- [x] PNG: all color types and bit depths, interlaced, palette, transparency, `gAMA`, `sRGB`, `iCCP`, `cICP`. Writing with filters and compression levels. All files of PngSuite.
+- [x] JPEG: baseline and progressive, all usual subsampling, restart intervals, gray, YCbCr, RGB, CMYK as Adobe writes it. Smooth upsampling of colors. Decoding at a smaller size. Writing baseline with a quality.
+- [x] Limits and damaged files: a fuzzing test with random changes to valid files finds no crash, no hang and no large allocation.
+- [x] `IBitmapCodec` and the choice of the codec by the first bytes.
 - [ ] Images on the GPU: upload without stopping a frame, mipmaps, small images in an atlas, large ones on their own, textures in one array so that many images need few draws. The number of textures per draw comes from the limits of the device (plan 3), and a device with few is tested. The shader writes `nonuniformEXT` around the index and around the `sampler2D`, and the array is no longer than needed: each texture in it costs about 7 ns per pass. A budget, with the rule of plan 4 for places that a recording still needs.
 - [ ] Filters: nearest, linear, linear with mipmaps, and a bicubic filter for enlarging. `DrawImage` with source and destination rectangles, images split in nine parts, `ImagePaint` for any shape.
 - [ ] A texture of the application (`XenoAtom.Graphics.Texture`) as an image source, for video or a 3D view, made by `XenoAtom.Drawing.Vulkan`. The docs say who owns it, when it may change, and what happens when the device is lost. The CPU renderer refuses it, unless it comes with a bitmap to use instead.
-- [ ] Benchmarks of the codecs against SkiaSharp and ImageSharp: numbers in this plan. The target is no more than twice the time of libjpeg-turbo in SkiaSharp.
-- [ ] `doc/images.md`, and the review.
+- [x] Benchmarks of the codecs against SkiaSharp and ImageSharp: numbers in this plan. The target is no more than twice the time of libjpeg-turbo in SkiaSharp.
+- [x] `doc/images.md` for bitmaps, codecs and colors.
+- [ ] `doc/images.md` for the drawing of images, and its review.
 
 ## Tests
 
@@ -55,6 +57,62 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. The codecs need pl
 - Color conversion on its own, against computed values.
 - JPEG: decoders may differ in the inverse transform and in how they enlarge colors. So compare with libjpeg-turbo in a fixed setting, with a tolerance for each kind of subsampling, and state it. A small set of files with a free license.
 - Golden images for filters, tile modes and mipmaps. White next to transparent, neighbors in an atlas, a source rectangle inside of an image.
+
+## What the first part decided
+
+The first part is everything up to the codecs, without the GPU. Where it differs from the text above, this is why:
+
+| Decision | Reason |
+| :--- | :--- |
+| A `Bitmap` has no color profile and no `Dispose`. Its pixels are sRGB, or linear light with the primaries of sRGB | `Color` has no color space either. A profile at each bitmap would ask every user of the pixels to look at it. The memory is managed, so a bitmap can be shared without an owner |
+| `Premultiplied` means multiplied in linear light | The stack blends in linear light. Pixels that were multiplied after encoding would get wrong edges |
+| `Rgb10Srgb` is always opaque | Two bits of alpha are of no use, and GPU formats with them are for screens |
+| A profile that cannot be converted is refused by default, and `IgnoreUnsupportedProfile` takes the plain numbers | Wrong colors that nobody notices are worse than an exception with the name of the profile |
+| A damaged or truncated file gives an exception, never half of an image | One rule that is easy to test. libpng and libjpeg-turbo show what they have |
+| `MaxMemory` counts the rows in work too, and no image is wider than $2^{25}$ pixels, whatever the options | A file with one very wide row could ask for gigabytes that nobody had counted |
+| One exception, `BitmapDecodeException`, with a `BitmapDecodeError` | A program that opens files from strangers catches one type, and can still tell a limit from damage |
+| JPEG writes only opaque bitmaps | Dropping an alpha without a word shows colors that nobody was meant to see |
+| `BitmapDecodeOptions.CreateBitmap` for codecs of others | Orientation, profile, format and limits are the same work for every codec |
+| ImageSharp is not in the benchmarks | Version 3.1.12 has known vulnerabilities, and later ones do not build without a license key. It was measured once, outside of the repository |
+
+**The pixels of a JPEG** are those of libjpeg-turbo with its default settings, bit by bit. So there is no tolerance to state for a kind of subsampling. Not supported: 12 bits, arithmetic coding, lossless and hierarchical files. At most 256 scans, because each one goes over the whole image, and a small file can have very many. The slowest file for the default limits (13,300 × 13,300 gray pixels, 253 scans, 408 KB) takes 4.8 s.
+
+**zlib.** `DeflateDecoder` of .NET 11 reads the chunks where they are. The checksum of zlib is computed with vectors by our own code: that of `ZLibStream` took 1.8 of the 4 ms for a screenshot.
+
+**`XenoAtom.Collections`** holds the list of the parts of an ICC profile in a JPEG. The buffers of `FileContent` and `BitmapInfo` stay arrays, because an asynchronous read needs a `Memory<byte>`, which a list does not give.
+
+### How it was checked
+
+- PNG: of the 176 files of PngSuite, 162 give the samples of libpng, and the 14 damaged ones are refused. libpng reads 768 files of the encoder, with all formats, filters and four levels, and gets the same samples (with linear light, 0.1 % of them differ by one step of 65,535, at the middle between two).
+- JPEG: 50 files at 4 scales have the hash of what libjpeg-turbo decodes. The encoder writes the same bytes as `cjpeg`.
+- Colors: against the formulas in `double`, and against the colors of plan 1. The conversion of the ICC profiles that macOS has differs from SkiaSharp by one step of 255 at most. SkiaSharp ignores `cICP`, so that chunk has no second decoder.
+- Damage: random changes to valid files, with a page behind the data that must not be read. In all, 36 million changed JPEG files and 63 million changed PNG files, some decoded and most refused, without another exception or a read behind the end. The slowest took 71 ms. The first runs found two faults in PNG, which have a test now. All code without bounds checks was also read once more, line by line, with the callers that check its lengths. This found nothing.
+- Every test also runs without vectors. The paths for x64 run only in the CI.
+
+### Numbers
+
+Apple M4 Pro, .NET 11, one thread, images of 2048 × 1365 pixels. SkiaSharp 4.159 has libjpeg-turbo and libpng inside, ImageSharp is 3.1.12 with one thread. Milliseconds:
+
+| Task | Here | SkiaSharp | Ratio | ImageSharp |
+| :--- | ---: | ---: | ---: | ---: |
+| Decode a JPEG | 5.1 | 3.4 | 1.51 | 12.0 |
+| Decode a JPEG at 1/4 of its size | 2.3 | | | |
+| Decode a JPEG with Display P3 to sRGB | 14.1 | 24.1 | 0.59 | |
+| Decode a PNG, photo | 16.1 | 13.6 | 1.19 | 21.9 |
+| Decode a PNG, screenshot | 2.8 | 3.6 | 0.77 | 2.6 |
+| Encode a JPEG | 9.2 | 9.0 | 1.02 | 28.5 |
+| Encode a PNG, photo | 149 | 416 | 0.36 | 704 |
+| Encode a PNG, screenshot | 25 | 58 | 0.43 | 74 |
+| `ConvertTo`, sRGB to half floats | 5.6 | 7.1 | 0.79 | |
+| `ConvertTo`, half floats to sRGB | 6.2 | 7.8 | 0.79 | |
+
+`CodecBenchmarks` and `BitmapColorBenchmarks` give the first two columns. The last one is the best of many runs in a loop, where our time for the screenshot was 2.2. The target, twice the time of SkiaSharp, is met everywhere.
+
+Files: a JPEG of the photo has 255,536 bytes (SkiaSharp 231,721, with Huffman codes made for the file), a PNG 2,569,781 (2,552,999), and the window 174,859 (177,901).
+
+- Real photos: 3072 × 2048 pixels without subsampling take 22.7 ms (SkiaSharp 20.3), a progressive file 75 ms (55).
+- A decoded bitmap allocates its pixels and at most 23 KB. All other buffers come from the shared pool.
+- Half floats are read two pixels at a time. Loading one pixel into a part of a register made each wait for the one before: 3.6 against 0.7 ns per pixel.
 
 ## Not in this plan
 

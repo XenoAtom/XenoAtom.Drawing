@@ -1,0 +1,153 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Buffers.Binary;
+using System.Text;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Reads the parts of an ICC profile that this library can convert: curves, and the three colors of a matrix.</summary>
+internal static class IccReader
+{
+    // Usual profiles have 10 to 20.
+    private const int MaxTagCount = 200;
+
+    public static ColorProfile Read(ReadOnlySpan<byte> data)
+    {
+        // The mark at 36 is in each profile.
+        if (data.Length < 132 || !data.Slice(36, 4).SequenceEqual("acsp"u8))
+        {
+            return ColorProfile.CreateUnsupported("ICC profile that is damaged");
+        }
+
+        var name = ReadName(data) ?? $"ICC profile for {GetText(data.Slice(16, 4))}";
+        if (data.Slice(16, 4).SequenceEqual("GRAY"u8))
+        {
+            return ReadCurve(FindTag(data, "kTRC"u8)) is { } curve ? ColorProfile.Create(name, [curve], null) : ColorProfile.CreateUnsupported(name);
+        }
+
+        // A matrix goes to XYZ. A profile whose tables go to Lab can have all other tags of a matrix.
+        if (!data.Slice(16, 4).SequenceEqual("RGB "u8) || !data.Slice(20, 4).SequenceEqual("XYZ "u8)
+            || ReadCurve(FindTag(data, "rTRC"u8)) is not { } red || ReadCurve(FindTag(data, "gTRC"u8)) is not { } green || ReadCurve(FindTag(data, "bTRC"u8)) is not { } blue
+            || ReadColor(FindTag(data, "rXYZ"u8)) is not { } redColor || ReadColor(FindTag(data, "gXYZ"u8)) is not { } greenColor || ReadColor(FindTag(data, "bXYZ"u8)) is not { } blueColor)
+        {
+            return ColorProfile.CreateUnsupported(name);
+        }
+        return ColorProfile.Create(name, [red, green, blue], ColorMatrix.ToSrgb(redColor, greenColor, blueColor));
+    }
+
+    // Empty if there is no such tag, or if it is not completely inside of the profile.
+    private static ReadOnlySpan<byte> FindTag(ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature)
+    {
+        var count = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(data[128..]), MaxTagCount);
+        for (var entries = data[132..]; count > 0 && entries.Length >= 12; count--, entries = entries[12..])
+        {
+            if (entries[..4].SequenceEqual(signature))
+            {
+                var (offset, length) = (BinaryPrimitives.ReadUInt32BigEndian(entries[4..]), BinaryPrimitives.ReadUInt32BigEndian(entries[8..]));
+                return offset <= data.Length && length <= data.Length - offset && length >= 8 ? data.Slice((int)offset, (int)length) : default;
+            }
+        }
+        return default;
+    }
+
+    private static double ReadFixed(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadInt32BigEndian(data) / 65536.0;
+
+    private static ColorVector? ReadColor(ReadOnlySpan<byte> tag)
+        => tag.StartsWith("XYZ "u8) && tag.Length >= 20 ? new(ReadFixed(tag[8..]), ReadFixed(tag[12..]), ReadFixed(tag[16..])) : null;
+
+    private static ToneCurve? ReadCurve(ReadOnlySpan<byte> tag)
+    {
+        if (tag.Length < 12)
+        {
+            return null;
+        }
+        if (tag.StartsWith("curv"u8))
+        {
+            var count = BinaryPrimitives.ReadUInt32BigEndian(tag[8..]);
+            var values = tag[12..];
+            if (count > values.Length / 2)
+            {
+                return null;
+            }
+            switch (count)
+            {
+                case 0:
+                    return ToneCurve.Linear;
+                case 1:
+                    // A single value is a power with 8 bits behind the point.
+                    return ToneCurve.CreateGamma(BinaryPrimitives.ReadUInt16BigEndian(values) / 256.0);
+            }
+            var points = new ushort[count];
+            for (var i = 0; i < points.Length; i++)
+            {
+                points[i] = BinaryPrimitives.ReadUInt16BigEndian(values[(i * 2)..]);
+            }
+            return ToneCurve.CreateTable(points);
+        }
+
+        if (!tag.StartsWith("para"u8))
+        {
+            return null;
+        }
+        var kind = BinaryPrimitives.ReadUInt16BigEndian(tag[8..]);
+        ReadOnlySpan<byte> counts = [1, 3, 4, 5, 7];
+        if (kind >= counts.Length || tag.Length < 12 + counts[kind] * 4)
+        {
+            return null;
+        }
+        Span<double> p = stackalloc double[7];
+        p.Clear();
+        for (var i = 0; i < counts[kind]; i++)
+        {
+            p[i] = ReadFixed(tag[(12 + i * 4)..]);
+        }
+        return kind switch
+        {
+            0 => ToneCurve.CreateGamma(p[0]),
+            1 => ToneCurve.CreateParametric(p[0], p[1], p[2], 0, -p[2] / p[1], 0, 0),
+            2 => ToneCurve.CreateParametric(p[0], p[1], p[2], 0, -p[2] / p[1], p[3], p[3]),
+            _ => ToneCurve.CreateParametric(p[0], p[1], p[2], p[3], p[4], p[5], p[6]),
+        };
+    }
+
+    // The description, which is a text in ASCII in version 2, and texts in several languages in version 4.
+    private static string? ReadName(ReadOnlySpan<byte> data)
+    {
+        var tag = FindTag(data, "desc"u8);
+        if (tag.StartsWith("desc"u8) && tag.Length >= 12)
+        {
+            var length = BinaryPrimitives.ReadUInt32BigEndian(tag[8..]);
+            return length <= tag.Length - 12 ? Clean(Encoding.Latin1.GetString(tag.Slice(12, (int)length))) : null;
+        }
+        if (!tag.StartsWith("mluc"u8) || tag.Length < 28)
+        {
+            return null;
+        }
+
+        // English if it is there, otherwise the first one.
+        var count = Math.Min(BinaryPrimitives.ReadUInt32BigEndian(tag[8..]), (tag.Length - 16) / 12);
+        var record = tag.Slice(16, 12);
+        for (var i = 0; i < count; i++)
+        {
+            if (tag.Slice(16 + i * 12, 2).SequenceEqual("en"u8))
+            {
+                record = tag.Slice(16 + i * 12, 12);
+                break;
+            }
+        }
+        var (textLength, textStart) = (BinaryPrimitives.ReadUInt32BigEndian(record[4..]), BinaryPrimitives.ReadUInt32BigEndian(record[8..]));
+        return textStart <= tag.Length && textLength <= tag.Length - textStart ? Clean(Encoding.BigEndianUnicode.GetString(tag.Slice((int)textStart, (int)textLength))) : null;
+    }
+
+    private static string GetText(ReadOnlySpan<byte> signature) => Clean(Encoding.Latin1.GetString(signature)) ?? "unknown colors";
+
+    // The text goes into messages, so it has one line and is not too long.
+    private static string? Clean(string text)
+    {
+        var end = text.IndexOf('\0');
+        text = new string(Array.FindAll((end < 0 ? text : text[..end]).ToCharArray(), static letter => !char.IsControl(letter) && !char.IsSurrogate(letter))).Trim();
+        return text.Length == 0 ? null : text.Length > 100 ? text[..100] : text;
+    }
+}

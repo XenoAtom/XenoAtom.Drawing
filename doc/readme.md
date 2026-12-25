@@ -3,4 +3,5 @@
 This project is in development. Each library adds its page here.
 
 - [Values](primitives.md): points, rectangles, matrices and colors, in `XenoAtom.Drawing.Primitives`.
-- [Text](text.md): fonts, their axes and features, in `XenoAtom.Drawing.Text`.
+- [Images](images.md): bitmaps, PNG and JPEG, color profiles and other formats, in `XenoAtom.Drawing`.
+- [Text](text.md): fonts, how to find them, their axes and features, in `XenoAtom.Drawing.Text`.
