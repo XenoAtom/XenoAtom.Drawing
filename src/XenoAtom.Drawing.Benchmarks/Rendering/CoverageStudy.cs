@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -18,7 +19,7 @@ internal static class CoverageStudy
     public static void Run()
     {
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine(FormattableString.Invariant($"{device.Adapter.DeviceName}, {Width} x {Height}, median in ms"));
         Console.WriteLine("| Paths | Way | Data | Instances | Data (KB) | Build | Record | GPU | Until done | 10-90 % |");
         Console.WriteLine("|---|---|---|--:|--:|--:|--:|--:|--:|---|");

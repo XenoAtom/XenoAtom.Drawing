@@ -3,6 +3,7 @@ using BenchmarkDotNet.Attributes;
 namespace XenoAtom.Drawing.Benchmarks;
 
 /// <summary>Colors in loops over many. The time is the one of a single color.</summary>
+[WideVectors]
 public class ColorBenchmarks
 {
     private const int Count = 1000;
