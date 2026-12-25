@@ -59,6 +59,47 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
+    public void WhatReachesBeyondTheTiles_IsCut()
+    {
+        // The clip ends between two of its own tiles, so all pixels of it that are drawn are inside. But the tiles of the path and the glyph go on.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var clipPath = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(64, 64), new(0, 64), new(20, 32)).Build();
+        var blob = CreateBlob(3);
+        var expected = Draw(target, renderer, DrawShapes);
+        Assert.IsGreaterThan(100, expected.Index().Count(item => item.Index % Width >= 64 && item.Item.W > 0));
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var pixels = Draw(target, renderer, recorder =>
+            {
+                using var clip = recorder.Clip(clipPath);
+                DrawShapes(recorder);
+            });
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var (y, x) = Math.DivRem(i, Width);
+                if (x >= 64 || y >= 64)
+                {
+                    Assert.AreEqual(default, pixels[i], $"Frame {frame}, pixel {x}, {y}");
+                }
+                else if (x >= 24)
+                {
+                    Assert.AreEqual(expected[i].W, pixels[i].W, AtlasError, $"Frame {frame}, pixel {x}, {y}");
+                }
+            }
+        }
+
+        void DrawShapes(PictureRecorder recorder)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                recorder.Fill(blob, s_white, Matrix3x2F64.CreateScale(0.15) * Matrix3x2F64.CreateTranslation(50 + i * 1.3, 5 + i * 14));
+                recorder.DrawGlyphs(new GlyphRun(s_font, 300, [0], [new(0, 0)]), s_white, Matrix3x2F64.CreateTranslation(55, 60 - i * 13));
+            }
+        }
+    }
+
+    [TestMethod]
     public void ShapeInItsOwnFormula_IsExact()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
