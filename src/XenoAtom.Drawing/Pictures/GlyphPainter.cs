@@ -10,8 +10,8 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Records the painting of a glyph as a picture. One painter can record many glyphs, one after the other.</summary>
 /// <remarks>
-/// It has everything except groups that need a layer of their own: the ones with a blend mode, and the ones inside of an outline, whose edge
-/// has to cut the whole group once.
+/// A group is a layer. The recorder leaves out the ones that change nothing, but not one inside of an outline, whose edge has to cut the whole
+/// group once. The painting itself is a group too: if the picture has effects, the renderer puts a layer around it.
 /// </remarks>
 internal sealed class GlyphPainter : IGlyphPainter
 {
@@ -21,13 +21,14 @@ internal sealed class GlyphPainter : IGlyphPainter
     private readonly PictureRecorder _recorder = new();
     private UnsafeList<Matrix3x2F64> _transforms = new();
     private UnsafeList<PaintingClip> _clips = new();
+    private UnsafeList<PaintingGroup> _groups = new();
     private UnsafeList<GradientStop> _stops = new();
     private RectF64 _bounds;
     private Color _textColor;
     private bool _isComplete;
 
-    // The last clip with an outline, or -1. It is no clip of the recorder: a fill draws the outline. Only when another outline cuts it, it
-    // becomes one.
+    // The last clip with an outline in the current group, or -1. It is no clip of the recorder: a fill draws the outline. Only when it cuts
+    // another outline or a group, it becomes one.
     private int _outline;
 
     /// <summary>Gets whether something in the last glyph has the color of the text.</summary>
@@ -50,6 +51,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         _recorder.Clear();
         _transforms.Clear();
         _clips.Clear();
+        _groups.Clear();
         _stops.Clear();
         _transforms.Add(Matrix3x2F64.Identity);
         (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, 256);
@@ -83,10 +85,23 @@ internal sealed class GlyphPainter : IGlyphPainter
     }
 
     /// <inheritdoc />
-    public void PushGroup() => _isComplete &= _outline < 0;
+    public void PushGroup()
+    {
+        var clip = ClipToOutline();
+        _groups.Add(new(_recorder.Layer(1), clip, _outline));
+        _outline = -1;
+        Size += 128;
+    }
 
     /// <inheritdoc />
-    public void PopGroup(BlendMode mode) => _isComplete &= mode == BlendMode.SourceOver; // Then it is the same as without the group
+    public void PopGroup(BlendMode mode)
+    {
+        var group = _groups.Pop();
+        _recorder.ChangeLayer(mode, isCutOnce: group.OutlineBefore >= 0);
+        group.Layer.Dispose();
+        group.Clip.Dispose();
+        _outline = group.OutlineBefore;
+    }
 
     /// <inheritdoc />
     public void Fill(GlyphColor color) => Fill(GetColor(color), 128);
@@ -280,6 +295,15 @@ internal sealed class GlyphPainter : IGlyphPainter
 
         // What ends with this clip.
         public readonly RecordingScope Scope = scope;
+        public readonly int OutlineBefore = outlineBefore;
+    }
+
+    private readonly struct PaintingGroup(RecordingScope layer, RecordingScope clip, int outlineBefore)
+    {
+        public readonly RecordingScope Layer = layer;
+
+        // The outline around the group, or nothing.
+        public readonly RecordingScope Clip = clip;
         public readonly int OutlineBefore = outlineBefore;
     }
 }

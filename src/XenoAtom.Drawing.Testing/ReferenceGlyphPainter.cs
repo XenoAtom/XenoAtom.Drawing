@@ -4,12 +4,14 @@ namespace XenoAtom.Drawing.Testing;
 
 /// <summary>
 /// Draws a painting of a glyph in the slowest and most obvious way: exact coverage for each clip, and the color of a fill at the center of
-/// each pixel. Everything happens in linear light, with colors that are multiplied by their alpha.
+/// each pixel. Colors are multiplied by their alpha before anything is mixed. Gradients change in linear light, and what is drawn is blended in
+/// linear light or with the numbers of sRGB, as the frame does it.
 /// </summary>
 /// <param name="pixels">The pixels to draw.</param>
 /// <param name="matrix">Goes from the space of the glyph to the pixels.</param>
 /// <param name="textColor">The color of the text.</param>
-public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Color textColor) : IGlyphPainter
+/// <param name="isEncoded">Whether the frame blends the numbers of sRGB.</param>
+public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Color textColor, bool isEncoded = false) : IGlyphPainter
 {
     private readonly Stack<Matrix3x2F64> _transforms = new([matrix]);
     private readonly Stack<Layer> _layers = new([new Layer(pixels)]);
@@ -21,9 +23,27 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         get
         {
             Check(_open.Count == 0, "Something was pushed that has no pop.");
-            return Color.FromPremultiplied(_layers.Peek().Colors[(y - pixels.Top) * pixels.Width + x - pixels.Left]);
+            return Color.FromPremultiplied(ToLight(_layers.Peek().Colors[(y - pixels.Top) * pixels.Width + x - pixels.Left], isEncoded));
         }
     }
+
+    /// <summary>Gets the numbers that a frame blends.</summary>
+    /// <param name="light">Linear light, multiplied by the alpha.</param>
+    /// <param name="isEncoded">Whether the frame blends the numbers of sRGB.</param>
+    /// <returns>The numbers, multiplied by the alpha.</returns>
+    public static Vector4 ToNumbers(Vector4 light, bool isEncoded)
+    {
+        if (!isEncoded || light.W == 0)
+        {
+            return light;
+        }
+        var (red, green, blue) = Color.FromPremultiplied(light).ToSrgbF32();
+        return new Vector4(new Vector3(red, green, blue) * light.W, light.W);
+    }
+
+    /// <summary>Gets the light of the numbers that a frame blends: the inverse of <see cref="ToNumbers"/>.</summary>
+    public static Vector4 ToLight(Vector4 numbers, bool isEncoded)
+        => isEncoded && numbers.W != 0 ? Color.FromSrgbF32(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied() : numbers;
 
     /// <summary>Gets the number of fills and bitmaps.</summary>
     public int DrawCount { get; private set; }
@@ -88,7 +108,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
     {
         Pop("group");
         var group = _layers.Pop();
-        Blend(i => group.Colors[i], mode);
+        BlendNumbers(i => group.Colors[i], mode);
     }
 
     /// <inheritdoc />
@@ -96,7 +116,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
     {
         DrawCount++;
         var value = color.Resolve(textColor).ToPremultiplied();
-        Blend(_ => value, BlendMode.SourceOver);
+        Draw(_ => value);
     }
 
     /// <inheritdoc />
@@ -153,7 +173,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         var data = bitmap.Data.ToArray();
         var (size, bounds) = (bitmap.Size, bitmap.Bounds);
         var toBitmap = Invert(_transforms.Peek());
-        Blend(i =>
+        Draw(i =>
         {
             var point = toBitmap.Transform(GetCenter(i));
             if (!bounds.Contains(point))
@@ -167,7 +187,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
             var pixel = data.AsSpan((y * size.Width + x) * 4, 4);
             var alpha = pixel[3] / 255f;
             return alpha == 0 ? default : Color.FromSrgbF32(pixel[2] / 255f / alpha, pixel[1] / 255f / alpha, pixel[0] / 255f / alpha, alpha).ToPremultiplied();
-        }, BlendMode.SourceOver);
+        });
     }
 
     // Fills with a color for each offset. NaN is a place without a color.
@@ -183,7 +203,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         }
         Check(spread == GradientSpread.Pad || stops[0].Offset < stops[^1].Offset, "A gradient that repeats has no length.");
         var toSpace = Invert(_transforms.Peek());
-        Blend(i => GetColor(getOffset(toSpace.Transform(GetCenter(i)))), BlendMode.SourceOver);
+        Draw(i => GetColor(getOffset(toSpace.Transform(GetCenter(i)))));
 
         Vector4 GetColor(double offset)
         {
@@ -218,8 +238,11 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         }
     }
 
+    // Draws linear light over what is there.
+    private void Draw(Func<int, Vector4> getLight) => BlendNumbers(i => ToNumbers(getLight(i), isEncoded), BlendMode.SourceOver);
+
     // Coverage and blending are two things: a clip that covers a part of the pixel leaves the rest as it was.
-    private void Blend(Func<int, Vector4> getSource, BlendMode mode)
+    private void BlendNumbers(Func<int, Vector4> getSource, BlendMode mode)
     {
         var layer = _layers.Peek();
         var clip = layer.Clips.Peek();

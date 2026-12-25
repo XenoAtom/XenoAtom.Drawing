@@ -16,7 +16,8 @@ namespace XenoAtom.Drawing;
 /// glyph. A fill covers everything inside of all clips of its group. Something limits every fill: a clip in its group or around it.
 /// </para>
 /// <para>
-/// Color fonts want blending and gradients in linear light, with colors that are multiplied by their alpha.
+/// The gradients of color fonts change in linear light, with colors that are multiplied by their alpha before. What is drawn is blended as the
+/// painter blends everything else.
 /// </para>
 /// <para>What a method gets by span is only valid during the call.</para>
 /// </remarks>

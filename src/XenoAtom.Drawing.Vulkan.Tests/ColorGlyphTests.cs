@@ -43,93 +43,131 @@ public sealed class ColorGlyphTests
         }
     }
 
+    // The gradients of a font change in linear light in every frame, and what they draw is blended as the frame does it.
     [TestMethod]
-    public void Graphs_AreExact()
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void Graphs_AreExact(BlendSpace blendSpace)
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var random = new RandomNumbers(9);
+        var graphs = new RandomGraphs(9);
         for (var i = 0; i < 150; i++)
         {
-            var hasOutlineInOutline = false;
-            var graph = new Layers(CreateShape(i % 3 == 0, ref hasOutlineInOutline), CreateShape(i % 3 == 0, ref hasOutlineInOutline), CreateShape(false, ref hasOutlineInOutline));
-            var size = i % 2 == 0 ? random.Next(65, 100) : random.Next(20, 64);
-            var run = new GlyphRun(CreateFont().Add(12, graph), size, [12], [new(0, 0)]);
-            var matrix = Matrix3x2F64.CreateTranslation(random.Next(10, Width - 90), random.Next(90, Height - 10));
-            var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
-            var recorder = new PictureRecorder();
-            recorder.DrawGlyphs(run, color, matrix);
-            var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
-
-            // Where a color changes at once, a pixel can be on the other side. So the colors of the places beside it are right too.
-            var (min, max) = (new Vector4[Width * Height], new Vector4[Width * Height]);
-            Array.Fill(min, Vector4.One);
-            foreach (var (x, y) in ((double, double)[])[(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
-            {
-                var expected = DrawReference(run, color, matrix, new(x / 128, y / 128));
-                for (var j = 0; j < expected.Length; j++)
-                {
-                    (min[j], max[j]) = (Vector4.Min(min[j], expected[j]), Vector4.Max(max[j], expected[j]));
-                }
-            }
-            var nearest = actual.Select((pixel, j) => Vector4.Clamp(pixel, min[j], max[j])).ToArray();
-            if (hasOutlineInOutline)
-            {
-                // Where two edges cross in one pixel, 16 samples say what is in both. The reference multiplies.
-                var wrong = Enumerable.Range(0, actual.Length).Where(j => GetError(nearest[j], actual[j]) > 0.012).ToArray();
-                Assert.IsLessThan(80, wrong.Length, $"Graph {i}");
-                foreach (var j in wrong)
-                {
-                    Assert.IsLessThan(0.25, GetError(nearest[j], actual[j]), $"Graph {i}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {nearest[j]}");
-                }
-            }
-            else
-            {
-                CheckPixels(nearest, actual, 0.012, $"Graph {i}");
-            }
+            var hasOutlineInOutline = i % 3 == 0;
+            var graph = new Layers(graphs.CreateShape(hasOutlineInOutline), graphs.CreateShape(hasOutlineInOutline), graphs.CreateShape());
+            CheckGraph(target, renderer, graphs.Random, graph, i, hasOutlineInOutline, blendSpace);
         }
+    }
 
-        InventedFont.Paint CreateShape(bool isInOutline, ref bool hasOutlineInOutline)
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void Groups_AreExact(BlendSpace blendSpace)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var graphs = new RandomGraphs(11);
+        var modes = Enum.GetValues<BlendMode>();
+        for (var i = 0; i < modes.Length * 6; i++)
         {
-            InventedFont.Paint paint = CreatePaint();
-            if (random.NextInt(3) == 0)
+            // Below and above the group, the painting has other shapes, which the mode must not see. Two shapes overlap at the edge of the outline
+            // around the group: if it cut each one for itself, there would be too much of them.
+            var (mode, kind) = (modes[i % modes.Length], i / modes.Length % 3);
+            InventedFont.Paint group = new Composite(graphs.CreateShape(), mode, new Layers(graphs.CreateShape(), graphs.CreateShape()));
+            group = kind switch
             {
-                paint = new Transformed(CreateMatrix(Math.PI), paint);
-            }
-            var glyph = (uint)random.NextInt(3) + 1;
-            if (isInOutline)
-            {
-                paint = new Transformed(CreateMatrix(), new Shape(glyph % 3 + 1, paint));
-                hasOutlineInOutline = true;
-            }
-            paint = new Shape(glyph, paint);
-            return random.NextInt(3) == 0 ? new Transformed(CreateMatrix(), paint) : paint;
-        }
-
-        // An outline that is turned more would leave the box of the font, which cuts it.
-        Matrix3x2F64 CreateMatrix(double maxAngle = 0.07) => Matrix3x2F64.CreateRotation(random.Next(-maxAngle, maxAngle)) * Matrix3x2F64.CreateScale(random.Next(0.6, 1), random.Next(0.6, 1));
-
-        PointF64 CreatePoint() => new(random.Next(100, 800), random.Next(100, 800));
-
-        InventedFont.Paint CreatePaint()
-        {
-            // The offsets of a font can be anywhere. Only if the last color goes on, all can be at the same place.
-            var spread = (GradientSpread)random.NextInt(3);
-            var stops = new (double Offset, int Color, float Alpha)[2 + random.NextInt(3)];
-            var offset = random.Next(-1, 0.5);
-            var step = spread == GradientSpread.Pad && random.NextInt(4) == 0 ? 0 : 1;
-            for (var i = 0; i < stops.Length; i++)
-            {
-                stops[i] = (offset, random.NextInt(4) == 0 ? TextColor : random.NextInt(3), (float)random.Next(0.3, 1));
-                offset += step * random.Next(0.2, 0.8);
-            }
-            return random.NextInt(4) switch
-            {
-                0 => new Solid(stops[0].Color, stops[0].Alpha),
-                1 => new Linear(CreatePoint(), CreatePoint(), CreatePoint(), spread, stops),
-                2 => new Radial(CreatePoint(), random.Next(0, 300), CreatePoint(), random.Next(0, 600), spread, stops),
-                _ => new Sweep(CreatePoint(), random.Next(0, 360), random.Next(0, 360), spread, stops),
+                0 => group,
+                1 => new Shape(1, group),
+                _ => new Shape(1, new Composite(group, modes[graphs.Random.NextInt(modes.Length)], new Layers(graphs.CreateShape(), graphs.CreatePaint()))),
             };
+            CheckGraph(target, renderer, graphs.Random, new Layers(graphs.CreateShape(), group, graphs.CreateShape()), i, hasSamples: false, blendSpace);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1f)]
+    [DataRow(0.4f)]
+    public void AMode_DoesNotSeeWhatIsBelowTheGlyph(float alpha)
+    {
+        // This font has no group around its modes, and the second glyph lies on the first one.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var color = Colors.Red.WithAlpha(alpha);
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            {
+                var run = new GlyphRun(new FontWithoutGroups(mode), 60, [0, 0], [new(20, 80), new(50, 90)]);
+                var recorder = new PictureRecorder();
+                recorder.DrawGlyphs(run, color);
+                var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact with { BlendSpace = blendSpace }));
+                CheckPixels(DrawReference(run, color, Matrix3x2F64.Identity, default, blendSpace), actual, 0.012, $"{mode}, {blendSpace}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void HundredsOfModes_AreAllDrawn(bool areBesideEachOther)
+    {
+        // This mode has to read what is below it. All glyphs share the passes for that, wherever they are.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        const int size = 8, columns = Width / size, count = columns * (Height / size); // 300
+        var positions = Enumerable.Range(0, count).Select(i => areBesideEachOther ? new PointF64(i % columns * size, (i / columns + 1) * size) : new(0, size)).ToArray();
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new(new FontWithoutGroups(BlendMode.SoftLight), size, new uint[count], positions), Colors.White);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        var pages = renderer.Layers.Passes.ToArray().Select(pass => pass.Page).OfType<LayerPage>().ToArray();
+        Assert.IsLessThanOrEqualTo(2, pages.Distinct().Count());
+        Assert.HasCount(2 * pages.Distinct().Count(), pages); // What is below the mode, and the mode
+
+        // Both squares are in this pixel of a glyph.
+        var expected = ReferenceBlender.Blend(new Vector4(0.5f), new Vector4(0.9f, 0.5f, 0.1f, 1), BlendMode.SoftLight);
+        for (var i = 0; i < (areBesideEachOther ? count : 1); i++)
+        {
+            var actual = pixels[(i / columns * size + 3) * Width + i % columns * size + 3];
+            Assert.IsLessThan(1 / 255.0, GetError(expected, actual), $"Glyph {i}: {actual} instead of {expected}");
+        }
+    }
+
+    // Draws a graph at a random place, and compares it with the reference.
+    private static void CheckGraph(GpuTarget target, VulkanRenderer renderer, RandomNumbers random, InventedFont.Paint graph, int i, bool hasSamples, BlendSpace blendSpace)
+    {
+        var size = i % 2 == 0 ? random.Next(65, 100) : random.Next(20, 64);
+        var run = new GlyphRun(CreateFont().Add(12, graph), size, [12], [new(0, 0)]);
+        var matrix = Matrix3x2F64.CreateTranslation(random.Next(10, Width - 90), random.Next(90, Height - 10));
+        var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(run, color, matrix);
+        var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact with { BlendSpace = blendSpace }));
+
+        // Where a color changes at once, a pixel can be on the other side. So the colors of the places beside it are right too.
+        var (min, max) = (new Vector4[Width * Height], new Vector4[Width * Height]);
+        Array.Fill(min, Vector4.One);
+        foreach (var (x, y) in ((double, double)[])[(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
+        {
+            var expected = DrawReference(run, color, matrix, new(x / 128, y / 128), blendSpace);
+            for (var j = 0; j < expected.Length; j++)
+            {
+                (min[j], max[j]) = (Vector4.Min(min[j], expected[j]), Vector4.Max(max[j], expected[j]));
+            }
+        }
+        var nearest = actual.Select((pixel, j) => Vector4.Clamp(pixel, min[j], max[j])).ToArray();
+        if (!hasSamples)
+        {
+            CheckPixels(nearest, actual, 0.012, $"Graph {i}, {graph}");
+            return;
+        }
+
+        // Where two edges cross in one pixel, 16 samples say what is in both. The reference multiplies.
+        var wrong = Enumerable.Range(0, actual.Length).Where(j => GetError(nearest[j], actual[j]) > 0.012).ToArray();
+        Assert.IsLessThan(80, wrong.Length, $"Graph {i}");
+        foreach (var j in wrong)
+        {
+            Assert.IsLessThan(0.25, GetError(nearest[j], actual[j]), $"Graph {i}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {nearest[j]}");
         }
     }
 
@@ -185,14 +223,13 @@ public sealed class ColorGlyphTests
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var outline = new PathBuilder().AddEllipse(new(0, 0, 1000, 700)).Build();
-        var painted = new InventedFont(Colors.Red, Colors.Blue).Add(1, outline)
-            .Add(1, new Composite(new Solid(0, 1), BlendMode.SourceIn, new Solid(1, 1)));
         var plain = new InventedFont().Add(1, outline);
-        var actual = Draw(painted);
+        var damaged = new DamagedFont(plain);
+        var actual = Draw(damaged);
         Assert.AreEqual(1, actual[50 * Width + 40].W);
         CheckPixels(Draw(plain), actual, 0.001, "Outline"); // The bounds differ, and so do the tiles
 
-        Vector4[] Draw(InventedFont font)
+        Vector4[] Draw(GlyphSource font)
         {
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(new(font, 40, [1], [new(20, 65)]), Colors.Green);
@@ -373,8 +410,9 @@ public sealed class ColorGlyphTests
     }
 
     // One glyph over the other, each as the reference paints it for an opaque text, and then with the opacity of the text as a whole.
-    private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix, SizeF64 offset = default)
+    private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix, SizeF64 offset = default, BlendSpace blendSpace = BlendSpace.Linear)
     {
+        var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
         var pixels = new Vector4[Width * Height];
         for (var i = 0; i < run.Count; i++)
         {
@@ -385,7 +423,7 @@ public sealed class ColorGlyphTests
             }
             position += offset;
             var toPixels = Matrix3x2F64.CreateScale(run.Size) * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
-            var painter = new ReferenceGlyphPainter(s_view, toPixels, color.WithAlpha(1));
+            var painter = new ReferenceGlyphPainter(s_view, toPixels, color.WithAlpha(1), isEncoded);
             if (!run.Source.TryPaint(run.Glyphs[i], painter))
             {
                 var builder = new PathBuilder();
@@ -396,11 +434,11 @@ public sealed class ColorGlyphTests
             }
             for (var j = 0; j < pixels.Length; j++)
             {
-                var source = painter[j % Width, j / Width].ToPremultiplied() * color.A;
+                var source = ReferenceGlyphPainter.ToNumbers(painter[j % Width, j / Width].ToPremultiplied(), isEncoded) * color.A;
                 pixels[j] = source + pixels[j] * (1 - source.W);
             }
         }
-        return pixels;
+        return Array.ConvertAll(pixels, pixel => ReferenceGlyphPainter.ToLight(pixel, isEncoded));
     }
 
     private static void CheckPixels(Vector4[] expected, Vector4[] actual, double error, string message)
@@ -415,5 +453,94 @@ public sealed class ColorGlyphTests
     {
         var difference = Vector4.Abs(expected - actual);
         return Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
+    }
+
+    // Its paintings are files that nobody can read.
+    private sealed class DamagedFont(InventedFont outlines) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Painting;
+
+        public override RectF64 GetBounds(uint glyph) => outlines.GetBounds(glyph);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => outlines.TryGetOutline(glyph, builder);
+
+        public override bool TryPaint(uint glyph, IGlyphPainter painter)
+        {
+            painter.DrawBitmap(GlyphBitmap.FromFile(new byte[] { 1, 2, 3 }, GetBounds(glyph)));
+            return true;
+        }
+    }
+
+    // Each glyph is a square, and a second one that is blended with it.
+    private sealed class FontWithoutGroups(BlendMode mode) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Painting;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -1, 1, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => false;
+
+        public override bool TryPaint(uint glyph, IGlyphPainter painter)
+        {
+            Fill(new(0, -1, 0.75, -0.25), new GlyphColor(Color.FromLinear(0.9f, 0.5f, 0.1f)));
+            painter.PushGroup();
+            Fill(new(0.25, -0.75, 1, 0), GlyphColor.FromText(0.5f));
+            painter.PopGroup(mode);
+            return true;
+
+            void Fill(RectF64 rect, GlyphColor color)
+            {
+                painter.PushClip(rect);
+                painter.Fill(color);
+                painter.PopClip();
+            }
+        }
+    }
+
+    private sealed class RandomGraphs(int seed)
+    {
+        public RandomNumbers Random { get; } = new(seed);
+
+        public InventedFont.Paint CreateShape(bool isInOutline = false)
+        {
+            var paint = CreatePaint();
+            if (Random.NextInt(3) == 0)
+            {
+                paint = new Transformed(CreateMatrix(Math.PI), paint);
+            }
+            var glyph = (uint)Random.NextInt(3) + 1;
+            if (isInOutline)
+            {
+                paint = new Transformed(CreateMatrix(), new Shape(glyph % 3 + 1, paint));
+            }
+            paint = new Shape(glyph, paint);
+            return Random.NextInt(3) == 0 ? new Transformed(CreateMatrix(), paint) : paint;
+        }
+
+        public InventedFont.Paint CreatePaint()
+        {
+            // The offsets of a font can be anywhere. Only if the last color goes on, all can be at the same place.
+            var spread = (GradientSpread)Random.NextInt(3);
+            var stops = new (double Offset, int Color, float Alpha)[2 + Random.NextInt(3)];
+            var offset = Random.Next(-1, 0.5);
+            var step = spread == GradientSpread.Pad && Random.NextInt(4) == 0 ? 0 : 1;
+            for (var i = 0; i < stops.Length; i++)
+            {
+                stops[i] = (offset, Random.NextInt(4) == 0 ? TextColor : Random.NextInt(3), (float)Random.Next(0.3, 1));
+                offset += step * Random.Next(0.2, 0.8);
+            }
+            return Random.NextInt(4) switch
+            {
+                0 => new Solid(stops[0].Color, stops[0].Alpha),
+                1 => new Linear(CreatePoint(), CreatePoint(), CreatePoint(), spread, stops),
+                2 => new Radial(CreatePoint(), Random.Next(0, 300), CreatePoint(), Random.Next(0, 600), spread, stops),
+                _ => new Sweep(CreatePoint(), Random.Next(0, 360), Random.Next(0, 360), spread, stops),
+            };
+        }
+
+        // An outline that is turned more would leave the box of the font, which cuts it.
+        private Matrix3x2F64 CreateMatrix(double maxAngle = 0.07) => Matrix3x2F64.CreateRotation(Random.Next(-maxAngle, maxAngle)) * Matrix3x2F64.CreateScale(Random.Next(0.6, 1), Random.Next(0.6, 1));
+
+        private PointF64 CreatePoint() => new(Random.Next(100, 800), Random.Next(100, 800));
     }
 }

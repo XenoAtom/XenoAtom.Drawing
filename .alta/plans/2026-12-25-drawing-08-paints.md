@@ -33,7 +33,7 @@ Two different shapes that share an edge leave a seam between them, a line of the
 
 ## Blend modes
 
-The type is `BlendMode` of the primitives: the paintings of glyphs have the same modes. They work on the numbers that the frame mixes: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. The paintings of glyphs always blend in linear light. `ReferenceGlyphPainter` in the test helpers has the Porter-Duff modes, `Plus`, `Multiply` and `SoftLight`, and gets the others here.
+The type is `BlendMode` of the primitives: the paintings of glyphs have the same modes. They work on the numbers that the frame mixes: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. The paintings of glyphs blend as the frame does, all of them: the specification of COLR names Compositing and Blending Level 1 and no space for it. Only their gradients always change in linear light, which CPAL asks for. `ReferenceGlyphPainter` in the test helpers has the Porter-Duff modes, `Plus`, `Multiply` and `SoftLight`, and gets the others here.
 
 Coverage and blending are two things: with a coverage $c$, a source $S$ and the pixels below $D$, the result is $(1-c)\,D + c\,B(S,D)$. For source-over this is the same as a paint with less alpha, for others it is not: `Clear` with half coverage leaves half of the pixels below. The docs say for each mode whether it also acts outside of the shape. Porter-Duff modes use the hardware where factors for this exist (with two sources if needed). The 16 modes of CSS need the pixels below: copy only the area of the layer first. Not every target can be copied, a swapchain image may not. The schedule knows this before it records, and draws such a frame into a working target. `VK_KHR_dynamic_rendering_local_read` is a later improvement, if the measurement asks for it. In linear light, the CSS modes look different from a browser: the docs show it, and encoded blending gives the look of the web.
 
@@ -125,7 +125,7 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [x] Seamless groups.
 - [x] Blend modes and masks, each with half-covered edges.
-- [ ] The paintings of glyphs with these modes, through layers: `GlyphPainter` draws groups with a mode as if they had none. It knows the mode only at the end of a group, so it needs an internal way to give it to the open layer. These paintings always blend in linear light.
+- [x] The paintings of glyphs with these modes, through layers, as a part of plan 6. `GlyphPainter` knows the mode only at the end of a group, so `PictureRecorder.ChangeLayer` gives it to the open layer.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.

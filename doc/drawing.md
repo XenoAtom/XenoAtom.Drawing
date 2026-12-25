@@ -46,7 +46,7 @@ layout.Draw(recorder, new PointF64(20, 40));
 - A gradient or an image goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
 - A renderer can round the places of small glyphs to parts of a pixel. [The one for Vulkan](vulkan.md#what-stays-on-the-gpu) does.
-- Glyphs with colors of their own, such as emoji, are drawn with them: bitmaps, layers and graphs with gradients. A graph that blends a group with another mode than `SourceOver`, or that has a group inside of an outline, is not drawn yet: the glyph is its outline in the paint of the text, if it has one.
+- Glyphs with colors of their own, such as emoji, are drawn with them: bitmaps, layers, and graphs with gradients and blend modes. A mode in a glyph never changes what is below the glyph. If a bitmap is damaged, the glyph is its outline in the paint of the text, if it has one.
 
 ## Clips
 
