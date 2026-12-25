@@ -27,6 +27,12 @@ internal enum PictureCommandKind
 
     /// <summary>Another <see cref="XenoAtom.Drawing.Picture"/>, which has neither a color nor a stroke.</summary>
     Picture,
+
+    /// <summary>A part of an <see cref="ImageSource"/>: 8 numbers, where it goes and its pixels.</summary>
+    Image,
+
+    /// <summary>The same, split in nine parts: 5 numbers more, the pixels in the middle and the scale.</summary>
+    ImageInParts,
 }
 
 /// <summary>One call of a recorder.</summary>
@@ -58,6 +64,23 @@ internal readonly struct PictureCommand(PictureCommandKind kind, FillRule fillRu
     public FillRule FillRule => (FillRule)(_kind >> 4);
 
     public Color Color => Color.FromLinear(_r, _g, _b, _a);
+
+    /// <summary>The index of the object of an image, which has no stroke.</summary>
+    public int Image => Stroke;
+
+    /// <summary>The filter of an image, which has no rule.</summary>
+    public ImageFilter Filter => (ImageFilter)FillRule;
+
+    /// <summary>Creates a command that draws an image. Its color is white, and the alpha is the opacity.</summary>
+    /// <param name="kind">Whether it is split.</param>
+    /// <param name="filter">The filter.</param>
+    /// <param name="shape">The index of its first number.</param>
+    /// <param name="image">The index of its object.</param>
+    /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
+    /// <param name="clip">The index of its clip, starting with 1, or 0 for none.</param>
+    /// <param name="opacity">The opacity.</param>
+    public static PictureCommand CreateImage(PictureCommandKind kind, ImageFilter filter, int shape, int image, int transform, int clip, float opacity)
+        => new(kind, (FillRule)filter, shape, image, transform, clip, Color.FromLinear(1, 1, 1, opacity));
 }
 
 /// <summary>A clip, inside of its parent.</summary>
@@ -94,6 +117,12 @@ internal readonly ref struct PictureContent
     public RectF64 GetRect(int shape) => new(Numbers[shape], Numbers[shape + 1], Numbers[shape + 2], Numbers[shape + 3]);
 
     public (PointF64 From, PointF64 To) GetLine(int shape) => (new(Numbers[shape], Numbers[shape + 1]), new(Numbers[shape + 2], Numbers[shape + 3]));
+
+    /// <summary>Gets which pixels of an image go where. For one that is split, this is the outside.</summary>
+    public (RectF64 Source, RectF64 Destination) GetImageRects(int shape) => (GetRect(shape + 4), GetRect(shape));
+
+    /// <summary>Gets the nine parts of an image that is split.</summary>
+    public ImageParts GetImageParts(int shape) => new(GetRect(shape + 4), GetRect(shape + 8), Numbers[shape + 12], GetRect(shape));
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)
