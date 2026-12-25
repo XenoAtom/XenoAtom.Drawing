@@ -15,7 +15,7 @@ public readonly struct RenderOptions
 
     /// <summary>
     /// Gets the matrix from the space of the picture to the pixels of the target, such as the scale of the screen. By default, a unit is a
-    /// pixel, and the origin is in the upper left corner.
+    /// pixel, and the origin is in the upper left corner. A matrix with an infinite number or <c>NaN</c> draws nothing.
     /// </summary>
     public Matrix3x2F64 Transform
     {
@@ -31,9 +31,10 @@ public readonly struct RenderOptions
     public BlendSpace BlendSpace { get; init; }
 
     /// <summary>
-    /// Gets whether the picture is first drawn into a target of the renderer with 16-bit floats, and converted once at its end. A target with 8
-    /// bits rounds after each draw, which can be seen when many shapes that are almost transparent lie on top of each other. This way is
-    /// precise, but it takes 12 bytes more for each pixel, and more time. By default, the renderer only takes it if it has to.
+    /// Gets whether the picture is first drawn into a target of the renderer with 16-bit floats, if the framebuffer has none, and converted
+    /// once at its end. A target with 8 bits rounds after each draw, which can be seen when many shapes that are almost transparent lie on top
+    /// of each other. This way is precise, but it takes 12 bytes more for each pixel, and more time. By default, the renderer only takes it if
+    /// it has to.
     /// </summary>
     public bool IsPrecise { get; init; }
 }

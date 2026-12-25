@@ -7,7 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>What fills a shape or a stroke. A <see cref="Color"/> converts to it.</summary>
+/// <summary>What fills a shape or a stroke. A <see cref="Color"/> or a <see cref="ColorRgba8"/> converts to it.</summary>
 /// <remarks>A paint is a small value: pass it as it is. <c>default</c> is transparent, and draws nothing.</remarks>
 /// <example>
 /// <code>
@@ -39,13 +39,13 @@ public readonly struct Paint : IEquatable<Paint>
     /// <inheritdoc />
     public override int GetHashCode() => Color.GetHashCode();
 
-    /// <summary>Returns whether two paints draw the same.</summary>
+    /// <summary>Returns whether two paints have the same color.</summary>
     /// <param name="left">The first paint.</param>
     /// <param name="right">The second paint.</param>
     /// <returns><c>true</c> if they are equal.</returns>
     public static bool operator ==(Paint left, Paint right) => left.Equals(right);
 
-    /// <summary>Returns whether two paints draw something different.</summary>
+    /// <summary>Returns whether two paints have different colors.</summary>
     /// <param name="left">The first paint.</param>
     /// <param name="right">The second paint.</param>
     /// <returns><c>true</c> if they are not equal.</returns>
