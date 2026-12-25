@@ -108,18 +108,7 @@ public sealed class TileBatchTests
         {
             var expected = new TileList();
             Assert.IsTrue(new PathTiler().TryAdd(paths[i % paths.Length], FillRule.NonZero, pathMatrix, GetView(i), expected, out var origin));
-            var result = batch.GetResult(i);
-            Assert.AreEqual(origin, result.Origin);
-            Assert.AreEqual(expected.Tiles.Count, result.Tiles.Length);
-            Assert.AreEqual(expected.Spans.Count, result.Spans.Length);
-            Assert.AreEqual(expected.Edges.Count, result.Edges.Length);
-            for (var j = 0; j < result.Edges.Length; j++)
-            {
-                // The two matrices round in another way.
-                var (edge, other) = (result.Edges[j], expected.Edges[j]);
-                Assert.IsLessThanOrEqualTo(1, Math.Max(Math.Abs(edge.X0 - other.X0), Math.Abs(edge.Y0 - other.Y0)));
-                Assert.IsLessThanOrEqualTo(1, Math.Max(Math.Abs(edge.X1 - other.X1), Math.Abs(edge.Y1 - other.Y1)));
-            }
+            CheckNearlySame(expected, origin, batch.GetResult(i));
         }
         Assert.AreEqual(0, batch.GetResult(2 * paths.Length).Tiles.Length);
 
@@ -133,30 +122,26 @@ public sealed class TileBatchTests
         font.Add(1, new PathBuilder().AddRect(new(100, 0, 300, 536)).Build());
         font.Add(2, new PathBuilder().AddRect(new(100, 200, 300, 300)).Build()); // A dash stays where it is
         var matrix = Matrix3x2F64.CreateScale(12) * Matrix3x2F64.CreateTranslation(3.25, 20);
-        var batch = new TileBatch();
-        foreach (var (glyph, isFitted) in new[] { (1u, true), (1u, false), (2u, true) })
-        {
-            batch.Add(font, glyph, matrix, s_view, isFitted);
-        }
-        batch.Run();
 
         // An x of 6.4 pixels gets 7.
-        ReadOnlySpan<RectF64> places = [new(4.45, 13, 6.85, 20), new(4.45, 20 - 6.432, 6.85, 20), new(4.45, 20 - 3.6, 6.85, 20 - 2.4)];
-        for (var i = 0; i < places.Length; i++)
+        (uint Glyph, bool IsFitted, RectF64 Place)[] glyphs =
+        [
+            (1, true, new(4.45, 13, 6.85, 20)), (1, false, new(4.45, 20 - 6.432, 6.85, 20)), (2, true, new(4.45, 20 - 3.6, 6.85, 20 - 2.4)),
+        ];
+        var batch = new TileBatch();
+        foreach (var (glyph, isFitted, place) in glyphs)
         {
-            var expected = new TileList();
-            Assert.IsTrue(new PathTiler().TryAdd(new PathBuilder().AddRect(places[i]).Build(), FillRule.NonZero, Matrix3x2F64.Identity, s_view, expected, out _));
-            Assert.AreEqual(GetTop(expected.Edges.AsSpan()), GetTop(batch.GetResult(i).Edges), $"Glyph {i}");
+            batch.Add(font, glyph, matrix, place.RoundOut(), isFitted);
         }
-
-        static int GetTop(ReadOnlySpan<TileEdge> edges)
+        batch.Run();
+        for (var i = 0; i < glyphs.Length; i++)
         {
-            var top = int.MaxValue;
-            foreach (ref readonly var edge in edges)
-            {
-                top = Math.Min(top, Math.Min((int)edge.Y0, (int)edge.Y1));
-            }
-            return top;
+            var (expected, place) = (new TileList(), glyphs[i].Place);
+
+            // The space of the font points up, so its rectangle starts at the baseline.
+            var path = new PathBuilder().AddPolygon(place.BottomLeft, place.BottomRight, place.TopRight, place.TopLeft).Build();
+            Assert.IsTrue(new PathTiler().TryAdd(path, FillRule.NonZero, Matrix3x2F64.Identity, place.RoundOut(), expected, out var origin));
+            CheckNearlySame(expected, origin, batch.GetResult(i));
         }
     }
 
@@ -267,6 +252,21 @@ public sealed class TileBatchTests
             least = Math.Min(least, GC.GetTotalAllocatedBytes(precise: true) - start);
         }
         Assert.AreEqual(0, least);
+    }
+
+    // Another way to the same points can round them to the next step.
+    private static void CheckNearlySame(TileList expected, Point32 origin, TileBatchResult result)
+    {
+        Assert.AreEqual(origin, result.Origin);
+        Assert.AreEqual(expected.Tiles.Count, result.Tiles.Length);
+        Assert.AreEqual(expected.Spans.Count, result.Spans.Length);
+        Assert.AreEqual(expected.Edges.Count, result.Edges.Length);
+        for (var i = 0; i < result.Edges.Length; i++)
+        {
+            var (edge, other) = (result.Edges[i], expected.Edges[i]);
+            Assert.IsLessThanOrEqualTo(1, Math.Max(Math.Abs(edge.X0 - other.X0), Math.Abs(edge.Y0 - other.Y0)));
+            Assert.IsLessThanOrEqualTo(1, Math.Max(Math.Abs(edge.X1 - other.X1), Math.Abs(edge.Y1 - other.Y1)));
+        }
     }
 
     private static void Check(TileList expected, Point32 origin, TileBatchResult result)

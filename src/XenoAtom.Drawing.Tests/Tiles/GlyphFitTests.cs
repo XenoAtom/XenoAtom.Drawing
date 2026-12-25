@@ -62,12 +62,12 @@ public sealed class GlyphFitTests
             new PathBuilder().AddRect(new(0.1, -0.76, 0.2, -0.5)), // A quote
             new PathBuilder().AddRect(new(0.05, -0.8, 0.95, 0.08)), // As a character of Chinese
             new PathBuilder().AddRect(new(0.05, -0.62, 0.95, 0)), // As a letter with a height of its own
-            new PathBuilder().AddRect(new(0.05, -0.62, 0.95, -0.55)).AddRect(new(0.4, -0.55, 0.5, 0)), // The same with a bar
+            new PathBuilder().AddRect(new(0.05, -0.66, 0.95, -0.6)).AddRect(new(0.4, -0.6, 0.5, 0)), // The same with a bar
         ];
         var result = new PathBuilder().AddRect(new(0, 0, 1, 1));
-        foreach (var outline in outlines)
+        for (var i = 0; i < outlines.Length; i++)
         {
-            Assert.IsFalse(fit.TryFit(outline, result));
+            Assert.IsFalse(fit.TryFit(outlines[i], result), $"Outline {i}");
             Assert.IsTrue(result.IsEmpty);
         }
     }
