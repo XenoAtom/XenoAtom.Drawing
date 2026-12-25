@@ -111,8 +111,13 @@ internal static class PathData
             return p0;
         }
 
-        // Halves, because the difference of two huge numbers can be infinite.
-        double d0 = p1 * 0.5 - p0 * 0.5, d1 = p1 * 0.5 - p2 * 0.5;
+        double d0 = p1 - p0, d1 = p1 - p2;
+        if (double.IsInfinity(d0 + d1))
+        {
+            // Quarters, because the sum of four huge numbers can be infinite.
+            d0 = p1 * 0.25 - p0 * 0.25;
+            d1 = p1 * 0.25 - p2 * 0.25;
+        }
         var t = d0 / (d0 + d1);
         return Lerp(Lerp(p0, p1, t), Lerp(p1, p2, t), t);
     }

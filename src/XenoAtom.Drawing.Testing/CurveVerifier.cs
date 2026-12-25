@@ -27,24 +27,42 @@ public static class CurveVerifier
     }
 
     /// <summary>Finds the distance between lines and the contour of a path, up to a hundredth of it.</summary>
+    /// <exception cref="ArgumentException">The contours have no finite distance.</exception>
     public static double GetDistance(GeometryPath path, ReadOnlySpan<PointF64> lines)
     {
-        var (low, high) = (0.0, 1e-9);
-        while (!IsWithin(path, lines, high))
+        // Start with a coarse proof. Starting at a fixed tiny distance can spend millions of lines
+        // proving what a few lines would have ruled out.
+        var first = RectF64.FromPoints(path.Points);
+        var second = RectF64.FromPoints(lines);
+        var size = PointF64.Max(first.BottomRight, second.BottomRight) - PointF64.Min(first.TopLeft, second.TopLeft);
+        var (low, high) = (0.0, Length(size));
+        var coarse = CollectionsMarshal.AsSpan(GetLines(path, high / 2000, out var exact));
+        if (!double.IsFinite(high) || !IsWithin(coarse, lines, high))
         {
-            (low, high) = (high, high * 2);
+            throw new ArgumentException("The contours have no finite distance.");
+        }
+        if (exact && IsWithin(coarse, lines, 0))
+        {
+            return 0;
         }
         while (high - low > high * 0.01)
         {
-            var middle = (low + high) * 0.5;
+            var middle = low + (high - low) * 0.5;
+            if (middle == low || middle == high)
+            {
+                break;
+            }
             (low, high) = IsWithin(path, lines, middle) ? (low, middle) : (middle, high);
         }
         return high;
     }
 
     /// <summary>Replaces the curves of a contour by so many lines that they are proven to be within an error.</summary>
-    public static List<PointF64> GetLines(GeometryPath path, double error)
+    public static List<PointF64> GetLines(GeometryPath path, double error) => GetLines(path, error, out _);
+
+    private static List<PointF64> GetLines(GeometryPath path, double error, out bool exact)
     {
+        exact = true;
         var result = new List<PointF64>();
         var index = 0;
         foreach (var verb in path.Verbs)
@@ -62,14 +80,25 @@ public static class CurveVerifier
                     result.Add(path.Points[index++]);
                     break;
                 case PathVerb.Quadratic:
-                    // The same curve as a cubic one.
-                    var (start, control, end) = (path.Points[index - 1], path.Points[index], path.Points[index + 1]);
-                    Divide(start, PointF64.Lerp(start, control, 2.0 / 3), PointF64.Lerp(end, control, 2.0 / 3), end, error, result, 0);
-                    index += 2;
-                    break;
                 case PathVerb.Cubic:
-                    Divide(path.Points[index - 1], path.Points[index], path.Points[index + 1], path.Points[index + 2], error, result, 0);
-                    index += 3;
+                    var curve = path.Points.Slice(index - 1, verb == PathVerb.Quadratic ? 3 : 4);
+                    index += curve.Length - 1;
+                    // Control points in order on the chord prove zero distance even when the speed varies.
+                    if (IsWithin(curve, [curve[0], curve[^1]], 0))
+                    {
+                        result.Add(curve[^1]);
+                        break;
+                    }
+                    exact = false;
+                    if (verb == PathVerb.Quadratic)
+                    {
+                        // The same curve as a cubic one.
+                        Divide(curve[0], PointF64.Lerp(curve[0], curve[1], 2.0 / 3), PointF64.Lerp(curve[2], curve[1], 2.0 / 3), curve[2], error, result, 0);
+                    }
+                    else
+                    {
+                        Divide(curve[0], curve[1], curve[2], curve[3], error, result, 0);
+                    }
                     break;
                 case PathVerb.Close:
                     result.Add(result[0]);
@@ -82,8 +111,8 @@ public static class CurveVerifier
     private static void Divide(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, double error, List<PointF64> result, int depth)
     {
         // The curve minus its chord is 3 t (1 - t) ((1 - t) e1 + t e2), with the distances of the control points from the thirds of the chord.
-        var e1 = (p1 - PointF64.Lerp(p0, p3, 1.0 / 3)).Length;
-        var e2 = (p2 - PointF64.Lerp(p0, p3, 2.0 / 3)).Length;
+        var e1 = Length(p1 - PointF64.Lerp(p0, p3, 1.0 / 3));
+        var e2 = Length(p2 - PointF64.Lerp(p0, p3, 2.0 / 3));
         if (0.75 * Math.Max(e1, e2) <= error)
         {
             result.Add(p3);
@@ -104,9 +133,14 @@ public static class CurveVerifier
     /// <summary>Finds out whether the Fréchet distance between two rows of lines is not larger than a number.</summary>
     public static bool IsWithin(ReadOnlySpan<PointF64> first, ReadOnlySpan<PointF64> second, double distance)
     {
+        if (first.IsEmpty || second.IsEmpty)
+        {
+            return first.IsEmpty && second.IsEmpty;
+        }
+
         // Rows of lines with one point do not exist.
         PointF64[] first1 = first.Length == 1 ? [first[0], first[0]] : [.. first], second1 = second.Length == 1 ? [second[0], second[0]] : [.. second];
-        if (PointF64.Distance(first1[0], second1[0]) > distance || PointF64.Distance(first1[^1], second1[^1]) > distance)
+        if (Length(first1[0] - second1[0]) > distance || Length(first1[^1] - second1[^1]) > distance)
         {
             return false;
         }
@@ -177,21 +211,27 @@ public static class CurveVerifier
         return left[rows - 1].From <= left[rows - 1].To && left[rows - 1].To >= 1;
     }
 
+    private static double Length(SizeF64 way) => double.Hypot(way.Width, way.Height);
+
     // The part of a line that is near enough to a point, from 0 to 1. It is empty if it starts after its end.
     private static (double From, double To) GetNearPart(PointF64 point, PointF64 start, PointF64 end, double distance)
     {
         // Rounding errors must not refuse lines that touch the limit.
         distance *= 1 + 1e-12;
         SizeF64 line = end - start, way = point - start;
-        var length = line.Length;
+        var length = Length(line);
         if (length == 0)
         {
-            return way.Length <= distance ? (0, 1) : (1, 0);
+            return Length(way) <= distance ? (0, 1) : (1, 0);
         }
 
         var direction = line / length;
         double along = SizeF64.Dot(way, direction), across = SizeF64.Cross(way, direction);
-        var half = Math.Sqrt((distance - across) * (distance + across));
+        if (Math.Abs(across) > distance)
+        {
+            return (1, 0);
+        }
+        var half = Math.Sqrt(distance - across) * Math.Sqrt(distance + across);
         if (!(half >= 0) || along + half < 0 || along - half > length)
         {
             return (1, 0);

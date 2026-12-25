@@ -11,13 +11,13 @@ namespace XenoAtom.Drawing;
 /// <summary>Replaces the curves of a path by lines.</summary>
 /// <remarks>
 /// <para>
-/// The tolerance is a promise: no point of a curve is farther from its lines, and no point of the lines is farther from the curve. The
-/// number of lines is close to the smallest one that is possible with points on the curve.
+/// The tolerance is a promise: the lines follow the curve in its order, no point of a curve is farther from its lines, and no point of the
+/// lines is farther from the curve. The number of lines is close to the smallest one that is possible with points on the curve.
 /// </para>
 /// <para>
 /// Three things end the promise. The points are rounded, which matters when a coordinate is more than about 10¹³ times the tolerance. A
 /// curve gets at most <see cref="MaxLinesPerCurve"/> lines, which are enough for one with a size of a billion times the tolerance. And one
-/// that is 10¹⁵⁰ times larger than the tolerance becomes a single line.
+/// whose bend is too large to compute becomes a single line.
 /// </para>
 /// <para>
 /// If a point of the path is infinite or <c>NaN</c>, or the matrix makes its bounds infinite, there are no lines at all.
@@ -40,7 +40,7 @@ public static class PathFlattener
     // Enough for the lines of most contours, so that a sink gets them in one call.
     private const int BufferLength = CurveFlattener.MaxLineCount * 2;
 
-    private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+    internal static readonly RectF64 Everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
     /// <summary>Gives the lines of a path to a sink.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
@@ -53,7 +53,7 @@ public static class PathFlattener
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
     public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Flatten(path, matrix, tolerance, s_everything, ref sink);
+        => Flatten(path, matrix, tolerance, Everything, ref sink);
 
     /// <summary>Gives the lines of a path to a sink, with less work for what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
@@ -64,7 +64,7 @@ public static class PathFlattener
     /// </param>
     /// <param name="view">
     /// The part that somebody sees, after the matrix. A piece of a curve that is completely above, below, at the left or at the right of it
-    /// becomes one line. That changes nothing in the view, neither the lines nor what is inside of the path.
+    /// can become one line. A long curve that is partly in the view can get other lines there, within the same tolerance.
     /// </param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
@@ -84,7 +84,7 @@ public static class PathFlattener
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
     public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Flatten(builder, matrix, tolerance, s_everything, ref sink);
+        => Flatten(builder, matrix, tolerance, Everything, ref sink);
 
     /// <summary>Gives the lines of a path that is still in its builder to a sink, with less work for what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
@@ -235,7 +235,10 @@ public static class PathFlattener
             else
             {
                 // The same curve as a cubic one.
-                AddLongCubic(ref sink, _last, PointF64.Lerp(_last, control, 2.0 / 3), PointF64.Lerp(end, control, 2.0 / 3), end, _tolerance, 0);
+                AddLongCubic(ref sink, _last, Third(_last, control), Third(end, control), end, _tolerance, MaxLinesPerCurve, 0);
+
+                // Two products, because the difference of two huge numbers can be infinite.
+                static PointF64 Third(PointF64 from, PointF64 to) => new(from.X / 3 + to.X * (2.0 / 3), from.Y / 3 + to.Y * (2.0 / 3));
             }
         }
 
@@ -249,7 +252,7 @@ public static class PathFlattener
             }
             else
             {
-                AddLongCubic(ref sink, _last, control1, control2, end, _tolerance, 0);
+                AddLongCubic(ref sink, _last, control1, control2, end, _tolerance, MaxLinesPerCurve, 0);
             }
         }
 
@@ -266,9 +269,10 @@ public static class PathFlattener
         }
 
         // A curve that is not completely in the view, or one with too many lines for one step.
-        private void AddLongCubic<TSink>(ref TSink sink, PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, double tolerance, int depth) where TSink : ILineSink, allows ref struct
+        private void AddLongCubic<TSink>(ref TSink sink, PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, double tolerance, int budget, int depth) where TSink : ILineSink, allows ref struct
         {
-            if (IsOutside(p0, p1, p2, p3))
+            // After 64 halves, there is nothing left but rounding: the middle of two neighboring numbers is one of them.
+            if (budget == 1 || depth == 64 || IsOutside(p0, p1, p2, p3))
             {
                 if (_count == BufferLength)
                 {
@@ -281,23 +285,39 @@ public static class PathFlattener
 
             var curve = new CurveFlattener(p0, p1, p2, p3);
             var steps = curve.GetStepCount(tolerance);
-            if (steps <= MaxLinesAcrossView || (steps <= CurveFlattener.MaxLineCount && IsInside(p0, p1, p2, p3)))
+            if (steps <= budget && (steps <= MaxLinesAcrossView || (steps <= CurveFlattener.MaxLineCount && IsInside(p0, p1, p2, p3))))
             {
                 AddCurve(ref sink, curve, steps, tolerance, p3);
                 return;
             }
 
-            // Of a curve that is much larger than the view, only some pieces need lines. After 64 halves, there is nothing left but rounding.
-            if (steps > MaxLinesPerCurve && (depth == 64 || !IsLargerThanView(p0, p1, p2, p3)))
+            PointF64 p01 = Middle(p0, p1), p12 = Middle(p1, p2), p23 = Middle(p2, p3), p012 = Middle(p01, p12), p123 = Middle(p12, p23), middle = Middle(p012, p123);
+
+            // All parts of the curve share its lines. Of one that is much larger than the view, a half outside needs only one.
+            var left = budget / 2;
+            if (steps > budget)
             {
-                // The number of steps shrinks with the root of the tolerance.
-                var factor = steps / MaxLinesPerCurve;
-                tolerance *= factor * factor * (1 + 1e-9);
+                if (IsLargerThanView(p0, p1, p2, p3))
+                {
+                    if (IsOutside(p0, p01, p012, middle))
+                    {
+                        left = 1;
+                    }
+                    else if (IsOutside(middle, p123, p23, p3))
+                    {
+                        left = budget - 1;
+                    }
+                }
+                else
+                {
+                    // The number of steps shrinks with the root of the tolerance.
+                    var factor = steps / budget;
+                    tolerance *= factor * factor * (1 + 1e-9);
+                }
             }
 
-            PointF64 p01 = Middle(p0, p1), p12 = Middle(p1, p2), p23 = Middle(p2, p3), p012 = Middle(p01, p12), p123 = Middle(p12, p23), middle = Middle(p012, p123);
-            AddLongCubic(ref sink, p0, p01, p012, middle, tolerance, depth + 1);
-            AddLongCubic(ref sink, middle, p123, p23, p3, tolerance, depth + 1);
+            AddLongCubic(ref sink, p0, p01, p012, middle, tolerance, left, depth + 1);
+            AddLongCubic(ref sink, middle, p123, p23, p3, tolerance, budget - left, depth + 1);
 
             static PointF64 Middle(PointF64 left, PointF64 right) => new(left.X * 0.5 + right.X * 0.5, left.Y * 0.5 + right.Y * 0.5);
         }

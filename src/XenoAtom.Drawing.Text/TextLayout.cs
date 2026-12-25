@@ -1,0 +1,377 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Buffers;
+using XenoAtom.Collections;
+using XenoAtom.Drawing.Text.Layout;
+using XenoAtom.Drawing.Text.Unicode;
+
+namespace XenoAtom.Drawing.Text;
+
+/// <summary>A text as lines, with the place of everything in it. A <see cref="TextLayoutBuilder"/> makes it.</summary>
+/// <remarks>
+/// <para>The layout starts at 0, 0. X goes to the right and Y down, in the unit of the size of the fonts.</para>
+/// <para>A layout does not change, and several threads can use it.</para>
+/// </remarks>
+public sealed class TextLayout
+{
+    private readonly TextBoundaries[] _boundaries;
+
+    // The space of each unit of the text, 0 for what is not shown. Places of carets are sums of it.
+    private readonly double[] _advances;
+
+    internal TextLayout(string text, TextBoundaries[] boundaries, double[] advances)
+    {
+        Text = text;
+        _boundaries = boundaries;
+        _advances = advances;
+    }
+
+    /// <summary>Gets the whole text, also what is not shown. An inline box is the character <c>U+FFFC</c>.</summary>
+    public string Text { get; }
+
+    /// <summary>Gets the width of the widest line, without the spaces at the end of lines.</summary>
+    public double Width { get; internal init; }
+
+    /// <summary>Gets the height of all lines.</summary>
+    public double Height { get; internal init; }
+
+    /// <summary>Gets whether a part of the text is not shown, because of <see cref="TextLayoutOptions.MaxLines"/> or an ellipsis.</summary>
+    public bool IsTruncated { get; internal init; }
+
+    /// <summary>Gets the lines, from top to bottom. There is always at least one.</summary>
+    public ReadOnlySpan<TextLine> Lines => LineArray;
+
+    /// <summary>Gets what to draw: the runs of all lines, line by line and from left to right.</summary>
+    public ReadOnlySpan<TextRun> Runs => RunArray;
+
+    /// <summary>Gets the inline boxes that are shown.</summary>
+    public ReadOnlySpan<TextBox> Boxes => BoxArray;
+
+    /// <summary>Gets the lines below and through the text.</summary>
+    public ReadOnlySpan<TextDecorationLine> Decorations => DecorationArray;
+
+    internal TextLine[] LineArray { get; init; } = [];
+
+    internal TextBox[] BoxArray { get; init; } = [];
+
+    internal TextDecorationLine[] DecorationArray { get; init; } = [];
+
+    internal TextRun[] RunArray { get; init; } = [];
+
+    /// <summary>Finds what is at a point.</summary>
+    /// <param name="point">The point. Outside of the text, the nearest line and the nearest character in it are taken.</param>
+    /// <returns>The place for a caret, and the character.</returns>
+    public TextHit HitTest(PointF64 point)
+    {
+        var lineIndex = FindLineAt(point.Y);
+        ref readonly var line = ref LineArray[lineIndex];
+        var found = -1;
+        for (var i = line.FirstRun; i < line.FirstRun + line.RunCount; i++)
+        {
+            if (!RunArray[i].IsAdded)
+            {
+                found = i;
+                if (point.X < RunArray[i].Left + RunArray[i].Width)
+                {
+                    break;
+                }
+            }
+        }
+        if (found < 0)
+        {
+            return new TextHit(new TextPosition(line.Range.Start), new TextRange(line.Range.Start, line.Range.Start), false);
+        }
+
+        ref readonly var run = ref RunArray[found];
+        var start = run.Range.Start;
+        var offset = 0.0;
+        while (true)
+        {
+            var end = Math.Min(GetClusterEnd(start), run.Range.End);
+            var width = Sum(start, end);
+            var left = run.IsRightToLeft ? run.Left + run.Width - offset - width : run.Left + offset;
+            if (end == run.Range.End || (run.IsRightToLeft ? point.X >= left : point.X < left + width))
+            {
+                var isFirstHalf = point.X < left + width / 2 != run.IsRightToLeft;
+                var position = isFirstHalf ? new TextPosition(start) : Normalize(new TextPosition(end, true));
+                var isInside = point.X >= left && point.X < left + width && point.Y >= line.Top && point.Y < line.Top + line.Height;
+                return new TextHit(position, new TextRange(start, end), isInside);
+            }
+            offset += width;
+            start = end;
+        }
+    }
+
+    /// <summary>Gets the place of a caret.</summary>
+    /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
+    /// <returns>A rectangle with the height of the line and without a width.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The index is not in the text or at its end.</exception>
+    public RectF64 GetCaret(TextPosition position)
+    {
+        ThrowIfOutside(position.Index, nameof(position));
+        var (line, x) = Locate(position);
+        return new RectF64(x, LineArray[line].Top, x, LineArray[line].Top + LineArray[line].Height);
+    }
+
+    /// <summary>Gets the line that has a place in the text.</summary>
+    /// <param name="position">The place in the text.</param>
+    /// <returns>The index in <see cref="Lines"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The index is not in the text or at its end.</exception>
+    public int GetLineIndex(TextPosition position)
+    {
+        ThrowIfOutside(position.Index, nameof(position));
+        return Locate(position).Line;
+    }
+
+    /// <summary>Gets the area of a selected text. An empty range selects nothing, even inside a character.</summary>
+    /// <param name="range">The text. Its end can be before its start. A character that is in it in part counts as a whole.</param>
+    /// <returns>
+    /// Rectangles with the height of their lines, from top to bottom and from left to right. A line can have several ones, when it has text of
+    /// both directions. Line breaks have no area.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The range is not in the text.</exception>
+    public RectF64[] GetSelection(TextRange range)
+    {
+        ThrowIfOutside(range.Start, nameof(range));
+        ThrowIfOutside(range.End, nameof(range));
+        if (range.Start == range.End)
+        {
+            return [];
+        }
+        var start = GetClusterStart(Math.Min(range.Start, range.End));
+        var end = Math.Max(range.Start, range.End);
+        end = GetClusterStart(end) == end ? end : GetClusterEnd(end);
+
+        var result = new UnsafeList<RectF64>();
+        for (var i = FindLine(start); i < LineArray.Length && LineArray[i].Range.Start < end; i++)
+        {
+            ref readonly var line = ref LineArray[i];
+            var rounding = GetRounding(line);
+            var isOpen = false; // Whether the last rectangle can grow.
+            foreach (ref readonly var run in RunArray.AsSpan(line.FirstRun, line.RunCount))
+            {
+                var first = Math.Max(start, run.Range.Start);
+                var last = Math.Min(end, run.Range.End);
+                if (first >= last)
+                {
+                    isOpen = false;
+                    continue;
+                }
+
+                var before = Sum(run.Range.Start, first);
+                var width = Sum(first, last);
+                var left = run.IsRightToLeft ? run.Left + run.Width - before - width : run.Left + before;
+                if (isOpen && Math.Abs(result[result.Count - 1].Right - left) <= rounding)
+                {
+                    ref var previous = ref result[result.Count - 1];
+                    previous = new RectF64(previous.Left, previous.Top, left + width, previous.Bottom);
+                }
+                else
+                {
+                    result.Add(RectF64.FromSize(left, line.Top, width, line.Height));
+                }
+                isOpen = true;
+            }
+        }
+        return result.ToArray();
+    }
+
+    /// <summary>Gets what a reader takes for one character: a letter with its accents, or an emoji of several parts.</summary>
+    /// <param name="index">A place in the text.</param>
+    /// <returns>The text of the character. It is empty at the end of the text.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not in the text or at its end.</exception>
+    public TextRange GetCharacter(int index)
+    {
+        ThrowIfOutside(index, nameof(index));
+        return index == Text.Length ? new TextRange(index, index) : new TextRange(GetClusterStart(index), GetClusterEnd(index));
+    }
+
+    /// <summary>Gets the word at a place, as a double click selects it.</summary>
+    /// <param name="index">A place in the text.</param>
+    /// <returns>The text of the word, or of what stands between two words. It is empty at the end of the text.</returns>
+    /// <remarks>
+    /// The rules are those of Unicode. In Chinese, Japanese and Thai, which do not write spaces, a word is a single character or a run of
+    /// letters, because finding the words needs a dictionary.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not in the text or at its end.</exception>
+    public TextRange GetWord(int index)
+    {
+        ThrowIfOutside(index, nameof(index));
+        if (index == Text.Length)
+        {
+            return new TextRange(index, index);
+        }
+
+        var properties = ArrayPool<CharacterProperties>.Shared.Rent(Text.Length);
+        var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(Text.Length + 1);
+        try
+        {
+            var words = boundaries.AsSpan(0, Text.Length + 1);
+            words.Clear();
+            UnicodeData.GetProperties(Text, properties);
+            WordBreaker.Find(properties.AsSpan(0, Text.Length), words);
+            var start = index;
+            while (start > 0 && (words[start] & TextBoundaries.Word) == 0)
+            {
+                start--;
+            }
+            var end = index + 1;
+            while (end < Text.Length && (words[end] & TextBoundaries.Word) == 0)
+            {
+                end++;
+            }
+            return new TextRange(start, end);
+        }
+        finally
+        {
+            ArrayPool<CharacterProperties>.Shared.Return(properties);
+            ArrayPool<TextBoundaries>.Shared.Return(boundaries);
+        }
+    }
+
+    private void ThrowIfOutside(int index, string name)
+    {
+        if ((uint)index > (uint)Text.Length)
+        {
+            throw new ArgumentOutOfRangeException(name, index, $"The place must be from 0 to {Text.Length}.");
+        }
+    }
+
+    /// <summary>Finds the line and the horizontal place of a caret.</summary>
+    private (int Line, double X) Locate(TextPosition position)
+    {
+        var index = GetClusterStart(position.Index);
+        var isAfterPrevious = position.IsAfterPrevious && index > 0 && !IsLineBreak(Text[index - 1]);
+        var lineIndex = FindLine(isAfterPrevious ? index - 1 : index);
+        ref readonly var line = ref LineArray[lineIndex];
+        var runs = RunArray.AsSpan(line.FirstRun, line.RunCount);
+        if (index > line.ShownEnd || (index == line.ShownEnd && !isAfterPrevious))
+        {
+            if (!HasAddedRun(runs))
+            {
+                // The end of the line is where its paragraph ends.
+                return (lineIndex, runs.IsEmpty ? line.Left : line.IsRightToLeft ? runs[0].Left : runs[^1].Left + runs[^1].Width);
+            }
+            (index, isAfterPrevious) = (line.ShownEnd, true); // Hidden text is before the ellipsis or the hyphen.
+        }
+
+        var unit = isAfterPrevious ? index - 1 : index;
+        foreach (ref readonly var run in runs)
+        {
+            if (unit >= run.Range.Start && unit < run.Range.End)
+            {
+                var offset = Sum(run.Range.Start, index);
+                return (lineIndex, run.IsRightToLeft ? run.Left + run.Width - offset : run.Left + offset);
+            }
+        }
+        return (lineIndex, line.IsRightToLeft ? line.Left + line.Width : line.Left); // The line shows nothing but an ellipsis.
+    }
+
+    private static bool HasAddedRun(ReadOnlySpan<TextRun> runs)
+    {
+        foreach (ref readonly var run in runs)
+        {
+            if (run.IsAdded)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Chooses the character after the place when both sides are the same place, so that equal places are equal values.</summary>
+    private TextPosition Normalize(TextPosition position)
+    {
+        var other = new TextPosition(position.Index);
+        var (line, x) = Locate(position);
+        var (otherLine, otherX) = Locate(other);
+        return line == otherLine && Math.Abs(x - otherX) <= GetRounding(LineArray[line]) ? other : position;
+    }
+
+    /// <summary>
+    /// Gets how much two sums for the same place in a line can differ. Each character can add a rounding step. A fixed part of the distance from
+    /// the origin would be too much: far away, a whole word fits in it.
+    /// </summary>
+    private double GetRounding(in TextLine line)
+    {
+        var runs = RunArray.AsSpan(line.FirstRun, line.RunCount);
+        if (runs.IsEmpty)
+        {
+            return 0;
+        }
+        var largest = Math.Max(Math.Abs(runs[0].Left), Math.Abs(runs[^1].Left + runs[^1].Width));
+        return (line.Range.Length + 1) * (Math.BitIncrement(largest) - largest);
+    }
+
+    /// <summary>Finds the last line that starts before a unit of the text, or with it.</summary>
+    private int FindLine(int index)
+    {
+        var low = 0;
+        var high = LineArray.Length - 1;
+        while (low < high)
+        {
+            var middle = (low + high + 1) >>> 1;
+            if (LineArray[middle].Range.Start <= index)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+        return low;
+    }
+
+    private int FindLineAt(double y)
+    {
+        var low = 0;
+        var high = LineArray.Length - 1;
+        while (low < high)
+        {
+            var middle = (low + high + 1) >>> 1;
+            if (LineArray[middle].Top <= y)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+        return low;
+    }
+
+    private int GetClusterStart(int index)
+    {
+        while (index > 0 && (_boundaries[index] & TextBoundaries.Cluster) == 0)
+        {
+            index--;
+        }
+        return index;
+    }
+
+    private int GetClusterEnd(int index)
+    {
+        do
+        {
+            index++;
+        }
+        while (index < Text.Length && (_boundaries[index] & TextBoundaries.Cluster) == 0);
+        return index;
+    }
+
+    private double Sum(int start, int end)
+    {
+        var sum = 0.0;
+        foreach (var advance in _advances.AsSpan(start, end - start))
+        {
+            sum += advance;
+        }
+        return sum;
+    }
+
+    private static bool IsLineBreak(char character) => character is >= '\n' and <= '\r' or >= '\u001C' and <= '\u001E' or '\u0085' or '\u2028' or '\u2029';
+}

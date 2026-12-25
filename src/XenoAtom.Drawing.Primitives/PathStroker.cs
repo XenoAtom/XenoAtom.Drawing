@@ -21,12 +21,18 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// A contour without a length, such as a line from a point to itself, is a dot with <see cref="LineCap.Round"/>, a square with
 /// <see cref="LineCap.Square"/>, and nothing with <see cref="LineCap.Butt"/>. A contour that is only a move draws nothing. Where a curve
-/// turns back on the spot, the line turns there as with a round join.
+/// turns back on the spot, the line turns there as with a round join. A line shorter than 1/1024 of the tolerance makes no corner, because
+/// its direction can be a rounding error.
+/// </para>
+/// <para>
+/// With a view, only what somebody can see is made, which is much faster for a drawing that is larger than its window. In the view, the edges
+/// are the same as without one, except for rounding errors, and so are all windings. Outside of it, the outline is closed in any way.
 /// </para>
 /// <para>
 /// Some limits keep the time and the memory small. A curve has enough lines for the tolerance up to a size, or a width, of about a hundred
-/// million times the tolerance. A contour that would have more than 262,144 dashes and gaps is solid. There is no outline if a number is not
-/// finite, or if the path is larger than 10⁷⁰.
+/// million times the tolerance. A contour that would have more than 262,144 dashes and gaps is solid. With a view, only those count that are
+/// near it. There is no outline if a point, the width or the matrix is not finite, if a coordinate is larger than 10⁷⁰, or if the width is
+/// smaller than 10⁻⁶⁰, both after the matrix.
 /// </para>
 /// </remarks>
 public static class PathStroker
@@ -44,9 +50,28 @@ public static class PathStroker
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
     public static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Stroke(path, stroke, matrix, tolerance, PathFlattener.Everything, ref sink);
+
+    /// <summary>Gives the outline of a stroke to a sink, without most of what is outside of a view.</summary>
+    /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
+    /// <param name="path">The path.</param>
+    /// <param name="stroke">What the line looks like, in the space of the path.</param>
+    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="tolerance">
+    /// The largest distance between the outline and the exact one, after the matrix. For a matrix that gives pixels, see
+    /// <see cref="PathFlattener.DefaultTolerance"/>.
+    /// </param>
+    /// <param name="view">
+    /// The part that somebody sees, after the matrix. In there, the outline is the same as without a view. Dashes, lines and parts of curves
+    /// that do not reach it are left out, and the outline is closed where they were.
+    /// </param>
+    /// <param name="sink">What takes the lines. All contours are closed.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
+    public static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         ArgumentNullException.ThrowIfNull(path);
-        Stroke(path.Verbs, path.Points, stroke, matrix, tolerance, ref sink);
+        Stroke(path.Verbs, path.Points, stroke, matrix, tolerance, view, ref sink);
     }
 
     /// <summary>Gives the outline of the stroke of a path that is still in its builder to a sink.</summary>
@@ -59,9 +84,22 @@ public static class PathStroker
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
     public static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Stroke(builder, stroke, matrix, tolerance, PathFlattener.Everything, ref sink);
+
+    /// <summary>Gives the outline of the stroke of a path that is still in its builder to a sink, without most of what is outside of a view.</summary>
+    /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
+    /// <param name="builder">The builder of the path. It does not change.</param>
+    /// <param name="stroke">What the line looks like, in the space of the path.</param>
+    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="tolerance">The largest distance between the outline and the exact one, after the matrix.</param>
+    /// <param name="view">The part that somebody sees, after the matrix. In there, the outline is the same as without a view.</param>
+    /// <param name="sink">What takes the lines. All contours are closed.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
+    public static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Stroke(builder.Verbs, builder.Points, stroke, matrix, tolerance, ref sink);
+        Stroke(builder.Verbs, builder.Points, stroke, matrix, tolerance, view, ref sink);
     }
 
     /// <summary>Makes a path of the outline of a stroke.</summary>
@@ -79,59 +117,76 @@ public static class PathStroker
         return outline.Build();
     }
 
-    private static void Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+    private static void Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         PathFlattener.CheckTolerance(tolerance);
-        if (!StrokeSpace.TryCreate(points, stroke, matrix, tolerance, out var space))
+        if (!StrokeSpace.TryCreate(points, stroke, matrix, tolerance, out var space, out var bounds))
         {
             return;
         }
 
-        var outline = new StrokeOutline(space, stroke);
-        var hasDashes = DashWalker.TryCreate(stroke, space, out var walker);
-        var pointIndex = 0;
-        for (var i = 0; i < verbs.Length;)
+        var lists = StrokeLists.Rent();
+        try
         {
-            // The contour: a move, the segments, and perhaps its end.
-            int first = i++, firstPoint = pointIndex++;
-            var isClosed = false;
-            while (!isClosed && i < verbs.Length && verbs[i] != PathVerb.Move)
+            if (!lists.View.TrySet(view, bounds, space, stroke))
             {
-                isClosed = verbs[i] == PathVerb.Close;
-                pointIndex += verbs[i++] switch { PathVerb.Line => 1, PathVerb.Quadratic => 2, PathVerb.Cubic => 3, _ => 0 };
+                return;
             }
-
-            // A move alone draws nothing.
-            var contour = verbs[first..i];
-            var contourPoints = points[firstPoint..pointIndex];
-            if (contour.Length == 1 || (hasDashes && walker.TryAddContour(contour, contourPoints, ref outline, ref sink)))
+            var outline = new StrokeOutline(space, stroke, lists);
+            var hasDashes = stroke.DashArray is not null && DashWalker.TryCreate(stroke, space, lists);
+            var pointIndex = 0;
+            for (var i = 0; i < verbs.Length;)
             {
-                continue;
-            }
-
-            var segments = new StrokeSegments(contour, contourPoints, space.Before, outline.Shortest2);
-            outline.Begin(segments.Current.Start);
-            while (segments.MoveNext())
-            {
-                if (segments.Current.IsCurve)
+                // The contour: a move, the segments, and perhaps its end.
+                int first = i++, firstPoint = pointIndex++;
+                var isClosed = false;
+                while (!isClosed && i < verbs.Length && verbs[i] != PathVerb.Move)
                 {
-                    outline.AddCurve(segments.Current.Curve);
+                    isClosed = verbs[i] == PathVerb.Close;
+                    pointIndex += verbs[i++] switch { PathVerb.Line => 1, PathVerb.Quadratic => 2, PathVerb.Cubic => 3, _ => 0 };
                 }
-                else
+
+                // A move alone draws nothing.
+                var contour = verbs[first..i];
+                var contourPoints = points[firstPoint..pointIndex];
+                if (contour.Length == 1 || (lists.View.IsLimited && lists.View.IsHidden(space.Before.TransformBounds(RectF64.FromPoints(contourPoints))))
+                    || (hasDashes && lists.Dashes.TryAddContour(contour, contourPoints, space, ref outline, ref sink)))
                 {
-                    outline.AddLine(segments.Current.End);
+                    continue;
                 }
+
+                outline.Begin(space.Before.Transform(contourPoints[0]), isClosed);
+                AddSegments(contour, contourPoints, space, ref outline);
+                if (!isClosed)
+                {
+                    outline.EndOpen(space.Across);
+                }
+                else if (!outline.EndClosed(space.Across))
+                {
+                    AddSegments(contour, contourPoints, space, ref outline);
+                }
+                outline.Write(space, ref sink);
             }
-            if (isClosed)
+        }
+        finally
+        {
+            lists.Return();
+        }
+    }
+
+    private static void AddSegments(ReadOnlySpan<PathVerb> contour, ReadOnlySpan<PointF64> points, in StrokeSpace space, ref StrokeOutline outline)
+    {
+        var segments = new StrokeSegments(contour, points, space.Before, outline.Shortest2);
+        while (!outline.IsDone && segments.MoveNext())
+        {
+            if (segments.Current.IsCurve)
             {
-                outline.EndClosed(space.Across);
+                outline.AddCurve(segments.Current.Curve);
             }
             else
             {
-                outline.EndOpen(space.Across);
+                outline.AddLine(segments.Current.End, false);
             }
-            outline.Write(space, ref sink);
         }
-        outline.Free();
     }
 }

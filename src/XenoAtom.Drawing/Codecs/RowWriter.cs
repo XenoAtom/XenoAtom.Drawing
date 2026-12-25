@@ -98,7 +98,6 @@ internal sealed class RowWriter : RowSink, IDisposable
         {
             var colors = _colors.AsSpan(0, _width);
             _converter.Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), colors);
-            _isOpaque = _isOpaque && (!_layout.HasAlpha || ColorKernels.IsOpaque(colors));
             ColorKernels.Write(colors, _format, _format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque, row);
         }
         else
@@ -111,10 +110,12 @@ internal sealed class RowWriter : RowSink, IDisposable
             {
                 PixelKernels.SwapRedBlue(row, row);
             }
-            if (_isOpaque && _layout.HasAlpha && _format.HasAlpha)
-            {
-                _isOpaque = PixelKernels.IsOpaque8(row);
-            }
+        }
+
+        // The alpha of the bitmap is the one after rounding to its format.
+        if (_isOpaque && _layout.HasAlpha && _format.HasAlpha)
+        {
+            _isOpaque = _format == BitmapFormat.RgbaF16Linear ? PixelKernels.IsOpaqueF16(row) : PixelKernels.IsOpaque8(row);
         }
         _builder.EndRow();
     }

@@ -22,9 +22,11 @@ public sealed class ColorProfile
     private ColorProfile(string name, ToneCurve[] curves, ColorMatrix? toSrgb)
     {
         Name = name;
-        _curves = curves;
         ToSrgb = toSrgb is { IsCloseToIdentity: false } ? toSrgb : null;
         IsSrgb = curves.Length > 0 && ToSrgb is null && Array.TrueForAll(curves, static curve => curve == ToneCurve.Srgb || curve.IsCloseToSrgb());
+
+        // With the exact curve, the rounding of the file does not get into the pixels.
+        _curves = IsSrgb ? Array.ConvertAll(curves, static _ => ToneCurve.Srgb) : curves;
     }
 
     /// <summary>Gets the profile of images that have none.</summary>

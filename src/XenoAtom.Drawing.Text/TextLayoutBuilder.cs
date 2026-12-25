@@ -1,0 +1,140 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Text.Layout;
+using XenoAtom.Drawing.Text.Shaping;
+
+namespace XenoAtom.Drawing.Text;
+
+/// <summary>Collects text with its styles, and makes lines of it.</summary>
+/// <remarks>
+/// <para>
+/// Keep a builder and use it for one text after the other: it remembers the last texts and their fonts, so a text that comes again takes much less time.
+/// The text stays until <see cref="Clear"/>, so that <see cref="Build(TextLayoutOptions)"/> can make lines of another width.
+/// </para>
+/// <para>One thread at a time can use a builder. The layouts that it made do not depend on it.</para>
+/// </remarks>
+public sealed class TextLayoutBuilder : IDisposable
+{
+    /// <summary>After a text of more characters, the buffers are given back instead of kept.</summary>
+    private const int MaximumKeptLength = 1 << 16;
+
+    private readonly TextShaper _shaper = new();
+    private readonly TextContent _content = new();
+    private readonly TextAnalysis _analysis;
+    private readonly LineComposer _composer;
+    private TextDirection? _analyzedDirection;
+
+    /// <summary>Creates a builder that takes characters which a font does not have from <see cref="FontCollection.System"/>.</summary>
+    public TextLayoutBuilder()
+        : this(FontCollection.System)
+    {
+    }
+
+    /// <summary>Creates a builder.</summary>
+    /// <param name="fallback">The fonts for characters that the font of a style does not have. With <see cref="FontCollection.Empty"/>, they are shown as missing.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fallback"/> is <see langword="null"/>.</exception>
+    public TextLayoutBuilder(FontCollection fallback)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        _analysis = new TextAnalysis(_content, fallback, _shaper);
+        _composer = new LineComposer(_analysis);
+    }
+
+    internal TextShaper Shaper => _shaper;
+
+    internal TextAnalysis Analysis => _analysis;
+
+    /// <summary>Gets the number of UTF-16 units of the text. An inline box counts as one.</summary>
+    public int Length => _content.Text.Count;
+
+    /// <summary>Adds a text at the end.</summary>
+    /// <param name="text">The text. A line break or a paragraph separator in it starts a new line.</param>
+    /// <param name="style">Its style. An empty text sets the style of the line in which nothing is written yet.</param>
+    /// <returns>The builder.</returns>
+    /// <remarks>What a reader takes for one character, such as a letter and an accent, has the style of its first part.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="style"/> is <see langword="null"/>.</exception>
+    public TextLayoutBuilder Append(ReadOnlySpan<char> text, TextStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        _analyzedDirection = null;
+        _content.SetStyle(style);
+        _content.AddText(text);
+        return this;
+    }
+
+    /// <summary>Adds a place for something that is not text, such as an image. <see cref="TextLayout.Boxes"/> says where it is.</summary>
+    /// <param name="size">The size.</param>
+    /// <param name="baseline">The distance from the top of the box down to the baseline of the text. It is the height for a box that stands on the baseline.</param>
+    /// <param name="style">The style of the text around, which the height of the line depends on.</param>
+    /// <returns>The builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="style"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is negative, or a number is not finite.</exception>
+    public TextLayoutBuilder AppendBox(SizeF64 size, double baseline, TextStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        if (!(size.IsFinite && size.Width >= 0 && size.Height >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), size, "The size must be finite and not negative.");
+        }
+        if (!double.IsFinite(baseline))
+        {
+            throw new ArgumentOutOfRangeException(nameof(baseline), baseline, "The baseline must be a finite number.");
+        }
+
+        _analyzedDirection = null;
+        _content.SetStyle(style);
+        _content.Boxes.Add(new TextContent.InlineBox(_content.Text.Count, size, baseline));
+        _content.Text.Add(TextContent.BoxCharacter);
+        return this;
+    }
+
+    /// <summary>Removes the text, to start with another one.</summary>
+    /// <returns>The builder.</returns>
+    public TextLayoutBuilder Clear()
+    {
+        _analyzedDirection = null;
+        if (_content.Text.Count > MaximumKeptLength)
+        {
+            _content.Trim();
+            _analysis.Trim();
+            _composer.Trim();
+        }
+        _content.Clear();
+        return this;
+    }
+
+    /// <summary>Makes a layout whose lines end only where the text has a line break.</summary>
+    /// <returns>The layout.</returns>
+    /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
+    /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    public TextLayout Build() => Build(TextLayoutOptions.Default);
+
+    /// <summary>Makes a layout. The text stays, for a layout with other options.</summary>
+    /// <param name="options">The width of the lines and all that belongs to it.</param>
+    /// <returns>The layout.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
+    /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    public TextLayout Build(TextLayoutOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _shaper.ThrowIfDisposed(this);
+        if (_content.Styles.Count == 0)
+        {
+            throw new InvalidOperationException("The builder has no text and no style. Add a text before, which can be empty.");
+        }
+
+        if (_analyzedDirection != options.Direction)
+        {
+            _analyzedDirection = null; // Until it is done.
+            _analysis.Analyze(options.Direction);
+            _analyzedDirection = options.Direction;
+        }
+        return _composer.Compose(options);
+    }
+
+    /// <summary>Frees the memory of the native library. The layouts stay as they are.</summary>
+    public void Dispose() => _shaper.Dispose();
+}

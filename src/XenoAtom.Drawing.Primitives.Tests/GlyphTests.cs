@@ -1,0 +1,447 @@
+using XenoAtom.Drawing.Testing;
+using static XenoAtom.Drawing.Testing.InventedFont;
+
+namespace XenoAtom.Drawing.Tests;
+
+/// <summary>
+/// The contracts between a library for fonts and a renderer, tried with <see cref="InventedFont"/> and <see cref="ReferenceGlyphPainter"/>.
+/// What a painting should look like is computed here from the specification of the table <c>COLR</c>, in the units of the font.
+/// </summary>
+[TestClass]
+public sealed class GlyphTests
+{
+    private const uint Square = 1;
+    private const uint Painted = 2;
+    private const uint Other = 3;
+
+    // With a size of 100 pixels, the square covers the pixels 10 to 70 and -60 to 0.
+    private static readonly Matrix3x2F64 s_size = Matrix3x2F64.CreateScale(100);
+    private static readonly GeometryPath s_square = new PathBuilder().AddRect(new(100, 0, 700, 600)).Build();
+
+    // The glyph 0 is empty. The numbers of the other one have no rounding.
+    private static readonly IconFont s_icons = new(new PathBuilder().Build(), new PathBuilder().AddRect(new(0.125, -0.5, 0.75, 0)).Build());
+
+    private static readonly Color s_red = Color.FromLinear(1, 0, 0);
+    private static readonly Color s_blue = Color.FromLinear(0, 0.25f, 1);
+    private static readonly Color s_green = Color.FromLinear(0, 0.5f, 0, 0.5f);
+    private static readonly Color s_text = Color.FromLinear(0.5f, 0.5f, 0, 0.75f);
+
+    [TestMethod]
+    public void Run_KeepsACopy()
+    {
+        var font = CreateFont();
+        uint[] glyphs = [Square, 0, Painted, 0xFFFFFFFF];
+        PointF64[] positions = [new(0, 0), new(80, 0), new(-10, 5), new(1, 1)];
+        var run = new GlyphRun(font, 12.5, glyphs, positions);
+        glyphs[0] = 77;
+        positions[0] = new(double.NaN, 0);
+        Assert.AreSame(font, run.Source);
+        Assert.AreEqual(12.5, run.Size);
+        Assert.AreEqual(4, run.Count);
+        CollectionAssert.AreEqual(new uint[] { Square, 0, Painted, 0xFFFFFFFF }, run.Glyphs.ToArray());
+        Assert.AreEqual(new PointF64(0, 0), run.Positions[0]);
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(null!, 1, [], []));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(font, 1, [1, 2], [default]));
+        foreach (var size in new[] { 0, -0.0, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new GlyphRun(font, size, [], []));
+        }
+        Assert.AreEqual(double.Epsilon, new GlyphRun(font, double.Epsilon, [], []).Size);
+    }
+
+    [TestMethod]
+    public void Run_HasBounds()
+    {
+        // The size scales the glyph, and not its position.
+        Assert.AreEqual(new RectF64(2, -8, 112, 5), new GlyphRun(s_icons, 16, [Square, 0, Square], [new(0, 0), new(500, 500), new(100, 5)]).Bounds);
+        Assert.AreEqual(new RectF64(104, -11, 124, 5), new GlyphRun(s_icons, 32, [Square], [new(100, 5)]).Bounds);
+        Assert.AreEqual(new RectF64(2, -8, 12, 0), new GlyphRun(s_icons, 16, [Square, Square], [new(0, 0), new(double.NaN, 0)]).Bounds);
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [0, 55], [new(0, 0), new(10, 0)]).Bounds.IsEmpty);
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [], []).Bounds.IsEmpty);
+    }
+
+    [TestMethod]
+    public void Run_HasParts()
+    {
+        var run = new GlyphRun(s_icons, 16, [Square, 0, Square, 55], [new(0, 0), new(1, 0), new(200, 0), new(3, 0)]);
+        Assert.AreSame(run, run.Slice(0, 4));
+        var part = run.Slice(1, 3).Slice(1, 1);
+        CollectionAssert.AreEqual(new[] { Square }, part.Glyphs.ToArray());
+        Assert.AreEqual(new PointF64(200, 0), part.Positions[0]);
+        Assert.AreEqual(16.0, part.Size);
+        Assert.AreEqual(new RectF64(202, -8, 212, 0), part.Bounds);
+        Assert.AreEqual(0, run.Slice(4, 0).Count);
+        foreach (var (start, count) in new[] { (-1, 1), (0, 5), (5, 0), (4, 1), (1, -1), (int.MaxValue, int.MaxValue) })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => run.Slice(start, count));
+        }
+    }
+
+    [TestMethod]
+    public void Outline_IsAddedToAPath()
+    {
+        var font = CreateFont().Add(Painted, new Solid(0, 1));
+        var builder = new PathBuilder().AddRect(new(0, 0, 1, 1));
+        Assert.AreEqual(GlyphKind.Outline, font.GetKind(Square));
+        Assert.IsTrue(font.TryGetOutline(Square, builder));
+        AssertNear(new RectF64(0, -0.6, 1, 1), builder.Build().Bounds);
+
+        Assert.AreEqual(GlyphKind.Painting, font.GetKind(Painted));
+        Assert.IsFalse(font.TryGetOutline(Painted, builder));
+        Assert.AreEqual(GlyphKind.Empty, font.GetKind(uint.MaxValue));
+        Assert.IsFalse(font.TryPaint(Square, new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text)));
+    }
+
+    [TestMethod]
+    public void Outlines_OfManyGlyphsNeedOneBuilder()
+    {
+        // The second round finds the memory of the first one, so that a renderer allocates nothing for the outlines of a text.
+        var font = CreateFont();
+        var run = new GlyphRun(font, 12, Enumerable.Repeat(Square, 2000).ToArray(), new PointF64[2000]);
+        var builder = new PathBuilder();
+        AddOutlines();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        AddOutlines();
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(2000, builder.Verbs.Count(PathVerb.Move));
+
+        void AddOutlines()
+        {
+            builder.Clear();
+            foreach (var glyph in run.Glyphs)
+            {
+                if (font.GetKind(glyph) == GlyphKind.Outline && !font.GetBounds(glyph).IsEmpty)
+                {
+                    font.TryGetOutline(glyph, builder);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Layers_HaveColorsAndTheOneOfTheText()
+    {
+        // The upper half of the square is moved to the right by half of its width.
+        var half = Matrix3x2F64.CreateScale(1, 0.5) * Matrix3x2F64.CreateTranslation(300, 300);
+        var picture = Draw(new Layers(new Shape(Square, new Solid(1, 1)), new Transformed(half, new Shape(Square, new Solid(TextColor, 0.5f)))));
+        AssertColor(default, picture[5, -30]);
+        AssertColor(s_blue, picture[20, -50]);
+        AssertColor(s_blue, picture[60, -10]);
+        AssertColor(Over(s_text.WithAlpha(0.375f), s_blue), picture[60, -40]);
+        AssertColor(s_text.WithAlpha(0.375f), picture[90, -40]);
+        Assert.AreEqual(2, picture.DrawCount);
+    }
+
+    [TestMethod]
+    [DataRow(GradientSpread.Pad)]
+    [DataRow(GradientSpread.Repeat)]
+    [DataRow(GradientSpread.Reflect)]
+    public void LinearGradient_FollowsItsThirdPoint(GradientSpread spread)
+    {
+        PointF64 p0 = new(200, 100), p1 = new(500, 200), p2 = new(100, 400);
+        var stops = new (double, int, float)[] { (-0.25, 0, 1), (0.5, 1, 1), (0.5, 2, 1), (1.125, TextColor, 1) };
+        var picture = Draw(new Shape(Square, new Linear(p0, p1, p2, spread, stops)));
+        CheckPixels(picture, point =>
+        {
+            // The line through the point in the direction from p0 to p2 crosses the one from p0 to p1 here.
+            SizeF64 way = p1 - p0, turned = p2 - p0;
+            return SizeF64.Cross(point - p0, turned) / SizeF64.Cross(way, turned);
+        }, spread, stops);
+    }
+
+    [TestMethod]
+    [DataRow(GradientSpread.Pad)]
+    [DataRow(GradientSpread.Reflect)]
+    public void SweepGradient_TurnsAsInAFont(GradientSpread spread)
+    {
+        var center = new PointF64(333, 222);
+        var stops = new (double, int, float)[] { (0, 0, 1), (1, 1, 0.5f) };
+        foreach (var (start, end) in new[] { (0.0, 360.0), (45, 100), (300, -45) })
+        {
+            var picture = Draw(new Shape(Square, new Sweep(center, start, end, spread, stops)));
+            CheckPixels(picture, point =>
+            {
+                // Against the clock, where y points up.
+                var degrees = Math.Atan2(point.Y - center.Y, point.X - center.X) * 180 / Math.PI;
+                return ((degrees < 0 ? degrees + 360 : degrees) - start) / (end - start);
+            }, spread, stops);
+        }
+    }
+
+    [TestMethod]
+    public void RadialGradient_GoesFromCircleToCircle()
+    {
+        // The circles grow to the right. All of them touch two lines from (100, 300), and nothing is outside of these.
+        PointF64 c0 = new(200, 300), c1 = new(400, 300);
+        var stops = new (double, int, float)[] { (0, 0, 1), (1, 1, 1) };
+        var picture = Draw(new Shape(Square, new Radial(c0, 50, c1, 150, GradientSpread.Pad, stops)));
+        AssertColor(default, picture[12, -55]);
+        CheckPixels(picture, point =>
+        {
+            // The largest circle through the point, found by trying all of them.
+            for (var t = 10.0; t > -1; t -= 1.0 / 4096)
+            {
+                var radius = 50 + 100 * t;
+                if (radius >= 0 && (point - PointF64.Lerp(c0, c1, t)).Length <= radius)
+                {
+                    return t;
+                }
+            }
+            return double.NaN;
+        }, GradientSpread.Pad, stops, 2e-3f);
+    }
+
+    [TestMethod]
+    [DataRow(BlendMode.SourceIn)]
+    [DataRow(BlendMode.SourceOut)]
+    [DataRow(BlendMode.DestinationIn)]
+    [DataRow(BlendMode.Xor)]
+    [DataRow(BlendMode.Clear)]
+    public void Composite_SeesOnlyItsOwnBackdrop(BlendMode mode)
+    {
+        // The backdrop is the left part of the square, the source the lower part. Both are opaque. Blue is under all of it.
+        var backdrop = new Shape(Square, new Transformed(Matrix3x2F64.CreateScale(0.5, 1), new Shape(Square, new Solid(0, 1))));
+        var source = new Shape(Square, new Transformed(Matrix3x2F64.CreateScale(1, 0.5), new Shape(Square, new Solid(TextColor, 1))));
+        var picture = Draw(new Layers(new Shape(Square, new Solid(1, 1)), new Composite(source, mode, backdrop)), Color.FromLinear(1, 1, 0));
+        Color yellow = Color.FromLinear(1, 1, 0), left = s_blue, right = s_blue, both = s_blue;
+        switch (mode)
+        {
+            case BlendMode.SourceIn:
+                both = yellow;
+                break;
+            case BlendMode.SourceOut:
+                right = yellow;
+                break;
+            case BlendMode.DestinationIn:
+                both = s_red;
+                break;
+            case BlendMode.Xor:
+                (left, right) = (s_red, yellow);
+                break;
+        }
+        AssertColor(left, picture[20, -50]);
+        AssertColor(both, picture[20, -20]);
+        AssertColor(right, picture[60, -20]);
+        AssertColor(s_blue, picture[60, -50]);
+    }
+
+    [TestMethod]
+    public void RadialGradient_DoesNotPaintTheTangentOrTheTip()
+    {
+        var painter = new ReferenceGlyphPainter(new(0, 0, 2, 2), Matrix3x2F64.Identity, s_text);
+        var line = new GlyphColorLine([new(0, new(s_red)), new(1, new(s_blue))], GradientSpread.Pad);
+        painter.FillRadial(new(0.5, 0.5), 0, new(1.5, 0.5), 1, line);
+        AssertColor(default, painter[0, 1]); // No finite circle touches the tangent away from the origin.
+        AssertColor(s_blue, painter[1, 1]);
+
+        painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+        painter.FillRadial(new(0.5, 0.5), 0, new(0.5, 0.5), 1, line);
+        AssertColor(default, painter[0, 0]); // The only solution has radius zero.
+    }
+
+    [TestMethod]
+    public void Repeat_KeepsTheEndpointsOfTheDefinedInterval()
+    {
+        var painter = new ReferenceGlyphPainter(new(-1, 0, 3, 1), Matrix3x2F64.Identity, s_text);
+        var line = new GlyphColorLine([new(0, new(s_red)), new(1, new(s_blue))], GradientSpread.Repeat);
+        painter.FillLinear(new(0.5, 0), new(1.5, 0), line);
+        AssertColor(s_red, painter[-1, 0]);
+        AssertColor(s_red, painter[0, 0]);
+        AssertColor(s_blue, painter[1, 0]);
+        AssertColor(s_blue, painter[2, 0]);
+    }
+
+    [TestMethod]
+    public void Graphs_StopAtTheirCallLimit()
+    {
+        var paint = new Layers([.. Enumerable.Repeat(new Solid(0, 1), 1100)]);
+        var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), s_size, s_text);
+        Assert.IsTrue(CreateFont().Add(Painted, paint).TryPaint(Painted, painter));
+        Assert.IsLessThanOrEqualTo(1000, painter.DrawCount);
+    }
+
+    [TestMethod]
+    public void SoftLight_HasTheNumbersOfTheFormula()
+    {
+        // Red has a dark source: 0.5 - (1 - 2 * 0.25) * 0.5 * (1 - 0.5).
+        // Green has a light source over a dark color: D = ((16 * 0.125 - 12) * 0.125 + 4) * 0.125 = 0.34375, and 0.125 + 0.5 * (D - 0.125).
+        // Blue has a light source over a light color: D = 0.8, the root of 0.64, and 0.64 + 0.5 * (D - 0.64).
+        AssertColor(Color.FromLinear(0.375f, 0.234375f, 0.72f), Blend(Color.FromLinear(0.25f, 0.75f, 0.75f), Color.FromLinear(0.5f, 0.125f, 0.64f)));
+
+        // A source of one half changes nothing. A white one gives D, a black one the square.
+        AssertColor(Color.FromLinear(0.2f, 0.5f, 0.9f), Blend(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.FromLinear(0.2f, 0.5f, 0.9f)));
+        AssertColor(Color.FromLinear(0.8f, 0.34375f, 1), Blend(Color.FromLinear(1, 1, 1), Color.FromLinear(0.64f, 0.125f, 1)));
+        AssertColor(Color.FromLinear(0.25f, 0.04f, 0), Blend(Color.FromLinear(0, 0, 0), Color.FromLinear(0.5f, 0.2f, 0)));
+
+        // With alpha: 0.5 of the source, 0.8 of the destination. Alpha is 0.5 + 0.8 * 0.5 = 0.9.
+        // Red times alpha is 0.25 * 0.5 * 0.2 for the source alone, 0.5 * 0.8 * 0.5 for the destination alone, 0.375 * 0.5 * 0.8 for both: 0.375.
+        AssertColor(Color.FromLinear(0.375f / 0.9f, 0, 0, 0.9f), Blend(Color.FromLinear(0.25f, 0, 0, 0.5f), Color.FromLinear(0.5f, 0, 0, 0.8f)));
+
+        // Where one of them has nothing, the other one stays.
+        AssertColor(s_red, Blend(default, s_red));
+        AssertColor(s_red, Blend(s_red, default));
+
+        static Color Blend(Color source, Color destination)
+        {
+            var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+            painter.Fill(new GlyphColor(destination));
+            painter.PushGroup();
+            painter.Fill(new GlyphColor(source));
+            painter.PopGroup(BlendMode.SoftLight);
+            return painter[0, 0];
+        }
+    }
+
+    [TestMethod]
+    public void Clips_ApplyOnceToAGroup()
+    {
+        // The square is moved by half of a pixel, so its left edge covers half of the pixel at 10.
+        var move = Matrix3x2F64.CreateTranslation(5, 0);
+        var paint = new Transformed(move, new Shape(Square, new Composite(new Solid(0, 1), BlendMode.SourceOver, new Solid(1, 1))));
+        var picture = Draw(paint);
+        AssertColor(s_red, picture[11, -30]);
+        AssertColor(s_red.WithAlpha(0.5f), picture[10, -30]);
+    }
+
+    [TestMethod]
+    public void Graphs_CanContainThemselves()
+    {
+        var font = CreateFont()
+            .Add(Painted, new Layers(new Shape(Square, new Solid(0, 1)), new Composite(new OtherGlyph(Other), BlendMode.SourceOver, new OtherGlyph(Painted))))
+            .Add(Other, new Transformed(Matrix3x2F64.CreateScale(0.5), new Layers(new OtherGlyph(Painted), new OtherGlyph(Other))));
+        var painter = new ReferenceGlyphPainter(new(0, -8, 8, 0), Matrix3x2F64.CreateScale(10), s_text);
+        Assert.IsTrue(font.TryPaint(Painted, painter));
+        AssertColor(s_red, painter[4, -3]);
+        // The transform and the clip of the glyph, and a group for each turn of the graph. Reading a pixel checks that all are closed again.
+        Assert.IsInRange(8, 64, painter.LargestDepth, "depth");
+        Assert.IsInRange(2, 1000, painter.DrawCount, "draws");
+    }
+
+    [TestMethod]
+    public void Bitmap_InsideTheLastPixel_CannotRoundPastTheBuffer()
+    {
+        var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+        painter.DrawBitmap(GlyphBitmap.FromPixels([0, 0, 255, 255], new(1, 1), new(-1e20, -1e20, 1, 1)));
+        AssertColor(s_red, painter[0, 0]);
+    }
+
+    [TestMethod]
+    public void Bitmap_IsUpright()
+    {
+        // Red and blue in the first row, nothing and half transparent white in the second one.
+        byte[] pixels = [0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 0, 0, 128, 128, 128, 128];
+        var font = CreateFont().Add(Painted, pixels, new Size32(2, 2), new RectF64(100, 0, 700, 600));
+        AssertNear(new RectF64(0.1, -0.6, 0.7, 0), font.GetBounds(Painted));
+        var picture = new ReferenceGlyphPainter(new(0, -70, 80, 10), s_size, s_text);
+        Assert.IsTrue(font.TryPaint(Painted, picture));
+        AssertColor(Color.FromLinear(1, 0, 0), picture[20, -50]);
+        AssertColor(Color.FromLinear(0, 0, 1), picture[60, -50]);
+        AssertColor(default, picture[20, -20]);
+        AssertColor(Color.FromLinear(1, 1, 1, 128 / 255f), picture[60, -20]);
+
+        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromPixels(new byte[15], new Size32(2, 2), default));
+        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromPixels([], new Size32(0, 5), default));
+        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromPixels([], new Size32(1 << 16, 1 << 16), default));
+    }
+
+    // The example of doc/glyphs.md. Change both together.
+    [TestMethod]
+    public void Example_DoesWhatItSays()
+    {
+        var leaf = new PathBuilder().AddEllipse(new RectF64(0, 4, 24, 20)).Build();
+        var heart = new PathBuilder().AddEllipse(new RectF64(2, 0, 22, 24)).Build();
+        var icons = new IconFont(leaf, heart);
+        var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), new(70, 10)]);
+        Assert.AreEqual(new RectF64(10, 10, 114, 58), run.Bounds);
+        Assert.AreEqual(GlyphKind.Empty, icons.GetKind(2));
+        Assert.IsFalse(icons.TryGetOutline(2, new PathBuilder()));
+        Assert.IsTrue(icons.TryGetOutline(1, new PathBuilder()));
+    }
+
+    private sealed class IconFont(params GeometryPath[] icons) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => glyph < icons.Length ? GlyphKind.Outline : GlyphKind.Empty;
+
+        public override RectF64 GetBounds(uint glyph) => glyph < icons.Length ? icons[glyph].Bounds : default;
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder)
+        {
+            if (glyph >= icons.Length)
+            {
+                return false;
+            }
+            builder.AddPath(icons[glyph]);
+            return true;
+        }
+    }
+
+    private static InventedFont CreateFont() => new InventedFont(s_red, s_blue, s_green).Add(Square, s_square);
+
+    private static ReferenceGlyphPainter Draw(Paint paint) => Draw(paint, s_text);
+
+    private static ReferenceGlyphPainter Draw(Paint paint, Color textColor)
+    {
+        var painter = new ReferenceGlyphPainter(new(0, -70, 110, 10), s_size, textColor);
+        Assert.IsTrue(CreateFont().Add(Painted, paint).TryPaint(Painted, painter));
+        return painter;
+    }
+
+    // Compares the pixels inside of the square with a gradient. The offset at a point comes from the specification, in the units of the font.
+    private static void CheckPixels(ReferenceGlyphPainter picture, Func<PointF64, double> getOffset, GradientSpread spread, (double Offset, int Color, float Alpha)[] stops, float tolerance = 1e-4f)
+    {
+        var count = 0;
+        for (var y = -60; y < 0; y += 3)
+        {
+            for (var x = 10; x < 70; x += 3)
+            {
+                var offset = getOffset(new((x + 0.5) * 10, -(y + 0.5) * 10));
+                double first = stops[0].Offset, last = stops[^1].Offset;
+                if (spread != GradientSpread.Pad)
+                {
+                    while (offset < first || offset > last)
+                    {
+                        var isBefore = offset < first;
+                        offset = spread == GradientSpread.Repeat ? offset + (isBefore ? last - first : first - last) : 2 * (isBefore ? first : last) - offset;
+                    }
+                }
+                if (stops.Any(stop => Math.Abs(stop.Offset - offset) < 1e-6))
+                {
+                    continue;
+                }
+
+                var expected = default(Color);
+                if (!double.IsNaN(offset))
+                {
+                    var next = Array.FindIndex(stops, stop => stop.Offset > offset);
+                    var (from, to) = next == 0 ? (stops[0], stops[0]) : next < 0 ? (stops[^1], stops[^1]) : (stops[next - 1], stops[next]);
+                    var amount = to.Offset == from.Offset ? 0 : (float)((offset - from.Offset) / (to.Offset - from.Offset));
+                    expected = Color.FromPremultiplied(GetColor(from) * (1 - amount) + GetColor(to) * amount);
+                }
+                AssertColor(expected, picture[x, y], tolerance);
+                count++;
+            }
+        }
+        Assert.IsTrue(count > 300);
+
+        static System.Numerics.Vector4 GetColor((double Offset, int Color, float Alpha) stop)
+        {
+            var color = stop.Color switch { 0 => s_red, 1 => s_blue, 2 => s_green, _ => s_text };
+            return color.WithAlpha(color.A * stop.Alpha).ToPremultiplied();
+        }
+    }
+
+    private static Color Over(Color source, Color destination)
+        => Color.FromPremultiplied(source.ToPremultiplied() + destination.ToPremultiplied() * (1 - source.A));
+
+    private static void AssertColor(Color expected, Color actual, float tolerance = 1e-5f)
+        => Assert.IsLessThanOrEqualTo(tolerance, (expected.ToPremultiplied() - actual.ToPremultiplied()).Length(), $"Expected {expected}, but it is {actual}.");
+
+    private static void AssertNear(RectF64 expected, RectF64 actual)
+    {
+        Assert.AreEqual(expected.Left, actual.Left, 1e-12);
+        Assert.AreEqual(expected.Top, actual.Top, 1e-12);
+        Assert.AreEqual(expected.Right, actual.Right, 1e-12);
+        Assert.AreEqual(expected.Bottom, actual.Bottom, 1e-12);
+    }
+}

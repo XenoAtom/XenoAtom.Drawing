@@ -151,22 +151,11 @@ internal static class ColorKernels
         }
     }
 
-    /// <summary>Gets whether no color is transparent.</summary>
-    public static bool IsOpaque(ReadOnlySpan<Color> colors)
-    {
-        foreach (var color in colors)
-        {
-            if (color.A < 1)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     // The light that the eye sees: the second row of the matrix from the primaries of sRGB to XYZ.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float GetLuminance(Vector128<float> color) => Vector128.Dot(color, Vector128.Create(0.21263901f, 0.71516868f, 0.07219232f, 0));
+    private static float GetLuminance(Vector128<float> color)
+        // A straight alpha is not part of the color. Even multiplying it by zero would carry a NaN into the result.
+        => Vector128.Dot(color.WithElement(3, 0), Vector128.Create(0.21263901f, 0.71516868f, 0.07219232f, 0));
 
     /// <summary>Encodes linear light for sRGB and rounds it to 10 bits. <c>NaN</c> becomes 0.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -202,7 +191,10 @@ internal static class ColorKernels
         var result = new float[1025];
         for (var i = 1; i < 1024; i++)
         {
-            result[i] = (float)ToneCurve.DecodeSrgb((i - 0.5) / 1023);
+            // The first float at or above the middle, not the nearest one, which can still round down.
+            var middle = ToneCurve.DecodeSrgb((i - 0.5) / 1023);
+            var nearest = (float)middle;
+            result[i] = nearest < middle ? float.BitIncrement(nearest) : nearest;
         }
         result[1024] = float.PositiveInfinity;
         return result;

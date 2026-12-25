@@ -11,7 +11,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs plan 4, a
 
 ## Gradients
 
-Linear, radial (two circles, as SVG and Canvas have them), sweep. Any number of stops, spread modes pad, repeat and reflect, a transform of their own. Interpolation in linear light, encoded sRGB or Oklab: the paint says which one, and **the default is Oklab or encoded sRGB, not linear light**, because a gradient in linear light looks uneven. Decide with pictures, and write the reason into the docs. Dithering against bands on 8-bit targets.
+Linear, radial (two circles, as SVG and Canvas have them), sweep. Any number of stops, spread modes pad, repeat and reflect (`GradientSpread` of the primitives, which paintings of glyphs use too), a transform of their own. Interpolation in linear light, encoded sRGB or Oklab: the paint says which one, and **the default is Oklab or encoded sRGB, not linear light**, because a gradient in linear light looks uneven. Decide with pictures, and write the reason into the docs. Dithering against bands on 8-bit targets.
 
 Colors are multiplied by their alpha before they are interpolated, in the chosen space, so a transparent stop leaves no edge. Two stops at the same place are a hard change, in the order given. Two stops are computed in the shader, more stops come from rows in one texture that is shared by all gradients. A row has a fixed number of texels: when stops are too close for it, or make a hard change, the shader reads the stops themselves. A gradient without a length has a defined result.
 
@@ -33,6 +33,8 @@ Two different shapes that share an edge leave a line of the background between t
 
 ## Blend modes
 
+The type is `BlendMode` of the primitives: the paintings of glyphs have the same modes. They always blend in linear light, whatever a layer chooses. `ReferenceGlyphPainter` in the test helpers has the Porter-Duff modes, `Plus`, `Multiply` and `SoftLight`, and gets the others here.
+
 Coverage and blending are two things: with a coverage $c$, a source $S$ and the pixels below $D$, the result is $(1-c)\,D + c\,B(S,D)$. For source-over this is the same as a paint with less alpha, for others it is not: `Clear` with half coverage leaves half of the pixels below. The docs say for each mode whether it also acts outside of the shape. Porter-Duff modes use the hardware where factors for this exist (with two sources if needed). The 16 modes of CSS need the pixels below: copy only the area of the layer first. Not every target can be copied, a swapchain image may not. The schedule knows this before it records, and draws such a frame into a working target. `VK_KHR_dynamic_rendering_local_read` is a later improvement, if the measurement asks for it. In linear light, the CSS modes look different from a browser: the docs show it, and encoded blending gives the look of the web.
 
 ## Effects
@@ -48,6 +50,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
 - [ ] Blend modes and masks, each with half-covered edges.
+- [ ] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.

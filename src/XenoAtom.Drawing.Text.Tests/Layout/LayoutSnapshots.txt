@@ -1,0 +1,82 @@
+# Words and a soft hyphen
+size 83.79 x 43.58
+line 0..11, content to 10: x 0, y 0, width 73.49, height 21.79, baseline 17.1
+  > "The office" x 0, width 73.49, Noto Sans 16: 53@0 73@8.9 70@18.78 1@27.81 80@31.97 256@41.65 68@56.78 70@64.46
+  > " " x 73.49, width 4.16
+line 11..25, content to 25: x 0, y 21.79, width 83.79, height 21.79, baseline 38.9
+  > "of an af\u00ADfair." x 0, width 83.79, Noto Sans 16: 80@0 71@9.68 1@15.18 66@19.34 79@28.32 1@38.21 66@42.37 253@51.34 1@62.35 66@62.35 74@71.33 83@75.46 15@79.5
+
+# Justified
+size 90 x 65.38
+line 0..11, content to 10: x 0, y 0, width 90, height 21.79, baseline 17.1
+  > "The office" x 0, width 90, Noto Sans 16: 53@0 73@8.9 70@18.78 1@27.81 80@48.48 256@58.16 68@73.3 70@80.98
+  > " " x 90, width 4.16
+line 11..25, content to 24: x 0, y 21.79, width 84.21, height 21.79, baseline 38.9
+  > "of A. V. Toy." x 0, width 84.21, Noto Sans 16: 80@0 71@9.68 1@15.18 34@19.34 15@29.57 1@33.86 55@38.02 15@46.82 1@51.1 53@55.26 80@63.04 90@72.4 15@79.92
+line 25..28, content to 28: x 0, y 43.58, width 28.62, height 21.79, baseline 60.69
+  > "End" x 0, width 28.62, Noto Sans 16: 38@0 79@8.9 69@18.78
+
+# Mixed directions
+size 167.9 x 49.04
+line 0..22, content to 21: x 0, y 0, width 167.9, height 21.79, baseline 17.1
+  > "Hebrew " x 0, width 62.45, Noto Sans 16: 41@0 70@11.86 67@20.88 83@30.72 70@37.01 88@45.71 1@58.29
+  < ")" x 62.45, width 4.8, Noto Sans 16: 9@0
+  > "12" x 67.25, width 18.3, Noto Sans 16: 18@0 19@9.15
+  < " (" x 85.55, width 8.96, Noto Sans 16: 10@0 1@4.8
+  < "\u05E2\u05D5\u05DC\u05DD" x 94.51, width 33.6, Noto Sans Hebrew 16: 8@0 23@10.94 50@19.3 3@24.11
+  < " " x 128.11, width 4.16, Noto Sans 16: 1@0
+  < "\u05E9\u05DC\u05D5\u05DD" x 132.27, width 35.63, Noto Sans Hebrew 16: 8@0 50@10.78 23@15.6 37@23.95
+  > " " x 167.9, width 4.16
+line 22..33, content to 33: x 0, y 21.79, width 72.54, height 27.25, baseline 38.9
+  > "and " x 0, width 32.86, Noto Sans 16: 66@0 79@8.98 69@18.86 1@28.7
+  < "\u0627\u0644\u0633\u0644\u0627\u0645" x 32.86, width 35.39, Noto Naskh Arabic 16: 55@0 6@7.82 52@12.62 23@17.58 53@28.19 3@31.58
+  > "." x 68.26, width 4.29, Noto Sans 16: 15@0
+
+# Mixed directions, right to left
+size 167.9 x 49.04
+line 0..22, content to 21: x 32.1, y 0, width 167.9, height 21.79, baseline 17.1, from right to left
+  < " " x 27.94, width 4.16
+  < ")" x 32.1, width 4.8, Noto Sans 16: 9@0
+  > "12" x 36.9, width 18.3, Noto Sans 16: 18@0 19@9.15
+  < " (" x 55.2, width 8.96, Noto Sans 16: 10@0 1@4.8
+  < "\u05E2\u05D5\u05DC\u05DD" x 64.16, width 33.6, Noto Sans Hebrew 16: 8@0 23@10.94 50@19.3 3@24.11
+  < " " x 97.76, width 4.16, Noto Sans 16: 1@0
+  < "\u05E9\u05DC\u05D5\u05DD" x 101.92, width 35.63, Noto Sans Hebrew 16: 8@0 50@10.78 23@15.6 37@23.95
+  < " " x 137.55, width 4.16, Noto Sans 16: 1@0
+  > "Hebrew" x 141.71, width 58.29, Noto Sans 16: 41@0 70@11.86 67@20.88 83@30.72 70@37.01 88@45.71
+line 22..33, content to 33: x 128.45, y 21.79, width 71.55, height 27.25, baseline 38.9, from right to left
+  < "\u0627\u0644\u0633\u0644\u0627\u0645." x 128.45, width 38.69, Noto Naskh Arabic 16: 110@0 55@3.3 6@11.12 52@15.92 23@20.88 53@31.49 3@34.88
+  < " " x 167.14, width 4.16, Noto Sans 16: 1@0
+  > "and" x 171.3, width 28.7, Noto Sans 16: 66@0 79@8.98 69@18.86
+
+# Ellipsis
+size 88.11 x 43.58, truncated
+line 0..11, content to 10: x 0, y 0, width 73.49, height 21.79, baseline 17.1
+  > "The office" x 0, width 73.49, Noto Sans 16: 53@0 73@8.9 70@18.78 1@27.81 80@31.97 256@41.65 68@56.78 70@64.46
+  > " " x 73.49, width 4.16
+line 11..36, content to 22: x 0, y 21.79, width 88.11, height 21.79, baseline 38.9, ellipsis
+  > "of an affai" x 0, width 75.46, Noto Sans 16: 80@0 71@9.68 1@15.18 66@19.34 79@28.32 1@38.21 66@42.37 253@51.34 66@62.35 74@71.33
+  > added x 75.46, width 12.66, Noto Sans 16: 230@0
+
+# Marks and other fonts
+size 116.99 x 25.76
+line 0..26, content to 26: x 0, y 0, width 116.99, height 25.76, baseline 18.56
+  > "x\u0323\u0302 " x 0, width 12.62, Noto Sans 16: 89@0 438@9.01 432@4.18 1@8.46
+  > "\u0939\u093F\u0928\u094D\u0926\u0940" x 12.62, width 30.22, Noto Sans Devanagari 16: 240@0 35@4.14 72@12.64 24@17.58 10@26.08
+  > " " x 42.85, width 4.16, Noto Sans 16: 1@0
+  > "\u0E17\u0E35\u0E48" x 47.01, width 9.74, Noto Sans Thai 16: 105@0 82@9.7 40@9.7
+  > " " x 56.75, width 4.16, Noto Sans 16: 1@0
+  > "\u65E5\u672C" x 60.91, width 32, Noto Sans JP 16: 284@0 285@16
+  > " " x 92.91, width 4.16, Noto Sans 16: 1@0
+  > "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67" x 97.07, width 19.92, Noto Color Emoji 16: 49@0
+
+# Tabs, spacing and lines
+size 103.54 x 21.79
+line 0..7, content to 7: x 0, y 0, width 103.54, height 21.79, baseline 17.1
+  > "a" x 0, width 8.98, Noto Sans 16: 66@0
+  > "\u0009" x 8.98, width 41.02
+  > "b" x 50, width 9.84, Noto Sans 16: 67@0
+  > "cd e" x 59.84, width 43.7, Noto Sans 16: 68@0 69@9.68 1@21.52 70@32.68
+decoration: x 59.84, y 18.7, width 43.7, height 0.8
+decoration: x 59.84, y 11.95, width 43.7, height 0.8
+

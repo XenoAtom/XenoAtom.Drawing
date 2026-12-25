@@ -68,6 +68,7 @@ The first part is everything up to the codecs, without the GPU. Where it differs
 | `Premultiplied` means multiplied in linear light | The stack blends in linear light. Pixels that were multiplied after encoding would get wrong edges |
 | `Rgb10Srgb` is always opaque | Two bits of alpha are of no use, and GPU formats with them are for screens |
 | A profile that cannot be converted is refused by default, and `IgnoreUnsupportedProfile` takes the plain numbers | Wrong colors that nobody notices are worse than an exception with the name of the profile |
+| A profile that fits sRGB at 8 and at 10 bits is sRGB, with the exact curve | The usual file has 1024 rounded points. It means sRGB, and its rounding would get into images with 16 bits. Real files are 0.1 steps of 10 bits away, and the limit is 0.45 |
 | A damaged or truncated file gives an exception, never half of an image | One rule that is easy to test. libpng and libjpeg-turbo show what they have |
 | `MaxMemory` counts the rows in work too, and no image is wider than $2^{25}$ pixels, whatever the options | A file with one very wide row could ask for gigabytes that nobody had counted |
 | One exception, `BitmapDecodeException`, with a `BitmapDecodeError` | A program that opens files from strangers catches one type, and can still tell a limit from damage |
@@ -86,8 +87,9 @@ The first part is everything up to the codecs, without the GPU. Where it differs
 - PNG: of the 176 files of PngSuite, 162 give the samples of libpng, and the 14 damaged ones are refused. libpng reads 768 files of the encoder, with all formats, filters and four levels, and gets the same samples (with linear light, 0.1 % of them differ by one step of 65,535, at the middle between two).
 - JPEG: 50 files at 4 scales have the hash of what libjpeg-turbo decodes. The encoder writes the same bytes as `cjpeg`.
 - Colors: against the formulas in `double`, and against the colors of plan 1. The conversion of the ICC profiles that macOS has differs from SkiaSharp by one step of 255 at most. SkiaSharp ignores `cICP`, so that chunk has no second decoder.
-- Damage: random changes to valid files, with a page behind the data that must not be read. In all, 36 million changed JPEG files and 63 million changed PNG files, some decoded and most refused, without another exception or a read behind the end. The slowest took 71 ms. The first runs found two faults in PNG, which have a test now. All code without bounds checks was also read once more, line by line, with the callers that check its lengths. This found nothing.
-- Every test also runs without vectors. The paths for x64 run only in the CI.
+- Damage: random changes to valid files, with a page behind the data that must not be read. In all, 41 million changed JPEG files and 68 million changed PNG files, some decoded and most refused, without another exception or a read behind the end. The slowest took 71 ms. The first runs found two faults in PNG, which have a test now. All code without bounds checks was also read once more, line by line, with the callers that check its lengths. This found nothing.
+- Every test also runs without vectors. The CI runs them on x64 and ARM64.
+- The orchestrator and a second model (codex) have reviewed the code. The second one proved 11 faults with tests, and all are fixed: copies of a reader or a writer that ended the change of somebody else, rounding at the middle between two numbers (10 bits, half floats, the alpha), a curve that fits sRGB only at 8 bits, a NaN as the alpha, wrong exceptions for strides and options, names of profiles, a sentence of the docs, and a test that could not fail.
 
 ### Numbers
 
@@ -95,9 +97,9 @@ Apple M4 Pro, .NET 11, one thread, images of 2048 × 1365 pixels. SkiaSharp 4.15
 
 | Task | Here | SkiaSharp | Ratio | ImageSharp |
 | :--- | ---: | ---: | ---: | ---: |
-| Decode a JPEG | 5.1 | 3.4 | 1.51 | 12.0 |
+| Decode a JPEG | 4.5 | 3.3 | 1.37 | 12.0 |
 | Decode a JPEG at 1/4 of its size | 2.3 | | | |
-| Decode a JPEG with Display P3 to sRGB | 14.1 | 24.1 | 0.59 | |
+| Decode a JPEG with Display P3 to sRGB | 13.6 | 23.3 | 0.58 | |
 | Decode a PNG, photo | 16.1 | 13.6 | 1.19 | 21.9 |
 | Decode a PNG, screenshot | 2.8 | 3.6 | 0.77 | 2.6 |
 | Encode a JPEG | 9.2 | 9.0 | 1.02 | 28.5 |
@@ -110,8 +112,9 @@ Apple M4 Pro, .NET 11, one thread, images of 2048 × 1365 pixels. SkiaSharp 4.15
 
 Files: a JPEG of the photo has 255,536 bytes (SkiaSharp 231,721, with Huffman codes made for the file), a PNG 2,569,781 (2,552,999), and the window 174,859 (177,901).
 
-- Real photos: 3072 × 2048 pixels without subsampling take 22.7 ms (SkiaSharp 20.3), a progressive file 75 ms (55).
+- Real photos: 3072 × 2048 pixels without subsampling take 20.8 ms (SkiaSharp 21.0), a progressive file 76 ms (55).
 - A decoded bitmap allocates its pixels and at most 23 KB. All other buffers come from the shared pool.
+- Of the 4.5 ms for a JPEG, the bits take 1.6, the inverse transform 1.0, and enlarging and converting the colors 1.5. The transform took 1.7 before: both passes in one method had more variables than the JIT allows (512), so it kept all vectors in memory. Each pass is a method of its own now. The rest is spread over all instructions.
 - Half floats are read two pixels at a time. Loading one pixel into a part of a register made each wait for the one before: 3.6 against 0.7 ns per pixel.
 
 ## Not in this plan

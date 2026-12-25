@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Collections;
+
 namespace XenoAtom.Drawing.Text.Unicode;
 
 /// <summary>Cuts a text where its script changes, as UAX #24 advises in its section 5.</summary>
@@ -20,7 +22,7 @@ internal static class ScriptItemizer
     /// <param name="properties">Its properties.</param>
     /// <param name="boundaries">Its clusters.</param>
     /// <param name="runs">The list. It is cleared first.</param>
-    public static void Find(ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<TextBoundaries> boundaries, List<ScriptRun> runs)
+    public static void Find(ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<TextBoundaries> boundaries, ref UnsafeList<ScriptRun> runs)
     {
         runs.Clear();
         if (text.IsEmpty)
@@ -90,7 +92,7 @@ internal static class ScriptItemizer
             var common = runScripts.IsEmpty ? scripts : runScripts.Intersect(scripts);
             if (common.IsEmpty)
             {
-                runs.Add(new ScriptRun(runStart, start, GetScript(runScripts, ownScript, runs)));
+                runs.Add(new ScriptRun(runStart, start, GetScript(runScripts, ownScript, runs.AsSpan())));
                 runStart = start;
                 common = scripts;
             }
@@ -101,7 +103,7 @@ internal static class ScriptItemizer
             }
             onlyScript = first.ScriptExtensions == 0 && runScripts.Contains(first.Script) ? first.Script : UnicodeScript.Common;
         }
-        runs.Add(new ScriptRun(runStart, text.Length, runScripts.IsEmpty ? UnicodeScript.Common : GetScript(runScripts, ownScript, runs)));
+        runs.Add(new ScriptRun(runStart, text.Length, runScripts.IsEmpty ? UnicodeScript.Common : GetScript(runScripts, ownScript, runs.AsSpan())));
     }
 
     // The scripts of a cluster are those of its first character with a script, or else those of its first character that names some.
@@ -129,8 +131,8 @@ internal static class ScriptItemizer
         return (new ScriptSet(UnicodeData.GetScriptExtensions(extensions)), UnicodeScript.Common);
     }
 
-    private static UnicodeScript GetScript(ScriptSet scripts, UnicodeScript ownScript, List<ScriptRun> runs) =>
+    private static UnicodeScript GetScript(ScriptSet scripts, UnicodeScript ownScript, ReadOnlySpan<ScriptRun> runs) =>
         scripts.Contains(ownScript) ? ownScript
-        : runs.Count > 0 && scripts.Contains(runs[^1].Script) ? runs[^1].Script
+        : !runs.IsEmpty && scripts.Contains(runs[^1].Script) ? runs[^1].Script
         : scripts.First();
 }

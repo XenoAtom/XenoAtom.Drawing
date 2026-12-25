@@ -2,9 +2,10 @@ namespace XenoAtom.Drawing.Testing;
 
 /// <summary>How much of each pixel is covered, from 0 to 1.</summary>
 /// <param name="pixels">The pixels of the map.</param>
+/// <exception cref="OverflowException">The dimensions or the number of pixels do not fit in an integer.</exception>
 public sealed class CoverageMap(Rect32 pixels)
 {
-    private readonly double[] _values = new double[pixels.Width * pixels.Height];
+    private readonly double[] _values = new double[checked((pixels.Right - pixels.Left) * (pixels.Bottom - pixels.Top))];
 
     /// <summary>Gets the pixels of this map.</summary>
     public Rect32 Pixels { get; } = pixels;
@@ -16,22 +17,34 @@ public sealed class CoverageMap(Rect32 pixels)
     public double Area => _values.Sum();
 
     /// <summary>Gets the coverage of a row of pixels, from the left to the right.</summary>
-    public Span<double> GetRow(int y) => _values.AsSpan((y - Pixels.Top) * Pixels.Width, Pixels.Width);
+    /// <exception cref="ArgumentOutOfRangeException">The row is outside the map.</exception>
+    public Span<double> GetRow(int y)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(y, Pixels.Top);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, Pixels.Bottom);
+        return _values.AsSpan((y - Pixels.Top) * Pixels.Width, Pixels.Width);
+    }
 
     /// <summary>Finds the pixel where another map of the same size differs most.</summary>
     public (double Difference, Point32 Pixel) FindLargestDifference(CoverageMap other)
     {
         CheckSize(other);
-        var index = 0;
+        var largest = 0.0;
+        var pixel = Pixels.TopLeft;
         for (var i = 0; i < _values.Length; i++)
         {
-            // A difference that is NaN is the largest one.
-            if (!(Math.Abs(_values[i] - other._values[i]) <= Math.Abs(_values[index] - other._values[index])))
+            var difference = Math.Abs(_values[i] - other._values[i]);
+            if (difference > largest || double.IsNaN(difference))
             {
-                index = i;
+                largest = difference;
+                pixel = new(Pixels.Left + i % Pixels.Width, Pixels.Top + i / Pixels.Width);
+                if (double.IsNaN(difference))
+                {
+                    break;
+                }
             }
         }
-        return (Math.Abs(_values[index] - other._values[index]), new(Pixels.Left + index % Pixels.Width, Pixels.Top + index / Pixels.Width));
+        return (largest, pixel);
     }
 
     /// <summary>Writes a picture: what is covered is black.</summary>

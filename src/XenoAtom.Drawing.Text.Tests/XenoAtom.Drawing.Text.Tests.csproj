@@ -3,6 +3,7 @@
     <RootNamespace>XenoAtom.Drawing.Text.Tests</RootNamespace>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,9 +14,12 @@
   <ItemGroup>
     <!-- The files of Unicode, which the generator of the tables reads too -->
     <None Include="..\..\eng\unicode\data\*.br" LinkBase="Unicode\Data" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Layout\*.txt;Shaping\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Reads the bitmaps of emoji -->
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
   </ItemGroup>

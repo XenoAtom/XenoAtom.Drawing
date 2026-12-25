@@ -13,8 +13,9 @@ internal partial struct StrokeOutline
     // The most pieces that the density asks for.
     private const int MaxPiecesPerCurve = PathFlattener.MaxLinesPerCurve / 2;
 
-    // A curve gets twice the pieces that it asks for, and these for its cusps. The rest is not checked any more. Rounding errors can make that
-    // necessary, if the coordinates are much larger than the curve.
+    // A curve can have many times the pieces that it asks for, and these for its cusps. A few need them where a bend is about as tight as the
+    // stroke. The rest is not checked any more, because rounding errors can make all checks fail, if the coordinates are much larger than the
+    // curve.
     private const int SparePieceCount = 256;
 
     // A cubic curve turns by less than this. Rounding errors can turn it more often.
@@ -32,6 +33,17 @@ internal partial struct StrokeOutline
     [SkipLocalsInit]
     public void AddCurve(in StrokeCurve curve)
     {
+        // From the start to hiddenEnd, nobody sees the curve. From there to seenEnd, somebody can.
+        double hiddenEnd = 0, seenEnd = 1, viewStep = 1;
+        if (_lists.View.IsLimited)
+        {
+            (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, 0, ref viewStep);
+            if (hiddenEnd >= 1)
+            {
+                SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
+                return;
+            }
+        }
         StartSegment(curve.StartTangent, false);
 
         // Between two ribs, the curve bends only to one side.
@@ -52,12 +64,28 @@ internal partial struct StrokeOutline
         var rib = new Rib { Point = curve.Start, Tangent = curve.StartTangent, Speed = curve.X1, Bend = curve.X2 * 2 };
         var third = curve.X3 * 6;
         var t0 = 0.0;
-        var sparePieceCount = 2 * pieceCount + SparePieceCount;
+        var sparePieceCount = Math.Min(16 * pieceCount, 2 * MaxPiecesPerCurve) + SparePieceCount;
         _turnLeft = LargestTurn;
         int stop = 0, sample = 0;
         double before = 0, density = densities[0];
         for (var i = 1; i <= pieceCount; i++)
         {
+            if (t0 >= seenEnd && seenEnd < 1)
+            {
+                (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, t0, ref viewStep);
+                if (hiddenEnd >= 1)
+                {
+                    SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
+                    return;
+                }
+            }
+            var isHidden = hiddenEnd > t0;
+            if (isHidden)
+            {
+                // To the last rib that is still hidden, or one before it.
+                i = Math.Max(i, GetPieceIndex(densities[..sampleCount], pieceCount / sum, hiddenEnd) - 1);
+            }
+
             var target = 1.0;
             if (i < pieceCount)
             {
@@ -72,6 +100,24 @@ internal partial struct StrokeOutline
                 {
                     continue;
                 }
+            }
+
+            if (isHidden && target <= hiddenEnd)
+            {
+                rib = GetRib(curve, target, out var isTurning);
+                SkipTo(rib.Point, isTurning ? -rib.Tangent : rib.Tangent);
+                if (IsDone)
+                {
+                    return;
+                }
+                rib.Tangent = _tangent;
+                StartPart();
+                t0 = target;
+                while (stops[stop] <= t0)
+                {
+                    stop++;
+                }
+                continue;
             }
 
             while (t0 < target)
@@ -114,19 +160,33 @@ internal partial struct StrokeOutline
         _end = curve.End;
     }
 
+    // The last piece that ends before a place, from the same densities as in AddCurve.
+    private static int GetPieceIndex(ReadOnlySpan<float> densities, double piecesPerDensity, double t)
+    {
+        var place = t * densities.Length;
+        var sample = Math.Min((int)place, densities.Length - 1);
+        var part = densities[sample] * (place - sample);
+        for (var i = 0; i < sample; i++)
+        {
+            part += densities[i];
+        }
+        return (int)(part * piecesPerDensity);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Rib GetRib(in StrokeCurve curve, double t, out bool isStop)
     {
         isStop = false;
-        SizeF64 speed = curve.GetSpeed(t), bend = curve.GetBend(t);
+        var bend = curve.GetBend(t);
         if (t >= 1)
         {
-            return new Rib { Point = curve.End, Tangent = curve.EndTangent, Speed = speed, Bend = bend };
+            return new Rib { Point = curve.End, Tangent = curve.EndTangent, Speed = curve.EndSpeed, Bend = bend };
         }
 
+        var speed = curve.GetSpeed(t);
         var speed2 = speed.LengthSquared;
         isStop = StrokeCurve.IsStop(speed2, bend);
-        var tangent = isStop || speed2 == 0 ? curve.GetTangent(t, true) : speed * (1 / Math.Sqrt(speed2));
+        var tangent = isStop || speed2 < 1e-300 ? curve.GetTangent(t, true) : speed * (1 / Math.Sqrt(speed2));
         return new Rib { Point = curve.GetPoint(t), Tangent = tangent, Speed = speed, Bend = bend };
     }
 
@@ -196,7 +256,7 @@ internal partial struct StrokeOutline
                 // difference between 1 and the radius of the stroke divided by that of the bend.
                 double least = 1 - _radius * largestBend / leastSpeed3, largest = 1 - _radius * leastBend / largestSpeed3;
                 var way = step * largestSpeed;
-                var edge = double.MinNative(way * double.MaxNative(Math.Abs(least), Math.Abs(largest)), way + 1.2 * turnWay.Length);
+                var edge = double.MinNative(way * double.MaxNative(Math.Abs(least), Math.Abs(largest)), way + GetTurnLengthBound(turnWay));
                 if (!(edge <= 2 * _tolerance))
                 {
                     return false;
@@ -210,11 +270,24 @@ internal partial struct StrokeOutline
         if (distance0 < reach || SizeF64.Dot(chord, from.Tangent) < reach)
         {
             var toCrossing = GetNormal(from.Tangent) * (-side * distance0 / reach);
-            var second0 = SizeF64.Dot(toCrossing, third) - 3 * SizeF64.Dot(from.Speed, from.Bend);
-            var second1 = SizeF64.Dot(toCrossing - chord, third) - 3 * SizeF64.Dot(to.Speed, to.Bend);
-            return step * step * 0.125 * double.MaxNative(Math.Abs(second0), Math.Abs(second1)) <= _tolerance * leastSpeed;
+            var second0 = GetCrossingBendBound(toCrossing, from.Speed, from.Bend, third, step);
+            var second1 = GetCrossingBendBound(toCrossing - chord, to.Speed, to.Bend, third, -step);
+            return step * step * 0.125 * double.MaxNative(second0, second1) <= _tolerance * leastSpeed;
         }
         return true;
+    }
+
+    // The longest way of the end of a rib that turns with a radius of 1, by the way between its first and last place. The turn goes one way,
+    // and is at most half of a circle.
+    internal static double GetTurnLengthBound(SizeF64 turnWay) => (Math.PI / 2) * turnWay.Length;
+
+    // How far the ribs are from the crossing X depends on (X - p) · p', which is 0 at both ends. Its second derivative is a cubic curve, which
+    // stays below the largest of its four control values. This gives the one at an end, and the one beside it.
+    internal static double GetCrossingBendBound(SizeF64 offset, SizeF64 speed, SizeF64 bend, SizeF64 third, double step)
+    {
+        var second = SizeF64.Dot(offset, third) - 3 * SizeF64.Dot(speed, bend);
+        var derivative = -4 * SizeF64.Dot(speed, third) - 3 * bend.LengthSquared;
+        return double.MaxNative(Math.Abs(second), Math.Abs(second + step / 3 * derivative));
     }
 
     // Proves that both ends of the rib stay near to the line between their first and their last place, which is the chord plus the way of the
@@ -271,11 +344,18 @@ internal partial struct StrokeOutline
     // Where the curve starts to bend to the other side: the roots of d1 × d2, in order. At a cusp, both are the same.
     private static int GetInflections(in StrokeCurve curve, Span<double> result)
     {
+        if (curve.IsOneBend)
+        {
+            return 0;
+        }
         SizeF64 x1 = curve.X1, x2 = curve.X2, x3 = curve.X3;
         double a = SizeF64.Cross(x1, x2), b = 3 * SizeF64.Cross(x1, x3), c = 3 * SizeF64.Cross(x2, x3);
         var discriminant = b * b - 4 * a * c;
         double first, second;
-        if (Math.Abs(discriminant) <= 1e-12 * b * b)
+
+        // One place, whose discriminant is a little below 0 by rounding. Two places stay two, however near they are: the curve can turn much
+        // between them.
+        if (discriminant <= 0 && -discriminant <= 1e-12 * b * b)
         {
             first = second = -0.5 * b / c;
         }
@@ -293,14 +373,13 @@ internal partial struct StrokeOutline
             return 0;
         }
 
-        // Not at the ends, where a tiny piece would have no use.
-        const double Least = 1e-6;
+        // Also next to the ends of the curve, where a tiny piece can turn a wide rib.
         var count = 0;
-        if (first > Least && first < 1 - Least)
+        if (first > 0 && first < 1)
         {
             result[count++] = first;
         }
-        if (second > first && second > Least && second < 1 - Least)
+        if (second > first && second > 0 && second < 1)
         {
             result[count++] = second;
         }

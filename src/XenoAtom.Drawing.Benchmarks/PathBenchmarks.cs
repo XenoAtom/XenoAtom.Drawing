@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using BenchmarkDotNet.Attributes;
 using SkiaSharp;
 
@@ -90,6 +92,81 @@ public class StrokeBenchmarks
     }
 }
 
+/// <summary>Makes the outline of large drawings, all of it and only for a view of 2000 × 1000 pixels in its middle.</summary>
+public class StrokeViewBenchmarks
+{
+    private GeometryPath _path = GeometryPath.Empty;
+    private Stroke _stroke;
+    private RectF64 _view;
+
+    [Params("LargeChart", "LargeMap", "LargeCircle")]
+    public string Path { get; set; } = "";
+
+    [Params("Solid", "Dashed")]
+    public string Style { get; set; } = "";
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _path = PathData.Create(Path);
+
+        // With shorter dashes, the chart has so many that it is solid without a view.
+        _stroke = Style == "Solid" ? new(2) : new(2) { Dashes = [40, 20] };
+        var center = Path == "LargeCircle" ? new PointF64(_path.Bounds.Left, _path.Bounds.Center.Y) : _path.Bounds.Center;
+        _view = new RectF64(center - new SizeF64(1000, 500), new SizeF64(2000, 1000));
+    }
+
+    [Benchmark(Baseline = true)]
+    public double Everything()
+    {
+        var sink = new SumSink();
+        PathStroker.Stroke(_path, _stroke, Matrix3x2F64.Identity, PathFlattener.DefaultTolerance, ref sink);
+        return sink.Sum;
+    }
+
+    [Benchmark]
+    public double View()
+    {
+        var sink = new SumSink();
+        PathStroker.Stroke(_path, _stroke, Matrix3x2F64.Identity, PathFlattener.DefaultTolerance, _view, ref sink);
+        return sink.Sum;
+    }
+}
+
+/// <summary>Reads and writes the path data of SVG. The numbers have two decimals, as in most files.</summary>
+public class SvgPathBenchmarks
+{
+    private GeometryPath _path = GeometryPath.Empty;
+    private SKPath _skiaPath = new();
+    private string _text = "";
+
+    [Params("Icon", "Text32", "Cubics", "Polyline")]
+    public string Path { get; set; } = "";
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _text = Path == "Icon" ? "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z" : WithTwoDecimals(PathData.Create(Path));
+        _path = GeometryPath.Parse(_text);
+        _skiaPath = PathData.ToSkia(_path);
+    }
+
+    [Benchmark(Baseline = true)]
+    public GeometryPath Parse() => GeometryPath.Parse(_text);
+
+    [Benchmark]
+    public void SkiaParse() => SKPath.ParseSvgPathData(_text)!.Dispose();
+
+    [Benchmark]
+    public string Write() => _path.ToSvgString();
+
+    [Benchmark]
+    public string SkiaWrite() => _skiaPath.ToSvgPathData();
+
+    private static string WithTwoDecimals(GeometryPath path)
+        => Regex.Replace(path.ToSvgString(), @"[-+.\dE]+", number => double.Parse(number.ValueSpan, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture));
+}
+
 /// <summary>The cheapest sink that still needs all lines.</summary>
 internal struct SumSink : ILineSink
 {
@@ -101,6 +178,74 @@ internal struct SumSink : ILineSink
 
     public void EndContour(bool isClosed)
     {
+    }
+}
+
+/// <summary>Finds out for 256 points, spread over the bounds, whether they are inside. SkiaSharp does the same.</summary>
+public class HitTestBenchmarks
+{
+    private const int PointCount = 256;
+    private readonly PointF64[] _points = new PointF64[PointCount];
+    private GeometryPath _path = GeometryPath.Empty;
+    private SKPath _skiaPath = new();
+
+    [Params("Rect", "Circle", "Text32", "Cubics", "Polyline")]
+    public string Path { get; set; } = "";
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _path = PathData.Create(Path);
+        _skiaPath = PathData.ToSkia(_path);
+        var random = new Random(1);
+        var bounds = _path.Bounds;
+        for (var i = 0; i < PointCount; i++)
+        {
+            _points[i] = bounds.TopLeft + new SizeF64(random.NextDouble() * bounds.Width, random.NextDouble() * bounds.Height);
+        }
+    }
+
+    [Benchmark(Baseline = true, OperationsPerInvoke = PointCount)]
+    public int Contains()
+    {
+        var count = 0;
+        foreach (var point in _points)
+        {
+            count += _path.Contains(point, FillRule.NonZero) ? 1 : 0;
+        }
+        return count;
+    }
+
+    [Benchmark(OperationsPerInvoke = PointCount)]
+    public int Skia()
+    {
+        var count = 0;
+        foreach (var point in _points)
+        {
+            count += _skiaPath.Contains((float)point.X, (float)point.Y) ? 1 : 0;
+        }
+        return count;
+    }
+
+    [Benchmark(OperationsPerInvoke = PointCount)]
+    public int StrokeContains()
+    {
+        var count = 0;
+        var stroke = new Stroke(5);
+        foreach (var point in _points)
+        {
+            count += _path.StrokeContains(point, stroke) ? 1 : 0;
+        }
+        return count;
+    }
+
+    // Skia has no method for it: this makes the whole outline once for each point.
+    [Benchmark]
+    public bool SkiaStroke()
+    {
+        using var paint = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 5 };
+        using var outline = paint.GetFillPath(_skiaPath);
+        return outline.Contains((float)_points[0].X, (float)_points[0].Y);
     }
 }
 
@@ -116,6 +261,9 @@ internal static class PathData
         "Text32" => CreateText(32),
         "Cubics" => CreateCubics(),
         "Polyline" => CreatePolyline(),
+        "LargeChart" => CreateLargeChart(),
+        "LargeMap" => CreateLargeMap(),
+        "LargeCircle" => new PathBuilder().AddEllipse(new(0, 0, 200_000, 200_000)).Build(),
         _ => throw new ArgumentException($"There is no path {name}.", nameof(name)),
     };
 
@@ -148,6 +296,38 @@ internal static class PathData
             }
         }
         return result.Detach();
+    }
+
+    // 100,000 points, one every two pixels.
+    private static GeometryPath CreateLargeChart()
+    {
+        var random = new Random(1);
+        var builder = new PathBuilder().MoveTo(new(0, 500));
+        for (var i = 1; i < 100_000; i++)
+        {
+            builder.LineTo(new(i * 2, random.Next(400, 600)));
+        }
+        return builder.Build();
+    }
+
+    // 2000 closed contours of 20 curves, spread over 20,000 × 20,000 pixels.
+    private static GeometryPath CreateLargeMap()
+    {
+        var random = new Random(1);
+        var builder = new PathBuilder();
+        for (var i = 0; i < 2000; i++)
+        {
+            var corner = new PointF64(random.Next(20_000), random.Next(20_000));
+            builder.MoveTo(corner);
+            for (var j = 0; j < 20; j++)
+            {
+                builder.CubicTo(Next(), Next(), Next());
+            }
+            builder.Close();
+
+            PointF64 Next() => corner + new SizeF64(random.Next(200), random.Next(200));
+        }
+        return builder.Build();
     }
 
     // 1000 curves in a box of 300 pixels.

@@ -11,7 +11,10 @@ namespace XenoAtom.Drawing.Helpers;
 /// </remarks>
 internal readonly struct Arc
 {
-    private const double MaxCurveAngle = Math.PI / 4;
+    /// <summary>The number of curves of a whole turn.</summary>
+    public const int MaxCurveCount = 8;
+
+    private const double MaxCurveAngle = 2 * Math.PI / MaxCurveCount;
 
     // The point for an angle is the center + axisX * cos + axisY * sin. The center itself is never needed: it can be so far away that the
     // points would lose their precision.
@@ -29,7 +32,7 @@ internal readonly struct Arc
         _sweepAngle = sweepAngle;
 
         // Without the small factor, a rounding error could cut a quarter of a turn into three. NaN gives one curve, which has it too.
-        CurveCount = sweepAngle == 0 ? 0 : Math.Clamp((int)Math.Ceiling(Math.Abs(sweepAngle) / MaxCurveAngle * (1 - 1e-9)), 1, 8);
+        CurveCount = sweepAngle == 0 ? 0 : Math.Clamp((int)Math.Ceiling(Math.Abs(sweepAngle) / MaxCurveAngle * (1 - 1e-9)), 1, MaxCurveCount);
     }
 
     public PointF64 Start { get; }
@@ -50,9 +53,23 @@ internal readonly struct Arc
         // Half of the way from the end to the start, seen by a circle with a radius of 1.
         var (sin, cos) = Matrix3x2F64.SinCos(rotation);
         var half = (start - end) * 0.5;
-        var x = (half.Width * cos + half.Height * sin) / radiusX;
-        var y = (half.Height * cos - half.Width * sin) / radiusY;
+        var alongX = half.Width * cos + half.Height * sin;
+        var alongY = half.Height * cos - half.Width * sin;
+        var x = alongX / radiusX;
+        var y = alongY / radiusY;
         var length = double.Hypot(x, y);
+        if (double.IsInfinity(length))
+        {
+            // The ellipse is so small that the factor below would be infinite. It grows by a power of 2 before.
+            var shiftX = alongX == 0 ? 0 : Math.ILogB(Math.Abs(alongX)) - Math.ILogB(radiusX);
+            var shiftY = alongY == 0 ? 0 : Math.ILogB(Math.Abs(alongY)) - Math.ILogB(radiusY);
+            var shift = Math.Max(shiftX, shiftY) - 2;
+            radiusX = Math.ScaleB(radiusX, shift);
+            radiusY = Math.ScaleB(radiusY, shift);
+            x = alongX / radiusX;
+            y = alongY / radiusY;
+            length = double.Hypot(x, y);
+        }
         if (length > 1)
         {
             // The ellipse is too small, so it grows until the two points are on opposite sides.
@@ -89,6 +106,12 @@ internal readonly struct Arc
         var (sin, cos) = Matrix3x2F64.SinCos(rotation);
         SizeF64 axisX = new(radiusX * cos, radiusX * sin), axisY = new(-radiusY * sin, radiusY * cos);
         var (startSin, startCos) = Matrix3x2F64.SinCos(startAngle);
+
+        // A step would vanish in a huge angle. The direction counts, not the number of turns.
+        if (Math.Abs(startAngle) > Math.Tau)
+        {
+            startAngle = Math.Atan2(startSin, startCos);
+        }
         var start = center + axisX * startCos + axisY * startSin;
         if (Math.Abs(sweepAngle) >= 2 * Math.PI)
         {

@@ -43,6 +43,47 @@ public sealed class GeometryPath
     /// <summary>Gets a path without contours.</summary>
     public static GeometryPath Empty { get; } = new([], []);
 
+    /// <summary>Reads a path in the syntax of SVG, the text of the attribute <c>d</c>, such as <c>M0 50Q50 0 100 50Z</c>.</summary>
+    /// <param name="text">The text. An empty one gives an empty path.</param>
+    /// <remarks>
+    /// All commands of SVG 2 are there. Lines and curves stay what they are, and arcs become the curves of <see cref="PathBuilder.ArcTo"/>.
+    /// The time grows only with the length of the text.
+    /// </remarks>
+    /// <exception cref="FormatException">There is an error. The message says where, and what should be there.</exception>
+    public static GeometryPath Parse(ReadOnlySpan<char> text)
+    {
+        var builder = new PathBuilder();
+        var reader = new SvgPathReader(text, builder);
+        return reader.TryRead() ? builder.Build() : throw new FormatException(reader.GetErrorMessage());
+    }
+
+    /// <summary>Reads a path in the syntax of SVG, as <see cref="Parse"/> does, but without an exception.</summary>
+    /// <param name="text">The text. An empty one gives an empty path.</param>
+    /// <param name="path">
+    /// The path. If there is an error, it is everything before it: SVG draws that, so a program that shows files does not have to look at the
+    /// result.
+    /// </param>
+    /// <returns><c>false</c> if there is an error.</returns>
+    public static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path) => TryParse(text, out path, out _);
+
+    /// <summary>Reads a path in the syntax of SVG, as <see cref="Parse"/> does, and says where the first error is.</summary>
+    /// <param name="text">The text. An empty one gives an empty path.</param>
+    /// <param name="path">The path. If there is an error, it is everything before it, which is what SVG draws.</param>
+    /// <param name="errorPosition">
+    /// The index in the text of the first character that cannot be there, or of the number that is too large. It is the length of the text if
+    /// something is missing at its end, and -1 without an error.
+    /// </param>
+    /// <returns><c>false</c> if there is an error.</returns>
+    public static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path, out int errorPosition)
+    {
+        var builder = new PathBuilder();
+        var reader = new SvgPathReader(text, builder);
+        var isValid = reader.TryRead();
+        path = builder.Build();
+        errorPosition = isValid ? -1 : reader.Position;
+        return isValid;
+    }
+
     /// <summary>
     /// Gets a comparer for paths with the same verbs and exactly the same points. It is for a dictionary or a cache that finds a path that was
     /// made again.
@@ -145,6 +186,41 @@ public sealed class GeometryPath
         return isEllipse;
     }
 
+    /// <summary>Returns whether a point is inside of the filled path.</summary>
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    /// <param name="fillRule">What is inside where contours cross or contain each other.</param>
+    /// <remarks>
+    /// The curves themselves decide, not lines that are near them. Edges belong to a path as they do to a <see cref="RectF64"/>: the left and
+    /// the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
+    /// </remarks>
+    public bool Contains(PointF64 point, FillRule fillRule)
+    {
+        if (!Bounds.Contains(point))
+        {
+            return false;
+        }
+        var winding = PathWinding.GetWinding(_verbs, _points, point);
+        return fillRule == FillRule.EvenOdd ? (winding & 1) != 0 : winding != 0;
+    }
+
+    /// <summary>Returns whether a point is on the line of a stroke, with its joins, its caps and its dashes.</summary>
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    /// <param name="stroke">What the line looks like. To find a thin line near a pointer, use a wider one, without dashes.</param>
+    /// <remarks>
+    /// This is what <see cref="PathStroker"/> draws, with a tolerance of 1/4096 of the width. Only the part of the outline that is near the
+    /// point is made, so this is fast for a long path too.
+    /// </remarks>
+    public bool StrokeContains(PointF64 point, in Stroke stroke)
+    {
+        if (!point.IsFinite || !(stroke.Width > 0 && double.IsFinite(stroke.Width)))
+        {
+            return false;
+        }
+        var counter = new WindingCounter(point);
+        PathStroker.Stroke(this, stroke, Matrix3x2F64.Identity, Math.Max(stroke.Width / 4096, double.Epsilon), new RectF64(point, point), ref counter);
+        return counter.Winding != 0;
+    }
+
     /// <summary>Makes a path with transformed points.</summary>
     /// <param name="matrix">What to do with the points.</param>
     /// <returns>A new path, or this one if the matrix changes nothing.</returns>
@@ -158,6 +234,13 @@ public sealed class GeometryPath
         matrix.Transform(_points, points);
         return new(_verbs, points);
     }
+
+    /// <summary>Writes the path in the syntax of SVG, for the attribute <c>d</c>, such as <c>M0 50Q50 0 100 50Z</c>.</summary>
+    /// <returns>
+    /// The text, the same in every culture. <see cref="Parse"/> makes a path with exactly the same verbs and points of it. A path that is not
+    /// finite draws nothing, so its text is empty.
+    /// </returns>
+    public string ToSvgString() => SvgPathWriter.Write(this);
 
     private sealed class Comparer : IEqualityComparer<GeometryPath>
     {

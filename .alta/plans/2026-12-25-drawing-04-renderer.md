@@ -76,7 +76,9 @@ flowchart LR
 - `CommandBuffer.CurrentRecording` costs 1.3 ns, and `RecordingToken.IsReleased` 0.36 ns. A token stays unreleased until its command buffer begins again, is reset or is disposed.
 - On this Mac, `VK_DRIVER_FILES` must name KosmicKrisp, because an old MoltenVK is installed.
 
-**Bitmaps** (plan 7): `Bitmap.Encode` writes the golden images, and `Bitmap.Decode` reads them.
+**Bitmaps** (plan 7, `doc/images.md`): `Bitmap.Encode` writes the golden images, and `Bitmap.Decode` reads them.
+
+**Glyphs** (plan 2, `doc/glyphs.md`) are drawn in plan 6. For the atlas of this plan, the rules for a renderer matter now: a source is identified by its reference and held weakly, and the key of kept pixels has the whole scale on the screen, not the size of the run.
 
 ## Steps
 

@@ -92,6 +92,154 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void Reference_AStationaryPointIsNotAlwaysACusp()
+    {
+        // At the middle both derivatives vanish, but the path keeps going straight.
+        var path = new PathBuilder().MoveTo(default).CubicTo(new(10, 0), default, new(10, 0)).Build();
+        var reference = new StrokeReference(path, new Stroke(2), Matrix3x2F64.Identity, 0.01);
+        Assert.IsTrue(reference.GetPoints().All(point => point.IsFinite));
+        Assert.AreEqual(20, reference.ToRasterizer().GetArea(FillRule.NonZero), 1e-9);
+    }
+
+    [TestMethod]
+    [DataRow(0.05, false)]
+    [DataRow(0.001, false)]
+    [DataRow(0.05, true)]
+    [DataRow(5e-7, true)]
+    public void AShortTurn_CanMoveTheEdgeOfAWideStroke(double a, bool reference)
+    {
+        // The derivative is (a² + t², 2at). It starts almost at rest, turns 45° at a, then turns back.
+        var path = new PathBuilder().MoveTo(default).CubicTo(new(a * a / 3, 0), new(2 * a * a / 3, a / 3), new(1.0 / 3 + a * a, a)).Build();
+        var stroke = new Stroke(20);
+        var point = new PointF64(3, -5);
+        var outside = new PointF64(-5, -5);
+        if (reference)
+        {
+            var expected = new StrokeReference(path, stroke, Matrix3x2F64.Identity, 0.006);
+            Assert.IsTrue(expected.Contains(point));
+            Assert.IsFalse(expected.Contains(outside));
+        }
+        else
+        {
+            var actual = GetOutline(path, stroke, Matrix3x2F64.Identity, 3e-4).ToRasterizer();
+            Assert.IsTrue(actual.GetWinding(point) > 0);
+            Assert.AreEqual(0, actual.GetWinding(outside));
+        }
+    }
+
+    [TestMethod]
+    public void TheCrossingBend_CanBeLargestBetweenTheRibs()
+    {
+        // For -1 <= t <= 1, p(t) = (t - t³/5, c t²/2). The ribs at both ends cross at (0, c/2 + 0.32/c).
+        // The second derivative of (crossing - p) · p' is 2.4 (t - t³): zero at both ends, 0.9 at t = 0.5.
+        var c = Math.Sqrt(0.8);
+        var left = StrokeOutline.GetCrossingBendBound(new(0.8, 0.32 / c), new(0.4, -c), new(1.2, c), new(-1.2, 0), 2);
+        var right = StrokeOutline.GetCrossingBendBound(new(-0.8, 0.32 / c), new(0.4, c), new(-1.2, c), new(-1.2, 0), -2);
+        Assert.IsTrue(Math.Max(left, right) >= 0.9);
+    }
+
+    [TestMethod]
+    public void ASharpTurn_CanBeMuchLongerThanItsChord()
+    {
+        // Both tangents still point along the chord by more than the required cosine of 0.1.
+        var angle = 2 * Math.Acos(0.11);
+        var chord = new SizeF64(2 * Math.Sin(angle / 2), 0);
+        Assert.IsTrue(StrokeOutline.GetTurnLengthBound(chord) >= angle);
+    }
+
+    [TestMethod]
+    public void CloseInflections_CanTurnInBothDirections()
+    {
+        // With s = t - 0.5 the derivative is (a² + s², 2as). The two turns are only 2a apart.
+        const double a = 1e-7;
+        var path = new PathBuilder().MoveTo(default).CubicTo(new((0.25 + a * a) / 3, -a / 3), new(2 * a * a / 3, -a / 3), new(1.0 / 12 + a * a, 0)).Build();
+        var stroke = new Stroke(20);
+        var actual = GetOutline(path, stroke, Matrix3x2F64.Identity, 0.6).ToRasterizer();
+        Assert.IsTrue(actual.GetWinding(new(3, -5)) > 0);
+        Assert.IsTrue(actual.GetWinding(new(-3, -5)) > 0);
+        Assert.AreEqual(0, actual.GetWinding(new(6, -3)));
+    }
+
+    [TestMethod]
+    public void AControlPointAtAnEnd_CoversWhatTheReferenceCovers()
+    {
+        // The curve stops at that end. With numbers that are not whole, a rounding error can look like a turn back just before.
+        var random = new RandomNumbers(21);
+        for (var round = 0; round < 300; round++)
+        {
+            var size = Math.ScaleB(1, random.NextInt(10));
+            PointF64 Next() => new(random.Next(0, size), random.Next(0, size));
+            PointF64 start = Next(), control = Next(), end = Next();
+            var path = new PathBuilder().MoveTo(start).CubicTo(round % 3 == 0 ? start : control, round % 3 == 1 ? control : end, end).CubicTo(control, start, start).Build();
+            var stroke = NextStroke(random, size);
+            Check(path, round % 2 == 0 ? stroke : stroke with { Dashes = [size * random.Next(0.1, 0.5)] }, Matrix3x2F64.Identity, Tolerance, random, $"Round {round} of size {size}");
+        }
+
+        // A fuzzer found this. The error put the turn back at 1 - 1e-8, and the outline had a half circle too much.
+        var found = new PathBuilder().MoveTo(new(22.151964987698925, 28.818184702106837))
+            .CubicTo(new(0.51489131176606351, 15.283799580896179), new(0.54117645348477017, 31.351397797163294), new(0.54117645348477017, 31.351397797163294)).Build();
+        foreach (var tolerance in new[] { Tolerance, Tolerance / 4 })
+        {
+            Check(found, new Stroke(120.08523550261056), Matrix3x2F64.Identity, tolerance, random, "Found");
+        }
+    }
+
+    [TestMethod]
+    public void ABendThatNeedsManyPieces_KeepsAFineTolerance()
+    {
+        // With a tolerance of 0.0001, the inner side needs many times the pieces that the density of the curve asks for. When there were not
+        // enough, edges were 5 units away.
+        var path = new PathBuilder().MoveTo(new(71.8, 91)).CubicTo(new(72.2, 94.4), new(69.5, 19.7), new(71.4, 77.5)).Build();
+        var stroke = new Stroke(34.5);
+        var coarse = GetOutline(path, stroke, Matrix3x2F64.Identity, 0.02).ToRasterizer();
+        var fine = GetOutline(path, stroke, Matrix3x2F64.Identity, 0.0001).ToRasterizer();
+        for (var y = 0; y < 120; y++)
+        {
+            for (var x = 40; x < 105; x++)
+            {
+                var point = new PointF64(x + 0.4567, y + 0.1234);
+                Assert.AreEqual(coarse.GetWinding(point) != 0, fine.GetWinding(point) != 0, $"{point}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ADashThatEndsInATightBend_HasACapInTheRightDirection()
+    {
+        // The ellipse is a quarter of a pixel wide, and turns with a radius of 1/140 of the tolerance.
+        var path = new PathBuilder().AddEllipse(new(1.8558564511387872, 0.96903413765553115, 1.9031455507050945, 1.7729870927394307)).Build();
+        var stroke = new Stroke(7.1320568076949833) { Cap = LineCap.Square, Dashes = [0.0790381065285942, 0.284489397343476], DashOffset = 0.4419529244499061 };
+        var winding = GetOutline(path, stroke).ToRasterizer().GetWinding(new(5.5296, 0.7762));
+        Assert.IsTrue(winding > 0);
+    }
+
+    [TestMethod]
+    [DataRow(1e-3, true)]
+    [DataRow(1e-6, false)]
+    [DataRow(1e-200, false)]
+    public void AShortControlVector_SetsTheDirectionIfItIsNoRoundingError(double length, bool counts)
+    {
+        // The start rib goes from (-10, 0) to (10, 0) and turns almost at once. The definition has no shortest length, the stroker has one.
+        var path = new PathBuilder().MoveTo(default).QuadraticTo(new(0, length), new(100, 0)).Build();
+        var stroke = new Stroke(20);
+        var point = new PointF64(-5, 5);
+        Assert.IsTrue(new StrokeReference(path, stroke, Matrix3x2F64.Identity, 0.002).Contains(point));
+        Assert.AreEqual(counts, GetOutline(path, stroke).ToRasterizer().GetWinding(point) > 0);
+    }
+
+    [TestMethod]
+    [DataRow(1e-200)]
+    [DataRow(1e200)]
+    public void AScaleThatCancelsTheUnits_KeepsTheDashes(double unit)
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(10 * unit, 0)).Build();
+        var stroke = new Stroke(2 * unit) { Dashes = [4 * unit, 2 * unit] };
+        var outline = GetOutline(path, stroke, Matrix3x2F64.CreateScale(1 / unit));
+        Assert.AreEqual(2, outline.Contours.Count);
+        Assert.AreEqual(16, outline.ToRasterizer().GetArea(FillRule.NonZero), 1e-9);
+    }
+
+    [TestMethod]
     public void Pictures_AreTheSameAsThoseOfTheReference()
     {
         // The coverage of each pixel, with a small tolerance. Edges that move by the tolerance change a pixel by not much more.
@@ -175,6 +323,48 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void ManyZeroDashes_StillCountTowardsTheLimit()
+    {
+        var dashes = new double[262146];
+        dashes[^1] = 1000;
+        var line = new PathBuilder().MoveTo(default).LineTo(new(10, 0)).Build();
+        var stroke = new Stroke(2) { Dashes = dashes, Cap = LineCap.Square };
+        var sink = new CountingSink();
+        PathStroker.Stroke(line, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
+        Assert.AreEqual(3, sink.LineCount);
+    }
+
+    [TestMethod]
+    public void Reference_RejectsAnUnusablePrecisionAndAnExcessivePattern()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(1, 0)).Build();
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new StrokeReference(path, new Stroke(2), Matrix3x2F64.Identity, 0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new StrokeReference(path, new Stroke(2), Matrix3x2F64.Identity, 1e-100));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new StrokeReference(path, new Stroke(1) { Dashes = [double.Epsilon] }, Matrix3x2F64.Identity, 0.1));
+    }
+
+    [TestMethod]
+    public void Reference_UsesTheDefinedFallbackForInvalidStrokes()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(10, 0)).Build();
+        var invalid = new Stroke(-2);
+        Assert.AreEqual(0, new StrokeReference(path, invalid, Matrix3x2F64.Identity, 0.002).PieceCount);
+        var solid = new Stroke(2) { Dashes = [1, 2], DashOffset = double.NaN };
+        Assert.IsTrue(new StrokeReference(path, solid, Matrix3x2F64.Identity, 0.002).Contains(new(2, 0)));
+    }
+
+    [TestMethod]
+    public void Reference_AHugeDashOffsetDoesNotLoseItsRemainder()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(10, 0)).Build();
+        var stroke = new Stroke(2) { Dashes = [4, 2], DashOffset = 1e20 };
+        // 10 to the power 20 leaves 4 when divided by 6. The line begins with a gap.
+        var reference = new StrokeReference(path, stroke, Matrix3x2F64.Identity, 0.002);
+        Assert.IsFalse(reference.Contains(new(1, 0)));
+        Assert.IsTrue(reference.Contains(new(5, 0)));
+    }
+
+    [TestMethod]
     public void Dashes_FollowTheirLengths()
     {
         var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
@@ -246,6 +436,16 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void SquareDots_StayFiniteWithASubnormalScale()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(default).Build();
+        var stroke = new Stroke(1e308) { Cap = LineCap.Square };
+        var matrix = Matrix3x2F64.CreateScale(1e-310);
+        var outline = GetOutline(path, stroke, matrix);
+        Assert.AreEqual(1e-4, outline.ToRasterizer().GetArea(FillRule.NonZero), 1e-15);
+    }
+
+    [TestMethod]
     public void PathsWithoutAnOutline()
     {
         var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
@@ -314,6 +514,8 @@ public sealed class PathStrokerTests
         {
             PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
             PathStroker.Stroke(path, dashed, skew, Tolerance, ref sink);
+            PathStroker.Stroke(path, stroke, skew, Tolerance, new RectF64(0, 0, 100, 100), ref sink);
+            PathStroker.Stroke(path, dashed, Matrix3x2F64.Identity, Tolerance, new RectF64(0, 0, 100, 100), ref sink);
         }
     }
 
@@ -372,6 +574,69 @@ public sealed class PathStrokerTests
                 CollectionAssert.AreEqual(expected.Contours[i].Points, actual.Contours[i].Points);
             }
         }
+    }
+
+    [TestMethod]
+    public void AShortLine_KeepsUnitTangentsForItsRoundCaps()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(1.6e-162, 0)).Build();
+        var outline = GetOutline(path, new Stroke(20) { Cap = LineCap.Round });
+        Assert.IsTrue(outline.LineCount < 32, $"{outline.LineCount} lines");
+        foreach (var point in outline.Single)
+        {
+            Assert.AreEqual(10, PointF64.Distance(default, point), 1e-9);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1e-3, true)]
+    [DataRow(1e-6, false)]
+    [DataRow(double.Epsilon, false)]
+    public void ShortLines_MakeAMiterIfTheyAreNoRoundingError(double length, bool counts)
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(length, 0)).LineTo(new(length, 100)).Build();
+        var stroke = new Stroke(20);
+        Assert.AreEqual(counts ? 1 : 0, GetOutline(path, stroke).ToRasterizer().GetWinding(new(5, -5)));
+    }
+
+    [TestMethod]
+    public void AnEndBesideTheStart_MakesNoSpike()
+    {
+        // Points that are computed, or come from float, miss the start by a rounding error. Its direction would make a corner with a long miter.
+        var random = new RandomNumbers(12);
+        for (var round = 0; round < 500; round++)
+        {
+            var size = Math.ScaleB(1, -random.NextInt(35) - 13);
+            var end = new PointF64(random.Next(-size, size), random.Next(-size, size));
+            var path = new PathBuilder().MoveTo(default).LinesTo([new(100, 0), new(100, 100), new(0, 100), end]).Close().Build();
+            var bounds = RectF64.FromPoints(GetOutline(path, new Stroke(20)).Contours.SelectMany(contour => contour.Points).ToArray());
+            Assert.IsTrue(new RectF64(-10, -10, 110, 110).Inflate(Tolerance).Contains(bounds), $"{bounds} with an end at {end}");
+        }
+    }
+
+    [TestMethod]
+    public void NestedStrokes_ReuseTheirLists()
+    {
+        var outer = StrokeLists.Rent();
+        var inner = StrokeLists.Rent();
+        inner.Return();
+        outer.Return();
+        Assert.AreSame(outer, StrokeLists.Rent());
+        Assert.AreSame(inner, StrokeLists.Rent());
+        inner.Return();
+        outer.Return();
+    }
+
+    [TestMethod]
+    public void AThrowingSink_ReturnsTheLists()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(10, 0)).Build();
+        var throwing = new ThrowingSink(1);
+        var lists = StrokeLists.Rent();
+        lists.Return();
+        Assert.ThrowsExactly<InvalidOperationException>(() => PathStroker.Stroke(path, new Stroke(1), Matrix3x2F64.Identity, Tolerance, ref throwing));
+        Assert.AreSame(lists, StrokeLists.Rent());
+        lists.Return();
     }
 
     [TestMethod]

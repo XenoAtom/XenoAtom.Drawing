@@ -1,0 +1,75 @@
+# The texts of the shaping tests. shape.cs writes what hb-shape gives for them.
+# font; direction; script; language; variations; features; before; text; after
+# \u{...} is a character by its number.
+
+# Latin: ligatures, kerning, marks, languages, features
+NotoSans; ltr; Latn; ; ; ; ; Hello, world!; 
+NotoSans; ltr; Latn; ; ; ; ; office AV ffi fl To Wa.; 
+NotoSans; ltr; Latn; ; ; liga=0; ; office AV ffi fl; 
+NotoSans; ltr; Latn; ; ; kern=0; ; AV To Wa.; 
+NotoSans; ltr; Latn; ; ; liga=0,kern=0; ; office AV; 
+NotoSans; ltr; Latn; ; ; ; ; e\u{301}a\u{308}\u{304}x\u{323}\u{302} \u{E9}; 
+NotoSans; ltr; Latn; ; ; ; ; \u{301}a; 
+NotoSans; ltr; Latn; ; ; ; b; \u{301}a; 
+NotoSans; ltr; Latn; ; ; ; ; \u{15F}\u{163}; 
+NotoSans; ltr; Latn; ro; ; ; ; \u{15F}\u{163}; 
+NotoSans; ltr; Latn; ; wght=650; ; ; office AV To; 
+NotoSans; ltr; Latn; ; wght=100,wdth=62.5; ; ; office AV To; 
+NotoSans; ltr; Latn; ; wght=333.3,wdth=81.25; ; ; Weight; 
+NotoSans; ltr; Latn; ; ; ; ; a\u{AD}b\u{200B}c\u{200D}d\u{2060}; 
+NotoSans; ltr; Latn; ; ; ; ; f\u{200C}i ffl f\u{200D}i; 
+NotoSans; ltr; Latn; ; ; ; ; a\u{5D0}\u{1F600}b; 
+NotoSans; rtl; Latn; ; ; ; ; office AV; 
+NotoSans; ltr; Zyyy; ; ; ; ; 12:30 (45%) \u{2014} 1.5; 
+NotoSans; rtl; Zyyy; ; ; ; ; (a) [b] <c>; 
+NotoSans; ltr; Grek; ; ; ; ; \u{391}\u{392} \u{3B1}\u{3B2}\u{3B3}; 
+NotoSans; ltr; Cyrl; ; ; ; ; \u{431}\u{432}\u{433}; 
+NotoSans; ltr; Cyrl; sr; ; ; ; \u{431}\u{432}\u{433}; 
+
+# Forms that depend on the characters around, and the optical size
+Inter; ltr; Latn; ; ; ; ; 3x4 -> 12:30; 
+Inter; ltr; Latn; ; ; calt=0; ; 3x4 -> 12:30; 
+Inter; ltr; Latn; ; ; tnum=1; ; 111 048; 
+Inter; ltr; Latn; ; opsz=32; ; ; Have; 
+Inter; ltr; Latn; ; opsz=20,wght=900; ; ; Have; 
+
+# Arabic: letters that join, marks, lam and alef, what stands around
+NotoNaskhArabic; rtl; Arab; ; ; ; ; \u{627}\u{644}\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64A}\u{643}\u{645}; 
+NotoNaskhArabic; rtl; Arab; ; ; ; ; \u{644}\u{627} \u{627}\u{644}\u{644}\u{647}; 
+NotoNaskhArabic; rtl; Arab; ; ; ; ; \u{628}\u{650}\u{633}\u{652}\u{645}\u{650}; 
+NotoNaskhArabic; rtl; Arab; ; wght=700; ; ; \u{633}\u{644}\u{627}\u{645}; 
+NotoNaskhArabic; rtl; Arab; ; ; ; ; \u{628}; 
+NotoNaskhArabic; rtl; Arab; ; ; ; \u{628}; \u{628}; 
+NotoNaskhArabic; rtl; Arab; ; ; ; ; \u{628}; \u{628}
+NotoNaskhArabic; rtl; Arab; ; ; ; \u{628}; \u{628}; \u{628}
+NotoNaskhArabic; rtl; Arab; ; ; ; \u{628}\u{64E}; \u{628}; \u{64E}\u{628}
+NotoNaskhArabic; rtl; Arab; ; ; ; \u{628} ; \u{628}; \u{628}
+NotoNaskhArabic; rtl; Arab; ; ; ; ; \u{628}\u{200D} \u{200D}\u{628}\u{200C}\u{628}; 
+NotoNaskhArabic; rtl; Arab; fa; ; ; ; \u{67E}\u{6A9}\u{6CC} (\u{661}\u{662}); 
+NotoNaskhArabic; ltr; Arab; ; ; ; ; \u{661}\u{662}\u{663}; 
+NotoNaskhArabic; ltr; Arab; ; ; ; ; \u{633}\u{644}\u{627}\u{645}; 
+
+# Hebrew: points, brackets that turn
+NotoSansHebrew; rtl; Hebr; ; ; ; ; \u{5E9}\u{5C1}\u{5B8}\u{5DC}\u{5D5}\u{5B9}\u{5DD} (\u{5D0}) [1]; 
+NotoSansHebrew; rtl; Hebr; ; wght=700; ; ; \u{5E9}\u{5DC}\u{5D5}\u{5DD}; 
+
+# Devanagari: conjuncts, vowels that move
+NotoSansDevanagari; ltr; Deva; ; ; ; ; \u{915}\u{94D}\u{937}\u{924}\u{94D}\u{930}\u{93F}\u{92F} \u{939}\u{93F}\u{928}\u{94D}\u{926}\u{940}; 
+NotoSansDevanagari; ltr; Deva; hi; ; ; ; \u{930}\u{94D}\u{915}\u{93F} \u{915}\u{94D}\u{200D}\u{937} \u{915}\u{94D}\u{200C}\u{937}; 
+NotoSansDevanagari; ltr; Deva; mr; wght=800; ; ; \u{936}\u{94D}\u{930}\u{940} \u{967}\u{968}; 
+NotoSansDevanagari; ltr; Deva; ; ; ; ; \u{93F}\u{915}; 
+NotoSansDevanagari; ltr; Deva; ; ; ; \u{915}; \u{93F}\u{915}; 
+
+# Thai: marks over marks, a vowel that splits
+NotoSansThai; ltr; Thai; ; ; ; ; \u{E20}\u{E32}\u{E29}\u{E32}\u{E44}\u{E17}\u{E22}; 
+NotoSansThai; ltr; Thai; ; ; ; ; \u{E19}\u{E49}\u{E33} \u{E17}\u{E35}\u{E48} \u{E1B}\u{E39}\u{E48}; 
+
+# Japanese: full width, kana with marks
+NotoSansJP; ltr; Hani; ja; ; ; ; \u{65E5}\u{672C}\u{8A9E}\u{3001}\u{6587}\u{5B57}\u{3002}; 
+NotoSansJP; ltr; Hira; ja; ; ; ; \u{304B}\u{304C}\u{304B}\u{3099}\u{300C}\u{3042}\u{300D}; 
+NotoSansJP; ltr; Kana; ja; ; palt=1; ; \u{30C6}\u{30B9}\u{30C8}\u{3002}; 
+
+# Emoji: a family with ZWJ, skin, a flag, keycaps, variation selectors. The last skin is not in the font.
+NotoColorEmoji-COLRv1; ltr; Zyyy; ; ; ; ; \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{1F44D}\u{1F3FB}\u{1F1EB}\u{1F1F7}1\u{FE0F}\u{20E3}\u{2764}\u{FE0F}\u{1F600}; 
+NotoColorEmoji-COLRv1; ltr; Zyyy; ; ; ; ; \u{2764}\u{2764}\u{FE0E}\u{1F44D}\u{1F3FD}\u{1F1EB}; 
+NotoColorEmoji-CBDT; ltr; Zyyy; ; ; ; ; \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{1F44D}\u{1F3FF}\u{1F1EB}\u{1F1F7}#\u{FE0F}\u{20E3}\u{2764}\u{FE0F}\u{1F600}; 

@@ -17,6 +17,7 @@ internal sealed class StrokeLists
     private const int LargeCount = 1 << 14;
     private const int MaxUnusedCount = 1000;
 
+    private StrokeLists? _next;
     private int _largestCount;
     private int _unusedCount;
 
@@ -26,31 +27,52 @@ internal sealed class StrokeLists
     /// <summary>The ends of the ribs in a bend that is tighter than the stroke.</summary>
     public UnsafeList<PointF64> Bend = new(64);
 
+    /// <summary>The parts of the outline that are ready, if a view hides what is between them.</summary>
+    public UnsafeList<PointF64> Parts = new();
+
+    /// <summary>Where each of <see cref="Parts"/> ends.</summary>
+    public UnsafeList<int> PartEnds = new();
+
+    /// <summary>Where each dash and each gap of a pattern ends.</summary>
+    public UnsafeList<double> DashEnds = new();
+
+    /// <summary>What somebody sees of the stroke. This one and the next are here because a stroke of one line would be slower with them on the stack.</summary>
+    public StrokeView View;
+
+    /// <summary>What cuts the contours into dashes.</summary>
+    public DashWalker Dashes;
+
     /// <summary>Gets lists. A sink can draw a stroke itself, so the thread does not have them any more until <see cref="Return"/>.</summary>
     public static StrokeLists Rent()
     {
         var lists = t_lists ?? new StrokeLists();
-        t_lists = null;
+        t_lists = lists._next;
+        lists._next = null;
         return lists;
     }
 
     /// <summary>Starts another contour.</summary>
     public void Clear()
     {
-        _largestCount = Math.Max(_largestCount, Math.Max(Left.Count, Right.Count));
+        _largestCount = Math.Max(_largestCount, Math.Max(Math.Max(Parts.Count, DashEnds.Count), Math.Max(Left.Count, Right.Count)));
         Left.Clear();
         Right.Clear();
+        Parts.Clear();
+        PartEnds.Clear();
     }
 
     /// <summary>Gives the lists back to the thread.</summary>
     public void Return()
     {
         Clear();
-        var isUnused = _largestCount <= LargeCount && Math.Max(Left.Capacity, Right.Capacity) > LargeCount;
+        DashEnds.Clear();
+        var isUnused = _largestCount <= LargeCount && Math.Max(Math.Max(Parts.Capacity, DashEnds.Capacity), Math.Max(Left.Capacity, Right.Capacity)) > LargeCount;
         _largestCount = 0;
         _unusedCount = isUnused ? _unusedCount + 1 : 0;
         if (_unusedCount < MaxUnusedCount)
         {
+            // There can be others already, if the sink made a stroke too.
+            _next = t_lists;
             t_lists = this;
         }
     }
@@ -66,6 +88,14 @@ internal static class PointListExtensions
             for (var i = 0; i < count; i++)
             {
                 list.Add(list[start + i]);
+            }
+        }
+
+        public void AddRange(ReadOnlySpan<PointF64> points)
+        {
+            foreach (var point in points)
+            {
+                list.Add(point);
             }
         }
 

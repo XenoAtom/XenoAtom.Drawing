@@ -23,8 +23,18 @@ public sealed class StrokeReference
     /// <param name="stroke">The stroke.</param>
     /// <param name="matrix">What to do with the pieces.</param>
     /// <param name="precision">How far the pieces can be from the exact stroke, after the matrix.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The precision is not finite and positive or a half turn needs more than 65,536 pieces.</exception>
+    /// <exception cref="InvalidOperationException">A contour needs more than 262,144 dash and gap steps.</exception>
     public StrokeReference(GeometryPath path, Stroke stroke, Matrix3x2F64 matrix, double precision)
     {
+        if (!(precision > 0 && double.IsFinite(precision)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(precision));
+        }
+        if (!path.IsFinite || !matrix.IsFinite || !(stroke.Width > 0 && double.IsFinite(stroke.Width)))
+        {
+            return;
+        }
         _stroke = stroke;
         _matrix = matrix;
         _radius = stroke.Width / 2;
@@ -32,6 +42,10 @@ public sealed class StrokeReference
         _precision = precision / scale;
         _longestPart = stroke.Width * scale;
         _largestAngle = Math.Min(0.05, Math.Sqrt(8 * _precision / _radius));
+        if (_largestAngle < Math.PI / 65536)
+        {
+            throw new ArgumentOutOfRangeException(nameof(precision), "A half turn needs more than 65,536 pieces.");
+        }
 
         var steps = new List<Step>();
         PointF64 start = default, last = default;
@@ -158,10 +172,11 @@ public sealed class StrokeReference
     private static void AddLine(List<Step> steps, PointF64 from, PointF64 to)
     {
         var way = to - from;
-        if (way.Length > 0)
+        var length = double.Hypot(way.Width, way.Height);
+        if (length > 0)
         {
-            var tangent = way / way.Length;
-            steps.Add(new Step(from, tangent, to, tangent, way.Length));
+            var tangent = way / length;
+            steps.Add(new Step(from, tangent, to, tangent, length));
         }
     }
 
@@ -176,8 +191,10 @@ public sealed class StrokeReference
 
         var bend = 6 * Math.Max(((p0 - p1) + (p2 - p1)).Length, ((p1 - p2) + (p3 - p2)).Length);
         var count = Math.Clamp((int)Math.Sqrt(bend / (8 * _precision)), 8, 5000);
-        SizeF64 first = points.Select(point => point - p0).First(way => way.Length > size * 1e-9), last = points.Reverse().Select(point => p3 - point).First(way => way.Length > size * 1e-9);
-        var from = (T: 0.0, Point: p0, Tangent: first / first.Length);
+        var first = points.Select(point => point - p0).First(way => way != default);
+        var last = points.Reverse().Select(point => p3 - point).First(way => way != default);
+        var from = (T: 0.0, Point: p0, Tangent: first / double.Hypot(first.Width, first.Height));
+        var endTangent = last / double.Hypot(last.Width, last.Height);
         for (var i = 1; i <= count; i++)
         {
             Refine(1.0 * i / count, 0);
@@ -186,24 +203,34 @@ public sealed class StrokeReference
         // Smaller steps where the direction changes much. A cusp has a place where it changes at once.
         void Refine(double t, int depth)
         {
-            var to = (T: t, Point: t == 1 ? p3 : GetPoint(t), Tangent: last / last.Length);
+            var to = (T: t, Point: t == 1 ? p3 : GetPoint(t), Tangent: endTangent);
             if (t < 1)
             {
                 var speed = GetSpeed(t);
-                if (speed.Length <= size * 1e-12)
+                if (speed.Length <= size * 1e-14)
                 {
-                    // The curve stops here, and goes back where it comes from: half of a turn.
                     var back = GetBend(t);
+                    if (back.Length <= (GetBend(1) - GetBend(0)).Length * 1e-6)
+                    {
+                        // The curve stops here, and goes on in the same direction.
+                        MoveTo((t, to.Point, from.Tangent), 0);
+                        return;
+                    }
+
+                    // The curve stops here, and goes back where it comes from: half of a turn.
                     back /= back.Length;
                     MoveTo((t, to.Point, -back), Math.Atan2(SizeF64.Cross(from.Tangent, -back), SizeF64.Dot(from.Tangent, -back)));
                     MoveTo((t, to.Point, back), Math.PI);
                     return;
                 }
-                to.Tangent = speed / speed.Length;
+                to.Tangent = speed / double.Hypot(speed.Width, speed.Height);
             }
 
+            // The direction can turn and turn back between two places. The control point in the middle of the derivative shows it.
             var angle = Math.Atan2(SizeF64.Cross(from.Tangent, to.Tangent), SizeF64.Dot(from.Tangent, to.Tangent));
-            if (Math.Abs(angle) > _largestAngle && depth < 40)
+            var control = GetSpeed(from.T) + GetBend(from.T) * (t - from.T);
+            var middleAngle = Math.Atan2(SizeF64.Cross(from.Tangent, control), SizeF64.Dot(from.Tangent, control));
+            if ((Math.Abs(angle) > _largestAngle || Math.Abs(middleAngle) > _largestAngle) && depth < 40)
             {
                 Refine((from.T + t) * 0.5, depth + 1);
                 Refine(t, depth + 1);
@@ -253,7 +280,8 @@ public sealed class StrokeReference
         }
 
         var dashes = _stroke.Dashes.ToArray();
-        if (dashes.Length == 0 || dashes.Any(dash => !(dash >= 0) || !double.IsFinite(dash)) || dashes.Sum() == 0)
+        var period = dashes.Sum() * (dashes.Length % 2 == 0 ? 1 : 2);
+        if (!(period > 0 && double.IsFinite(period)) || !double.IsFinite(_stroke.DashOffset) || dashes.Any(dash => dash < 0))
         {
             AddWay(steps, isClosed);
         }
@@ -267,10 +295,19 @@ public sealed class StrokeReference
     private void AddDashes(List<Step> steps, bool isClosed, double[] dashes)
     {
         double length = steps.Sum(step => step.Length), sum = dashes.Sum();
-        var position = -(_stroke.DashOffset - Math.Floor(_stroke.DashOffset / sum) * sum);
+        if (length / sum * dashes.Length > 262144)
+        {
+            throw new InvalidOperationException("The reference needs more than 262,144 dash and gap steps.");
+        }
+        var offset = _stroke.DashOffset % sum;
+        var position = -(offset < 0 ? offset + sum : offset);
         var ways = new List<(double From, double To, List<Step> Steps)>();
         for (var i = 0; position < length * (1 - 1e-12); i++)
         {
+            if (i == 262144)
+            {
+                throw new InvalidOperationException("The reference needs more than 262,144 dash and gap steps.");
+            }
             var end = position + dashes[i % dashes.Length];
             if (i % 2 == 0 && (end > 0 || (end == 0 && position == 0)))
             {
