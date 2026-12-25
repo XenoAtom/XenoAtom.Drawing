@@ -48,4 +48,11 @@ public static class CallingConventionCallers
     [MethodImpl(MethodImplOptions.NoInlining)]
     [StackLimit("The JIT exchanges the two registers of the result through memory", UnixX64 = 2)]
     public static PointF64 Matrix3x2F64Transform(in Matrix3x2F64 matrix, PointF64 point) => matrix.Transform(point);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 2)]
+    public static Color Color(Color from, Color to, float amount) => Drawing.Color.Lerp(from, to, amount);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ColorRgba8 ColorRgba8(ColorRgba8 color, byte alpha) => color.WithAlpha(alpha);
 }

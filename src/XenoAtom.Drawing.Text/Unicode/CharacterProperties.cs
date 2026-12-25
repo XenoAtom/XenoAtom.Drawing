@@ -1,0 +1,78 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing.Text.Unicode;
+
+/// <summary>All that the rules of UAX #9, #14, #24 and #29 ask about a character, in 8 bytes.</summary>
+/// <remarks>
+/// A text has one value for each UTF-16 unit. The second unit of a surrogate pair has the default value, see <see cref="IsTrailingUnit"/>. The
+/// generator in <c>eng/unicode</c> compiles this file too, so the bits have one definition.
+/// </remarks>
+internal readonly struct CharacterProperties
+{
+    private const int BracketOffsetBias = 4;
+
+    private readonly ulong _bits;
+
+    public CharacterProperties(ulong bits) => _bits = bits;
+
+    public CharacterProperties(
+        BidiClass bidiClass,
+        int bracketOffset,
+        bool isOpeningBracket,
+        LineBreakClass lineBreak,
+        bool isEastAsian,
+        GraphemeBreakClass graphemeBreak,
+        IndicConjunctBreak indicConjunctBreak,
+        bool isExtendedPictographic,
+        WordBreakClass wordBreak,
+        UnicodeScript script,
+        int scriptExtensions)
+    {
+        _bits = 1
+            | (ulong)bidiClass << 1
+            | (ulong)(bracketOffset + BracketOffsetBias) << 6
+            | (isOpeningBracket ? 1UL : 0) << 9
+            | (ulong)lineBreak << 10
+            | (isEastAsian ? 1UL : 0) << 16
+            | (ulong)graphemeBreak << 17
+            | (ulong)indicConjunctBreak << 21
+            | (isExtendedPictographic ? 1UL : 0) << 23
+            | (ulong)wordBreak << 24
+            | (ulong)script << 32
+            | (ulong)scriptExtensions << 40;
+    }
+
+    public ulong Bits => _bits;
+
+    /// <summary>Gets whether this is the second unit of a surrogate pair. All other properties are then those of the first unit only.</summary>
+    public bool IsTrailingUnit => _bits == 0;
+
+    public BidiClass BidiClass => (BidiClass)((uint)_bits >> 1 & 0x1F);
+
+    /// <summary>Gets the way from a bracket to its partner, or 0 if the character is no bracket (<c>Bidi_Paired_Bracket</c>).</summary>
+    public int BracketOffset => (int)((uint)_bits >> 6 & 7) - BracketOffsetBias;
+
+    /// <summary>Gets whether this is a bracket that opens. If it is not and <see cref="BracketOffset"/> is not 0, it closes.</summary>
+    public bool IsOpeningBracket => ((uint)_bits & 1 << 9) != 0;
+
+    public LineBreakClass LineBreak => (LineBreakClass)((uint)_bits >> 10 & 0x3F);
+
+    /// <summary>Gets whether <c>East_Asian_Width</c> is <c>F</c>, <c>W</c> or <c>H</c>: the set <c>$EastAsian</c> of UAX #14.</summary>
+    public bool IsEastAsian => ((uint)_bits & 1 << 16) != 0;
+
+    public GraphemeBreakClass GraphemeBreak => (GraphemeBreakClass)((uint)_bits >> 17 & 0xF);
+
+    public IndicConjunctBreak IndicConjunctBreak => (IndicConjunctBreak)((uint)_bits >> 21 & 3);
+
+    public bool IsExtendedPictographic => ((uint)_bits & 1 << 23) != 0;
+
+    public WordBreakClass WordBreak => (WordBreakClass)((uint)_bits >> 24 & 0x1F);
+
+    /// <summary>Gets the property <c>Script</c>.</summary>
+    public UnicodeScript Script => (UnicodeScript)(byte)(_bits >> 32);
+
+    /// <summary>Gets the number of the set <c>Script_Extensions</c>, see <see cref="ScriptSet"/>, or 0 if it has only <see cref="Script"/>.</summary>
+    public int ScriptExtensions => (byte)(_bits >> 40);
+}

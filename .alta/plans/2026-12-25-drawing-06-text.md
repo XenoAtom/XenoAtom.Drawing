@@ -1,6 +1,6 @@
 ---
 title: "Drawing 6: text"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: Fonts and fallback, shaping with HarfBuzz, line breaking and mixed directions, paragraphs with hit testing, a glyph atlas with grayscale and LCD coverage, color glyphs.
 ---
@@ -27,14 +27,41 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 
 ## First part: from a string to a paragraph
 
-- [ ] Data of Unicode 18 as compact tables, written by a generator in `eng/`: every property that the rules of the pinned versions of UAX #9, #14, #24 and #29 name. Beside the obvious ones, these are the paired brackets and their type, `Indic_Conjunct_Break` for rule GB9c, East Asian width and general category for line breaks, and the defaults of characters that are not assigned. The tables have a test of their own, against the source files. Their size is part of the review.
-- [ ] Bidirectional algorithm (UAX #9). All 582,553 test lines of Unicode pass.
-- [ ] Line breaking (UAX #14), with all 19,346 test lines. Grapheme and word boundaries (UAX #29), with their tests. Thai, Lao, Khmer and Burmese need a dictionary: until there is one, they break between clusters, and the docs say it.
+- [x] Data of Unicode 18 as compact tables, written by a generator in `eng/`: every property that the rules of the pinned versions of UAX #9, #14, #24 and #29 name. Beside the obvious ones, these are the paired brackets and their type, `Indic_Conjunct_Break` for rule GB9c, East Asian width and general category for line breaks, and the defaults of characters that are not assigned. The tables have a test of their own, against the source files. Their size is part of the review.
+- [x] Bidirectional algorithm (UAX #9). All 582,553 test lines of Unicode pass.
+- [x] Line breaking (UAX #14), with all 19,346 test lines. Grapheme and word boundaries (UAX #29), with their tests. Thai, Lao, Khmer and Burmese need a dictionary: until there is one, they break between clusters, and the docs say it.
 - [ ] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Its key has everything that changes the result: the font instance, the features, the language, and the text around.
 - [ ] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
 - [ ] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
 - [ ] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
 - [ ] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
+
+### Results: Unicode
+
+The code is in `src/XenoAtom.Drawing.Text/Unicode/`, all internal. The generator and the files of Unicode are in `eng/unicode/`, whose readme says how to go to the next version.
+
+**Tables: 56,762 bytes.** One lookup gives all properties of a character, in 8 bytes: 1012 different records, found through three stages. One table for each property would need 94 KB. A test compares every code point with the files. Where Unicode has a property in two files, the generator reads one and the test the other.
+
+**Tests:** all 582,553 lines for directions, 19,346 for lines, 1944 for words and 853 for clusters. The lines for directions also run with characters of two UTF-16 units. Long random texts were compared once with the ICU of macOS, which differs only where a rule or a test line of Unicode says that ICU is wrong: a mark after a bracket that closes, and characters under an override beside an embedding.
+
+**Speed**, nanoseconds for one UTF-16 unit of a text of 4096, on an Apple M4 Pro, without allocations after the first text. Shaping takes about 34 for each character (plan 5), so nothing was tuned here:
+
+| Step | English | Arabic | Japanese |
+| :--- | ---: | ---: | ---: |
+| Properties | 0.99 | 1.01 | 0.99 |
+| Clusters | 2.32 | 2.58 | 2.26 |
+| Lines | 3.82 | 4.01 | 11.5 |
+| Scripts | 1.32 | 1.45 | 3.69 |
+| Directions | 0.26 | 11.4 | 0.27 |
+| Words, only for a caret and a selection | 2.53 | 2.55 | 2.19 |
+
+The time grows with the length only. Tests check it with a million characters of the kinds that make a simple implementation read a text again and again.
+
+**Deviations**
+
+- `Bidi_Mirrored` (rule L4) is not in the tables, although a rule names it: HarfBuzz turns the glyphs, with data of its own.
+- Without a dictionary, a line can end between two clusters of Thai, Lao, Khmer or Burmese, but not after a vowel that is written before its consonant (`Logical_Order_Exception`), such as เ. A vowel after its consonant can still start a line, as า does.
+- UAX #24 gives advice and no rules. A run follows `Script_Extensions`, a cluster is never cut, and a bracket that closes has the script of the one that opened.
 
 ## Second part: from glyphs to pixels
 

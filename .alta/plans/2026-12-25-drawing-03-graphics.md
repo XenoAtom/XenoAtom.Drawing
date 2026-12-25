@@ -1,6 +1,6 @@
 ---
 title: "Drawing 3: XenoAtom.Graphics 1.1"
-status: approved
+status: done
 created: 2026-12-25
 summary: What the renderer needs from XenoAtom.Graphics - blending with two sources, arrays of textures, the age of a swapchain image, sRGB views of swapchain images - and macOS as a place to develop. Then a release.
 ---
@@ -27,16 +27,40 @@ Look for more while you know the code: does anything in the presets, formats or 
 
 ## Steps
 
-- [ ] Tests run on KosmicKrisp: 0 failures, with a reason for every skip.
-- [ ] The loader is found on macOS.
-- [ ] Preset for premultiplied alpha. Blending with two sources, with a test that reads the pixels back.
-- [ ] sRGB views: a test that blends 50 % white on black into a `UNorm` image through an sRGB view and reads 188.
-- [ ] The same view as the target of a framebuffer, of a pipeline, and of a swapchain.
-- [ ] Arrays of textures, with a test that draws from 1,000 textures in one draw where the limits allow it, and in several draws where not.
-- [ ] Age of a swapchain image, also with the headless surface on Lavapipe, with images that come back in another order.
-- [ ] The end of a recording, with a recording that is never submitted.
-- [ ] Guide (`doc/readme.md`) and readme. Review.
-- [ ] The orchestrator merges, waits for the CI, and publishes 1.1.0.
+- [x] Tests run on KosmicKrisp: 0 failures, with a reason for every skip.
+- [x] The loader is found on macOS.
+- [x] Preset for premultiplied alpha. Blending with two sources, with a test that reads the pixels back.
+- [x] sRGB views: a test that blends 50 % white on black into a `UNorm` image through an sRGB view and reads 188.
+- [x] The same view as the target of a framebuffer, of a pipeline, and of a swapchain.
+- [x] Arrays of textures, with a test that draws from 1,000 textures in one draw where the limits allow it, and in several draws where not.
+- [x] Age of a swapchain image, also with the headless surface on Lavapipe, with images that come back in another order.
+- [x] The end of a recording, with a recording that is never submitted.
+- [x] Guide (`doc/readme.md`) and readme. Review.
+- [x] Merged, and published as 1.1.0. The package works in a new project on macOS, and finds the loader without `DYLD_LIBRARY_PATH`.
+
+## Results
+
+908 tests with the validation layers, none fails: 838 pass and 70 are skipped on KosmicKrisp, 884 and 24 on Lavapipe. The public API only has additions.
+
+| What | Measured on the M4 Pro |
+| :--- | :--- |
+| Draws, dispatches, updates, submissions | as in 1.0.0 |
+| `CreateResourceSet` | 110 ns, before 100 ns |
+| Take a token of a recording, ask it | 1.3 ns, 0.36 ns |
+| 1,000 textures in an array | 1 draw. With a limit of 300 it takes 4 draws, with 16 it takes 63 |
+
+**Deviations.** An own swapchain says with `SwapchainAcquisition.IsContentKept` that its images keep their content, and the base class counts the frames for `Swapchain.ImageAge`. The limits of `GraphicsAdapter.Limits` are per pipeline, not per set.
+
+**Not verified.** Real windows of Win32, Xlib and Wayland, dma-buf and handles of Windows: only this Mac and Lavapipe were there.
+
+**For the next plans**
+
+- A `RecordingToken` stays unreleased until its command buffer begins again, is reset or is disposed. It does not say whether a recording ran or was dropped.
+- LCD text needs `GraphicsFeatures.DualSourceBlend`, and a single color target.
+- In a shader with an array of textures, `nonuniformEXT` belongs around the index **and** around the `sampler2D`. With only one, it compiles and works on some drivers.
+- Each texture of an array costs the CPU about 7 ns per pass. A texture cannot be in the array while it is the target.
+- For linear colors, `MelodySwapchain` needs `TextureUsage.MutableFormat` and the new overload of `SetImages`; for partial frames, `AcquireState` and `IsContentKept`.
+- The search of the loader on macOS belongs in `XenoAtom.Interop.vulkan`: task `vscg` there.
 
 ## Compatibility
 

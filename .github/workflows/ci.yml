@@ -21,14 +21,15 @@ jobs:
       - name: "Build, Test, Pack and Publish"
         uses: xoofx/.github/.github/actions/dotnet-releaser-action@main
 
-  # The values must stay in registers with every calling convention: x64 of Windows, x64 of Linux, and ARM64.
-  values:
+  # All libraries on each system. The values of the primitives must stay in registers with every calling convention: x64 of Windows, x64 of
+  # Linux, and ARM64.
+  test:
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: ['windows-latest', 'ubuntu-latest', 'macos-latest']
+        os: ['windows-latest', 'ubuntu-latest', 'ubuntu-24.04-arm']
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -42,18 +43,16 @@ jobs:
         with:
           global-json-file: src/global.json
       - name: Test
-        run: dotnet test -c Release XenoAtom.Drawing.Primitives.Tests
+        run: dotnet test -c Release
       # The results must be the same without vectors, and without the wider ones. The machine code is another one then.
+      # They also run when the first step fails: which ones fail tells where to look.
       - name: Test without SIMD
-        run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
+        if: ${{ !cancelled() }}
+        run: dotnet test -c Release --no-build --filter "FullyQualifiedName!~MachineCodeTests"
         env:
           DOTNET_EnableHWIntrinsic: 0
       - name: Test without AVX2
-        run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
+        if: ${{ !cancelled() }}
+        run: dotnet test -c Release --no-build --filter "FullyQualifiedName!~MachineCodeTests"
         env:
           DOTNET_EnableAVX2: 0
-      - name: Study of the layouts, and the kernels
-        run: |
-          dotnet build -c Release XenoAtom.Drawing.Benchmarks
-          dotnet XenoAtom.Drawing.Benchmarks/bin/Release/net11.0/XenoAtom.Drawing.Benchmarks.dll layouts | tee -a "$GITHUB_STEP_SUMMARY"
-          dotnet XenoAtom.Drawing.Benchmarks/bin/Release/net11.0/XenoAtom.Drawing.Benchmarks.dll --filter '*PointKernel*' | grep '^|' | tee -a "$GITHUB_STEP_SUMMARY"

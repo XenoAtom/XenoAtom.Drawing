@@ -31,6 +31,10 @@ public sealed class TextTests
             Check(new Matrix3x2F64(1, 2, 3, 4, 5, 6.5), "1, 2, 3, 4, 5, 6.5", "1.00, 2.00, 3.00, 4.00, 5.00, 6.50");
             Check(new Matrix3x2F32(1, 2, 3, 4, 5, 6.5f), "1, 2, 3, 4, 5, 6.5", "1.00, 2.00, 3.00, 4.00, 5.00, 6.50");
             Check(new RoundedRectF64(new RectF64(0, 0, 40, 20), 1, 2, 3, 4.5), "0, 0, 40, 20, 1, 1, 2, 2, 3, 3, 4.5, 4.5", null);
+            Check(Color.FromLinear(0.5f, 0, 1.5f, 0.25f), "color(srgb-linear 0.5 0 1.5 / 0.25)", "color(srgb-linear 0.50 0.00 1.50 / 0.25)");
+            Check(Color.FromLinear(0.5f, -1, 1e-10f), "color(srgb-linear 0.5 -1 1E-10)", "color(srgb-linear 0.50 -1.00 0.00)");
+            Check(Color.FromSrgb(0x33, 0x66, 0x99), "#336699", "color(srgb-linear 0.03 0.13 0.32)");
+            Check(Color.FromSrgb(0x33, 0x66, 0x99, 0x80), "#33669980", "color(srgb-linear 0.03 0.13 0.32 / 0.50)");
             Check(new PointF64(double.NaN, double.NegativeInfinity), "NaN, -Infinity", "NaN, -Infinity");
         }
         finally

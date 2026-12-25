@@ -7,7 +7,7 @@ summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and k
 
 # Drawing 4: the renderer, first slice
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan creates `src/XenoAtom.Drawing/` and `src/XenoAtom.Drawing.Vulkan/`. It needs plans 1, 2 and 3 (the package of XenoAtom.Graphics 1.1, or a local build until it is published).
+Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan creates `src/XenoAtom.Drawing/` and `src/XenoAtom.Drawing.Vulkan/`. It needs plans 1, 2 and 3 (XenoAtom.Graphics 1.1.0 from nuget.org).
 
 It is narrow and complete: few features, but recording, tiles, shaders, reuse, tests and measurements all exist at the end. Plans 6, 7 and 8 add to this without changing its shape.
 
@@ -49,7 +49,7 @@ flowchart LR
 - **Passes.** The schedule is a list of passes with what each one reads. This plan has one pass and the conversion at the end, but the list is there, because plan 8 adds layers, and draws that read what is below them.
 - **Formula shapes:** rectangle, rounded rectangle, ellipse, line, and the strokes of these. One quad each. Straight rectangles on whole pixels need no blending.
 - **Reuse.** The data of a path depends on its scale and rotation and on the fraction of its position. A move by whole pixels reuses all. Another scale needs new tiles, however small the change: at 4,000 pixels from the origin, a zoom of 1.001 moves an edge by 4 pixels. Flattened lines are kept apart from the tiles, and serve other scales while their error, after the matrix, is proven to be within the tolerance.
-- **Memory** has a budget and an order in which old data goes. A place in a buffer or an atlas is written again only when no recording needs it: pages only grow, and a full page is replaced by a new one, or plan 3 says that the recording has ended.
+- **Memory** has a budget and an order in which old data goes. A place in a buffer or an atlas is written again only when no recording needs it: pages only grow, and a full page is replaced by a new one, or `CommandBuffer.CurrentRecording` of plan 3 says that the recording has ended (`RecordingToken.IsReleased`). Recordings do not end in the order in which they began, so a page keeps the token of **every** recording that reads it. The token does not tell a recording that ran from one that was dropped: for that, the rule of `Render` stays.
 - **Few pipelines**, all created with the renderer, with the pipeline cache of XenoAtom.Graphics.
 - **C# structs for the shaders** are generated or checked by a test, so that a mistake in a layout fails a test.
 
