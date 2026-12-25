@@ -151,7 +151,7 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 ### Gradients
 
 - **Stops are in a buffer of the frame**, and the shader finds the right two with a binary search. The plan had rows of one shared texture, and the stops themselves only where they are too close for it. The buffer is always exact, and needs no cache, no upload before the frame and no second way for close stops.
-- **What it costs** on an Apple M4 Pro, in ns per pixel (`paints --time`, two rounds that differ by 0.001 at most, with the pattern against bands): one color 0.021, two colors 0.055, 8 stops 0.069, 32 stops 0.078, 256 stops 0.089. With 8 stops, a radial gradient takes 0.084 and a sweep 0.083. So 8 stops on a whole target of 1920 × 1080 take 0.14 ms.
+- **What it costs** is in [the time per pixel](#the-time-per-pixel): with 8 stops on a whole target of 1920 × 1080, a linear gradient takes 0.12 ms.
 - **Two circles** are one quadratic equation. In the space of the paint, the first center is the origin, the second one is on the axis of x, and the larger one of their distance and the difference of the radii is 1. The discriminant is $(gx + dr)^2 - (d^2 - g^2)\,y^2$ with the distance $d$, the difference $g$ and the first radius $r$: this form subtracts no large numbers from each other when the circles are in each other.
 - **A radial gradient is only opaque** if one circle is inside of the other, because otherwise there are points without a color. Circles that touch have such points too, and rounding made some of them look as if they did not touch. So opaque circles are at least $10^{-6}$ of the difference of their radii apart, and the shader takes circles for touching ones only below a tenth of that.
 - **A gradient has its stops once in a frame**, also if several take turns, as in the rows of a list. A dictionary with the references finds them. Only gradients with stops use it.
@@ -164,6 +164,38 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 - **The pattern comes after the opacity** and does not shrink with the alpha, because a shadow that is almost transparent has the widest bands. Black has nothing to take away, and in linear light a bright ground has larger steps than the color itself. So a part of the pattern goes into the alpha. The mean of a block of 8 × 8 pixels is at most 0.3 steps wrong for a transparent gradient over a gray ground, and 0.06 for a black shadow on white. Without the pattern it is 0.5.
 - **It costs** 6 to 15 % of the pixels of a gradient (two rounds in turns, alone on the computer): two colors take 0.055 ns instead of 0.048, 8 stops 0.069 instead of 0.064, and a radial gradient with 8 stops 0.084 instead of 0.074. One color costs the same as before.
 - **Stops are one list and no `params`**, because `new(0, a), new(1, b)` could also be the two colors or the two angles of another constructor.
+
+### The time per pixel
+
+`paints --time` gives the time of the GPU for one layer over 3072 × 2048 pixels, alone and on top of others. Without Skia, it also runs where Skia has no Metal. On an Apple M4 Pro, in ns per pixel, for the first layer / each further one:
+
+| | Ours | Skia Ganesh | Skia Graphite, 4 samples |
+| :--- | --: | --: | --: |
+| Alpha 0.5: a color, without the code for shapes (the least that is possible) | 0.015 / 0.008 | | |
+| Alpha 0.5: one color | 0.024 / 0.017 to 0.022 | 0.010 / 0.007 to 0.012 | 0.011 / 0.006 to 0.010 |
+| Alpha 0.5: two colors, `Oklab` for ours | 0.046 / 0.044 | 0.009 / 0.008 | 0.034 / 0.032 |
+| Alpha 0.5: 8 stops | 0.059 / 0.057 | 0.011 / 0.011 | 0.041 / 0.039 |
+| Alpha 0.5: radial, 8 stops | 0.073 / 0.072 | 0.013 / 0.014 | 0.049 / 0.049 |
+| Alpha 0.5: sweep, 8 stops | 0.073 / 0.073 | 0.018 / 0.019 | 0.058 / 0.056 |
+| Alpha 0.5: 256 stops | 0.078 / 0.077 | 0.039 / 0.033 | 0.049 / 0.048 |
+| Opaque: one color | 0.007 / 0.0003 | 0 / 0 | 0 / 0 |
+| Opaque: two colors, `Oklab` for ours | 0.039 / 0.0003 | 0.013 / 0.007 | 0.031 / 0.0002 |
+| Opaque: 8 stops | 0.052 / 0.0003 | 0.016 / 0.011 | 0.038 / 0.0001 |
+
+- **Opaque layers that are hidden cost nothing** with a depth target, for a gradient too. Graphite does the same, Ganesh draws each gradient.
+- **A transparent layer costs more than with Skia because `Shape.frag` is large.** The same quad with a shader that only writes the color of its draw is as fast as with Skia. The format of the target, the test of the depth and the code of the paints cost little or nothing. Without the `discard` it was slower.
+- **So whole pixels leave the shader early**, before the code for edges. See below.
+- **What remains** is for the schedule of layers: a small pipeline of its own for large transparent areas.
+
+What the early exit gives, in ms of the GPU for a frame, the old shader → the new one. The fastest of 8 rounds in turns:
+
+| | List | Icons | Moving shapes | Editor |
+| :--- | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.226 → 0.227 | 0.266 → 0.271 | 0.412 → 0.417 | 0.161 → 0.163 |
+| With a depth, all changed | 0.297 → 0.298 | 0.593 → 0.595 | 0.483 → 0.485 | 0.383 → 0.384 |
+| Without a depth | 0.657 → 0.601 | 0.383 → 0.326 | 0.533 → 0.482 | 0.295 → 0.215 |
+
+All gradients take 14 to 26 % less time for each pixel. Up to 2 % more in small shapes with a depth is a good price for that.
 
 ## Not in this plan
 
