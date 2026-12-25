@@ -663,7 +663,11 @@ internal partial struct StrokeOutline
         }
     }
 
+    // The compiler has to be told for these two. Lines and curves share the methods that call them, and after many lines, it takes the calls for
+    // curves for rare ones and does not inline them. Curves were up to 60 % slower then.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly SizeF64 GetNormal(SizeF64 tangent) => new(tangent.Height * _radius, -tangent.Width * _radius);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly ref UnsafeList<PointF64> GetSide(int side) => ref side > 0 ? ref _lists.Left : ref _lists.Right;
 }
