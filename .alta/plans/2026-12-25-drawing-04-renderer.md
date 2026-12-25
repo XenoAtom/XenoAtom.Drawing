@@ -83,7 +83,7 @@ flowchart LR
 - [x] `PictureRecorder` and `Picture`, compact in memory. Recording and drawing again without a snapshot allocates nothing once warm; `Finish()` allocates the arrays of the picture and nothing else. Measure all threads, not only the one that calls.
 - [x] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture. Equal contours on top of each other, both fill rules, outlines beyond every side of the view.
 - [x] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
-- [ ] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
+- [x] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
 - [ ] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
 - [ ] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
 - [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
@@ -122,7 +122,7 @@ A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns 
 - **The origin** of the tiles is the first pixel of the shape, not of the screen. A small icon needs fewer tiles, and a shape moved by whole pixels has the same tiles.
 - **Moves count, not places.** The outline walks from tile to tile. A move over the border between two rows changes the winding number of everything at its right, and a move over the border between two columns leaves a closing edge. The result does not depend on which tile a point on a border belongs to.
 - **The mark for overlaps** is cheap: a convex path has none, and a tile that one curve crosses without turning back has none. In a marked tile, the shader looks at the edges that go through the inside of a pixel. One edge cannot overlap itself, and neither can two that follow each other. Only other pixels take 16 samples, and only if these find winding numbers that are more than one apart, the samples decide; otherwise the area is right. Horizontal edges cover nothing, but are kept for this rule.
-- **The pattern of the samples** is a permutation of 16 rows and columns that a search found. For a straight edge at any angle, its mean error is 0.025 and the worst one 0.10. For random polygons that cross themselves, 8 of 20,480 pixels are more than 0.002 away from the exact picture, and the worst one 0.17.
+- **The pattern of the samples** is a permutation of 16 rows and columns that a search found. For a straight edge at any angle, its mean error is 0.025 and the worst one 0.12. For random polygons that cross themselves, 8 of 20,480 pixels are more than 0.002 away from the exact picture, and the worst one 0.17.
 - **Limits:** a tile with more than 255 edges becomes 256 bytes of coverage, in the place of 32 edges, by the CPU in one pass over its edges. So there is no atlas for it. A shape with more than 4 million edges in the view is not drawn.
 - **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.2 µs with 192 pixels, 7.7 µs with 768 pixels; 0.75 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; 114 µs for a chart of 10,000 lines.
 
@@ -142,6 +142,22 @@ Stars of 48 lines that fill 3072 × 2048 pixels, median of 140 frames, in millis
 - **Edges in the shader win in frames that change.** The code that makes the bytes was written to be right, not fast, but the raster atlas of Skia, which is tuned, also takes 21.6 ms for the second row.
 - **Finished coverage wins for small paths that stay**, by 2 to 4 times. The bytes that are kept show what an atlas can give. Above about 100 pixels, it gives nothing.
 - The first version of the shader took the samples whenever two edges covered a pixel partly, also at its left. That was half of the time of the GPU.
+
+### Formula shapes, clips and depth
+
+One formula draws all shapes: a rounded rectangle, without a smaller one in it, under any affine matrix. The coverage of a pixel is the exact area of the half plane at the nearest edge, with a correction for its curvature.
+
+| Shape | Largest error of a pixel |
+|---|--:|
+| Rectangles with horizontal and vertical sides, and their strokes | 0 |
+| Turned rectangles | 0.03 |
+| Circles with a radius of 30, 5, 2 and 1 pixels | 0.002, 0.01, 0.03, 0.08 |
+| Lines with butt ends | 0.02 |
+| Round ends of a line of 0.25 pixels | 0.14 |
+
+- **Tiles instead of the formula:** dashes, bevel joins, strokes of ellipses and of corners that are not circles, shapes with a half size above 16,384 pixels or more than 32,768 pixels away, and matrices that are almost flat.
+- **Clips.** A rectangle cuts the box of a pixel, which is exact. Every other clip is a formula too, and one shape names the clip around it. Where the edge of a shape meets the edge of such a clip in one pixel, 16 samples of both decide, so two equal edges count once.
+- **Depth.** Whole pixels of opaque shapes are drawn first, from the last to the first one, and write depth; all others follow in their order. `Render` clears the depth, so a target has no depth of its own below a picture. A frame with more draws than the depth has values (65,534 with 16 bits, 8 million otherwise) is drawn without depth, in place of a pass that is split: it is right, only slower.
 
 ## The gate
 

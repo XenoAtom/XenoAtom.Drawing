@@ -7,6 +7,20 @@ using System.Runtime.InteropServices;
 
 namespace XenoAtom.Drawing.Vulkan;
 
+/// <summary>The push constants of a draw call.</summary>
+/// <param name="pixelToClipX">2 divided by the width of the target.</param>
+/// <param name="pixelToClipY">2 divided by the height of the target.</param>
+/// <param name="depthScale">The distance between the depths of two draws, or 0 if nothing is hidden by its depth.</param>
+/// <param name="lastInstance">The number of the last instance, because opaque ones are drawn from the last to the first one.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuConstants(float pixelToClipX, float pixelToClipY, float depthScale, int lastInstance)
+{
+    public readonly float PixelToClipX = pixelToClipX;
+    public readonly float PixelToClipY = pixelToClipY;
+    public readonly float DepthScale = depthScale;
+    public readonly int LastInstance = lastInstance;
+}
+
 /// <summary>What an instance draws. The shaders have the same numbers.</summary>
 internal enum GpuInstanceKind : uint
 {
@@ -18,6 +32,12 @@ internal enum GpuInstanceKind : uint
 
     /// <summary>A tile with the coverage of its pixels.</summary>
     Coverage = 2,
+
+    /// <summary>A formula, in a rectangle of whole pixels.</summary>
+    Shape = 3,
+
+    /// <summary>A formula whose sides are not horizontal and vertical.</summary>
+    TurnedShape = 4,
 }
 
 /// <summary>A quad: a rectangle, a tile or a shape.</summary>
@@ -33,7 +53,7 @@ internal readonly struct GpuInstance
     /// <summary>The size of a rectangle, or of a tile the winding number (16 bits), the number of edges (8) and the flags (8).</summary>
     public readonly uint Data;
 
-    /// <summary>The first edge.</summary>
+    /// <summary>The first edge, or the shape.</summary>
     public readonly uint First;
 
     /// <summary>The draw (24 bits) and the kind (8).</summary>
@@ -49,6 +69,9 @@ internal readonly struct GpuInstance
 
     public static GpuInstance CreateSolid(int x, int y, int width, int height, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), 0, (uint)draw);
+
+    public static GpuInstance CreateShape(int width, int height, int shape, bool isTurned, int draw)
+        => new(0, (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
 
     public static GpuInstance CreateTile(in PathTile tile, FillRule fillRule, int firstEdge, int draw)
     {
@@ -78,11 +101,60 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip)
 }
 
 /// <summary>A clip in pixels.</summary>
+/// <param name="rect">Nothing outside is visible.</param>
+/// <param name="solid">Whole pixels in which the clip hides nothing.</param>
+/// <param name="shape">The first <see cref="GpuShape"/> that hides something too, or <see cref="GpuShape.None"/>.</param>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly struct GpuClip(RectF64 rect)
+internal readonly struct GpuClip(RectF64 rect, Rect32 solid, uint shape)
 {
     public readonly float Left = (float)rect.Left;
     public readonly float Top = (float)rect.Top;
     public readonly float Right = (float)rect.Right;
     public readonly float Bottom = (float)rect.Bottom;
+    public readonly int SolidLeft = solid.Left;
+    public readonly int SolidTop = solid.Top;
+    public readonly int SolidRight = solid.Right;
+    public readonly int SolidBottom = solid.Bottom;
+    public readonly uint Shape = shape;
+    public readonly uint Reserved0;
+    public readonly uint Reserved1;
+    public readonly uint Reserved2;
+}
+
+/// <summary>A rounded rectangle around the origin of its own space, without a smaller one in it.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuShape
+{
+    public const uint None = uint.MaxValue;
+
+    /// <summary>From pixels to the space of the shape: the two columns.</summary>
+    public Vector4 Matrix;
+
+    /// <summary>What the matrix adds.</summary>
+    public Vector2 Offset;
+
+    public Vector2 HalfSize;
+
+    /// <summary>The radii of the corners: top left, top right, bottom right, bottom left.</summary>
+    public Vector4 RadiusX;
+
+    /// <inheritdoc cref="RadiusX"/>
+    public Vector4 RadiusY;
+
+    /// <summary>Not above 0 if there is no smaller one.</summary>
+    public Vector2 InnerHalfSize;
+
+    /// <summary>How much smaller the radii of the inner one are.</summary>
+    public Vector2 Inset;
+
+    /// <summary>The pixel from which the matrix counts.</summary>
+    public int X;
+
+    /// <inheritdoc cref="X"/>
+    public int Y;
+
+    /// <summary>For a clip, the shape around it that hides something too.</summary>
+    public uint Next;
+
+    public uint Reserved;
 }

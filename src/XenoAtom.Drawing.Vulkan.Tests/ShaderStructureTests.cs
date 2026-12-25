@@ -16,7 +16,12 @@ public sealed class ShaderStructureTests
         Check<GpuDraw>(vertex[1]);
         Check<GpuClip>(vertex[2]);
         var fragment = ReadBuffers(CompiledShaders.Shaders.Shape_frag);
-        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[3].Stride);
+        Check<GpuShape>(fragment[3]);
+        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Stride);
+        var solid = ReadBuffers(CompiledShaders.Shaders.Solid_vert);
+        Check<GpuInstance>(solid[0]);
+        Check<GpuDraw>(solid[1]);
+        Check<GpuClip>(solid[2]);
     }
 
     private static void Check<T>((int Stride, int[] Offsets) buffer) where T : unmanaged

@@ -8,14 +8,16 @@ internal sealed class GpuTarget : IDisposable
 {
     private readonly Texture _texture;
     private readonly Texture _staging;
+    private readonly Texture? _depth;
 
     /// <summary>Creates a target with a <see cref="float"/> for each number, or with another format.</summary>
-    public GpuTarget(int width, int height, PixelFormat format = PixelFormat.R32_G32_B32_A32_Float)
+    public GpuTarget(int width, int height, bool hasDepth = false, PixelFormat format = PixelFormat.R32_G32_B32_A32_Float, PixelFormat depthFormat = PixelFormat.D32_Float_S8_UInt)
     {
         var description = TextureDescription.Texture2D((uint)width, (uint)height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled);
         _texture = Device.CreateTexture(description);
         _staging = Device.CreateTexture(description with { Usage = TextureUsage.Staging });
-        Framebuffer = Device.CreateFramebuffer(new FramebufferDescription(null, _texture));
+        _depth = hasDepth ? Device.CreateTexture(description with { Format = depthFormat, Usage = TextureUsage.DepthStencil }) : null;
+        Framebuffer = Device.CreateFramebuffer(new FramebufferDescription(_depth, _texture));
         Commands = Device.CreateCommandBuffer();
     }
 
@@ -54,6 +56,7 @@ internal sealed class GpuTarget : IDisposable
     {
         Commands.Dispose();
         Framebuffer.Dispose();
+        _depth?.Dispose();
         _staging.Dispose();
         _texture.Dispose();
     }

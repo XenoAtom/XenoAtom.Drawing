@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Vulkan;
 using XenoAtom.Graphics;
@@ -47,12 +46,13 @@ internal static class CoverageStudy
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+            new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
             new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
         using var pipeline = device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone,
             PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], [vertexShader, fragmentShader]), layout, framebuffer.OutputDescription)
         {
-            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<Vector2>())],
+            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
 
         var recorder = new PictureRecorder();
@@ -66,10 +66,11 @@ internal static class CoverageStudy
 
         var frame = new FrameBuilder(new(isBytes ? 0 : TileBuilder.MaxEdgesPerTile));
         var view = new Rect32(0, 0, (int)Width, (int)Height);
-        frame.Build(recorder.Content, Matrix3x2F64.Identity, view);
+        frame.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: false);
         using var instances = CreateBuffer(frame.Instances.AsSpan());
         using var draws = CreateBuffer(frame.Draws.AsSpan());
         using var clips = CreateBuffer(frame.Clips.AsSpan());
+        using var shapes = CreateBuffer<GpuShape>([default]); // None here
         using var edges = CreateBuffer(frame.Edges);
 
         // The bytes are slow to make.
@@ -80,7 +81,7 @@ internal static class CoverageStudy
             var start = Stopwatch.GetTimestamp();
             if (!isStatic)
             {
-                frame.Build(recorder.Content, Matrix3x2F64.CreateScale(0.95 + i % 97 * 0.0005), view);
+                frame.Build(recorder.Content, Matrix3x2F64.CreateScale(0.95 + i % 97 * 0.0005), view, hasDepth: false);
             }
             var built = Stopwatch.GetTimestamp();
             commands.Begin();
@@ -89,15 +90,15 @@ internal static class CoverageStudy
             commands.SetFullViewports();
             commands.ClearColorTarget(0, RgbaFloat.White);
             commands.SetPipeline(pipeline);
-            commands.PushConstant(ShaderStages.Vertex, new Vector2(2f / Width, 2f / Height));
+            commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / Width, 2f / Height, 0, 0));
             if (isStatic)
             {
-                commands.SetGraphicsResources(0, instances, draws, clips, edges);
+                commands.SetGraphicsResources(0, instances, draws, clips, shapes, edges);
             }
             else
             {
                 commands.SetGraphicsResources(0, commands.WriteTransient(frame.Instances.AsSpan()), commands.WriteTransient(frame.Draws.AsSpan()),
-                    commands.WriteTransient(frame.Clips.AsSpan()), commands.WriteTransient(frame.Edges));
+                    commands.WriteTransient(frame.Clips.AsSpan()), shapes, commands.WriteTransient(frame.Edges));
             }
             commands.Draw(4, (uint)frame.Instances.Count, 0, 0);
             commands.WriteTimestamp(queries, 1, GraphicsPipelineStage.BottomOfPipe);

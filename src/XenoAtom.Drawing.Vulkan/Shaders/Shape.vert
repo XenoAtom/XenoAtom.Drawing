@@ -5,34 +5,54 @@
 layout(set = 0, binding = 0, std430) readonly buffer InstanceBuffer { Instance Instances[]; };
 layout(set = 0, binding = 1, std430) readonly buffer DrawBuffer { Draw Draws[]; };
 layout(set = 0, binding = 2, std430) readonly buffer ClipBuffer { Clip Clips[]; };
+layout(set = 0, binding = 3, std430) readonly buffer ShapeBuffer { Shape Shapes[]; };
 
 layout(push_constant) uniform Constants
 {
-    vec2 PixelToClip; // 2 divided by the size of the target
+    vec2 PixelToClip;  // 2 divided by the size of the target
+    float DepthScale;  // The distance between the depths of two draws, or 0 if nothing is hidden by its depth
+    uint LastInstance; // Opaque instances are drawn from the last to the first one
 };
 
 layout(location = 0) flat out vec4 OutColor;
-layout(location = 1) flat out uvec4 OutTile; // Kind, data, first edge, and whether the clip cuts pixels
+layout(location = 1) flat out uvec4 OutTile; // The kind, the data, the first edge or the shape, and whether the clip cuts pixels
 layout(location = 2) flat out ivec2 OutCorner;
 layout(location = 3) flat out vec4 OutClip;
+layout(location = 4) flat out uint OutClipShape;
 
 void main()
 {
     Instance instance = Instances[gl_InstanceIndex];
-    Draw draw = Draws[instance.Draw & 0xFFFFFFu];
+    uint drawIndex = instance.Draw & 0xFFFFFFu, kind = instance.Draw >> 24;
+    Draw draw = Draws[drawIndex];
     Clip clip = Clips[draw.Clip];
-    uint kind = instance.Draw >> 24;
 
+    ivec2 vertex = ivec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
     ivec2 corner = draw.Origin + ivec2(instance.Place & 0xFFFFu, instance.Place >> 16);
-    ivec2 size = kind == KindSolid ? ivec2(instance.Data & 0xFFFFu, instance.Data >> 16) : ivec2(TileSize);
-    ivec2 position = corner + size * ivec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
+    vec2 position;
+    if (kind == KindTurnedShape)
+    {
+        // The sides, and all pixels that they touch.
+        Shape shape = Shapes[instance.First];
+        mat2 toShape = mat2(shape.Matrix.xy, shape.Matrix.zw);
+        vec2 margin = vec2(length(shape.Matrix.xz), length(shape.Matrix.yw)) * 0.75;
+        position = vec2(shape.Origin) + inverse(toShape) * ((shape.HalfSize + margin) * vec2(vertex * 2 - 1) - shape.Offset);
+    }
+    else
+    {
+        ivec2 size = kind == KindSolid || kind == KindShape ? ivec2(instance.Data & 0xFFFFu, instance.Data >> 16) : ivec2(TileSize);
 
-    // All pixels that the clip touches.
-    position = clamp(position, ivec2(floor(clip.Rect.xy)), ivec2(ceil(clip.Rect.zw)));
+        // All pixels that the clip touches.
+        position = clamp(corner + size * vertex, ivec2(floor(clip.Rect.xy)), ivec2(ceil(clip.Rect.zw)));
+    }
 
     OutColor = draw.Color;
-    OutTile = uvec4(kind, instance.Data, instance.First, fract(clip.Rect) == vec4(0) ? 0 : 1);
+    OutTile = uvec4(kind, instance.Data, instance.First, fract(clip.Rect) == vec4(0) && kind != KindTurnedShape ? 0 : 1);
     OutCorner = corner;
     OutClip = clip.Rect;
-    gl_Position = vec4(vec2(position) * PixelToClip - 1, 0, 1);
+    OutClipShape = clip.Shape;
+
+    // The number of the draw is its depth: what comes later is larger, and nearer.
+    float depth = DepthScale > 0 ? float(drawIndex + 1) * DepthScale : 1;
+    gl_Position = vec4(position * PixelToClip - 1, depth, 1);
 }
