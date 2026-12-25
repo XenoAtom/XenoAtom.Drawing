@@ -1,0 +1,70 @@
+# Glyphs
+
+`XenoAtom.Drawing.Primitives` has the types that a library for fonts and a renderer share. Neither of them knows the other one. To draw a text you do not need this page: `XenoAtom.Drawing.Text` makes the runs. Read it to draw glyphs of your own, or to write a renderer.
+
+- A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It never changes.
+- Its `GlyphSource` gives the shape of each glyph: a font with its axes and a palette, without a size.
+
+```csharp
+// A font whose glyphs are icons, drawn in a square of 24 with the origin at its top left corner.
+sealed class IconFont(params GeometryPath[] icons) : GlyphSource
+{
+    public override GlyphKind GetKind(uint glyph) => glyph < icons.Length ? GlyphKind.Outline : GlyphKind.Empty;
+
+    public override RectF64 GetBounds(uint glyph) => glyph < icons.Length ? icons[glyph].Bounds : default;
+
+    public override bool TryGetOutline(uint glyph, PathBuilder builder)
+    {
+        if (glyph >= icons.Length)
+        {
+            return false;
+        }
+        builder.AddPath(icons[glyph]);
+        return true;
+    }
+}
+
+var icons = new IconFont(leaf, heart);
+
+// Two icons of 48 x 48. Their top left corners are at (10, 10) and (70, 10).
+var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), new(70, 10)]);
+```
+
+## Rules
+
+**Space.** In the space of a glyph, the square of a font has the size 1. The origin is on the baseline and y points down, so what stands above the baseline is negative. Tables of fonts have other units and y pointing up: the source converts them.
+
+**Size.** The run scales a glyph by its `Size` and then moves it to its position, which has the unit of the text. A source can have a square of its own, such as the icons above. Then the size is simply a scale.
+
+**Sources.** A source never changes. Other axes or another palette are another source. Another size is not, except when the font has the axis `opsz` for it.
+
+**Threads.** Several threads can use a source and a run at the same time.
+
+**Glyph 0** is a normal glyph: the box for a missing character. It is drawn.
+
+**Kinds.** `GetKind` says what a glyph is:
+
+| `GlyphKind` | What a renderer does |
+| :--- | :--- |
+| `Empty` | Nothing. A number that the font does not have is empty too |
+| `Outline` | Fills the outline of `TryGetOutline` with the paint of the text, with `FillRule.NonZero` |
+| `Painting` | Calls `TryPaint` with its `IGlyphPainter`. An emoji is such a glyph |
+
+## Rules for a renderer
+
+- **The identity of a source is its reference.** `XenoAtom.Drawing.Text` gives the same object for the same font while somebody uses it.
+- **Keep pixels by the source and the whole scale of the glyph on the screen**, not by the size of the run. A size of 12 on a display with a scale of 2 and a size of 24 with a scale of 1 then share their pixels.
+- **A cache holds a source weakly**, for example in a `ConditionalWeakTable`. Otherwise it keeps the file of a font mapped that nobody uses any more.
+
+## Paintings
+
+`TryPaint` calls the painter step by step: push and pop of a transform, a clip or a group, fills with a color or a gradient, and bitmaps. This is enough for the layers, the bitmaps and the graphs (`COLR` version 1) of color fonts.
+
+- **Light.** Color fonts want linear light for gradients and for blending, with premultiplied colors.
+- **Color of the text.** A `GlyphColor` is a color, or the color of the text with an alpha.
+- **Groups.** A group starts empty. `PopGroup` puts it on what is under it, with a `BlendMode`. The clips around the group apply once, to the whole group. Otherwise a pixel at the edge of a clip would be cut twice.
+- **Bitmaps.** A font can have a bitmap in several sizes. The source gives the largest one, because it does not know the scale on the screen, and the renderer makes it smaller.
+- **Gradients.** Offsets can be below 0 and above 1. A linear gradient has two points: a source that has the third one of `COLR` turns it into two.
+- **Balance.** Each push has its pop, also for a damaged font. The source limits the depth and the number of calls, because the graph of a font can contain itself.
+
+`ReferenceGlyphPainter` in the test helpers is a painter without any shortcut. A renderer can compare its pictures with it.

@@ -137,6 +137,7 @@ public sealed partial class Bitmap
     /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
     /// <param name="cancellationToken">Stops the work.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
     /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>
     public byte[] Encode(BitmapEncodeOptions options, CancellationToken cancellationToken = default)
@@ -162,6 +163,7 @@ public sealed partial class Bitmap
     /// <param name="path">The path of the file. An existing one is replaced. Its extension does not matter.</param>
     /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
     /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
     /// <exception cref="IOException">The file cannot be written.</exception>
     /// <exception cref="UnauthorizedAccessException">The program must not write the file.</exception>
@@ -177,6 +179,7 @@ public sealed partial class Bitmap
     /// <param name="stream">The stream. It stays open.</param>
     /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
     /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
     /// <exception cref="IOException">The stream cannot be written.</exception>
     public void Save(Stream stream, BitmapEncodeOptions options)
@@ -206,6 +209,7 @@ public sealed partial class Bitmap
     /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
     /// <param name="cancellationToken">Stops the work.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
     /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
     /// <exception cref="IOException">The file cannot be written.</exception>
     /// <exception cref="UnauthorizedAccessException">The program must not write the file.</exception>
@@ -223,6 +227,7 @@ public sealed partial class Bitmap
     /// <param name="options">The options of a format, such as <see cref="PngEncodeOptions"/>. Their type chooses it.</param>
     /// <param name="cancellationToken">Stops the work.</param>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The options are not valid for their codec.</exception>
     /// <exception cref="NotSupportedException">The format cannot store such a bitmap.</exception>
     /// <exception cref="IOException">The stream cannot be written.</exception>
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>

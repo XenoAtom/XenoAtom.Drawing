@@ -29,6 +29,9 @@ public sealed class WritableBitmap
     private readonly Size32 _size;
     private readonly Lock _lock = new();
 
+    // A reader or writer is a struct. Disposing any copy ends the access for all copies, even if the same thread enters again.
+    private long _accessId;
+
     // The area of a change is at the index of its revision, modulo the length.
     private readonly Rect32[] _history = new Rect32[HistoryLength];
 
@@ -197,6 +200,12 @@ public sealed class WritableBitmap
             ref var last = ref _history[revision % HistoryLength];
             last = Rect32.Union(last, area);
         }
+        Exit();
+    }
+
+    private void Exit()
+    {
+        _accessId++;
         _lock.Exit();
     }
 
@@ -223,14 +232,17 @@ public sealed class WritableBitmap
     }
 
     /// <summary>Gives the pixels of an area to the one that changes them.</summary>
+    /// <remarks>Disposing one copy ends the change for all copies. Do not keep a row beyond the change.</remarks>
     public ref struct Writer : IDisposable
     {
         private WritableBitmap? _bitmap;
+        private readonly long _accessId;
         private readonly Rect32 _area;
 
         internal Writer(WritableBitmap bitmap, Rect32 area)
         {
             _bitmap = bitmap;
+            _accessId = bitmap._accessId;
             _area = area;
         }
 
@@ -239,12 +251,12 @@ public sealed class WritableBitmap
 
         /// <summary>Gets the bytes of a row of the area, without the pixels at its left and its right.</summary>
         /// <param name="y">The number of the row. The top one of the area is 0.</param>
-        /// <remarks>If the bitmap is <see cref="BitmapAlpha.Opaque"/> and its format has an alpha, write the full one.</remarks>
+        /// <remarks>With <see cref="BitmapAlpha.Opaque"/>, write the full alpha, or set the top two bits of <see cref="BitmapFormat.Rgb10Srgb"/>.</remarks>
         /// <exception cref="ArgumentOutOfRangeException">There is no such row.</exception>
         /// <exception cref="ObjectDisposedException">The change has ended.</exception>
         public readonly Span<byte> GetRow(int y)
         {
-            ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Writer));
+            ObjectDisposedException.ThrowIf(_bitmap is null || _bitmap._accessId != _accessId, typeof(Writer));
             ArgumentOutOfRangeException.ThrowIfNegative(y);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, _area.Height);
             var bytesPerPixel = _bitmap.Format.BytesPerPixel;
@@ -256,18 +268,24 @@ public sealed class WritableBitmap
         {
             var bitmap = _bitmap;
             _bitmap = null;
-            bitmap?.EndWrite(_area);
+            if (bitmap is not null && bitmap._accessId == _accessId)
+            {
+                bitmap.EndWrite(_area);
+            }
         }
     }
 
     /// <summary>Gives the pixels to one that reads them, and what has changed.</summary>
+    /// <remarks>Disposing one copy ends the reading for all copies. Do not keep the pixels beyond it.</remarks>
     public ref struct Reader : IDisposable
     {
         private WritableBitmap? _bitmap;
+        private readonly long _accessId;
 
         internal Reader(WritableBitmap bitmap)
         {
             _bitmap = bitmap;
+            _accessId = bitmap._accessId;
             Revision = bitmap.Revision;
         }
 
@@ -280,7 +298,7 @@ public sealed class WritableBitmap
         {
             get
             {
-                ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Reader));
+                ObjectDisposedException.ThrowIf(_bitmap is null || _bitmap._accessId != _accessId, typeof(Reader));
                 return _bitmap._pixels;
             }
         }
@@ -291,7 +309,7 @@ public sealed class WritableBitmap
         /// <exception cref="ObjectDisposedException">The reader is disposed.</exception>
         public readonly ReadOnlySpan<byte> GetRow(int y)
         {
-            ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Reader));
+            ObjectDisposedException.ThrowIf(_bitmap is null || _bitmap._accessId != _accessId, typeof(Reader));
             ArgumentOutOfRangeException.ThrowIfNegative(y);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, _bitmap.Height);
             return _bitmap._pixels.AsSpan(y * _bitmap.Stride, _bitmap.Stride);
@@ -306,7 +324,7 @@ public sealed class WritableBitmap
         /// <exception cref="ObjectDisposedException">The reader is disposed.</exception>
         public readonly Rect32 GetChangesSince(long revision)
         {
-            ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Reader));
+            ObjectDisposedException.ThrowIf(_bitmap is null || _bitmap._accessId != _accessId, typeof(Reader));
             return _bitmap.GetChanges(revision, Revision);
         }
 
@@ -315,7 +333,10 @@ public sealed class WritableBitmap
         {
             var bitmap = _bitmap;
             _bitmap = null;
-            bitmap?._lock.Exit();
+            if (bitmap is not null && bitmap._accessId == _accessId)
+            {
+                bitmap.Exit();
+            }
         }
     }
 }

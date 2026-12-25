@@ -40,7 +40,11 @@ internal sealed class JpegCodec : IBitmapCodec
         return true;
     }
 
-    public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken) => JpegDecoder.Decode(data, options, cancellationToken);
+    public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return JpegDecoder.Decode(data, options, cancellationToken);
+    }
 
     public bool CanEncode => true;
 

@@ -38,6 +38,20 @@ internal static class PixelKernels
         }
     }
 
+    /// <summary>Gets whether each pixel has a full alpha in linear light with half floats.</summary>
+    public static bool IsOpaqueF16(ReadOnlySpan<byte> pixels)
+    {
+        var values = MemoryMarshal.Cast<byte, ushort>(pixels);
+        for (var i = 3; i < values.Length; i += 4)
+        {
+            if (values[i] != OneF16)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static void Or(Span<uint> values, uint bits)
     {
         ref var start = ref MemoryMarshal.GetReference(values);

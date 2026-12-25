@@ -17,13 +17,14 @@ public sealed class JpegTests
         {
             for (var red = 0; red < 256; red++)
             {
-                Array.Fill(cb, (byte)blue);
-                Array.Fill(cr, (byte)red);
-                var r = (91881 * (red - 128) + 32768) >> 16;
-                var g = (-22554 * (blue - 128) - 46802 * (red - 128) + 32768) >> 16;
-                var b = (116130 * (blue - 128) + 32768) >> 16;
                 for (var i = 0; i < 256; i++)
                 {
+                    // Permute the two chroma ranges for each Y. Swapping lanes must change the result.
+                    cb[i] = (byte)(blue ^ i);
+                    cr[i] = (byte)(red ^ (255 - i));
+                    var r = (91881 * (cr[i] - 128) + 32768) >> 16;
+                    var g = (-22554 * (cb[i] - 128) - 46802 * (cr[i] - 128) + 32768) >> 16;
+                    var b = (116130 * (cb[i] - 128) + 32768) >> 16;
                     expected[i * 4] = (byte)Math.Clamp(i + r, 0, 255);
                     expected[i * 4 + 1] = (byte)Math.Clamp(i + g, 0, 255);
                     expected[i * 4 + 2] = (byte)Math.Clamp(i + b, 0, 255);
@@ -32,7 +33,8 @@ public sealed class JpegTests
                 JpegKernels.YCbCrToRgbx(y, cb, cr, actual);
                 if (!expected.AsSpan().SequenceEqual(actual))
                 {
-                    Assert.Fail($"Cb {blue}, Cr {red}, Y {expected.AsSpan().CommonPrefixLength(actual) / 4}");
+                    var i = expected.AsSpan().CommonPrefixLength(actual) / 4;
+                    Assert.Fail($"Cb {cb[i]}, Cr {cr[i]}, Y {i}");
                 }
             }
         }
@@ -166,6 +168,66 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void InverseTransform_HasTheBitsOfLibjpeg()
+    {
+        // The factors of the coefficients 0 to 7 for the first four results. The last four have the other sign for the odd ones.
+        int[][] constants =
+        [
+            [8192, 11363, 10703, 9633, 8192, 6437, 4433, 2260],
+            [8192, 9633, 4433, -2259, -8192, -11362, -10704, -6436],
+            [8192, 6437, -4433, -11362, -8192, 2261, 10704, 9633],
+            [8192, 2260, -10703, -6436, 8192, 9633, -4433, -11363],
+        ];
+        var random = new Random(7);
+        var samples = new byte[64];
+        for (var i = 0; i < 20_000; i++)
+        {
+            // Usual sizes, any numbers, and the largest ones with the signs that give the largest sums.
+            var (isLow, kind, target) = (i % 2 == 0, i / 2 % 3, random.Next(64));
+            var coefficients = new short[64];
+            var factors = new short[64];
+            for (var j = 0; j < 64; j++)
+            {
+                var (row, column) = (j / 8, j % 8);
+                factors[j] = (short)(kind == 0 ? random.Next(1, 100) : 1);
+                if (!isLow || (row < 4 && column < 4))
+                {
+                    coefficients[j] = kind switch
+                    {
+                        0 => (short)random.Next(-20, 21),
+                        1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                        _ => Get(target / 8, row) * Get(target % 8, column) > 0 ? short.MaxValue : short.MinValue,
+                    };
+                }
+            }
+
+            JpegInverseTransform.Transform(coefficients, factors, isLow ? 9 : 63, 8, samples, 8);
+
+            var columns = new long[64];
+            for (var j = 0; j < 64; j++)
+            {
+                var sum = 0L;
+                for (var k = 0; k < 8; k++)
+                {
+                    sum += (long)Get(j / 8, k) * (short)(coefficients[k * 8 + j % 8] * factors[k * 8 + j % 8]);
+                }
+                columns[j] = Math.Clamp((sum + (1 << 10)) >> 11, short.MinValue, short.MaxValue);
+            }
+            for (var j = 0; j < 64; j++)
+            {
+                var sum = 0L;
+                for (var k = 0; k < 8; k++)
+                {
+                    sum += Get(j % 8, k) * columns[j / 8 * 8 + k];
+                }
+                Assert.AreEqual(Math.Clamp(((sum + (1 << 17)) >> 18) + 128, 0, 255), samples[j], $"Block {i}, sample {j}");
+            }
+        }
+
+        int Get(int result, int coefficient) => result < 4 ? constants[result][coefficient] : constants[7 - result][coefficient] * (coefficient % 2 == 0 ? 1 : -1);
+    }
+
+    [TestMethod]
     public void InverseTransform_StaysInItsArea()
     {
         // Any numbers, also those that no encoder writes. The bytes between the rows stay.
@@ -253,18 +315,26 @@ public sealed class JpegTests
     }
 
     [TestMethod]
-    public void Orientation_ComesFromExif()
+    [DataRow("422.jpg", 0, 123, 85)]
+    [DataRow("progressive-420.jpg", 1, 16, 11)]
+    [DataRow("progressive-420.jpg", 12, 31, 22)]
+    [DataRow("progressive-420.jpg", 23, 62, 43)]
+    public void Orientation_ComesFromExif(string name, int minimum, int width, int height)
     {
-        var data = TestFiles.Read("Jpeg", "422.jpg");
-        var stored = Bitmap.Decode(data);
+        var data = TestFiles.Read("Jpeg", name);
+        var options = new BitmapDecodeOptions { MinimumSize = new(minimum, minimum) };
+        var stored = Bitmap.Decode(data, options);
+        Assert.AreEqual(new Size32(width, height), stored.Size);
         foreach (var orientation in Enum.GetValues<BitmapOrientation>())
         {
             var file = InsertExif(data, orientation);
             var info = BitmapInfo.Read(file);
             Assert.AreEqual(orientation, info.Orientation);
-            Assert.AreEqual(stored.Size, info.StoredSize);
-            var bitmap = Bitmap.Decode(file);
-            Assert.AreEqual(info.Size, bitmap.Size);
+            var swapsAxes = (int)orientation >= 5;
+            Assert.AreEqual(new Size32(123, 85), info.StoredSize);
+            Assert.AreEqual(swapsAxes ? new Size32(85, 123) : info.StoredSize, info.Size);
+            var bitmap = Bitmap.Decode(file, options);
+            Assert.AreEqual(swapsAxes ? new Size32(height, width) : stored.Size, bitmap.Size);
             for (var y = 0; y < stored.Height; y++)
             {
                 for (var x = 0; x < stored.Width; x++)
