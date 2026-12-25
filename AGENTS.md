@@ -6,7 +6,7 @@ Paths/commands below are relative to this directory.
 
 ## Orientation
 
-- `src/XenoAtom.Drawing.Primitives/`: values, colors, paths, strokes. No dependency, knows nothing of pixels.
+- `src/XenoAtom.Drawing.Primitives/`: values, colors, paths, strokes. Knows nothing of pixels.
 - Tests: one `*.Tests` project beside each library (MSTest)
 - Plans: `.alta/plans/`. The overview, `2026-12-25-drawing-00-overview.md`, has the design decisions and the rules for all of them. Read it before you change a design.
 - Docs to keep in sync with behavior: `readme.md` and the docs under `doc/` (e.g., `doc/**/*.md`)
@@ -45,6 +45,7 @@ Everything above is built on these libraries, so speed is part of their behavior
 - **Values stay in registers.** A small value type is `readonly`, has public constructors that inline, and no method that takes its address in a hot path. Pass values of 16 bytes and less by value. A claim about a type is proven with the machine code of the JIT for x64 and ARM64, not with an opinion.
 - **Measure.** A change for speed comes with a benchmark before and after, on a hot path that somebody uses. Leave out what does not help.
 - **SIMD.** Write the `Vector128` version first: NativeAOT for x64 has no AVX2 by default. A wider or scalar version must give the same result, and a test compares them all.
+- **Lists, dictionaries and sets inside a library** come from `XenoAtom.Collections` (`UnsafeList<T>`, `UnsafeList<T>.N16`, `UnsafeDictionary<TKey, TValue>`, `SortByRef`), not from code of our own, unless a benchmark of a hot path speaks for it. They are mutable structs: keep them in a field that is not `readonly`, create them with `new()`, pass them by `ref`, and never show them in a public API. An array of the shared pool stays right for a buffer that lives for one call.
 - **No managed allocation in the steady state** of recording and rendering. Tests check it with `GC.GetAllocatedBytesForCurrentThread()`.
 - No reflection, and no warning about trimming or NativeAOT.
 - Use `sealed` for non-inheritable classes; prefer `ReadOnlySpan<T>` for inputs.
