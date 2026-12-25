@@ -1,6 +1,6 @@
 ---
 title: "Drawing 8: paints, clips, layers and effects"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: Gradients, clips by any path without seams, layers with opacity and all CSS blend modes, masks, shadows, blur and color filters, scheduled over the whole frame.
 ---
@@ -45,8 +45,9 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 ## Steps
 
-- [ ] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePaint` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
+- [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePaint` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
 - [ ] Gradients, with golden images of the reference and a comparison with Skia.
+- [ ] Dithering of gradients against bands on targets with 8 bits.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
@@ -56,6 +57,32 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
+
+## Results
+
+### The base for paints that are not one color
+
+- **`Paint`** has 24 bytes: a color, and a reference to a `PaintSource` or `null`. With a source, the color is white and its alpha is the opacity (`Paint.WithOpacity`), which layers can use later. `Gradient` and `LinearGradient` are sources, and so will be the image paint of plan 7. A source has two answers for the recorder and the renderer: whether it leaves a mark, and whether it is opaque.
+- **A command** still has 36 bytes. The source is one of the objects of the picture, as a path is. Its index and the opacity are in the place of the color, and a negative alpha says so.
+- **The space** of a source is the one of the shape, so the matrix of a call moves both. A gradient has a matrix of its own before that.
+- **On the GPU**, a frame has a table of paints beside the one of draws (`PaintTable`, `GpuPaint`, 64 bytes): the matrix from pixels to the space of the paint, the flags, and two vectors that each kind uses as it likes. The code is in files of its own: a new kind needs a case in `PaintTable.Add` and one in `GetColorOfPaint` of `Paint.glsl`. `ToTarget` there brings a color from linear light, sRGB or Oklab to what the target gets, with its clipping.
+- **A draw** has the index of its paint and the opacity inside of its color, with a negative alpha as the mark. A number of its own went from the vertex to the fragment shader first, and this made every pixel slower, also the ones with one color: 10 % in `Map`, 5 % in `Icons`.
+- **A frame with colors only** has pipelines without the code of the paints (`HasPaints`, a constant of the pipeline). Without them, 1 to 5 % of the time on the GPU remained in the scenes where everything changes. Both kinds are created with the first frame of a target, because the first gradient of an animation took 58 ms when its pipelines came later.
+- **The opacity is never a subnormal number.** A GPU can take such a number as 0, and then the index of the paint was drawn as red light. A paint with an alpha below 2^-126 is not recorded, and the shader does not divide by a smaller one.
+- **An opaque gradient uses the depth** like an opaque color: its whole pixels are drawn first, from front to back, and hide what is below. A gradient is opaque if all its colors are, and its opacity is 1.
+- **The place in a gradient** is computed for each pixel from its coordinates in the target, not interpolated over a quad, so tiles of the same shape cannot differ. A gradient that repeats far away from its start counts again from a near one, because a `float` has too few digits.
+
+What scenes with colors only pay for it, on an Apple M4 Pro, `main` without paints and then with them, in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes |
+| :--- | --: | --: | --: | --: | --: |
+| Building a frame where nothing changed, in µs (`FrameBenchmarks`) | 30.6 → 30.9 | 29.8 → 29.8 | 181 → 179 | 256 → 238 | 522 → 547, then 559 → 540 |
+| The GPU, with a depth, all changed, in ms (`scenes --gpu`) | 0.504 → 0.501 | 0.298 → 0.298 | 0.593 → 0.592 | 0.898 → 0.900 | 0.485 → 0.484 |
+| The GPU, without a depth, in ms | 0.532 → 0.531 | 0.661 → 0.661 | 0.386 → 0.387 | 0.908 → 0.905 | 0.540 → 0.539 |
+
+- `Icons` and `Map` on the CPU are from the last version. The other numbers are from the steps just before it: the CPU before the draws of paths were written only once, the GPU before the fixes for tiny opacities.
+- The numbers of the CPU are the mean of 2 to 4 processes, those of the GPU of 3. On the CPU, they differ by up to 5 % from one process to the next in the last two scenes, in both directions, so a smaller change cannot be seen there.
+- A struct with the color and the source of a command made a frame 4 % slower in `Dashboard` and `List`, because it went through memory. The command itself is passed now, with its picture and its matrix.
 
 ## Not in this plan
 

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -185,6 +186,28 @@ public sealed class BlendingTests
             Assert.IsInRange(expected, expected + 1, (int)half.R);
             Assert.AreEqual((0, 0, 255), (half.G, half.B, half.A));
             Assert.AreEqual(new ColorRgba8(0, 255, 0, 255), pixels[15 * Width + 35]);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnAlphaAbove1_CountsAs1(bool hasDepth)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0.2f, 0.2f, 0.2f));
+        recorder.FillRect(new(10, 10, 20.5, 20), Color.FromLinear(0.5f, 0.25f, 0, 2));
+        recorder.FillRect(new(30, 10, 40.5, 20), new Paint(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Color.FromLinear(0.5f, 0.25f, 0, 3))).WithOpacity(4));
+        foreach (var options in (RenderOptions[])[default, s_encoded])
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            foreach (var x in (int[])[15, 35])
+            {
+                var difference = Vector4.Abs(new Vector4(0.5f, 0.25f, 0, 1) - pixels[15 * Width + x]);
+                Assert.IsLessThan(0.002f, Math.Max(GetLargest(difference.AsVector3()), difference.W), $"{pixels[15 * Width + x]} at {x}, {options.BlendSpace}");
+            }
         }
     }
 

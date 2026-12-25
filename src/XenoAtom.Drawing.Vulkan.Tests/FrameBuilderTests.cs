@@ -154,6 +154,29 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void PaintsWithoutAPlace_EndTheFrame()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(10, 0), Colors.Red, Colors.Blue);
+        recorder.FillRect(new(-5, -5, 0, 0), gradient); // Nobody sees it, so it takes no place
+        for (var i = 0; i < 20; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), gradient);
+        }
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Red);
+
+        // The frame has room for 16 paints and 32 draws. The draw with the last paint is still there.
+        const int size = 1024;
+        Assert.AreEqual(size, 16 * Unsafe.SizeOf<GpuPaint>());
+        var builder = new FrameBuilder(new TileCache(new()), size);
+        for (var frame = 0; frame < 2; frame++)
+        {
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual((16, 16), (builder.Paints.Paints.Count, builder.Draws.Count));
+        }
+    }
+
+    [TestMethod]
     public void LargestBuffers_FitInTheByteSpanOfWriteTransient()
     {
         Check<GpuInstance>();
@@ -182,6 +205,7 @@ public sealed class FrameBuilderTests
             Assert.IsLessThanOrEqualTo(size, builder.Draws.Count * Unsafe.SizeOf<GpuDraw>());
             Assert.IsLessThanOrEqualTo(size, builder.Clips.Count * Unsafe.SizeOf<GpuClip>());
             Assert.IsLessThanOrEqualTo(size, builder.Shapes.Count * Unsafe.SizeOf<GpuShape>());
+            Assert.IsLessThanOrEqualTo(size, builder.Paints.Paints.Count * Unsafe.SizeOf<GpuPaint>());
             Assert.IsLessThanOrEqualTo(size, cache.NewEdges.Length * Unsafe.SizeOf<TileEdge>());
             cache.OnUploaded();
         }
@@ -225,6 +249,7 @@ public sealed class FrameBuilderTests
         CheckSame<GpuDraw>(expected.Draws.AsSpan(), actual.Draws.AsSpan());
         CheckSame<GpuClip>(expected.Clips.AsSpan(), actual.Clips.AsSpan());
         CheckSame<GpuShape>(expected.Shapes.AsSpan(), actual.Shapes.AsSpan());
+        CheckSame<GpuPaint>(expected.Paints.Paints.AsSpan(), actual.Paints.Paints.AsSpan());
     }
 
     private static void CheckSame<T>(ReadOnlySpan<T> expected, ReadOnlySpan<T> actual) where T : unmanaged
@@ -245,7 +270,11 @@ public sealed class FrameBuilderTests
         var recorder = new PictureRecorder();
         for (var i = 0; i < count; i++)
         {
-            var color = Color.FromLinear(0.1f, 0.2f, 0.3f, random.NextInt(2) == 0 ? 1 : 0.5f);
+            Paint paint = Color.FromLinear(0.1f, 0.2f, 0.3f, random.NextInt(2) == 0 ? 1 : 0.5f);
+            if (random.NextInt(3) == 0)
+            {
+                paint = new LinearGradient(new(0, 0), new(random.Next(10, 100), 50), Colors.Red, Colors.Blue.WithAlpha(random.NextInt(2) == 0 ? 1 : 0.3f));
+            }
             var path = s_paths[random.NextInt(s_paths.Length)];
             var matrix = Matrix3x2F64.CreateScale(random.NextInt(2) == 0 ? 1 : 1 + frame * 0.01) * Matrix3x2F64.CreateTranslation(random.NextInt(400), random.NextInt(300));
             using var clip = random.NextInt(4) switch
@@ -257,16 +286,16 @@ public sealed class FrameBuilderTests
             switch (random.NextInt(5))
             {
                 case 0:
-                    recorder.FillRoundedRect(new(new RectF64(10, 10, 80, 60), 9), color, matrix);
+                    recorder.FillRoundedRect(new(new RectF64(10, 10, 80, 60), 9), paint, matrix);
                     break;
                 case 1:
-                    recorder.StrokeRect(new(10, 10, 80, 60), new Stroke(3) { Dashes = [10, 5] }, color, matrix);
+                    recorder.StrokeRect(new(10, 10, 80, 60), new Stroke(3) { Dashes = [10, 5] }, paint, matrix);
                     break;
                 case 2:
-                    recorder.Stroke(path, new Stroke(3), color, matrix);
+                    recorder.Stroke(path, new Stroke(3), paint, matrix);
                     break;
                 default:
-                    recorder.Fill(path, color, matrix);
+                    recorder.Fill(path, paint, matrix);
                     break;
             }
         }

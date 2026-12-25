@@ -50,7 +50,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     private Color _lastColor;
     private Vector4 _lastValues;
 
-    /// <summary>Rectangles of whole pixels with an opaque color. They need a target with a depth, and hide what is below them.</summary>
+    /// <summary>Rectangles of whole pixels with an opaque paint. They need a target with a depth, and hide what is below them.</summary>
     public UnsafeList<GpuInstance> Solids = new();
 
     /// <summary>All others, which are blended in their order.</summary>
@@ -59,6 +59,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     public UnsafeList<GpuDraw> Draws = new();
     public UnsafeList<GpuClip> Clips = new();
     public UnsafeList<GpuShape> Shapes = new();
+
+    /// <summary>The paints of the draws that are not one color.</summary>
+    public readonly PaintTable Paints = new(maxBufferSize);
 
     /// <summary>Builds a frame.</summary>
     /// <param name="content">What to draw.</param>
@@ -81,6 +84,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         (_commandsLeft, _clipsLeft) = (_maxDraws, _maxClips);
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
         (_lastColor, _lastValues) = (default, default);
+        Paints.Begin(isEncoded, isClipped);
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
         if (matrix.IsFinite)
         {
@@ -158,7 +162,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
         else if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
         {
-            AddRect(transform.TransformBounds(content.GetRect(command.Shape)), command.Color, clip);
+            AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
             return;
         }
         else
@@ -171,7 +175,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
         if (isFormula)
         {
-            AddFormula(formula, command.Color, clip);
+            AddFormula(formula, content, command, transform, clip);
         }
         else
         {
@@ -185,7 +189,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
-            AddTiles(_cache.GetTiles(path, command.FillRule, stroke, placement), placement, command.Color, clip);
+            AddTiles(_cache.GetTiles(path, command.FillRule, stroke, placement), placement, content, command, transform, clip);
         }
     }
 
@@ -197,12 +201,12 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var placement = new TilePlacement(bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
-            AddTiles(_cache.GetTiles(content, command, stroke, placement), placement, command.Color, clip);
+            AddTiles(_cache.GetTiles(content, command, stroke, placement), placement, content, command, transform, clip);
         }
     }
 
     // A rectangle whose sides are horizontal and vertical, of any size.
-    private void AddRect(RectF64 rect, Color color, int clip)
+    private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var visible = _clips[clip].Rect;
         if (RectF64.Intersect(rect, visible).IsEmpty)
@@ -217,16 +221,16 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var pixels = rect.RoundOut();
         if (pixels == rect)
         {
-            var draw = AddDraw(color, pixels.TopLeft, clip);
-            AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, color, clip);
+            var draw = AddDraw(content, command, transform, pixels.TopLeft, clip);
+            AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, content.IsOpaque(command), clip);
         }
         else if (ShapeFormula.TryCreate(rect, Matrix3x2F64.Identity, out var formula))
         {
-            AddFormula(formula, color, clip);
+            AddFormula(formula, content, command, transform, clip);
         }
     }
 
-    private void AddFormula(in ShapeFormula formula, Color color, int clip)
+    private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
         var pixels = Rect32.Intersect(formula.Bounds.RoundOut(), clipState.Pixels);
@@ -235,7 +239,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             return;
         }
 
-        var draw = AddDraw(color, pixels.TopLeft, clip);
+        var draw = AddDraw(content, command, transform, pixels.TopLeft, clip);
         var (shape, isTurned) = (Shapes.Count, formula.IsTurned);
         Shapes.Add(formula.Shape);
 
@@ -252,7 +256,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         AddPart(new(pixels.Left, inner.Bottom, pixels.Right, pixels.Bottom));
         if (!formula.IsHollow)
         {
-            AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, color, clip);
+            AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, content.IsOpaque(command), clip);
         }
 
         void AddPart(Rect32 part)
@@ -264,12 +268,15 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
     }
 
-    // The tiles that are not ready get their draw, which is their place in the order, and everything else later.
-    private void AddTiles(int index, in TilePlacement placement, Color color, int clip)
+    // The tiles that are not ready get their draw, which is their place in the order, and everything else later, also the origin of the draw.
+    private void AddTiles(int index, in TilePlacement placement, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        var draw = AddDraw(color, default, clip);
-        var tiles = new WaitingTiles { Index = index, Place = new(placement.X, placement.Y), Color = color, Clip = clip, Draw = draw, InstanceCount = Instances.Count };
-        if (_cache[index].Job < 0)
+        ref readonly var cached = ref _cache[index];
+        var isReady = cached.Job < 0;
+        var place = new Size32(placement.X, placement.Y);
+        var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
+        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        if (isReady)
         {
             AddTiles(tiles);
         }
@@ -288,6 +295,8 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         foreach (ref readonly var tiles in _waiting.AsSpan())
         {
             AddReady(tiles.InstanceCount);
+            ref var draw = ref Draws.UnsafeGetRefAt(tiles.Draw);
+            draw = draw.WithOrigin(_cache[tiles.Index].Origin + tiles.Place);
             AddTiles(tiles);
         }
         AddReady(_otherInstances.Count);
@@ -312,17 +321,16 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             return;
         }
 
-        var (color, clip, draw) = (item.Color, item.Clip, item.Draw);
-        var origin = new Point32(tiles.Origin.X + item.Place.X, tiles.Origin.Y + item.Place.Y);
-        Draws.UnsafeGetRefAt(draw) = new(GetValues(color), origin, clip);
+        var (isOpaque, clip, draw) = (item.IsOpaque, item.Clip, item.Draw);
+        var origin = tiles.Origin + item.Place;
         foreach (ref readonly var instance in _cache.GetSolids(tiles))
         {
-            AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, color, clip);
+            AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, isOpaque, clip);
         }
 
         // The atlas only has whole pixels.
         var visible = _clips[clip].Pixels;
-        var region = tiles.Region.Offset(new(item.Place.X, item.Place.Y));
+        var region = tiles.Region.Offset(item.Place);
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
@@ -337,10 +345,23 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
     }
 
-    private int AddDraw(Color color, Point32 origin, int clip)
+    // The paint comes as the command that has it, with its picture and matrix. A struct for the three, or for the color, made a frame 4 % slower.
+    private int AddDraw(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Point32 origin, int clip)
     {
-        Draws.Add(new(GetValues(color), origin, clip));
+        Draws.Add(new(command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color), origin, clip));
         return Draws.Count - 1;
+    }
+
+    // What a draw has instead of a color.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
+        var index = Paints.Add(content.GetSource(command), transform);
+        if (Paints.IsFull)
+        {
+            _commandsLeft = 0; // This was the last one that has a place
+        }
+        return new(index, 0, 0, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.
@@ -370,10 +391,10 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     }
 
     // Whole pixels, from the origin of their draw.
-    private void AddSolid(Rect32 rect, Point32 origin, int draw, Color color, int clip)
+    private void AddSolid(Rect32 rect, Point32 origin, int draw, bool isOpaque, int clip)
     {
         var instance = GpuInstance.CreateSolid(rect.Left, rect.Top, rect.Width, rect.Height, draw);
-        if (_hasDepth && color.A >= 1)
+        if (_hasDepth && isOpaque)
         {
             // The clip cuts it in the shader. What it only hides partly is blended.
             Solids.Add(instance);
@@ -467,9 +488,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         public int Index;
 
         /// <summary>By how many pixels they are moved.</summary>
-        public Point32 Place;
+        public Size32 Place;
 
-        public Color Color;
+        public bool IsOpaque;
         public int Clip;
         public int Draw;
 

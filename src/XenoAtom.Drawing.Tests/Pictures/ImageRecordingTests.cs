@@ -33,8 +33,9 @@ public sealed class ImageRecordingTests
             var command = content.Commands[index];
             Assert.AreEqual(kind, command.Kind);
             Assert.AreEqual(filter, command.Filter);
-            Assert.AreEqual(Color.FromLinear(1, 1, 1, opacity), command.Color);
-            Assert.AreSame(s_image, content.Objects[command.Image]);
+            Assert.IsTrue(command.IsImage && command.HasSource);
+            Assert.AreEqual(opacity, command.Opacity);
+            Assert.AreSame(s_image, content.GetImage(command));
             Assert.AreEqual((source, s_rect), content.GetImageRects(command.Shape));
         }
     }
@@ -107,7 +108,7 @@ public sealed class ImageRecordingTests
         Assert.IsTrue(recorder.IsEmpty);
 
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = 2 });
-        Assert.AreEqual(1, recorder.Content.Commands[0].Color.A);
+        Assert.AreEqual(1, recorder.Content.Commands[0].Opacity);
     }
 
     [TestMethod]

@@ -45,7 +45,7 @@ public sealed class VulkanRenderer : IDisposable
     private readonly Shader[] _convertShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<OutputDescription, Pipelines> _pipelines = [];
+    private readonly Dictionary<OutputDescription, (Pipelines Colors, Pipelines Paints)> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private readonly WorkingTargets _targets;
     private readonly int _maxEdges;
@@ -85,7 +85,8 @@ public sealed class VulkanRenderer : IDisposable
             new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
             new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
         _convertLayout = device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
 
         Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => device.CreateShader(new ShaderDescription(stage, code));
@@ -147,10 +148,10 @@ public sealed class VulkanRenderer : IDisposable
             return;
         }
         _isDisposed = true;
-        foreach (var pipelines in _pipelines.Values)
+        foreach (var (colors, paints) in _pipelines.Values)
         {
-            pipelines.Solid?.Dispose();
-            pipelines.Shape.Dispose();
+            colors.Dispose();
+            paints.Dispose();
         }
         _pipelines.Clear();
         foreach (var pipeline in _convertPipelines.Values)
@@ -301,8 +302,9 @@ public sealed class VulkanRenderer : IDisposable
     private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale)
     {
         var output = framebuffer.OutputDescription;
-        var pipelines = GetPipelines(output);
-        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan());
+        var (colorPipelines, paintPipelines) = GetPipelines(output);
+        var pipelines = _frame.Paints.Paints.Count == 0 ? colorPipelines : paintPipelines;
+        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
         commands.SetFullScissorRects();
@@ -323,7 +325,7 @@ public sealed class VulkanRenderer : IDisposable
         {
             commands.SetPipeline(pipeline);
             commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, instances.Length - 1));
-            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas);
+            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints);
             commands.Draw(4, (uint)instances.Length, 0, 0);
         }
 
@@ -353,27 +355,40 @@ public sealed class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    private Pipelines GetPipelines(OutputDescription output)
+    // Those for frames with colors only, and those for all frames. Both are created at once, or the first gradient would stop an animation.
+    private (Pipelines Colors, Pipelines Paints) GetPipelines(OutputDescription output)
     {
         if (!_pipelines.TryGetValue(output, out var pipelines))
+        {
+            pipelines = (Create(hasPaints: false), Create(hasPaints: true));
+            _pipelines.Add(output, pipelines);
+        }
+        return pipelines;
+
+        Pipelines Create(bool hasPaints)
         {
             // What comes later has a larger depth. A shape does not blend its edges over its own inside.
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
             var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
             var hasDepth = output.DepthAttachment is not null;
-            pipelines = new(
-                hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders) : null,
-                CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders));
-            _pipelines.Add(output, pipelines);
+            return new(
+                hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders, hasPaints) : null,
+                CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders, hasPaints));
         }
-        return pipelines;
 
-        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), _layout, output)
+        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, bool hasPaints) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, [new(0, hasPaints)]), _layout, output)
         {
             PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
     }
 
-    private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape);
+    private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape) : IDisposable
+    {
+        public void Dispose()
+        {
+            Solid?.Dispose();
+            Shape.Dispose();
+        }
+    }
 }

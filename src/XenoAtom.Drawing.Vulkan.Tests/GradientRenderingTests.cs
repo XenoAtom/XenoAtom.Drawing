@@ -1,0 +1,329 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Compares gradients with their colors, computed with <see cref="double"/> for the middle of each pixel.</summary>
+[TestClass]
+public sealed class GradientRenderingTests
+{
+    private const int Width = 160;
+    private const int Height = 120;
+
+    private static readonly RectF64 s_all = new(0, 0, Width, Height);
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Linear_HasTheColorsOfEachSpace(bool hasDepth)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(1);
+        for (var i = 0; i < 90; i++)
+        {
+            var matrix = i % 2 == 0 ? Matrix3x2F64.Identity : CreateMatrix(random);
+            var gradient = new LinearGradient(CreatePoint(random), CreatePoint(random), CreateColor(random), CreateColor(random))
+            {
+                Interpolation = (ColorInterpolation)(i % 3),
+                Spread = (GradientSpread)(i / 3 % 3),
+                Transform = i % 4 < 2 ? Matrix3x2F64.Identity : CreateMatrix(random),
+            };
+            var opacity = i % 5 == 0 ? 0.5f : 1;
+
+            // A path that covers everything has the same matrix as its paint.
+            var recorder = new PictureRecorder();
+            recorder.Fill(new PathBuilder().AddRect(new(-1000, -1000, 1000, 1000)).Build(), new Paint(gradient).WithOpacity(opacity), matrix);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Check(pixels, 0.002, $"Gradient {i}, {gradient.Interpolation}, {gradient.Spread}", GetReference(gradient, matrix, opacity), maxOthers: gradient.Spread == GradientSpread.Repeat ? 3 : 0);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EveryRoute_HasTheSameColors(bool hasDepth)
+    {
+        // Rectangles, formulas, and tiles with their edges, in the atlas and with an inside. Where a pixel is covered, it has the color.
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
+        foreach (var gradient in (LinearGradient[])[new(new(10, 10), new(140, 90), Colors.Red, Colors.Blue), new(new(10, 10), new(140, 90), Colors.Gold, Colors.Teal.WithAlpha(0.25f))])
+        {
+            foreach (var draw in (Action<PictureRecorder, Paint>[])
+                     [
+                         (recorder, paint) => recorder.FillRect(new(10, 10, 100, 90), paint),
+                         (recorder, paint) => recorder.FillRect(new(10.4, 10.3, 100.2, 90.8), paint),
+                         (recorder, paint) => recorder.FillEllipse(new(10, 10, 150, 110), paint),
+                         (recorder, paint) => recorder.StrokeRoundedRect(new(new(20, 20, 130, 100), 20), new Stroke(9), paint),
+                         (recorder, paint) => recorder.StrokeLine(new(10, 20), new(140, 80), new Stroke(12), paint),
+                         (recorder, paint) => recorder.Fill(path, paint),
+                         (recorder, paint) => recorder.Stroke(path, new Stroke(7), paint),
+                         (recorder, paint) =>
+                         {
+                             using (recorder.Clip(new RoundedRectF64(new(20.5, 20.5, 120, 100), 15)))
+                             {
+                                 recorder.Fill(path, paint);
+                             }
+                         },
+                     ])
+            {
+                // The tiles are in the atlas from the third frame on. The first two show that they need not be there.
+                for (var frame = 0; frame < 3; frame++)
+                {
+                    var (recorder, white) = (new PictureRecorder(), new PictureRecorder());
+                    draw(recorder, gradient);
+                    draw(white, Colors.White);
+                    var coverage = target.Draw(commands => renderer.Render(commands, target.Framebuffer, white, default));
+                    var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                    var reference = GetReference(gradient, Matrix3x2F64.Identity);
+                    Check(pixels, 0.006, "Shape", (x, y) => reference(x, y) * coverage[y * Width + x].W);
+                    Assert.Contains(pixel => pixel.W > 0.2f, pixels);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void OpaqueGradients_UseTheDepth()
+    {
+        var builder = new FrameBuilder(new(new()));
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        Assert.AreEqual((1, 0), Count(gradient));
+        Assert.AreEqual((0, 1), Count(new Paint(gradient).WithOpacity(0.5f)));
+        Assert.AreEqual((0, 1), Count(new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Transparent)));
+
+        // What lies below an opaque one cannot be seen, and what lies above it can.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, Colors.White);
+        recorder.FillRect(new(0, 0, Width, 50), gradient);
+        recorder.FillRect(new(0, 40, Width, 80), new Paint(gradient).WithOpacity(0.5f));
+        recorder.FillRect(new(0, 45, Width, 47), Colors.Black);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var reference = GetReference(gradient, Matrix3x2F64.Identity);
+        Check(pixels, 0.002, "Order", (x, y) => y switch
+        {
+            45 or 46 => new(0, 0, 0, 1),
+            < 50 => reference(x, y),
+            < 80 => reference(x, y) * 0.5f + Vector4.One * 0.5f,
+            _ => Vector4.One,
+        });
+
+        (int Solids, int Others) Count(Paint paint)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(10, 10, 60, 60), paint);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: true);
+            return (builder.Solids.Count, builder.Instances.Count);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void TargetsWith8Bits_AreRoundedOnce(PixelFormat format)
+    {
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+
+        // Near the middle of two numbers, both are right. A step of the working target with 16 bits is up to 0.13 of these. The GPU that encodes
+        // by itself is not exact either: on an Apple M4 Pro, a dark plain color is up to 0.84 away.
+        var limit = format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? 0.9f : 0.7f;
+        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        {
+            // Two colors of sRGB, and two that it does not have. Then each number is clipped.
+            foreach (var (from, to) in new[] { (Colors.Orange, Colors.DarkBlue), (Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f)) })
+            {
+                var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, to) { Interpolation = interpolation };
+                var recorder = new PictureRecorder();
+                recorder.FillRect(s_all, gradient);
+                foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+                {
+                    var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                    var reference = GetReference(gradient, Matrix3x2F64.Identity);
+                    for (var i = 0; i < pixels.Length; i++)
+                    {
+                        var (red, green, blue) = Color.FromLinear(Vector4.Clamp(reference(i % Width, i / Width), Vector4.Zero, Vector4.One)).ToSrgbF32();
+                        var expected = new Vector3(red, green, blue) * 255;
+                        var difference = Vector3.Abs(expected - new Vector3(pixels[i].R, pixels[i].G, pixels[i].B));
+                        Assert.IsLessThan(limit, Math.Max(difference.X, Math.Max(difference.Y, difference.Z)), $"{interpolation}, {blendSpace}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {expected}");
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AGradientWithoutALength_IsItsLastColor()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var spread in Enum.GetValues<GradientSpread>())
+        {
+            foreach (var gradient in (LinearGradient[])
+                     [
+                         new(new(50, 50), new(50, 50), Colors.Red, Colors.Lime) { Spread = spread },
+                         new(new(50, 50), new(50, 50 + 1e-200), Colors.Red, Colors.Lime) { Spread = spread },
+                         new(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = Matrix3x2F64.CreateScale(0) },
+                         new(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = new(1, 1, 1, 1, 0, 0) },
+                         new(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = Matrix3x2F64.CreateScale(1e-60) },
+                     ])
+            {
+                var recorder = new PictureRecorder();
+                recorder.FillRect(s_all, gradient);
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                Check(pixels, 0.0001, "Gradient", (_, _) => new(0, 1, 0, 1));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(3)]
+    [DataRow(16)]
+    [DataRow(17)]
+    [DataRow(256)]
+    [DataRow(-1)]
+    public void ValuesThatDoNotExist_DrawAsTheDefault(int value)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var path = new PathBuilder().AddRect(new(10, 10, 100, 100)).Build();
+        CollectionAssert.AreEqual(Draw(FillRule.NonZero, GradientSpread.Pad), Draw((FillRule)value, (GradientSpread)value));
+
+        Vector4[] Draw(FillRule fillRule, GradientSpread spread)
+        {
+            // The place in the gradient is far away on one side, where a repeated one would count it again.
+            var recorder = new PictureRecorder();
+            recorder.Fill(path, fillRule, Color.FromLinear(3, 0.5f, 0.2f));
+            recorder.FillRect(new(50, 50, Width, Height), new LinearGradient(new(60, 0), new(60.01, 0), Colors.Orange, Colors.DarkBlue) { Spread = spread });
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void TinyOpacitiesAndAlphas_DrawNothing(BlendSpace blendSpace)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var visible = new LinearGradient(new(0, 0), new(Width, 0), Colors.White, Colors.Red);
+        foreach (var tiny in (float[])[1e-30f, 1.2e-38f, 1e-38f, 1e-40f, float.Epsilon])
+        {
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
+                var recorder = new PictureRecorder();
+                for (var i = 0; i < 3; i++)
+                {
+                    // Each has a paint of its own, and the index of the first one is 0.
+                    recorder.FillRect(s_all, new Paint(visible).WithOpacity(tiny));
+                    recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Colors.White.WithAlpha(tiny), Colors.Red.WithAlpha(tiny)) { Interpolation = interpolation });
+                    recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Colors.White.WithAlpha(tiny), Colors.Transparent) { Interpolation = interpolation });
+                }
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                Check(pixels, 1e-20, $"{tiny}, {interpolation}", (_, _) => Vector4.Zero);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void HugeColors_AreFinite(BlendSpace blendSpace)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var light in (float[])[1e10f, 1e20f, 1e30f, float.MaxValue])
+        {
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
+                var recorder = new PictureRecorder();
+                recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(light, 0, 0), Color.FromLinear(-light, light, light, 0.1f)) { Interpolation = interpolation });
+                foreach (var pixel in target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })))
+                {
+                    Assert.IsTrue(Color.FromLinear(pixel).IsFinite, $"{light}, {interpolation}: {pixel}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void HugeAndFarGradients_AreRightOrFinite()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+
+        // Far away, but with a color for each pixel. A repeated one starts again a million times before it gets here.
+        CheckPixels(new(new(-1e9, 0), new(1e9, 3e8), Colors.Red, Colors.Blue), 0.002);
+        CheckPixels(new(new(-1e7, 0), new(-1e7 + 32, 16), Colors.Red, Colors.Blue) { Spread = GradientSpread.Reflect }, 0.01);
+
+        // Whatever these give, it is a color.
+        foreach (var size in (double[])[1e-30, 1e-9, 1e-3, 1e12, 1e30, 1e100, 1e200, 1e300, double.MaxValue])
+        {
+            foreach (var spread in Enum.GetValues<GradientSpread>())
+            {
+                foreach (var matrix in (Matrix3x2F64[])[Matrix3x2F64.Identity, Matrix3x2F64.CreateScale(1e-9), Matrix3x2F64.CreateScale(1e9), Matrix3x2F64.CreateTranslation(size, -size)])
+                {
+                    var recorder = new PictureRecorder();
+                    recorder.FillRect(s_all, new LinearGradient(new(-size, size * 0.3), new(size, size), Colors.Red, Colors.Blue) { Spread = spread, Transform = matrix });
+                    foreach (var pixel in target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)))
+                    {
+                        Assert.IsTrue(pixel is { X: >= -0.01f and <= 1.01f, Y: >= -0.01f and <= 1.01f, Z: >= -0.01f and <= 1.01f, W: >= 0.999f and <= 1.001f }, $"{pixel} for {size}, {spread}, {matrix}");
+                    }
+                }
+            }
+        }
+
+        void CheckPixels(LinearGradient gradient, double error)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, gradient);
+            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), error, "Gradient", GetReference(gradient, Matrix3x2F64.Identity));
+        }
+    }
+
+    // The color of each pixel, multiplied by its alpha.
+    private static Func<int, int, Vector4> GetReference(LinearGradient gradient, Matrix3x2F64 matrix, float opacity = 1)
+    {
+        Assert.IsTrue((gradient.Transform * matrix).TryInvert(out var toGradient));
+        var way = gradient.End - gradient.Start;
+        return (x, y) =>
+        {
+            var place = SizeF64.Dot(toGradient.Transform(new PointF64(x + 0.5, y + 0.5)) - gradient.Start, way) / way.LengthSquared;
+            var part = place - Math.Floor(place);
+            place = gradient.Spread switch
+            {
+                GradientSpread.Repeat => part == 0 && place > 0 ? 1 : part,
+                GradientSpread.Reflect => Math.Floor(place) % 2 == 0 ? part : 1 - part,
+                _ => Math.Clamp(place, 0, 1),
+            };
+            return Color.Lerp(gradient.StartColor, gradient.EndColor, (float)place, gradient.Interpolation).ToPremultiplied() * opacity;
+        };
+    }
+
+    // Where a repeated gradient starts again, rounding can put a few pixels on the other side.
+    private static void Check(Vector4[] pixels, double error, string message, Func<int, int, Vector4> expected, int maxOthers = 0)
+    {
+        var others = 0;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var color = expected(i % Width, i / Width);
+            var difference = Vector4.Abs(pixels[i] - color);
+            if (!(Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)) <= error) && ++others > maxOthers)
+            {
+                Assert.Fail($"{message}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {color}");
+            }
+        }
+    }
+
+    private static PointF64 CreatePoint(RandomNumbers random) => new(random.Next(-20, Width + 20), random.Next(-20, Height + 20));
+
+    private static Matrix3x2F64 CreateMatrix(RandomNumbers random)
+        => Matrix3x2F64.CreateScale(random.Next(0.4, 2), random.Next(0.4, 2)) * Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateTranslation(random.Next(-50, 50), random.Next(-50, 50));
+
+    private static Color CreateColor(RandomNumbers random)
+        => Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(3) switch { 0 => 1, 1 => 0, _ => (float)random.Next(0, 1) });
+}

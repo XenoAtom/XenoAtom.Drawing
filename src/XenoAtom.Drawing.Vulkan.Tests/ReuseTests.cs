@@ -224,6 +224,7 @@ public sealed class ReuseTests
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(100, 50), Colors.Red, Colors.Blue);
         var commands = target.Commands;
 
         // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
@@ -249,6 +250,7 @@ public sealed class ReuseTests
                     recorder.Stroke(s_paths[i], new Stroke(2), Colors.Black, matrix);
                     recorder.StrokeLine(new(0, i), new(100, i * 3), new Stroke(3) { Join = LineJoin.Round, Cap = LineCap.Round }, Colors.Red, matrix);
                     recorder.FillRect(new(i, i, i + 20, i + 20), Colors.White, matrix);
+                    recorder.Fill(s_paths[i], gradient, matrix);
                 }
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);

@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "Shared.glsl"
 
-// Only what covers whole pixels with an opaque color, from the last draw to the first one.
+// Only what covers whole pixels with an opaque paint, from the last draw to the first one.
 
 layout(set = 0, binding = 0, std430) readonly buffer InstanceBuffer { Instance Instances[]; };
 layout(set = 0, binding = 1, std430) readonly buffer DrawBuffer { Draw Draws[]; };
