@@ -297,54 +297,86 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
-    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
-    public void TargetsWithFewBits_HaveAPatternAgainstBands(PixelFormat format)
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, BlendSpace.EncodedSrgb)]
+    public void AWideShadow_HasAPatternAgainstBands(PixelFormat format, BlendSpace blendSpace)
     {
-        // A target with floats gets the exact colors, in linear light. A wide and light shadow has steps of many pixels without the pattern.
+        // A shadow with less than 4 steps of the target. Without the pattern, each one is a band of many pixels.
         using var target = new GpuTarget(Width, Height, format: format);
         using var exactTarget = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var (max, mask) = format == PixelFormat.R8_G8_B8_A8_UNorm ? (255, 0xFFu) : (1023, 0x3FFu);
-        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
-        var (recorder, plain) = (new PictureRecorder(), new PictureRecorder());
-        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
-        recorder.DrawShadow(new(new RectF64(40, 30, 120, 90), 20), new() { Color = Colors.Black.WithAlpha(max == 255 ? 0.08f : 0.02f), Blur = 60 });
-        var exact = Array.ConvertAll(exactTarget.Draw(commands => renderer.Render(commands, exactTarget.Framebuffer, recorder, options)),
-            color => Color.FromLinear(color.X, color.Y, color.Z).ToSrgbF32().Red);
+        var mask = format == PixelFormat.R10_G10_B10_A2_UNorm ? 0x3FFu : 0xFFu; // Also the largest number
+        var step = blendSpace == BlendSpace.Linear ? 1 - ExactImage.Decode(1 - 1.0 / mask) : 1.0 / mask; // Of the numbers that are mixed, near white
+        var alpha = (float)(4 * step);
 
-        // The same picture without the pattern: each pixel is a rectangle with a plain color. It shows the errors that the target has itself.
-        plain.FillRect(new(0, 0, Width, Height), Colors.White);
-        for (var i = 0; i < exact.Length; i++)
+        // How much of the shadow each pixel has. The final colors would go through a target with 16-bit floats, whose steps are half a step of 10 bits.
+        var share = new PictureRecorder();
+        Record(share, Colors.White);
+        var alphas = Array.ConvertAll(exactTarget.Draw(commands => renderer.Render(commands, exactTarget.Framebuffer, share, default)), color => (double)alpha * color.W);
+
+        // A target has errors of its own: Lavapipe cuts numbers off for 10 bits, so there all pixels are half a step darker. Pictures without the
+        // pattern of the shader show them: each pixel is a rectangle with a plain color, once with a pattern that is known to be right.
+        var actual = GetErrors(recorder => Record(recorder, Colors.Black.WithAlpha(alpha)));
+        var plain = GetErrors(recorder => FillPixels(recorder, hasPattern: false));
+        var expected = GetErrors(recorder => FillPixels(recorder, hasPattern: true));
+        var message = string.Create(CultureInfo.InvariantCulture, $"Errors {actual}; plain colors {plain}, and with a pattern {expected}");
+        Console.WriteLine(message);
+        Assert.IsLessThan(expected.Pixel + 0.1, actual.Pixel, message);
+        Assert.IsLessThan(expected.Blocks + 0.08, actual.Blocks, message);
+        Assert.IsLessThan(plain.Blocks - 0.1, actual.Blocks, message);
+        Assert.IsLessThan(0.1, Math.Abs(actual.Mean - expected.Mean), message);
+
+        static void Record(PictureRecorder recorder, Color color)
+            => recorder.DrawShadow(new(new RectF64(10, 10, 150, 110), 10), new() { Color = color, Blur = 60 });
+
+        void FillPixels(PictureRecorder recorder, bool hasPattern)
         {
-            plain.FillRect(RectF64.FromSize(i % Width, i / Width, 1, 1), Colors.Black.WithAlpha(1 - exact[i]));
+            for (var i = 0; i < alphas.Length; i++)
+            {
+                var (x, y, pattern) = (i % Width, i / Width, 0.0);
+                if (hasPattern)
+                {
+                    // An ordered pattern of 8 x 8 pixels, which are moved by -63/128 to 63/128 of a step
+                    var order = 0;
+                    for (var bit = 0; bit < 3; bit++)
+                    {
+                        order = order * 4 + ((x ^ y) >> bit & 1) * 2 + (x >> bit & 1);
+                    }
+                    pattern = (order - 31.5) / 64 * step;
+                }
+
+                // A darker pixel has more of the black. In the numbers of sRGB, a brighter one gets some light, as in the shader: a device can lose it.
+                var light = blendSpace == BlendSpace.Linear ? 0 : Math.Max(pattern, 0);
+                var pixelAlpha = alphas[i] - pattern + light;
+                var gray = (float)ExactImage.Decode(light / pixelAlpha);
+                recorder.FillRect(RectF64.FromSize(x, y, 1, 1), Color.FromLinear(gray, gray, gray, (float)pixelAlpha));
+            }
         }
-        var (pixel, block) = GetErrors(recorder);
-        var (plainPixel, plainBlock) = GetErrors(plain);
-        var ownError = Math.Max(plainPixel - 0.5f, 0);
-        var message = string.Create(CultureInfo.InvariantCulture, $"Pixel {pixel}, block {block}; plain colors: pixel {plainPixel}, block {plainBlock}");
-        Assert.IsLessThan(1.5f + ownError, pixel, message);
-        Assert.IsLessThan(0.4f + ownError, block, message);
-        Assert.IsLessThan(plainBlock - 0.1f, block, message);
 
-        // The largest errors of a pixel and of the mean of a block, in steps of the target.
-        (float Pixel, float Block) GetErrors(PictureRecorder picture)
+        // The errors in steps of the target: the largest one of a pixel, how far the means of the blocks are from the one in their middle, and the
+        // mean of all pixels. What all blocks have in common is no band.
+        (double Pixel, double Blocks, double Mean) GetErrors(Action<PictureRecorder> draw)
         {
-            var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, picture, options));
-            var (worstPixel, worstBlock) = (0f, 0f);
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+            draw(recorder);
+            var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+            var (worst, all, min, max) = (0.0, 0.0, double.MaxValue, double.MinValue);
             for (var block = 0; block < Width * Height / 64; block++)
             {
-                var sum = 0f;
+                var sum = 0.0;
                 for (var i = 0; i < 64; i++)
                 {
                     var index = (block / (Width / 8) * 8 + i / 8) * Width + block % (Width / 8) * 8 + i % 8;
-                    var difference = (pixels[index] & mask) - exact[index] * max;
-                    worstPixel = Math.Max(worstPixel, Math.Abs(difference));
+                    var number = blendSpace == BlendSpace.Linear ? ExactImage.Encode(1 - alphas[index]) : 1 - alphas[index];
+                    var difference = (pixels[index] & mask) - number * mask;
+                    worst = Math.Max(worst, Math.Abs(difference));
                     sum += difference;
                 }
-                worstBlock = Math.Max(worstBlock, Math.Abs(sum / 64));
+                (all, min, max) = (all + sum, Math.Min(min, sum / 64), Math.Max(max, sum / 64));
             }
-            return (worstPixel, worstBlock);
+            return (worst, (max - min) / 2, all / (Width * Height));
         }
     }
 
