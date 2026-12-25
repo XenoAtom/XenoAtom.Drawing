@@ -75,7 +75,7 @@ The first part is everything up to the codecs, without the GPU. Where it differs
 | `BitmapDecodeOptions.CreateBitmap` for codecs of others | Orientation, profile, format and limits are the same work for every codec |
 | ImageSharp is not in the benchmarks | Version 3.1.12 has known vulnerabilities, and later ones do not build without a license key. It was measured once, outside of the repository |
 
-**The pixels of a JPEG** are those of libjpeg-turbo with its default settings, bit by bit. So there is no tolerance to state for a kind of subsampling. Not supported: 12 bits, arithmetic coding, lossless and hierarchical files. At most 256 scans, because each one goes over the whole image, and a small file can have very many.
+**The pixels of a JPEG** are those of libjpeg-turbo with its default settings, bit by bit. So there is no tolerance to state for a kind of subsampling. Not supported: 12 bits, arithmetic coding, lossless and hierarchical files. At most 256 scans, because each one goes over the whole image, and a small file can have very many. The slowest file for the default limits (13,300 × 13,300 gray pixels, 253 scans, 408 KB) takes 4.8 s.
 
 **zlib.** `DeflateDecoder` of .NET 11 reads the chunks where they are. The checksum of zlib is computed with vectors by our own code: that of `ZLibStream` took 1.8 of the 4 ms for a screenshot.
 
@@ -86,7 +86,7 @@ The first part is everything up to the codecs, without the GPU. Where it differs
 - PNG: of the 176 files of PngSuite, 162 give the samples of libpng, and the 14 damaged ones are refused. libpng reads 768 files of the encoder, with all formats, filters and four levels, and gets the same samples (with linear light, 0.1 % of them differ by one step of 65,535, at the middle between two).
 - JPEG: 50 files at 4 scales have the hash of what libjpeg-turbo decodes. The encoder writes the same bytes as `cjpeg`.
 - Colors: against the formulas in `double`, and against the colors of plan 1. The conversion of the ICC profiles that macOS has differs from SkiaSharp by one step of 255 at most. SkiaSharp ignores `cICP`, so that chunk has no second decoder.
-- Damage: random changes to valid files, with a page behind the data that must not be read. In all, 25 million changed JPEG files and 53 million changed PNG files, some decoded and most refused, without another exception or a read behind the end. The slowest took 71 ms. The first runs found two faults in PNG, which have a test now.
+- Damage: random changes to valid files, with a page behind the data that must not be read. In all, 36 million changed JPEG files and 63 million changed PNG files, some decoded and most refused, without another exception or a read behind the end. The slowest took 71 ms. The first runs found two faults in PNG, which have a test now. All code without bounds checks was also read once more, line by line, with the callers that check its lengths. This found nothing.
 - Every test also runs without vectors. The paths for x64 run only in the CI.
 
 ### Numbers

@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing.Codecs.Png;
 internal ref struct PngInflater : IDisposable
 {
     private readonly ReadOnlySpan<byte> _file;
-    private readonly DeflateDecoder _decoder = new();
+    private readonly DeflateDecoder _decoder;
 
     // The position of the next chunk, and what is left of the current one.
     private int _nextChunk;
@@ -40,6 +40,9 @@ internal ref struct PngInflater : IDisposable
         {
             throw Damaged();
         }
+
+        // It has memory of its own, which nobody would free after an exception above.
+        _decoder = new();
     }
 
     /// <summary>Decompresses the next bytes, as many as there is place for.</summary>

@@ -87,7 +87,6 @@ internal static class PixelKernels
         return true;
     }
 
-
     /// <summary>Exchanges the first and the third of four bytes. Both spans can be the same.</summary>
     public static void SwapRedBlue(ReadOnlySpan<byte> source, Span<byte> destination)
     {

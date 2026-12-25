@@ -128,6 +128,8 @@ var limits = new BitmapDecodeOptions { MaxWidth = 8192, MaxHeight = 8192, MaxMem
 Bitmap avatar = await Bitmap.LoadAsync(upload, limits, cancellationToken);
 ```
 
+The limits also bound the time. A JPEG can go over all its pixels up to 256 times: a file of 400 KB that is made for this takes about 5 seconds with the default limits, on an Apple M4 Pro. A smaller `MaxMemory` makes this shorter, and the `CancellationToken` stops it at any time.
+
 ## Other formats
 
 A codec for WebP, AVIF or anything else implements `IBitmapCodec`. After `Register`, all methods above know it. The codec is chosen by the first bytes of a file, not by its name, and the one that was registered last is asked first.
