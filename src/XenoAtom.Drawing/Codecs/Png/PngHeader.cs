@@ -1,0 +1,397 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing.Codecs.Png;
+
+/// <summary>Everything in a PNG file that comes before the pixels, checked.</summary>
+internal sealed class PngHeader
+{
+    private const uint IHDR = 0x49484452;
+    private const uint PLTE = 0x504C5445;
+    private const uint IDAT = 0x49444154;
+    private const uint IEND = 0x49454E44;
+    private const uint tRNS = 0x74524E53;
+    private const uint eXIf = 0x65584966;
+    private const uint cICP = 0x63494350;
+    private const uint iCCP = 0x69434350;
+    private const uint sRGB = 0x73524742;
+    private const uint gAMA = 0x67414D41;
+    private const uint cHRM = 0x6348524D;
+
+    // More than any usual ICC profile has, also one with large tables.
+    private const int MaxProfileLength = 8 << 20;
+
+    // What each chunk about colors says.
+    private ColorProfile? _cicpProfile;
+    private ColorProfile? _iccProfile;
+    private ColorProfile? _srgbProfile;
+    private double? _gamma;
+    private ColorMatrix? _primaries;
+
+    public static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    private PngHeader()
+    {
+    }
+
+    public Size32 Size { get; private set; }
+
+    /// <summary>Gets the number of bits of a sample, or of an index into the palette.</summary>
+    public int BitDepth { get; private set; }
+
+    public PngColorType ColorType { get; private set; }
+
+    public bool IsInterlaced { get; private set; }
+
+    /// <summary>Gets the 256 colors of the palette as RGBA. Those that the file does not have are opaque black.</summary>
+    public byte[]? Palette { get; private set; }
+
+    /// <summary>Gets the one color that is transparent, as gray in the first number or as red, green and blue.</summary>
+    public (ushort Red, ushort Green, ushort Blue)? TransparentColor { get; private set; }
+
+    /// <summary>Gets whether a pixel can be transparent.</summary>
+    public bool HasAlpha { get; private set; }
+
+    public BitmapOrientation Orientation { get; private set; } = BitmapOrientation.Normal;
+
+    /// <summary>
+    /// Gets what the colors mean. Several chunks can tell it. The one that wins is the first one here that can be converted: cICP, iCCP, sRGB,
+    /// and then gAMA with cHRM.
+    /// </summary>
+    public ColorProfile Profile
+    {
+        get
+        {
+            ColorProfile?[] profiles = [_cicpProfile, _iccProfile?.ForImage(ColorType is PngColorType.Gray or PngColorType.GrayAlpha), _srgbProfile, CreateGammaProfile()];
+            return Array.Find(profiles, static profile => profile is { IsSupported: true }) ?? Array.Find(profiles, static profile => profile is not null) ?? ColorProfile.Srgb;
+        }
+    }
+
+    /// <summary>Gets the position of the first chunk with pixels.</summary>
+    public int DataStart { get; private set; }
+
+    /// <summary>Gets the number of samples of a pixel in the file.</summary>
+    public int Channels => ColorType switch
+    {
+        PngColorType.Rgb => 3,
+        PngColorType.GrayAlpha => 2,
+        PngColorType.Rgba => 4,
+        _ => 1,
+    };
+
+    /// <summary>Gets the number of bytes of a row in the file, without the byte that names its filter.</summary>
+    public int GetRowLength(int width) => (int)(((long)width * Channels * BitDepth + 7) / 8);
+
+    /// <summary>Reads all chunks before the pixels.</summary>
+    /// <param name="data">The whole file.</param>
+    /// <exception cref="BitmapDecodeException">The file is damaged, or needs something that does not exist.</exception>
+    public static PngHeader Read(ReadOnlySpan<byte> data) => TryRead(data, out var header) ? header : throw Damaged("It ends before its pixels.");
+
+    /// <summary>Reads all chunks before the pixels.</summary>
+    /// <param name="data">The file, or its start.</param>
+    /// <param name="header">The result.</param>
+    /// <returns><c>false</c> if the data ends before the pixels start.</returns>
+    /// <exception cref="BitmapDecodeException">The file is damaged, or needs something that does not exist.</exception>
+    public static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out PngHeader? header)
+    {
+        header = null;
+        if (data.Length < Signature.Length)
+        {
+            return false;
+        }
+        if (!data.StartsWith(Signature))
+        {
+            throw Damaged("The first bytes are not those of a PNG file.");
+        }
+
+        var result = new PngHeader();
+        var position = Signature.Length;
+        while (true)
+        {
+            var isComplete = TryReadChunk(data, position, out var type, out var content);
+            if (type == IDAT && position > Signature.Length)
+            {
+                // Its content is not needed here. It can be the whole rest of the file.
+                if (result.ColorType == PngColorType.Palette && result.Palette is null)
+                {
+                    throw Damaged("The palette is missing.");
+                }
+                result.DataStart = position;
+                header = result;
+                return true;
+            }
+            if (!isComplete)
+            {
+                return false;
+            }
+            if (position == Signature.Length && type != IHDR)
+            {
+                throw Damaged("The file does not start with its header, the chunk IHDR.");
+            }
+            if (type == IEND)
+            {
+                throw Damaged("The file has no pixels: the chunk IDAT is missing.");
+            }
+
+            // An uppercase first letter marks a chunk without which the image cannot be shown.
+            var isValid = Crc32.Compute(data.Slice(position + 4, content.Length + 4)) == BinaryPrimitives.ReadUInt32BigEndian(data[(position + 8 + content.Length)..]);
+            var isCritical = (type & 0x20000000) == 0;
+            if (isValid)
+            {
+                result.ReadChunk(type, content, isCritical, position == Signature.Length);
+            }
+            else if (isCritical)
+            {
+                throw Damaged($"The checksum of the chunk {GetName(type)} is wrong.");
+            }
+            position += content.Length + 12;
+        }
+    }
+
+    /// <summary>Finds the chunks with pixels, which follow each other, and checks them.</summary>
+    /// <param name="data">The file.</param>
+    /// <returns>The position after the last chunk with pixels, and the number of bytes in all of them.</returns>
+    /// <exception cref="BitmapDecodeException">A chunk is damaged.</exception>
+    public (int End, long Length) CheckData(ReadOnlySpan<byte> data)
+    {
+        var position = DataStart;
+        var length = 0L;
+        while (TryReadChunk(data, position, out var type, out var content) && type == IDAT)
+        {
+            if (Crc32.Compute(data.Slice(position + 4, content.Length + 4)) != BinaryPrimitives.ReadUInt32BigEndian(data[(position + 8 + content.Length)..]))
+            {
+                throw Damaged("The checksum of the pixels, in a chunk IDAT, is wrong.");
+            }
+            length += content.Length;
+            position += content.Length + 12;
+        }
+        return (position, length);
+    }
+
+    /// <summary>Gets the content of the chunk at a position. <see cref="CheckData"/> has checked it before.</summary>
+    public static ReadOnlySpan<byte> GetChunk(ReadOnlySpan<byte> data, int position) => data.Slice(position + 8, BinaryPrimitives.ReadInt32BigEndian(data[position..]));
+
+    public static BitmapDecodeException Damaged(string message, Exception? innerException = null) => new(BitmapDecodeError.Damaged, $"The PNG file is damaged. {message}", innerException);
+
+    // Returns false if the chunk is not complete. Its type is 0 if not even that is there.
+    private static bool TryReadChunk(ReadOnlySpan<byte> data, int position, out uint type, out ReadOnlySpan<byte> content)
+    {
+        type = 0;
+        content = default;
+        var rest = data[Math.Min(position, data.Length)..];
+        if (rest.Length < 8)
+        {
+            return false;
+        }
+
+        var length = BinaryPrimitives.ReadUInt32BigEndian(rest);
+        type = BinaryPrimitives.ReadUInt32BigEndian(rest[4..]);
+        if (length > int.MaxValue)
+        {
+            throw Damaged($"The chunk {GetName(type)} has a length that no chunk can have.");
+        }
+        if (length + 12L > rest.Length)
+        {
+            return false;
+        }
+        content = rest.Slice(8, (int)length);
+        return true;
+    }
+
+    private void ReadChunk(uint type, ReadOnlySpan<byte> content, bool isCritical, bool isFirst)
+    {
+        switch (type)
+        {
+            case IHDR:
+                if (!isFirst)
+                {
+                    throw Damaged("It has two headers.");
+                }
+                ReadImageHeader(content);
+                break;
+            case PLTE:
+                ReadPalette(content);
+                break;
+            case tRNS:
+                ReadTransparency(content);
+                break;
+            case eXIf:
+                Orientation = ExifReader.ReadOrientation(content);
+                break;
+            case cICP when content.Length == 4:
+                // The colors are always red, green and blue, and use all values. Anything else is for video.
+                _cicpProfile = content[2] == 0 && content[3] == 1 ? ColorProfile.FromCicp(content[0], content[1])
+                    : ColorProfile.CreateUnsupported($"H.273 matrix {content[2]}, range {content[3]}");
+                break;
+            case iCCP when _iccProfile is null:
+                // The format allows only one. A small file with many large ones would take long.
+                _iccProfile = ReadIccProfile(content);
+                break;
+            case sRGB:
+                _srgbProfile = ColorProfile.Srgb;
+                break;
+            case gAMA when content.Length == 4 && BinaryPrimitives.ReadUInt32BigEndian(content) is > 0 and var gamma:
+                _gamma = 100_000.0 / gamma;
+                break;
+            case cHRM when content.Length == 32:
+                _primaries = ReadPrimaries(content);
+                break;
+            default:
+                if (isCritical)
+                {
+                    throw new BitmapDecodeException(BitmapDecodeError.Unsupported, $"The PNG file needs the chunk {GetName(type)}, which is not known.");
+                }
+                break;
+        }
+    }
+
+    private void ReadImageHeader(ReadOnlySpan<byte> content)
+    {
+        if (content.Length != 13)
+        {
+            throw Damaged("Its header has a wrong length.");
+        }
+
+        var width = BinaryPrimitives.ReadInt32BigEndian(content);
+        var height = BinaryPrimitives.ReadInt32BigEndian(content[4..]);
+        if (width <= 0 || height <= 0)
+        {
+            throw Damaged("Its width or its height is not positive.");
+        }
+
+        Size = new(width, height);
+        BitDepth = content[8];
+        ColorType = (PngColorType)content[9];
+        var isValid = ColorType switch
+        {
+            PngColorType.Gray => BitDepth is 1 or 2 or 4 or 8 or 16,
+            PngColorType.Palette => BitDepth is 1 or 2 or 4 or 8,
+            PngColorType.Rgb or PngColorType.GrayAlpha or PngColorType.Rgba => BitDepth is 8 or 16,
+            _ => false,
+        };
+        if (!isValid)
+        {
+            throw Damaged($"Samples with {BitDepth} bits do not exist for the color type {(int)ColorType}.");
+        }
+        if (content[10] != 0 || content[11] != 0 || content[12] > 1)
+        {
+            throw Damaged("Its header names a compression, a filter or an interlacing that does not exist.");
+        }
+        IsInterlaced = content[12] == 1;
+        HasAlpha = ColorType is PngColorType.GrayAlpha or PngColorType.Rgba;
+    }
+
+    private void ReadPalette(ReadOnlySpan<byte> content)
+    {
+        // For colors, it is only a suggestion for screens with few colors. Gray must not have one, but some files do.
+        if (ColorType != PngColorType.Palette)
+        {
+            return;
+        }
+        if (Palette is not null || content.Length == 0 || content.Length % 3 != 0 || content.Length > 3 << BitDepth)
+        {
+            throw Damaged("Its palette is not valid.");
+        }
+
+        // An index can be larger than the palette in a file that is wrong, but never larger than this array.
+        Palette = new byte[256 * 4];
+        PixelKernels.FillAlpha(Palette, BitmapFormat.Rgba8Srgb);
+        PixelKernels.Rgb8ToRgba8(content, Palette);
+    }
+
+    private void ReadTransparency(ReadOnlySpan<byte> content)
+    {
+        switch (ColorType)
+        {
+            case PngColorType.Gray when content.Length == 2:
+                TransparentColor = (BinaryPrimitives.ReadUInt16BigEndian(content), 0, 0);
+                HasAlpha = true;
+                break;
+            case PngColorType.Rgb when content.Length == 6:
+                TransparentColor = (BinaryPrimitives.ReadUInt16BigEndian(content), BinaryPrimitives.ReadUInt16BigEndian(content[2..]), BinaryPrimitives.ReadUInt16BigEndian(content[4..]));
+                HasAlpha = true;
+                break;
+            case PngColorType.Palette when Palette is not null && content.Length is > 0 and <= 256:
+                for (var i = 0; i < content.Length; i++)
+                {
+                    Palette[i * 4 + 3] = content[i];
+                }
+                HasAlpha = true;
+                break;
+        }
+
+        // Anything else is wrong, but the image can be shown without it.
+    }
+
+    private ColorProfile? CreateGammaProfile()
+    {
+        if (_gamma is null && _primaries is null)
+        {
+            return null;
+        }
+        var curve = _gamma is { } gamma ? ToneCurve.CreateGamma(gamma) : ToneCurve.Srgb;
+        var name = (_gamma is null ? "sRGB" : string.Create(CultureInfo.InvariantCulture, $"Gamma {_gamma:0.###}")) + (_primaries is { IsCloseToIdentity: false } ? " with other primaries" : "");
+        return ColorProfile.Create(name, [curve, curve, curve], _primaries);
+    }
+
+    // The chromaticities of white, red, green and blue. Without sense, they count as if they were not there.
+    private static ColorMatrix? ReadPrimaries(ReadOnlySpan<byte> content)
+    {
+        var matrix = ColorMatrix.ToSrgb(Read(content), Read(content[8..]), Read(content[16..]), Read(content[24..]));
+        return matrix.IsUsable ? matrix : null;
+
+        static (double X, double Y) Read(ReadOnlySpan<byte> content)
+            => (BinaryPrimitives.ReadInt32BigEndian(content) / 100_000.0, BinaryPrimitives.ReadInt32BigEndian(content[4..]) / 100_000.0);
+    }
+
+    // A name that ends with a 0, the method of the compression, which is always 0, and the compressed profile.
+    private static ColorProfile ReadIccProfile(ReadOnlySpan<byte> content)
+    {
+        var end = content.IndexOf((byte)0);
+        if (end >= 0 && end + 2 < content.Length && content[end + 1] == 0)
+        {
+            try
+            {
+                using var stream = new ZLibStream(new MemoryStream(content[(end + 2)..].ToArray()), CompressionMode.Decompress);
+                var profile = new MemoryStream();
+                Span<byte> buffer = stackalloc byte[4096];
+                while (stream.Read(buffer) is > 0 and var count)
+                {
+                    if (profile.Length + count > MaxProfileLength)
+                    {
+                        return ColorProfile.CreateUnsupported($"ICC profile with more than {MaxProfileLength >> 20} MiB");
+                    }
+                    profile.Write(buffer[..count]);
+                }
+                return ColorProfile.FromIcc(profile.GetBuffer().AsSpan(0, (int)profile.Length));
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException)
+            {
+                // It counts as a damaged profile.
+            }
+        }
+        return ColorProfile.FromIcc(default);
+    }
+
+    private static string GetName(uint type)
+    {
+        Span<byte> name = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(name, type);
+        foreach (var letter in name)
+        {
+            if (!char.IsAsciiLetter((char)letter))
+            {
+                return $"0x{type:X8}";
+            }
+        }
+        return Encoding.ASCII.GetString(name);
+    }
+}

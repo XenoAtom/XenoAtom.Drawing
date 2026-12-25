@@ -32,6 +32,7 @@ var graphemeBreaks = UnicodeFile.ReadValues("GraphemeBreakProperty.txt");
 var wordBreaks = UnicodeFile.ReadValues("WordBreakProperty.txt");
 var conjunctBreaks = UnicodeFile.ReadProperty("DerivedCoreProperties.txt", "InCB");
 var pictographics = UnicodeFile.ReadProperty("emoji-data.txt", "Extended_Pictographic");
+var emojiPresentations = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Presentation");
 var prevowels = UnicodeFile.ReadProperty("PropList.txt", "Logical_Order_Exception");
 var scriptNames = UnicodeFile.ReadValues("Scripts.txt");
 
@@ -85,6 +86,7 @@ for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
         ParseEnum<IndicConjunctBreak>(conjunctBreaks[codePoint]!),
         pictographics[codePoint] is not null,
         ParseEnum<WordBreakClass>(wordBreaks[codePoint]),
+        emojiPresentations[codePoint] is not null,
         scriptValues[scriptNames[codePoint]],
         extensions[codePoint]).Bits;
 }

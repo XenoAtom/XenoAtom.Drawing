@@ -145,9 +145,12 @@ public sealed class GeometryPathTests
         Assert.AreEqual(PathShape.Ellipse, new PathBuilder().ArcAround(new(3, 4), new(5, 6), 0, 0, -7).Close().Build().Shape);
         Assert.AreEqual(PathShape.General, new PathBuilder().ArcAround(new(3, 4), new(5, 6), 0, 0.5, 7).Close().Build().Shape);
 
-        // Half of a circle is a rectangle with two round corners.
+        // Half of a circle is a rectangle with two round corners. The last bit of its bottom depends on Math.Tan and Math.Sin of the system.
         Assert.IsTrue(new PathBuilder().ArcAround(new(0, 0), 5, 0, Math.PI).Close().Build().TryGetRoundedRect(out var half));
-        Assert.AreEqual(new RectF64(-5, 0, 5, 5), half.Rect);
+        Assert.AreEqual(-5, half.Rect.Left, 1e-12);
+        Assert.AreEqual(0, half.Rect.Top, 1e-12);
+        Assert.AreEqual(5, half.Rect.Right, 1e-12);
+        Assert.AreEqual(5, half.Rect.Bottom, 1e-12);
         Assert.AreEqual(default, half.TopLeftRadius);
         Assert.AreEqual(5, half.BottomLeftRadius.Width, 1e-12);
 

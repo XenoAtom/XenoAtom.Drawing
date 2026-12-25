@@ -1,0 +1,31 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Text.Unicode;
+
+namespace XenoAtom.Drawing.Text.Matching;
+
+/// <summary>Decides between the look of a text and the one of an emoji, with the rules of UTS #51.</summary>
+internal static class EmojiLook
+{
+    private const char TextSelector = '\uFE0E';
+    private const char EmojiSelector = '\uFE0F';
+
+    /// <summary>Tests whether a cluster should be a colored picture. For several clusters, the first one decides.</summary>
+    public static bool IsEmoji(ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties)
+    {
+        if (text.IsEmpty)
+        {
+            return false;
+        }
+
+        var next = text.Length > 1 && properties[1].IsTrailingUnit ? 2 : 1;
+        return next < text.Length && text[next] == EmojiSelector
+            || (properties[0].IsEmojiPresentation || next < text.Length && IsEmojiModifier(text[next..]))
+            && !(next < text.Length && text[next] == TextSelector);
+    }
+
+    /// <summary>Tests for a color of skin. It makes an emoji of the character before it, which can be one that looks like a text otherwise.</summary>
+    private static bool IsEmojiModifier(ReadOnlySpan<char> text) => text.Length > 1 && text[0] == '\uD83C' && text[1] is >= '\uDFFB' and <= '\uDFFF';
+}

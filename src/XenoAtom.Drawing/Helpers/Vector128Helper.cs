@@ -1,0 +1,128 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
+
+namespace XenoAtom.Drawing.Helpers;
+
+/// <summary>Operations that <see cref="Vector128"/> does not have, as one or a few instructions on ARM64 and x64.</summary>
+internal static class Vector128Helper
+{
+    /// <summary>Takes elements from the lower halves in turn: a0, b0, a1, b1...</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<uint> ZipLower(Vector128<uint> a, Vector128<uint> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipLow(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackLow(a, b)
+            : Vector128.Create(a[0], b[0], a[1], b[1]);
+
+    /// <summary>Takes elements from the upper halves in turn.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<uint> ZipUpper(Vector128<uint> a, Vector128<uint> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipHigh(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackHigh(a, b)
+            : Vector128.Create(a[2], b[2], a[3], b[3]);
+
+    /// <inheritdoc cref="ZipLower(Vector128{uint}, Vector128{uint})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> ZipLower(Vector128<ushort> a, Vector128<ushort> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipLow(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackLow(a, b)
+            : Vector128.Create(a[0], b[0], a[1], b[1], a[2], b[2], a[3], b[3]);
+
+    /// <inheritdoc cref="ZipUpper(Vector128{uint}, Vector128{uint})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> ZipUpper(Vector128<ushort> a, Vector128<ushort> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipHigh(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackHigh(a, b)
+            : Vector128.Create(a[4], b[4], a[5], b[5], a[6], b[6], a[7], b[7]);
+
+    /// <inheritdoc cref="ZipLower(Vector128{uint}, Vector128{uint})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> ZipLower(Vector128<byte> a, Vector128<byte> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipLow(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackLow(a, b)
+            : (Vector128.WidenLower(a) | Vector128.WidenLower(b) << 8).AsByte();
+
+    /// <inheritdoc cref="ZipUpper(Vector128{uint}, Vector128{uint})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> ZipUpper(Vector128<byte> a, Vector128<byte> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipHigh(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackHigh(a, b)
+            : (Vector128.WidenUpper(a) | Vector128.WidenUpper(b) << 8).AsByte();
+
+    /// <summary>Computes <c>a * factorA + b * factorB</c> with 32 bits.</summary>
+    /// <param name="a">The first numbers.</param>
+    /// <param name="b">The second numbers.</param>
+    /// <param name="factorA">What the first numbers are multiplied by. Give a constant.</param>
+    /// <param name="factorB">What the second numbers are multiplied by. Give a constant.</param>
+    /// <returns>The sums of the lower halves, and of the upper ones.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static (Vector128<int> Lower, Vector128<int> Upper) MultiplyAdd(Vector128<short> a, Vector128<short> b, short factorA, short factorB)
+    {
+        if (AdvSimd.IsSupported)
+        {
+            var (vectorA, vectorB) = (Vector128.Create(factorA), Vector128.Create(factorB));
+            return (AdvSimd.MultiplyWideningLowerAndAdd(AdvSimd.MultiplyWideningLower(a.GetLower(), vectorA.GetLower()), b.GetLower(), vectorB.GetLower()),
+                AdvSimd.MultiplyWideningUpperAndAdd(AdvSimd.MultiplyWideningUpper(a, vectorA), b, vectorB));
+        }
+        if (Sse2.IsSupported)
+        {
+            var factors = Vector128.Create((factorB << 16) | (ushort)factorA).AsInt16();
+            return (Sse2.MultiplyAddAdjacent(Sse2.UnpackLow(a, b), factors), Sse2.MultiplyAddAdjacent(Sse2.UnpackHigh(a, b), factors));
+        }
+        return (Vector128.WidenLower(a) * factorA + Vector128.WidenLower(b) * factorB, Vector128.WidenUpper(a) * factorA + Vector128.WidenUpper(b) * factorB);
+    }
+
+    /// <summary>Multiplies, and gives the upper 16 bits of the products.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> MultiplyHigh(Vector128<ushort> a, Vector128<ushort> b)
+    {
+        if (AdvSimd.Arm64.IsSupported)
+        {
+            return AdvSimd.Arm64.UnzipOdd(AdvSimd.MultiplyWideningLower(a.GetLower(), b.GetLower()).AsUInt16(), AdvSimd.MultiplyWideningUpper(a, b).AsUInt16());
+        }
+        if (Sse2.IsSupported)
+        {
+            return Sse2.MultiplyHigh(a, b);
+        }
+        return Vector128.Narrow(Vector128.WidenLower(a) * Vector128.WidenLower(b) >>> 16, Vector128.WidenUpper(a) * Vector128.WidenUpper(b) >>> 16);
+    }
+
+    /// <summary>Exchanges the rows and the columns of a block of 8 × 8 numbers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Transpose(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,
+        ref Vector128<short> r4, ref Vector128<short> r5, ref Vector128<short> r6, ref Vector128<short> r7)
+    {
+        // The rows 0 and 4, 1 and 5 and so on in turn, three times.
+        var a0 = ZipLower(r0.AsUInt16(), r4.AsUInt16());
+        var a1 = ZipUpper(r0.AsUInt16(), r4.AsUInt16());
+        var a2 = ZipLower(r1.AsUInt16(), r5.AsUInt16());
+        var a3 = ZipUpper(r1.AsUInt16(), r5.AsUInt16());
+        var a4 = ZipLower(r2.AsUInt16(), r6.AsUInt16());
+        var a5 = ZipUpper(r2.AsUInt16(), r6.AsUInt16());
+        var a6 = ZipLower(r3.AsUInt16(), r7.AsUInt16());
+        var a7 = ZipUpper(r3.AsUInt16(), r7.AsUInt16());
+
+        var b0 = ZipLower(a0, a4);
+        var b1 = ZipUpper(a0, a4);
+        var b2 = ZipLower(a1, a5);
+        var b3 = ZipUpper(a1, a5);
+        var b4 = ZipLower(a2, a6);
+        var b5 = ZipUpper(a2, a6);
+        var b6 = ZipLower(a3, a7);
+        var b7 = ZipUpper(a3, a7);
+
+        r0 = ZipLower(b0, b4).AsInt16();
+        r1 = ZipUpper(b0, b4).AsInt16();
+        r2 = ZipLower(b1, b5).AsInt16();
+        r3 = ZipUpper(b1, b5).AsInt16();
+        r4 = ZipLower(b2, b6).AsInt16();
+        r5 = ZipUpper(b2, b6).AsInt16();
+        r6 = ZipLower(b3, b7).AsInt16();
+        r7 = ZipUpper(b3, b7).AsInt16();
+    }
+}

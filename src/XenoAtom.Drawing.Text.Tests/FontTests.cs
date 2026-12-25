@@ -1,0 +1,114 @@
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Text.Tests;
+
+[TestClass]
+public sealed class FontTests
+{
+    private static readonly FontFace s_latin = FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans));
+
+    [TestMethod]
+    public void Metrics_HaveTheUnitOfTheSize()
+    {
+        // From hb-info, in units of 1/1000
+        var metrics = new Font(s_latin, 1000).Metrics;
+        Assert.AreEqual(1069, metrics.Ascent, 1e-9);
+        Assert.AreEqual(293, metrics.Descent, 1e-9);
+        Assert.AreEqual(0, metrics.LineGap);
+        Assert.AreEqual(1362, metrics.LineHeight, 1e-9);
+        Assert.AreEqual(536, metrics.XHeight, 1e-9);
+        Assert.AreEqual(714, metrics.CapHeight, 1e-9);
+        Assert.AreEqual(100, metrics.UnderlinePosition, 1e-9);
+        Assert.AreEqual(50, metrics.UnderlineThickness, 1e-9);
+        Assert.AreEqual(322, metrics.StrikeoutPosition, 1e-9);
+        Assert.AreEqual(50, metrics.StrikeoutThickness, 1e-9);
+
+        Assert.AreEqual(5.36, new Font(s_latin, 10).Metrics.XHeight, 1e-9);
+        Assert.AreEqual(553, new Font(s_latin, 1000, [new("wght", 900)], []).Metrics.XHeight, 1e-9, "A bold font has higher small letters.");
+    }
+
+    [TestMethod]
+    public void Fonts_WithTheSameMeaning_AreEqual()
+    {
+        var font = new Font(s_latin, 14, [new("wght", 650), new("wdth", 80)], [new("liga", 0), new("tnum")]);
+        var other = new Font(s_latin, 14, [new("wdth", 80), new("wght", 300), new("wght", 650)], [new("tnum"), new("liga"), new("liga", 0)]);
+        Assert.AreEqual(font, other);
+        Assert.IsTrue(font == other);
+        Assert.AreEqual(font.GetHashCode(), other.GetHashCode());
+        Assert.AreSame(font.Instance, other.Instance);
+        CollectionAssert.AreEqual(new FontVariation[] { new("wdth", 80), new("wght", 650) }, other.Variations.ToArray());
+        CollectionAssert.AreEqual(new FontFeature[] { new("liga", 0), new("tnum") }, other.Features.ToArray());
+
+        Assert.AreNotEqual(font, font.WithSize(15));
+        Assert.AreEqual(font, font.WithSize(15).WithSize(14));
+        Assert.AreNotEqual(font, new Font(s_latin, 14, [new("wght", 650), new("wdth", 80)], []));
+        Assert.AreNotEqual(font, new Font(s_latin, 14, [new("wght", 600), new("wdth", 80)], [new("liga", 0), new("tnum")]));
+        Assert.AreNotEqual(new Font(s_latin, 14), new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 14));
+        Assert.IsFalse(font == null);
+        Assert.AreEqual("Noto Sans Regular, 14, wdth=80, wght=650, liga=0, tnum=1", font.ToString());
+    }
+
+    [TestMethod]
+    public void Instance_IsShared_WhenItGivesTheSameGlyphs()
+    {
+        var instance = new Font(s_latin, 14).Instance;
+        Assert.AreSame(instance, new Font(s_latin, 20).Instance, "The size does not change the glyphs.");
+        Assert.AreSame(instance, new Font(s_latin, 14, [new("wght", 400), new("none", 3)], [new("tnum")]).Instance);
+        Assert.AreSame(new Font(s_latin, 14, [new("wght", 900)], []).Instance, new Font(s_latin, 14, [new("wght", 5000)], []).Instance);
+        Assert.AreSame(new Font(s_latin, 14, [new("wght", 100)], []).Instance, new Font(s_latin, 14, [new("wght", double.MinValue)], []).Instance);
+        Assert.AreNotSame(instance, new Font(s_latin, 14, [new("wght", 401)], []).Instance);
+    }
+
+    [TestMethod]
+    public void OpticalSize_FollowsTheSize_UnlessItIsChosen()
+    {
+        var face = FontFace.Load(TestFonts.GetPath(TestFonts.Inter));
+        Assert.AreEqual("opsz", face.Axes[0].Tag.ToString());
+        Assert.AreEqual(20, new Font(face, 20).Instance.Key.Coordinates[0]);
+        Assert.AreEqual(32, new Font(face, 96).Instance.Key.Coordinates[0]);
+        Assert.AreEqual(14, new Font(face, 8).Instance.Key.Coordinates[0]);
+        Assert.AreEqual(24, new Font(face, 20).WithSize(24).Instance.Key.Coordinates[0]);
+        Assert.AreEqual(16, new Font(face, 20, [new("opsz", 16)], []).WithSize(24).Instance.Key.Coordinates[0]);
+        Assert.AreNotEqual(new Font(face, 20), new Font(face, 20, [new("opsz", 20)], []), "They differ with another size.");
+    }
+
+    [TestMethod]
+    public void Size_IsAFiniteNumberAboveZero()
+    {
+        foreach (var size in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Font(s_latin, size));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Font(s_latin, 12).WithSize(size));
+        }
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Font(null!, 12));
+        Assert.IsTrue(double.IsFinite(new Font(s_latin, 1e300).Metrics.LineHeight));
+    }
+
+    [TestMethod]
+    public void Instances_ThatNobodyUses_AreRemoved()
+    {
+        var face = FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans));
+        for (var i = 0; i < 2000; i++)
+        {
+            _ = new Font(face, 12, [new("wght", 100 + i * 0.25)], []);
+            if (i % 200 == 0)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        Assert.IsLessThan(1000, face.InstanceCount);
+    }
+
+    [TestMethod]
+    public void Instances_AreTheSame_ForSeveralThreads()
+    {
+        var face = FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans));
+        var fonts = new Font[64];
+        Parallel.For(0, fonts.Length, i => fonts[i] = new Font(face, 12, [new("wght", 100 + i % 4 * 100)], []));
+        for (var i = 4; i < fonts.Length; i++)
+        {
+            Assert.AreSame(fonts[i % 4].Instance, fonts[i].Instance);
+        }
+    }
+}

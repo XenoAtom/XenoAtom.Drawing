@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Unicode;
@@ -73,13 +74,13 @@ public sealed class ScriptItemizerTests
         Assert.IsLessThan(5.0, watch.Elapsed.TotalSeconds);
     }
 
-    private static List<ScriptRun> Find(string text)
+    private static ScriptRun[] Find(string text)
     {
         var properties = UnicodeTestFile.GetProperties(text);
         var boundaries = new TextBoundaries[text.Length + 1];
         ClusterBreaker.Find(properties, boundaries);
-        var runs = new List<ScriptRun>();
-        ScriptItemizer.Find(text, properties, boundaries, runs);
-        return runs;
+        var runs = new UnsafeList<ScriptRun>();
+        ScriptItemizer.Find(text, properties, boundaries, ref runs);
+        return runs.ToArray();
     }
 }

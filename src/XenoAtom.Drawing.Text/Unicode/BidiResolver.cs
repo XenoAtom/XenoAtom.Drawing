@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Collections;
 using static XenoAtom.Drawing.Text.Unicode.BidiClass;
 
 namespace XenoAtom.Drawing.Text.Unicode;
@@ -40,7 +41,7 @@ internal sealed class BidiResolver
     // For the place in the text of an isolate initiator, that of its PDI, and for a PDI, a number that is not None if it has an initiator.
     private int[] _isolates = [];
 
-    private readonly List<LevelRun> _runs = [];
+    private UnsafeList<LevelRun> _runs = new();
     private BidiClass[] _sequenceClasses = [];
     private int[] _sequencePositions = [];
     private int[] _bracketPairs = [];

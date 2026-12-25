@@ -1,3 +1,4 @@
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Unicode;
@@ -13,7 +14,7 @@ public sealed class AnalysisAllocationTests
         var boundaries = new TextBoundaries[text.Length + 1];
         var levels = new byte[text.Length];
         var order = new int[text.Length];
-        var runs = new List<ScriptRun>();
+        var runs = new UnsafeList<ScriptRun>();
         var resolver = new BidiResolver();
         Analyze();
 
@@ -28,7 +29,7 @@ public sealed class AnalysisAllocationTests
             ClusterBreaker.Find(properties, boundaries);
             WordBreaker.Find(properties, boundaries);
             LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
-            ScriptItemizer.Find(text, properties, boundaries, runs);
+            ScriptItemizer.Find(text, properties, boundaries, ref runs);
             var level = resolver.Resolve(text, properties, null, levels);
             BidiResolver.ApplyLineRules(properties, level, levels);
             BidiResolver.GetVisualOrder(levels, order);

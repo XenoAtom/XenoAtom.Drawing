@@ -1,0 +1,55 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing.Text;
+
+/// <summary>The measures of a <see cref="Font"/> that a line of text needs, in the unit of its size.</summary>
+/// <remarks>
+/// They come from the font. Where it has none, they are guessed. Each property says in which direction it is positive, or is a length.
+/// </remarks>
+public readonly struct FontMetrics
+{
+    /// <summary>Gets the space that a line needs above the baseline.</summary>
+    public double Ascent { get; internal init; }
+
+    /// <summary>Gets the space that a line needs below the baseline.</summary>
+    public double Descent { get; internal init; }
+
+    /// <summary>Gets the space that the font wants between two lines. It is 0 for most fonts.</summary>
+    public double LineGap { get; internal init; }
+
+    /// <summary>Gets the distance from one baseline to the next one: <see cref="Ascent"/>, <see cref="Descent"/> and <see cref="LineGap"/> together.</summary>
+    public double LineHeight => Ascent + Descent + LineGap;
+
+    /// <summary>Gets the height of a small letter without an ascender, such as x.</summary>
+    public double XHeight { get; internal init; }
+
+    /// <summary>Gets the height of a capital letter, such as H.</summary>
+    public double CapHeight { get; internal init; }
+
+    /// <summary>Gets the distance from the baseline down to the top of an underline.</summary>
+    public double UnderlinePosition { get; internal init; }
+
+    /// <summary>Gets the thickness of an underline.</summary>
+    public double UnderlineThickness { get; internal init; }
+
+    /// <summary>Gets the distance from the baseline up to the top of a line that strikes the text out.</summary>
+    public double StrikeoutPosition { get; internal init; }
+
+    /// <summary>Gets the thickness of a line that strikes the text out.</summary>
+    public double StrikeoutThickness { get; internal init; }
+
+    internal FontMetrics Scale(double factor) => new()
+    {
+        Ascent = Ascent * factor,
+        Descent = Descent * factor,
+        LineGap = LineGap * factor,
+        XHeight = XHeight * factor,
+        CapHeight = CapHeight * factor,
+        UnderlinePosition = UnderlinePosition * factor,
+        UnderlineThickness = UnderlineThickness * factor,
+        StrikeoutPosition = StrikeoutPosition * factor,
+        StrikeoutThickness = StrikeoutThickness * factor,
+    };
+}

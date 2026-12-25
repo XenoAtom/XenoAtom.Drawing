@@ -1,0 +1,194 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Globalization;
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Codecs;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>What to make of a file, and how much it may cost. The same options can serve many threads.</summary>
+public sealed class BitmapDecodeOptions
+{
+    /// <summary>Gets the options of the methods that take none.</summary>
+    public static BitmapDecodeOptions Default { get; } = new();
+
+    /// <summary>Gets the format of the bitmap. It does not depend on the file, unless you choose it for each one.</summary>
+    /// <value>
+    /// The default is <see cref="BitmapFormat.Rgba8Srgb"/>. Only <see cref="BitmapFormat.RgbaF16Linear"/> keeps colors that sRGB does not have,
+    /// such as the strong ones of a photo in Display P3. All others clip them.
+    /// </value>
+    /// <exception cref="ArgumentOutOfRangeException">The format does not exist.</exception>
+    public BitmapFormat Format
+    {
+        get;
+        init
+        {
+            _ = value.BytesPerPixel;
+            field = value;
+        }
+    }
+
+    /// <summary>Gets whether to leave the pixels as they are stored, even if the file says that they are not upright.</summary>
+    /// <value>The default is <c>false</c>: the image is turned.</value>
+    public bool IgnoreOrientation { get; init; }
+
+    /// <summary>Gets whether to take the numbers of an image for sRGB if its <see cref="BitmapInfo.Profile"/> cannot be converted.</summary>
+    /// <value>
+    /// The default is <c>false</c>: such an image is refused, because its colors would be wrong and nobody would know. With <c>true</c>, the
+    /// colors are usually close enough to recognize the image.
+    /// </value>
+    public bool IgnoreUnsupportedProfile { get; init; }
+
+    /// <summary>
+    /// Gets the size that is enough. A codec that can decode a smaller image in less time then does so. The result is never smaller than this,
+    /// in neither direction, unless the image itself is.
+    /// </summary>
+    /// <value>The default is 0, 0: decode the whole size. A single 0 leaves the choice to the other direction.</value>
+    /// <remarks>JPEG can decode at 1/2, 1/4 and 1/8 of its size. PNG cannot, and gives all pixels. The size is that of the upright image.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is negative.</exception>
+    public Size32 MinimumSize
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value.Width);
+            ArgumentOutOfRangeException.ThrowIfNegative(value.Height);
+            field = value;
+        }
+    }
+
+    /// <summary>Gets the largest width of an image. A wider one is refused before memory is allocated for it.</summary>
+    /// <value>The default is 32,768. An image with more than 33,554,432 pixels in a row is refused in any case.</value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public int MaxWidth
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 32_768;
+
+    /// <summary>Gets the largest height of an image. A higher one is refused before memory is allocated for it.</summary>
+    /// <value>The default is 32,768.</value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public int MaxHeight
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 32_768;
+
+    /// <summary>
+    /// Gets the largest number of bytes for one image: its pixels, and what the codec has to keep while it decodes. A file cannot be longer than
+    /// this either.
+    /// </summary>
+    /// <value>The default is 512 MiB, enough for a photo of 100 megapixels.</value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public long MaxMemory
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 512L << 20;
+
+    /// <summary>
+    /// Makes the bitmap that these options want of pixels with 8 bits for each color: turns it upright, and converts its colors. A codec can use
+    /// it as its last step.
+    /// </summary>
+    /// <param name="info">What the file says about the image. Its orientation, its profile and whether it is gray matter here.</param>
+    /// <param name="size">
+    /// The size of the decoded image before it is turned. This is <see cref="BitmapInfo.StoredSize"/>, unless the codec has decoded a smaller
+    /// one.
+    /// </param>
+    /// <param name="pixels">
+    /// Red, green, blue and alpha, as the file has them: the colors are not multiplied by the alpha, and not converted. The top row is the first.
+    /// </param>
+    /// <param name="stride">The number of bytes from the start of a row to the start of the next one.</param>
+    /// <returns>The bitmap. It is <see cref="BitmapAlpha.Opaque"/> if all pixels are.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the stride is shorter than a row.</exception>
+    /// <exception cref="ArgumentException">There are too few pixels.</exception>
+    /// <exception cref="BitmapDecodeException">
+    /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
+    /// </exception>
+    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<byte> pixels, int stride) => CreateBitmap(info, size, RowLayout.Rgba8, pixels, stride);
+
+    /// <summary>
+    /// Makes the bitmap that these options want of pixels with 16 bits for each color. Numbers with 10 or 12 bits have to be scaled to the whole
+    /// range before.
+    /// </summary>
+    /// <param name="info">What the file says about the image. Its orientation, its profile and whether it is gray matter here.</param>
+    /// <param name="size">The size of the decoded image before it is turned.</param>
+    /// <param name="pixels">Red, green, blue and alpha, as the file has them. The top row is the first.</param>
+    /// <param name="stride">The number of elements from the start of a row to the start of the next one.</param>
+    /// <returns>The bitmap. It is <see cref="BitmapAlpha.Opaque"/> if all pixels are.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the stride is shorter than a row.</exception>
+    /// <exception cref="ArgumentException">There are too few pixels.</exception>
+    /// <exception cref="BitmapDecodeException">
+    /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
+    /// </exception>
+    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int stride)
+        => CreateBitmap(info, size, RowLayout.Rgba16, MemoryMarshal.AsBytes(pixels), checked(stride * 2));
+
+    private Bitmap CreateBitmap(BitmapInfo info, Size32 size, RowLayout layout, ReadOnlySpan<byte> pixels, int stride)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
+        ThrowIfTooLarge(size, RowWriter.GetMemory(size, Format));
+        var rowLength = size.Width * layout.BytesPerPixel;
+        BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels));
+
+        var profile = GetProfile(info.Profile, info.IsGray);
+        using var writer = new RowWriter(size, layout, IgnoreOrientation ? BitmapOrientation.Normal : info.Orientation, Format, profile);
+        for (var y = 0; y < size.Height; y++)
+        {
+            pixels.Slice(y * stride, rowLength).CopyTo(writer.GetRow());
+            writer.EndRow();
+        }
+        return writer.ToBitmap();
+    }
+
+    /// <summary>Gets the profile with which to convert an image: its own, or sRGB if that one is not supported and this does not matter.</summary>
+    /// <exception cref="BitmapDecodeException">The profile is not supported, and this matters.</exception>
+    internal ColorProfile GetProfile(ColorProfile profile, bool isGray)
+    {
+        profile = profile.ForImage(isGray);
+        if (profile.IsSupported)
+        {
+            return profile;
+        }
+        return IgnoreUnsupportedProfile ? ColorProfile.Srgb : throw new BitmapDecodeException(BitmapDecodeError.Unsupported,
+            $"The colors of the image cannot be converted. Its profile is \"{profile.Name}\". Set {nameof(BitmapDecodeOptions)}.{nameof(IgnoreUnsupportedProfile)} to take its numbers for sRGB.");
+    }
+
+    /// <summary>Refuses an image that is too large. A codec calls it before it allocates memory.</summary>
+    /// <param name="storedSize">The size of the image in the file.</param>
+    /// <param name="memory">The number of bytes that decoding needs.</param>
+    /// <exception cref="BitmapDecodeException">The size or the memory is over a limit.</exception>
+    public void ThrowIfTooLarge(Size32 storedSize, long memory)
+    {
+        var maxWidth = Math.Min(MaxWidth, RowWriter.MaxWidth);
+        if (storedSize.Width > maxWidth || storedSize.Height > MaxHeight)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {storedSize.Width} × {storedSize.Height} pixels. {nameof(BitmapDecodeOptions)} allows {maxWidth} × {MaxHeight}.");
+        }
+
+        if (memory > MaxMemory)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The image needs {memory:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(MaxMemory)} allows {MaxMemory:N0}."));
+        }
+    }
+}

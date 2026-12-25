@@ -1,0 +1,256 @@
+namespace XenoAtom.Drawing.Tests.Bitmaps;
+
+[TestClass]
+public sealed class WritableBitmapTests
+{
+    private static WritableBitmap Create(int width = 10, int height = 8) => new(new(width, height), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+
+    private static Rect32 GetChanges(WritableBitmap bitmap, long revision)
+    {
+        using var reader = bitmap.Read();
+        return reader.GetChangesSince(revision);
+    }
+
+    [TestMethod]
+    public void NewBitmap_IsBlack()
+    {
+        var opaque = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        CollectionAssert.AreEqual(Enumerable.Range(0, 5).SelectMany(_ => new byte[] { 0, 0, 0, 255 }).ToArray(), opaque.ToBitmap().Pixels.ToArray());
+        var transparent = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        CollectionAssert.AreEqual(new byte[20], transparent.ToBitmap().Pixels.ToArray());
+        Assert.AreEqual("WritableBitmap 5 × 1, Rgba8Srgb, Premultiplied", transparent.ToString());
+    }
+
+    [TestMethod]
+    public void Bitmaps_AreCopiedInBothDirections()
+    {
+        var bitmap = TestImages.CreateRandom(new Random(1), new(7, 5), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight);
+        var writable = new WritableBitmap(bitmap);
+        var copy = writable.ToBitmap();
+        TestImages.AssertEqual(bitmap, copy);
+        using (var writer = writable.Write())
+        {
+            writer.GetRow(0).Fill(1);
+        }
+        TestImages.AssertEqual(bitmap, copy);
+        Assert.IsFalse(bitmap.Pixels.SequenceEqual(writable.ToBitmap().Pixels));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new WritableBitmap(null!));
+    }
+
+    [TestMethod]
+    public void Writer_ReachesOnlyItsArea()
+    {
+        var bitmap = Create();
+        using (var writer = bitmap.Write(new Rect32(2, 3, 5, 5)))
+        {
+            Assert.AreEqual(new Rect32(2, 3, 5, 5), writer.Area);
+            for (var y = 0; y < 2; y++)
+            {
+                Assert.AreEqual(3, writer.GetRow(y).Length);
+                writer.GetRow(y).Fill((byte)(y + 1));
+            }
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+            {
+                // A second writer shows the check, because a lambda cannot use the first one.
+                using var other = Create().Write(new Rect32(0, 0, 1, 2));
+                other.GetRow(2);
+            });
+        }
+
+        var pixels = bitmap.ToBitmap();
+        for (var y = 0; y < 8; y++)
+        {
+            for (var x = 0; x < 10; x++)
+            {
+                var expected = x is >= 2 and < 5 && y is 3 or 4 ? y - 2 : 0;
+                Assert.AreEqual(x is >= 2 and < 5 ? expected : 0, pixels.GetRow(y)[x], $"{x}, {y}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Write_CopiesPixels()
+    {
+        var bitmap = new WritableBitmap(new(4, 3), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        bitmap.Write(new Rect32(1, 1, 3, 3), [1, 2, 3, 4, 5, 6, 7, 8, 0, 9, 10, 11, 12, 13, 14, 15, 16], 9);
+        var pixels = bitmap.ToBitmap();
+        CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 255, 1, 2, 3, 255, 5, 6, 7, 255, 0, 0, 0, 255 }, pixels.GetRow(1).ToArray());
+        CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 255, 9, 10, 11, 255, 13, 14, 15, 255, 0, 0, 0, 255 }, pixels.GetRow(2).ToArray());
+        Assert.AreEqual(new Rect32(1, 1, 3, 3), GetChanges(bitmap, 1));
+
+        Assert.ThrowsExactly<ArgumentException>(() => bitmap.Write(new Rect32(0, 0, 2, 2), new byte[15], 8));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.Write(new Rect32(0, 0, 2, 2), new byte[16], 7));
+    }
+
+    [TestMethod]
+    public void WrongAreas_AreRefused()
+    {
+        var bitmap = Create();
+        foreach (var area in new Rect32[] { new(0, 0, 11, 1), new(0, 0, 1, 9), new(-1, 0, 1, 1), new(0, -1, 1, 1), new(3, 3, 3, 4), new(5, 5, 4, 6), default, new(int.MinValue, 0, int.MaxValue, 1) })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.Write(area), area.ToString());
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.Write(area, new byte[100], 10), area.ToString());
+        }
+
+        // None of them has kept the lock or counted as a change.
+        Assert.AreEqual(1, bitmap.Revision);
+        bitmap.Write().Dispose();
+    }
+
+    [TestMethod]
+    public void Changes_AreThoseSinceARevision()
+    {
+        var bitmap = Create();
+        var whole = new Rect32(0, 0, 10, 8);
+        var first = bitmap.Revision;
+        Assert.AreEqual(1, first);
+        Assert.AreEqual(Rect32.Empty, GetChanges(bitmap, first));
+        Assert.AreEqual(whole, GetChanges(bitmap, 0));
+
+        bitmap.Write(new Rect32(1, 1, 2, 2)).Dispose();
+        var second = bitmap.Revision;
+        Assert.IsGreaterThan(first, second);
+        bitmap.Write(new Rect32(4, 5, 6, 7)).Dispose();
+        var third = bitmap.Revision;
+        Assert.AreEqual(new Rect32(1, 1, 6, 7), GetChanges(bitmap, first));
+        Assert.AreEqual(new Rect32(4, 5, 6, 7), GetChanges(bitmap, second));
+        Assert.AreEqual(Rect32.Empty, GetChanges(bitmap, third));
+
+        // A revision that this bitmap never had.
+        Assert.AreEqual(whole, GetChanges(bitmap, third + 1));
+        Assert.AreEqual(whole, GetChanges(bitmap, -5));
+        Assert.AreEqual(whole, GetChanges(bitmap, long.MinValue));
+    }
+
+    [TestMethod]
+    public void Changes_ThatNobodySawAreOne()
+    {
+        // A thousand small changes between two frames do not make the bitmap forget the areas.
+        var bitmap = Create(100, 100);
+        var before = bitmap.Revision;
+        for (var i = 0; i < 1000; i++)
+        {
+            bitmap.Write(Rect32.FromSize(20 + i % 10, 30 + i % 7, 2, 3)).Dispose();
+        }
+        Assert.AreEqual(new Rect32(20, 30, 31, 39), GetChanges(bitmap, before));
+        Assert.AreEqual(before + 1, bitmap.Revision);
+    }
+
+    [TestMethod]
+    public void Changes_OfAnOldRevisionAreTheWholeBitmap()
+    {
+        var random = new Random(1);
+        var bitmap = Create(50, 40);
+        var areas = new List<Rect32> { default, default };
+        for (var i = 0; i < 100; i++)
+        {
+            var (x, y) = (random.Next(45), random.Next(35));
+            var area = Rect32.FromSize(x, y, random.Next(1, 6), random.Next(1, 6));
+            bitmap.Write(area).Dispose();
+            areas.Add(area);
+            var revision = bitmap.Revision;
+            Assert.AreEqual(areas.Count - 1, revision);
+            for (var since = 0; since <= revision; since++)
+            {
+                var expected = since == 0 || revision - since > WritableBitmap.HistoryLength ? new Rect32(0, 0, 50, 40) : areas.Skip(since + 1).Aggregate(Rect32.Empty, Rect32.Union);
+                Assert.AreEqual(expected, GetChanges(bitmap, since), $"{since} of {revision}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void SameThread_CannotEnterTwice()
+    {
+        var bitmap = Create();
+        using (var reader = bitmap.Read())
+        {
+            Assert.AreEqual(80, reader.Pixels.Length);
+            Assert.AreEqual(10, reader.GetRow(7).Length);
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Write());
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Read());
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.ToBitmap());
+
+            // The number is always there.
+            Assert.AreEqual(1, bitmap.Revision);
+        }
+        bitmap.Write().Dispose();
+    }
+
+    [TestMethod]
+    public void AfterDispose_NothingIsReachable()
+    {
+        var bitmap = Create();
+        var writer = bitmap.Write();
+        writer.Dispose();
+        writer.Dispose();
+        Assert.AreEqual(2, bitmap.Revision);
+        try
+        {
+            writer.GetRow(0);
+            Assert.Fail("The writer still gives pixels.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        var reader = bitmap.Read();
+        reader.Dispose();
+        reader.Dispose();
+        try
+        {
+            _ = reader.Pixels;
+            Assert.Fail("The reader still gives pixels.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    [TestMethod]
+    public void ManyThreads_NeverSeeAHalfOfAChange()
+    {
+        // Each change fills the bitmap with one value. A reader that copies only the changes always has a bitmap with one value.
+        var bitmap = Create(64, 64);
+        var isDone = false;
+        var writers = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < 3000; i++)
+            {
+                using var writer = bitmap.Write();
+                var value = (byte)(writer.GetRow(0)[0] + 1);
+                for (var y = 0; y < 64; y++)
+                {
+                    writer.GetRow(y).Fill(value);
+                }
+            }
+        })).ToArray();
+        var readers = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        {
+            var copy = new byte[64 * 64];
+            var revision = 0L;
+            while (!Volatile.Read(ref isDone))
+            {
+                if (bitmap.Revision == revision)
+                {
+                    continue;
+                }
+                using (var reader = bitmap.Read())
+                {
+                    var area = reader.GetChangesSince(revision);
+                    Assert.IsGreaterThan(revision, reader.Revision);
+                    Assert.IsFalse(area.IsEmpty);
+                    for (var y = area.Top; y < area.Bottom; y++)
+                    {
+                        reader.GetRow(y)[area.Left..area.Right].CopyTo(copy.AsSpan(y * 64 + area.Left));
+                    }
+                    revision = reader.Revision;
+                }
+                Assert.IsFalse(copy.AsSpan().ContainsAnyExcept(copy[0]));
+            }
+        })).ToArray();
+        Task.WaitAll(writers);
+        Volatile.Write(ref isDone, true);
+        Task.WaitAll(readers);
+        Assert.AreEqual((byte)(6000 % 256), bitmap.ToBitmap().Pixels[0]);
+    }
+}

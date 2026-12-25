@@ -1,0 +1,321 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>An image in memory with pixels that change: a video, a plot, or what a program paints itself.</summary>
+/// <remarks>
+/// <para>
+/// A <see cref="Bitmap"/> never changes. Use this type only when pixels do, and give the area that you change: a renderer then copies only this
+/// area to the GPU, and draws only this part of the window again.
+/// </para>
+/// <para>
+/// Many threads can use the same bitmap, for example one that decodes a video and one that draws. Only one of them has the pixels at a time:
+/// <see cref="Write(Rect32)"/> and <see cref="Read"/> wait until the other one is done. So nobody sees a half of a change.
+/// </para>
+/// </remarks>
+[DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
+public sealed class WritableBitmap
+{
+    // How many changes are remembered apart from each other. One of an older revision gets the whole bitmap.
+    internal const int HistoryLength = 16;
+
+    private readonly byte[] _pixels;
+    private readonly Size32 _size;
+    private readonly Lock _lock = new();
+
+    // The area of a change is at the index of its revision, modulo the length.
+    private readonly Rect32[] _history = new Rect32[HistoryLength];
+
+    // The revision in the upper 63 bits. The lowest bit says that somebody has seen it. Until then, the next change can join it: nobody can ask
+    // for the difference between the two.
+    private long _state = (1 << 1) | 1;
+
+    /// <summary>Creates a bitmap whose pixels are all black, and transparent if it has an alpha.</summary>
+    /// <param name="size">The width and the height, at least one pixel. They never change.</param>
+    /// <param name="format">How the pixels are stored.</param>
+    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the format or the kind of alpha does not exist.</exception>
+    /// <exception cref="ArgumentException">
+    /// The format has no alpha, but <paramref name="alpha"/> says it has, or one bitmap cannot have so many pixels.
+    /// </exception>
+    public WritableBitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha)
+        : this(size, format, alpha, new byte[BitmapMemory.GetLength(size, format, alpha)])
+    {
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            PixelKernels.FillAlpha(_pixels, format);
+        }
+    }
+
+    /// <summary>Creates a bitmap that starts with the pixels of another one.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="bitmap"/> is null.</exception>
+    public WritableBitmap(Bitmap bitmap)
+        : this(Check(bitmap).Size, bitmap.Format, bitmap.Alpha, bitmap.Pixels.ToArray())
+    {
+    }
+
+    private WritableBitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[] pixels)
+    {
+        _pixels = pixels;
+        _size = size;
+        Format = format;
+        Alpha = alpha;
+        Stride = size.Width * format.BytesPerPixel;
+    }
+
+    /// <summary>Gets the width and the height in pixels.</summary>
+    public Size32 Size => _size;
+
+    /// <summary>Gets the number of pixels in a row.</summary>
+    public int Width => _size.Width;
+
+    /// <summary>Gets the number of rows.</summary>
+    public int Height => _size.Height;
+
+    /// <summary>Gets how the pixels are stored.</summary>
+    public BitmapFormat Format { get; }
+
+    /// <summary>Gets what the alpha of the pixels means.</summary>
+    public BitmapAlpha Alpha { get; }
+
+    /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
+    public int Stride { get; }
+
+    /// <summary>
+    /// Gets a number that is larger after each change. It never waits, also while somebody writes. Two changes can have the same number when
+    /// nobody has asked for it in between.
+    /// </summary>
+    /// <value>It starts at 1.</value>
+    public long Revision => Interlocked.Or(ref _state, 1) >> 1;
+
+    /// <summary>Starts to change all pixels. End the change with <see cref="Writer.Dispose"/>, best with <c>using</c>.</summary>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    public Writer Write() => Write(new Rect32(Point32.Zero, _size));
+
+    /// <summary>Starts to change an area. End the change with <see cref="Writer.Dispose"/>, best with <c>using</c>.</summary>
+    /// <param name="area">The pixels that change. The right and the bottom edge are not part of it.</param>
+    /// <remarks>It waits until no other thread reads or writes the bitmap. Other threads wait until the change has ended, so keep it short.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The area is not completely in the bitmap, or it is empty.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    public Writer Write(Rect32 area)
+    {
+        if (!new Rect32(Point32.Zero, _size).Contains(area))
+        {
+            ThrowOutside(area);
+        }
+        Enter();
+        return new(this, area);
+    }
+
+    /// <summary>Copies pixels into an area.</summary>
+    /// <param name="area">The pixels that change. The right and the bottom edge are not part of it.</param>
+    /// <param name="pixels">The new pixels, the top row first, in the format of this bitmap. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
+    /// <param name="stride">The number of bytes from the start of a row of <paramref name="pixels"/> to the start of the next one.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The area is not completely in the bitmap, it is empty, or the stride is shorter than a row.</exception>
+    /// <exception cref="ArgumentException">There are too few pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    public void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride)
+    {
+        if (!new Rect32(Point32.Zero, _size).Contains(area))
+        {
+            ThrowOutside(area);
+        }
+        var rowLength = area.Width * Format.BytesPerPixel;
+        BitmapMemory.CheckSource(pixels, stride, area.Size, rowLength, nameof(pixels));
+
+        using var writer = Write(area);
+        for (var y = 0; y < area.Height; y++)
+        {
+            var row = writer.GetRow(y);
+            pixels.Slice(checked((int)((long)y * stride)), rowLength).CopyTo(row);
+            if (Alpha == BitmapAlpha.Opaque)
+            {
+                PixelKernels.FillAlpha(row, Format);
+            }
+        }
+    }
+
+    /// <summary>Starts to read the pixels. End it with <see cref="Reader.Dispose"/>, best with <c>using</c>.</summary>
+    /// <remarks>It waits until no other thread reads or writes the bitmap. Other threads wait until this one is done, so copy what you need and end.</remarks>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    public Reader Read()
+    {
+        Enter();
+        return new(this);
+    }
+
+    /// <summary>Copies the pixels as they are now into a bitmap that never changes, for example to save them.</summary>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    public Bitmap ToBitmap()
+    {
+        using var reader = Read();
+        return Bitmap.FromArray(reader.Pixels.ToArray(), _size, Format, Alpha);
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => $"{nameof(WritableBitmap)} {Width} × {Height}, {Format}, {Alpha}";
+
+    private static Bitmap Check(Bitmap bitmap)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        return bitmap;
+    }
+
+    [DoesNotReturn]
+    private void ThrowOutside(Rect32 area) => throw new ArgumentOutOfRangeException(nameof(area), area, $"The area has to be in the bitmap of {Width} × {Height} pixels, and must not be empty.");
+
+    private void Enter()
+    {
+        // The lock would let the same thread in once more, and it would then write what it reads.
+        if (_lock.IsHeldByCurrentThread)
+        {
+            throw new InvalidOperationException("This thread already reads or writes this bitmap. Dispose the reader or the writer first.");
+        }
+        _lock.Enter();
+    }
+
+    // The writer still has the lock, and all pixels are written.
+    private void EndWrite(Rect32 area)
+    {
+        var state = Interlocked.Read(ref _state);
+        var revision = state >> 1;
+        if ((state & 1) != 0)
+        {
+            revision++;
+            _history[revision % HistoryLength] = area;
+            Interlocked.Exchange(ref _state, revision << 1);
+        }
+        else
+        {
+            // Nobody has seen this revision until now. Whoever sees it from here on sees these pixels too.
+            ref var last = ref _history[revision % HistoryLength];
+            last = Rect32.Union(last, area);
+        }
+        _lock.Exit();
+    }
+
+    // The reader has the lock.
+    private Rect32 GetChanges(long since, long revision)
+    {
+        if (since == revision)
+        {
+            return Rect32.Empty;
+        }
+
+        // The first revision is the whole bitmap. One from the future belongs to another bitmap.
+        if (since < 1 || since > revision || revision - since > HistoryLength)
+        {
+            return new(Point32.Zero, _size);
+        }
+
+        var changes = Rect32.Empty;
+        for (var i = since + 1; i <= revision; i++)
+        {
+            changes = Rect32.Union(changes, _history[i % HistoryLength]);
+        }
+        return changes;
+    }
+
+    /// <summary>Gives the pixels of an area to the one that changes them.</summary>
+    public ref struct Writer : IDisposable
+    {
+        private WritableBitmap? _bitmap;
+        private readonly Rect32 _area;
+
+        internal Writer(WritableBitmap bitmap, Rect32 area)
+        {
+            _bitmap = bitmap;
+            _area = area;
+        }
+
+        /// <summary>Gets the area that changes.</summary>
+        public readonly Rect32 Area => _area;
+
+        /// <summary>Gets the bytes of a row of the area, without the pixels at its left and its right.</summary>
+        /// <param name="y">The number of the row. The top one of the area is 0.</param>
+        /// <remarks>If the bitmap is <see cref="BitmapAlpha.Opaque"/> and its format has an alpha, write the full one.</remarks>
+        /// <exception cref="ArgumentOutOfRangeException">There is no such row.</exception>
+        /// <exception cref="ObjectDisposedException">The change has ended.</exception>
+        public readonly Span<byte> GetRow(int y)
+        {
+            ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Writer));
+            ArgumentOutOfRangeException.ThrowIfNegative(y);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, _area.Height);
+            var bytesPerPixel = _bitmap.Format.BytesPerPixel;
+            return _bitmap._pixels.AsSpan((_area.Top + y) * _bitmap.Stride + _area.Left * bytesPerPixel, _area.Width * bytesPerPixel);
+        }
+
+        /// <summary>Ends the change, and lets other threads read and write. Do not use the rows any more.</summary>
+        public void Dispose()
+        {
+            var bitmap = _bitmap;
+            _bitmap = null;
+            bitmap?.EndWrite(_area);
+        }
+    }
+
+    /// <summary>Gives the pixels to one that reads them, and what has changed.</summary>
+    public ref struct Reader : IDisposable
+    {
+        private WritableBitmap? _bitmap;
+
+        internal Reader(WritableBitmap bitmap)
+        {
+            _bitmap = bitmap;
+            Revision = bitmap.Revision;
+        }
+
+        /// <summary>Gets the revision of the pixels. Keep it to ask for the changes the next time.</summary>
+        public long Revision { get; }
+
+        /// <summary>Gets the bytes of all rows, the top one first.</summary>
+        /// <exception cref="ObjectDisposedException">The reader is disposed.</exception>
+        public readonly ReadOnlySpan<byte> Pixels
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Reader));
+                return _bitmap._pixels;
+            }
+        }
+
+        /// <summary>Gets the bytes of a row.</summary>
+        /// <param name="y">The number of the row. The top one is 0.</param>
+        /// <exception cref="ArgumentOutOfRangeException">There is no such row.</exception>
+        /// <exception cref="ObjectDisposedException">The reader is disposed.</exception>
+        public readonly ReadOnlySpan<byte> GetRow(int y)
+        {
+            ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Reader));
+            ArgumentOutOfRangeException.ThrowIfNegative(y);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, _bitmap.Height);
+            return _bitmap._pixels.AsSpan(y * _bitmap.Stride, _bitmap.Stride);
+        }
+
+        /// <summary>Gets one rectangle around everything that has changed since a revision.</summary>
+        /// <param name="revision">The revision that the caller has, or 0 for none.</param>
+        /// <returns>
+        /// An empty rectangle if nothing has changed. The whole bitmap if the revision is too old: the areas of at least 16 revisions are
+        /// remembered.
+        /// </returns>
+        /// <exception cref="ObjectDisposedException">The reader is disposed.</exception>
+        public readonly Rect32 GetChangesSince(long revision)
+        {
+            ObjectDisposedException.ThrowIf(_bitmap is null, typeof(Reader));
+            return _bitmap.GetChanges(revision, Revision);
+        }
+
+        /// <summary>Ends the reading, and lets other threads write. Do not use the pixels any more.</summary>
+        public void Dispose()
+        {
+            var bitmap = _bitmap;
+            _bitmap = null;
+            bitmap?._lock.Exit();
+        }
+    }
+}
