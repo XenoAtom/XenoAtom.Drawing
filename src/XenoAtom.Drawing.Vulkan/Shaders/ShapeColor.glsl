@@ -123,7 +123,8 @@ uint GetMaskOfShape(Shape shape, Box box)
     return ToMask(isInside[0], isInside[1], isInside[2], isInside[3]);
 }
 
-void main()
+// The share of the pixel that the shape and its clips leave. For text with subpixels, each color has another factor.
+float GetCoverage(vec4 color, inout vec3 coverageOfColors)
 {
     vec2 pixel = floor(gl_FragCoord.xy);
     Box box = Box(pixel, vec2(1), vec2(1));
@@ -161,7 +162,6 @@ void main()
         coverageOfByte = GetCoverageOfBytes(InTile.z, uvec2(pixel) - InCorner);
     }
 
-    vec4 color = GetColor(InColor);
     float weight = ((InTile.w >> 1) & 0xFFu) / 255.0;
     if (weight > 0)
     {
@@ -178,7 +178,6 @@ void main()
         }
     }
 #ifdef HAS_SUBPIXELS
-    vec3 coverageOfColors = vec3(1);
     if (((InTile.w >> 1) & FlagSubpixels) != 0)
     {
         // Each color has an image and a weight of its own.
@@ -232,12 +231,26 @@ void main()
             coverage *= visible;
         }
     }
+    return coverage * share;
+}
+
+void main()
+{
+    // Most pixels of a large shape are completely inside, and the code for its edges costs more than the color of a pixel.
+    vec4 color = GetColor(InColor);
+    bool isWhole = InTile.x == KindSolid && (InTile.w & 1u) == 0 && InClipShape == None;
+    float coverage = 1;
+    vec3 coverageOfColors = vec3(1);
+    if (!isWhole)
+    {
+        coverage = GetCoverage(color, coverageOfColors);
+    }
 #ifdef HAS_SUBPIXELS
-    coverageOfColors *= coverage * share;
+    coverageOfColors *= coverage;
     float largest = max(coverageOfColors.r, max(coverageOfColors.g, coverageOfColors.b));
     OutColor = vec4(color.rgb * coverageOfColors, color.a * largest);
     OutCoverage = color.a * vec4(coverageOfColors, largest);
 #else
-    OutColor = color * (coverage * share);
+    OutColor = color * coverage;
 #endif
 }
