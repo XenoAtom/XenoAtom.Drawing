@@ -75,6 +75,30 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void SameBounds_DoNotMakeTheSameShape()
+    {
+        var recorder = new PictureRecorder();
+        var bounds = new RectF64(10, 10, 110, 110);
+        var stroke = new Stroke(2) { Dashes = [4, 6] };
+        recorder.StrokeRect(bounds, stroke, Colors.White);
+        recorder.StrokeEllipse(bounds, stroke, Colors.White);
+        recorder.StrokeRoundedRect(new(bounds, 1, 2, 3, 4), stroke, Colors.White);
+        recorder.StrokeRoundedRect(new(bounds, 1, 2, 3, 5), stroke, Colors.White);
+        recorder.StrokeRect(bounds, stroke with { DashOffset = 1 }, Colors.White);
+        recorder.StrokeRect(bounds, stroke with { Dashes = [4, 6] }, Colors.Red);
+
+        var frame = new FrameBuilder(_cache);
+        for (var i = 0; i < 2; i++)
+        {
+            _cache.BeginFrame();
+            frame.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(5, _cache.Count);
+            Assert.AreEqual(6, frame.Draws.Count);
+            _cache.OnUploaded();
+        }
+    }
+
+    [TestMethod]
     public void LargePath_HasTilesAroundTheView()
     {
         var path = new PathBuilder().AddEllipse(new(0, 0, 20_000, 20_000)).Build();

@@ -56,6 +56,97 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    public void NonFiniteFrameTransform_DrawsNothing(double bad)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(-10, -10, 10, 10), Colors.White);
+        var builder = new FrameBuilder(new TileCache(new()));
+        builder.Build(recorder.Content, new Matrix3x2F64(bad, 0, 0, 1, 0, 0), s_view, hasDepth: false);
+        Assert.AreEqual(0, builder.Draws.Count);
+    }
+
+    [TestMethod]
+    public void TinyFlatMatrix_HasNoFormula()
+    {
+        const double tiny = 2e-162;
+        var matrix = new Matrix3x2F64(tiny, tiny, tiny, tiny, 0, 0);
+        var rect = new RoundedRectF64(new(0, 0, 1e163, 1e163), 1e162);
+        Assert.IsFalse(ShapeFormula.TryCreate(rect, matrix, out _));
+    }
+
+    [TestMethod]
+    public void Circles_AlwaysHaveAFormula()
+    {
+        var random = new RandomNumbers(3);
+        for (var i = 0; i < 10_000; i++)
+        {
+            // The bounds are rounded, so the radius can be more than half of their size.
+            double x = random.Next(-2000, 2000), y = random.Next(-2000, 2000), radius = random.Next(0.1, 300), scale = random.Next(0.1, 10);
+            var circle = new RoundedRectF64(new(x - radius, y - radius, x + radius, y + radius), radius);
+            Assert.IsTrue(ShapeFormula.TryCreate(circle, Matrix3x2F64.CreateScale(scale), out _));
+            Assert.IsTrue(ShapeFormula.TryCreate(circle, new Stroke(random.Next(0.1, 10)), Matrix3x2F64.CreateScale(scale), out _));
+        }
+    }
+
+    [TestMethod]
+    public void ClipsThatHideNothing_AreNotForTheShader()
+    {
+        // The last clip is between the corners of the first two, and the third one is around all of them.
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new RoundedRectF64(new(10, 10, 410, 310), 20)))
+        using (recorder.Clip(new RoundedRectF64(new(11, 11, 409, 309), 20)))
+        using (recorder.Clip(new RoundedRectF64(new(-100, -100, 600, 500), 20)))
+        using (recorder.Clip(new RoundedRectF64(new(50, 50, 300, 200), 10)))
+        {
+            recorder.FillRect(new(0, 0, 500, 400), Colors.White);
+        }
+        var builder = new FrameBuilder(new TileCache(new()));
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(3, builder.Shapes.Count);
+        Assert.AreEqual(GpuShape.None, builder.Shapes[0].Next);
+        Assert.AreEqual(0u, builder.Shapes[1].Next);
+        Assert.AreEqual(GpuShape.None, builder.Shapes[2].Next);
+    }
+
+    [TestMethod]
+    public void NestedPictures_HaveALimitEvenWhenEveryShapeIsOutside()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(-10, 0, -5, 5), Colors.Red);
+        recorder.FillRect(new(510, 0, 515, 5), Colors.Red);
+        var picture = recorder.Finish();
+        for (var i = 0; i < 10; i++)
+        {
+            recorder.Draw(picture);
+            recorder.Draw(picture);
+            picture = recorder.Finish();
+        }
+
+        // The frame has room for only 32 draws. Replaying all copies would take over 2,000 calls.
+        recorder.Draw(picture);
+        recorder.FillRect(s_view, Colors.White);
+        var builder = new FrameBuilder(new TileCache(new()), 1024);
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(0, builder.Draws.Count);
+    }
+
+    [TestMethod]
+    public void LargestBuffers_FitInTheByteSpanOfWriteTransient()
+    {
+        Check<GpuInstance>();
+        Check<GpuClip>();
+        Check<GpuShape>();
+
+        static void Check<T>() where T : unmanaged
+        {
+            var count = FrameBuilder.GetMaxCount<T>(uint.MaxValue);
+            Assert.IsLessThanOrEqualTo((long)int.MaxValue, (long)count * Unsafe.SizeOf<T>());
+        }
+    }
+
+    [TestMethod]
     public void SmallBuffers_AreNeverTooFull()
     {
         const int size = 1 << 14;

@@ -105,6 +105,115 @@ public sealed class ClipRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void TwoClips_ThatCoverOppositeHalvesOfAPixel_HideIt(bool hasDepth, bool hasCoverage)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        var matrix = new Matrix3x2F64(1, 1, -1, 1, 60, 60);
+        using (recorder.Clip(new RectF64(-30, -30, 30, -0.01), matrix))
+        {
+            if (hasCoverage)
+            {
+                // The tile has more than 255 edges. The shader gets bytes instead.
+                var path = new PathBuilder();
+                for (var i = 0; i < 128; i++)
+                {
+                    path.AddRect(new(58.25, 55, 66.25, 64));
+                }
+                recorder.Fill(path.Build(), s_white);
+            }
+            else
+            {
+                recorder.FillRect(s_view, s_white);
+            }
+        }
+        var inner = recorder.Finish();
+        using (recorder.Clip(new RectF64(-30, 0.01, 30, 30), matrix))
+        {
+            recorder.Draw(inner);
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.AreEqual(0, pixels.Max(pixel => pixel.W), 1e-5);
+    }
+
+    [TestMethod]
+    public void LargeCorners_CanReachBeyondTheMiddle()
+    {
+        // Opposite corners that are both large have no formula together: the clip takes two, and the shape is a path.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(4);
+        for (var i = 0; i < 40; i++)
+        {
+            var shape = new RoundedRectF64(new(10, 10, 110, 100), Next(), Next(), Next(), Next());
+            var lines = new LineRecorder();
+            PathFlattener.Flatten(new PathBuilder().AddRoundedRect(shape).Build(), Matrix3x2F64.Identity, 0.001, ref lines);
+            var expected = lines.ToRasterizer().Rasterize(s_view, FillRule.NonZero);
+
+            var recorder = new PictureRecorder();
+            recorder.FillRoundedRect(shape, s_white);
+            // A path can be that far from its curve, along a line through the pixel that is up to sqrt(2) long.
+            var error = ShapeFormula.TryCreate(shape, Matrix3x2F64.Identity, out _) ? 0.02 : PathFlattener.DefaultTolerance * Math.Sqrt(2);
+            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, error, $"Shape {i}");
+
+            recorder.Clear();
+            using (recorder.Clip(shape))
+            {
+                recorder.FillRect(s_view, s_white);
+            }
+            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, 0.14, $"Clip {i}");
+        }
+
+        SizeF64 Next() => random.Next(0, 1) < 0.5 ? default : new(random.Next(15, 100), random.Next(15, 90));
+    }
+
+    [TestMethod]
+    public void ManyClipsInEachOther_HideWhatIsBeyondTheLimit()
+    {
+        // Each clip is so little smaller than the one around it that the corners of all of them count.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var (count, isVisible) in new[] { (FrameBuilder.MaxShapesPerClip, true), (FrameBuilder.MaxShapesPerClip + 1, false), (10_000, false) })
+        {
+            var recorder = new PictureRecorder();
+            var scopes = new Stack<RecordingScope>();
+            for (var i = 0; i < count; i++)
+            {
+                var inset = 10 + i * 0.001;
+                scopes.Push(recorder.Clip(new RoundedRectF64(new(inset, inset, Width - inset, Height - inset), 30)));
+            }
+            recorder.FillRect(s_view, s_white);
+            while (scopes.TryPop(out var scope))
+            {
+                scope.Dispose();
+            }
+            recorder.FillRect(new(0, 0, 5, 5), s_white);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(1, pixels[0].X);
+            Assert.AreEqual(isVisible ? 1 : 0, pixels[60 * Width + 80].X, $"{count} clips");
+            Assert.AreEqual(0, pixels[12 * Width + 12].X);
+        }
+    }
+
+    [TestMethod]
+    public void FlatClip_HidesEverything()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new RectF64(0, 0, 40, 40), new Matrix3x2F64(1, 1, 1, 1, 0, 0)))
+        {
+            recorder.FillRect(s_view, s_white);
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.AreEqual(0, pixels.Max(pixel => pixel.W));
+    }
+
+    [TestMethod]
     public void Clips_ApplyInsideOfPictures()
     {
         using var target = new GpuTarget(Width, Height);

@@ -217,10 +217,10 @@ internal struct GpuShape
     /// <inheritdoc cref="RadiusX"/>
     public Vector4 RadiusY;
 
-    /// <summary>Not above 0 if there is no smaller one.</summary>
-    public Vector2 InnerHalfSize;
+    /// <summary>The point where the four corners meet. It is the middle, 0, unless a corner reaches beyond it.</summary>
+    public Vector2 Split;
 
-    /// <summary>How much smaller the radii of the inner one are.</summary>
+    /// <summary>How much smaller the half size and the radii of the inner one are. The half size if there is none.</summary>
     public Vector2 Inset;
 
     /// <summary>The pixel from which the matrix counts.</summary>
