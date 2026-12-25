@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
 using SkiaSharp;
 using XenoAtom.Drawing.Benchmarks.Scenes;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
-/// <summary>Skia on Metal, which is the only way in which SkiaSharp uses the GPU of a Mac.</summary>
-internal sealed partial class SkiaSceneRenderer : SceneRenderer
+/// <summary>Skia on the GPU.</summary>
+internal sealed class SkiaSceneRenderer : SceneRenderer
 {
     private const int CacheSize = 256 << 20;
 
@@ -13,44 +14,59 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
 
     private readonly SkiaCanvas _canvas = new();
     private readonly int _samples;
-    private readonly nint _queue;
+    private readonly SkiaGpu _gpu;
     private readonly GRContext? _ganesh;
     private readonly SKGraphiteContext? _graphite;
     private readonly SKGraphiteRecorder? _recorder;
     private readonly SKSurface _surface;
 
     /// <summary>Creates a renderer.</summary>
+    /// <param name="device">The device of our renderer.</param>
     /// <param name="samples">0 for Ganesh, and otherwise the samples of a pixel with Graphite: 4, or 1 to get the edges from an atlas that the CPU fills.</param>
-    public SkiaSceneRenderer(int samples)
+    /// <exception cref="InvalidOperationException">Skia refuses the device.</exception>
+    public SkiaSceneRenderer(GraphicsDevice device, int samples)
     {
         _samples = samples;
-        var device = MTLCreateSystemDefaultDevice();
-        _queue = SendMessage(device, RegisterName("newCommandQueue"));
+        _gpu = SkiaGpu.Create(device);
         if (samples == 0)
         {
-            _ganesh = GRContext.CreateMetal(new GRMtlBackendContext { DeviceHandle = device, QueueHandle = _queue });
+            _ganesh = _gpu.CreateGanesh() ?? throw new InvalidOperationException("Skia makes no context for this device.");
             _surface = SKSurface.Create(_ganesh, true, s_info);
         }
         else
         {
-            _graphite = SKGraphiteContext.CreateMetal(new SKGraphiteMtlBackendContext { MtlDevice = device, MtlQueue = _queue },
-                new SKGraphiteContextOptions { InternalMultisampleCount = samples, GpuBudgetInBytes = CacheSize });
+            _graphite = _gpu.CreateGraphite(new SKGraphiteContextOptions { InternalMultisampleCount = samples, GpuBudgetInBytes = CacheSize })
+                        ?? throw new InvalidOperationException("Skia makes no context for this device.");
             _recorder = _graphite.CreateRecorder(CacheSize);
             _surface = SKSurface.Create(_recorder, s_info);
         }
+        if (_surface is null)
+        {
+            throw new InvalidOperationException($"Skia makes no target of {Scene.Width} x {Scene.Height} pixels.");
+        }
     }
 
-    /// <summary>Gets whether this computer has it.</summary>
-    public static bool IsSupported => OperatingSystem.IsMacOS();
+    public override string Name => GetName(_samples);
 
-    public override string Name => _samples switch
+    public override SceneCanvas Canvas => _canvas;
+
+    protected override GpuClock Clock => _gpu.Clock;
+
+    /// <summary>Gets the name of the renderer with this number of samples.</summary>
+    public static string GetName(int samples) => samples switch
     {
         0 => "Skia Ganesh",
         1 => "Skia Graphite, exact edges",
-        _ => $"Skia Graphite, {_samples} samples",
+        _ => $"Skia Graphite, {samples} samples",
     };
 
-    public override SceneCanvas Canvas => _canvas;
+    /// <summary>Brings an opaque image to the GPU with all its smaller copies.</summary>
+    public SKImage CreateImage(Bitmap bitmap)
+    {
+        var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Rgba8888, SKAlphaType.Opaque, SKColorSpace.CreateSrgb());
+        using var image = SKImage.FromPixelCopy(info, bitmap.Pixels, bitmap.Stride);
+        return _ganesh is not null ? image.ToTextureImage(_ganesh, mipmapped: true) : image.ToTextureImage(_recorder!, mipmapped: true);
+    }
 
     public override void Submit(Scene scene, SceneFrame frame)
     {
@@ -74,37 +90,13 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
         _graphite?.Submit(new SKGraphiteSubmitInfo { Sync = true });
     }
 
-    // SkiaSharp does not tell the time of the GPU. So it is the time between two empty command buffers around the work of Skia. If the GPU
-    // waits for the processor in between, this counts too.
-    public override double MeasureGpuTime(object picture)
-    {
-        var before = CommitEmpty();
-        Submit(picture, Matrix3x2F64.Identity);
-        var after = CommitEmpty();
-        SendMessage(after, RegisterName("waitUntilCompleted"));
-        Wait();
-        var time = GetNumber(after, RegisterName("GPUStartTime")) - GetNumber(before, RegisterName("GPUEndTime"));
-        SendMessage(before, RegisterName("release"));
-        SendMessage(after, RegisterName("release"));
-        return time * 1000;
-
-        nint CommitEmpty()
-        {
-            var commands = SendMessage(SendMessage(_queue, RegisterName("commandBuffer")), RegisterName("retain"));
-            SendMessage(commands, RegisterName("commit"));
-            return commands;
-        }
-    }
-
-    public override void Save(string file)
+    public override byte[] ReadPixels()
     {
         var pixels = new byte[s_info.BytesSize];
         if (_ganesh is not null)
         {
-            using var image = _surface.Snapshot();
-            using var pixmap = image.PeekPixels();
             var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-            image.ReadPixels(s_info, handle.AddrOfPinnedObject(), s_info.RowBytes, 0, 0);
+            _surface.ReadPixels(s_info, handle.AddrOfPinnedObject(), s_info.RowBytes, 0, 0);
             handle.Free();
         }
         else
@@ -120,15 +112,7 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
             Wait();
             _graphite.CheckAsyncWorkCompletion();
         }
-        Save(file, pixels);
-    }
-
-    /// <summary>Writes the pixels of a frame.</summary>
-    public static void Save(string file, byte[] pixels)
-    {
-        using var image = SKImage.FromPixelCopy(s_info, pixels);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        File.WriteAllBytes(file, data.ToArray());
+        return pixels;
     }
 
     public override void Dispose()
@@ -137,6 +121,7 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
         _recorder?.Dispose();
         _graphite?.Dispose();
         _ganesh?.Dispose();
+        _gpu.Dispose();
     }
 
     private void End()
@@ -153,16 +138,4 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
         }
         _graphite.Submit(new SKGraphiteSubmitInfo());
     }
-
-    [LibraryImport("/System/Library/Frameworks/Metal.framework/Metal")]
-    private static partial nint MTLCreateSystemDefaultDevice();
-
-    [LibraryImport("/usr/lib/libobjc.dylib", EntryPoint = "sel_registerName", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint RegisterName(string name);
-
-    [LibraryImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-    private static partial nint SendMessage(nint receiver, nint selector);
-
-    [LibraryImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-    private static partial double GetNumber(nint receiver, nint selector);
 }

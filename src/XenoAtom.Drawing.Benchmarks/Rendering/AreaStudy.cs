@@ -18,6 +18,7 @@ internal static class AreaStudy
     {
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
+        Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         Console.WriteLine($"{device.Adapter.DeviceName}, {Areas} rectangles with a small one after each: time for one of them in us, without -> with the pipeline for areas");
         Console.WriteLine("| Target | Size | GPU | CPU | GPU saves | CPU pays |");
         Console.WriteLine("|---|--:|--:|--:|--:|--:|");
@@ -40,14 +41,17 @@ internal static class AreaStudy
                 List<double>[] times = [[], [], [], []];
                 for (var round = -20; round < Rounds; round++)
                 {
-                    // In turns, because the GPU can change its clock
+                    // In turns, because other programs use the same GPU
                     for (var i = 0; i < 2; i++)
                     {
                         renderer.MinAreaPixels = i == 0 ? long.MaxValue : 1;
-                        var start = Stopwatch.GetTimestamp();
-                        renderer.Submit(picture, Matrix3x2F64.Identity);
-                        var cpu = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
-                        renderer.Wait();
+                        var cpu = 0.0;
+                        renderer.MeasureGpuTime(() =>
+                        {
+                            var start = Stopwatch.GetTimestamp();
+                            renderer.Submit(picture, Matrix3x2F64.Identity);
+                            cpu = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                        });
                         if (round >= 0)
                         {
                             times[i].Add(renderer.GetGpuTime() * 1000);

@@ -19,10 +19,11 @@ internal static class GlyphStudy
             return;
         }
 
-        const int blocks = 15, warmUp = 3, framesPerBlock = 8;
+        const int blocks = 15, warmUp = 3, framesPerBlock = 9;
         const double minTimeBefore = 0.05;
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
+        Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         Console.WriteLine("| First frame, in ms: median (fastest tenth) | CPU | GPU | Both |");
         Console.WriteLine("|---|--:|--:|--:|");
         foreach (var scene in Scene.CreateAll().Where(scene => scene is EditorScene or PageScene))
@@ -46,17 +47,21 @@ internal static class GlyphStudy
                     renderer.Submit(pictures[0], Matrix3x2F64.Identity);
                     renderer.Wait();
                 }
-                foreach (var picture in pictures.AsSpan(1))
+
+                // The clock of the GPU lets it wait for the processor, so the time of both needs frames of its own.
+                for (var i = 1; i < pictures.Length; i += 2)
                 {
                     start = Stopwatch.GetTimestamp();
-                    renderer.Submit(picture, Matrix3x2F64.Identity);
+                    renderer.Submit(pictures[i], Matrix3x2F64.Identity);
                     var submitTime = Stopwatch.GetElapsedTime(start);
                     renderer.Wait();
+                    var time = Stopwatch.GetElapsedTime(start);
+                    renderer.MeasureGpuTime(pictures[i + 1]);
                     if (block >= warmUp)
                     {
                         cpu.Add(submitTime.TotalMilliseconds);
                         gpu.Add(renderer.GetGpuTime());
-                        both.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                        both.Add(time.TotalMilliseconds);
                     }
                 }
             }

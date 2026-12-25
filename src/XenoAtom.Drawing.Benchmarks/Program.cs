@@ -12,6 +12,10 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
 // dotnet run -c Release -- scenes --glyphs  the first frame of the scenes with text, when the renderer has seen no glyph of their fonts.
 //                                           --images <folder> writes the pictures of the docs instead
+// dotnet run -c Release -- gpu [file.md]    all that the GPU does, with our renderer and with Skia, written to a file: see doc/benchmarks/readme.md.
+//                                           Names of parts can follow
+// dotnet run -c Release -- pictures         draws each scene once with each renderer, and compares the pictures with ours. Names of scenes can follow,
+//                                           --debug for the validation layer of Vulkan, and --images <folder>
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
 // dotnet run -c Release -- areas            from which size on a transparent rectangle is worth a pipeline of its own
@@ -21,43 +25,54 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 if (args is ["layouts", .. var rest])
 {
     LayoutStudy.Run(rest);
-    return;
+    return 0;
 }
 
 if (args is ["coverage"])
 {
     CoverageStudy.Run();
-    return;
+    return 0;
 }
 
 if (args is ["images"])
 {
     ImageStudy.Run();
-    return;
+    return 0;
 }
 
 if (args is ["scenes", .. var sceneArguments])
 {
     SceneStudy.Run(sceneArguments);
-    return;
+    return 0;
+}
+
+if (args is ["gpu", .. var gpuArguments])
+{
+    return GpuStudy.Run(gpuArguments);
+}
+
+if (args is ["pictures", .. var pictureArguments])
+{
+    PictureStudy.Run(pictureArguments);
+    return 0;
 }
 
 if (args is ["paints", .. var paintArguments])
 {
     PaintStudy.Run(paintArguments);
-    return;
+    return 0;
 }
 
 if (args is ["areas"])
 {
     AreaStudy.Run();
-    return;
+    return 0;
 }
 
 if (args is ["pipelines", .. var pipelineArguments])
 {
     PipelineStudy.Run(pipelineArguments);
-    return;
+    return 0;
 }
 
 // Short runs, for a machine that has other work. Add --iterationCount and --warmupCount for more. Without the delay, the methods reach their
@@ -65,3 +80,4 @@ if (args is ["pipelines", .. var pipelineArguments])
 var job = Job.Default.WithLaunchCount(1).WithWarmupCount(3).WithIterationCount(10).WithIterationTime(TimeInterval.FromMilliseconds(100))
     .WithEnvironmentVariable("DOTNET_TC_CallCountingDelayMs", "0");
 BenchmarkSwitcher.FromAssembly(typeof(LayoutStudy).Assembly).Run(args, DefaultConfig.Instance.AddJob(job.AsDefault()));
+return 0;

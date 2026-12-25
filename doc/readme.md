@@ -12,3 +12,4 @@ This project is in development. Each library adds its page here.
 - [Layers](layers.md): shapes that are drawn as one, with an opacity, in `XenoAtom.Drawing`.
 - [Effects](effects.md): shadows, in `XenoAtom.Drawing`.
 - [Drawing with the GPU](vulkan.md): what draws a picture, what it keeps, colors and formats, in `XenoAtom.Drawing.Vulkan`.
+- [Measuring the GPU](benchmarks/readme.md): one command that compares our renderer with Skia on a computer, and the numbers of some.
