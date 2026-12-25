@@ -29,11 +29,11 @@ Two different shapes that share an edge leave a line of the background between t
 
 ## Layers
 
-`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after. Gradients get their pattern against bands only in the last target: in a layer that is blurred or scaled, they would get it twice.
+`recorder.Layer(options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after. Gradients get their pattern against bands only in the last target: in a layer that is blurred or scaled, they would get it twice.
 
 ## Blend modes
 
-The type is `BlendMode` of the primitives: the paintings of glyphs have the same modes. They always blend in linear light, whatever a layer chooses. `ReferenceGlyphPainter` in the test helpers has the Porter-Duff modes, `Plus`, `Multiply` and `SoftLight`, and gets the others here.
+The type is `BlendMode` of the primitives: the paintings of glyphs have the same modes. They work on the numbers that the frame mixes: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. The paintings of glyphs always blend in linear light. `ReferenceGlyphPainter` in the test helpers has the Porter-Duff modes, `Plus`, `Multiply` and `SoftLight`, and gets the others here.
 
 Coverage and blending are two things: with a coverage $c$, a source $S$ and the pixels below $D$, the result is $(1-c)\,D + c\,B(S,D)$. For source-over this is the same as a paint with less alpha, for others it is not: `Clear` with half coverage leaves half of the pixels below. The docs say for each mode whether it also acts outside of the shape. Porter-Duff modes use the hardware where factors for this exist (with two sources if needed). The 16 modes of CSS need the pixels below: copy only the area of the layer first. Not every target can be copied, a swapchain image may not. The schedule knows this before it records, and draws such a frame into a working target. `VK_KHR_dynamic_rendering_local_read` is a later improvement, if the measurement asks for it. In linear light, the CSS modes look different from a browser: the docs show it, and encoded blending gives the look of the web.
 
@@ -45,7 +45,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 ## The design of the layers
 
-A proposal. Nothing of it is built yet.
+Approved, with the changes that were asked for. Each step is merged on its own.
 
 ### For the user
 
@@ -54,16 +54,18 @@ using (recorder.Layer(0.5f)) { ... }
 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
 ```
 
-- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing. Later steps add a filter, a filter for what is below, and joined edges.
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. Later steps add a filter, a filter for what is below, and joined edges.
 - **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
 - **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
 - **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
-- **A mask is a layer** with `DestinationIn` as the last thing in another layer. For a mask by luminance, it has a filter that turns the luminance into the alpha. So a mask needs no type of its own, and `doc/layers.md` shows both.
-- **A picture is a group of its own:** blend modes see what the picture has drawn, and not what was in the target before. Only this gives the same result with and without a working target.
+- **A mask is a layer** with `DestinationIn` as the last thing in another layer. For a mask by luminance, it has a filter that turns the luminance into the alpha. So a mask needs no type of its own, and `doc/layers.md` shows both. A mask that is one shape and covers every pixel of the area, such as a gradient that fades out a list, needs no page: it is drawn directly with this mode.
+- **A picture is a group of its own:** blend modes see what the picture has drawn, and not what was in the target before. Only this gives the same result with and without a working target. A program that wants to blend with a 3D scene draws the scene as a `TextureImage`.
+- **`recorder.Draw(picture)` is no group.** It gives the same pixels as its commands at that place. Who wants a group puts a layer around it.
+- **Text for LCDs is gray in a layer**, because each color of a pixel would need an alpha of its own. A layer that is removed keeps it.
 
 ### What the recorder keeps
 
-- A command `Layer` with its options, its bounds and the number of commands in it, which follow it. A clip in the layer has no parent outside.
+- A command `Layer` with its options, its bounds and the number of commands in it, which follow it. The bounds are the outer ones, as `Picture.OuterBounds`: they have room for small text, which a renderer can move up to 2 pixels. A clip in the layer has no parent outside.
 - A layer without content is removed, unless its mode changes empty pixels. A picture knows whether it has layers, so a frame without them pays nothing.
 
 ### The frame
@@ -78,7 +80,7 @@ using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.M
 
 ### When a layer is removed
 
-Only when the result is the same. The first version has one case: the layer has one command, a shape or an image, and its mode is one where a shape with less coverage is the same as a paint with less alpha. Then the opacity goes to the paint. Runs of glyphs stay, because glyphs can overlap. Shapes whose pixels do not touch come next, if a scene shows that they are worth it.
+Only when the result is the same. The first version has one case: the layer has one command, a shape or an image, and its mode is one where a shape with less coverage is the same as a paint with less alpha. Then the opacity goes to the paint. This is so for all modes that are linear in the alpha of the source, also for those that read the pixels below, and a test compares each of them with the page. Runs of glyphs stay, because glyphs can overlap. Shapes whose pixels do not touch come next, if a scene shows that they are worth it.
 
 ### Blend modes
 
@@ -90,7 +92,7 @@ Only when the result is the same. The first version has one case: the layer has 
 
 - **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. So twenty cards of frosted glass beside each other need one end and not twenty.
 - **A frame with a mode at its root** is drawn into a working target. This is known before the first command is recorded, so a swapchain image that cannot be copied is no problem.
-- **`Plus` in a target with floats** can go above 1. It is clipped when the layer is read. Only what is drawn over such pixels in the same layer sees the difference.
+- **`Plus` in a target with floats** can go above 1. It is clipped when the layer is read. Only what is drawn over such pixels in the same layer sees the difference. The coverage multiplies the source before the sum, and the sum is clipped after it, as in Skia.
 
 ### Large transparent areas
 
@@ -101,11 +103,17 @@ A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pi
 - **Pages come from a pool.** Their coordinates are pixels, so a page can be larger than needed, and its size is only known when the frame is built. A page is used again in the same frame after its last reader. What no frame has used for 120 frames is freed, as with the working targets.
 - **If the layers beside each other need more than four times the area of the target**, the segment of their parent ends, and their pages are free again. This is the other case in which a target is entered twice.
 - **A frame has a limit for the area of all its layers** (64 times the target), and one for their nesting (64). What is above is not drawn. Pictures that draw copies of each other make this necessary.
+- **The reach of a filter**, such as the radius of a blur, is known to `FrameBuilder`. Plan 10 redraws only what changed, and has to grow that area by it.
 - XenoAtom.Graphics always stores the depth at the end of a pass. On GPUs that work in tiles, this costs 4 bytes per pixel for nothing. If the measurement shows it, an option there is a proposal for that library.
+
+### Tests
+
+- Random trees of nested layers with modes, opacities and half covered edges, against a reference in `double`: with and without a working target, in both blend spaces.
+- The same trees with tiny limits, so that segments that are split and pages that are full give the same picture.
 
 ### What is measured
 
-The scenes of plan 4 before and after, because they must not get slower. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
+The scenes of plan 4 before and after, because they must not get slower, and a frame without layers does not pay for them. The memory of a layer over a whole 4K target, and whether a page needs its depth. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
 
 ## Steps
 
