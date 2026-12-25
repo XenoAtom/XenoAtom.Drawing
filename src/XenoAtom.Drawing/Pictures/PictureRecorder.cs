@@ -1,0 +1,491 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Records what to draw, and makes a <see cref="Picture"/> of it.</summary>
+/// <remarks>
+/// <para>
+/// Each call says everything: the shape, its paint and its matrix. There is no current color and no current matrix. What comes later is drawn
+/// over what came before.
+/// </para>
+/// <para>
+/// Use a recorder again after <see cref="Finish"/>: it keeps its memory, so the only thing to allocate is the picture. A renderer also draws
+/// what is in a recorder without a picture, and then there is nothing to allocate. One thread at a time can use a recorder.
+/// </para>
+/// <para>
+/// Nothing throws because of what is drawn. A shape, a color or a matrix with a number that is infinite or <c>NaN</c> draws nothing, and
+/// nothing can be seen through such a clip.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var recorder = new PictureRecorder();
+/// recorder.FillRect(new RectF64(0, 0, 800, 600), Colors.White);
+/// recorder.StrokeEllipse(new RectF64(10, 10, 110, 110), new Stroke(2), Colors.Teal);
+/// using (recorder.Clip(new RectF64(0, 100, 800, 600)))
+/// {
+///     recorder.Draw(list, Matrix3x2F64.CreateTranslation(0, -scroll));
+/// }
+/// Picture picture = recorder.Finish();
+/// </code>
+/// </example>
+public sealed class PictureRecorder
+{
+    private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+
+    private UnsafeList<PictureCommand> _commands = new();
+    private UnsafeList<double> _numbers = new();
+    private UnsafeList<Matrix3x2F64> _transforms = new();
+    private UnsafeList<PictureClip> _clips = new();
+    private UnsafeList<Stroke> _strokes = new();
+    private UnsafeList<object> _objects = new();
+    private RectF64 _bounds;
+    private int _depth;
+    private int _clip;
+
+    // Scopes of an earlier picture end nothing.
+    private long _recording;
+
+    /// <summary>Gets whether nothing was recorded that can be seen.</summary>
+    public bool IsEmpty => _commands.Count == 0;
+
+    /// <summary>Gets a rectangle that contains everything recorded until now. It can be larger than needed, for example for a stroke.</summary>
+    public RectF64 Bounds => _bounds;
+
+    internal int Depth => _depth;
+
+    /// <summary>Gets what was recorded. It is only valid until the next call.</summary>
+    internal PictureContent Content => new()
+    {
+        Commands = _commands.AsSpan(),
+        Numbers = _numbers.AsSpan(),
+        Transforms = _transforms.AsSpan(),
+        Clips = _clips.AsSpan(),
+        Strokes = _strokes.AsSpan(),
+        Objects = _objects.AsSpan(),
+    };
+
+    /// <summary>Fills a rectangle.</summary>
+    /// <param name="rect">The rectangle.</param>
+    /// <param name="paint">What fills it.</param>
+    public void FillRect(RectF64 rect, Paint paint) => FillRect(rect, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Fills a rectangle.</summary>
+    /// <param name="rect">The rectangle.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture.</param>
+    public void FillRect(RectF64 rect, Paint paint, in Matrix3x2F64 transform)
+    {
+        if (!rect.IsEmpty && TryAddBounds(rect, paint, transform))
+        {
+            Add(PictureCommandKind.Rect, AddNumbers(rect), 0, paint, transform);
+        }
+    }
+
+    /// <summary>Fills a rectangle with round corners.</summary>
+    /// <param name="rect">The rectangle and its corners.</param>
+    /// <param name="paint">What fills it.</param>
+    public void FillRoundedRect(in RoundedRectF64 rect, Paint paint) => FillRoundedRect(rect, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Fills a rectangle with round corners.</summary>
+    /// <param name="rect">The rectangle and its corners.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture.</param>
+    public void FillRoundedRect(in RoundedRectF64 rect, Paint paint, in Matrix3x2F64 transform)
+    {
+        if (!rect.IsEmpty && TryAddBounds(rect.Rect, paint, transform))
+        {
+            Add(AddRoundedRect(rect, out var shape), shape, 0, paint, transform);
+        }
+    }
+
+    /// <summary>Fills an ellipse or a circle.</summary>
+    /// <param name="bounds">The rectangle around the ellipse.</param>
+    /// <param name="paint">What fills it.</param>
+    public void FillEllipse(RectF64 bounds, Paint paint) => FillEllipse(bounds, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Fills an ellipse or a circle.</summary>
+    /// <param name="bounds">The rectangle around the ellipse.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <param name="transform">The matrix from the space of the ellipse to the one of the picture.</param>
+    public void FillEllipse(RectF64 bounds, Paint paint, in Matrix3x2F64 transform)
+    {
+        if (!bounds.IsEmpty && TryAddBounds(bounds, paint, transform))
+        {
+            Add(PictureCommandKind.Ellipse, AddNumbers(bounds), 0, paint, transform);
+        }
+    }
+
+    /// <summary>Fills a path with the rule <see cref="FillRule.NonZero"/>.</summary>
+    /// <param name="path">The path. Every contour counts as closed.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    public void Fill(GeometryPath path, Paint paint) => Fill(path, FillRule.NonZero, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Fills a path with the rule <see cref="FillRule.NonZero"/>.</summary>
+    /// <param name="path">The path. Every contour counts as closed.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <param name="transform">The matrix from the space of the path to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    public void Fill(GeometryPath path, Paint paint, in Matrix3x2F64 transform) => Fill(path, FillRule.NonZero, paint, transform);
+
+    /// <summary>Fills a path.</summary>
+    /// <param name="path">The path. Every contour counts as closed.</param>
+    /// <param name="fillRule">What is inside where contours overlap.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    public void Fill(GeometryPath path, FillRule fillRule, Paint paint) => Fill(path, fillRule, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Fills a path.</summary>
+    /// <param name="path">The path. Every contour counts as closed.</param>
+    /// <param name="fillRule">What is inside where contours overlap.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <param name="transform">The matrix from the space of the path to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    public void Fill(GeometryPath path, FillRule fillRule, Paint paint, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        // A simple shape is one contour, so the rule does not matter.
+        if (path.TryGetRect(out var rect))
+        {
+            FillRect(rect, paint, transform);
+        }
+        else if (path.TryGetEllipse(out rect))
+        {
+            FillEllipse(rect, paint, transform);
+        }
+        else if (path.TryGetRoundedRect(out var roundedRect))
+        {
+            FillRoundedRect(roundedRect, paint, transform);
+        }
+        else if (!path.Bounds.IsEmpty && TryAddBounds(path.Bounds, paint, transform))
+        {
+            Add(PictureCommandKind.Path, AddObject(path), 0, paint, transform, fillRule);
+        }
+    }
+
+    /// <summary>Draws a straight line.</summary>
+    /// <param name="from">Its first end, where the dashes start.</param>
+    /// <param name="to">Its second end.</param>
+    /// <param name="stroke">What the line looks like.</param>
+    /// <param name="paint">What fills it.</param>
+    public void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint) => StrokeLine(from, to, stroke, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws a straight line.</summary>
+    /// <param name="from">Its first end, where the dashes start.</param>
+    /// <param name="to">Its second end.</param>
+    /// <param name="stroke">What the line looks like. Its width is in the space of the points.</param>
+    /// <param name="paint">What fills it.</param>
+    /// <param name="transform">The matrix from the space of the points to the one of the picture.</param>
+    public void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+    {
+        if (TryAddStrokeBounds(RectF64.FromPoints(from, to), stroke.GetReach(hasCorners: false), stroke, paint, transform))
+        {
+            Add(PictureCommandKind.Line, AddNumbers([from.X, from.Y, to.X, to.Y]), AddStroke(stroke), paint, transform);
+        }
+    }
+
+    /// <summary>Draws the outline of a rectangle.</summary>
+    /// <param name="rect">The rectangle. Half of the line is outside of it.</param>
+    /// <param name="stroke">What the line looks like.</param>
+    /// <param name="paint">What fills the line.</param>
+    public void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint) => StrokeRect(rect, stroke, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws the outline of a rectangle.</summary>
+    /// <param name="rect">The rectangle. Half of the line is outside of it. Without a width or a height, it is a line.</param>
+    /// <param name="stroke">What the line looks like. Its width is in the space of the rectangle.</param>
+    /// <param name="paint">What fills the line.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture.</param>
+    public void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+    {
+        // The corners of a miter are not farther from a side than the side itself.
+        if (TryAddStrokeBounds(rect, stroke.Width * 0.5, stroke, paint, transform))
+        {
+            Add(PictureCommandKind.Rect, AddNumbers(rect), AddStroke(stroke), paint, transform);
+        }
+    }
+
+    /// <summary>Draws the outline of a rectangle with round corners.</summary>
+    /// <param name="rect">The rectangle and its corners. Half of the line is outside of it.</param>
+    /// <param name="stroke">What the line looks like.</param>
+    /// <param name="paint">What fills the line.</param>
+    public void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint) => StrokeRoundedRect(rect, stroke, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws the outline of a rectangle with round corners.</summary>
+    /// <param name="rect">The rectangle and its corners. Half of the line is outside of it.</param>
+    /// <param name="stroke">What the line looks like. Its width is in the space of the rectangle.</param>
+    /// <param name="paint">What fills the line.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture.</param>
+    public void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+    {
+        if (TryAddStrokeBounds(rect.Rect, stroke.Width * 0.5, stroke, paint, transform))
+        {
+            Add(AddRoundedRect(rect, out var shape), shape, AddStroke(stroke), paint, transform);
+        }
+    }
+
+    /// <summary>Draws the outline of an ellipse or a circle.</summary>
+    /// <param name="bounds">The rectangle around the ellipse. Half of the line is outside of it.</param>
+    /// <param name="stroke">What the line looks like.</param>
+    /// <param name="paint">What fills the line.</param>
+    public void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint) => StrokeEllipse(bounds, stroke, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws the outline of an ellipse or a circle.</summary>
+    /// <param name="bounds">The rectangle around the ellipse. Half of the line is outside of it.</param>
+    /// <param name="stroke">What the line looks like. Its width is in the space of the ellipse.</param>
+    /// <param name="paint">What fills the line.</param>
+    /// <param name="transform">The matrix from the space of the ellipse to the one of the picture.</param>
+    public void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+    {
+        if (TryAddStrokeBounds(bounds, stroke.Width * 0.5, stroke, paint, transform))
+        {
+            Add(PictureCommandKind.Ellipse, AddNumbers(bounds), AddStroke(stroke), paint, transform);
+        }
+    }
+
+    /// <summary>Draws the outline of a path.</summary>
+    /// <param name="path">The path. The ends of contours that are not closed have caps.</param>
+    /// <param name="stroke">What the line looks like.</param>
+    /// <param name="paint">What fills the line.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    public void Stroke(GeometryPath path, in Stroke stroke, Paint paint) => Stroke(path, stroke, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws the outline of a path.</summary>
+    /// <param name="path">The path. The ends of contours that are not closed have caps.</param>
+    /// <param name="stroke">What the line looks like. Its width is in the space of the path.</param>
+    /// <param name="paint">What fills the line.</param>
+    /// <param name="transform">The matrix from the space of the path to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    public void Stroke(GeometryPath path, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        if (path.TryGetLine(out var from, out var to))
+        {
+            StrokeLine(from, to, stroke, paint, transform);
+        }
+        else if (stroke.Dashes.IsEmpty && path.TryGetRect(out var rect))
+        {
+            // With dashes, it matters at which corner the path starts, and in which direction it goes.
+            StrokeRect(rect, stroke, paint, transform);
+        }
+        else if (stroke.Dashes.IsEmpty && path.TryGetEllipse(out rect))
+        {
+            StrokeEllipse(rect, stroke, paint, transform);
+        }
+        else if (stroke.Dashes.IsEmpty && path.TryGetRoundedRect(out var roundedRect))
+        {
+            StrokeRoundedRect(roundedRect, stroke, paint, transform);
+        }
+        else if (!path.IsEmpty && path.IsFinite && TryAddStrokeBounds(path.Bounds, stroke.GetReach(hasCorners: true), stroke, paint, transform))
+        {
+            Add(PictureCommandKind.Path, AddObject(path), AddStroke(stroke), paint, transform);
+        }
+    }
+
+    /// <summary>Draws another picture.</summary>
+    /// <param name="picture">The picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    public void Draw(Picture picture) => Draw(picture, Matrix3x2F64.Identity);
+
+    /// <summary>Draws another picture.</summary>
+    /// <param name="picture">
+    /// The picture. Pictures can be <see cref="Picture.MaxDepth"/> deep in each other. One that would be deeper is not drawn.
+    /// </param>
+    /// <param name="transform">
+    /// The matrix from the space of that picture to the one of this picture. A renderer reuses the most when it moves the picture by whole
+    /// pixels.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    public void Draw(Picture picture, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        if (picture.Depth is > 0 and < Picture.MaxDepth && TryAddBounds(transform.TransformBounds(picture.Bounds)))
+        {
+            Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
+            _depth = Math.Max(_depth, picture.Depth + 1);
+        }
+    }
+
+    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle.</summary>
+    /// <param name="rect">The rectangle.</param>
+    /// <returns>What ends the clip when it is disposed.</returns>
+    public RecordingScope Clip(RectF64 rect) => Clip(rect, Matrix3x2F64.Identity);
+
+    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle.</summary>
+    /// <param name="rect">The rectangle. A clip in another one shows what is in both.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture. It does not change what is drawn.</param>
+    /// <returns>What ends the clip when it is disposed.</returns>
+    public RecordingScope Clip(RectF64 rect, in Matrix3x2F64 transform)
+        => rect.IsEmpty ? AddClip(PictureCommandKind.Rect, 0, default, transform) : AddClip(PictureCommandKind.Rect, AddNumbers(rect), rect, transform);
+
+    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle with round corners.</summary>
+    /// <param name="rect">The rectangle and its corners.</param>
+    /// <returns>What ends the clip when it is disposed.</returns>
+    public RecordingScope Clip(in RoundedRectF64 rect) => Clip(rect, Matrix3x2F64.Identity);
+
+    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle with round corners.</summary>
+    /// <param name="rect">The rectangle and its corners. A clip in another one shows what is in both.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture. It does not change what is drawn.</param>
+    /// <returns>What ends the clip when it is disposed.</returns>
+    public RecordingScope Clip(in RoundedRectF64 rect, in Matrix3x2F64 transform)
+    {
+        if (rect.IsEmpty)
+        {
+            return Clip(default(RectF64), transform);
+        }
+        var kind = AddRoundedRect(rect, out var shape);
+        return AddClip(kind, shape, rect.Rect, transform);
+    }
+
+    /// <summary>Makes a picture of everything recorded, and starts again with nothing.</summary>
+    /// <returns>The picture. A clip that is still open ends with it.</returns>
+    public Picture Finish()
+    {
+        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, Math.Max(_depth, 1));
+        Clear();
+        return picture;
+    }
+
+    /// <summary>Forgets everything recorded, and starts again with nothing. The memory stays for the next picture.</summary>
+    public void Clear()
+    {
+        _commands.Clear();
+        _numbers.Clear();
+        _transforms.Clear();
+        _clips.Clear();
+        _strokes.Clear();
+        _objects.Clear();
+        _bounds = default;
+        _depth = 0;
+        _clip = 0;
+        _recording++;
+    }
+
+    internal void EndClip(long recording, int clip)
+    {
+        if (recording != _recording)
+        {
+            return;
+        }
+
+        // Only if the clip is still open. The ones in it end with it.
+        for (var open = _clip; open != 0; open = _clips[open - 1].Parent)
+        {
+            if (open == clip)
+            {
+                _clip = _clips[open - 1].Parent;
+                return;
+            }
+        }
+    }
+
+    private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
+        => stroke.Width > 0 && shape.Left <= shape.Right && shape.Top <= shape.Bottom && TryAddBounds(shape.Inflate(reach), paint, transform);
+
+    private bool TryAddBounds(RectF64 shape, Paint paint, in Matrix3x2F64 transform) => paint.IsVisible && TryAddBounds(transform.TransformBounds(shape));
+
+    // Returns whether something of the shape can be seen.
+    private bool TryAddBounds(RectF64 bounds)
+    {
+        if (!bounds.IsFinite)
+        {
+            return false;
+        }
+        bounds = RectF64.Intersect(bounds, _clip == 0 ? s_everything : _clips[_clip - 1].Bounds);
+        if (bounds.IsEmpty)
+        {
+            return false;
+        }
+        _bounds = RectF64.Union(_bounds, bounds);
+        return true;
+    }
+
+    private void Add(PictureCommandKind kind, int shape, int stroke, Paint paint, in Matrix3x2F64 transform, FillRule fillRule = FillRule.NonZero)
+    {
+        _depth = Math.Max(_depth, 1);
+        _commands.Add(new(kind, fillRule, shape, stroke, AddTransform(transform), _clip, paint.Color));
+    }
+
+    private RecordingScope AddClip(PictureCommandKind kind, int shape, RectF64 rect, in Matrix3x2F64 transform)
+    {
+        var bounds = rect.IsEmpty ? default : transform.TransformBounds(rect);
+        bounds = !bounds.IsFinite ? default : _clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[_clip - 1].Bounds);
+        _clips.Add(new(kind, shape, bounds.IsEmpty ? 0 : AddTransform(transform), _clip, bounds));
+        _clip = _clips.Count;
+        return new(this, _recording, _clip);
+    }
+
+    private PictureCommandKind AddRoundedRect(in RoundedRectF64 rect, out int shape)
+    {
+        if (rect.IsRect)
+        {
+            shape = AddNumbers(rect.Rect);
+            return PictureCommandKind.Rect;
+        }
+
+        shape = AddNumbers(rect.Rect);
+        AddSize(rect.TopLeftRadius);
+        if (rect.HasUniformRadius)
+        {
+            return PictureCommandKind.UniformRoundedRect;
+        }
+        AddSize(rect.TopRightRadius);
+        AddSize(rect.BottomRightRadius);
+        AddSize(rect.BottomLeftRadius);
+        return PictureCommandKind.RoundedRect;
+
+        void AddSize(SizeF64 size) => AddNumbers([size.Width, size.Height]);
+    }
+
+    private int AddNumbers(RectF64 rect) => AddNumbers([rect.Left, rect.Top, rect.Right, rect.Bottom]);
+
+    private int AddNumbers(ReadOnlySpan<double> numbers)
+    {
+        var index = _numbers.Count;
+        _numbers.UnsafeSetCount(index + numbers.Length);
+        numbers.CopyTo(_numbers.AsSpan()[index..]);
+        return index;
+    }
+
+    // Shapes that follow each other often share their matrix, their stroke or their path.
+    private int AddTransform(in Matrix3x2F64 transform)
+    {
+        if (transform.IsIdentity)
+        {
+            return 0;
+        }
+        var count = _transforms.Count;
+        if (count == 0 || _transforms[count - 1] != transform)
+        {
+            _transforms.AddByRef(transform);
+        }
+        return _transforms.Count;
+    }
+
+    private int AddStroke(in Stroke stroke)
+    {
+        var count = _strokes.Count;
+        if (count == 0 || _strokes[count - 1] != stroke)
+        {
+            _strokes.AddByRef(stroke);
+        }
+        return _strokes.Count;
+    }
+
+    private int AddObject(object value)
+    {
+        var count = _objects.Count;
+        if (count == 0 || !ReferenceEquals(_objects[count - 1], value))
+        {
+            _objects.Add(value);
+        }
+        return _objects.Count - 1;
+    }
+}

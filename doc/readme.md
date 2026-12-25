@@ -7,3 +7,4 @@ This project is in development. Each library adds its page here.
 - [Glyphs](glyphs.md): what a library for fonts and a renderer share, in `XenoAtom.Drawing.Primitives`.
 - [Images](images.md): bitmaps, PNG and JPEG, color profiles and other formats, in `XenoAtom.Drawing`.
 - [Text](text.md): paragraphs with styles, lines, carets and selections, and fonts, in `XenoAtom.Drawing.Text`.
+- [Drawing](drawing.md): pictures and their recorder, in `XenoAtom.Drawing`.

@@ -1,6 +1,6 @@
 ---
 title: "Drawing 4: the renderer, first slice"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and keep its data on the GPU. Solid colors only. The comparison with Skia at its end decides whether the architecture stands.
 ---
@@ -82,8 +82,8 @@ flowchart LR
 
 ## Steps
 
-- [ ] `PictureRecorder` and `Picture`, compact in memory. Recording and drawing again without a snapshot allocates nothing once warm; `Finish()` allocates the arrays of the picture and nothing else. Measure all threads, not only the one that calls.
-- [ ] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture. Equal contours on top of each other, both fill rules, outlines beyond every side of the view.
+- [x] `PictureRecorder` and `Picture`, compact in memory. Recording and drawing again without a snapshot allocates nothing once warm; `Finish()` allocates the arrays of the picture and nothing else. Measure all threads, not only the one that calls.
+- [x] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture. Equal contours on top of each other, both fill rules, outlines beyond every side of the view.
 - [ ] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
 - [ ] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
 - [ ] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
@@ -91,10 +91,42 @@ flowchart LR
 - [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
 - [ ] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
 - [ ] Scenes: a dashboard, a list that scrolls with a clip, icons, a large map, thousands of moving shapes. They stay in the repository as code or small files, and every later plan measures with them. Text joins them in plan 6.
-- [ ] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
+- [x] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
 - [ ] **The three ways to get coverage** once more, in the real renderer on Vulkan, with the upload: edges in the shader, bytes from the CPU, the atlas.
 - [ ] **The comparison with Skia** on this Mac: the same scenes, the same quality of the edges, time of the CPU with the upload, and time until the GPU is done, for a first frame, a frame where nothing changed, a scroll, and a frame where all changed. Median and spread of repeated runs.
 - [ ] `doc/drawing.md` and `doc/vulkan.md`, and the review.
+
+## Results
+
+### The Skia to compare with
+
+SkiaSharp 4.159 on this Mac has Graphite on **Metal**. Graphite on Vulkan and on Dawn is not compiled in. Ganesh on Metal works too.
+
+Both draw paths with 4 samples per pixel, so an edge has 5 levels. Graphite with `InternalMultisampleCount = 1` has 190 to 256 levels, from an atlas that the CPU fills; 8 and 16 silently give 4. Our edges have 256 levels. So there are two comparisons: **the fastest Skia**, with 4 samples, and **the Skia of the same quality**, which is Graphite with 1. Stars of 48 lines that fill 3072 × 2048 pixels, in milliseconds until everything is recorded, and until the GPU is done:
+
+| Size and number | Ganesh | Graphite, 4 samples | Graphite, 1 sample |
+|---|---|---|---|
+| 48 px, 2688 | 1.2 / 2.1 | 1.3 / 2.0 | 19.5 / 21.6 |
+| 192 px, 160 | 0.15 / 1.1 | 0.09 / 0.4 | 3.1 / 4.3 |
+| 768 px, 8 | 0.02 / 0.24 | 0.01 / 0.24 | 0.69 / 1.5 |
+
+The machine had other work: a second run gave up to twice as much for the first row.
+
+### Recording
+
+A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns for the same 5,000 shapes. Recording again after `Clear` allocates nothing, and `Finish` only the arrays of the picture. The recorder has no threads and no pools, so there is no other thread to measure. A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such.
+
+### Tiles
+
+`PathTiler` takes a path or a stroke, a matrix and a view, and fills a `TileList`; `TileBuilder` sorts the lines, and `TileCoverage` computes the bytes of a tile. None of them knows Vulkan.
+
+- **Coordinates** are multiples of 1/2048 of a pixel, so both borders of a tile fit into 16 bits. The largest error of a pixel with one contour is below 0.002, half a step of 8 bits.
+- **The origin** of the tiles is the first pixel of the shape, not of the screen. A small icon needs fewer tiles, and a shape moved by whole pixels has the same tiles.
+- **Moves count, not places.** The outline walks from tile to tile. A move over the border between two rows changes the winding number of everything at its right, and a move over the border between two columns leaves a closing edge. The result does not depend on which tile a point on a border belongs to.
+- **The mark for overlaps** is cheap: a convex path has none, and a tile that one curve crosses without turning back has none. In a marked tile, a pixel that at least two edges cover partly takes 16 samples. Only if their winding numbers are more than one apart, the samples decide; otherwise the area is right.
+- **The pattern of the samples** is a permutation of 16 rows and columns that a search found. For a straight edge at any angle, its mean error is 0.025 and the worst one 0.10. For random polygons that cross themselves, 8 of 20,480 pixels are more than 0.002 away from the exact picture, and the worst one 0.17.
+- **Limits:** a tile with more than 255 edges becomes 256 bytes of coverage, in the place of 32 edges, by the CPU in one pass over its edges. So there is no atlas for it. A shape with more than 4 million edges in the view is not drawn.
+- **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.2 µs with 192 pixels, 7.7 µs with 768 pixels; 0.75 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; 114 µs for a chart of 10,000 lines.
 
 ## The gate
 
