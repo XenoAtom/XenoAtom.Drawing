@@ -380,8 +380,8 @@ public sealed class VulkanRenderer : IDisposable
     private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels)
     {
         var output = framebuffer.OutputDescription;
-        var hasImages = !_frame.Images.Uses.IsEmpty;
-        var pipelines = GetPipelines((output, hasSubpixels), hasImages ? PaintKinds.Images : _frame.Paints.Paints.Count > 0 ? PaintKinds.Gradients : PaintKinds.Colors);
+        var content = _frame.HasTileClips ? FrameContent.TileClips : !_frame.Images.Uses.IsEmpty ? FrameContent.Images : _frame.Paints.Paints.Count > 0 ? FrameContent.Gradients : FrameContent.Colors;
+        var pipelines = GetPipelines((output, hasSubpixels), content);
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
@@ -414,7 +414,7 @@ public sealed class VulkanRenderer : IDisposable
                 {
                     continue;
                 }
-                if (hasImages)
+                if (content >= FrameContent.Images)
                 {
                     _imageArray.Set(commands, 1, _frame.Images, batches[batch]);
                 }
@@ -449,16 +449,16 @@ public sealed class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    private Pipelines GetPipelines((OutputDescription Output, bool HasSubpixels) target, PaintKinds kinds)
+    private Pipelines GetPipelines((OutputDescription Output, bool HasSubpixels) target, FrameContent content)
     {
         if (!_pipelines.TryGetValue(target, out var pipelines))
         {
-            pipelines = CreatePipelines(target.Output, target.HasSubpixels, kinds);
+            pipelines = CreatePipelines(target.Output, target.HasSubpixels, content);
             _pipelines.Add(target, pipelines);
         }
         try
         {
-            return pipelines[(int)kinds].GetAwaiter().GetResult();
+            return pipelines[(int)content].GetAwaiter().GetResult();
         }
         catch
         {
@@ -469,33 +469,34 @@ public sealed class VulkanRenderer : IDisposable
         }
     }
 
-    // Each kind takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
+    // Each one takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
     // gradient or image would stop an animation.
-    private Task<Pipelines>[] CreatePipelines(OutputDescription output, bool hasSubpixels, PaintKinds firstKinds)
+    private Task<Pipelines>[] CreatePipelines(OutputDescription output, bool hasSubpixels, FrameContent first)
     {
-        var pipelines = new Task<Pipelines>[(int)PaintKinds.Images + 1];
-        pipelines[(int)firstKinds] = Task.FromResult(Create(firstKinds));
+        var pipelines = new Task<Pipelines>[(int)FrameContent.TileClips + 1];
+        pipelines[(int)first] = Task.FromResult(Create(first));
         for (var i = 0; i < pipelines.Length; i++)
         {
-            var kinds = (PaintKinds)i;
-            pipelines[i] ??= Task.Run(() => Create(kinds));
+            var content = (FrameContent)i;
+            pipelines[i] ??= Task.Run(() => Create(content));
         }
         return pipelines;
 
-        Pipelines Create(PaintKinds kinds)
+        Pipelines Create(FrameContent content)
         {
-            var (hasPaints, hasImages) = (kinds != PaintKinds.Colors, kinds == PaintKinds.Images);
+            var hasImages = content >= FrameContent.Images;
+            SpecializationConstant[] constants = [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips)];
 
             // What comes later has a larger depth. A shape does not blend its edges over its own inside.
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
             var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
             var hasDepth = output.DepthAttachment is not null;
-            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasImages ? _solidShadersWithImages : _solidShaders, hasPaints, hasImages) : null;
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasImages ? _solidShadersWithImages : _solidShaders, constants, hasImages) : null;
             try
             {
                 var (blend, shaders, shadersWithImages) = hasSubpixels ? (s_subpixelBlend, _subpixelShaders, _subpixelShadersWithImages)
                     : (BlendStateDescription.SinglePremultipliedAlphaBlend, _shapeShaders, _shapeShadersWithImages);
-                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, hasPaints, hasImages));
+                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages));
             }
             catch
             {
@@ -504,8 +505,8 @@ public sealed class VulkanRenderer : IDisposable
             }
         }
 
-        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, bool hasPaints, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, [new(0, hasPaints)]), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
+        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
         {
             PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
@@ -527,12 +528,13 @@ public sealed class VulkanRenderer : IDisposable
     }
 
     // What a frame has, with what is before it. Each one has pipelines of its own: with gradients in its shader, a pixel of a color takes 1 to 5 %
-    // longer, and with images, one of a gradient takes 3 to 10 % longer.
-    private enum PaintKinds
+    // longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to 10 % longer.
+    private enum FrameContent
     {
         Colors,
         Gradients,
         Images,
+        TileClips,
     }
 
     private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape) : IDisposable

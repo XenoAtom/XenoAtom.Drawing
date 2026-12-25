@@ -595,8 +595,8 @@ public sealed class ImageRenderingTests
                     lock (pipelines)
                     {
                         pipelines.Add(pipeline);
-                        // Let the first two (solid and shape) through, then fail both background tasks.
-                        if (pipelines.Count is 3 or 4)
+                        // Let the first two (solid and shape) through, then fail the three background tasks.
+                        if (pipelines.Count is >= 3 and <= 5)
                         {
                             throw new GraphicsException("Cannot create the pipeline.");
                         }
@@ -620,7 +620,7 @@ public sealed class ImageRenderingTests
         // The retry creates the image pipelines first. Dispose while the others can still be in work.
         target.Record(target.Commands, Render);
         renderer.Dispose();
-        Assert.AreEqual(10, pipelines.Count);
+        Assert.AreEqual(13, pipelines.Count);
         Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
         Assert.AreEqual(Vector4.One, target.Submit<Vector4>(target.Commands)[0]);
         Assert.ThrowsExactly<ObjectDisposedException>(() => Render(target.Commands));
