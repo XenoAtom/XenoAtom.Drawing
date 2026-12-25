@@ -34,7 +34,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 - [ ] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
 - [ ] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
 - [ ] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
-- [ ] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
+- [x] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
 
 ### Results: Unicode
 
