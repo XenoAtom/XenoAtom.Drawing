@@ -77,17 +77,25 @@ The time grows with the length only. Tests check it with a million characters of
 
 **Tests:** 56 texts in all scripts of the test fonts give the glyphs, places and safe cuts of `hb-shape`. Random texts are cut at every safe place, and both sides give the glyphs of the whole. Damaged fonts, a font that makes 16 million glyphs of one letter, and random UTF-16 do not crash. The packed library works in a new application, also with NativeAOT, with the binaries of the package and with the HarfBuzz of the system.
 
-**Speed**, nanoseconds for one UTF-16 unit of lines of 40, on an Apple M4 Pro. A text in the cache does not allocate, a new one allocates its result, about 32 bytes for each unit.
+**Speed**, nanoseconds for one UTF-16 unit of lines of 40, on an Apple M4 Pro. A text in the cache does not allocate. A new one allocates its result, about 32 bytes for each unit, and its place in the cache.
 
 | | Latin | Arabic | Devanagari | Japanese |
 | :--- | ---: | ---: | ---: | ---: |
-| Shaped | 54 | 114 | 363 | 28 |
-| From the cache | 1.1 | 1.2 | 1.2 | 1.1 |
+| Shaped | 54 | 108 | 347 | 27 |
+| From the cache | 1.2 | 1.2 | 1.1 | 1.1 |
 
 **What HarfBuzz does not do**
 
 - When letters that join are forced into the other direction, HarfBuzz turns the text around, but not the characters around it. The shaper gives them on the other side.
 - A place can be marked as safe although it is not, in text that nobody writes: broken syllables of Devanagari that are exactly 15 apart, and half a flag before a variation selector and another half. So `TextLayout` takes the width of what it cut, and does not assume it.
+
+**What the review found.** The first round, by `gpt-6.3-astra`, had ten findings. All were right and are fixed, each with a test where one is possible. The ones to remember:
+
+- `Memory.Pin` of an array that is already pinned gives a pointer that keeps nothing alive. Whoever hands it to native code must keep the memory too.
+- One cluster can be wider than 32 bits have room for: a letter with 60,000 marks. So advances have 64 bits.
+- HarfBuzz gives the numbers of glyphs in a damaged `cmap` as they are, also when the font has no such glyph.
+
+**HarfBuzz of the system** must be version 7.0 or later, because `FontCollection` asks for color glyphs.
 
 **Deviation:** Alpine needs no HarfBuzz of the system. The package `HarfBuzzSharp.NativeAssets.Linux` has binaries for musl too.
 
