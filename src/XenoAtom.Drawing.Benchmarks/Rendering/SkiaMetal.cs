@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using SkiaSharp;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
@@ -9,10 +10,10 @@ internal sealed partial class SkiaMetal : SkiaGpu
     private readonly nint _device = MTLCreateSystemDefaultDevice();
     private readonly nint _queue;
 
-    public SkiaMetal()
+    public SkiaMetal(GraphicsDevice device)
     {
         _queue = SendMessage(_device, RegisterName("newCommandQueue"));
-        Clock = new MetalClock(_device, _queue);
+        Clock = new MetalClock(_device, _queue, new GpuLoad(device, GpuLoad.Layers));
     }
 
     public override GpuClock Clock { get; }
@@ -30,7 +31,7 @@ internal sealed partial class SkiaMetal : SkiaGpu
     }
 
     /// <summary>The time between two empty command buffers around the work of Skia. The first one waits for an event of the processor.</summary>
-    private sealed class MetalClock(nint device, nint queue) : GpuClock
+    private sealed class MetalClock(nint device, nint queue, GpuLoad load) : GpuClock
     {
         private readonly nint _event = SendMessage(device, RegisterName("newSharedEvent"));
         private ulong _frame;
@@ -47,6 +48,7 @@ internal sealed partial class SkiaMetal : SkiaGpu
         {
             var after = CreateCommands();
             SendMessage(after, RegisterName("commit"));
+            load.Submit().Wait(); // Through Vulkan, but it is the same GPU
             SetNumber(_event, RegisterName("setSignaledValue:"), _frame);
             SendMessage(after, RegisterName("waitUntilCompleted"));
             var time = GetNumber(after, RegisterName("GPUStartTime")) - GetNumber(_before, RegisterName("GPUEndTime"));
@@ -55,7 +57,11 @@ internal sealed partial class SkiaMetal : SkiaGpu
             return time * 1000;
         }
 
-        public override void Dispose() => SendMessage(_event, RegisterName("release"));
+        public override void Dispose()
+        {
+            load.Dispose();
+            SendMessage(_event, RegisterName("release"));
+        }
 
         private nint CreateCommands() => SendMessage(SendMessage(queue, RegisterName("commandBuffer")), RegisterName("retain"));
     }

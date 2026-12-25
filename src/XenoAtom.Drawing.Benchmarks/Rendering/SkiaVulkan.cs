@@ -19,7 +19,7 @@ internal sealed unsafe class SkiaVulkan(GraphicsDevice device) : SkiaGpu
     private readonly VulkanDeviceInfo _info = device.VulkanInfo;
     private GRVkBackendContext? _ganesh;
 
-    public override GpuClock Clock { get; } = new VulkanGpuClock(device);
+    public override GpuClock Clock { get; } = new VulkanGpuClock(device, GpuLoad.Layers);
 
     public override GRContext? CreateGanesh()
     {

@@ -31,7 +31,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, _texture));
         _commands = device.CreateCommandBuffer();
         _queries = device.CreateTimestampQueryPool(2);
-        _clock = new(device);
+        _clock = new(device, GpuLoad.Layers);
     }
 
     public override string Name => _hasDepth ? "XenoAtom" : "XenoAtom, no depth";

@@ -50,6 +50,9 @@ internal sealed class GpuReport
     /// <summary>Gets sentences about what does not run.</summary>
     public List<string> Notes => _result.Notes;
 
+    /// <summary>Gets or sets whether the clock of the GPU was steady, or null if this is not known.</summary>
+    public ClockCheck? Clock { get; set; }
+
     /// <summary>Gets a line for each GPU, with the number that chooses it.</summary>
     public static List<string> DescribeAdapters(GraphicsManager manager)
     {
@@ -106,6 +109,28 @@ internal sealed class GpuReport
             foreach (var note in Notes)
             {
                 AddLine($"- {note.ReplaceLineEndings(" ")}");
+            }
+        }
+
+        if (Clock is not null)
+        {
+            AddSection("The clock of the GPU");
+            if (Clock.IsSteady)
+            {
+                AddLine($"**{Clock.Summary}**");
+            }
+            else
+            {
+                AddLine("> [!WARNING]");
+                AddLine($"> {Clock.Summary}");
+            }
+            AddLine();
+            AddLine("A GPU lowers its clock when it has little to do. So it works right before each frame that is measured, for the same time with all renderers, and this work does not count. The check draws the least that is possible, in ns for each pixel:");
+            AddLine();
+            AddHeader(["Work before the frame", "The first layer", "Each further layer"], labels: 1);
+            foreach (var time in (LayerTime[])[Clock.Normal, Clock.Long])
+            {
+                AddLine($"| {time.Renderer} | {time.First.ToString("F4")} | {time.Further.ToString("F4")} |");
             }
         }
 

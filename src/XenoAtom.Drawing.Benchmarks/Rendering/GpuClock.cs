@@ -2,7 +2,8 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
 /// <summary>
 /// Tells how long the GPU works on a frame, for every library that submits to the same queue. The GPU waits until the whole frame is submitted,
-/// so the time in which the processor records it does not count.
+/// so the time in which the processor records it does not count. Right before the frame, it does the work of a <see cref="GpuLoad"/>, which does not
+/// count either.
 /// </summary>
 internal abstract class GpuClock : IDisposable
 {

@@ -14,6 +14,7 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// </summary>
 internal static class GpuStudy
 {
+    private const string ClockPart = "Clock"; // Always, and first
     private const string LayersPart = "Layers";
     private const string NothingPart = "Nothing";
     private const int DashboardIndex = 0;
@@ -73,6 +74,15 @@ internal static class GpuStudy
         }
         Console.WriteLine($"Writes {file}");
         var start = Stopwatch.GetTimestamp();
+
+        // All other parts get the same load
+        report.Clock = Start(options with { Parts = [ClockPart], Skia = [] }, report.Gpu, out var clockProblem)?.Clock;
+        if (report.Clock is null)
+        {
+            report.Notes.Add($"The clock of the GPU could not be checked, so the numbers of light frames cannot be trusted: {clockProblem}");
+        }
+        Console.WriteLine(report.Clock?.Summary ?? report.Notes[^1]);
+        options = options with { Load = report.Clock?.Layers ?? options.Load };
 
         // A Skia that ends its process must not take our numbers with it. So each one first draws something alone.
         var skia = new List<int>();
@@ -172,7 +182,12 @@ internal static class GpuStudy
             var device = manager.Adapters[int.Parse(options.Adapter!, CultureInfo.InvariantCulture)].CreateDevice();
             result.Gpu = GpuReport.Describe(device.Adapter);
             var part = options.Parts.Single();
-            if (part == LayersPart)
+            GpuLoad.Layers = options.Load;
+            if (part == ClockPart)
+            {
+                result.Clock = ClockCheck.Run(device, options.IsQuick);
+            }
+            else if (part == LayersPart)
             {
                 // The edges are the only difference between the two kinds of Graphite, and a whole layer has none.
                 var renderers = SceneRenderer.CreateAll(device, [.. options.Skia.Where(samples => samples != 1)], result.Notes.Add);
@@ -315,6 +330,9 @@ internal static class GpuStudy
         /// <summary>Gets the kinds of Skia to compare with.</summary>
         public int[] Skia { get; init; } = s_skiaSamples;
 
+        /// <summary>Gets the value for <see cref="GpuLoad.Layers"/>.</summary>
+        public int Load { get; init; } = 100;
+
         /// <summary>Gets whether each frame is drawn only a few times, to see that everything runs.</summary>
         public bool IsQuick { get; init; }
 
@@ -328,11 +346,11 @@ internal static class GpuStudy
         {
             options = new();
             error = "";
-            string[] partNames = [LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name)];
+            string[] partNames = [ClockPart, LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name)];
             for (var i = 0; i < arguments.Length; i++)
             {
                 var argument = arguments[i];
-                if (argument is "--adapter" or "--images" or "--skia" or "--result" && i == arguments.Length - 1)
+                if (argument is "--adapter" or "--images" or "--skia" or "--load" or "--result" && i == arguments.Length - 1)
                 {
                     error = $"A value is missing after {argument}.";
                     return false;
@@ -364,6 +382,9 @@ internal static class GpuStudy
                         case "--skia":
                             options = options with { Skia = [.. arguments[++i].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(samples => int.Parse(samples, CultureInfo.InvariantCulture))] };
                             break;
+                        case "--load":
+                            options = options with { Load = int.Parse(arguments[++i], CultureInfo.InvariantCulture) };
+                            break;
                         case "--result":
                             options = options with { ResultFile = arguments[++i] };
                             break;
@@ -378,7 +399,7 @@ internal static class GpuStudy
 
         public IEnumerable<string> ToArguments()
         {
-            List<string> result = [.. Parts, "--skia", string.Join(',', Skia.Select(samples => samples.ToString(CultureInfo.InvariantCulture)))];
+            List<string> result = [.. Parts, "--skia", string.Join(',', Skia.Select(samples => samples.ToString(CultureInfo.InvariantCulture))), "--load", Load.ToString(CultureInfo.InvariantCulture)];
             Add("--adapter", Adapter);
             Add("--images", Images);
             Add("--result", ResultFile);
@@ -399,6 +420,9 @@ internal sealed class GpuResult
 
     /// <summary>Gets or sets the GPU that the process used.</summary>
     public string? Gpu { get; set; }
+
+    /// <summary>Gets or sets whether the clock was steady, from the part that checks it.</summary>
+    public ClockCheck? Clock { get; set; }
 
     /// <summary>Gets sentences about what does not run.</summary>
     public List<string> Notes { get; init; } = [];

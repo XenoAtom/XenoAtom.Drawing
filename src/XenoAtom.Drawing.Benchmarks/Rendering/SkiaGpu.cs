@@ -17,5 +17,5 @@ internal abstract class SkiaGpu : IDisposable
     public abstract void Dispose();
 
     /// <summary>Gets the only one that SkiaSharp has on a system: Metal on a Mac, and otherwise Vulkan with the device of our renderer.</summary>
-    public static SkiaGpu Create(GraphicsDevice device) => OperatingSystem.IsMacOS() ? new SkiaMetal() : new SkiaVulkan(device);
+    public static SkiaGpu Create(GraphicsDevice device) => OperatingSystem.IsMacOS() ? new SkiaMetal(device) : new SkiaVulkan(device);
 }

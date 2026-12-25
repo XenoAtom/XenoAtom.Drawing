@@ -19,6 +19,7 @@ internal static class PaintStudy
     public const string LeastRenderer = "The least";
 
     private const string OneColor = "one color";
+    private const int Many = 20;
 
     public static void Run(string[] arguments)
     {
@@ -34,6 +35,7 @@ internal static class PaintStudy
 
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
+        Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         var renderers = SceneRenderer.CreateAll(device, [0, 4], Console.Error.WriteLine);
         Console.WriteLine($"{device.Adapter.DeviceName}, {Scene.Width} x {Scene.Height}, time of the GPU in ns per pixel: the first layer / each further one");
         string[] names = [LeastRenderer, .. renderers.Select(renderer => renderer.Name)];
@@ -207,15 +209,11 @@ internal static class PaintStudy
     /// <param name="reportPictures">Gets how far the pictures with an image are from ours. The colors of gradients differ because each library mixes them in its own way.</param>
     public static void MeasureTime(GraphicsDevice device, SceneRenderer[] renderers, bool isQuick, Action<LayerTime[]> report, Action<List<PictureDifference>> reportPictures)
     {
-        const int many = 20;
         PointF64 center = new(Scene.Width * 0.5, Scene.Height * 0.5);
         RectF64 target = new(0, 0, Scene.Width, Scene.Height);
 
-        using var least = new LayerFloor(device, Colors.Red.WithAlpha(0.5f), many);
-        for (var i = 0; i < (isQuick ? 1 : 300); i++)
-        {
-            least.MeasureGpuTime(many); // Until the GPU has its highest clock
-        }
+        using var least = CreateLeast(device);
+        using var clock = new VulkanGpuClock(device, GpuLoad.Layers);
 
         var images = new[] { ("with its own size", 1.0), ("enlarged 3 times", 1 / 3.0), ("reduced to 2/3", 1.5) }.Select(image =>
             (Name: $"image, {image.Item1}", Bitmap: BenchmarkImages.CreatePhoto(new((int)(Scene.Width * image.Item2), (int)(Scene.Height * image.Item2))))).ToArray();
@@ -266,7 +264,7 @@ internal static class PaintStudy
                 var pictures = renderers.Select(renderer =>
                 {
                     var drawSkia = renderer is SkiaSceneRenderer skia ? createSkia(skia) : null;
-                    return new[] { 0, 1, many }.ToDictionary(layers => layers, layers => renderer.Canvas.CreatePicture(canvas =>
+                    return new[] { 0, 1, Many }.ToDictionary(layers => layers, layers => renderer.Canvas.CreatePicture(canvas =>
                     {
                         for (var i = 0; i < layers; i++)
                         {
@@ -284,49 +282,55 @@ internal static class PaintStudy
                 var items = renderers.Select((renderer, i) => (renderer.Name, Measure: (Func<int, double>)(layers => renderer.MeasureGpuTime(pictures[i][layers]))));
                 if (name == OneColor && alpha < 1)
                 {
-                    items = items.Prepend((LeastRenderer, least.MeasureGpuTime));
+                    items = items.Prepend((LeastRenderer, layers => clock.Measure(() => least.Submit(layers))));
                 }
                 name = alpha < 1 ? $"Alpha 0.5: {name}" : $"Opaque: {name}";
-                report(MeasureInTurns(name, [.. items]));
+                report(MeasureInTurns(name, [.. items], isQuick));
                 if (name.Contains("image"))
                 {
                     reportPictures(PictureStudy.Compare(name, [.. renderers.Select((renderer, i) => (renderer, pictures[i][1]))]));
                 }
             }
         }
+    }
 
-        // A slow GPU gets fewer rounds, so that the study takes about the same time everywhere.
-        LayerTime[] MeasureInTurns(string name, (string Renderer, Func<int, double> Measure)[] items)
+    /// <summary>Creates what <see cref="LeastRenderer"/> draws.</summary>
+    public static LayerFloor CreateLeast(GraphicsDevice device) => new(device, Colors.Red.WithAlpha(0.5f), Many);
+
+    /// <summary>Measures frames without a layer, with one and with many. A slow GPU gets fewer rounds, so that this takes about the same time everywhere.</summary>
+    /// <param name="name">What is drawn.</param>
+    /// <param name="items">The functions that draw a number of layers and get the time of the GPU in milliseconds.</param>
+    /// <param name="isQuick">Whether each frame is drawn only once.</param>
+    public static LayerTime[] MeasureInTurns(string name, (string Renderer, Func<int, double> Measure)[] items, bool isQuick)
+    {
+        const double maxSeconds = 0.6;
+        var (blocks, maxRounds, minRounds) = isQuick ? (1, 1, 1) : (5, 8, 3);
+        var first = items.Select(_ => new List<double>()).ToArray();
+        var further = items.Select(_ => new List<double>()).ToArray();
+        for (var block = 0; block < blocks; block++)
         {
-            const double maxSeconds = 0.6;
-            var (blocks, maxRounds, minRounds) = isQuick ? (1, 1, 1) : (5, 8, 3);
-            var first = items.Select(_ => new List<double>()).ToArray();
-            var further = items.Select(_ => new List<double>()).ToArray();
-            for (var block = 0; block < blocks; block++)
+            var times = items.Select(_ => new List<double>[] { [], [], [] }).ToArray();
+            var start = Stopwatch.GetTimestamp();
+            for (var round = 0; round < maxRounds && (round < minRounds || Stopwatch.GetElapsedTime(start).TotalSeconds < maxSeconds); round++)
             {
-                var times = items.Select(_ => new List<double>[] { [], [], [] }).ToArray();
-                var start = Stopwatch.GetTimestamp();
-                for (var round = 0; round < maxRounds && (round < minRounds || Stopwatch.GetElapsedTime(start).TotalSeconds < maxSeconds); round++)
-                {
-                    for (var i = 0; i < items.Length; i++)
-                    {
-                        times[i][0].Add(items[i].Measure(0));
-                        times[i][1].Add(items[i].Measure(1));
-                        times[i][2].Add(items[i].Measure(many));
-                    }
-                }
                 for (var i = 0; i < items.Length; i++)
                 {
-                    var (none, one, all) = (GetTime(times[i][0]), GetTime(times[i][1]), GetTime(times[i][2]));
-                    first[i].Add(one - none);
-                    further[i].Add((all - one) / (many - 1));
+                    times[i][0].Add(items[i].Measure(0));
+                    times[i][1].Add(items[i].Measure(1));
+                    times[i][2].Add(items[i].Measure(Many));
                 }
             }
-            return [.. items.Select((item, i) => new LayerTime(name, item.Renderer, Spread.Of(first[i]), Spread.Of(further[i])))];
+            for (var i = 0; i < items.Length; i++)
+            {
+                var (none, one, all) = (GetTime(times[i][0]), GetTime(times[i][1]), GetTime(times[i][2]));
+                first[i].Add(one - none);
+                further[i].Add((all - one) / (Many - 1));
+            }
         }
-
-        static double GetTime(List<double> times) => times.Order().ElementAt(times.Count / 4) * 1e6 / (Scene.Width * Scene.Height);
+        return [.. items.Select((item, i) => new LayerTime(name, item.Renderer, Spread.Of(first[i]), Spread.Of(further[i])))];
     }
+
+    private static double GetTime(List<double> times) => times.Order().ElementAt(times.Count / 4) * 1e6 / (Scene.Width * Scene.Height);
 }
 
 /// <summary>How long the GPU needs for a pixel of a layer over the whole target, in ns.</summary>
