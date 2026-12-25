@@ -51,6 +51,12 @@ public sealed partial class MachineCodeTests
     [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX-512.")]
     public void Paths_CallNoSmallMethods_WithoutAvx512() => CheckPaths(("DOTNET_EnableAVX512", "0"));
 
+    // When one address of a process is too far away for 32 bits, the runtime makes all later calls through a register. Whether that happens
+    // depends on where the system puts the memory. This setting does it always.
+    [TestMethod]
+    [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has two kinds of calls.")]
+    public void Paths_CallNoSmallMethods_WithCallsThroughRegisters() => CheckPaths(("DOTNET_JitEnableOptionalRelocs", "0"));
+
     [TestMethod]
     public void StackAndCalls_AreFoundInLoops()
     {
@@ -92,6 +98,58 @@ public sealed partial class MachineCodeTests
         Assert.HasCount(3, code.StackInstructions);
 
         static Testing.MachineCode Parse(string listing) => Testing.MachineCode.Parse(listing, Architecture.X64, isWindows: true).Single();
+    }
+
+    [TestMethod]
+    [DataRow(Architecture.X64, "call     [XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool]")]
+    [DataRow(Architecture.X64, "call     [rax]XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.X64, "call     [r15+0x40]XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.X64, "call     rax ; XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.X64, "call     XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.X64, "tail.jmp [XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool]")]
+    [DataRow(Architecture.X64, "tail.jmp [rax]XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.X64, "jmp      XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.Arm64, "blr     x3      // code for XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    [DataRow(Architecture.Arm64, "bl      XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool")]
+    public void Calls_HaveTheNameOfTheirMethod(Architecture architecture, string instruction)
+    {
+        var listing = $"""
+            ; Assembly listing for method Kernels:Sum(byref,nuint):double (FullOpts)
+            G_M000_IG01:                ;; offset=0x0000
+                   nop
+            G_M000_IG02:                ;; offset=0x0004
+                   {instruction}
+                   jmp      SHORT G_M000_IG02
+            """;
+        var code = Testing.MachineCode.Parse(listing, architecture, isWindows: true).Single();
+        var match = LibraryMethodRegex().Match(code.Calls.Single());
+        Assert.AreEqual("XenoAtom.Drawing.PathStroker", match.Groups["type"].Value);
+        Assert.AreEqual("Stroke", match.Groups["method"].Value);
+        Assert.AreEqual("byref,double", match.Groups["parameters"].Value);
+        if (architecture == Architecture.X64)
+        {
+            Assert.HasCount(1, code.StackInstructionsAndCallsInLoops);
+        }
+    }
+
+    [TestMethod]
+    public void JumpsAndComments_AreNoCalls()
+    {
+        const string Listing = """
+            ; Assembly listing for method Kernels:Sum(byref,nuint):double (FullOpts)
+            G_M000_IG01:                ;; offset=0x0000
+                   nop
+            G_M000_IG02:                ;; offset=0x0004
+                   mov      rax, 0xD1FFAB1E      ; code for XenoAtom.Drawing.PathStroker:Stroke(byref)
+                   jmp      SHORT G_M000_IG03
+                   jmp      G_M000_IG03
+                   jmp      rax
+            G_M000_IG03:                ;; offset=0x0014
+                   ret
+            """;
+        var code = Testing.MachineCode.Parse(Listing, Architecture.X64, isWindows: true).Single();
+        Assert.IsEmpty(code.Calls);
+        Assert.AreEqual(5, code.InstructionCount);
     }
 
     // The IL code of a small method has at most this many bytes. It is the same on all platforms, unlike the machine code.
@@ -148,7 +206,12 @@ public sealed partial class MachineCodeTests
                 }
             }
         }
-        Assert.IsGreaterThan(100, count);
+        Assert.IsGreaterThan(100, count, $"""
+            Too few calls have the name of a method in the library, so the JIT may write them in a new way. The listing has {listing.Count} methods with {listing.Sum(m => m.Calls.Count)} calls, such as:
+            {string.Join('\n', listing.SelectMany(m => m.Calls).Distinct().Take(20))}
+            It begins with:
+            {string.Join('\n', listing[0].Text.Split('\n').Take(40))}
+            """);
 
         if (errors.Count > 0)
         {
@@ -226,8 +289,8 @@ public sealed partial class MachineCodeTests
         }
     }
 
-    // blr x3 // code for XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool | call [XenoAtom.Drawing.PathStroker:Stroke[Sink](byref,double):bool]
-    [GeneratedRegex(@"^\S+ (\S+ // code for )?\[?(?<type>XenoAtom\.Drawing\.[\w.+]+):(?<method>[^\[(]+)(\[.*?\])?\((?<parameters>.*)\)")]
+    // The test Calls_HaveTheNameOfTheirMethod has all forms of a call.
+    [GeneratedRegex(@"^\S+ (\S+ (// code for|;) |\[r\w+(\+0x[0-9A-Fa-f]+)?\])?\[?(?<type>XenoAtom\.Drawing\.[\w.+]+):(?<method>[^\[(]+)(\[.*?\])?\((?<parameters>.*)\)")]
     private static partial Regex LibraryMethodRegex();
 
     // <EndClosed>g__RemoveFirst|52_0: the number changes with each new member of the type.
