@@ -8,25 +8,25 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
 /// <summary>Draws the scenes into memory without a GPU, with our renderer and with Skia, both on one thread.</summary>
 /// <remarks>
-/// Skia mixes the numbers of sRGB with 8 bits, which is its fastest way, and ours mixes linear light. The JIT makes the code for what it has seen,
-/// so measure each scene and each renderer in a process of its own.
+/// Skia mixes the numbers of sRGB with 8 bits, which is its fastest way. Ours mixes linear light, or with <c>encoded</c> the same numbers as Skia. The
+/// JIT makes the code for what it has seen, so measure each scene and each renderer in a process of its own.
 /// </remarks>
 internal static class PixelStudy
 {
     private static readonly SKImageInfo s_info = new(Scene.Width, Scene.Height, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb());
 
     /// <summary>Runs the study.</summary>
-    /// <param name="arguments">The name of a scene, then <c>ours</c> or <c>skia</c>. A folder for the pictures can follow.</param>
+    /// <param name="arguments">The name of a scene, then <c>ours</c>, <c>encoded</c> or <c>skia</c>. A folder for the pictures can follow.</param>
     public static void Run(string[] arguments)
     {
-        if (arguments is not [var name, "ours" or "skia", ..] || Scene.CreateAll().FirstOrDefault(scene => scene.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } scene)
+        if (arguments is not [var name, "ours" or "encoded" or "skia", ..] || Scene.CreateAll().FirstOrDefault(scene => scene.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } scene)
         {
-            Console.WriteLine("pixels <scene> ours|skia [folder]");
+            Console.WriteLine("pixels <scene> ours|encoded|skia [folder]");
             return;
         }
 
         var pixels = new byte[s_info.BytesSize];
-        var (sameTime, newTime) = arguments[1] == "ours" ? MeasureOurs(scene, pixels) : MeasureSkia(scene, pixels);
+        var (sameTime, newTime) = arguments[1] == "skia" ? MeasureSkia(scene, pixels) : MeasureOurs(scene, pixels, arguments[1] == "encoded" ? BlendSpace.EncodedSrgb : BlendSpace.Linear);
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {arguments[1]} | {sameTime} | {newTime} |"));
         if (arguments.Length > 2)
         {
@@ -35,19 +35,20 @@ internal static class PixelStudy
         }
     }
 
-    private static (string Same, string New) MeasureOurs(Scene scene, byte[] pixels)
+    private static (string Same, string New) MeasureOurs(Scene scene, byte[] pixels, BlendSpace blendSpace)
     {
+        var options = new RenderOptions { BlendSpace = blendSpace };
         var canvas = new RecorderCanvas();
         scene.Load(canvas);
         var picture = (Picture)canvas.CreatePicture(c => scene.Draw(c, default));
         var renderer = new BitmapRenderer();
         var size = new Size32(Scene.Width, Scene.Height);
-        return (Measure(_ => renderer.Render(picture, new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), default)),
+        return (Measure(_ => renderer.Render(picture, new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), options)),
             Measure(i =>
             {
                 canvas.Recorder.Clear();
                 scene.Draw(canvas, new(i, 0));
-                renderer.Render(canvas.Recorder, new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), default);
+                renderer.Render(canvas.Recorder, new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), options);
             }));
     }
 
@@ -87,6 +88,7 @@ internal static class PixelStudy
                 times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             }
         }
+        draw(0); // The frame of the picture that is saved, the same for both
         times.Sort();
         return string.Create(CultureInfo.InvariantCulture, $"{times[times.Count / 2]:F2} ({times[times.Count / 10]:F2} - {times[times.Count * 9 / 10]:F2})");
     }
