@@ -114,6 +114,23 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void Region_IsTheOneOfTheOtherRenderer()
+    {
+        // The lines of a curve depend on it, so both renderers have to take the same one.
+        var random = new RandomNumbers(8);
+        for (var i = 0; i < 2000; i++)
+        {
+            var size = Math.Pow(10, random.Next(0, 8));
+            var bounds = RectF64.FromPoints(new(random.Next(-size, size), random.Next(-size, size)), new(random.Next(-size, size), random.Next(-size, size)));
+            var placement = new TilePlacement(bounds, null, Matrix3x2F64.CreateTranslation(random.NextInt(200) - 100, random.NextInt(200) - 100), s_view);
+            if (!placement.Visible.IsEmpty)
+            {
+                Assert.AreEqual(placement.GetRegion(), PathTiler.GetRegion(placement.Bounds, placement.Visible), $"{bounds}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void HugeAndInvalidPlaces_DoNoHarm()
     {
         var path = CreatePath(1);
