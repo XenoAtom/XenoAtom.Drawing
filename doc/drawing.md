@@ -1,6 +1,6 @@
 # Drawing: pictures and their recorder
 
-A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. A renderer draws it. There is one for the GPU, in development.
+A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. A renderer draws it: see [Drawing with the GPU](vulkan.md).
 
 ```csharp
 var recorder = new PictureRecorder();
@@ -46,7 +46,9 @@ Clips can be in each other, and then all of them count. A clip can have a matrix
 
 ## Pictures in pictures
 
-`Draw` puts a picture into another one, with a matrix. This is also how a renderer knows what stays the same: it keeps the data of a picture on the GPU, and draws it at another place without computing or copying it again. So make a picture of each part that stays the same and moves as one, such as the content of a list, and draw it into the picture of the frame.
+`Draw` puts a picture into another one, with a matrix. So a part that stays the same and moves as one, such as the content of a list, needs to be recorded only once.
+
+What a renderer keeps on the GPU are the paths, not the pictures. It finds them again if the `GeometryPath` objects are the same and have moved by whole pixels, whether the frame is recorded again or not. A picture that stays keeps its paths, so this comes by itself.
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
 

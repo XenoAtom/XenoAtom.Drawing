@@ -12,8 +12,9 @@ namespace XenoAtom.Drawing;
 /// A <see cref="PictureRecorder"/> makes it. It has no size and no resolution: it is drawn sharp at any scale.
 /// </para>
 /// <para>
-/// A picture is also what a renderer keeps on the GPU. When it is drawn again, at another place, nothing of it is computed or copied. So make
-/// one picture of what stays the same and moves together, such as the rows of a list that scrolls, and draw it into the picture of the frame.
+/// Make one picture of what stays the same and moves together, such as the rows of a list that scrolls, and draw it into the picture of the
+/// frame. Then it is recorded only once. A renderer keeps the data of paths for the next frames, and finds it again by the
+/// <see cref="GeometryPath"/> object, which a picture keeps.
 /// </para>
 /// </remarks>
 [DebuggerDisplay("{_commands.Length} commands, Bounds = {Bounds}")]
