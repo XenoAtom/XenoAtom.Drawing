@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
@@ -101,31 +102,29 @@ internal static class JpegInverseTransform
     {
         ref var coefficient = ref MemoryMarshal.GetReference(coefficients[..64]);
         ref var factor = ref MemoryMarshal.GetReference(factors[..64]);
-        var r0 = Vector128.LoadUnsafe(ref coefficient) * Vector128.LoadUnsafe(ref factor);
-        var r1 = Vector128.LoadUnsafe(ref coefficient, 8) * Vector128.LoadUnsafe(ref factor, 8);
-        var r2 = Vector128.LoadUnsafe(ref coefficient, 16) * Vector128.LoadUnsafe(ref factor, 16);
-        var r3 = Vector128.LoadUnsafe(ref coefficient, 24) * Vector128.LoadUnsafe(ref factor, 24);
-        Vector128<short> r4 = default, r5 = default, r6 = default, r7 = default;
+        InlineArray8<Vector128<short>> rows = default;
+        rows[0] = Vector128.LoadUnsafe(ref coefficient) * Vector128.LoadUnsafe(ref factor);
+        rows[1] = Vector128.LoadUnsafe(ref coefficient, 8) * Vector128.LoadUnsafe(ref factor, 8);
+        rows[2] = Vector128.LoadUnsafe(ref coefficient, 16) * Vector128.LoadUnsafe(ref factor, 16);
+        rows[3] = Vector128.LoadUnsafe(ref coefficient, 24) * Vector128.LoadUnsafe(ref factor, 24);
         if (TFrequencies.HasHigh)
         {
-            r4 = Vector128.LoadUnsafe(ref coefficient, 32) * Vector128.LoadUnsafe(ref factor, 32);
-            r5 = Vector128.LoadUnsafe(ref coefficient, 40) * Vector128.LoadUnsafe(ref factor, 40);
-            r6 = Vector128.LoadUnsafe(ref coefficient, 48) * Vector128.LoadUnsafe(ref factor, 48);
-            r7 = Vector128.LoadUnsafe(ref coefficient, 56) * Vector128.LoadUnsafe(ref factor, 56);
+            rows[4] = Vector128.LoadUnsafe(ref coefficient, 32) * Vector128.LoadUnsafe(ref factor, 32);
+            rows[5] = Vector128.LoadUnsafe(ref coefficient, 40) * Vector128.LoadUnsafe(ref factor, 40);
+            rows[6] = Vector128.LoadUnsafe(ref coefficient, 48) * Vector128.LoadUnsafe(ref factor, 48);
+            rows[7] = Vector128.LoadUnsafe(ref coefficient, 56) * Vector128.LoadUnsafe(ref factor, 56);
         }
 
         // First all columns, with some more bits for the rows. Without high frequencies, the last four columns stay 0.
-        Pass<TFrequencies>(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, ConstantBits - Pass1Bits);
-        Vector128Helper.Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        Pass<TFrequencies>(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, ConstantBits + Pass1Bits + 3);
-        Vector128Helper.Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Pass<TFrequencies, FirstPass>(ref rows);
+        Pass<TFrequencies, SecondPass>(ref rows);
 
         // From -128 to 127, and then to 0 to 255.
         var offset = Vector128.Create((byte)128);
-        var rows01 = Vector128.NarrowWithSaturation(r0, r1).AsByte() ^ offset;
-        var rows23 = Vector128.NarrowWithSaturation(r2, r3).AsByte() ^ offset;
-        var rows45 = Vector128.NarrowWithSaturation(r4, r5).AsByte() ^ offset;
-        var rows67 = Vector128.NarrowWithSaturation(r6, r7).AsByte() ^ offset;
+        var rows01 = ToSignedBytes(rows[0], rows[1]) ^ offset;
+        var rows23 = ToSignedBytes(rows[2], rows[3]) ^ offset;
+        var rows45 = ToSignedBytes(rows[4], rows[5]) ^ offset;
+        var rows67 = ToSignedBytes(rows[6], rows[7]) ^ offset;
 
         // One check for all rows.
         ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
@@ -140,11 +139,53 @@ internal static class JpegInverseTransform
         rows67.GetUpper().StoreUnsafe(ref sample, 7 * step);
     }
 
-    // The transform of eight columns at once. The factors are cosines, and sums of them.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Pass<TFrequencies>(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,
-        ref Vector128<short> r4, ref Vector128<short> r5, ref Vector128<short> r6, ref Vector128<short> r7, [ConstantExpected] int shift) where TFrequencies : struct, IFrequencies
+    /// <summary>How a pass gets back to 16 bits. No sum of a pass, even in a damaged file, needs more than 32 bits, also with the rounding.</summary>
+    private interface IPass
     {
+        static abstract Vector128<short> Narrow(Vector128<int> lower, Vector128<int> upper);
+    }
+
+    private readonly struct FirstPass : IPass
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<short> Narrow(Vector128<int> lower, Vector128<int> upper)
+            => AdvSimd.IsSupported
+                ? AdvSimd.ShiftRightArithmeticRoundedNarrowingSaturateUpper(AdvSimd.ShiftRightArithmeticRoundedNarrowingSaturateLower(lower, ConstantBits - Pass1Bits), upper, ConstantBits - Pass1Bits)
+                : Round(lower, upper, ConstantBits - Pass1Bits);
+    }
+
+    /// <summary>Takes the upper 16 bits. <see cref="ToSignedBytes"/> drops the rest of the bits with rounding, which gives the same as one step.</summary>
+    private readonly struct SecondPass : IPass
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<short> Narrow(Vector128<int> lower, Vector128<int> upper)
+            => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.UnzipOdd(lower.AsInt16(), upper.AsInt16()) : Vector128.NarrowWithSaturation(lower >> 16, upper >> 16);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> ToSignedBytes(Vector128<short> lower, Vector128<short> upper)
+    {
+        const int shift = ConstantBits + Pass1Bits + 3 - 16;
+        if (AdvSimd.IsSupported)
+        {
+            return AdvSimd.ShiftRightArithmeticRoundedNarrowingSaturateUpper(AdvSimd.ShiftRightArithmeticRoundedNarrowingSaturateLower(lower, shift), upper, shift).AsByte();
+        }
+        var half = Vector128.Create((short)(1 << (shift - 1)));
+        return Vector128.NarrowWithSaturation((lower + half) >> shift, (upper + half) >> shift).AsByte();
+    }
+
+    // The transform of eight columns at once, which then become the rows. The factors are cosines, and sums of them.
+    // This is not inlined: the JIT has a limit for the variables of a method, and beyond it, all vectors would stay in memory.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Pass<TFrequencies, TPass>(ref InlineArray8<Vector128<short>> rows) where TFrequencies : struct, IFrequencies where TPass : struct, IPass
+    {
+        var (r0, r1, r2, r3) = (rows[0], rows[1], rows[2], rows[3]);
+        Vector128<short> r4 = default, r5 = default, r6 = default, r7 = default;
+        if (TFrequencies.HasHigh)
+        {
+            (r4, r5, r6, r7) = (rows[4], rows[5], rows[6], rows[7]);
+        }
+
         // The even rows. The sum of two rows needs 17 bits, so it is made after the multiplication by 1.
         var (sumL, sumU) = Vector128Helper.MultiplyAdd(r0, r4, 1 << ConstantBits, 1 << ConstantBits);
         var (differenceL, differenceU) = TFrequencies.HasHigh ? Vector128Helper.MultiplyAdd(r0, r4, 1 << ConstantBits, -(1 << ConstantBits)) : (sumL, sumU);
@@ -172,14 +213,18 @@ internal static class JpegInverseTransform
             (o3L, o3U) = (o3L + p3L, o3U + p3U);
         }
 
-        r0 = Round(e0L + o3L, e0U + o3U, shift);
-        r7 = Round(e0L - o3L, e0U - o3U, shift);
-        r1 = Round(e1L + o2L, e1U + o2U, shift);
-        r6 = Round(e1L - o2L, e1U - o2U, shift);
-        r2 = Round(e2L + o1L, e2U + o1U, shift);
-        r5 = Round(e2L - o1L, e2U - o1U, shift);
-        r3 = Round(e3L + o0L, e3U + o0U, shift);
-        r4 = Round(e3L - o0L, e3U - o0U, shift);
+        r0 = TPass.Narrow(e0L + o3L, e0U + o3U);
+        r7 = TPass.Narrow(e0L - o3L, e0U - o3U);
+        r1 = TPass.Narrow(e1L + o2L, e1U + o2U);
+        r6 = TPass.Narrow(e1L - o2L, e1U - o2U);
+        r2 = TPass.Narrow(e2L + o1L, e2U + o1U);
+        r5 = TPass.Narrow(e2L - o1L, e2U - o1U);
+        r3 = TPass.Narrow(e3L + o0L, e3U + o0U);
+        r4 = TPass.Narrow(e3L - o0L, e3U - o0U);
+
+        Vector128Helper.Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        (rows[0], rows[1], rows[2], rows[3]) = (r0, r1, r2, r3);
+        (rows[4], rows[5], rows[6], rows[7]) = (r4, r5, r6, r7);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

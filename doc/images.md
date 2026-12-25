@@ -159,9 +159,9 @@ Images of 2048 × 1365 pixels on an Apple M4 Pro with one thread, beside SkiaSha
 
 | Task | XenoAtom.Drawing | SkiaSharp | Ratio |
 | :--- | ---: | ---: | ---: |
-| Decode a JPEG | 5.1 ms | 3.4 ms | 1.5 |
+| Decode a JPEG | 4.5 ms | 3.3 ms | 1.4 |
 | Decode a JPEG at 1/4 of its size | 2.3 ms | | |
-| Decode a JPEG with Display P3 to sRGB | 14.1 ms | 24.1 ms | 0.6 |
+| Decode a JPEG with Display P3 to sRGB | 13.6 ms | 23.3 ms | 0.6 |
 | Decode a PNG, photo | 16.1 ms | 13.6 ms | 1.2 |
 | Decode a PNG, screenshot | 2.8 ms | 3.6 ms | 0.8 |
 | Encode a JPEG | 9.2 ms | 9.0 ms | 1.0 |

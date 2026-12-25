@@ -166,6 +166,66 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void InverseTransform_HasTheBitsOfLibjpeg()
+    {
+        // The factors of the coefficients 0 to 7 for the first four results. The last four have the other sign for the odd ones.
+        int[][] constants =
+        [
+            [8192, 11363, 10703, 9633, 8192, 6437, 4433, 2260],
+            [8192, 9633, 4433, -2259, -8192, -11362, -10704, -6436],
+            [8192, 6437, -4433, -11362, -8192, 2261, 10704, 9633],
+            [8192, 2260, -10703, -6436, 8192, 9633, -4433, -11363],
+        ];
+        var random = new Random(7);
+        var samples = new byte[64];
+        for (var i = 0; i < 20_000; i++)
+        {
+            // Usual sizes, any numbers, and the largest ones with the signs that give the largest sums.
+            var (isLow, kind, target) = (i % 2 == 0, i / 2 % 3, random.Next(64));
+            var coefficients = new short[64];
+            var factors = new short[64];
+            for (var j = 0; j < 64; j++)
+            {
+                var (row, column) = (j / 8, j % 8);
+                factors[j] = (short)(kind == 0 ? random.Next(1, 100) : 1);
+                if (!isLow || (row < 4 && column < 4))
+                {
+                    coefficients[j] = kind switch
+                    {
+                        0 => (short)random.Next(-20, 21),
+                        1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                        _ => Get(target / 8, row) * Get(target % 8, column) > 0 ? short.MaxValue : short.MinValue,
+                    };
+                }
+            }
+
+            JpegInverseTransform.Transform(coefficients, factors, isLow ? 9 : 63, 8, samples, 8);
+
+            var columns = new long[64];
+            for (var j = 0; j < 64; j++)
+            {
+                var sum = 0L;
+                for (var k = 0; k < 8; k++)
+                {
+                    sum += (long)Get(j / 8, k) * (short)(coefficients[k * 8 + j % 8] * factors[k * 8 + j % 8]);
+                }
+                columns[j] = Math.Clamp((sum + (1 << 10)) >> 11, short.MinValue, short.MaxValue);
+            }
+            for (var j = 0; j < 64; j++)
+            {
+                var sum = 0L;
+                for (var k = 0; k < 8; k++)
+                {
+                    sum += Get(j % 8, k) * columns[j / 8 * 8 + k];
+                }
+                Assert.AreEqual(Math.Clamp(((sum + (1 << 17)) >> 18) + 128, 0, 255), samples[j], $"Block {i}, sample {j}");
+            }
+        }
+
+        int Get(int result, int coefficient) => result < 4 ? constants[result][coefficient] : constants[7 - result][coefficient] * (coefficient % 2 == 0 ? 1 : -1);
+    }
+
+    [TestMethod]
     public void InverseTransform_StaysInItsArea()
     {
         // Any numbers, also those that no encoder writes. The bytes between the rows stay.

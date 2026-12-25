@@ -95,9 +95,9 @@ Apple M4 Pro, .NET 11, one thread, images of 2048 × 1365 pixels. SkiaSharp 4.15
 
 | Task | Here | SkiaSharp | Ratio | ImageSharp |
 | :--- | ---: | ---: | ---: | ---: |
-| Decode a JPEG | 5.1 | 3.4 | 1.51 | 12.0 |
+| Decode a JPEG | 4.5 | 3.3 | 1.37 | 12.0 |
 | Decode a JPEG at 1/4 of its size | 2.3 | | | |
-| Decode a JPEG with Display P3 to sRGB | 14.1 | 24.1 | 0.59 | |
+| Decode a JPEG with Display P3 to sRGB | 13.6 | 23.3 | 0.58 | |
 | Decode a PNG, photo | 16.1 | 13.6 | 1.19 | 21.9 |
 | Decode a PNG, screenshot | 2.8 | 3.6 | 0.77 | 2.6 |
 | Encode a JPEG | 9.2 | 9.0 | 1.02 | 28.5 |
@@ -110,8 +110,9 @@ Apple M4 Pro, .NET 11, one thread, images of 2048 × 1365 pixels. SkiaSharp 4.15
 
 Files: a JPEG of the photo has 255,536 bytes (SkiaSharp 231,721, with Huffman codes made for the file), a PNG 2,569,781 (2,552,999), and the window 174,859 (177,901).
 
-- Real photos: 3072 × 2048 pixels without subsampling take 22.7 ms (SkiaSharp 20.3), a progressive file 75 ms (55).
+- Real photos: 3072 × 2048 pixels without subsampling take 20.8 ms (SkiaSharp 21.0), a progressive file 76 ms (55).
 - A decoded bitmap allocates its pixels and at most 23 KB. All other buffers come from the shared pool.
+- Of the 4.5 ms for a JPEG, the bits take 1.6, the inverse transform 1.0, and enlarging and converting the colors 1.5. The transform took 1.7 before: both passes in one method had more variables than the JIT allows (512), so it kept all vectors in memory. Each pass is a method of its own now. The rest is spread over all instructions.
 - Half floats are read two pixels at a time. Loading one pixel into a part of a register made each wait for the one before: 3.6 against 0.7 ns per pixel.
 
 ## Not in this plan
