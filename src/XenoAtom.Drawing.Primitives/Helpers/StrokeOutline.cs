@@ -330,7 +330,8 @@ internal partial struct StrokeOutline
             to = -to;
         }
 
-        var cos1 = 1 + SizeF64.Dot(_tangent, tangent);
+        // 1 + the cosine of the turn. The sum of both directions keeps its digits when they are nearly opposite, and the dot product does not.
+        var cos1 = (_tangent + tangent).LengthSquared * 0.5;
         if (_join == LineJoin.Miter && cos1 >= _miterCos)
         {
             var corner = _point + (from + to) * (1 / cos1);

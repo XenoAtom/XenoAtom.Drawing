@@ -318,6 +318,22 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    [DataRow(1e-2)]
+    [DataRow(1e-3)]
+    [DataRow(1e-4)]
+    [DataRow(1e-5)]
+    public void LongMiters_ReachTheirCorner(double halfAngle)
+    {
+        // Two lines that come to the origin from the left, one above and one below. The corner is on the axis.
+        var way = new PointF64(-1000 * Math.Cos(halfAngle), 1000 * Math.Sin(halfAngle));
+        var path = new PathBuilder().MoveTo(way).LineTo(new(0, 0)).LineTo(new(way.X, -way.Y)).Build();
+        var outline = GetOutline(path, new Stroke(20) { MiterLimit = 1e6 }).Single;
+        var tip = outline.MaxBy(p => p.X);
+        Assert.AreEqual(10 / Math.Sin(halfAngle), tip.X, Tolerance / 100);
+        Assert.AreEqual(0, tip.Y, Tolerance / 100);
+    }
+
+    [TestMethod]
     public void Outline_CanBeAPath()
     {
         var path = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();

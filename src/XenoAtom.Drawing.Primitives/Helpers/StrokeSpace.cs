@@ -67,7 +67,7 @@ internal struct StrokeSpace
         space.Scale = scale;
         space.Radius = stroke.Width * 0.5 * scale;
 
-        // Also with the longest miter, which is not longer than a million times the radius.
+        // Also with the longest miter, which is about a million times the radius.
         var bounds = RectF64.FromPoints(points);
         if (!bounds.IsFinite)
         {
