@@ -57,7 +57,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
+    /// <returns>The value. If the numbers and their difference are finite, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PointF64 Lerp(PointF64 from, PointF64 to, double amount)
     {

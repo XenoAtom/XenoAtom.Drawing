@@ -35,14 +35,14 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 
 ## Rules
 
-**Points and sizes.** `point - point` is a size, `point + size` is a point, and two points cannot be added.
+**Points and sizes.** `point - point` is a size, `point + size` is a point, and two points cannot be added. `IsEmpty` of a size asks for an area: a horizontal way has none, and is not zero. Compare it with `SizeF64.Zero`.
 
 **Rectangles**
 
 - The constructor takes four edges, or a corner and a size. `FromSize` takes a corner, a width and a height as numbers.
 - The left and the top edge belong to a rectangle, the right and the bottom edge do not. So rectangles side by side share no point.
 - A rectangle without a width or a height is empty: it contains nothing, and `Union` ignores it. The bounds of a horizontal line are such a rectangle. To collect bounds, use `RectF64.FromPoints` with all points, or `PointF64.Min` and `PointF64.Max`.
-- `RoundOut` gives all pixels that a rectangle touches. A cast to `Rect32` cuts the digits off.
+- `RoundOut` gives all pixels that a rectangle touches, up to ±2³⁰. A cast to `Rect32` cuts the digits off.
 - The radii of a `RoundedRectF64` shrink together when they do not fit, so a huge radius gives a pill.
 
 **Matrices**
@@ -50,7 +50,7 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 - `first * second` does `first` first, as in `System.Numerics`.
 - `default(Matrix3x2F64)` is not the identity. It moves every point to the origin. Start with `Matrix3x2F64.Identity`.
 - A rotation takes radians. With y pointing down, a positive angle turns clockwise.
-- `TryInvert` returns `false` when a matrix makes a line or a point of the plane. A tiny scale does not.
+- `TryInvert` returns `false` when a matrix makes a line or a point of the plane, or when a number is not finite. A tiny scale has an inverse.
 
 **Colors**
 
@@ -62,7 +62,7 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 
 **Special numbers.** No method hangs or throws because a number is `NaN`, infinite or huge, and the documentation of each method says what it gives. A rectangle with an edge of `NaN` is empty. `==` never finds `NaN` equal, but `Equals` does, as for `double`.
 
-**Text.** `ToString` and `Parse` are the same in every culture, and `Parse` reads back every bit that `ToString` wrote. A point is `1.5, 2`, a color is `#336699`, or `color(srgb-linear 0.5 0.25 1.5)` when 8 bits are not enough.
+**Text.** `ToString` and `Parse` are the same in every culture, and `Parse` gives back a value equal to the one that `ToString` wrote. A point is `1.5, 2`, a color is `#336699`, or `color(srgb-linear 0.5 0.25 1.5)` when 8 bits are not enough.
 
 ## Fast code
 
@@ -75,6 +75,8 @@ RectF64 bounds = RectF64.FromPoints(points);
 Color.FromSrgb(colors8, colors);           // ColorRgba8 to Color
 Color.ToSrgb(colors, colors8);             // Color to ColorRgba8
 ```
+
+- A result must not overlap with its source, except for `PointF64` to `PointF64` in place. The methods throw when it does, or when it is too short.
 
 - A span of values is a span of their numbers, in the order of the constructor and without a gap. `MemoryMarshal.Cast<byte, ColorRgba8>` makes colors of the bytes of an image, and `MemoryMarshal.Cast<PointF32, float>` makes numbers for a GPU.
 

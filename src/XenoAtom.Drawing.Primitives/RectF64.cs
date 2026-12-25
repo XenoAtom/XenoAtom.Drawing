@@ -285,7 +285,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The rectangle. With finite numbers, it is exact at both ends, and when both rectangles are equal.</returns>
+    /// <returns>The rectangle. If the numbers and their difference are finite, it is exact at both ends, and when both rectangles are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static RectF64 Lerp(RectF64 from, RectF64 to, double amount) => new(VectorHelper.Lerp(from._topLeft, to._topLeft, amount), VectorHelper.Lerp(from._bottomRight, to._bottomRight, amount));
 

@@ -54,6 +54,8 @@ internal static class ColorSpaces
 
     public static (double R, double G, double B) FromHsl(double hue, double saturation, double lightness)
     {
+        // Beside a huge hue, the offsets of the channels would be lost.
+        hue %= 360;
         var amplitude = saturation * Math.Min(lightness, 1 - lightness);
         return FromSrgb(Channel(0), Channel(8), Channel(4));
 
