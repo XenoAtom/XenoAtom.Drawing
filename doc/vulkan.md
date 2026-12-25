@@ -70,7 +70,7 @@ A `TextureImage` is a texture of the application as an image, for a 3D view, a v
 ```csharp
 var view = new TextureImage(sceneTexture, BitmapAlpha.Opaque);
 recorder.DrawImage(view, new RectF64(0, 0, 640, 360));
-recorder.FillEllipse(new RectF64(660, 0, 860, 200), new ImagePaint(view));
+recorder.FillEllipse(new RectF64(660, 0, 860, 200), new ImagePattern(view));
 
 // For each frame, with the same picture
 commands.Begin();

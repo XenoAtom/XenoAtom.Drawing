@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>What an <see cref="ImagePaint"/> shows outside of its image.</summary>
+/// <summary>What an <see cref="ImagePattern"/> shows outside of its image.</summary>
 public enum ImageTile
 {
     /// <summary>The border of the image goes on.</summary>

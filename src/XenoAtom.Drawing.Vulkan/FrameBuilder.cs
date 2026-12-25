@@ -370,7 +370,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         var index = command.IsImage ? AddImage(content, command, transform)
-            : content.GetSource(command) is ImagePaint image ? AddPaint(image, transform)
+            : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
             : Paints.Add(content.GetSource(command), transform);
         if (Paints.IsFull)
         {

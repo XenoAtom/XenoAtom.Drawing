@@ -6,33 +6,33 @@ using System.Diagnostics;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>An image that fills a shape or a stroke: a pattern, or a photo in a circle.</summary>
+/// <summary>An image that fills a shape or a stroke, again and again or once, such as a photo in a circle.</summary>
 /// <remarks>
 /// <para>
 /// A pixel of the image is one unit of the shape, and the image begins at the origin. <see cref="Transform"/> changes both. To draw an image
 /// into a rectangle, <see cref="PictureRecorder.DrawImage(ImageSource, RectF64)"/> is simpler.
 /// </para>
-/// <para>The paint never changes, but the pixels of a <see cref="WritableBitmap"/> can. They are the ones when a renderer draws the picture.</para>
+/// <para>The pattern never changes, but the pixels of a <see cref="WritableBitmap"/> can. They are the ones when a renderer draws the picture.</para>
 /// </remarks>
 /// <example>
 /// <code>
-/// // A pattern
-/// recorder.FillRect(new RectF64(0, 0, 800, 600), new ImagePaint(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+/// // Paper that repeats
+/// recorder.FillRect(new RectF64(0, 0, 800, 600), new ImagePattern(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
 ///
 /// // A photo of 400 × 400 pixels in a circle of 100 units
-/// recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePaint(photo)
+/// recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 /// {
 ///     Transform = Matrix3x2F64.CreateScale(0.25) * Matrix3x2F64.CreateTranslation(20, 20),
 /// });
 /// </code>
 /// </example>
 [DebuggerDisplay("{Image}, {TileX}, {TileY}, {Filter}")]
-public sealed class ImagePaint : PaintSource
+public sealed class ImagePattern : PaintSource
 {
-    /// <summary>Creates a paint with the colors of an image.</summary>
+    /// <summary>Creates a pattern with the pixels of an image.</summary>
     /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
-    public ImagePaint(ImageSource image)
+    public ImagePattern(ImageSource image)
     {
         ArgumentNullException.ThrowIfNull(image);
         Image = image;

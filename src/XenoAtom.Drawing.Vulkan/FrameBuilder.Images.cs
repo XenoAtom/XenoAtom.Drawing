@@ -40,13 +40,13 @@ internal sealed partial class FrameBuilder
 
     // Whether there was no memory for the image of a command when the frame was built before.
     private bool HasFailed(in PictureContent content, in PictureCommand command)
-        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePaint)?.Image) is { } image && _images.HasFailed(GetDrawable(image));
+        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { } image && _images.HasFailed(GetDrawable(image));
 
-    private int AddPaint(ImagePaint paint, in Matrix3x2F64 transform)
+    private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
-        ref readonly var image = ref GetImage(paint.Image);
-        var matrix = (paint.Transform * transform).TryInvert(out var toImage) ? toImage : s_noMatrix;
-        return Add(image, [AsPaint(GpuImage.Create(image, paint.Image, new(PointF64.Zero, paint.Image.Size), matrix, paint.Filter, paint.TileX, paint.TileY, Paints.Target))], 0);
+        ref readonly var image = ref GetImage(pattern.Image);
+        var matrix = (pattern.Transform * transform).TryInvert(out var toImage) ? toImage : s_noMatrix;
+        return Add(image, [AsPaint(GpuImage.Create(image, pattern.Image, new(PointF64.Zero, pattern.Image.Size), matrix, pattern.Filter, pattern.TileX, pattern.TileY, Paints.Target))], 0);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)

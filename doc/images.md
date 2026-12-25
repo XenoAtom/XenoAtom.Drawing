@@ -136,14 +136,14 @@ No line can be seen between the parts, also if the image is turned.
 
 ### Patterns, and images in other shapes
 
-An `ImagePaint` is a [paint](paints.md) for any shape and any stroke:
+An `ImagePattern` fills any shape and any stroke. It becomes a [paint](paints.md) by itself, as a gradient does:
 
 ```csharp
-// A pattern
-recorder.FillRect(new RectF64(0, 0, 800, 600), new ImagePaint(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+// Paper that repeats
+recorder.FillRect(new RectF64(0, 0, 800, 600), new ImagePattern(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
 
 // A photo of 400 × 400 pixels in a circle of 100 units
-recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePaint(photo)
+recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 {
     Transform = Matrix3x2F64.CreateScale(0.25) * Matrix3x2F64.CreateTranslation(20, 20),
 });
@@ -170,7 +170,7 @@ Pixels that the GPU makes, such as a 3D view, need no bitmap: see [Textures of t
 
 - A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
 - A `Scale` that is not above 0, and an `Opacity` of 0 or `NaN`.
-- An `ImagePaint` or a call with a matrix that is not finite.
+- An `ImagePattern` or a call with a matrix that is not finite.
 
 Huge numbers draw something finite: an image that is much smaller than a pixel is one color. An `ImageFilter` or an `ImageTile` that does not exist counts as the default.
 

@@ -93,7 +93,7 @@ public sealed class TextureImageTests
             var recorder = new PictureRecorder();
             recorder.DrawImage(image, new(0, 0, 60, 40), new() { Center = new(10, 10, 30, 20) });
             recorder.DrawImage(other, new(0, 0, Width, 10));
-            recorder.FillEllipse(new(5, 5, 60, 45), new ImagePaint(image) { TileX = ImageTile.Mirror, Transform = Matrix3x2F64.CreateRotation(1) });
+            recorder.FillEllipse(new(5, 5, 60, 45), new ImagePattern(image) { TileX = ImageTile.Mirror, Transform = Matrix3x2F64.CreateRotation(1) });
             recorder.DrawImage(image, new(3, 3, 43, 43), new() { Filter = ImageFilter.Cubic, Opacity = 0.5f });
             return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
         }

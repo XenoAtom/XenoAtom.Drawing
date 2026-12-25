@@ -150,7 +150,7 @@ public sealed class ImageRenderingTests
         {
             var (format, alpha) = s_formats[i % s_formats.Length];
             var bitmap = CreateImage(i, CreateSize(random), format, alpha);
-            var image = new ImagePaint(bitmap)
+            var image = new ImagePattern(bitmap)
             {
                 Transform = CreateMatrix(random, random.NextInt(3)),
                 TileX = (ImageTile)random.NextInt(4),
@@ -182,10 +182,10 @@ public sealed class ImageRenderingTests
         var other = CreateImage(1, new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         Assert.AreEqual((1, 0), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60))));
         Assert.AreEqual((1, 0), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60), new() { Center = new(10, 10, 20, 20) })));
-        Assert.AreEqual((1, 0), Count(recorder => recorder.FillRect(new(10, 10, 60, 60), new ImagePaint(opaque) { TileX = ImageTile.Repeat })));
+        Assert.AreEqual((1, 0), Count(recorder => recorder.FillRect(new(10, 10, 60, 60), new ImagePattern(opaque) { TileX = ImageTile.Repeat })));
         Assert.AreEqual((0, 1), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60), new() { Opacity = 0.5f })));
         Assert.AreEqual((0, 1), Count(recorder => recorder.DrawImage(other, new(10, 10, 60, 60))));
-        Assert.AreEqual((0, 1), Count(recorder => recorder.FillRect(new(10, 10, 60, 60), new ImagePaint(opaque) { TileX = ImageTile.None })));
+        Assert.AreEqual((0, 1), Count(recorder => recorder.FillRect(new(10, 10, 60, 60), new ImagePattern(opaque) { TileX = ImageTile.None })));
 
         (int Solids, int Others) Count(Action<PictureRecorder> draw)
         {
@@ -215,13 +215,13 @@ public sealed class ImageRenderingTests
                     recorder.FillRect(rect, Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1)));
                     break;
                 case 1:
-                    recorder.FillEllipse(rect, new ImagePaint(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror });
+                    recorder.FillEllipse(rect, new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror });
                     break;
                 case 2:
                     recorder.DrawImage(image, rect, new() { Center = new(3, 3, 20, 6) });
                     break;
                 case 3:
-                    recorder.Fill(new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).Close().Build(), new ImagePaint(image));
+                    recorder.Fill(new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).Close().Build(), new ImagePattern(image));
                     break;
                 default:
                     recorder.DrawImage(image, rect);
@@ -316,7 +316,7 @@ public sealed class ImageRenderingTests
                 var rect = j % 5 == 0 ? s_all : CreateRect();
                 if (isPaint)
                 {
-                    recorder.FillRect(rect, new ImagePaint(image)
+                    recorder.FillRect(rect, new ImagePattern(image)
                     {
                         Transform = new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()),
                         TileX = (ImageTile)(random.NextInt(8) - 1), TileY = (ImageTile)(random.NextInt(8) - 1), Filter = (ImageFilter)(random.NextInt(8) - 1),
@@ -431,7 +431,7 @@ public sealed class ImageRenderingTests
         using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures);
         var images = Enumerable.Range(0, 10).Select(i => CreateImage(i, new(100 + i * 40, 30), BitmapFormat.Rgba8Srgb, i % 2 == 0 ? BitmapAlpha.Opaque : BitmapAlpha.Straight)).ToArray();
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
-        var paints = images.Select(image => new ImagePaint(image) { TileX = ImageTile.Repeat }).ToArray();
+        var paints = images.Select(image => new ImagePattern(image) { TileX = ImageTile.Repeat }).ToArray();
         var recorder = new PictureRecorder();
         using var commands = GpuTarget.Device.CreateCommandBuffer();
         DrawFrames(100);

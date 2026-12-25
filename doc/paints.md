@@ -1,6 +1,6 @@
 # Paints: colors, gradients and images
 
-A `Paint` is what fills a shape or a stroke. It is a color, or it refers to a source of colors: a gradient or an `ImagePaint`. Colors and sources become a paint by themselves:
+A `Paint` is what fills a shape or a stroke. It is a color, or it refers to a source of colors: a gradient or an `ImagePattern`. Colors and sources become a paint by themselves:
 
 ```csharp
 recorder.FillRect(card, Colors.SteelBlue);
@@ -51,10 +51,10 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
 
 ## Images
 
-An `ImagePaint` fills a shape with an image, once or as a pattern. See [Images](images.md#patterns-and-images-in-other-shapes).
+An `ImagePattern` fills a shape with an image, once or as a pattern. See [Images](images.md#patterns-and-images-in-other-shapes).
 
 ```csharp
-recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new ImagePaint(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new ImagePattern(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
 ```
 
 ## What is mixed
