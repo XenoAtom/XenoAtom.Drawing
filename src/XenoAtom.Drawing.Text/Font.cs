@@ -49,10 +49,7 @@ public sealed class Font : IEquatable<Font>
     private Font(FontFace face, double size, FontVariation[] variations, FontFeature[] features)
     {
         ArgumentNullException.ThrowIfNull(face);
-        if (!(size > 0 && double.IsFinite(size)))
-        {
-            throw new ArgumentOutOfRangeException(nameof(size), size, "The size of a font must be a finite number above 0.");
-        }
+        ThrowIfNotASize(size);
 
         Face = face;
         Size = size;
@@ -75,6 +72,9 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Gets the measures for a line of text, in the unit of <see cref="Size"/>.</summary>
     public FontMetrics Metrics => Instance.UnitMetrics.Scale(Size);
+
+    /// <summary>Gets the weight, the slant and the width at the places of the axes.</summary>
+    internal FontStyle Style => Instance.ReadStyle();
 
     /// <summary>Gets the face at the places of its axes.</summary>
     internal FontInstance Instance { get; }
@@ -132,6 +132,14 @@ public sealed class Font : IEquatable<Font>
             text += $", {feature}";
         }
         return text;
+    }
+
+    internal static void ThrowIfNotASize(double size)
+    {
+        if (!(size > 0 && double.IsFinite(size)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), size, "The size of a font must be a finite number above 0.");
+        }
     }
 
     /// <summary>Sorts by the tag and keeps the last value of each one, so that two lists that mean the same are equal.</summary>

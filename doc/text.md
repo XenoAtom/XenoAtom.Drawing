@@ -14,12 +14,23 @@ double line = font.Metrics.LineHeight; // from one baseline to the next one
 bool hasOmega = face.HasCharacter('Ω');
 ```
 
+`FontCollection` finds a font by its name:
+
+```csharp
+var fonts = FontCollection.Combine(FontCollection.FromFolder("fonts"), FontCollection.System);
+if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bold))
+{
+    // ...
+}
+```
+
 ## The types
 
 | Type | What it is |
 | :--- | :--- |
 | `FontFace` | A font of a file, a stream or memory, without a size. It has the names, the style, the characters and the axes |
 | `Font` | A face with a size, places on the axes and features |
+| `FontCollection` | The fonts of the system, of a folder or of your own faces, found by family and style |
 | `FontMetrics` | The measures of a `Font` for a line: ascent, descent, height of small and capital letters, underline |
 | `FontStyle` | Weight, slant and width. The default value is the regular font |
 | `FontVariation` | A place on an axis of a variable font, such as `wght` 650 |
@@ -44,6 +55,15 @@ bool hasOmega = face.HasCharacter('Ω');
 - The axis `opsz` is for forms that are made for a size, such as more open letters in small text. It follows the size of the font, unless you choose a place on it.
 - When an axis or a feature is there twice, the last one counts.
 - Two fonts with the same values are equal.
+
+**Collections**
+
+- `FontCollection.System` reads the names of all installed fonts when it is used for the first time. That takes some tenths of a second, so an application that shows text at its start can do it on another thread. It does not see fonts that are installed later.
+- Installed fonts are different on each computer, and a container of Linux often has none. An application that must look the same everywhere brings its fonts and uses `FromFolder` or `FromFaces`.
+- In `Combine`, the first collection that has the family gives the font.
+- The name of a family can be in any language that the font has, and in upper or lower case. `system-ui`, `sans-serif`, `serif`, `monospace` and `emoji` give a usual font of that kind.
+- The style is matched as in CSS: the width counts first, then the slant, then the weight. A variable font gets its axes `wght`, `wdth`, `slnt` and `ital` set. A font without a bold or italic face stays as it is: no style is imitated. `font.Face.Style` says what a face is.
+- Fonts that cannot be drawn are left out. One of them is PingFang, the Chinese font of new versions of macOS, whose outlines are in a format of Apple.
 
 **Lines of Thai, Lao, Khmer and Burmese**
 

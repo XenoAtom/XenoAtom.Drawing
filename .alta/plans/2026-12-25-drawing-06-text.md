@@ -31,7 +31,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 - [x] Bidirectional algorithm (UAX #9). All 582,553 test lines of Unicode pass.
 - [x] Line breaking (UAX #14), with all 19,346 test lines. Grapheme and word boundaries (UAX #29), with their tests. Thai, Lao, Khmer and Burmese need a dictionary: until there is one, they break between clusters, and the docs say it.
 - [x] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Its key has everything that changes the result: the font instance, the features, the language, and the text around.
-- [ ] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
+- [x] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
 - [ ] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
 - [ ] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
 - [x] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
@@ -90,6 +90,31 @@ The time grows with the length only. Tests check it with a million characters of
 - A place can be marked as safe although it is not, in text that nobody writes: broken syllables of Devanagari that are exactly 15 apart, and half a flag before a variation selector and another half. So `TextLayout` takes the width of what it cut, and does not assume it.
 
 **Deviation:** Alpine needs no HarfBuzz of the system. The package `HarfBuzzSharp.NativeAssets.Linux` has binaries for musl too.
+
+### Results: finding fonts
+
+`FontCollection` is public: `System`, `FromFolder`, `FromFaces`, `Combine`, `Empty`, `GetFamilyNames` and `TryGetFont`. `FindFallback` is internal until `TextLayout` uses it, because it needs a `TextShaper`. The code is in `src/XenoAtom.Drawing.Text/Matching/`.
+
+**Where the fonts of the system come from**
+
+- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`.
+- **Windows:** the folders of the system and of the user, and the files that the registry names elsewhere.
+- **macOS:** three folders and Core Text together. Core Text does not name the fonts of the user interface, and the folders do not have the fonts that macOS downloads.
+
+A font without outlines or bitmaps that HarfBuzz reads is left out, such as the PingFang of macOS 27 with its table `hvgl`. So is the font of last resort, which claims to have every character. Files are sorted, so that the same fonts give the same answers. A font of a file is only in memory while somebody uses it.
+
+**How a fallback is chosen**
+
+1. The look comes first, with the rules of UTS #51: text or emoji.
+2. Then come lists of families that the systems have for each script. For Han, the language chooses between Chinese (simplified, traditional, Hong Kong), Japanese and Korean. Without a language it is simplified Chinese.
+3. Then come all fonts that have the characters, those with the nearest style first. At most eight of them are shaped.
+4. A font is only taken when the shaped text has no missing glyph, and when an emoji sequence is one glyph. When no font has the sequence, one that shows its parts is taken.
+
+A character for private use gets no fallback, as in CSS: each font has another picture for it.
+
+**Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 0.3 s, and 0.05 to 0.14 s with NativeAOT. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayout` should remember the answers.
+
+**Not in it:** bold and italic are not imitated, and fonts that are installed later are not seen.
 
 ## Second part: from glyphs to pixels
 

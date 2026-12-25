@@ -27,6 +27,8 @@ public sealed unsafe class FontFace
     private static readonly OpenTypeTag s_opticalSize = new("opsz");
     private static readonly OpenTypeTag s_tracking = new("trak");
 
+    private static readonly OpenTypeTag[] s_glyphTables = [new("glyf"), new("CFF"), new("CFF2"), new("CBDT"), new("sbix")];
+
     private readonly hb_face_t _face;
     private readonly FontAxis[] _axes;
     private readonly bool _hasTracking;
@@ -190,6 +192,36 @@ public sealed unsafe class FontFace
     /// <summary>Returns <see cref="FullName"/>.</summary>
     public override string ToString() => FullName;
 
+    /// <summary>Gets whether glyphs of the font have colors of their own, as layers or as bitmaps.</summary>
+    internal bool HasColor
+    {
+        get
+        {
+            var hasColor = hb_ot_color_has_paint(_face) != 0 || hb_ot_color_has_layers(_face) != 0 || hb_ot_color_has_png(_face) != 0;
+            GC.KeepAlive(this);
+            return hasColor;
+        }
+    }
+
+    /// <summary>
+    /// Gets whether the font has glyphs of a format that can be drawn. The Chinese font of macOS has its outlines in a table <c>hvgl</c>, which
+    /// HarfBuzz does not read: its text would have a width and no picture.
+    /// </summary>
+    internal bool HasDrawableGlyphs
+    {
+        get
+        {
+            foreach (var tag in s_glyphTables)
+            {
+                if (HasTable(tag))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     /// <summary>Gets how many instances the face remembers, with those that nobody uses any more.</summary>
     internal int InstanceCount => _instances.Count;
 
@@ -271,7 +303,46 @@ public sealed unsafe class FontFace
         var table = hb_face_reference_table(_face, tag.Value);
         var hasTable = hb_blob_get_length(table) > 0;
         hb_blob_destroy(table);
+        GC.KeepAlive(this);
         return hasTable;
+    }
+
+    /// <summary>Reads the names of the family in all languages, also those that only old applications use.</summary>
+    internal string[] ReadFamilyNames()
+    {
+        var names = new UnsafeList<string>();
+        foreach (var entry in hb_ot_name_list_names(_face))
+        {
+            if (entry.name_id is hb_ot_name_id_t.HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY or hb_ot_name_id_t.HB_OT_NAME_ID_FONT_FAMILY or hb_ot_name_id_t.HB_OT_NAME_ID_WWS_FAMILY)
+            {
+                var name = GetName(entry.name_id, entry.language);
+                if (name.Length > 0 && !names.Contains(name))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+        GC.KeepAlive(this);
+        return names.ToArray();
+    }
+
+    /// <summary>Reads which groups of 256 characters the font has something of: one bit for each group.</summary>
+    internal ulong[] ReadPages()
+    {
+        var pages = new ulong[(0x110000 >> 8 >> 6) + 1];
+        var characters = hb_set_create();
+        hb_face_collect_unicodes(_face, characters);
+        var last = HB_SET_VALUE_INVALID;
+        while (hb_set_next_range(characters, out var first, ref last) != 0)
+        {
+            for (var page = first >> 8; page <= last >> 8 && page < 0x1100; page++)
+            {
+                pages[page >> 6] |= 1UL << (int)page;
+            }
+        }
+        hb_set_destroy(characters);
+        GC.KeepAlive(this);
+        return pages;
     }
 
     /// <summary>Reads a name in English, or in the first language that the font has.</summary>
