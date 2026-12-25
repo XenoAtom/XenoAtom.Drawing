@@ -37,13 +37,9 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        var visible = RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect);
-        if (visible.IsEmpty)
+        if (HasTiles(clip))
         {
-            return;
-        }
-        if (_clips[clip].TileClip != 0)
-        {
+            var visible = RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect);
             switch (GetCell(visible.RoundOut(), _clips[clip].TileClip))
             {
                 case ClipCell.Hidden:
