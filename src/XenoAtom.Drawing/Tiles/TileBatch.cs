@@ -355,7 +355,11 @@ internal sealed class TileBatch
             _path.Clear();
             if (job.Glyphs is { } glyphs)
             {
-                glyphs.TryGetOutline(job.Glyph, _path);
+                if (!glyphs.TryGetOutline(job.Glyph, _path))
+                {
+                    origin = default;
+                    return false;
+                }
                 var isFitted = job.IsFitted && new GlyphFit(glyphs, job.Matrix.M22).TryFit(_path, _fittedPath);
                 return _tiler.TryAdd(isFitted ? _fittedPath : _path, job.Matrix, job.View, Tiles, out origin);
             }

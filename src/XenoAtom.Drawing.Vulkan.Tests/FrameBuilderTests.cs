@@ -321,6 +321,62 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void KeptRun_RetriesAnImageThatDidNotFitInTheEdgeBuffer()
+    {
+        // The bars alone take more than the 24 edges of the frame. The square is drawn twice, so its run is kept.
+        var bars = new PathBuilder();
+        for (var x = 0; x < 1000; x += 50)
+        {
+            bars.AddRect(new(x, 0, x + 25, 1000));
+        }
+        var font = new InventedFont().Add(1, bars.Build()).Add(2, new PathBuilder().AddRect(new(0, 0, 500, 500)).Build());
+        var run = new GlyphRun(font, 20, [2], [new(10, 30)]);
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new(font, 20, [1], [new(50, 30)]), Colors.Red);
+        recorder.DrawGlyphs(run, Colors.Red);
+        recorder.DrawGlyphs(run, Colors.Blue);
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var builder = new FrameBuilder(cache, 192);
+        cache.BeginFrame();
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.IsTrue(cache.NewEdges.IsEmpty);
+        cache.OnAtlasWritten();
+
+        recorder.Clear();
+        recorder.DrawGlyphs(run, Colors.Red);
+        cache.BeginFrame();
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.IsFalse(cache.NewEdges.IsEmpty, "The square needs its edges, not the empty image of the last frame.");
+        Assert.AreNotEqual(0, builder.Instances.Count);
+    }
+
+    [TestMethod]
+    public void Glyphs_WithTheLastPaint_AreStillDrawn()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(10, 0), Colors.Red, Colors.Blue);
+        for (var i = 0; i < 15; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), gradient);
+        }
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 500)).Build());
+        recorder.DrawGlyphs(new(font, 20, [1, 1], [new(10, 30), new(30, 30)]), gradient);
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Red);
+
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var builder = new FrameBuilder(cache, 1024);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(16, builder.Draws.Count);
+            Assert.AreEqual(17, builder.Instances.Count);
+        }
+    }
+
+    [TestMethod]
     public void TextInsideOfPathClip_PaysNothingForIt()
     {
         var cache = new TileCache(new());

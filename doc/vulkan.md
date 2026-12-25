@@ -47,14 +47,16 @@ Another scale, another rotation, another stroke, or another path object with the
 
 Glyphs are kept once for all texts. They are found again by the `GlyphSource` object, the number of the glyph, its size on the screen and its place within a pixel. The renderer does not keep a font alive. There are two kinds:
 
-- **Small glyphs** are images: up to 64 pixels for the size of the font, in a text that is upright or turned by quarters. Their places are rounded, to quarters of a pixel along the line and to whole pixels across it. So a letter has four images at most, and all lines of a text look the same. If a text scrolls by parts of a pixel, its lines jump by a pixel, each at another moment. This is one more reason to round the scroll position.
+- **Small glyphs** are images: up to 64 pixels for the size of the font, in a text that is upright or turned by quarters. Their places are rounded, to quarters of a pixel along the line and to whole pixels across it. So a letter has four images at most for each size, orientation, fit and subpixel order, and all lines of a text look the same. If a text scrolls by parts of a pixel, its lines jump by a pixel, each at another moment. This is one more reason to round the scroll position.
 - **Larger glyphs, and the ones of a text with another rotation,** have tiles like a path, at their exact place.
 
-If a later frame draws the same `GlyphRun` object, moved by whole pixels, the renderer does not look at its glyphs again.
+**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and outlines as paths with a color or a gradient. An outline in another one is a clip. Small ones have their places rounded like the letters beside them. The alpha of the text makes them transparent. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
+
+When the same `GlyphRun` object comes back, the renderer can keep the list of its images and copy it on later frames, also after a move by whole pixels. This is for runs of up to 1,024 glyphs whose images all fit in the atlas.
 
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
-The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If they do not fit, the other glyphs are drawn with tiles, which looks the same. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
+The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 
@@ -107,14 +109,14 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 
 **Text** would have the same fault, so the renderer corrects the weight of glyphs. Black text on white and white text on black then look as in a browser. The renderer does not know what is below a text, and assumes the opposite of its color. For a text in a middle gray, that can be either, and nothing changes. `TextWeightCorrection` of the `RenderOptions` goes from 1, the default, to 0 for none. Only glyphs are corrected: a text that you convert to paths is thinner or bolder.
 
-**Small text.** At 12 pixels, an x of most fonts is between 6 and 7 pixels high, so its top edge would be gray and blurred. In upright text of less than 20 pixels, the renderer moves the heights of x and H to whole pixels, by 0.6 pixels at most. Up to 14 pixels they are whole. Then the change gets smaller, so that a text that grows does not jump at 20. The letters stand on whole pixels too, but their widths and places along the line stay as they are, so no line gets longer. Glyphs without these heights do not change, such as Chinese, Arabic or Devanagari ones. With `new RenderOptions { IsSmallTextFitted = false }`, all outlines are exact. Use it while the size of a small text is animated, because the heights change by whole pixels.
+**Small text.** At 12 pixels, an x of most fonts is between 6 and 7 pixels high, so its top edge would be gray and blurred. In upright text of 4 to 20 pixels, the renderer moves the heights of x and H to whole pixels, by 0.6 pixels at most. From 8 to 14 pixels they are whole. Toward both ends the change gets smaller, so that a text that grows does not jump there. The letters stand on whole pixels too, but their widths and places along the line stay as they are, so no line gets longer. Glyphs without these heights do not change, such as Chinese, Arabic or Devanagari ones. With `new RenderOptions { IsSmallTextFitted = false }`, all outlines are exact. Use it while the size of a small text is animated, because the heights change by whole pixels.
 
 **LCD text.** Each pixel of most screens has a red, a green and a blue part side by side. With `SubpixelOrder.Rgb` or `Bgr` in the `RenderOptions`, small text uses them, so it is sharper on a screen with few pixels, at the price of slightly colored edges. The default is gray text, because only the program knows its screen. Choose an order if both is true:
 
 - Everything below the text is opaque. A window without transparency is, once it is cleared with an opaque color.
 - The framebuffer goes to the screen as it is: not a texture that is drawn again at another size, or moved by parts of a pixel.
 
-A text is gray by itself if it is turned, slanted or larger than 64 pixels, if its colors are [converted](#colors-and-formats) or `IsPrecise` is set, or if the device has no `GraphicsFeatures.DualSourceBlend`. A letter that a clip cuts in the middle of a pixel is gray too.
+Text is gray if its baseline is not horizontal, if it is slanted or larger than 64 pixels, or if the device has no `GraphicsFeatures.DualSourceBlend`. It is also gray when drawn into a working target first, for [conversion](#colors-and-formats) or with `IsPrecise` on a non-float target. A letter that a clip cuts in the middle of a pixel is gray too.
 
 | Format of the target | What it gets | Linear light | Numbers of sRGB |
 | :--- | :--- | :--- | :--- |
@@ -134,6 +136,7 @@ Colors outside of sRGB, such as the ones of Display P3, stay as they are in a ta
 
 An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the exact area of the shape in it, up to half a step of 8 bits, with these exceptions:
 
+- Curves of paths and glyphs become short lines, a fifth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to 0.2.
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.
 - Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
 - Where the edge of a shape and the edge of a clip meet in one pixel, 16 samples say how much of the one is in the other. Their mean error is 0.02, and the largest 0.13. A clip that is a straight rectangle is exact, and so is a shape in a clip with the same path and matrix.
@@ -142,7 +145,7 @@ Two shapes that share an edge are blended one after the other, as in every rende
 
 ## Limits
 
-Shapes and numbers never make `Render` throw. Only an image that is not there does: a [texture of the application](#textures-of-the-application), or a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) with new pixels that the same thread still reads or writes. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
+Shapes and numbers never make `Render` throw. An image that is not there can: a [texture of the application](#textures-of-the-application), or a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) with new pixels that the same thread still reads or writes. An exception of a `GlyphSource` of your own reaches the caller too. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
