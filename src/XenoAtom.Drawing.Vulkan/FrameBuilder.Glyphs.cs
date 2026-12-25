@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -31,6 +32,7 @@ internal sealed partial class FrameBuilder
     private readonly int[] _seenRuns = new int[1 << 12];
     private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
     private int _keptGlyphs;
+    private UnsafeList<PictureCommand> _transparentCommands = new();
     private uint _textWeight;
     private GlyphLook _textLook;
 
@@ -299,9 +301,25 @@ internal sealed partial class FrameBuilder
     // One glyph with colors of its own. Its bitmap needs a paint, and the one of the text can be the last that has a place.
     private void AddPainting(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, int clip)
     {
-        if (!Paints.IsFull && _cache.Paintings.Get(source, glyph, content.GetTextColor(command)) is { } picture)
+        var textColor = content.GetTextColor(command);
+        if (Paints.IsFull || _cache.Paintings.Get(source, glyph, textColor) is not { } picture)
         {
-            AddPicture(picture, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), clip);
+            return;
+        }
+        var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
+        if (textColor.A >= 1)
+        {
+            AddPicture(picture, toPixels, clip);
+        }
+        else if (!RectF64.Intersect(toPixels.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        {
+            // Each part gets the opacity. No other picture is in a painting, so nothing else needs this list before the end.
+            _transparentCommands.Clear();
+            foreach (ref readonly var part in picture.Content.Commands)
+            {
+                _transparentCommands.Add(part.MultiplyOpacity(textColor.A));
+            }
+            Add(picture.Content with { Commands = _transparentCommands.AsSpan() }, toPixels, clip);
         }
     }
 

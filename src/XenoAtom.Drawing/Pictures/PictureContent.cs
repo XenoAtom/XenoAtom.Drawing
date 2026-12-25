@@ -88,6 +88,12 @@ internal readonly struct PictureCommand
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
         => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 4;
 
+    private PictureCommand(in PictureCommand command, float alpha)
+    {
+        this = command;
+        _color.W = alpha;
+    }
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
     public FillRule FillRule => (FillRule)(_kind >> 4);
@@ -109,6 +115,11 @@ internal readonly struct PictureCommand
 
     /// <summary>The opacity of the paint, or the alpha of its color.</summary>
     public float Opacity => Math.Abs(_color.W);
+
+    /// <summary>Gets the same command with a paint that is more transparent.</summary>
+    /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
+    public PictureCommand MultiplyOpacity(float opacity)
+        => new(this, HasSource ? Math.Min(_color.W * opacity, -Paint.MinAlpha) : _color.W * opacity); // A source stays one, whatever is left
 }
 
 /// <summary>What a clip hides.</summary>

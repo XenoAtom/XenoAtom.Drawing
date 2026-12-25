@@ -41,7 +41,7 @@ internal sealed class GlyphPainter : IGlyphPainter
     /// <summary>Records a glyph.</summary>
     /// <param name="source">What paints it.</param>
     /// <param name="glyph">Its number.</param>
-    /// <param name="textColor">The color of the text. The alpha of all other colors is multiplied with its alpha.</param>
+    /// <param name="textColor">The color of the text, without its alpha: a picture can be drawn with any opacity.</param>
     /// <param name="picture">The picture, in the space of the glyph.</param>
     /// <returns><c>false</c> if the glyph is not a painting, or if it needs something that this painter does not have.</returns>
     public bool TryRecord(GlyphSource source, uint glyph, Color textColor, [NotNullWhen(true)] out Picture? picture)
@@ -52,7 +52,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         _clips.Clear();
         _stops.Clear();
         _transforms.Add(Matrix3x2F64.Identity);
-        (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size) = (source.GetBounds(glyph), textColor, true, -1, false, 256);
+        (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, 256);
         picture = source.TryPaint(glyph, this) && _isComplete ? _recorder.Finish() : null;
         return picture is not null;
     }
@@ -169,7 +169,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         }
         using (ClipToOutline())
         {
-            _recorder.DrawImage(image, bitmap.Bounds, new() { Opacity = _textColor.A }, Transform);
+            _recorder.DrawImage(image, bitmap.Bounds, default, Transform);
         }
         Size += image.Pixels.Length;
     }
@@ -177,8 +177,7 @@ internal sealed class GlyphPainter : IGlyphPainter
     private Color GetColor(GlyphColor color)
     {
         HasTextColor |= color.IsTextColor;
-        var value = color.Resolve(_textColor);
-        return color.IsTextColor ? value : value.WithAlpha(value.A * _textColor.A);
+        return color.Resolve(_textColor);
     }
 
     private RecordingScope ClipToOutline()
