@@ -124,7 +124,9 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
             Encode(below);
             for (var i = 0; i < colors.Length; i++)
             {
-                colors[i] = Color.FromPremultiplied(colors[i] + below[i].ToPremultiplied() * (1 - colors[i].W)).ToLinear();
+                // Without an alpha, its byte can be anything in pixels that belong to somebody else.
+                var color = _alpha == BitmapAlpha.Opaque ? below[i].WithAlpha(1) : below[i];
+                colors[i] = Color.FromPremultiplied(colors[i] + color.ToPremultiplied() * (1 - colors[i].W)).ToLinear();
             }
         }
 

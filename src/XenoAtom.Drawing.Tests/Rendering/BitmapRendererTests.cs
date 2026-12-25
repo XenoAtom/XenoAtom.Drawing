@@ -94,6 +94,31 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void OpaquePixelsOfSomebodyElse_CanHaveAnyAlpha(BlendSpace blendSpace)
+    {
+        // Shared memory of a window often has a 0 there.
+        _recorder.FillEllipse(new(1, 1, 19, 15), Color.FromSrgb(10, 200, 30, 180));
+        byte[] expected = Draw(255), pixels = Draw(0);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var isDrawn = pixels[i | 3] != 0;
+            Assert.AreEqual(i % 4 == 3 && !isDrawn ? 0 : expected[i], pixels[i], $"Byte {i}");
+        }
+        Assert.AreEqual(255, pixels[(8 * 20 + 10) * 4 + 3]);
+        Assert.AreEqual(0, pixels[3]);
+
+        byte[] Draw(byte alpha)
+        {
+            var result = new byte[20 * 16 * 4];
+            MemoryMarshal.Cast<byte, ColorRgba8>(result).Fill(new(250, 120, 60, alpha));
+            _renderer.Render(_recorder, new BitmapSpan(result, new(20, 16), 80, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque), new RenderOptions { BlendSpace = blendSpace });
+            return result;
+        }
+    }
+
+    [TestMethod]
     public void AllFormats_HaveTheSameColors()
     {
         // Opaque cells, cells with edges, and what is drawn over the pixels below.

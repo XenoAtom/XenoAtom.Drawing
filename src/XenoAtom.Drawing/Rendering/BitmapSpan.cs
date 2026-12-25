@@ -15,7 +15,10 @@ public readonly ref struct BitmapSpan
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="stride">The number of bytes from the start of a row to the start of the next one. What is between two rows is not touched.</param>
     /// <param name="format">How the pixels are stored.</param>
-    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="alpha">
+    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. With it, the alpha of the pixels is not read, so it can be
+    /// anything, and each pixel that is drawn gets the full one.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The size is not positive, the stride is shorter than a row, or the format or the kind of alpha does not exist.
     /// </exception>
