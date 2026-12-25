@@ -88,7 +88,7 @@ Colors are multiplied by their alpha before they are mixed. So a color that goes
 
 ## No bands
 
-A target with 8 bits has 256 steps for each number. In a gradient that changes slowly, such as a shadow that fades out, each step would be a band that the eye sees. So a gradient gets a fine pattern there: 8 × 8 pixels that differ by at most one step, with the right color as their mean. A target with 10 bits gets it with its smaller steps, and one with 16 bits or floats needs none.
+A target with 8 bits has 256 steps for each number. In a gradient that changes slowly, each step would be a band that the eye sees. So a gradient, and a [shadow](effects.md) too, gets a fine pattern there: 8 × 8 pixels that differ by at most one step, with the right color as their mean. A target with 10 bits gets it with its smaller steps, and one with 16 bits or floats needs none.
 
 Only pixels between two different colors have the pattern. Before the start and after the end of a gradient, and in a shape with one color, each pixel has the same color.
 

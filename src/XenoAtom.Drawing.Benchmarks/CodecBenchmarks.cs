@@ -11,6 +11,7 @@ namespace XenoAtom.Drawing.Benchmarks;
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
 [CategoriesColumn]
 [MemoryDiagnoser(displayGenColumns: false)]
+[WideVectors]
 public class CodecBenchmarks
 {
     private static readonly Size32 s_size = new(2048, 1365);

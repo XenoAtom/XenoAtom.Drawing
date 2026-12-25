@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -12,21 +13,6 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// </summary>
 internal static class SceneStudy
 {
-    private enum FrameKind
-    {
-        /// <summary>All paths and pictures are new.</summary>
-        First,
-
-        /// <summary>The picture of the last frame again.</summary>
-        Same,
-
-        /// <summary>The same content at another place, some pixels away, recorded again.</summary>
-        Scroll,
-
-        /// <summary>The same picture with another scale. The shapes that move by themselves do that instead.</summary>
-        Changed,
-    }
-
     public static void Run(string[] arguments)
     {
         if (arguments is ["--tiles"])
@@ -62,7 +48,7 @@ internal static class SceneStudy
         }
 
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine(FormattableString.Invariant($"{device.Adapter.DeviceName}, {Scene.Width} x {Scene.Height}. Milliseconds per frame, of the CPU until it is submitted / of both together, as the median (and range) of blocks of frames"));
         Console.WriteLine($"| Scene | Renderer | {string.Join(" | ", Enum.GetNames<FrameKind>())} |");
         Console.WriteLine($"|---|---|{string.Concat(Enum.GetNames<FrameKind>().Select(_ => "---|"))}");
@@ -81,7 +67,7 @@ internal static class SceneStudy
         foreach (var name in scenes.Select(scene => scene.Name))
         {
             // Each renderer has a scene of its own.
-            var items = SceneRenderer.CreateAll(device, [0, 4, 1], name == scenes[0].Name ? Console.Error.WriteLine : _ => { }).Select(renderer => (Scene: Scene.CreateAll().First(scene => scene.Name == name), Renderer: renderer)).ToArray();
+            var items = SceneRenderer.CreateAll(device, [], name == scenes[0].Name ? Console.Error.WriteLine : _ => { }).Select(renderer => (Scene: Scene.CreateAll().First(scene => scene.Name == name), Renderer: renderer)).ToArray();
             var results = Enum.GetValues<FrameKind>().Select(kind => Measure(items, kind)).ToArray();
             for (var i = 0; i < items.Length; i++)
             {
@@ -116,7 +102,7 @@ internal static class SceneStudy
     private static void MeasureGpu(string[] names)
     {
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         var scenes = Scene.CreateAll().Where(scene => names.Length == 0 || names.Contains(scene.Name)).ToArray();
         Console.WriteLine($"| Time of the GPU in ms | {string.Join(" | ", scenes.Select(scene => scene.Name))} |");

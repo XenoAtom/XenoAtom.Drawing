@@ -33,20 +33,23 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposab
     /// <remarks>If this fails, the next call tries it again.</remarks>
     public T Get(int index)
     {
-        if (Volatile.Read(ref _items[index]) is { } item)
+        if (Find(index) is { } item)
         {
             return item;
         }
-        for (var i = index + 1; i < _items.Length; i++)
-        {
-            if (Volatile.Read(ref _items[i]) is { } later)
-            {
-                Request(index);
-                return later;
-            }
-        }
         item = Create(index);
         Request(_items.Length - 1);
+        return item;
+    }
+
+    /// <summary>Gets an item, or a later one if it is not there yet. If there is none, the other thread creates the item for the next calls.</summary>
+    public T? TryGet(int index)
+    {
+        var item = Find(index);
+        if (item is null)
+        {
+            Request(index);
+        }
         return item;
     }
 
@@ -75,6 +78,23 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposab
             item?.Dispose();
             item = null;
         }
+    }
+
+    private T? Find(int index)
+    {
+        if (Volatile.Read(ref _items[index]) is { } item)
+        {
+            return item;
+        }
+        for (var i = index + 1; i < _items.Length; i++)
+        {
+            if (Volatile.Read(ref _items[i]) is { } later)
+            {
+                Request(index);
+                return later;
+            }
+        }
+        return null;
     }
 
     private T Create(int index)

@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// <summary>What all other programs used while something was measured, in seconds of a core and of the GPU.</summary>
 /// <param name="Seconds">How long this took.</param>
 /// <param name="Cores">The time of the processor. A program that started and ended meanwhile only counts on Windows.</param>
-/// <param name="Gpu">The time of the GPU that was measured, or null if this is not known.</param>
+/// <param name="Gpu">The time of the GPU that was measured, or null if this is not known, or if there was none.</param>
 /// <param name="CoresByName">The time of the processor for each program.</param>
 /// <param name="GpuByName">The time of the GPU for each program.</param>
 internal sealed record OtherUse(double Seconds, double Cores, double? Gpu, Dictionary<string, double> CoresByName, Dictionary<string, double> GpuByName)
@@ -28,10 +28,12 @@ internal sealed record OtherUse(double Seconds, double Cores, double? Gpu, Dicti
             => uses.SelectMany(get).GroupBy(program => program.Key).ToDictionary(programs => programs.Key, programs => programs.Sum(program => program.Value));
     }
 
-    public override string ToString()
+    /// <summary>Gets the numbers, with the names of the programs that used the most.</summary>
+    /// <param name="hasGpu">Whether a GPU was measured.</param>
+    public string ToString(bool hasGpu)
     {
         var gpu = Gpu is { } time ? string.Create(CultureInfo.InvariantCulture, $"{time / Seconds * 100:F1} % of this GPU{FormatNames(GpuByName, 100, " %")}") : "an unknown part of this GPU";
-        return string.Create(CultureInfo.InvariantCulture, $"{Cores / Seconds:F1} cores of the processor{FormatNames(CoresByName, 1, "")} and {gpu}");
+        return string.Create(CultureInfo.InvariantCulture, $"{Cores / Seconds:F1} cores of the processor{FormatNames(CoresByName, 1, "")}{(hasGpu ? $" and {gpu}" : "")}");
     }
 
     // The three that used the most
@@ -119,10 +121,11 @@ internal sealed partial class OtherPrograms
 
     /// <summary>Counts again, and gets what all programs except this one used in between, or null if this fails.</summary>
     /// <param name="start">The earlier count.</param>
+    /// <param name="hadChildren">Whether this program has started others, which have ended. They do not count, but neither does any other program that has ended.</param>
     /// <param name="problem">Why it failed.</param>
-    public static OtherUse? TryGetUseSince(OtherPrograms start, out string? problem) => Try(() => new OtherPrograms().GetUseSince(start), out problem);
+    public static OtherUse? TryGetUseSince(OtherPrograms start, bool hadChildren, out string? problem) => Try(() => new OtherPrograms().GetUseSince(start, hadChildren), out problem);
 
-    private OtherUse GetUseSince(OtherPrograms start)
+    private OtherUse GetUseSince(OtherPrograms start, bool hadChildren)
     {
         var own = Environment.ProcessId;
         var seconds = _time - start._time;
@@ -142,7 +145,7 @@ internal sealed partial class OtherPrograms
         }
 
         var ownCores = _programs.TryGetValue(own, out var now) ? now.Seconds - start._programs.GetValueOrDefault(own).Seconds : 0;
-        var all = double.IsNaN(_idle) ? cores.Values.Sum() : Math.Max(0, seconds * Environment.ProcessorCount - (_idle - start._idle) - ownCores);
+        var all = hadChildren || double.IsNaN(_idle) ? cores.Values.Sum() : Math.Max(0, seconds * Environment.ProcessorCount - (_idle - start._idle) - ownCores);
         return new(seconds, all, used.Gpu is null ? null : gpu.Values.Sum(), cores, gpu);
 
         void Add(Dictionary<string, double> programs, int id, string name, double time)

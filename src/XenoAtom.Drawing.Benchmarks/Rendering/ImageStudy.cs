@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -27,7 +28,7 @@ internal static class ImageStudy
     public static void Run()
     {
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine($"{device.Adapter.DeviceName}, median in ms (10-90 %)");
         Console.WriteLine("| Images | Format | Way | Processor | Until done | Largest error | Mean error |");
         Console.WriteLine("|---|---|---|--:|--:|--:|--:|");

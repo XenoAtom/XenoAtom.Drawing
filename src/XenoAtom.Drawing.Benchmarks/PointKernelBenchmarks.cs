@@ -3,6 +3,7 @@ using BenchmarkDotNet.Attributes;
 namespace XenoAtom.Drawing.Benchmarks;
 
 /// <summary>Many points at once: a short path, and a long one. The time is the one of all points.</summary>
+[WideVectors]
 public class PointKernelBenchmarks
 {
     private readonly Matrix3x2F64 _translation = Matrix3x2F64.CreateTranslation(10.5, 20.25);

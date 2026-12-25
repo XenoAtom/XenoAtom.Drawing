@@ -3,8 +3,9 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>
-/// The device of all tests, with the validation layer. Without a driver for Vulkan, the tests are skipped, except where the variable
-/// XENOATOM_DRAWING_REQUIRE_GPU says that there must be one, as in the CI.
+/// The device of all tests, with the validation layer. The variable of <see cref="GpuChoice"/> chooses it on a computer with several GPUs. Without
+/// a driver for Vulkan, the tests are skipped, except with this variable, or where XENOATOM_DRAWING_REQUIRE_GPU says that there must be a device,
+/// as in the CI.
 /// </summary>
 [TestClass]
 public static class GpuDevice
@@ -24,9 +25,11 @@ public static class GpuDevice
                 try
                 {
                     s_manager = GraphicsManager.Create(new GraphicsManagerOptions(debug: true) { SynchronizationValidation = true, DebugLog = Log });
-                    s_device = s_manager.GetBestAdapter().CreateDevice();
+                    var adapter = GpuChoice.GetAdapter(s_manager);
+                    Console.WriteLine($"All tests run on {adapter.DeviceName}, driver {adapter.DriverName} {adapter.DriverInfo}");
+                    s_device = adapter.CreateDevice();
                 }
-                catch (Exception ex) when (Environment.GetEnvironmentVariable("XENOATOM_DRAWING_REQUIRE_GPU") is null)
+                catch (Exception ex) when (!GpuChoice.IsSet && Environment.GetEnvironmentVariable("XENOATOM_DRAWING_REQUIRE_GPU") is null)
                 {
                     s_failure = ex.Message;
                     s_messages.Clear(); // The loader also says that there is no driver

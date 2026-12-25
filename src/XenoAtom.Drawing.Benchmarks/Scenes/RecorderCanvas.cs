@@ -13,6 +13,9 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void FillRoundedRect(RectF64 rect, double radius, in SceneColor color, in Matrix3x2F64 matrix) => Recorder.FillRoundedRect(new(rect, radius), color.Color, matrix);
 
+    public override void DrawShadow(RectF64 rect, double radius, double deviation, in SceneColor color, in Matrix3x2F64 matrix)
+        => Recorder.DrawShadow(new(rect, radius), new Shadow { Color = color.Color, Blur = 2 * deviation }, matrix);
+
     public override void StrokeRoundedRect(RectF64 rect, double radius, double width, in SceneColor color, in Matrix3x2F64 matrix)
         => Recorder.StrokeRoundedRect(new(rect, radius), new Stroke(width), color.Color, matrix);
 

@@ -39,6 +39,9 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <summary>Gets how many gradients there are until now. Where one is in a layer, this gets a pattern against bands.</summary>
     public int GradientCount { get; private set; }
 
+    /// <summary>Gets whether there is a shadow.</summary>
+    public bool HasShadows { get; private set; }
+
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
 
@@ -62,6 +65,7 @@ internal sealed class PaintTable(uint maxBufferSize)
         _firstStops.Clear();
         _hasNoPlace = false;
         GradientCount = 0;
+        HasShadows = false;
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
@@ -80,6 +84,37 @@ internal sealed class PaintTable(uint maxBufferSize)
             SweepGradient gradient => Create(gradient, matrix),
             _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
         });
+        return Paints.Count - 1;
+    }
+
+    /// <summary>Adds the shadow of a rounded rectangle.</summary>
+    /// <param name="kind">Whether it is an inner one.</param>
+    /// <param name="toPaint">Moves pixels to standard deviations from the middle of the rectangle. It is small.</param>
+    /// <param name="halfSize">Half of its size in standard deviations.</param>
+    /// <param name="radiusX">The widths of the corners: top left, top right, bottom right, bottom left.</param>
+    /// <param name="radiusY">Their heights.</param>
+    /// <param name="color">What the target gets where the shadow is complete.</param>
+    /// <returns>The index of the paint, or -1 if there is no place.</returns>
+    public int AddShadow(GpuPaintKind kind, in Matrix3x2F64 toPaint, Vector2 halfSize, Vector4 radiusX, Vector4 radiusY, Vector4 color)
+    {
+        if (_maxStops - Stops.Count < 2)
+        {
+            _hasNoPlace = true;
+            return -1;
+        }
+        GradientCount++;
+        HasShadows = true;
+        Paints.Add(new()
+        {
+            Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
+            Offset = new((float)toPaint.M31, (float)toPaint.M32),
+            Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, GpuPaintSpace.Linear, Target),
+            FirstStop = (uint)Stops.Count,
+            Start = color,
+            End = new(halfSize, 0, 0),
+        });
+        Stops.Add(new(radiusX, 0));
+        Stops.Add(new(radiusY, 0));
         return Paints.Count - 1;
     }
 
