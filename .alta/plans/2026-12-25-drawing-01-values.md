@@ -89,7 +89,7 @@ Chosen for the types that were not measured: `Point32` and `Size32` have two `in
 
 ## Numbers of the types
 
-`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes 45 seconds. Nanoseconds for one value in a loop over arrays of 1000, on an M4 Pro:
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes less than two minutes. Nanoseconds for one value in a loop over arrays of 1000, on an M4 Pro. Two runs of the final types gave the same within 5 %, except where other work of the machine disturbed one of them:
 
 | Operation | Time | For comparison |
 | :--- | ---: | :--- |
@@ -111,9 +111,9 @@ Many points at once, nanoseconds for all of them, with a loop over the method fo
 
 | Operation | 12 points | 1000 points | Loop, 12 | Loop, 1000 |
 | :--- | ---: | ---: | ---: | ---: |
-| `Transform` to `double`, translation | 3.9 | 196 | | |
-| `Transform` to `double`, scale and translation | 3.5 | 198 | | |
-| `Transform` to `double`, rotation | 4.1 | 255 | 7.3 | 526 |
+| `Transform` to `double`, translation | 3.9 | 190 to 270 | | |
+| `Transform` to `double`, scale and translation | 3.8 | 190 to 260 | | |
+| `Transform` to `double`, rotation | 4.1 | 255 to 290 | 7.5 | 500 |
 | `Transform` to `float`, translation | 3.1 | 171 | | |
 | `Transform` to `float`, scale and translation | 3.5 | 203 | | |
 | `Transform` to `float`, rotation | 4.1 | 323 | 8.2 | 698 |
@@ -129,14 +129,33 @@ Colors, nanoseconds for one of 1000, the same within 2 % in three runs:
 | `Color.Lerp` in Oklab | | 18.2 | |
 | `Color.Lerp` in encoded sRGB | | 68.2 | |
 
+The kernels to `double` with 1000 points have one speed in a process and another one in the next, without a change of the code. The place of the arrays in memory is the likely reason.
+
 The short way for a translation saves one multiplication: 15 to 17 % of the time to `float` in three runs with 1000 points, and nothing that repeats to `double`. The renderer needs `float`, so it stays.
 
 The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
 
+Instructions of a method that does only this operation, with loads, stores and return. ARM64 is the code of the JIT, x64 is cross-compiled. None uses the stack, which the tests check with the JIT on all platforms:
+
+| Operation | ARM64 | x64 | x64 without AVX |
+| :--- | ---: | ---: | ---: |
+| `PointF64.Lerp` | 22 | 21 | 25 |
+| `RectF64.Contains` of a point | 20 | 14 | 16 |
+| `RectF64.Intersect` | 14 | 19 | 25 |
+| `RectF64.RoundOut` | 24 | 27 | 35 |
+| `Matrix3x2F64` product | 23 | 30 | 31 |
+| `Matrix3x2F64.Transform` of a point | 10 | 12 | 15 |
+| `Color.Lerp` in linear light | 36 | 38 | 46 |
+| `Color.ToPremultiplied` | 5 | 6 | 8 |
+| `ColorRgba8` to `Color` | 21 | 18 | |
+| `Color` to `ColorRgba8` | 46 | 59 | |
+
+ARM64 is tested on Linux in the CI, and on macOS on the computer of the developer. The cross compiler gives the same stack accesses, calls and numbers of instructions for both, for all 144 methods.
+
 ## Steps
 
 - [x] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
-- [x] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI gets a job for Windows and macOS that runs only the tests of this package. Keep the lists easy to extend.
+- [x] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI has a job for Windows x64, Linux x64 and Linux ARM64 that runs only the tests of this package. Keep the lists easy to extend.
 - [x] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11, except with `--inProcess`. `0.16.0-preview.2` works, also with a process for each benchmark, and is used. Its version changes to the stable one when there is one.
 - [x] Points, sizes, insets.
 - [x] Rectangles and rounded rectangles.
@@ -144,8 +163,9 @@ The benchmarks start without the delay before the JIT counts calls. With it, one
 - [x] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
 - [x] Batch kernels for points, with equal results for `Vector128`, wider vectors and scalar code.
 - [x] Batch kernels for colors, with equal results too.
-- [ ] Machine code and benchmarks of the final types, with the numbers in this plan.
-- [ ] `doc/primitives.md`, and the review.
+- [x] Machine code and benchmarks of the final types, with the numbers in this plan.
+- [x] `doc/primitives.md`.
+- [ ] The review.
 
 ## Tests
 
