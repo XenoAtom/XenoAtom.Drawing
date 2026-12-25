@@ -42,6 +42,9 @@ internal abstract class SceneCanvas
     public abstract void BeginClip(RectF64 rect, double radius);
     public abstract void EndClip();
 
+    public abstract void BeginLayer(float opacity);
+    public abstract void EndLayer();
+
     /// <summary>Records what a function draws.</summary>
     public abstract object CreatePicture(Action<SceneCanvas> draw);
 }

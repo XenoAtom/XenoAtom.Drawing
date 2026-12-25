@@ -31,6 +31,9 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     /// <inheritdoc />
     public override double CapHeight => Heights.H / UnitsPerEm;
 
+    /// <summary>Gets how many paintings were asked for so far.</summary>
+    public int PaintingCount { get; private set; }
+
     /// <summary>Adds a glyph with an outline in the units of the font.</summary>
     public InventedFont Add(uint glyph, GeometryPath outline)
     {
@@ -80,6 +83,7 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     /// <inheritdoc />
     public override bool TryPaint(uint glyph, IGlyphPainter painter)
     {
+        PaintingCount++;
         if (_bitmaps.TryGetValue(glyph, out var bitmap))
         {
             painter.DrawBitmap(GlyphBitmap.FromPixels(bitmap.Pixels, bitmap.Size, s_toGlyph.TransformBounds(bitmap.Bounds)));

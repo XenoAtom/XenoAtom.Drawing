@@ -46,7 +46,7 @@ layout.Draw(recorder, new PointF64(20, 40));
 - A gradient or an image goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
 - A renderer can round the places of small glyphs to parts of a pixel. [The one for Vulkan](vulkan.md#what-stays-on-the-gpu) does.
-- Glyphs with colors of their own, such as emoji, are drawn if they are bitmaps or layers with one color each. The ones with gradients or groups (`COLR` version 1) are not drawn yet: they are their outline in the paint of the text, if they have one.
+- Glyphs with colors of their own, such as emoji, are drawn with them: bitmaps, layers and graphs with gradients. A graph that blends a group with another mode than `SourceOver`, or that has a group inside of an outline, is not drawn yet: the glyph is its outline in the paint of the text, if it has one.
 
 ## Clips
 
@@ -73,6 +73,8 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
 - The edges of a clip are as smooth as the ones of a shape. A shape in a clip of the same shape stays as it is: the pixels at its edge are not cut twice.
 - What `Clip` shows of a shape and what `ClipOut` shows of it are together the whole shape.
 - A clip by a text is a clip by the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`. Keep the path if the text stays, as every path.
+
+A [layer](layers.md) is a scope too: it draws what is in it as one picture, for example with an opacity.
 
 ## Pictures in pictures
 

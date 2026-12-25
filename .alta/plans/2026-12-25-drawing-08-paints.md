@@ -65,7 +65,7 @@ using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.M
 
 ### What the recorder keeps
 
-- A command `Layer` with its options, its bounds and the number of commands in it, which follow it. The bounds are the outer ones, as `Picture.OuterBounds`: they have room for small text, which a renderer can move up to 2 pixels. A clip in the layer has no parent outside.
+- One command for each layer. Its options, its bounds and the commands and clips in it are in lists of their own (`PictureLayers`), so what goes over the commands of a picture never has to skip the ones of a layer. The bounds are the outer ones, as `Picture.OuterBounds`: they have room for small text, which a renderer can move up to 2 pixels. A clip in the layer has no parent outside.
 - A layer without content is removed, unless its mode changes empty pixels. A picture knows whether it has layers, so a frame without them pays nothing.
 
 ### The frame
@@ -213,6 +213,14 @@ So the vertex shader decides. The version for each pixel was measured in more sc
 - **Lines and corners that no sample hits:** if that is so for both, the smaller area counts, because it is nearly always the same corner twice. If it is so for one, the product counts.
 - **`ClipOut` takes away the same number** that `Clip` leaves. So both parts of a shape are together the shape, up to the 8 bits of the atlas.
 - **Limits:** a clip by a path counts as one of the 64 clips in each other. All new grids of a frame have 32 MB, which is 4 million squares. What needs more is not drawn.
+- **A frame without such a clip** has pipelines without the code for grids (`HasTileClips`, a constant). Before that, it paid up to 10 %, although no pixel ran this code. `Dashboard` without a depth varies by 20 % from run to run, so only its fastest runs say something. The times of the GPU in ms on an Apple M4 Pro, the fastest of 4 rounds in turns, without any code for grids → with it → with the constant:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page |
+| :--- | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, all changed | 0.463 → 0.481 → 0.472 | 0.303 → 0.324 → 0.307 | 0.604 → 0.616 → 0.609 | 0.930 → 0.947 → 0.934 | 0.498 → 0.511 → 0.500 | 0.172 → 0.170 → 0.169 | 0.270 → 0.262 → 0.259 |
+| Without a depth | 0.371 → 0.435 → 0.373 | 0.623 → 0.681 → 0.643 | 0.317 → 0.320 → 0.319 | 0.743 → 0.790 → 0.754 | 0.483 → 0.495 → 0.488 | 0.202 → 0.205 → 0.202 | 0.301 → 0.303 → 0.302 |
+
+What remains, most in `List`, comes from the better formula for two edges in one pixel. Clips without a grid have it too, and `List` has a rounded one.
 
 ## Not in this plan
 

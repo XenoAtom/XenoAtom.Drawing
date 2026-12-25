@@ -1,5 +1,13 @@
 // The clips of a pixel. A clip is a formula, or it has a grid with its tiles. Who includes this file has them in a buffer with the name Shapes.
 
+// Whether a clip of the frame has a grid. Without this constant, every shape in every frame would take up to 10 % longer.
+layout(constant_id = 1) const bool HasTileClips = true;
+
+bool HasTiles(Shape clip)
+{
+    return HasTileClips && clip.Tiles != None;
+}
+
 uint GetMaskOfEdges(uint data, uint first, Box box)
 {
     ivec4 windings[4];
@@ -33,7 +41,7 @@ ClipTile GetClipTile(Shape clip, ivec2 pixel)
 float GetCoverageOfClip(uint index, ivec2 pixel, Box box, inout float share)
 {
     Shape clip = Shapes[index];
-    if (clip.Tiles == None)
+    if (!HasTiles(clip))
     {
         return GetCoverageOfShape(clip, box);
     }
@@ -58,7 +66,7 @@ float GetCoverageOfClip(uint index, ivec2 pixel, Box box, inout float share)
 uint GetMaskOfClip(uint index, ivec2 pixel, Box box)
 {
     Shape clip = Shapes[index];
-    if (clip.Tiles == None)
+    if (!HasTiles(clip))
     {
         return GetMaskOfShape(clip, box);
     }

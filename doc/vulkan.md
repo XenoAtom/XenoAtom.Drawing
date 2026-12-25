@@ -50,7 +50,7 @@ Glyphs are kept once for all texts. They are found again by the `GlyphSource` ob
 - **Small glyphs** are images: up to 64 pixels for the size of the font, in a text that is upright or turned by quarters. Their places are rounded, to quarters of a pixel along the line and to whole pixels across it. So a letter has four images at most for each size, orientation, fit and subpixel order, and all lines of a text look the same. If a text scrolls by parts of a pixel, its lines jump by a pixel, each at another moment. This is one more reason to round the scroll position.
 - **Larger glyphs, and the ones of a text with another rotation,** have tiles like a path, at their exact place.
 
-**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and layers as paths. Small ones have their places rounded like the letters beside them. The alpha of the text makes them transparent. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
+**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and outlines as paths with a color or a gradient. An outline in another one is a clip. Small ones have their places rounded like the letters beside them. The alpha of the text makes each part of them transparent, without recording them again, so a text with emoji can fade. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
 
 When the same `GlyphRun` object comes back, the renderer can keep the list of its images and copy it on later frames, also after a move by whole pixels. This is for runs of up to 1,024 glyphs whose images all fit in the atlas.
 
@@ -69,6 +69,14 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 - The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
 
 **Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. A thread of the thread pool creates the other pipelines meanwhile, so the first gradient or image does not stop an animation.
+
+## Layers
+
+A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is then drawn like an image. The renderer sorts the work of a frame, so that it changes the target as rarely as possible: all layers that are equally deep in each other share a texture and are drawn together. A frame with a thousand small layers changes the target once more than one without.
+
+- A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
+- Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
+- Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
 
 ## Recordings
 
@@ -151,7 +159,8 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips that are not straight rectangles is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely inside of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A clip by a path needs 8 bytes for each square of 16 × 16 pixels in its bounds, also for the empty ones. If all new ones of a frame need more than 32 MB, what is in the last ones is not drawn in this frame.
-- A frame has at most as many gradients and images as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
+- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. What is deeper or beyond that is not drawn.
+- A frame has at most as many gradients, images and layers as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
 - A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.
 - An image is not drawn if the GPU has no memory for it. The next frame tries again.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
