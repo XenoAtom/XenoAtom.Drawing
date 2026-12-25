@@ -177,12 +177,13 @@ internal partial struct StrokeOutline
     private static Rib GetRib(in StrokeCurve curve, double t, out bool isStop)
     {
         isStop = false;
-        SizeF64 speed = curve.GetSpeed(t), bend = curve.GetBend(t);
+        var bend = curve.GetBend(t);
         if (t >= 1)
         {
-            return new Rib { Point = curve.End, Tangent = curve.EndTangent, Speed = speed, Bend = bend };
+            return new Rib { Point = curve.End, Tangent = curve.EndTangent, Speed = curve.EndSpeed, Bend = bend };
         }
 
+        var speed = curve.GetSpeed(t);
         var speed2 = speed.LengthSquared;
         isStop = StrokeCurve.IsStop(speed2, bend);
         var tangent = isStop || speed2 < 1e-300 ? curve.GetTangent(t, true) : speed * (1 / Math.Sqrt(speed2));
@@ -343,6 +344,10 @@ internal partial struct StrokeOutline
     // Where the curve starts to bend to the other side: the roots of d1 × d2, in order. At a cusp, both are the same.
     private static int GetInflections(in StrokeCurve curve, Span<double> result)
     {
+        if (curve.IsOneBend)
+        {
+            return 0;
+        }
         SizeF64 x1 = curve.X1, x2 = curve.X2, x3 = curve.X3;
         double a = SizeF64.Cross(x1, x2), b = 3 * SizeF64.Cross(x1, x3), c = 3 * SizeF64.Cross(x2, x3);
         var discriminant = b * b - 4 * a * c;
@@ -370,23 +375,15 @@ internal partial struct StrokeOutline
 
         // Also next to the ends of the curve, where a tiny piece can turn a wide rib.
         var count = 0;
-        if (first > 0 && first < 1 && !IsAtEnd(curve, first))
+        if (first > 0 && first < 1)
         {
             result[count++] = first;
         }
-        if (second > first && second > 0 && second < 1 && !IsAtEnd(curve, second))
+        if (second > first && second > 0 && second < 1)
         {
             result[count++] = second;
         }
         return count;
-    }
-
-    // Whether the speed from a place to the end is not more than its rounding error. A curve whose last control point is its end stops there,
-    // and this error makes it turn back just before.
-    private static bool IsAtEnd(in StrokeCurve curve, double t)
-    {
-        var error = 1e-14 * (curve.X1.Length + (2 * curve.X2.Length + 3 * curve.X3.Length * t) * t);
-        return curve.GetSpeed(t).Length <= error && curve.GetBend(t).Length * (1 - t) <= error;
     }
 
     // A rib with its place on the curve, and the first and the second derivative there.

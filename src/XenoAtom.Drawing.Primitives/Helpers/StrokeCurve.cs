@@ -27,7 +27,19 @@ internal readonly struct StrokeCurve
     public readonly SizeF64 X2;
     public readonly SizeF64 X3;
 
-    private StrokeCurve(PointF64 start, SizeF64 x1, SizeF64 x2, SizeF64 x3, PointF64 end, SizeF64 startDirection, SizeF64 endDirection)
+    /// <summary>
+    /// The first derivative at the end. The one that <see cref="GetSpeed"/> computes has a rounding error, which would be a direction where
+    /// this is 0.
+    /// </summary>
+    public readonly SizeF64 EndSpeed;
+
+    /// <summary>
+    /// Whether it is certain that the curve bends to one side only. A cubic curve does so if a control point is at its end: its derivative is
+    /// (1 - t) or t times a line then.
+    /// </summary>
+    public readonly bool IsOneBend;
+
+    private StrokeCurve(PointF64 start, SizeF64 x1, SizeF64 x2, SizeF64 x3, PointF64 end, SizeF64 endSpeed, SizeF64 startDirection, SizeF64 endDirection, bool isOneBend)
     {
         Start = start;
         End = end;
@@ -36,6 +48,8 @@ internal readonly struct StrokeCurve
         X1 = x1;
         X2 = x2;
         X3 = x3;
+        EndSpeed = endSpeed;
+        IsOneBend = isOneBend;
     }
 
     /// <summary>Creates a quadratic curve. Returns <c>false</c> if it covers the same points as the line between its ends.</summary>
@@ -52,7 +66,7 @@ internal readonly struct StrokeCurve
             curve = default;
             return false;
         }
-        curve = new StrokeCurve(p0, start * 2, end - start, default, p2, start, end);
+        curve = new StrokeCurve(p0, start * 2, end - start, default, p2, end * 2, start, end, true);
         return true;
     }
 
@@ -68,8 +82,10 @@ internal readonly struct StrokeCurve
         // A control point at an end gives no direction, but the other one does.
         curve = default;
         SizeF64 start = p1 - p0, end = p3 - p2;
+        var isOneBend = false;
         if (start.LengthSquared <= shortest2)
         {
+            isOneBend = true;
             p1 = p0;
             start = p2 - p0;
             if (start.LengthSquared <= shortest2)
@@ -79,6 +95,7 @@ internal readonly struct StrokeCurve
         }
         if (end.LengthSquared <= shortest2)
         {
+            isOneBend = true;
             p2 = p3;
             end = p3 - p1;
             if (end.LengthSquared <= shortest2)
@@ -87,7 +104,7 @@ internal readonly struct StrokeCurve
             }
         }
         SizeF64 bend0 = (p0 - p1) + (p2 - p1), bend1 = (p1 - p2) + (p3 - p2);
-        curve = new StrokeCurve(p0, (p1 - p0) * 3, bend0 * 3, bend1 - bend0, p3, start, end);
+        curve = new StrokeCurve(p0, (p1 - p0) * 3, bend0 * 3, bend1 - bend0, p3, (p3 - p2) * 3, start, end, isOneBend);
         return true;
     }
 
@@ -96,7 +113,7 @@ internal readonly struct StrokeCurve
     {
         var step = end - start;
         return new StrokeCurve(start == 0 ? Start : GetPoint(start), GetSpeed(start) * step, GetBend(start) * (0.5 * step * step), X3 * (step * step * step),
-            end == 1 ? End : GetPoint(end), GetTangent(start, false), GetTangent(end, true));
+            end == 1 ? End : GetPoint(end), (end == 1 ? EndSpeed : GetSpeed(end)) * step, GetTangent(start, false), GetTangent(end, true), IsOneBend);
     }
 
     public PointF64 GetPoint(double t) => Start + (X1 + (X2 + X3 * t) * t) * t;

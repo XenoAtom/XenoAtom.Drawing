@@ -174,6 +174,14 @@ public sealed class PathStrokerTests
             var stroke = NextStroke(random, size);
             Check(path, round % 2 == 0 ? stroke : stroke with { Dashes = [size * random.Next(0.1, 0.5)] }, Matrix3x2F64.Identity, Tolerance, random, $"Round {round} of size {size}");
         }
+
+        // A fuzzer found this. The error put the turn back at 1 - 1e-8, and the outline had a half circle too much.
+        var found = new PathBuilder().MoveTo(new(22.151964987698925, 28.818184702106837))
+            .CubicTo(new(0.51489131176606351, 15.283799580896179), new(0.54117645348477017, 31.351397797163294), new(0.54117645348477017, 31.351397797163294)).Build();
+        foreach (var tolerance in new[] { Tolerance, Tolerance / 4 })
+        {
+            Check(found, new Stroke(120.08523550261056), Matrix3x2F64.Identity, tolerance, random, "Found");
+        }
     }
 
     [TestMethod]
