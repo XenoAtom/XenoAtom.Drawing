@@ -4,4 +4,8 @@
     <RootNamespace>XenoAtom.Drawing.Testing</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+  </ItemGroup>
 </Project>

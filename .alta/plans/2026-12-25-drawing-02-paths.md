@@ -1,6 +1,6 @@
 ---
 title: "Drawing 2: paths, strokes and the exact reference"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: An immutable GeometryPath and its builder, flattening within a tolerance, strokes, dashes, bounds, hit testing, SVG path syntax, and a slow reference rasterizer that proves the curve code.
 ---
@@ -41,7 +41,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 
 ## Steps
 
-- [ ] The reference, in a shared test project `src/XenoAtom.Drawing.Testing/` (not packed), with tests against shapes whose area is known.
+- [x] The reference, in a shared test project `src/XenoAtom.Drawing.Testing/` (not packed), with tests against shapes whose area is known.
 - [ ] `PathBuilder` and `GeometryPath`, with bounds (exact for curves) and the detection of simple shapes.
 - [ ] The verifier of a curve: it divides the curve until the control points prove the distance to the lines, in both directions. Dense sampling proves nothing.
 - [ ] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it.
