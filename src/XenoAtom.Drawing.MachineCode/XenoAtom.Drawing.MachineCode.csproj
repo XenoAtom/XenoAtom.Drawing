@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- A program whose machine code the tests read. It does nothing else. -->
+    <RootNamespace>XenoAtom.Drawing.MachineCode</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The tests need the code of the JIT, also in a build for Debug. -->
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
+  </ItemGroup>
+</Project>

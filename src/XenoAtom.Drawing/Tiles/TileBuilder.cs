@@ -49,9 +49,11 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     /// <summary>The largest number of tiles in a view, with its border.</summary>
     public const int MaxCells = 1 << 23;
 
+    /// <summary>The number of units along a side of a tile.</summary>
+    public const int TileUnits = 1 << TileShift;
+
     private const int UnitShift = 11;
     private const int TileShift = UnitShift + 4;
-    private const int TileUnits = 1 << TileShift;
 
     // Added to a double, it leaves the nearest integer in the lowest bits, on every machine and also for two numbers at once.
     private const double Rounder = 6755399441055744.0;
@@ -192,41 +194,16 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
                 return;
             }
 
-            // As long as the outline stays in a tile, a line is only its last point and this one.
-            int left = _column << TileShift, top = _row << TileShift;
-            var last = _last;
-            var directions = _run.Directions;
             var count = _edges.Count;
             _edges.UnsafeSetCount(count + (int)(Unsafe.ByteOffset(ref point, ref end) / Unsafe.SizeOf<PointF64>()));
-            ref var edges = ref _edges.UnsafeFirstRef;
-            int x, y;
-            while (true)
+            point = ref TileKernels.AddLinesInTile(ref point, ref end, _column << TileShift, _row << TileShift, ref _edges.UnsafeGetRefAt(count), ref _last, ref _run.Directions, out var added);
+            _edges.UnsafeSetCount(count + added);
+            if (!Unsafe.IsAddressLessThan(ref point, ref end))
             {
-                (x, y) = Round(point);
-                int localX = x - left, localY = y - top;
-                if ((uint)(localX | localY) >= TileUnits)
-                {
-                    break;
-                }
-
-                var next = (uint)localX | ((uint)localY << 16);
-                Unsafe.Add(ref edges, count) = last | ((ulong)next << 32);
-                count += IsEdge(last, next) ? 1 : 0;
-                directions |= GetDirection(localX - (int)(last & 0xFFFF), localY - (int)(last >> 16));
-                last = next;
-                point = ref Unsafe.Add(ref point, 1);
-                if (!Unsafe.IsAddressLessThan(ref point, ref end))
-                {
-                    _edges.UnsafeSetCount(count);
-                    _last = last;
-                    _run.Directions = directions;
-                    return;
-                }
+                return;
             }
 
-            _edges.UnsafeSetCount(count);
-            _last = last;
-            _run.Directions = directions;
+            var (x, y) = Round(in point);
             Walk(x, y);
             point = ref Unsafe.Add(ref point, 1);
         }
@@ -378,7 +355,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         void AddPart(PointF64 start, PointF64 end, bool isFromAbove, bool isToAbove)
         {
             // It continues what is open, if that ended at the same point.
-            var (x, y) = Round(start);
+            var (x, y) = Round(in start);
             if (!_isRunOpen || isFromAbove || x != (_column << TileShift) + (int)(_last & 0xFFFF) || y != (_row << TileShift) + (int)(_last >> 16))
             {
                 if (_isRunOpen)
@@ -607,7 +584,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
 
     private void OpenRun(PointF64 point)
     {
-        var (x, y) = Round(point);
+        var (x, y) = Round(in point);
         (x, y) = ClampToGrid(x, y);
         int column = x >> TileShift, row = y >> TileShift;
         OpenRun(column, row, (uint)(x - (column << TileShift)) | ((uint)(y - (row << TileShift)) << 16));
@@ -692,18 +669,21 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         }
     }
 
-    // A horizontal line covers nothing, but it can divide a pixel, except along its border.
+    /// <summary>Gets whether a line changes the coverage. A horizontal one covers nothing, but it can divide a pixel, except along its border.</summary>
+    /// <remarks>It has no branches, because nobody can guess them.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsEdge(uint from, uint to) => (to ^ from) > 0xFFFF || (to != from && (to & ((UnitsPerPixel - 1) << 16)) != 0);
+    public static bool IsEdge(uint from, uint to) => ((to ^ from) > 0xFFFF) | ((to != from) & ((to & ((UnitsPerPixel - 1) << 16)) != 0));
 
-    // A bit for each quarter of the circle.
+    /// <summary>Gets the bit of a quarter of the circle.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint GetDirection(int deltaX, int deltaY) => 1u << (((deltaX >> 31) & 1) | ((deltaY >> 31) & 2));
+    public static uint GetDirection(int deltaX, int deltaY) => 1u << (((deltaX >> 31) & 1) | ((deltaY >> 31) & 2));
 
+    /// <summary>Gets the nearest units.</summary>
+    /// <param name="point">The point, by reference: a copy would go over the stack.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static (int X, int Y) Round(PointF64 point)
+    public static (int X, int Y) Round(ref readonly PointF64 point)
     {
-        var bits = (Vector128.LoadUnsafe(ref Unsafe.As<PointF64, double>(ref point)) + Vector128.Create(Rounder)).AsInt32();
+        var bits = (Vector128.LoadUnsafe(in Unsafe.As<PointF64, double>(ref Unsafe.AsRef(in point))) + Vector128.Create(Rounder)).AsInt32();
         return (bits[0], bits[2]);
     }
 

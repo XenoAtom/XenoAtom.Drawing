@@ -65,5 +65,6 @@ Nothing throws because of what is drawn, so that a wrong number in a file or in 
 - A shape with a number that is infinite or `NaN`, in its points, its stroke, its color or its matrix, is not drawn.
 - An empty rectangle, a stroke without a width and a color without alpha are not drawn. A line without a length has its caps, if they are round or square.
 - Nothing is visible through a clip that is empty or not finite.
+- A path or a stroke with more than 4 million edges in the view is not drawn. Its curves count as the short lines that they become, and a line counts again for each square of 16 × 16 pixels that it enters. A stroke with very short dashes along a very long path can get there.
 
 A missing argument, such as a path that is `null`, throws an `ArgumentNullException`.

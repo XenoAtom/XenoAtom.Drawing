@@ -87,10 +87,9 @@ Two shapes that share an edge are blended one after the other, as in every rende
 
 ## Limits
 
-Nothing throws because of the content of a picture. What is beyond these limits is not drawn, and the rest of the picture is:
+Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has two limits of its own:
 
-- A path or a stroke with more than 4 million lines in the view.
-- What does not fit into the largest buffer that a shader of the device can read. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
-- A frame can have 65,534 shapes with a depth of 16 bits, and 8 million with others. One with more is drawn without the help of the depth.
+- What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
+- A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 
 A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.
