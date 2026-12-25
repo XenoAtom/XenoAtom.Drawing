@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "01a2ace7-98a5-7729-968e-c147d1fb1523",
+  "type": "page",
+  "typeVersion": 1,
+  "bridgeVersion": "1.0",
+  "entry": "index.html",
+  "card": {
+    "title": "A drawing stack for XenoAtom",
+    "description": "Design and decisions: what others do, how tiles, color, text and images work here, the four packages, and the plans that build them.",
+    "icon": "panel-top",
+    "color": "#2d72d2",
+    "banner": "card/banner.jpg"
+  },
+  "provenance": {
+    "createdAt": "2026-12-25T11:13:08.773985+00:00",
+    "updatedAt": "2026-12-25T11:16:12.508046+00:00",
+    "appVersion": "5.4.1"
+  }
+}

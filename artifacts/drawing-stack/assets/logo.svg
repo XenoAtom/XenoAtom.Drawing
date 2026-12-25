@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">XenoAtom.Drawing</title>
+  <desc id="desc">A blue pen nib that draws an orange curve.</desc>
+  <!-- After a change, export the PNG with 512 x 512 pixels and a transparent background. -->
+  <defs>
+    <!-- The light comes from above. Each gradient belongs to one half of the nib, so the slit is an edge between two planes. -->
+    <linearGradient id="lit" x1="0" y1="-408" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6FE0FF"/>
+      <stop offset="0.45" stop-color="#34AFFF"/>
+      <stop offset="1" stop-color="#1969F1"/>
+    </linearGradient>
+    <linearGradient id="shaded" x1="0" y1="-408" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2F9DFF"/>
+      <stop offset="0.45" stop-color="#1769F0"/>
+      <stop offset="1" stop-color="#0B2FA6"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="490" y1="440" x2="40" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC44E"/>
+      <stop offset="0.5" stop-color="#FF8F25"/>
+      <stop offset="1" stop-color="#F04424"/>
+    </linearGradient>
+  </defs>
+
+  <!-- The curve: one stroke that begins at the tip of the nib. -->
+  <path d="M68 380C36 470 118 522 206 464C290 408 370 376 474 454" stroke="url(#ink)" stroke-width="44" stroke-linecap="round"/>
+
+  <!-- The nib points down and has its tip in the origin. It is then turned and put on the start of the curve.
+       The slit and the hole are cut out, so they have the color of any background. -->
+  <g transform="translate(100 350) rotate(45)">
+    <path d="M-8 -26V-166A34 34 0 0 1 -8 -232.1V-408H-68L-116 -268C-116 -164 -44 -106 -8 -26Z" fill="url(#lit)"/>
+    <path d="M8 -26V-166A34 34 0 0 0 8 -232.1V-408H68L116 -268C116 -164 44 -106 8 -26Z" fill="url(#shaded)"/>
+  </g>
+</svg>
