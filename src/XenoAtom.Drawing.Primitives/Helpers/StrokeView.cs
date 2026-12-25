@@ -86,6 +86,7 @@ internal struct StrokeView
     /// <param name="t">Where to begin, from 0 to 1.</param>
     /// <param name="step">The length of the last part of a curve that this method looked at. It is 1 at the start.</param>
     /// <returns>Until where the segment is hidden, and until where it can be seen from there. Both are 1 if there is no such part.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly (double HiddenEnd, double SeenEnd) FindNext(in StrokeSegment segment, double t, ref double step)
         => segment.IsCurve ? FindNext(segment.Curve, t, ref step) : FindNext(segment.Start, segment.End, t);
 

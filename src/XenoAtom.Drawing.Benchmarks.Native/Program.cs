@@ -12,7 +12,8 @@ using XenoAtom.Drawing.Benchmarks;
 // dotnet publish -c Release --project XenoAtom.Drawing.Benchmarks.Native -p:PublishAot=true --use-current-runtime    a program of NativeAOT
 //
 // The number of rounds can follow, then parts of names: only the cases that contain one of them run. The whole name of a case chooses only
-// that one. Do that for a number with a profile that decides something: the cases of one process shape the code of each other.
+// that one. Do that for a number with a profile that decides something: the cases of one process shape the code of each other. Set
+// DOTNET_TC_CallCountingDelayMs=0 then. Without it, a process with a single case can keep the first code of the JIT for seconds.
 var roundCount = 40;
 if (args is [var first, .. var names] && int.TryParse(first, CultureInfo.InvariantCulture, out var number))
 {
