@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -13,14 +15,15 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// <remarks>
 /// HarfBuzz gives everything in the units of the scale of the font, with y pointing up. What a damaged font makes of it, such as a gradient
 /// without a length, is left out here, so that a painter only gets what it can draw. The graph of a font can contain itself. HarfBuzz ends
-/// that, version 15 after 16,384 steps, but each step can have several calls and a large outline. So there are limits for these here.
+/// that, version 15 after 16,384 steps, but each step can have several calls, a large outline and many colors. So there are limits for these here.
 /// </remarks>
 internal static unsafe class PaintingReader
 {
     /// <summary>Most color lines have fewer stops than this.</summary>
     private const int StopsOnStack = 16;
 
-    // The largest glyphs of the color font of Noto need 16,603 calls, a depth of 10 and 80,582 points.
+    // The largest glyphs of the color font of Noto need 16,603 calls, a depth of 10, 80,582 points and 203 stops. The font of macOS, which has
+    // four axes, needs 128 numbers for a value.
 
     /// <summary>How many calls a painting can have.</summary>
     public const int MaximumCalls = 32_768;
@@ -30,6 +33,21 @@ internal static unsafe class PaintingReader
 
     /// <summary>How many points the outlines of a painting can have together.</summary>
     public const int MaximumPoints = 262_144;
+
+    /// <summary>How many color stops the gradients of a painting can have together.</summary>
+    public const int MaximumStops = 8_192;
+
+    /// <summary>
+    /// How many numbers HarfBuzz can read to find how far one value of a graph is from its default: for each region of the space of the axes,
+    /// the range on each axis.
+    /// </summary>
+    public const int MaximumRegionValues = 1_024;
+
+    /// <summary>
+    /// How long HarfBuzz can take for the outlines of a painting. The number of points does not show the work behind them: a glyph of a few
+    /// kilobytes with a thousand parts and variations takes 25 ms, and can end without a point.
+    /// </summary>
+    private static readonly TimeSpan s_maximumOutlineTime = TimeSpan.FromMilliseconds(200);
 
     // One for the process, which nothing frees.
     private static readonly hb_paint_funcs_t s_functions = CreateFunctions();
@@ -49,16 +67,54 @@ internal static unsafe class PaintingReader
         return hasBitmap;
     }
 
+    /// <summary>
+    /// Tests whether the values of the graphs can follow the axes of a variable font in a reasonable time. HarfBuzz reads all regions again for
+    /// each value, and nothing can stop it on the way.
+    /// </summary>
+    public static bool CanVary(hb_face_t face)
+    {
+        var table = hb_face_reference_table(face, HB_TAG('C', 'O', 'L', 'R'));
+        var length = 0u;
+        var data = hb_blob_get_data(table, &length);
+        var values = CountRegionValues(new ReadOnlySpan<byte>(data, (int)Math.Min(length, int.MaxValue)));
+        hb_blob_destroy(table);
+        return values <= MaximumRegionValues;
+    }
+
+    /// <summary>Finds the most numbers that HarfBuzz reads for one value. It does not use what is outside of the table.</summary>
+    private static long CountRegionValues(ReadOnlySpan<byte> table)
+    {
+        const int StoreOffset = 30; // In the header of version 1
+        var store = table.Length >= StoreOffset + 4 && Read16(table, 0) > 0 ? From(table, StoreOffset) : default;
+        var regions = From(store, 2);
+        var (axisCount, most) = (Read16(regions, 0), 0);
+        for (var i = 0; i < Read16(store, 6); i++)
+        {
+            most = Math.Max(most, Read16(From(store, 8 + 4 * i), 4));
+        }
+        return (long)axisCount * most;
+
+        static int Read16(ReadOnlySpan<byte> data, int place) => data.Length >= place + 2 ? BinaryPrimitives.ReadUInt16BigEndian(data[place..]) : 0;
+
+        // What an offset at a place refers to.
+        static ReadOnlySpan<byte> From(ReadOnlySpan<byte> data, int place)
+        {
+            var offset = data.Length >= place + 4 ? BinaryPrimitives.ReadUInt32BigEndian(data[place..]) : 0;
+            return offset > 0 && offset < data.Length ? data[(int)offset..] : default;
+        }
+    }
+
     /// <summary>Draws a glyph that has a painting.</summary>
     /// <param name="font">The font.</param>
     /// <param name="glyph">The glyph.</param>
     /// <param name="scale">What to multiply the units of the font with.</param>
     /// <param name="palette">The number of the palette. The first one is used for a number that the font does not have.</param>
     /// <param name="painter">What draws it.</param>
+    /// <param name="isKnown">Whether it was read before and was not over a limit. The time for the outlines, which is never the same, does not count then.</param>
     /// <returns><see langword="false"/> if the painting is over a limit. The painter does not get the rest of it then, nor the last pops.</returns>
-    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter)
+    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter, bool isKnown)
     {
-        var sink = new Sink { Painter = painter, Scale = scale };
+        var sink = new Sink { Painter = painter, Scale = scale, OutlineTime = isKnown ? TimeSpan.MaxValue : s_maximumOutlineTime };
 
         // With an opaque color of the text, the alpha that comes back is the one of the painting.
         hb_font_paint_glyph(font, glyph, s_functions, Unsafe.AsPointer(ref sink), (uint)palette, HB_COLOR(0, 0, 0, 255));
@@ -107,11 +163,15 @@ internal static unsafe class PaintingReader
         /// <summary>Where the outlines are read, one after the other.</summary>
         public PathBuilder? Outline;
 
+        /// <summary>How long the next outlines can take together.</summary>
+        public TimeSpan OutlineTime;
+
         /// <summary>Whether a limit was reached.</summary>
         public bool IsTooLarge;
 
         private int _calls;
         private int _points;
+        private int _stops;
 
         /// <summary>How many transforms, clips and groups are open.</summary>
         private int _depth;
@@ -144,12 +204,24 @@ internal static unsafe class PaintingReader
         /// <inheritdoc cref="Push"/>
         public bool Draw() => Call() && _flatDepth == 0;
 
-        /// <summary>Counts the points of an outline.</summary>
+        /// <summary>Counts the points of an outline and the time it took.</summary>
         /// <inheritdoc cref="Push"/>
-        public bool AddPoints(int count)
+        public bool AddOutline(int points, TimeSpan time)
         {
-            _points += count;
-            IsTooLarge |= _points > MaximumPoints;
+            _points += points;
+
+            // One outline counts at most half, so that a pause of the process does not decide what a glyph looks like.
+            OutlineTime -= time < s_maximumOutlineTime / 2 ? time : s_maximumOutlineTime / 2;
+            IsTooLarge |= _points > MaximumPoints || OutlineTime <= TimeSpan.Zero;
+            return !IsTooLarge;
+        }
+
+        /// <summary>Counts the stops of a gradient, before they are read.</summary>
+        /// <inheritdoc cref="Push"/>
+        public bool AddStops(int count)
+        {
+            _stops += count;
+            IsTooLarge |= _stops > MaximumStops;
             return !IsTooLarge;
         }
 
@@ -190,20 +262,22 @@ internal static unsafe class PaintingReader
     }
 
     /// <summary>Reads the colors of a gradient in the order of their offsets.</summary>
+    /// <param name="sink">What counts the stops.</param>
     /// <param name="line">What HarfBuzz gives.</param>
     /// <param name="buffer">Memory for the stops, if it is enough.</param>
     /// <param name="colors">The colors.</param>
     /// <returns><see langword="false"/> if nothing can be drawn with them.</returns>
-    private static bool TryGetColors(hb_color_line_t* line, Span<GlyphColorStop> buffer, out GlyphColorLine colors)
+    private static bool TryGetColors(ref Sink sink, hb_color_line_t* line, Span<GlyphColorStop> buffer, out GlyphColorLine colors)
     {
         colors = default;
         var count = (int)hb_color_line_get_color_stops(line, 0, null, null);
-        if (count <= 0)
+        if (count <= 0 || !sink.AddStops(count))
         {
             return false;
         }
 
         var stops = count <= buffer.Length ? buffer[..count] : new GlyphColorStop[count];
+        var isInOrder = true;
         for (var i = 0; i < count; i++)
         {
             hb_color_stop_t stop;
@@ -213,15 +287,13 @@ internal static unsafe class PaintingReader
             {
                 return false;
             }
-
-            // The axes of a variable font can change the order. Two with the same offset keep theirs.
-            var place = i;
-            while (place > 0 && stops[place - 1].Offset > stop.offset)
-            {
-                stops[place] = stops[place - 1];
-                place--;
-            }
-            stops[place] = new GlyphColorStop(stop.offset, GetColor(stop.is_foreground, stop.color));
+            stops[i] = new GlyphColorStop(stop.offset, GetColor(stop.is_foreground, stop.color));
+            isInOrder &= i == 0 || stops[i - 1].Offset <= stop.offset;
+        }
+        if (!isInOrder)
+        {
+            // The axes of a variable font can change the order. Two with the same offset keep theirs, which Span.Sort does not promise.
+            stops = stops.ToArray().OrderBy(static stop => stop.Offset).ToArray();
         }
 
         var spread = hb_color_line_get_extend(line) switch
@@ -319,9 +391,11 @@ internal static unsafe class PaintingReader
         {
             sink.Start();
             var outline = (sink.Outline ??= new PathBuilder()).Clear();
+            var start = Stopwatch.GetTimestamp();
             OutlineReader.Read(font, glyph, 1, 1, outline);
+            var time = Stopwatch.GetElapsedTime(start);
             var path = outline.Build();
-            if (sink.AddPoints(path.Points.Length))
+            if (sink.AddOutline(path.Points.Length, time))
             {
                 sink.Painter.PushClip(path.IsFinite ? path : GeometryPath.Empty);
             }
@@ -443,7 +517,7 @@ internal static unsafe class PaintingReader
             var across = new SizeF64(y0 - (double)y2, x2 - (double)x0);
             var length = SizeF64.Dot(way, across) / across.LengthSquared;
             var end = start + across * length;
-            if (length != 0 && end.IsFinite && end != start && TryGetColors(line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            if (length != 0 && end.IsFinite && end != start && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 sink.Start();
                 sink.Painter.FillLinear(start, end, colors);
@@ -469,7 +543,7 @@ internal static unsafe class PaintingReader
             var (center0, center1) = (new PointF64(x0, y0), new PointF64(x1, y1));
             var hasLength = center0.IsFinite && center1.IsFinite && radius0 >= 0 && radius1 >= 0 && float.IsFinite(radius0) && float.IsFinite(radius1)
                 && (center0 != center1 || radius0 != radius1);
-            if (hasLength && TryGetColors(line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            if (hasLength && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 sink.Start();
                 sink.Painter.FillRadial(center0, radius0, center1, radius1, colors);
@@ -493,7 +567,7 @@ internal static unsafe class PaintingReader
         {
             var center = new PointF64(x, y);
             var hasLength = center.IsFinite && float.IsFinite(startAngle) && float.IsFinite(endAngle) && startAngle != endAngle;
-            if (hasLength && TryGetColors(line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            if (hasLength && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 sink.Start();
                 sink.Painter.FillSweep(center, startAngle, endAngle, colors);

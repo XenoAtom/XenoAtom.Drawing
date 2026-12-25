@@ -184,13 +184,31 @@ HarfBuzz walks through the graphs. `PaintingReader` turns its calls into those o
 
 **Palettes.** `FontFace.Palettes` has the names and the flags for light and dark backgrounds, `Font.WithPalette` chooses one. A palette is a part of the key of a `FontInstance`, so it is another `GlyphSource`. Colors of one's own instead of those of a palette are left out until somebody needs them.
 
-**Limits.** HarfBuzz 15 cuts a graph off after 16,384 steps, but a step can have several calls and a large outline. The limits here come from all 4,012 emoji of the color font of Noto:
+**Limits.** HarfBuzz 15 cuts a graph off after 16,384 steps, but a step can have several calls, a large outline and many colors. The limits here come from all 4,012 emoji of the color font of Noto:
 
 | | Median | Largest glyph | Limit |
 | :--- | ---: | ---: | ---: |
 | Calls of the painter | 135 | 16,603 | 32,768 |
 | Depth of transforms, clips and groups | 6 | 10 | 64 |
 | Points of the outlines | 726 | 80,582 | 262,144 |
+| Color stops, counted before they are read | 3 | 203 | 8,192 |
+
+Two more limits are for work that these numbers do not show:
+
+- **Time for the outlines: 200 ms.** A glyph of a few kilobytes with 1,023 parts and thousands of variations takes 25 ms and can end without a point. HarfBuzz stops a single one there, but a painting can clip with it thousands of times. The largest emoji of Noto needs 3 ms for everything. The time only counts when a glyph is measured, and the answer is kept. One outline counts at most half of the limit, so a single pause of the process does not change a picture.
+- **Regions of the axes: 1,024 numbers for one value** (regions times axes). HarfBuzz reads all of them again for each value of a graph that changes with the axes, and nothing can stop it on the way. A table with 65,535 regions took 2.8 s for 2,000 transforms. A font over the limit has no paintings. The variable fonts of macOS need at most 128.
+
+**The slowest glyphs** that were found inside of all limits, on an M4 Pro, for fonts of 70 to 350 KB:
+
+| Glyph | Time |
+| :--- | ---: |
+| Thousands of clips with an outline that takes 25 ms: cut off, no painting | 210 ms |
+| 16,000 transforms that change with the axes, in 1,024 regions | 184 ms |
+| 4,000 gradients with two stops that change with the axes, in 1,024 regions | 147 ms |
+| 8,000 stops in the wrong order | 3 ms |
+| 250,000 points in 2,500 clips | 7 ms |
+
+They share the limit of the steps, so a glyph with all of it needs less than half a second.
 
 A first limit of 10,000 calls dropped two of them. 262 of their groups use `SoftLight`, 313 `SourceIn`, and the others `SourceOver`. So `ReferenceGlyphPainter` has `SoftLight` now, with a test of numbers computed by hand.
 

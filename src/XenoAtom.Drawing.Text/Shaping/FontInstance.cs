@@ -42,7 +42,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             hb_font_set_ptem(_font, key.PointSize);
         }
         hb_font_make_immutable(_font);
-        _hasColor = face.HasColor;
+        _hasColor = face.HasColor && PaintingReader.CanVary(nativeFace);
         _pages = new GlyphInfo[]?[(face.GlyphCount + PageLength - 1) / PageLength];
     }
 
@@ -97,7 +97,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             return false;
         }
 
-        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter); // It has read the glyph before, so it is not over a limit.
+        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter, isKnown: true);
         GC.KeepAlive(this);
         return true;
     }
@@ -117,23 +117,29 @@ internal sealed unsafe class FontInstance : GlyphSource
         ref var info = ref infos[glyph % PageLength];
         if (!Volatile.Read(ref info.IsKnown))
         {
-            // Several threads can do this at the same time, but they write the same.
             var hasOutline = OutlineReader.TryMeasure(_font, glyph, out var parts);
             var bounds = parts.IsEmpty ? default : new RectF64(parts.Left * Scale, -parts.Bottom * Scale, parts.Right * Scale, -parts.Top * Scale);
             var kind = hasOutline ? GlyphKind.Outline : GlyphKind.Empty;
             if (_hasColor && PaintingReader.HasPainting(_font, glyph))
             {
                 var painting = new PaintingBounds();
-                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting) && !painting.Bounds.IsEmpty)
+                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting, isKnown: false) && !painting.Bounds.IsEmpty)
                 {
                     (kind, bounds) = (GlyphKind.Painting, painting.Bounds);
                 }
             }
             GC.KeepAlive(this);
-            info.Bounds = bounds;
-            info.Kind = kind;
-            info.HasOutline = hasOutline;
-            Volatile.Write(ref info.IsKnown, true);
+            lock (infos)
+            {
+                // Another thread can have done the same. The first answer stays, because a limit of time can give two.
+                if (!info.IsKnown)
+                {
+                    info.Bounds = bounds;
+                    info.Kind = kind;
+                    info.HasOutline = hasOutline;
+                    Volatile.Write(ref info.IsKnown, true);
+                }
+            }
         }
         return info;
     }

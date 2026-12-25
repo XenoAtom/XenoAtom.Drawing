@@ -218,6 +218,21 @@ public sealed class PaintingTests
     }
 
     [TestMethod]
+    public void Stops_AreInOrder_AndTwoInOnePlaceKeepTheirs()
+    {
+        // Pairs of stops from the last place to the first one. The color of each stop is its number.
+        const int Count = 2000;
+        var palette = Enumerable.Range(0, Count).Select(i => new ColorRgba8((byte)i, (byte)(i >> 8), 0)).ToArray();
+        var stops = Enumerable.Range(0, Count).Select(i => (1 - i / 2 / 1024.0, i, 1f)).ToArray();
+        var graphs = ColorTables.CreateGraphs(s_box, ((int)Painted, new Linear(new(0, 0), new(100, 0), new(0, 100), GradientSpread.Pad, stops)));
+        var painter = new Recorder();
+        Assert.IsTrue(new Font(CreateFace(graphs, ColorTables.CreatePalettes(palette)), 10).Instance.TryPaint(Painted, painter));
+
+        var expected = Enumerable.Range(0, Count).Select(i => Count - 2 - i / 2 * 2 + i % 2);
+        CollectionAssert.AreEqual(expected.Select(i => new GlyphColor(palette[i])).ToArray(), painter.Colors);
+    }
+
+    [TestMethod]
     public void ATransformWithoutInverse_HidesOnlyWhatIsInside()
     {
         var hidden = new Transformed(new(1, 1, 1, 1, 0, 0), new Transformed(Matrix3x2F64.CreateScale(2), new Solid(1, 1)));
@@ -265,6 +280,13 @@ public sealed class PaintingTests
         Assert.IsTrue(IsPainting(Repeat(shape, PaintingReader.MaximumPoints / points - 200)));
         Assert.IsFalse(IsPainting(Repeat(shape, PaintingReader.MaximumPoints / points + 200)));
 
+        // Many gradients can share the same stops.
+        const int StopCount = 256;
+        var stops = Enumerable.Range(0, StopCount).Select(i => (i / (double)StopCount, 0, 1f)).ToArray();
+        var gradient = new Linear(new(0, 0), new(100, 0), new(0, 100), GradientSpread.Pad, stops);
+        Assert.IsTrue(IsPainting(new Layers([.. Enumerable.Repeat(gradient, PaintingReader.MaximumStops / StopCount)])));
+        Assert.IsFalse(IsPainting(new Layers([.. Enumerable.Repeat(gradient, PaintingReader.MaximumStops / StopCount + 1)])));
+
         Assert.IsTrue(IsPainting(Nest(new Solid(0, 1), 40)));
         Assert.IsFalse(IsPainting(Nest(letter, 63)));
 
@@ -288,6 +310,32 @@ public sealed class PaintingTests
         static Paint Repeat(Paint paint, int count) => new Layers([.. Enumerable.Range(0, count / 100).Select(_ => new Layers([.. Enumerable.Repeat(paint, 100)]))]);
 
         static Paint Nest(Paint paint, int depth) => depth == 0 ? paint : new Transformed(Matrix3x2F64.CreateTranslation(1, 0), Nest(paint, depth - 1));
+    }
+
+    [TestMethod]
+    public void SlowOutlines_HaveALimit()
+    {
+        // This outline needs about 25 ms and has no points that count. The painting has it 200 times.
+        const int Triangle = 10, Slow = 11;
+        var font = FontBuilder.WithSlowOutline(s_letters, Triangle, Slow);
+        var paint = new Layers(new Shape(Triangle, new Solid(0, 1)), new Layers([.. Enumerable.Repeat(new Shape(Slow, new Solid(0, 1)), 200)]));
+        font = FontBuilder.WithTable(FontBuilder.WithTable(font, "COLR", ColorTables.CreateGraphs(s_box, ((int)Painted, paint))), "CPAL", ColorTables.CreatePalettes(s_palette));
+        var source = new Font(FontFace.Load(font), 10, [new("wght", 700)], []).Instance;
+        Assert.AreEqual(GlyphKind.Outline, source.GetKind(Triangle));
+        Assert.IsFalse(CheckPainting(source, Painted));
+    }
+
+    [TestMethod]
+    [DataRow(2, PaintingReader.MaximumRegionValues / 2, true)]
+    [DataRow(2, PaintingReader.MaximumRegionValues / 2 + 1, false)]
+    [DataRow(PaintingReader.MaximumRegionValues + 1, 1, false)]
+    [DataRow(1, 60_000, false)]
+    public void Regions_HaveALimit(int axisCount, int regionCount, bool canVary)
+    {
+        // Each value that changes with the axes would read them all.
+        var graphs = ColorTables.CreateGraphs(s_box, ((int)s_shapes[0], new Shape(s_shapes[1], new Solid(0, 1))));
+        var face = CreateFace(ColorTables.WithRegions(graphs, axisCount, regionCount), ColorTables.CreatePalettes(s_palette));
+        Assert.AreEqual(canVary ? GlyphKind.Painting : GlyphKind.Outline, new Font(face, 10, [new("wght", 700)], []).Instance.GetKind(s_shapes[0]));
     }
 
     [TestMethod]
@@ -602,9 +650,13 @@ public sealed class PaintingTests
             File = bitmap.Data.ToArray();
         }
 
-        private static void Check(in GlyphColorLine colors)
+        private void Check(in GlyphColorLine colors)
         {
             Assert.IsFalse(colors.Stops.IsEmpty);
+            foreach (var stop in colors.Stops)
+            {
+                Colors.Add(stop.Color);
+            }
             for (var i = 1; i < colors.Stops.Length; i++)
             {
                 Assert.IsLessThanOrEqualTo(colors.Stops[i].Offset, colors.Stops[i - 1].Offset);

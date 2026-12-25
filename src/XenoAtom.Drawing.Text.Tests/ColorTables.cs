@@ -183,6 +183,32 @@ internal static class ColorTables
         return writer.ToArray();
     }
 
+    /// <summary>Adds the regions in which the values of graphs change with the axes of a variable font. No value uses them.</summary>
+    /// <param name="graphs">What <see cref="CreateGraphs"/> gives.</param>
+    /// <param name="axisCount">The number of axes of each region.</param>
+    /// <param name="regionCount">The number of regions.</param>
+    public static byte[] WithRegions(byte[] graphs, int axisCount, int regionCount)
+    {
+        var writer = new Writer();
+        writer.Write(graphs);
+        writer.Patch32(30, graphs.Length); // The offset of what follows, in the header
+        writer.Write16(1); // Format
+        writer.Write32(12); // The offset of the regions
+        writer.Write16(1); // The number of groups of values
+        writer.Write32(12 + 4 + 6 * axisCount * regionCount); // The offset of the group
+        writer.Write16(axisCount);
+        writer.Write16(regionCount);
+        writer.Write(new byte[6 * axisCount * regionCount]);
+        writer.Write16(0); // The number of values
+        writer.Write16(0); // None of them is long.
+        writer.Write16(regionCount);
+        for (var i = 0; i < regionCount; i++)
+        {
+            writer.Write16(i);
+        }
+        return writer.ToArray();
+    }
+
     /// <summary>Gives each group of layers a place in the list of all layers, one after the other.</summary>
     private static void FindLayers(InventedFont.Paint paint, List<InventedFont.Paint> layers)
     {
