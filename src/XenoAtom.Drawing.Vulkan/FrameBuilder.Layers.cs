@@ -150,7 +150,7 @@ internal sealed partial class FrameBuilder
         Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
         (_hasDepth, _isSeamless, _textLook, Paints.Target) = (hasDepth, isSeamless, look, target);
 
-        var hasContent = Draws.Count > firstDraw;
+        var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && !Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula
             && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level - 1));
         Layers.EndLayer(Draws.Count);
@@ -179,7 +179,14 @@ internal sealed partial class FrameBuilder
         }
         var draw = AddDraw(color, pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
-        if (use.Mode != BlendMode.SourceOver)
+        if (use.Mode == BlendMode.SourceOver)
+        {
+            if (IsLarge(pixels))
+            {
+                AddLargeArea(pixels, isOpaque: false, clip);
+            }
+        }
+        else
         {
             AddTransparentAround(use.Pixels, use.Area, clip);
             EndBlending(use.Mode, use.Area, use.Group, firstDraw);

@@ -309,6 +309,39 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
+    public void ALayerWithoutAnythingToShow_IsNotShown()
+    {
+        // The layers in the seamless one are open for so long that a mode would need another pass there, and this frame can have none. So the
+        // seamless layer has no pixels of its own.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_window, Colors.White);
+        var expected = Draw(target, renderer, recorder);
+        using (recorder.Layer(s_seamless))
+        {
+            AddLayers(3);
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply });
+            recorder.FillRect(new(10, 10, 90, 90), Colors.Red);
+            recorder.FillRect(new(50, 50, 150, 100), Colors.Blue);
+        }
+        renderer.Layers.MaxInterrupts = 0;
+        CollectionAssert.AreEqual(expected, Draw(target, renderer, recorder));
+
+        // The window is between the shapes of these layers.
+        void AddLayers(int count)
+        {
+            using var layer = recorder.Layer(0.5f);
+            recorder.FillRect(new(-50, 0, -10, Height), Colors.Red);
+            recorder.FillRect(new(Width + 10, 0, Width + 50, Height), Colors.Red);
+            if (count > 1)
+            {
+                AddLayers(count - 1);
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(3)]

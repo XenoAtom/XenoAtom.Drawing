@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -31,7 +32,7 @@ public sealed class BlendModeRenderingTests
     {
         // The recorder and a reference with double get the same shapes. The ones of the reference are rectangles, whose coverage is exact.
         using var target = new GpuTarget(Width, Height, hasDepth, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor, MinAreaPixels = maxPages == 1 ? 1 : 1500, WaitsForAreas = true };
         renderer.Layers.MaxPagesPerLevel = maxPages;
         renderer.Layers.MaxSizeWithSamples = maxPages == 1 ? new(40, 25) : new(64, 64);
         var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
@@ -134,6 +135,7 @@ public sealed class BlendModeRenderingTests
         {
             Assert.IsTrue(uses.ContainsKey((mode, BlendUse.GetWay(mode, renderer.HasSecondColor))), $"{mode}");
         }
+        Assert.IsGreaterThan(50, uses[(BlendMode.SourceOver, BlendWay.Area)]);
         Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
         Assert.IsGreaterThan(0, direct);
 
@@ -274,6 +276,7 @@ public sealed class BlendModeRenderingTests
                          ("Path", false, recorder => recorder.Fill(path, gradient)),
                          ("Ellipse", false, recorder => recorder.FillEllipse(new(20.5, 10, 70, 50), Colors.Orange.WithAlpha(0.7f))),
                          ("Stroke", false, recorder => recorder.StrokeRect(new(20.5, 10, 70, 50), new Stroke(5), gradient)),
+                         ("Shadow", false, recorder => recorder.DrawShadow(new(new RectF64(20.5, 10, 70, 50), 9), new Shadow { Color = Colors.Orange, Blur = 9 })),
                          ("Turned", false, recorder => recorder.FillRect(new(-30, -30, 60, 41), Colors.Orange, Matrix3x2F64.CreateRotation(0.3))), // Its corner is not near the edge of a pixel, or the formula reaches beyond the bounds
                      })
             {
@@ -375,6 +378,45 @@ public sealed class BlendModeRenderingTests
             }
         }
         Assert.IsEmpty(wrong, string.Join("\n", wrong));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AfterAFrameWithAMode_TheCallerDrawsToAllPixels(bool isInLayer)
+    {
+        // A shape that reads a copy of some pixels may only change these. A pipeline of the caller that has the scissor test comes after it.
+        using var target = new GpuTarget(Width, Height);
+        using var white = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        white.Draw(_ => { }, RgbaFloat.White);
+        using var vertexShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert));
+        using var fragmentShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag));
+        using var layout = GpuTarget.Device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+        using var pipeline = GpuTarget.Device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            BlendStateDescription.SingleOverrideBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
+            new ShaderSetDescription([], [vertexShader, fragmentShader]), layout, target.Framebuffer.OutputDescription)
+        {
+            PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuConvertConstants>())],
+        });
+
+        var recorder = new PictureRecorder();
+        using (isInLayer ? recorder.Layer(0.5f) : default)
+        {
+            recorder.FillRect(s_view, s_below);
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Darken });
+            recorder.FillEllipse(new(12, 12, 28, 28), Colors.Orange);
+        }
+        var pixels = target.Draw(commands =>
+        {
+            renderer.Render(commands, target.Framebuffer, recorder, default);
+            commands.SetPipeline(pipeline);
+            commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(default, ColorConversion.None, hasBackground: 0));
+            commands.SetGraphicsResources(0, white.Framebuffer.ColorTargets[0].Target);
+            commands.Draw(4, 1, 0, 0);
+        });
+        Assert.AreEqual(BlendWay.Copy, renderer.Layers.GetUses(renderer.Layers.Passes[^(isInLayer ? 2 : 1)])[^1].Way);
+        Assert.AreEqual(Width * Height, pixels.Count(pixel => pixel == Vector4.One));
     }
 
     [TestMethod]

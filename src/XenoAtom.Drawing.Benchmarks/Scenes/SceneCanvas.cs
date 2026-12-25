@@ -25,6 +25,10 @@ internal abstract class SceneCanvas
 {
     public abstract void FillRect(RectF64 rect, in SceneColor color, in Matrix3x2F64 matrix);
     public abstract void FillRoundedRect(RectF64 rect, double radius, in SceneColor color, in Matrix3x2F64 matrix);
+
+    /// <summary>Draws a rounded rectangle after a blur with a standard deviation, but not in a layer.</summary>
+    public abstract void DrawShadow(RectF64 rect, double radius, double deviation, in SceneColor color, in Matrix3x2F64 matrix);
+
     public abstract void StrokeRoundedRect(RectF64 rect, double radius, double width, in SceneColor color, in Matrix3x2F64 matrix);
     public abstract void FillEllipse(RectF64 bounds, in SceneColor color, in Matrix3x2F64 matrix);
     public abstract void StrokeLine(PointF64 from, PointF64 to, double width, in SceneColor color, in Matrix3x2F64 matrix);

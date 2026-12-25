@@ -1,5 +1,6 @@
 using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -22,14 +23,14 @@ internal static class PictureStudy
         var names = arguments.Except(["--debug"]).ToArray();
 
         using var manager = GraphicsManager.Create(new GraphicsManagerOptions(isDebug));
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine($"{device.Adapter.DeviceName}, the difference from the picture of our renderer");
         Console.WriteLine("| Scene | Renderer | Mean, in steps of 255 | Pixels that are far away |");
         Console.WriteLine("|---|---|--:|--:|");
         Action<string> reportMissing = Console.Error.WriteLine;
         foreach (var name in Scene.CreateAll().Select(scene => scene.Name).Where(name => names.Length == 0 || names.Contains(name, StringComparer.OrdinalIgnoreCase)))
         {
-            var renderers = SceneRenderer.CreateAll(device, [0, 4, 1], reportMissing);
+            var renderers = SceneRenderer.CreateAll(device, [], reportMissing);
             reportMissing = _ => { };
             foreach (var difference in Compare(name, [.. renderers.Select(renderer =>
             {

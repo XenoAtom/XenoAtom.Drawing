@@ -1,0 +1,406 @@
+using System.Globalization;
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Compares shadows with a numeric integral.</summary>
+[TestClass]
+public sealed class ShadowRenderingTests
+{
+    private const int Width = 160;
+    private const int Height = 120;
+
+    // The shader ends a shadow at 3 standard deviations, where 0.0016 of it is left, and uses an approximation. One step of 255 is 0.0039. A few
+    // pixels beside long corners are less exact.
+    private const double Error = 0.003;
+    private const double LargestError = 0.0055;
+
+    private static readonly Color s_color = Color.FromLinear(1, 0.5f, 0.25f, 0.8f);
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void RandomShadows_AreCloseToTheIntegral(bool hasDepth, bool isInner)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(isInner ? 6 : 5);
+        var (worst, count, wrong) = (0.0, 0, new List<string>());
+        for (var i = 0; i < 300; i++)
+        {
+            var move = Matrix3x2F64.CreateTranslation(random.Next(20, 140), random.Next(20, 100));
+            var matrix = (i % 5) switch
+            {
+                0 => move,
+                1 => Matrix3x2F64.CreateScale(random.Next(0.5, 2), random.Next(0.5, 2)) * move,
+                2 => Matrix3x2F64.CreateRotation(random.Next(0, 6)) * move,
+                3 => new Matrix3x2F64(0, i % 2 * 2 - 1, 1, 0, 0, 0) * move,
+                _ => new Matrix3x2F64(random.Next(0.6, 1.5), random.Next(-0.5, 0.5), random.Next(-0.5, 0.5), random.Next(0.6, 1.5), 0, 0) * move,
+            };
+            var shape = CreateShape(random, i);
+            var shadow = new Shadow
+            {
+                Color = s_color,
+                Blur = Math.Exp(random.Next(Math.Log(2), Math.Log(60))), // At least half a pixel for each standard deviation
+                Offset = i % 3 == 0 ? default : new(random.Next(-20, 20), random.Next(-20, 20)),
+                Spread = i % 4 == 0 ? random.Next(-10, 10) : 0,
+                IsInner = isInner,
+            };
+            var source = shape.Inflate(new(isInner ? -shadow.Spread : shadow.Spread)).Offset(shadow.Offset);
+            var recorder = new PictureRecorder();
+            recorder.DrawShadow(shape, shadow, matrix);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.IsTrue(matrix.TryInvert(out var toShape));
+            for (var j = 0; j < 200; j++)
+            {
+                int x = random.NextInt(Width), y = random.NextInt(Height);
+                var share = source.IsEmpty ? 0 : ShadowReference.GetShare(source, shadow.Blur * 0.5, toShape, x, y);
+                if (isInner)
+                {
+                    // The clip has tests of its own, so only what it does not cut.
+                    var inside = Enumerable.Range(0, 4).Count(corner => shape.Contains(toShape.Transform(new PointF64(x - 0.1 + corner % 2 * 1.2, y - 0.1 + corner / 2 * 1.2))));
+                    if (inside is > 0 and < 4 || (inside == 0 && shape.Contains(toShape.Transform(new PointF64(x + 0.5, y + 0.5)))))
+                    {
+                        continue;
+                    }
+                    share = inside == 4 ? 1 - share : pixels[y * Width + x].W == 0 ? 0 : -1;
+                    if (share < 0)
+                    {
+                        continue; // Near a corner that is sharper than a pixel
+                    }
+                }
+                var error = Vector4D.GetError(s_color.ToPremultiplied() * (float)share, pixels[y * Width + x]);
+                count++;
+                worst = error <= worst ? worst : error;
+                if (!(error <= Error))
+                {
+                    wrong.Add(string.Create(CultureInfo.InvariantCulture, $"Shadow {i}, pixel {x}, {y}: {pixels[y * Width + x].W / s_color.A:F5} instead of {share:F5}, {shape}, blur {shadow.Blur:F2}, spread {shadow.Spread:F1}, {matrix}"));
+                }
+            }
+        }
+        var message = string.Create(CultureInfo.InvariantCulture, $"Largest error {worst:F5}, {wrong.Count} of {count} pixels:\n{string.Join('\n', wrong.Take(12))}\n");
+        Assert.IsLessThanOrEqualTo(LargestError, worst, message);
+        Assert.IsLessThanOrEqualTo(count / 500, wrong.Count, message);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void HugeShapes_HaveTheSameEdges(bool isInner)
+    {
+        // A long page. Only what is near a pixel may count, or a float has too few digits.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var (left, top, right, bottom) in new[] { (30, 20, 1e7, 2e7), (-1e7, -1e9, 90, 70), (40, -3e6, 80, 4e6), (-1e12, 50, 1e12, 51), (-1e9, -1e9, 1e9, 1e9) })
+        {
+            foreach (var radius in new[] { 0, 15 })
+            {
+                var source = new RoundedRectF64(new(left, top, right, bottom), radius);
+                var shadow = new Shadow { Color = s_color, Blur = 12, IsInner = isInner };
+                var recorder = new PictureRecorder();
+                if (isInner)
+                {
+                    // The hole is the source, and what has it is larger.
+                    recorder.DrawShadow(source.Inflate(new(1e4)), shadow with { Spread = 1e4 });
+                    source = source.Inflate(new(1e4)).Deflate(new(1e4));
+                }
+                else
+                {
+                    recorder.DrawShadow(source, shadow);
+                }
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                for (var i = 0; i < pixels.Length; i += 7)
+                {
+                    var share = ShadowReference.GetShare(source, 6, Matrix3x2F64.Identity, i % Width, i / Width);
+                    var error = Vector4D.GetError(s_color.ToPremultiplied() * (float)(isInner ? 1 - share : share), pixels[i]);
+                    Assert.IsLessThanOrEqualTo(Error, error, $"{source}, pixel {i % Width}, {i / Width}: {pixels[i].W / s_color.A} instead of {(isInner ? 1 - share : share)}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void WithoutBlur_TheEdgeIsSharp()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var shape = new RoundedRectF64(new(20.25, 10.5, 90, 70), 12);
+        Check(new Shadow { Color = s_color, Offset = new(4, 7), Spread = 3 }, recorder => recorder.FillRoundedRect(new(new RectF64(21.25, 14.5, 97, 80), 15), s_color));
+        Check(new Shadow { Color = s_color, Offset = new(4, 7), Spread = 3, Blur = -1, IsInner = true }, recorder =>
+        {
+            using var hole = recorder.ClipOut(new RoundedRectF64(new(27.25, 20.5, 91, 74), 9));
+            recorder.FillRoundedRect(shape, s_color);
+        });
+
+        // Nothing is left of the source: an inner shadow is everywhere, an outer one nowhere.
+        Check(new Shadow { Color = s_color, Blur = 5, Spread = 40, IsInner = true }, recorder => recorder.FillRoundedRect(shape, s_color));
+        Check(new Shadow { Color = s_color, Blur = 5, Spread = -40 }, static _ => { });
+
+        void Check(Shadow shadow, Action<PictureRecorder> draw)
+        {
+            var (actual, expected) = (new PictureRecorder(), new PictureRecorder());
+            actual.DrawShadow(shape, shadow);
+            draw(expected);
+            CheckSame(Draw(expected), Draw(actual), 1e-5, shadow.IsInner ? "Inner" : "Outer");
+        }
+
+        Vector4[] Draw(PictureRecorder recorder) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AShapeOutsideOfTheWindow_StillThrowsItsShadow(bool isInLayer)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var shape = new RoundedRectF64(new(-100, 20, -10, 100), 10);
+        foreach (var shadow in new[] { new Shadow { Color = s_color, Blur = 20 }, new Shadow { Color = s_color, Offset = new(60, 0), Blur = 2 }, new Shadow { Color = s_color, Spread = 30, Blur = 1 } })
+        {
+            var inner = new PictureRecorder();
+            inner.DrawShadow(shape, shadow);
+            var picture = inner.Finish();
+            var recorder = new PictureRecorder();
+            using (isInLayer ? recorder.Layer(0.5f) : default)
+            {
+                recorder.Draw(picture);
+                recorder.FillRect(new(150, 0, 160, 10), Colors.Black); // Two objects need a page
+            }
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var source = shape.Inflate(new(shadow.Spread)).Offset(shadow.Offset);
+            var count = 0;
+            for (var y = 20; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x += 3)
+                {
+                    var share = ShadowReference.GetShare(source, shadow.Blur * 0.5, Matrix3x2F64.Identity, x, y) * (isInLayer ? 0.5 : 1);
+                    count += share > 0.03 ? 1 : 0;
+                    Assert.IsLessThanOrEqualTo(LargestError, Vector4D.GetError(s_color.ToPremultiplied() * (float)share, pixels[y * Width + x]), $"Pixel {x}, {y}");
+                }
+            }
+            Assert.IsGreaterThan(10, count);
+        }
+    }
+
+    [TestMethod]
+    public void AClip_CutsTheShadow()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var shape = new RoundedRectF64(new(30, 20, 120, 90), 14);
+        var shadow = new Shadow { Color = s_color, Blur = 24 };
+        var path = new PathBuilder().AddPolygon(new(10.5, 5), new(150, 40.3), new(60, 118)).Build();
+        var all = new RectF64(0, 0, Width, Height);
+        var whole = Draw(recorder => recorder.DrawShadow(shape, shadow));
+        foreach (var (name, clip) in new (string, Func<PictureRecorder, RecordingScope>)[]
+                 {
+                     ("Rectangle", recorder => recorder.Clip(new RectF64(40.5, 10.25, 130, 80.75))),
+                     ("Rounded rectangle", recorder => recorder.Clip(new RoundedRectF64(new(20, 10, 130, 80), 20))),
+                     ("The shape", recorder => recorder.ClipOut(shape)),
+                     ("Path", recorder => recorder.Clip(path)),
+                     ("Outside of a path", recorder => recorder.ClipOut(path)),
+                 })
+        {
+            var share = Draw(recorder =>
+            {
+                using var scope = clip(recorder);
+                recorder.FillRect(all, Colors.White);
+            });
+            var actual = Draw(recorder =>
+            {
+                using var scope = clip(recorder);
+                recorder.DrawShadow(shape, shadow);
+            });
+            CheckSame(whole.Zip(share, static (pixel, clip) => pixel * clip.W).ToArray(), actual, 1e-5, name);
+        }
+
+        Vector4[] Draw(Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
+    public void WrongNumbers_DoNoHarm()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        double[] numbers = [double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.MaxValue, -1e300, 1e30, -1e15, 1e-300, 0, 1, 50];
+        var random = new RandomNumbers(3);
+        for (var i = 0; i < 60; i++)
+        {
+            var recorder = new PictureRecorder();
+            for (var j = 0; j < 100; j++)
+            {
+                var shape = new RoundedRectF64(new(GetNumber(10), GetNumber(10), GetNumber(90), GetNumber(90)), new SizeF64(GetNumber(5), GetNumber(9)));
+                var matrix = j % 4 == 0 ? new Matrix3x2F64(GetNumber(1), GetNumber(0), GetNumber(0), GetNumber(1), GetNumber(0), GetNumber(0)) : Matrix3x2F64.Identity;
+                recorder.DrawShadow(shape, new() { Color = s_color, Offset = new(GetNumber(3), GetNumber(3)), Blur = GetNumber(12), Spread = GetNumber(2), IsInner = j % 2 == 0 }, matrix);
+            }
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { Transform = i % 3 == 0 ? Matrix3x2F64.CreateScale(1e-12, 1e12) : Matrix3x2F64.Identity }));
+            Assert.IsTrue(pixels.All(static pixel => Vector4.AllWhereAllBitsSet(Vector4.IsFinite(pixel)) && pixel.W is >= 0 and <= 1.0001f), $"Picture {i}");
+        }
+
+        foreach (var shadow in new[]
+                 {
+                     new Shadow { Color = s_color, Blur = double.NaN }, new Shadow { Color = s_color, Blur = double.PositiveInfinity }, new Shadow { Color = s_color, Spread = double.NaN },
+                     new Shadow { Color = s_color, Offset = new(0, double.NegativeInfinity) }, default,
+                 })
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawShadow(new(new RectF64(10, 10, 90, 90), 5), shadow);
+            Assert.IsTrue(recorder.IsEmpty);
+        }
+
+        double GetNumber(double usual) => random.NextInt(8) == 0 ? numbers[random.NextInt(numbers.Length)] : usual;
+    }
+
+    [TestMethod]
+    public void TheMiddle_IsOneColor()
+    {
+        var shape = new RoundedRectF64(new(50, 50, 450, 450), 30);
+        Assert.AreEqual((0, 5, 2), Count(new() { Color = s_color, Blur = 20 }));
+        Assert.AreEqual((1, 4, 2), Count(new() { Color = Colors.Teal, Blur = 20 })); // An opaque middle uses the depth
+        Assert.AreEqual((0, 4, 1), Count(new() { Color = Colors.Teal, Blur = 20, IsInner = true }));
+        Assert.AreEqual((0, 1, 1), Count(new() { Color = Colors.Teal, Blur = 200 }));
+        Assert.AreEqual((0, 1, 1), Count(new() { Color = Colors.Teal, Blur = 20 }, Matrix3x2F64.CreateRotation(0.1)));
+
+        (int Solids, int Instances, int Draws) Count(Shadow shadow, Matrix3x2F64? matrix = null)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawShadow(shape, shadow, matrix ?? Matrix3x2F64.Identity);
+            var builder = new FrameBuilder(new TileCache(new()));
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 512, 512), hasDepth: true);
+            Assert.IsTrue(builder.Paints.HasShadows);
+            return (builder.Solids.Count, builder.Instances.Count, builder.Draws.Count);
+        }
+    }
+
+    [TestMethod]
+    public void MoreShadowsThanABufferHas_AreNotDrawn()
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 100; i++)
+        {
+            recorder.DrawShadow(new RectF64(0, 0, 10, 10), new() { Color = s_color, Blur = 5 });
+        }
+        var builder = new FrameBuilder(new TileCache(new()), maxBufferSize: 2048);
+        for (var i = 0; i < 2; i++)
+        {
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 100, 100), hasDepth: true);
+            Assert.AreEqual((32, 64, 32), (builder.Paints.Paints.Count, builder.Paints.Stops.Count, builder.Draws.Count)); // 64 bytes for a paint, 32 for a stop
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, BlendSpace.EncodedSrgb)]
+    public void AWideShadow_HasAPatternAgainstBands(PixelFormat format, BlendSpace blendSpace)
+    {
+        // A shadow with less than 4 steps of the target. Without the pattern, each one is a band of many pixels.
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var exactTarget = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var mask = format == PixelFormat.R10_G10_B10_A2_UNorm ? 0x3FFu : 0xFFu; // Also the largest number
+        var step = blendSpace == BlendSpace.Linear ? 1 - ExactImage.Decode(1 - 1.0 / mask) : 1.0 / mask; // Of the numbers that are mixed, near white
+        var alpha = (float)(4 * step);
+
+        // How much of the shadow each pixel has. The final colors would go through a target with 16-bit floats, whose steps are half a step of 10 bits.
+        var share = new PictureRecorder();
+        Record(share, Colors.White);
+        var alphas = Array.ConvertAll(exactTarget.Draw(commands => renderer.Render(commands, exactTarget.Framebuffer, share, default)), color => (double)alpha * color.W);
+
+        // A target has errors of its own: Lavapipe cuts numbers off for 10 bits, so there all pixels are half a step darker. Pictures without the
+        // pattern of the shader show them: each pixel is a rectangle with a plain color, once with a pattern that is known to be right.
+        var actual = GetErrors(recorder => Record(recorder, Colors.Black.WithAlpha(alpha)));
+        var plain = GetErrors(recorder => FillPixels(recorder, hasPattern: false));
+        var expected = GetErrors(recorder => FillPixels(recorder, hasPattern: true));
+        var message = string.Create(CultureInfo.InvariantCulture, $"Errors {actual}; plain colors {plain}, and with a pattern {expected}");
+        Console.WriteLine(message);
+        Assert.IsLessThan(expected.Pixel + 0.1, actual.Pixel, message);
+        Assert.IsLessThan(expected.Blocks + 0.08, actual.Blocks, message);
+        Assert.IsLessThan(plain.Blocks - 0.1, actual.Blocks, message);
+        Assert.IsLessThan(0.1, Math.Abs(actual.Mean - expected.Mean), message);
+
+        static void Record(PictureRecorder recorder, Color color)
+            => recorder.DrawShadow(new(new RectF64(10, 10, 150, 110), 10), new() { Color = color, Blur = 60 });
+
+        void FillPixels(PictureRecorder recorder, bool hasPattern)
+        {
+            for (var i = 0; i < alphas.Length; i++)
+            {
+                var (x, y, pattern) = (i % Width, i / Width, 0.0);
+                if (hasPattern)
+                {
+                    // An ordered pattern of 8 x 8 pixels, which are moved by -63/128 to 63/128 of a step
+                    var order = 0;
+                    for (var bit = 0; bit < 3; bit++)
+                    {
+                        order = order * 4 + ((x ^ y) >> bit & 1) * 2 + (x >> bit & 1);
+                    }
+                    pattern = (order - 31.5) / 64 * step;
+                }
+
+                // A darker pixel has more of the black. In the numbers of sRGB, a brighter one gets some light, as in the shader: a device can lose it.
+                var light = blendSpace == BlendSpace.Linear ? 0 : Math.Max(pattern, 0);
+                var pixelAlpha = alphas[i] - pattern + light;
+                var gray = (float)ExactImage.Decode(light / pixelAlpha);
+                recorder.FillRect(RectF64.FromSize(x, y, 1, 1), Color.FromLinear(gray, gray, gray, (float)pixelAlpha));
+            }
+        }
+
+        // The errors in steps of the target: the largest one of a pixel, how far the means of the blocks are from the one in their middle, and the
+        // mean of all pixels. What all blocks have in common is no band.
+        (double Pixel, double Blocks, double Mean) GetErrors(Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+            draw(recorder);
+            var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+            var (worst, all, min, max) = (0.0, 0.0, double.MaxValue, double.MinValue);
+            for (var block = 0; block < Width * Height / 64; block++)
+            {
+                var sum = 0.0;
+                for (var i = 0; i < 64; i++)
+                {
+                    var index = (block / (Width / 8) * 8 + i / 8) * Width + block % (Width / 8) * 8 + i % 8;
+                    var number = blendSpace == BlendSpace.Linear ? ExactImage.Encode(1 - alphas[index]) : 1 - alphas[index];
+                    var difference = (pixels[index] & mask) - number * mask;
+                    worst = Math.Max(worst, Math.Abs(difference));
+                    sum += difference;
+                }
+                (all, min, max) = (all + sum, Math.Min(min, sum / 64), Math.Max(max, sum / 64));
+            }
+            return (worst, (max - min) / 2, all / (Width * Height));
+        }
+    }
+
+    private static RoundedRectF64 CreateShape(RandomNumbers random, int index)
+    {
+        double width = Math.Exp(random.Next(Math.Log(3), Math.Log(150))), height = Math.Exp(random.Next(Math.Log(3), Math.Log(150)));
+        var rect = RectF64.FromSize(random.Next(-width, 0), random.Next(-height, 0), width, height);
+        return (index % 7) switch
+        {
+            0 => new RoundedRectF64(rect, 0),
+            1 => new RoundedRectF64(rect, random.Next(0, 40)),
+            2 => new RoundedRectF64(rect, rect.Size * 0.5),
+            _ => new RoundedRectF64(rect, CreateRadius(), CreateRadius(), CreateRadius(), CreateRadius()),
+        };
+
+        SizeF64 CreateRadius() => random.NextInt(4) == 0 ? default : new(random.Next(0, width * 0.7), random.Next(0, height * 0.7));
+    }
+
+    private static void CheckSame(Vector4[] expected, Vector4[] actual, double error, string name)
+    {
+        Assert.IsTrue(expected.Length == actual.Length);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.IsLessThanOrEqualTo(error, Vector4D.GetError(expected[i], actual[i]), $"{name}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+        }
+    }
+}

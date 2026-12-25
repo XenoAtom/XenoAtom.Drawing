@@ -15,9 +15,15 @@ internal enum BlendWay
 
     /// <summary>The shader, which reads a copy of what is below.</summary>
     Copy,
+
+    /// <summary>The GPU, as for all other shapes, but with a shader for whole pixels only: a single large rectangle.</summary>
+    Area,
 }
 
-/// <summary>Draws that follow each other and are mixed with another mode than <see cref="BlendMode.SourceOver"/>. No pixel is in two of them.</summary>
+/// <summary>
+/// Draws that follow each other and have another pipeline: they are mixed with another mode than <see cref="BlendMode.SourceOver"/>, or are a large
+/// area. No pixel is in two of them.
+/// </summary>
 internal struct BlendUse
 {
     public BlendMode Mode;

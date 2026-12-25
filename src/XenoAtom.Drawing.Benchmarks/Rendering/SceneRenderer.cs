@@ -6,32 +6,36 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// <summary>A library that draws the frames of a scene into a texture.</summary>
 internal abstract class SceneRenderer : IDisposable
 {
+    /// <summary>Gets all renderers, ours first. Everything that compares renderers takes them from here.</summary>
+    public static IReadOnlyList<(string Name, Func<GraphicsDevice, SceneRenderer> Create)> All { get; } =
+        [CreateOurs(hasDepth: true), CreateOurs(hasDepth: false), CreateOurs(hasDepth: true, BlendSpace.EncodedSrgb), CreateSkia(samples: 0), CreateSkia(samples: 4), CreateSkia(samples: 1)];
+
     public abstract string Name { get; }
+
+    /// <summary>Gets whether it mixes linear light. Then the GPU converts each pixel of the target, which takes time.</summary>
+    public virtual bool IsLinear => false;
 
     /// <summary>Gets what a scene is loaded with and draws to.</summary>
     public abstract SceneCanvas Canvas { get; }
 
     protected abstract GpuClock Clock { get; }
 
-    /// <summary>Creates ours, with a depth, without one, and with a target like the one of Skia, and each Skia that runs with this device.</summary>
+    /// <summary>Creates each renderer that runs with this device. The first one is ours, and must run.</summary>
     /// <param name="device">The device that all of them share, except where Skia only has Metal.</param>
-    /// <param name="skiaSamples">What <see cref="SkiaSceneRenderer"/> gets.</param>
-    /// <param name="reportMissing">Gets a sentence for each Skia that does not run.</param>
-    public static SceneRenderer[] CreateAll(GraphicsDevice device, int[] skiaSamples, Action<string> reportMissing)
+    /// <param name="without">The names of the renderers to leave out.</param>
+    /// <param name="reportMissing">Gets a sentence for each renderer that does not run.</param>
+    public static SceneRenderer[] CreateAll(GraphicsDevice device, IReadOnlyCollection<string> without, Action<string> reportMissing)
     {
-        var renderers = new List<SceneRenderer>
-        {
-            new VulkanSceneRenderer(device, hasDepth: true), new VulkanSceneRenderer(device, hasDepth: false), new VulkanSceneRenderer(device, hasDepth: true, BlendSpace.EncodedSrgb),
-        };
-        foreach (var samples in skiaSamples)
+        var renderers = new List<SceneRenderer>();
+        foreach (var (name, create) in All.Where(renderer => !without.Contains(renderer.Name)))
         {
             try
             {
-                renderers.Add(new SkiaSceneRenderer(device, samples));
+                renderers.Add(create(device));
             }
-            catch (Exception exception) // Whatever it is, the others can be measured
+            catch (Exception exception) when (renderers.Count > 0) // Whatever it is, the others can be measured
             {
-                reportMissing($"{SkiaSceneRenderer.GetName(samples)} does not run here: {exception.GetBaseException().Message}");
+                reportMissing($"{name} does not run here: {exception.GetBaseException().Message}");
             }
         }
         return [.. renderers];
@@ -65,4 +69,9 @@ internal abstract class SceneRenderer : IDisposable
         => File.WriteAllBytes(file, new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, ReadPixels()).Encode(PngEncodeOptions.Default));
 
     public abstract void Dispose();
+
+    private static (string, Func<GraphicsDevice, SceneRenderer>) CreateOurs(bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear)
+        => (VulkanSceneRenderer.GetName(hasDepth, blendSpace), device => new VulkanSceneRenderer(device, hasDepth, blendSpace));
+
+    private static (string, Func<GraphicsDevice, SceneRenderer>) CreateSkia(int samples) => (SkiaSceneRenderer.GetName(samples), device => new SkiaSceneRenderer(device, samples));
 }
