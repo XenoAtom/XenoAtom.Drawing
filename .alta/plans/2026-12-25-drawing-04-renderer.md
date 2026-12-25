@@ -1,6 +1,6 @@
 ---
 title: "Drawing 4: the renderer, first slice"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and keep its data on the GPU. Solid colors only. The comparison with Skia at its end decides whether the architecture stands.
 ---

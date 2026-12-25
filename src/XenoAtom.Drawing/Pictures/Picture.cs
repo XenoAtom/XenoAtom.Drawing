@@ -1,0 +1,69 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>A drawing that was recorded: shapes, paths, clips and other pictures. It never changes, and all threads can use it.</summary>
+/// <remarks>
+/// <para>
+/// A <see cref="PictureRecorder"/> makes it. It has no size and no resolution: it is drawn sharp at any scale.
+/// </para>
+/// <para>
+/// A picture is also what a renderer keeps on the GPU. When it is drawn again, at another place, nothing of it is computed or copied. So make
+/// one picture of what stays the same and moves together, such as the rows of a list that scrolls, and draw it into the picture of the frame.
+/// </para>
+/// </remarks>
+[DebuggerDisplay("{_commands.Length} commands, Bounds = {Bounds}")]
+public sealed class Picture
+{
+    /// <summary>
+    /// How deep pictures can be in each other: a picture of shapes only has a depth of 1. Deeper ones are not drawn.
+    /// </summary>
+    public const int MaxDepth = 64;
+
+    private readonly PictureCommand[] _commands;
+    private readonly double[] _numbers;
+    private readonly Matrix3x2F64[] _transforms;
+    private readonly PictureClip[] _clips;
+    private readonly Stroke[] _strokes;
+    private readonly object[] _objects;
+
+    internal Picture(in PictureContent content, RectF64 bounds, int depth)
+    {
+        _commands = content.Commands.ToArray();
+        _numbers = content.Numbers.ToArray();
+        _transforms = content.Transforms.ToArray();
+        _clips = content.Clips.ToArray();
+        _strokes = content.Strokes.ToArray();
+        _objects = content.Objects.ToArray();
+        Bounds = bounds;
+        Depth = depth;
+    }
+
+    private Picture() => (_commands, _numbers, _transforms, _clips, _strokes, _objects) = ([], [], [], [], [], []);
+
+    /// <summary>Gets a picture that draws nothing.</summary>
+    public static Picture Empty { get; } = new();
+
+    /// <summary>Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke.</summary>
+    public RectF64 Bounds { get; }
+
+    /// <summary>Gets whether nothing is drawn.</summary>
+    public bool IsEmpty => _commands.Length == 0;
+
+    /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
+    internal int Depth { get; }
+
+    internal PictureContent Content => new()
+    {
+        Commands = _commands,
+        Numbers = _numbers,
+        Transforms = _transforms,
+        Clips = _clips,
+        Strokes = _strokes,
+        Objects = _objects,
+    };
+}
