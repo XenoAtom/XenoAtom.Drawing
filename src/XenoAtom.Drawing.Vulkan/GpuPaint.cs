@@ -11,6 +11,15 @@ namespace XenoAtom.Drawing.Vulkan;
 internal enum GpuPaintKind : uint
 {
     LinearGradient = 0,
+
+    /// <summary>A <see cref="GpuImage"/>.</summary>
+    Image = 128,
+
+    /// <summary>
+    /// An image in nine parts. The nine paints that follow are the images, row by row. <see cref="GpuPaint.Start"/> has the edges of the part in
+    /// the middle: left, top, right and bottom.
+    /// </summary>
+    ImageInParts = 129,
 }
 
 /// <summary>The space of the numbers of a paint. The shaders have the same numbers.</summary>

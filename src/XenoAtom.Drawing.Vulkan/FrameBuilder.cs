@@ -12,7 +12,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>Turns the commands of a picture into what the shaders read. It knows no object of the GPU.</summary>
 /// <param name="cache">What makes the tiles and keeps them.</param>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer. What does not fit is not drawn.</param>
-internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize)
+/// <param name="images">What has the places of the images, or null for a frame builder without a renderer.</param>
+/// <param name="maxTextures">How many textures a shader can read.</param>
+internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize, ImageCache? images = null, int maxTextures = 1)
 {
     /// <summary>What every device offers at least for <c>maxBufferSize</c>.</summary>
     public const uint MinBufferSize = 1 << 27;
@@ -32,6 +34,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     internal const int MaxShapesPerClip = 64;
 
     private readonly TileCache _cache = cache;
+    private readonly ImageCache _images = images ?? new(4096);
     private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
     private readonly int _maxDraws = Math.Min(GetMaxCount<GpuDraw>(maxBufferSize), GpuInstance.MaxDraws);
     private readonly int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
@@ -85,6 +88,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped);
+        Images.Begin();
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
         if (matrix.IsFinite)
         {
@@ -129,6 +133,10 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             {
                 break;
             }
+            if (_images.HasFailedImages && command.HasSource && HasFailed(content, command))
+            {
+                continue;
+            }
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
             switch (command.Kind)
@@ -142,6 +150,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
                     {
                         Add(picture.Content, transform, clip);
                     }
+                    break;
+                case PictureCommandKind.ImageInParts when !Paints.HasPlaceForParts:
+                    _commandsLeft = 0;
                     break;
                 default:
                     AddShape(content, command, transform, clip);
@@ -160,7 +171,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             var (from, to) = content.GetLine(command.Shape);
             isFormula = ShapeFormula.TryCreate(from, to, content.GetStroke(command.Stroke), transform, out formula);
         }
-        else if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
+        else if ((command is { Kind: PictureCommandKind.Rect, Stroke: 0 } || command.IsImage) && transform.IsAxisAligned)
         {
             AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
             return;
@@ -356,7 +367,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        var index = Paints.Add(content.GetSource(command), transform);
+        var index = command.IsImage ? AddImage(content, command, transform)
+            : content.GetSource(command) is ImagePaint image ? AddPaint(image, transform)
+            : Paints.Add(content.GetSource(command), transform);
         if (Paints.IsFull)
         {
             _commandsLeft = 0; // This was the last one that has a place

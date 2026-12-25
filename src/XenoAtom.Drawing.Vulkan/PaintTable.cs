@@ -12,6 +12,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
 internal sealed class PaintTable(uint maxBufferSize)
 {
+    /// <summary>An image in nine parts has a paint for each, and one that says where they are.</summary>
+    public const int PaintsOfParts = 10;
+
     // Larger numbers could overflow in the shader.
     private const double MaxValue = 1e30;
 
@@ -20,13 +23,18 @@ internal sealed class PaintTable(uint maxBufferSize)
 
     // The index is a float in a draw.
     private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
-    private GpuPaintTarget _target;
+
+    /// <summary>Gets what the target of this frame gets.</summary>
+    public GpuPaintTarget Target { get; private set; }
 
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
 
-    /// <summary>Gets whether there is no place for another one.</summary>
+    /// <summary>Gets whether there is no place for another paint.</summary>
     public bool IsFull => Paints.Count >= _maxCount;
+
+    /// <summary>Gets whether there is a place for an image in nine parts.</summary>
+    public bool HasPlaceForParts => Paints.Count <= _maxCount - PaintsOfParts;
 
     /// <summary>Starts a frame.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
@@ -34,7 +42,7 @@ internal sealed class PaintTable(uint maxBufferSize)
     public void Begin(bool isEncoded, bool isClipped)
     {
         Paints.Clear();
-        _target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0);
+        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0);
     }
 
     /// <summary>Adds a paint.</summary>
@@ -69,14 +77,14 @@ internal sealed class PaintTable(uint maxBufferSize)
         };
         var result = new GpuPaint
         {
-            Flags = GpuPaint.CreateFlags(kind, gradient.Spread, space, _target),
+            Flags = GpuPaint.CreateFlags(kind, gradient.Spread, space, Target),
             Start = gradient.StartValues,
             End = gradient.EndValues,
         };
         if (!(toGradient * gradient.Transform * matrix).TryInvert(out var toPaint) || !IsSmall(toPaint))
         {
             // Without a length, every place is behind the end. Nothing repeats there.
-            result.Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, space, _target);
+            result.Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, space, Target);
             result.Offset = Vector2.One;
             return result;
         }

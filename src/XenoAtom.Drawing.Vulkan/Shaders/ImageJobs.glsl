@@ -1,5 +1,7 @@
 // What the shaders that write images have in common: ImageRead.glsl and ImageReduce.glsl. The structures are the ones of GpuImageStructures.cs.
 
+#include "Srgb.glsl"
+
 // One group writes a half of a block of 16 x 16 pixels: the upper one, or the lower one.
 layout(local_size_x = 16, local_size_y = 8) in;
 
@@ -34,16 +36,6 @@ ivec2 Unpack(uint pair)
 ivec2 GetPixel(ImageJob job, ImageBlock block)
 {
     return Unpack(job.Area) + Unpack(block.Place) * 16 + ivec2(gl_LocalInvocationID.x, gl_LocalInvocationID.y + gl_WorkGroupID.y * 8);
-}
-
-vec3 Encode(vec3 color)
-{
-    return mix(color * 12.92, 1.055 * pow(max(color, vec3(0.0031308)), vec3(1 / 2.4)) - 0.055, greaterThan(color, vec3(0.0031308)));
-}
-
-vec3 Decode(vec3 color)
-{
-    return mix(color / 12.92, pow((max(color, vec3(0.04045)) + 0.055) / 1.055, vec3(2.4)), greaterThan(color, vec3(0.04045)));
 }
 
 // Writes a color in linear light, multiplied by its alpha.

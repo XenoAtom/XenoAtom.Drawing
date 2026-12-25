@@ -177,6 +177,31 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void ImagesWithoutAPlace_EndTheFrame()
+    {
+        // The frame has room for 16 paints. An image in nine parts needs 10 of them, and the copies of a picture count too.
+        var image = Bitmap.Create(new(30, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (_, _) => { });
+        var parts = new PictureRecorder();
+        parts.DrawImage(image, new(0, 0, 50, 50), new() { Center = new(10, 10, 20, 20) });
+        var picture = parts.Finish();
+        Check((11, 2), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.FillRect(new(0, 0, 5, 5), Colors.Red));
+        Check((10, 1), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)));
+        Check((16, 16), [.. Enumerable.Repeat<Action<PictureRecorder>>(recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), 20)]);
+
+        static void Check((int Paints, int Draws) expected, params Action<PictureRecorder>[] draws)
+        {
+            var recorder = new PictureRecorder();
+            foreach (var draw in draws)
+            {
+                draw(recorder);
+            }
+            var builder = new FrameBuilder(new TileCache(new()), 1024);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(expected, (builder.Paints.Paints.Count, builder.Draws.Count));
+        }
+    }
+
+    [TestMethod]
     public void LargestBuffers_FitInTheByteSpanOfWriteTransient()
     {
         Check<GpuInstance>();

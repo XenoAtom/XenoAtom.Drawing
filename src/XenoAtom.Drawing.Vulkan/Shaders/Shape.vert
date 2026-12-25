@@ -11,7 +11,7 @@ layout(push_constant) uniform Constants
 {
     vec2 PixelToClip;  // 2 divided by the size of the target
     float DepthScale;  // The distance between the depths of two draws, or 0 if nothing is hidden by its depth
-    uint LastInstance; // Opaque instances are drawn from the last to the first one
+    uint LastInstance; // The first instance of the draw call plus the last one, because opaque ones are drawn from the last to the first
 };
 
 layout(location = 0) flat out vec4 OutColor;

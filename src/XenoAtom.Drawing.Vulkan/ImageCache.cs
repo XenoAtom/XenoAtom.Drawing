@@ -221,6 +221,9 @@ internal sealed class ImageCache
     /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
     public bool HasFailedImages => _failedImages.Count > 0;
 
+    /// <summary>Gets whether there was no memory for an image in this frame.</summary>
+    public bool HasFailed(ImageSource? source) => source is not null && _indices.TryGetValue(source.Id, out var index) && this[index].Page is null;
+
     /// <summary>Gets the pages that have left.</summary>
     public List<ImagePage> OldPages => _oldPages;
 

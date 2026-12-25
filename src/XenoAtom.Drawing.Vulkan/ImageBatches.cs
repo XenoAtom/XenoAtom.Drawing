@@ -94,7 +94,7 @@ internal sealed class ImageBatches(int maxTextures)
 
     /// <summary>Gets the instances of a batch.</summary>
     /// <param name="index">The index of the batch.</param>
-    /// <param name="instances">The instances of all batches, in the order of their draws.</param>
+    /// <param name="instances">The instances of all batches. If there are several, they are in the order of their draws.</param>
     /// <returns>The first one, and the end.</returns>
     public (int First, int End) GetInstances(int index, ReadOnlySpan<GpuInstance> instances)
     {

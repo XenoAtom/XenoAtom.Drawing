@@ -1,0 +1,155 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace XenoAtom.Drawing.Vulkan;
+
+/// <summary>How the shader reads an image. The shaders have the same numbers.</summary>
+internal enum GpuImageFilter : uint
+{
+    /// <summary>The mean of four pixels, from one level or from two.</summary>
+    Linear = 0,
+
+    /// <summary>The nearest pixel.</summary>
+    Nearest = 1,
+
+    /// <summary>The curve of Catmull and Rom through 16 pixels.</summary>
+    Cubic = 2,
+}
+
+/// <summary>An image that a draw shows, or a part of it. It has the size of a <see cref="GpuPaint"/>, and a place among them.</summary>
+/// <remarks>Pairs have x in the lower 16 bits, and y in the upper ones.</remarks>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuImage
+{
+    // Larger numbers could overflow in the shader.
+    private const double MaxValue = 1e30;
+
+    // A matrix that turns or moves an image is not exact. So little does not make it smaller.
+    private const double MaxScaleError = 1e-6;
+
+    /// <summary>From pixels to the ones of the largest level of the image: the two columns.</summary>
+    public Vector4 Matrix;
+
+    /// <summary>What the matrix adds.</summary>
+    public Vector2 Offset;
+
+    /// <summary>
+    /// The bits of <see cref="GpuPaint.Flags"/>, with the <see cref="ImageTile"/> of the columns in the place of the spread. Then the
+    /// <see cref="GpuImageFilter"/> (from bit 20 on), the one of the rows (24), and whether the numbers can be negative or larger than their alpha (28).
+    /// </summary>
+    public uint Flags;
+
+    /// <summary>The place of the texture in the array of the draw call.</summary>
+    public uint Texture;
+
+    /// <summary>The first pixel to read in the larger of the two levels.</summary>
+    public uint First;
+
+    /// <summary>The end of the pixels to read there.</summary>
+    public uint End;
+
+    /// <summary>The first pixel to read in the next level.</summary>
+    public uint NextFirst;
+
+    /// <summary>The end of the pixels to read there.</summary>
+    public uint NextEnd;
+
+    /// <summary>Where the largest level of the image begins in the texture.</summary>
+    public uint Place;
+
+    /// <summary>The size of the largest level.</summary>
+    public uint Size;
+
+    /// <summary>The larger of the two levels.</summary>
+    public uint Level;
+
+    /// <summary>The share of the next level.</summary>
+    public float NextShare;
+
+    /// <summary>Creates the paint before the nine parts of an image.</summary>
+    /// <param name="matrix">Moves a pixel of the target to the space of the edges.</param>
+    /// <param name="first">The index of the first part among the paints.</param>
+    /// <param name="middle">Where the part in the middle is. An edge that is infinite has no part behind it.</param>
+    public static GpuPaint CreateParts(in Matrix3x2F64 matrix, int first, RectF64 middle)
+    {
+        var result = new GpuPaint
+        {
+            Flags = (uint)GpuPaintKind.ImageInParts,
+            Reserved = (uint)first,
+            Start = new(Clamp(middle.Left), Clamp(middle.Top), Clamp(middle.Right), Clamp(middle.Bottom)),
+        };
+        if (IsSmall(matrix))
+        {
+            result.Matrix = new((float)matrix.M11, (float)matrix.M12, (float)matrix.M21, (float)matrix.M22);
+            result.Offset = new((float)matrix.M31, (float)matrix.M32);
+        }
+        return result;
+
+        // A GPU need not know infinity.
+        static float Clamp(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
+    }
+
+    /// <summary>Creates an image, without its texture.</summary>
+    /// <param name="image">Its place. It can be smaller there.</param>
+    /// <param name="source">The image.</param>
+    /// <param name="part">The pixels to show. It is not empty.</param>
+    /// <param name="matrix">Moves a pixel of the target to the pixels of the image.</param>
+    /// <param name="filter">The filter.</param>
+    /// <param name="columns">What is at the left and at the right of the image.</param>
+    /// <param name="rows">What is above and below the image.</param>
+    /// <param name="target">What the target gets.</param>
+    public static GpuImage Create(in CachedImage image, ImageSource source, RectF64 part, in Matrix3x2F64 matrix, ImageFilter filter, ImageTile columns, ImageTile rows, GpuPaintTarget target)
+    {
+        var (scaleX, scaleY) = ((double)image.Size.Width / source.Size.Width, (double)image.Size.Height / source.Size.Height);
+        part = new(part.Left * scaleX, part.Top * scaleY, part.Right * scaleX, part.Bottom * scaleY);
+        var toPixels = matrix * Matrix3x2F64.CreateScale(scaleX, scaleY);
+        var scale = Math.Max(Math.Sqrt(toPixels.M11 * toPixels.M11 + toPixels.M12 * toPixels.M12), Math.Sqrt(toPixels.M21 * toPixels.M21 + toPixels.M22 * toPixels.M22));
+        if (!IsSmall(toPixels))
+        {
+            // The whole image is in much less than a pixel.
+            toPixels = new(0, 0, 0, 0, part.Center.X, part.Center.Y);
+            scale = double.PositiveInfinity;
+        }
+
+        var isSmaller = scale > 1 + MaxScaleError;
+        var levels = new ImageLevels(image.Size, image.Levels, part, isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic ? scale : 1);
+        var gpuFilter = filter switch
+        {
+            ImageFilter.Nearest => GpuImageFilter.Nearest,
+            ImageFilter.Cubic when !isSmaller => GpuImageFilter.Cubic,
+            _ => GpuImageFilter.Linear,
+        };
+        if (!source.HasExtendedRange)
+        {
+            target &= ~GpuPaintTarget.Clipped; // It is already
+        }
+        return new()
+        {
+            Matrix = new((float)toPixels.M11, (float)toPixels.M12, (float)toPixels.M21, (float)toPixels.M22),
+            Offset = new((float)Reduce(toPixels.M31, image.Size.Width, columns), (float)Reduce(toPixels.M32, image.Size.Height, rows)),
+            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (source.HasExtendedRange ? 1u << 28 : 0),
+            First = Pack(levels.Pixels.TopLeft),
+            End = Pack(levels.Pixels.BottomRight),
+            NextFirst = Pack(levels.NextPixels.TopLeft),
+            NextEnd = Pack(levels.NextPixels.BottomRight),
+            Place = Pack(image.Place),
+            Size = Pack(new(image.Size.Width, image.Size.Height)),
+            Level = (uint)levels.Level,
+            NextShare = levels.NextShare,
+        };
+
+        static uint Pack(Point32 pair) => GpuImageJob.Pack(pair.X, pair.Y);
+
+        // A float has too few digits for a pattern that is far away from its first image.
+        static double Reduce(double offset, int size, ImageTile tile)
+            => tile is ImageTile.Repeat or ImageTile.Mirror ? offset - 2.0 * size * Math.Round(offset / (2.0 * size)) : offset;
+    }
+
+    private static bool IsSmall(in Matrix3x2F64 matrix)
+        => Math.Abs(matrix.M11) < MaxValue && Math.Abs(matrix.M12) < MaxValue && Math.Abs(matrix.M21) < MaxValue && Math.Abs(matrix.M22) < MaxValue
+           && Math.Abs(matrix.M31) < MaxValue && Math.Abs(matrix.M32) < MaxValue;
+}
