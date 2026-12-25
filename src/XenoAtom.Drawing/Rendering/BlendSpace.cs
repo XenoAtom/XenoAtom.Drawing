@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>The numbers that are mixed where a color is transparent, or where the edge of a shape covers a part of a pixel.</summary>
 public enum BlendSpace
