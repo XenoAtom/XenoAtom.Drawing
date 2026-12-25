@@ -6,6 +6,8 @@ user = "XenoAtom"
 repo = "XenoAtom.Drawing"
 [changelog]
 publish = false # The CI is faster without it
+[coverage]
+enable = false # It rewrites the assemblies: tests of the machine code and of allocations would see its counters
 [nuget]
 user = "xoofx"
 trusted_publishing = true
