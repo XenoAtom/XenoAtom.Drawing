@@ -92,12 +92,22 @@ internal sealed unsafe class FontInstance : GlyphSource
     public override bool TryPaint(uint glyph, IGlyphPainter painter)
     {
         ArgumentNullException.ThrowIfNull(painter);
-        if (GetInfo(glyph).Kind != GlyphKind.Painting)
+        var info = GetInfo(glyph);
+        if (info.Kind != GlyphKind.Painting)
         {
             return false;
         }
 
+        if (info.NeedsClip)
+        {
+            // It must not cut what is drawn, or a pixel at the edge would be cut twice. So it is a unit larger on each side.
+            painter.PushClip(info.Bounds.Inflate(1));
+        }
         PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter, clock: null);
+        if (info.NeedsClip)
+        {
+            painter.PopClip();
+        }
         GC.KeepAlive(this);
         return true;
     }
@@ -120,12 +130,13 @@ internal sealed unsafe class FontInstance : GlyphSource
             var hasOutline = OutlineReader.TryMeasure(_font, glyph, out var parts);
             var bounds = parts.IsEmpty ? default : new RectF64(parts.Left * Scale, -parts.Bottom * Scale, parts.Right * Scale, -parts.Top * Scale);
             var kind = hasOutline ? GlyphKind.Outline : GlyphKind.Empty;
+            var needsClip = false;
             if (_hasColor && PaintingReader.HasPainting(_font, glyph))
             {
                 var painting = new PaintingBounds();
                 if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting, TimeProvider.System) && !painting.Bounds.IsEmpty)
                 {
-                    (kind, bounds) = (GlyphKind.Painting, painting.Bounds);
+                    (kind, bounds, needsClip) = (GlyphKind.Painting, painting.Bounds, painting.NeedsClip);
                 }
             }
             GC.KeepAlive(this);
@@ -137,6 +148,7 @@ internal sealed unsafe class FontInstance : GlyphSource
                     info.Bounds = bounds;
                     info.Kind = kind;
                     info.HasOutline = hasOutline;
+                    info.NeedsClip = needsClip;
                     Volatile.Write(ref info.IsKnown, true);
                 }
             }
@@ -194,6 +206,9 @@ internal sealed unsafe class FontInstance : GlyphSource
 
         /// <summary>Whether it has an outline, which a painting can have too.</summary>
         public bool HasOutline;
+
+        /// <summary>Whether its painting has a fill without a clip.</summary>
+        public bool NeedsClip;
 
         /// <summary>Whether the other fields are set. It is written last.</summary>
         public bool IsKnown;

@@ -64,7 +64,7 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 - **Color of the text.** A `GlyphColor` is a color, or the color of the text with an alpha.
 - **Groups.** A group starts empty. `PopGroup` puts it on what is under it, with a `BlendMode`. The clips around the group apply once, to the whole group. Otherwise a pixel at the edge of a clip would be cut twice.
 - **Bitmaps.** A font can have a bitmap in several sizes. The source gives the largest one, because it does not know the scale on the screen, and the renderer makes it smaller.
-- **Gradients.** Offsets can be below 0 and above 1. A linear gradient has two points: a source that has the third one of `COLR` turns it into two.
-- **Balance.** Each push has its pop, also for a damaged font. The source limits the depth and the number of calls, because the graph of a font can contain itself.
+- **Gradients.** Offsets can be below 0 and above 1. A linear gradient has two points: a source that has the third one of `COLR` turns it into two. A radial gradient paints only circles with a radius above 0.
+- **Balance.** Each push has its pop, also for a damaged font. Only when the painter throws, the source calls nothing more, and the exception comes back. The source limits the depth and the number of calls, because the graph of a font can contain itself.
 
 `ReferenceGlyphPainter` in the test helpers is a painter without any shortcut. A renderer can compare its pictures with it.

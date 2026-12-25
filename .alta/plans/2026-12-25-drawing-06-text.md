@@ -177,7 +177,10 @@ Two of its fixes went further here:
 
 HarfBuzz walks through the graphs. `PaintingReader` turns its calls into those of `IGlyphPainter`:
 
-- It leaves out what a painter cannot draw: a transform without an inverse with everything inside, and a gradient without a length or without colors.
+- It leaves out what a painter cannot draw: transforms that have no inverse together, with everything inside, and a gradient without a length or without colors.
+- The axes of a variable font can make the radius of a gradient negative. Two other circles of the same cone replace it then.
+- A sweep that starts and ends at the same angle is a hard change of color with `Pad`, and nothing with the other two.
+- A fill without a clip is drawn when a group gives it an end, as the specification says for each blend mode. The painter gets a clip around the glyph for it.
 - A glyph whose painting draws nothing, has no bounds or is over a limit is its outline or empty.
 - The bounds of a painting are those of its clips, measured once for each glyph.
 - SVG is not read.
@@ -223,6 +226,19 @@ A first limit of 10,000 calls dropped two of them. 262 of their groups use `Soft
 | Bitmap | 1 | 0 | 0 | 0.06 µs | 0 |
 
 Every call of `TryPaint` allocates this, mostly the paths that the painter gets. The layers are other outlines of the same font, with more points. With one `PathBuilder` for a painting instead of one for each outline, it is less than half of what it was.
+
+**Review** (the third round, only for the paintings, without damaged files). What it found and what is fixed with tests:
+
+- Fills without a clip that a group limits were left out, and transforms that have no inverse only together were drawn.
+- The limits did not count the transform into the space of the font, and a refused painting did not get its last pops.
+- A fallback for an emoji could go back to the first palette when the font of the text itself was the best one.
+- A blend mode that does not exist is `Clear`, as the specification says. A palette with the name 0xFFFF has none.
+- `ReferenceGlyphPainter` painted circles without a radius, and the end of a repeated gradient had the color of its start. `InventedFont` went over its own limit.
+
+Left out of it:
+
+- A glyph whose bitmap is only in a smaller size of the font has none. Apple Color Emoji has nine sizes, and the largest one has all glyphs of the others. The search would read the two tables itself for a font that nobody knows.
+- HarfBuzz gives angles as `float`, so 90° is not exact by 4e-8. Only a point exactly on the ray could show it.
 
 **Tests.** Graphs of `InventedFont` are written as real tables. Read through HarfBuzz, they give the same pictures as `InventedFont` itself: all gradients and spreads, and the blend modes that `ReferenceGlyphPainter` has. The emoji of the test fonts look the same as layers and as bitmaps. 400 damaged fonts keep the rules of a painter.
 

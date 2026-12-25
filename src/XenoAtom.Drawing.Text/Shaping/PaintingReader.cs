@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using XenoAtom.Collections;
 using static XenoAtom.Interop.harfbuzz;
 
 namespace XenoAtom.Drawing.Text.Shaping;
@@ -24,10 +25,10 @@ internal static unsafe class PaintingReader
     // The largest glyphs of the color font of Noto need 16,603 calls, a depth of 10, 80,582 points and 203 stops. The font of macOS, which has
     // four axes, needs 128 numbers for a value.
 
-    /// <summary>How many calls a painting can have.</summary>
+    /// <summary>How many calls a painting can have, with the transform into the space of the font and a clip around the glyph.</summary>
     public const int MaximumCalls = 32_768;
 
-    /// <summary>How many transforms, clips and groups can be open at the same time.</summary>
+    /// <summary>How many transforms, clips and groups can be open at the same time, with the same two.</summary>
     public const int MaximumDepth = 64;
 
     /// <summary>How many points the outlines of a painting can have together.</summary>
@@ -116,10 +117,10 @@ internal static unsafe class PaintingReader
     /// What measures the time for the outlines, or <see langword="null"/> if it does not count, because the painting was read before and was not over a
     /// limit.
     /// </param>
-    /// <returns><see langword="false"/> if the painting is over a limit. The painter does not get the rest of it then, nor the last pops.</returns>
+    /// <returns><see langword="false"/> if the painting is over a limit. The painter gets the pops of its pushes then, and not the rest.</returns>
     public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter, TimeProvider? clock)
     {
-        var sink = new Sink { Painter = painter, Scale = scale, Clock = clock };
+        var sink = new Sink(painter, scale, clock);
 
         // With an opaque color of the text, the alpha that comes back is the one of the painting.
         hb_font_paint_glyph(font, glyph, s_functions, Unsafe.AsPointer(ref sink), (uint)palette, HB_COLOR(0, 0, 0, 255));
@@ -127,7 +128,7 @@ internal static unsafe class PaintingReader
         {
             ExceptionDispatchInfo.Throw(error);
         }
-        if (sink.HasSpace && !sink.IsTooLarge)
+        if (sink.HasSpace)
         {
             painter.PopTransform();
         }
@@ -156,17 +157,17 @@ internal static unsafe class PaintingReader
     /// <summary>What the functions below work on. It is on the stack of the caller, so its address stays the same.</summary>
     private struct Sink
     {
-        public IGlyphPainter Painter;
-        public double Scale;
+        public readonly IGlyphPainter Painter;
+        public readonly double Scale;
+
+        /// <summary>What measures the time for the outlines, or <see langword="null"/> if it does not count.</summary>
+        private readonly TimeProvider? _clock;
 
         /// <summary>What the painter has thrown. An exception must not go through the native code.</summary>
         public Exception? Error;
 
         /// <summary>Whether the painter is in the space of HarfBuzz. A bitmap does not need it.</summary>
         public bool HasSpace;
-
-        /// <summary>What measures the time for the outlines, or <see langword="null"/> if it does not count.</summary>
-        public TimeProvider? Clock;
 
         /// <summary>Whether a limit was reached.</summary>
         public bool IsTooLarge;
@@ -182,35 +183,56 @@ internal static unsafe class PaintingReader
         /// <summary>How many transforms, clips and groups are open.</summary>
         private int _depth;
 
-        /// <summary>How deep the first transform is that has no inverse, or 0. Everything inside of it has no area.</summary>
-        private int _flatDepth;
+        /// <summary>How deep the first push is that the painter did not get, or 0. It gets nothing of what is inside, and not its pop.</summary>
+        private int _skippedDepth;
 
-        /// <summary>Counts a push.</summary>
+        /// <summary>For each open transform, what goes from its space to that of the glyph.</summary>
+        private UnsafeList<Matrix3x2F64>.N64 _transforms;
+
+        public Sink(IGlyphPainter painter, double scale, TimeProvider? clock)
+        {
+            Painter = painter;
+            Scale = scale;
+            _clock = clock;
+
+            // The transform into the space of HarfBuzz, and the clip that some paintings need around them.
+            _depth = 2;
+            _calls = 2 * _depth;
+            _transforms = new();
+            _transforms.Add(Matrix3x2F64.CreateScale(scale, -scale));
+        }
+
+        /// <summary>Counts a push, and its pop too, so that the painter always gets both.</summary>
         /// <returns>Whether the painter gets it.</returns>
         public bool Push()
         {
             _depth++;
-            IsTooLarge |= _depth > MaximumDepth;
-            return Call();
+            if (_skippedDepth == 0 && (_depth > MaximumDepth || !Call(2)))
+            {
+                IsTooLarge = true;
+                _skippedDepth = _depth;
+            }
+            return _skippedDepth == 0 && Error is null;
         }
 
-        /// <summary>Counts a pop.</summary>
+        /// <summary>Goes back to what was there before a push.</summary>
         /// <inheritdoc cref="Push"/>
         public bool Pop()
         {
-            if (_flatDepth == _depth)
+            var isPushed = _skippedDepth == 0;
+            if (_skippedDepth == _depth)
             {
-                _flatDepth = 0;
+                _skippedDepth = 0;
             }
             _depth--;
-            return Call();
+            return isPushed && Error is null;
         }
 
         /// <summary>Counts something that is drawn.</summary>
         /// <inheritdoc cref="Push"/>
-        public bool Draw() => Call() && _flatDepth == 0;
+        public bool Draw() => _skippedDepth == 0 && Call(1) && Error is null;
 
-        /// <summary>Reads an outline, and counts its points and its time.</summary>
+        /// <summary>Reads the outline of a clip after its push, and counts its points and its time.</summary>
         /// <param name="font">The font.</param>
         /// <param name="glyph">The glyph.</param>
         /// <param name="path">The outline.</param>
@@ -218,17 +240,21 @@ internal static unsafe class PaintingReader
         public bool ReadOutline(hb_font_t font, uint glyph, out GeometryPath path)
         {
             var outline = _outline ??= new PathBuilder();
-            var time = Read(Clock);
+            var time = Read(_clock);
             if (time > s_shortOutlineTime)
             {
                 // The time can have a wait for the file of the font in it, or a pause of the process. Only the work is there again.
-                var again = Read(Clock);
+                var again = Read(_clock);
                 time = again < time ? again : time;
             }
             path = outline.Build();
             _outlineTime += time;
             _points += path.Points.Length;
-            IsTooLarge |= _points > MaximumPoints || _outlineTime > s_maximumOutlineTime;
+            if (_points > MaximumPoints || _outlineTime > s_maximumOutlineTime)
+            {
+                IsTooLarge = true;
+                _skippedDepth = _depth;
+            }
             return !IsTooLarge;
 
             TimeSpan Read(TimeProvider? clock)
@@ -254,25 +280,35 @@ internal static unsafe class PaintingReader
             if (!HasSpace)
             {
                 HasSpace = true;
-                Painter.PushTransform(Matrix3x2F64.CreateScale(Scale, -Scale));
+                Painter.PushTransform(_transforms[0]);
             }
         }
 
+        /// <summary>Gives the painter a transform after its push. Without an inverse, everything inside of it has no area and is left out.</summary>
         public void PushTransform(in Matrix3x2F64 matrix)
         {
-            var isFlat = !matrix.TryInvert(out _);
-            if (isFlat && _flatDepth == 0)
+            // Each one can have an inverse and all of them together none.
+            var toGlyph = matrix * _transforms.Peek();
+            if (!matrix.TryInvert(out _) || !toGlyph.TryInvert(out _))
             {
-                _flatDepth = _depth;
+                _skippedDepth = _depth;
+                return;
             }
-            Painter.PushTransform(isFlat ? Matrix3x2F64.Identity : matrix);
+            _transforms.Add(toGlyph);
+            Painter.PushTransform(matrix);
         }
 
-        private bool Call()
+        public void PopTransform()
         {
-            _calls++;
+            _transforms.Pop();
+            Painter.PopTransform();
+        }
+
+        private bool Call(int count)
+        {
+            _calls += count;
             IsTooLarge |= _calls > MaximumCalls;
-            return Error is null && !IsTooLarge;
+            return !IsTooLarge;
         }
     }
 
@@ -287,10 +323,11 @@ internal static unsafe class PaintingReader
     /// <summary>Reads the colors of a gradient in the order of their offsets.</summary>
     /// <param name="sink">What counts the stops.</param>
     /// <param name="line">What HarfBuzz gives.</param>
+    /// <param name="start">Which offset becomes 0.</param>
     /// <param name="buffer">Memory for the stops, if it is enough.</param>
     /// <param name="colors">The colors.</param>
     /// <returns><see langword="false"/> if nothing can be drawn with them.</returns>
-    private static bool TryGetColors(ref Sink sink, hb_color_line_t* line, Span<GlyphColorStop> buffer, out GlyphColorLine colors)
+    private static bool TryGetColors(ref Sink sink, hb_color_line_t* line, double start, Span<GlyphColorStop> buffer, out GlyphColorLine colors)
     {
         colors = default;
         var count = (int)hb_color_line_get_color_stops(line, 0, null, null);
@@ -310,8 +347,8 @@ internal static unsafe class PaintingReader
             {
                 return false;
             }
-            stops[i] = new GlyphColorStop(stop.offset, GetColor(stop.is_foreground, stop.color));
-            isInOrder &= i == 0 || stops[i - 1].Offset <= stop.offset;
+            stops[i] = new GlyphColorStop(stop.offset - start, GetColor(stop.is_foreground, stop.color));
+            isInOrder &= i == 0 || stops[i - 1].Offset <= stops[i].Offset;
         }
         if (!isInOrder)
         {
@@ -338,6 +375,7 @@ internal static unsafe class PaintingReader
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_CLEAR => BlendMode.Clear,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC => BlendMode.Source,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST => BlendMode.Destination,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC_OVER => BlendMode.SourceOver,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST_OVER => BlendMode.DestinationOver,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC_IN => BlendMode.SourceIn,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST_IN => BlendMode.DestinationIn,
@@ -362,7 +400,7 @@ internal static unsafe class PaintingReader
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_SATURATION => BlendMode.Saturation,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_COLOR => BlendMode.Color,
         hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_LUMINOSITY => BlendMode.Luminosity,
-        _ => BlendMode.SourceOver,
+        _ => BlendMode.Clear, // The specification of COLR wants this for a number that it does not have.
     };
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -394,7 +432,7 @@ internal static unsafe class PaintingReader
         }
         try
         {
-            sink.Painter.PopTransform();
+            sink.PopTransform();
         }
         catch (Exception e)
         {
@@ -535,7 +573,7 @@ internal static unsafe class PaintingReader
             var across = new SizeF64(y0 - (double)y2, x2 - (double)x0);
             var length = SizeF64.Dot(way, across) / across.LengthSquared;
             var end = start + across * length;
-            if (length != 0 && end.IsFinite && end != start && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            if (length != 0 && end.IsFinite && end != start && TryGetColors(ref sink, line, 0, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 sink.Start();
                 sink.Painter.FillLinear(start, end, colors);
@@ -559,12 +597,21 @@ internal static unsafe class PaintingReader
         try
         {
             var (center0, center1) = (new PointF64(x0, y0), new PointF64(x1, y1));
-            var hasLength = center0.IsFinite && center1.IsFinite && radius0 >= 0 && radius1 >= 0 && float.IsFinite(radius0) && float.IsFinite(radius1)
-                && radius0 + radius1 > 0 && (center0 != center1 || radius0 != radius1);
-            if (hasLength && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            if (!center0.IsFinite || !center1.IsFinite || !float.IsFinite(radius0) || !float.IsFinite(radius1)
+                || radius0 == radius1 && (radius0 <= 0 || center0 == center1))
+            {
+                return;
+            }
+
+            // The axes of a variable font can make a radius negative. Two other circles of the same cone show the same: the smaller one gets the
+            // radius 0, and the offsets move with them.
+            var smallest = Math.Min(0.0, Math.Min(radius0, radius1));
+            var offset = smallest < 0 ? smallest / (radius0 - (double)radius1) : 0;
+            var way = (center1 - center0) * offset;
+            if (TryGetColors(ref sink, line, offset, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 sink.Start();
-                sink.Painter.FillRadial(center0, radius0, center1, radius1, colors);
+                sink.Painter.FillRadial(center0 + way, radius0 - smallest, center1 + way, radius1 - smallest, colors);
             }
         }
         catch (Exception e)
@@ -585,7 +632,7 @@ internal static unsafe class PaintingReader
         {
             var center = new PointF64(x, y);
             if (!center.IsFinite || !float.IsFinite(startAngle) || !float.IsFinite(endAngle)
-                || !TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+                || !TryGetColors(ref sink, line, 0, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 return;
             }
@@ -596,10 +643,9 @@ internal static unsafe class PaintingReader
             }
             else if (colors.Spread == GradientSpread.Pad)
             {
-                // All colors are at one angle: the first one ends there and the last one starts. A painter needs two angles for that.
-                var offset = startAngle / Math.Tau;
+                // The first color ends at the angle and the last one starts there. A painter wants a second angle, which can be any.
                 sink.Start();
-                sink.Painter.FillSweep(center, 0, Math.Tau, new GlyphColorLine([new(offset, colors.Stops[0].Color), new(offset, colors.Stops[^1].Color)], GradientSpread.Pad));
+                sink.Painter.FillSweep(center, startAngle, startAngle + 1.0, new GlyphColorLine([new(0, colors.Stops[0].Color), new(0, colors.Stops[^1].Color)], GradientSpread.Pad));
             }
         }
         catch (Exception e)

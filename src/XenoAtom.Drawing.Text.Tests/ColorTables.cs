@@ -128,9 +128,10 @@ internal static class ColorTables
     {
         glyphs = [.. glyphs.OrderBy(pair => pair.Glyph)];
         var layers = new List<InventedFont.Paint>();
+        var starts = new Dictionary<InventedFont.Layers, int>(ReferenceEqualityComparer.Instance);
         foreach (var (_, paint) in glyphs)
         {
-            FindLayers(paint, layers);
+            FindLayers(paint, layers, starts);
         }
 
         const int HeaderSize = 34;
@@ -152,7 +153,7 @@ internal static class ColorTables
         for (var i = 0; i < glyphs.Length; i++)
         {
             writer.Patch32(list + 4 + 6 * i + 2, writer.Length - list);
-            WritePaint(writer, glyphs[i].Paint, layers);
+            WritePaint(writer, glyphs[i].Paint, starts);
         }
 
         list = writer.Length;
@@ -162,7 +163,7 @@ internal static class ColorTables
         for (var i = 0; i < layers.Count; i++)
         {
             writer.Patch32(list + 4 + 4 * i, writer.Length - list);
-            WritePaint(writer, layers[i], layers);
+            WritePaint(writer, layers[i], starts);
         }
 
         if (box is { } clip)
@@ -209,40 +210,94 @@ internal static class ColorTables
         return writer.ToArray();
     }
 
+    /// <summary>Creates a glyph with a radial gradient around one point, from the radius 100 to 300, for a variable font with two axes.</summary>
+    /// <param name="box">The box that clips the glyph.</param>
+    /// <param name="glyph">The glyph.</param>
+    /// <param name="delta">What the largest value of the first axis adds to the first radius.</param>
+    public static byte[] CreateVariableRadial(Rect32 box, int glyph, int delta)
+    {
+        var radial = new InventedFont.Radial(default, 100, default, 300, GradientSpread.Pad, (0, 0, 1), (1, 1, 1));
+        var table = CreateGraphs(box, (glyph, radial));
+        const int paint = 34 + 10; // After the header and the list of one glyph
+        var writer = new Writer();
+        writer.Write(table.AsSpan(0, paint));
+        writer.Write([7]); // PaintVarRadialGradient
+        writer.Write24(20);
+        writer.Write(table.AsSpan(paint + 4, 12));
+        writer.Write32(0); // First variation index
+        writer.Write([0]); // Pad
+        writer.Write16(2);
+        for (var i = 0; i < 2; i++)
+        {
+            writer.WriteFraction(i);
+            writer.Write16(i);
+            writer.WriteFraction(1);
+            writer.Write32(-1); // The stops are fixed.
+        }
+        writer.Patch32(18, writer.Length);
+        writer.Write32(0); // No layers
+        writer.Patch32(22, writer.Length);
+        writer.Write(table.AsSpan(BinaryPrimitives.ReadInt32BigEndian(table.AsSpan(22))));
+        writer.Patch32(30, writer.Length);
+        writer.Write16(1); // ItemVariationStore
+        writer.Write32(12);
+        writer.Write16(1);
+        writer.Write32(28);
+        writer.Write16(2); // Two axes, one region
+        writer.Write16(1);
+        writer.WriteFraction(0);
+        writer.WriteFraction(1);
+        writer.WriteFraction(1);
+        writer.Write(new byte[6]);
+        writer.Write16(6); // One delta per field, in one region
+        writer.Write16(1);
+        writer.Write16(1);
+        writer.Write16(0);
+        for (var i = 0; i < 6; i++)
+        {
+            writer.Write16(i == 2 ? delta : 0);
+        }
+        return writer.ToArray();
+    }
+
     /// <summary>Gives each group of layers a place in the list of all layers, one after the other.</summary>
-    private static void FindLayers(InventedFont.Paint paint, List<InventedFont.Paint> layers)
+    private static void FindLayers(InventedFont.Paint paint, List<InventedFont.Paint> layers, Dictionary<InventedFont.Layers, int> starts)
     {
         switch (paint)
         {
             case InventedFont.Layers group:
+                if (!starts.TryAdd(group, layers.Count))
+                {
+                    break;
+                }
                 layers.AddRange(group.Paints);
                 foreach (var layer in group.Paints)
                 {
-                    FindLayers(layer, layers);
+                    FindLayers(layer, layers, starts);
                 }
                 break;
             case InventedFont.Shape shape:
-                FindLayers(shape.Paint, layers);
+                FindLayers(shape.Paint, layers, starts);
                 break;
             case InventedFont.Transformed transformed:
-                FindLayers(transformed.Paint, layers);
+                FindLayers(transformed.Paint, layers, starts);
                 break;
             case InventedFont.Composite composite:
-                FindLayers(composite.Source, layers);
-                FindLayers(composite.Backdrop, layers);
+                FindLayers(composite.Source, layers, starts);
+                FindLayers(composite.Backdrop, layers, starts);
                 break;
         }
     }
 
     // What a paint refers to comes after it. The offsets count from its start.
-    private static void WritePaint(Writer writer, InventedFont.Paint paint, List<InventedFont.Paint> layers)
+    private static void WritePaint(Writer writer, InventedFont.Paint paint, Dictionary<InventedFont.Layers, int> starts)
     {
         var start = writer.Length;
         switch (paint)
         {
             case InventedFont.Layers group:
                 writer.Write([1, (byte)group.Paints.Length]);
-                writer.Write32(group.Paints.Length == 0 ? 0 : layers.FindIndex(layer => ReferenceEquals(layer, group.Paints[0])));
+                writer.Write32(starts[group]);
                 break;
 
             case InventedFont.Solid solid:
@@ -283,7 +338,7 @@ internal static class ColorTables
                 writer.Write([10]);
                 writer.Write24(6);
                 writer.Write16((int)shape.Glyph);
-                WritePaint(writer, shape.Paint, layers);
+                WritePaint(writer, shape.Paint, starts);
                 break;
 
             case InventedFont.OtherGlyph other:
@@ -300,7 +355,7 @@ internal static class ColorTables
                 {
                     writer.Write32((int)Math.Round(value * 65536));
                 }
-                WritePaint(writer, transformed.Paint, layers);
+                WritePaint(writer, transformed.Paint, starts);
                 break;
 
             case InventedFont.Composite composite:
@@ -308,9 +363,9 @@ internal static class ColorTables
                 writer.Write24(8);
                 writer.Write([GetMode(composite.Mode)]);
                 writer.Write24(0);
-                WritePaint(writer, composite.Source, layers);
+                WritePaint(writer, composite.Source, starts);
                 writer.Patch24(start + 5, writer.Length - start);
-                WritePaint(writer, composite.Backdrop, layers);
+                WritePaint(writer, composite.Backdrop, starts);
                 break;
 
             default:
