@@ -32,8 +32,8 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 - [x] Line breaking (UAX #14), with all 19,346 test lines. Grapheme and word boundaries (UAX #29), with their tests. Thai, Lao, Khmer and Burmese need a dictionary: until there is one, they break between clusters, and the docs say it.
 - [x] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Its key has everything that changes the result: the font instance, the features, the language, and the text around.
 - [x] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
-- [ ] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
-- [ ] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
+- [x] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
+- [x] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
 - [x] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
 
 ### Results: Unicode
@@ -65,7 +65,7 @@ The time grows with the length only. Tests check it with a million characters of
 
 ### Results: fonts and shaping
 
-`FontFace` and `Font` are public. `TextShaper` and `ShapedText` stay internal in `src/XenoAtom.Drawing.Text/Shaping/` until the `GlyphRun` of plan 2 is there.
+`FontFace` and `Font` are public. `TextShaper` and `ShapedText` are internal, in `src/XenoAtom.Drawing.Text/Shaping/`.
 
 **How it works**
 
@@ -101,11 +101,11 @@ The time grows with the length only. Tests check it with a million characters of
 
 ### Results: finding fonts
 
-`FontCollection` is public: `System`, `FromFolder`, `FromFaces`, `Combine`, `Empty`, `GetFamilyNames` and `TryGetFont`. `FindFallback` is internal until `TextLayout` uses it, because it needs a `TextShaper`. The code is in `src/XenoAtom.Drawing.Text/Matching/`.
+`FontCollection` is public: `System`, `FromFolder`, `FromFaces`, `Combine`, `Empty`, `GetFamilyNames` and `TryGetFont`. `FindFallback` is internal: `TextLayoutBuilder` uses it. The code is in `src/XenoAtom.Drawing.Text/Matching/`.
 
 **Where the fonts of the system come from**
 
-- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`.
+- **Linux:** the folders `fonts` of the XDG base directories, and `~/.fonts`. A relative path in a variable is ignored, as the specification says, and a variable without an absolute path counts as not set: its default is used.
 - **Windows:** the folders of the system and of the user, and the files that the registry names elsewhere.
 - **macOS:** three folders and Core Text together. Core Text does not name the fonts of the user interface, and the folders do not have the fonts that macOS downloads.
 
@@ -120,14 +120,62 @@ A font without outlines or bitmaps that HarfBuzz reads is left out, such as the 
 
 A character for private use gets no fallback, as in CSS: each font has another picture for it.
 
-**Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 0.3 s, and 0.05 to 0.14 s with NativeAOT. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayout` should remember the answers.
+**Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 0.3 s, and 0.05 to 0.14 s with NativeAOT. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayoutBuilder` remembers the answers.
+
+**Tests of the systems:** Windows and macOS must find four families that each of them has, the generic names, and a fallback. A Linux can be without fonts, so there the search gets temporary folders, with folders in folders and links that lead back, and must give the exact files.
 
 **Not in it:** bold and italic are not imitated, and fonts that are installed later are not seen.
 
+### Results: paragraphs
+
+`TextLayoutBuilder` and `TextLayout` are public, with the small types around them. The code is in `src/XenoAtom.Drawing.Text/Layout/`: `TextAnalysis` does what does not depend on the width, `LineComposer` the rest. So another width does not shape or analyze the text again.
+
+**How it works**
+
+- An **item** is a text with one font, script, direction and language. Its width is known for each UTF-16 unit. Styles that differ only in color or spacing do not cut it, so a kerning or a ligature goes across them.
+- **The end of a line** is first found with the widths of the whole items. When glyphs depend on each other there, both sides are shaped again, and the end moves when the width has changed: eight times by one step, then by steps that double. So no text and no font makes a line take long.
+- **`GlyphRun`:** `FontInstance` is the `GlyphSource`. Glyphs have their places in the layout, so runs with the same font are slices of one `GlyphRun`, also over several lines. The kind and the bounds of a glyph come from its outline, not from the font, because a damaged font can say something else. They are kept after the first time.
+- **Fallback** is per character, and per word for scripts whose letters join. The builder keeps the answers in a `Dictionary` of .NET and not of `XenoAtom.Collections`, because it finds a piece of a text without a string for the key.
+
+**Tests:** 9000 random layouts keep the rules that hold for every layout, such as: the lines have the whole text, a line ends only where it may, what is too wide cannot be cut, and a click on a caret gives the same caret. Each feature has tests of its own, and seven layouts are compared with a file that a person has read. The layouts were also drawn once and looked at.
+
+**Speed** on an Apple M4 Pro, for a text whose words are in the cache. A layout allocates only itself, about 35 bytes for each unit.
+
+| | English | Arabic | Three scripts with fallback |
+| :--- | ---: | ---: | ---: |
+| 1000 units from the start | 24 µs | 31 µs | 69 µs |
+| 1000 units with another width | 9.5 µs | 9.6 µs | 22 µs |
+
+A label of 20 units takes 0.59 µs. 23 kinds of hostile texts of 131,072 units take at most 0.16 s for a layout.
+
+**Decisions**
+
+- A line does not end inside of what a reader takes for one character, although UAX #14 allows it between a space and a mark.
+- Scripts whose letters join get no letter spacing, as in CSS.
+- A soft hyphen is shown as U+2010 where a line ends at it.
+
+**Deviations**
+
+- `TextShaper` and `ShapedText` stay internal. `TextLayout` gives the runs, and nobody needs the shaper alone yet.
+- Colored glyphs have a place, but `GetKind` says `Empty` or `Outline` for them. `TryPaint` comes with the color glyphs of the second part.
+
+**What the review found.** The second round, on the layout and `FontCollection`, had 17 findings. All were right and are fixed with tests. The ones to remember:
+
+- U+001C to U+001E end a paragraph for UAX #9, but not a line for UAX #14. They end both now. Before, a layout repeated the rest of the text for each of them.
+- A font can have the parts of an emoji sequence and not its picture. So each sequence is checked, not the text as a whole.
+- The ellipsis has the style of the last character that is shown, so its width changes while the line is fitted.
+- A damaged first font of a collection file hid the others.
+- Oblique fonts are matched by their angle, as in CSS: from 14 degrees for `Oblique` and from 11 for `Italic`, first the steeper ones.
+
+Two of its fixes went further here:
+
+- **Tabs.** A place just before a stop, by rounding, goes to the next stop too, not only the exact stop.
+- **Equal places.** Where two runs meet, both sides are different sums, and their rounding grows with the number of characters. The tolerance follows that. Four rounding steps were too few, and a part of the distance from the origin is too much for a line that is far away.
+
 ## Second part: from glyphs to pixels
 
-- [ ] Drawing of a `GlyphRun` in `PictureRecorder`.
-- [ ] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. The key of an entry is everything that changes its pixels: font instance with its axes, the matrix without its translation, the position between pixels, the mode (gray, LCD). Four horizontal positions, and one vertical position for text that stands still; decide with pictures of slow scrolling and zooming what happens in motion. Large glyphs, and glyphs with a rotation that changes, are tiles. The atlas has a budget and gives back what is not used. A clip that cuts a glyph uses its edges, as plan 4 has it.
+- [ ] Drawing of a `GlyphRun` in `PictureRecorder`, with the rules for a renderer in `doc/glyphs.md`.
+- [ ] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. The key of an entry is everything that changes its pixels: the `GlyphSource` by its reference, held weakly, the matrix with the size of the run and without its translation, the position between pixels, the mode (gray, LCD). Four horizontal positions, and one vertical position for text that stands still; decide with pictures of slow scrolling and zooming what happens in motion. Large glyphs, and glyphs with a rotation that changes, are tiles. The atlas has a budget and gives back what is not used. A clip that cuts a glyph uses its edges, as plan 4 has it.
 - [ ] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage in the shader brings back most of the weight that people know. It is an approximation: the right value depends on the background too, which the shader does not know. To match encoded blending, half-covered black needs a coverage of 0.786 on white, but 0.641 on dark gray. So choose the background for which it is calibrated, and say it in the docs. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the width of stems, the contrast and the darkness of a page with encoded blending, for black on white, white on black and gray. Keep the strength as an option, with 0 for none.
 - [ ] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. The first output is the color times its three coverages, the second one the three coverages; the factors are `One` and `InverseSource1Color`, and the alpha of the target stays 1. It is only right when these pixels reach the screen as they are, over something opaque. So it falls back to grayscale by itself: in any layer that is moved by a part of a pixel, scaled, filtered or transparent, over a target without opaque content, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
 - [ ] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.

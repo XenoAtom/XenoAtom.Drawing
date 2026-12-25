@@ -26,6 +26,7 @@ public sealed class FallbackTests
     [DataRow("\U0001F44D\U0001F3FB", TestFonts.EmojiLayers)]
     [DataRow("\U0001F1EB\U0001F1F7", TestFonts.EmojiLayers)]
     [DataRow("e\u0301", TestFonts.NotoSans)]
+    [DataRow("\u0301", TestFonts.NotoSans)]
     public void Find_GivesAFontThatHasTheWholeText(string text, string expected)
     {
         // No font has all of them, so the one that asks is one without the text.
@@ -76,6 +77,8 @@ public sealed class FallbackTests
     [DataRow("ko", "Noto Sans KR")]
     [DataRow("zh", "Noto Sans SC")]
     [DataRow("zh-Hans-HK", "Noto Sans SC")]
+    [DataRow("zh-CN-x-HK", "Noto Sans SC")]
+    [DataRow("zh-TW-x-Hans", "Noto Sans TC")]
     [DataRow("zh-Hant", "Noto Sans TC")]
     [DataRow("zh-tw", "Noto Sans TC")]
     [DataRow("zh-HK", "Noto Sans HK")]

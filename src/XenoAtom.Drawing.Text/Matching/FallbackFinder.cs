@@ -47,6 +47,10 @@ internal readonly ref struct FallbackFinder
     /// <returns>A font, or <see langword="null"/> if none has the text.</returns>
     public static Font? Find(ReadOnlySpan<FontSet> sets, ReadOnlySpan<char> text, Font font, string? language, TextShaper shaper)
     {
+        if (ContainsPrivateUse(text))
+        {
+            return null;
+        }
         var properties = text.Length <= 64 ? stackalloc CharacterProperties[text.Length] : new CharacterProperties[text.Length];
         var boundaries = text.Length <= 64 ? stackalloc TextBoundaries[text.Length + 1] : new TextBoundaries[text.Length + 1];
         var characters = text.Length <= 64 ? stackalloc int[text.Length] : new int[text.Length];
@@ -78,16 +82,22 @@ internal readonly ref struct FallbackFinder
                     i + 1 < text.Length && properties[i + 1].IsTrailingUnit ? char.ConvertToUtf32(text[i], text[i + 1])
                     : char.IsSurrogate(text[i]) ? 0xFFFD // The shaper shows this character for half of a pair.
                     : text[i];
-                if (character is >= 0xE000 and <= 0xF8FF or >= 0xF0000)
-                {
-                    return null; // For private use: each font has another picture for it, so only the font that somebody chose is right.
-                }
                 characters[characterCount++] = character;
             }
         }
         if (characterCount == 0)
         {
-            return null;
+            // A mark on its own still needs a font, unlike a joiner or a variation selector.
+            if (text.IsEmpty || properties[0].GraphemeBreak != GraphemeBreakClass.Extend || properties[0].BidiClass != BidiClass.NSM)
+            {
+                return null;
+            }
+            var mark = text.Length > 1 && properties[1].IsTrailingUnit ? char.ConvertToUtf32(text[0], text[1]) : text[0];
+            if (mark is >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF or >= 0x180B and <= 0x180D or 0x180F)
+            {
+                return null;
+            }
+            characters[characterCount++] = mark;
         }
 
         var finder = new FallbackFinder(
@@ -101,6 +111,19 @@ internal readonly ref struct FallbackFinder
             }
         }
         return incomplete;
+    }
+
+    // Each font has another picture for a private character. Only the font that somebody chose is right.
+    internal static bool ContainsPrivateUse(ReadOnlySpan<char> text)
+    {
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (rune.Value is >= 0xE000 and <= 0xF8FF or >= 0xF0000 and <= 0xFFFFD or >= 0x100000 and <= 0x10FFFD)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Font? Find(FontSet set, ref Font? incomplete)
@@ -202,19 +225,10 @@ internal readonly ref struct FallbackFinder
         {
             return null;
         }
-        if (_isEmoji)
+        if (_isEmoji && (!entry.HasColor || EmojiLook.HasSeparateParts(shaped, _clusterCount)))
         {
-            // A family, a flag or a hand with a color of skin is one glyph. A font that does not have it shows its parts beside each other.
-            var glyphCount = 0;
-            foreach (ref readonly var glyph in shaped.Glyphs)
-            {
-                glyphCount += glyph.Advance != 0 ? 1 : 0;
-            }
-            if (glyphCount > _clusterCount || !entry.HasColor)
-            {
-                incomplete ??= font;
-                return null;
-            }
+            incomplete ??= font;
+            return null;
         }
         return font;
     }

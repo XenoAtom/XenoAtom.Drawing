@@ -75,7 +75,7 @@ internal static class KnownFamilies
 
     /// <summary>Gets the families for a name of CSS that means a kind of font, such as <c>monospace</c>.</summary>
     /// <returns>The families. It is empty for any other name.</returns>
-    public static ReadOnlySpan<string> GetGeneric(string name) => name switch
+    public static ReadOnlySpan<string> GetGeneric(string name) => name.ToLowerInvariant() switch
     {
         "system-ui" => s_userInterface,
         "sans-serif" => s_sansSerif,
@@ -159,6 +159,10 @@ internal static class KnownFamilies
     {
         foreach (var range in tag.Split('-'))
         {
+            if (tag[range].Length == 1)
+            {
+                break; // An extension or private use: what follows is not a script or a region.
+            }
             if (range.Start.Value > 0 && tag[range].Equals(part, StringComparison.OrdinalIgnoreCase))
             {
                 return true;

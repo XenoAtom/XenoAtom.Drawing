@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Drawing.Text.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
   </ItemGroup>

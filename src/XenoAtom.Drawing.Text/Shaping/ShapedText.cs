@@ -76,6 +76,24 @@ internal sealed class ShapedText
     /// <summary>Tests whether the glyphs of a cluster start at this place, and the font does not have its characters.</summary>
     public bool IsMissingAt(int index) => (_flags[index] & CharacterFlags.MissingGlyph) != 0;
 
+    /// <summary>Tests whether the font does not have a part of a piece of the text.</summary>
+    public bool HasMissing(int start, int end)
+    {
+        // The glyphs at the start can belong to a cluster that starts before.
+        while (start > 0 && (_flags[start] & CharacterFlags.ClusterStart) == 0)
+        {
+            start--;
+        }
+        for (var i = start; i < end; i++)
+        {
+            if (IsMissingAt(i))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>Gets the glyphs of a piece of the text, from left to right. <see cref="CanCutAt"/> is true for both of its ends.</summary>
     public ReadOnlySpan<ShapedGlyph> GetGlyphs(int start, int end)
     {

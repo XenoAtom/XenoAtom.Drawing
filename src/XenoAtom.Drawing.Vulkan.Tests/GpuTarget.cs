@@ -1,0 +1,60 @@
+using System.Numerics;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>A texture to draw into, and its pixels.</summary>
+internal sealed class GpuTarget : IDisposable
+{
+    private readonly Texture _texture;
+    private readonly Texture _staging;
+
+    /// <summary>Creates a target with a <see cref="float"/> for each number, or with another format.</summary>
+    public GpuTarget(int width, int height, PixelFormat format = PixelFormat.R32_G32_B32_A32_Float)
+    {
+        var description = TextureDescription.Texture2D((uint)width, (uint)height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled);
+        _texture = Device.CreateTexture(description);
+        _staging = Device.CreateTexture(description with { Usage = TextureUsage.Staging });
+        Framebuffer = Device.CreateFramebuffer(new FramebufferDescription(null, _texture));
+        Commands = Device.CreateCommandBuffer();
+    }
+
+    public static GraphicsDevice Device => GpuDevice.Instance;
+
+    public Framebuffer Framebuffer { get; }
+
+    public CommandBuffer Commands { get; }
+
+    /// <summary>Clears the target, records something, waits for the GPU, and returns the pixels. Each has four numbers of type <see cref="float"/>.</summary>
+    public Vector4[] Draw(Action<CommandBuffer> record, RgbaFloat background = default) => Draw<Vector4>(record, background);
+
+    /// <summary>Clears the target, records something, waits for the GPU, and returns the pixels.</summary>
+    public unsafe T[] Draw<T>(Action<CommandBuffer> record, RgbaFloat background = default) where T : unmanaged
+    {
+        Commands.Begin();
+        Commands.SetFramebuffer(Framebuffer);
+        Commands.ClearColorTarget(0, background);
+        record(Commands);
+        Commands.CopyTexture(_texture, _staging);
+        Commands.End();
+        Device.Submit(Commands).Wait();
+
+        var mapped = Device.Map(_staging, MapMode.Read);
+        var pixels = new T[_staging.Width * _staging.Height];
+        for (var y = 0; y < _staging.Height; y++)
+        {
+            new ReadOnlySpan<T>((byte*)mapped.Data + y * mapped.RowPitch, (int)_staging.Width).CopyTo(pixels.AsSpan(y * (int)_staging.Width));
+        }
+        Device.Unmap(_staging);
+        GpuDevice.CheckMessages();
+        return pixels;
+    }
+
+    public void Dispose()
+    {
+        Commands.Dispose();
+        Framebuffer.Dispose();
+        _staging.Dispose();
+        _texture.Dispose();
+    }
+}

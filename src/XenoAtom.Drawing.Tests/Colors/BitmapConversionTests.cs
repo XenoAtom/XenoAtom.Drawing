@@ -80,14 +80,34 @@ public sealed class BitmapConversionTests
     }
 
     [TestMethod]
+    public void ConvertTo_GrayIgnoresStraightAlpha()
+    {
+        Half[] values = [Half.One, Half.One, Half.One, Half.NaN, Half.One, Half.One, Half.One, Half.PositiveInfinity];
+        var source = new Bitmap(new(2, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight, MemoryMarshal.AsBytes(values.AsSpan()));
+        CollectionAssert.AreEqual((byte[])[255, 255], source.ConvertTo(BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque).Pixels.ToArray());
+    }
+
+    [TestMethod]
+    public void ConvertTo_Rgb10RoundsAfterDividingByAlpha()
+    {
+        // Both numbers are exact in a Half. Dividing by the alpha gives a float just below the middle of 668 and 669.
+        Half[] values = [(Half)0.2012939453125, Half.Zero, Half.Zero, (Half)0.5234375];
+        var source = new Bitmap(new(1, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied, MemoryMarshal.AsBytes(values.AsSpan()));
+        var packed = source.ConvertTo(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque);
+        Assert.AreEqual(668u, MemoryMarshal.Read<uint>(packed.Pixels) & 1023);
+    }
+
+    [TestMethod]
     public void Encode10_RoundsAtTheMiddles()
     {
         for (var i = 1u; i < 1024; i++)
         {
             // The neighbors of the middle between two numbers, and the number itself.
             var middle = ColorReference.Decode((i - 0.5) / 1023);
-            Assert.AreEqual(i - 1, ColorKernels.Encode10((float)(middle * (1 - 1e-6))), $"below {i}");
-            Assert.AreEqual(i, ColorKernels.Encode10((float)(middle * (1 + 1e-6))), $"above {i}");
+            var nearest = (float)middle;
+            Assert.AreEqual(nearest < middle ? i - 1 : i, ColorKernels.Encode10(nearest), $"nearest to the middle before {i}");
+            Assert.AreEqual(i - 1, ColorKernels.Encode10(float.BitDecrement(nearest)), $"below {i}");
+            Assert.AreEqual(i, ColorKernels.Encode10(float.BitIncrement(nearest)), $"above {i}");
             Assert.AreEqual(i, ColorKernels.Encode10((float)ColorReference.Decode(i / 1023.0)), $"at {i}");
         }
 

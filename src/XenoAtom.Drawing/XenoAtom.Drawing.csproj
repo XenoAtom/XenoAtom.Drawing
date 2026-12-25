@@ -3,11 +3,14 @@
 
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing</RootNamespace>
-    <Description>Bitmaps for 2D graphics in .NET, with fast managed codecs for PNG and JPEG and no native library.</Description>
-    <PackageTags>graphics;2d;bitmap;image;png;jpeg;codec;simd</PackageTags>
+    <Description>2D vector graphics in .NET: pictures made of shapes, paths and strokes, and bitmaps with fast managed codecs for PNG and JPEG. No native library.</Description>
+    <PackageTags>graphics;2d;vector;drawing;path;bitmap;image;png;jpeg;codec;simd</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The renderers read what a picture contains, and share the tiles. Their packages need this one in the same version. -->
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
   </ItemGroup>

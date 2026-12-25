@@ -1,0 +1,74 @@
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>
+/// The device of all tests, with the validation layer. Without a driver for Vulkan, the tests are skipped, except where the variable
+/// XENOATOM_DRAWING_REQUIRE_GPU says that there must be one, as in the CI.
+/// </summary>
+[TestClass]
+public static class GpuDevice
+{
+    private static readonly List<string> s_messages = [];
+    private static GraphicsManager? s_manager;
+    private static GraphicsDevice? s_device;
+    private static string? s_failure;
+
+    /// <summary>Gets the device, or ends the test.</summary>
+    public static GraphicsDevice Instance
+    {
+        get
+        {
+            if (s_device is null && s_failure is null)
+            {
+                try
+                {
+                    s_manager = GraphicsManager.Create(new GraphicsManagerOptions(debug: true) { SynchronizationValidation = true, DebugLog = Log });
+                    s_device = s_manager.GetBestAdapter().CreateDevice();
+                }
+                catch (Exception ex) when (Environment.GetEnvironmentVariable("XENOATOM_DRAWING_REQUIRE_GPU") is null)
+                {
+                    s_failure = ex.Message;
+                    s_messages.Clear(); // The loader also says that there is no driver
+                }
+            }
+            if (s_device is null)
+            {
+                Assert.Inconclusive($"There is no device for Vulkan: {s_failure}");
+            }
+            return s_device;
+        }
+    }
+
+    /// <summary>Fails if the validation layer had something to say since the last call.</summary>
+    public static void CheckMessages()
+    {
+        lock (s_messages)
+        {
+            var messages = string.Join("\n", s_messages);
+            s_messages.Clear();
+            Assert.AreEqual("", messages);
+        }
+    }
+
+    [AssemblyCleanup]
+    public static void Dispose()
+    {
+        // The layer reports what is still alive.
+        s_device?.Dispose();
+        s_manager?.Dispose();
+        CheckMessages();
+    }
+
+    private static void Log(DebugLogLevel level, DebugLogKind kind, string message)
+    {
+        // Warnings about the drivers that are installed.
+        if (level != DebugLogLevel.Warning || !message.Contains("in ICD", StringComparison.Ordinal))
+        {
+            lock (s_messages)
+            {
+                s_messages.Add($"[{level}] {kind} - {message}");
+            }
+        }
+    }
+}

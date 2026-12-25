@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Drawing.Text.Shaping;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Matching;
@@ -24,6 +25,19 @@ internal static class EmojiLook
         return next < text.Length && text[next] == EmojiSelector
             || (properties[0].IsEmojiPresentation || next < text.Length && IsEmojiModifier(text[next..]))
             && !(next < text.Length && text[next] == TextSelector);
+    }
+
+    /// <summary>A family, a flag or a hand with a color of skin has one advancing glyph, not one per part.</summary>
+    public static bool HasSeparateParts(ShapedText shaped, int clusterCount)
+    {
+        foreach (ref readonly var glyph in shaped.Glyphs)
+        {
+            if (glyph.Advance != 0 && --clusterCount < 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>Tests for a color of skin. It makes an emoji of the character before it, which can be one that looks like a text otherwise.</summary>

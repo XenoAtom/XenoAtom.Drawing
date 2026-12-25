@@ -38,7 +38,7 @@ The first row is the top of the image, and rows follow each other without a gap.
 | `Rgba8Srgb` | 4 bytes: red, green, blue, alpha. The default | sRGB |
 | `Bgra8Srgb` | 4 bytes: blue, green, red, alpha | sRGB |
 | `Gray8Srgb` | 1 byte, always opaque | sRGB |
-| `Rgb10Srgb` | A `uint` with 10 bits for each color, red in the lowest ones, always opaque | sRGB |
+| `Rgb10Srgb` | A `uint`: 10 bits each for red, green and blue, from low to high. The top two bits are set. Always opaque | sRGB |
 | `RgbaF16Linear` | Four `Half`. Keeps colors that sRGB does not have, below 0 and above 1 | Linear |
 
 ```csharp
@@ -70,7 +70,7 @@ using (var writer = plot.Write(new Rect32(100, 50, 140, 60)))
 }
 ```
 
-Give the area that changes, and end the change with `using`: only this area is copied to the GPU and drawn again. Other threads wait while one reads or writes, so keep it short. `ToBitmap` makes a copy that never changes, for example to save it.
+Give the area that changes, and end the change with `using`: only this area is copied to the GPU and drawn again. Other threads wait while one reads or writes, so keep it short. Do not use a row or the pixels after that. In a bitmap that is `Opaque`, write the full alpha, and set the top two bits of `Rgb10Srgb`. `ToBitmap` makes a copy that never changes, for example to save it.
 
 A program that keeps its own copy of the pixels asks for the changes:
 
@@ -92,6 +92,8 @@ var options = new BitmapDecodeOptions { Format = BitmapFormat.RgbaF16Linear };
 Bitmap wide = Bitmap.Load("photo-p3.jpg", options);
 ```
 
+A decoded bitmap is `Opaque` if its format has no alpha, or if every pixel has the full alpha in that format. Otherwise it is `Straight`.
+
 What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`, `sRGB`, `gAMA` with `cHRM`. In a JPEG, it is the ICC profile. A file without any of them is sRGB.
 
 | Description | Supported |
@@ -105,6 +107,8 @@ In PQ, white has 203 candelas per square meter, and brighter colors have numbers
 **Other profiles are refused**, such as those for printing, which describe four inks with tables. Their numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary.
 
 ## Files
+
+**Streams.** `BitmapInfo.Read(stream)` reads ahead and can pass the end of the image. To decode from the same stream afterwards, return to the start of the image. `Bitmap.Load(stream)` reads to the end of the stream. Both leave it open.
 
 **Orientation.** A photo that was taken with a turned camera is turned upright. `BitmapInfo.StoredSize` is the size before that, and `IgnoreOrientation` leaves the pixels as they are stored.
 
@@ -132,7 +136,7 @@ The limits also bound the time. A JPEG can go over all its pixels up to 256 time
 
 ## Other formats
 
-A codec for WebP, AVIF or anything else implements `IBitmapCodec`. After `Register`, all methods above know it. The codec is chosen by the first bytes of a file, not by its name, and the one that was registered last is asked first.
+A codec for WebP, AVIF or anything else implements `IBitmapCodec`. After `Register`, all methods above know it, and the one that was registered last is asked first. Reading chooses the codec by the first bytes of a file, not by its name. Saving chooses it by the extension, or by the type of the options if there are any.
 
 ```csharp
 BitmapCodecs.Register(new MyWebPCodec());

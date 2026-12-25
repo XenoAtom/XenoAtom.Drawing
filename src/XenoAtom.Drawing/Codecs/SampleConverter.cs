@@ -32,50 +32,49 @@ internal sealed class SampleConverter
     public void Convert(ReadOnlySpan<byte> source, Span<Color> colors)
     {
         var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        ReadOnlySpan<float> alpha = !_layout.HasAlpha ? default : _layout.Is16Bit ? ToneCurve.Linear.Table16 : ToneCurve.Linear.Table8;
         if (_layout.Is16Bit)
         {
             var samples = MemoryMarshal.Cast<byte, ushort>(source);
             if (_layout.IsGray)
             {
-                ConvertGray(samples, _curves[0].Table16, 65535, result);
+                ConvertGray(samples, _curves[0].Table16, alpha, result);
             }
             else
             {
-                ConvertColors(samples, _curves[0].Table16, _curves[1].Table16, _curves[2].Table16, 65535, result);
+                ConvertColors(samples, _curves[0].Table16, _curves[1].Table16, _curves[2].Table16, alpha, result);
             }
         }
         else if (_layout.IsGray)
         {
-            ConvertGray(source, _curves[0].Table8, 255, result);
+            ConvertGray(source, _curves[0].Table8, alpha, result);
         }
         else
         {
-            ConvertColors(source, _curves[0].Table8, _curves[1].Table8, _curves[2].Table8, 255, result);
+            ConvertColors(source, _curves[0].Table8, _curves[1].Table8, _curves[2].Table8, alpha, result);
         }
     }
 
-    private void ConvertGray<T>(ReadOnlySpan<T> samples, ReadOnlySpan<float> table, float max, Span<Vector128<float>> colors) where T : unmanaged, IBinaryInteger<T>
+    private void ConvertGray<T>(ReadOnlySpan<T> samples, ReadOnlySpan<float> table, ReadOnlySpan<float> alpha, Span<Vector128<float>> colors) where T : unmanaged, IBinaryInteger<T>
     {
         var channels = _layout.Channels;
-        var hasAlpha = _layout.HasAlpha;
         for (var i = 0; i < colors.Length; i++)
         {
             var pixel = samples.Slice(i * channels, channels);
-            colors[i] = Vector128.Create(table[int.CreateTruncating(pixel[0])]).WithElement(3, hasAlpha ? int.CreateTruncating(pixel[1]) / max : 1);
+            colors[i] = Vector128.Create(table[int.CreateTruncating(pixel[0])]).WithElement(3, alpha.IsEmpty ? 1 : alpha[int.CreateTruncating(pixel[1])]);
         }
     }
 
-    private void ConvertColors<T>(ReadOnlySpan<T> samples, ReadOnlySpan<float> red, ReadOnlySpan<float> green, ReadOnlySpan<float> blue, float max, Span<Vector128<float>> colors)
+    private void ConvertColors<T>(ReadOnlySpan<T> samples, ReadOnlySpan<float> red, ReadOnlySpan<float> green, ReadOnlySpan<float> blue, ReadOnlySpan<float> alpha, Span<Vector128<float>> colors)
         where T : unmanaged, IBinaryInteger<T>
     {
         var channels = _layout.Channels;
-        var hasAlpha = _layout.HasAlpha;
         var (column0, column1, column2) = (ToVector(_matrix.Column0), ToVector(_matrix.Column1), ToVector(_matrix.Column2));
         for (var i = 0; i < colors.Length; i++)
         {
             var pixel = samples.Slice(i * channels, channels);
             var color = column0 * red[int.CreateTruncating(pixel[0])] + column1 * green[int.CreateTruncating(pixel[1])] + column2 * blue[int.CreateTruncating(pixel[2])];
-            colors[i] = color.WithElement(3, hasAlpha ? int.CreateTruncating(pixel[3]) / max : 1);
+            colors[i] = color.WithElement(3, alpha.IsEmpty ? 1 : alpha[int.CreateTruncating(pixel[3])]);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

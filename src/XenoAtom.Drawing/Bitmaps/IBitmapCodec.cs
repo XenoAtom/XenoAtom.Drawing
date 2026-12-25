@@ -46,6 +46,7 @@ public interface IBitmapCodec
     /// </param>
     /// <param name="cancellationToken">Stops the work. Look at it every few rows.</param>
     /// <returns>The bitmap, as the options want it. <see cref="BitmapDecodeOptions.CreateBitmap(BitmapInfo, Size32, ReadOnlySpan{byte}, int)"/> makes it of plain pixels.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     /// <exception cref="BitmapDecodeException">The file is damaged, has something that the codec does not support, or is over a limit.</exception>
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>
     Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken);
@@ -60,6 +61,7 @@ public interface IBitmapCodec
     /// <param name="destination">Where to write the file.</param>
     /// <param name="cancellationToken">Stops the work. Look at it every few rows.</param>
     /// <exception cref="NotSupportedException">The codec cannot write files, or not such a bitmap.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="bitmap"/> or <paramref name="destination"/> is null.</exception>
     /// <exception cref="ArgumentException">The options are those of another format.</exception>
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>
     void Encode(Bitmap bitmap, BitmapEncodeOptions? options, IBufferWriter<byte> destination, CancellationToken cancellationToken)

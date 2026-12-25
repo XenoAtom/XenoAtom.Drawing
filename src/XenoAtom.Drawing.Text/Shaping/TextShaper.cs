@@ -54,6 +54,8 @@ internal sealed unsafe class TextShaper : IDisposable
 
     internal ShapingCache Cache => _cache;
 
+    public void ThrowIfDisposed(object owner) => ObjectDisposedException.ThrowIf(_isDisposed, owner);
+
     public void Dispose()
     {
         _isDisposed = true;
@@ -388,7 +390,7 @@ internal sealed unsafe class TextShaper : IDisposable
     /// Tests whether a letter at the end of a text can join the one after it, which changes its glyph. For the scripts here, HarfBuzz does
     /// not look at the characters around, so that the same word is only once in the cache.
     /// </summary>
-    private static bool CanJoin(UnicodeScript script) => script is not (
+    internal static bool CanJoin(UnicodeScript script) => script is not (
         UnicodeScript.Common or UnicodeScript.Latin or UnicodeScript.Greek or UnicodeScript.Cyrillic or UnicodeScript.Armenian or UnicodeScript.Georgian
         or UnicodeScript.Hebrew or UnicodeScript.Ethiopic
         or UnicodeScript.Han or UnicodeScript.Hiragana or UnicodeScript.Katakana or UnicodeScript.Bopomofo or UnicodeScript.Hangul

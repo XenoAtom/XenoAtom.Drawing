@@ -207,6 +207,52 @@ public sealed class WritableBitmapTests
     }
 
     [TestMethod]
+    public void WriterCopies_EndOnlyTheirOwnChange()
+    {
+        var bitmap = Create();
+        var writer = bitmap.Write();
+        var copy = writer;
+        writer.Dispose();
+        var revision = bitmap.Revision;
+        var area = new Rect32(1, 1, 2, 2);
+        using (var next = bitmap.Write(area))
+        {
+            try
+            {
+                copy.GetRow(0);
+                Assert.Fail("A disposed writer still gives pixels of a later change.");
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            copy.Dispose();
+            Assert.AreEqual(revision, bitmap.Revision);
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Read());
+        }
+        Assert.AreEqual(area, GetChanges(bitmap, revision));
+    }
+
+    [TestMethod]
+    public void ReaderCopies_CannotReadALaterChange()
+    {
+        var bitmap = Create();
+        var reader = bitmap.Read();
+        var copy = reader;
+        reader.Dispose();
+        using var writer = bitmap.Write();
+        try
+        {
+            _ = copy.Pixels;
+            Assert.Fail("A disposed reader still gives pixels while a writer has them.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        copy.Dispose();
+        Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Read());
+    }
+
+    [TestMethod]
     public void ManyThreads_NeverSeeAHalfOfAChange()
     {
         // Each change fills the bitmap with one value. A reader that copies only the changes always has a bitmap with one value.
@@ -228,7 +274,8 @@ public sealed class WritableBitmapTests
         {
             var copy = new byte[64 * 64];
             var revision = 0L;
-            while (!Volatile.Read(ref isDone))
+            // A reader can start after both writers have finished. It still has to see their last change.
+            while (!Volatile.Read(ref isDone) || revision != bitmap.Revision)
             {
                 if (bitmap.Revision == revision)
                 {
@@ -247,6 +294,7 @@ public sealed class WritableBitmapTests
                 }
                 Assert.IsFalse(copy.AsSpan().ContainsAnyExcept(copy[0]));
             }
+            Assert.AreEqual((byte)(6000 % 256), copy[0]);
         })).ToArray();
         Task.WaitAll(writers);
         Volatile.Write(ref isDone, true);
