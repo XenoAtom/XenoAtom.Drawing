@@ -41,6 +41,12 @@ internal enum PictureCommandKind
 
     /// <summary>A <see cref="PictureLayer"/>. The command has its opacity, but neither a color nor a stroke.</summary>
     Layer,
+
+    /// <summary>
+    /// A blurred rounded rectangle, which has a color but no stroke: 17 numbers, a rectangle around what can be seen, the rounded rectangle, and the
+    /// standard deviation. If this is negative, what is outside of the rounded rectangle has the color.
+    /// </summary>
+    Shadow,
 }
 
 /// <summary>One call of a recorder.</summary>
@@ -249,6 +255,9 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the nine parts of an image that is split.</summary>
     public ImageParts GetImageParts(int shape) => new(GetRect(shape + 4), GetRect(shape + 8), Numbers[shape + 12], GetRect(shape));
+
+    /// <summary>Gets the rounded rectangle of a shadow, and the standard deviation of its blur. If this is negative, the outside has the color.</summary>
+    public (RoundedRectF64 Source, double Deviation) GetShadow(int shape) => (GetRoundedRect(PictureCommandKind.RoundedRect, shape + 4), Numbers[shape + 16]);
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)

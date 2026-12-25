@@ -1,0 +1,47 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing.Vulkan;
+
+// Large rectangles of whole pixels that are blended: a layer, a dimmed window, or a background in a target without a depth. The shader for shapes takes
+// more than twice as long for each of their pixels as one that only has the color. But another pipeline is another draw call, so it is not for
+// small ones.
+internal sealed partial class FrameBuilder
+{
+    /// <summary>How many pixels a rectangle needs, so that the time of another draw call is worth it.</summary>
+    internal const int DefaultMinAreaPixels = 512 * 512;
+
+    /// <summary>Gets or sets how many pixels a rectangle needs for a draw call of its own. Tests have other limits.</summary>
+    public long MinAreaPixels { get; set; } = DefaultMinAreaPixels;
+
+    // Whether what comes next already has a pipeline of its own.
+    private bool _isBlended;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsLarge(Rect32 pixels) => (long)pixels.Width * pixels.Height >= MinAreaPixels;
+
+    // Whether the pixels are blended, and either complete or not visible.
+    private bool CanBeLargeArea(Rect32 pixels, bool isOpaque, int clip)
+    {
+        if ((_hasDepth && isOpaque) || _isSeamless || _isBlended || HasTiles(clip))
+        {
+            return false;
+        }
+        ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
+        var visible = Rect32.Intersect(pixels, state.Pixels);
+        return IsLarge(visible) && state.Solid.Contains(visible);
+    }
+
+    // Gives the last draw, which only has this rectangle, the pipeline for whole pixels.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddLargeArea(Rect32 pixels, bool isOpaque, int clip)
+    {
+        if (CanBeLargeArea(pixels, isOpaque, clip))
+        {
+            Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Area, FirstDraw = Draws.Count - 1, EndDraw = Draws.Count, Pixels = pixels, Group = Layers.AddGroup() });
+        }
+    }
+}

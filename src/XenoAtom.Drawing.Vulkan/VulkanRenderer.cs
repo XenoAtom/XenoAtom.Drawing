@@ -62,7 +62,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _limitShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), PipelineSet<Pipelines>> _pipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private Pipeline? _averagePipeline;
     private readonly WorkingTargets _targets;
@@ -142,6 +142,16 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets the passes of the last frame.</summary>
     internal LayerPlan Layers => _frame.Layers;
 
+    /// <inheritdoc cref="FrameBuilder.MinAreaPixels"/>
+    internal long MinAreaPixels
+    {
+        get => _frame.MinAreaPixels;
+        set => _frame.MinAreaPixels = value;
+    }
+
+    /// <summary>Gets or sets whether a frame waits for the pipelines of large areas. Tests need them in the first one.</summary>
+    internal bool WaitsForAreas { get; set; }
+
     /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
     internal int TargetChanges { get; private set; }
 
@@ -220,13 +230,15 @@ public sealed partial class VulkanRenderer : IDisposable
             return;
         }
         _isDisposed = true;
-        foreach (var pipelines in _pipelines.Values)
+        foreach (var (shapes, areas) in _pipelines.Values)
         {
-            pipelines.Stop(); // All of them, before one waits
+            shapes.Stop(); // All of them, before one waits
+            areas.Stop();
         }
-        foreach (var pipelines in _pipelines.Values)
+        foreach (var (shapes, areas) in _pipelines.Values)
         {
-            pipelines.Dispose();
+            shapes.Dispose();
+            areas.Dispose();
         }
         _pipelines.Clear();
         foreach (var pipeline in _convertPipelines.Values)
@@ -454,6 +466,10 @@ public sealed partial class VulkanRenderer : IDisposable
                 GetPipelinesOfPass(pass, target, hasSubpixels && pass.Page is null);
                 foreach (ref readonly var use in _frame.Layers.GetUses(pass))
                 {
+                    if (use.Way == BlendWay.Area)
+                    {
+                        continue;
+                    }
                     GetBlendPipeline(use, target.OutputDescription);
                     if (use.Mode == BlendMode.Plus)
                     {
@@ -517,6 +533,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             TargetChanges++;
             var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
+            Pipelines? areas = null;
             commands.SetFramebuffer(target);
             if (isNew)
             {
@@ -529,7 +546,7 @@ public sealed partial class VulkanRenderer : IDisposable
                 commands.ClearDepthStencil(0);
             }
             DrawInstances(pipelines.Solid, _frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
-            DrawInstances(pipelines.Shape, _frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
+            DrawInstances(pipelines.Others, _frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
 
             void DrawInstances(Pipeline? pipeline, ReadOnlySpan<GpuInstance> instances, bool isSolid)
             {
@@ -556,9 +573,9 @@ public sealed partial class VulkanRenderer : IDisposable
                             break;
                         }
 
-                        // Uses that follow each other with the same mode are drawn together.
+                        // Uses that follow each other with the same mode are drawn together. The shader for areas takes one at a time.
                         var (endOfUse, count) = (ImageBatches.Find(use.EndDraw, instances), 1);
-                        while (endOfUse < end && count < uses.Length && uses[count].Mode == use.Mode && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
+                        while (endOfUse < end && count < uses.Length && use.Way != BlendWay.Area && uses[count].Mode == use.Mode && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
                         {
                             endOfUse = ImageBatches.Find(uses[count++].EndDraw, instances);
                         }
@@ -594,6 +611,13 @@ public sealed partial class VulkanRenderer : IDisposable
                 void DrawUses(in ImageBatch batch, ReadOnlySpan<BlendUse> uses, ReadOnlySpan<GpuInstance> instances, int first, int end)
                 {
                     ref readonly var use = ref uses[0];
+                    if (use.Way == BlendWay.Area)
+                    {
+                        areas ??= GetPipelineOfAreas(pass, target, hasSubpixels) ?? pipelines;
+                        SetPipeline(areas.Others, areas.HasImages, batch);
+                        DrawRange(first, end);
+                        return;
+                    }
                     SetPipeline(GetBlendPipeline(use, target.OutputDescription), hasImages: true, batch);
                     if (use.Way == BlendWay.Copy)
                     {
@@ -657,7 +681,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             var add = new BlendAttachmentDescription(true, BlendFactor.One, BlendFactor.One, BlendFunction.Add, BlendFactor.One, BlendFactor.One, BlendFunction.Add);
             _averagePipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                new BlendStateDescription(default, add), DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                new BlendStateDescription(default, add), DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
                 new ShaderSetDescription([], _averageShaders), _convertLayout, framebuffer.OutputDescription));
         }
         commands.SetFramebuffer(framebuffer);
@@ -678,7 +702,7 @@ public sealed partial class VulkanRenderer : IDisposable
         if (!_convertPipelines.TryGetValue(framebuffer.OutputDescription, out var pipeline))
         {
             pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
                 new ShaderSetDescription([], _convertShaders), _convertLayout, framebuffer.OutputDescription)
             {
                 PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
@@ -700,40 +724,52 @@ public sealed partial class VulkanRenderer : IDisposable
 
     // Those for what the pass has, or others that can draw more until these are ready.
     private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+        => GetPipelines(target, hasSubpixels).Shapes.Get(Math.Max((int)GetContent(pass), MinContent));
+
+    // The one for large areas of the pass. No frame waits for it: null if there is none yet, because the one for shapes draws the same.
+    private Pipelines? GetPipelineOfAreas(in LayerPass pass, Framebuffer target, bool hasSubpixels)
     {
-        var content = _frame.HasTileClips ? FrameContent.TileClips : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
-            : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
+        var areas = GetPipelines(target, hasSubpixels).Areas;
+        var content = Math.Min((int)GetContent(pass), (int)FrameContent.Images);
+        return WaitsForAreas ? areas.Get(content) : areas.TryGet(content);
+    }
+
+    private FrameContent GetContent(in LayerPass pass) => _frame.HasTileClips ? FrameContent.TileClips
+        : _frame.Paints.HasShadows ? FrameContent.Shadows
+        : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
+        : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients
+        : FrameContent.Colors;
+
+    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(Framebuffer target, bool hasSubpixels)
+    {
         var key = (target.OutputDescription, hasSubpixels);
         if (!_pipelines.TryGetValue(key, out var pipelines))
         {
             pipelines = CreatePipelines(target.OutputDescription, hasSubpixels);
             _pipelines.Add(key, pipelines);
         }
-        return pipelines.Get(Math.Max((int)content, MinContent));
+        return pipelines;
     }
 
-    private PipelineSet<Pipelines> CreatePipelines(OutputDescription output, bool hasSubpixels)
+    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) CreatePipelines(OutputDescription output, bool hasSubpixels)
     {
-        return new(content => Create((FrameContent)content), (int)FrameContent.TileClips + 1);
+        // What comes later has a larger depth. A shape does not blend its edges over its own inside.
+        var hasDepth = output.DepthAttachment is not null;
+        var hasSamples = output.SampleCount != TextureSampleCount.Count1;
+        var test = hasDepth ? new DepthStencilStateDescription(true, false, ComparisonKind.Greater) : DepthStencilStateDescription.Disabled;
+        var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
+        var blend = BlendStateDescription.SinglePremultipliedAlphaBlend;
+        return (new(content => Create((FrameContent)content), (int)FrameContent.TileClips + 1), new(content => CreateArea((FrameContent)content), (int)FrameContent.Images + 1));
 
         Pipelines Create(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            var hasSamples = output.SampleCount != TextureSampleCount.Count1;
-            SpecializationConstant[] constants = [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, hasSamples)];
-
-            // What comes later has a larger depth. A shape does not blend its edges over its own inside.
-            var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
-            var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
-            var hasDepth = output.DepthAttachment is not null;
-            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasImages ? _solidShadersWithImages : _solidShaders, constants, hasImages) : null;
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content, hasShadows: false), hasImages) : null;
             try
             {
-                var (blend, shaders, shadersWithImages) = hasSubpixels ? (s_subpixelBlend, _subpixelShaders, _subpixelShadersWithImages)
-                    : hasSamples ? (BlendStateDescription.SinglePremultipliedAlphaBlend, _shadersWithSamples, _shadersWithSamplesAndImages)
-                    : (BlendStateDescription.SinglePremultipliedAlphaBlend, _shapeShaders, _shapeShadersWithImages);
+                var (shaders, shadersWithImages) = hasSubpixels ? (_subpixelShaders, _subpixelShadersWithImages) : hasSamples ? (_shadersWithSamples, _shadersWithSamplesAndImages) : (_shapeShaders, _shapeShadersWithImages);
                 ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
-                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages), hasImages);
+                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content, content >= FrameContent.Shadows), hasImages), hasImages);
             }
             catch
             {
@@ -741,6 +777,18 @@ public sealed partial class VulkanRenderer : IDisposable
                 throw;
             }
         }
+
+        Pipelines CreateArea(FrameContent content)
+        {
+            var hasImages = content >= FrameContent.Images;
+            return new(null, CreatePipeline(blend, test, GetSolidShaders(hasImages), GetConstants(content, hasShadows: false), hasImages), hasImages);
+        }
+
+        Shader[] GetSolidShaders(bool hasImages) => hasImages ? _solidShadersWithImages : _solidShaders;
+
+        // An opaque or a large area is never a shadow.
+        SpecializationConstant[] GetConstants(FrameContent content, bool hasShadows)
+            => [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, hasSamples), new(3, hasShadows)];
 
         Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
@@ -758,15 +806,17 @@ public sealed partial class VulkanRenderer : IDisposable
         Colors,
         Gradients,
         Images,
+        Shadows,
         TileClips,
     }
 
-    private sealed record Pipelines(Pipeline? Solid, Pipeline Shape, bool HasImages) : IDisposable
+    // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
+    private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable
     {
         public void Dispose()
         {
             Solid?.Dispose();
-            Shape.Dispose();
+            Others.Dispose();
         }
     }
 }

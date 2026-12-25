@@ -379,3 +379,7 @@ artifacts-dotnet-releaser/
 
 # macOS
 .DS_Store
+
+# Numbers of the benchmarks, beside the file with the tables
+*.parts.json
+*.parts.json.new

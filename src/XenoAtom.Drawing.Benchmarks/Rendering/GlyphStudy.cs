@@ -4,6 +4,7 @@ using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
 using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -22,7 +23,7 @@ internal static class GlyphStudy
         const int blocks = 15, warmUp = 3, framesPerBlock = 9;
         const double minTimeBefore = 0.05;
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         Console.WriteLine("| First frame, in ms: median (fastest tenth) | CPU | GPU | Both |");
         Console.WriteLine("|---|--:|--:|--:|");
@@ -79,7 +80,7 @@ internal static class GlyphStudy
     private static void WriteImages(string folder)
     {
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         using var renderer = new VulkanSceneRenderer(device, hasDepth: false);
         var fonts = FontCollection.FromFolder(TestFonts.Folder);
         using var builder = new TextLayoutBuilder(fonts);

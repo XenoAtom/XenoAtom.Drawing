@@ -171,6 +171,25 @@ public class PipelineSetTests
     }
 
     [TestMethod]
+    public void TryGet_NeverWaits_AndRequestsTheItem()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        Assert.IsNull(set.TryGet(1));
+        factory.WaitForBegin(1);
+        Assert.IsNull(set.TryGet(1));
+        factory.LetThrough(1);
+        Assert.IsTrue(SpinWait.SpinUntil(() => set.TryGet(1) is not null, s_timeout));
+
+        // A later one is as good, until the item itself is there.
+        Assert.AreEqual(1, set.TryGet(0)!.Index);
+        factory.WaitForBegin(0);
+        factory.LetThrough(0);
+        WaitFor(set, 0, 0);
+        CollectionAssert.AreEqual(new[] { 1, 0 }, factory.Begun);
+    }
+
+    [TestMethod]
     public void FailedPipelines_AreReleasedAndRetried()
     {
         // The pipelines of the first frame are created, and all later ones fail until the end of the second frame.
@@ -273,6 +292,9 @@ public class PipelineSetTests
             recorder.FillRect(new(0, 0, 1, 1), new LinearGradient(default, new(1, 0), Colors.White, Colors.White));
             Draw();
             recorder.Clear();
+            recorder.DrawShadow(new RectF64(-50, -50, 50, 50), new Shadow { Color = Colors.White, Blur = 1 });
+            Draw();
+            recorder.Clear();
             recorder.FillRect(new(0, 0, 1, 1), Colors.White);
             Draw();
             using (recorder.Clip(new PathBuilder().MoveTo(new(-9, -9)).LineTo(new(20, -9)).LineTo(new(-9, 20)).Close().Build()))
@@ -281,11 +303,38 @@ public class PipelineSetTests
             }
             Draw();
         }
-        pipelines.WaitForCount(8);
+        pipelines.WaitForCount(10);
         renderer.Dispose();
-        Assert.AreEqual(8, pipelines.Count);
+        Assert.AreEqual(10, pipelines.Count);
 
         void Draw() => Assert.AreEqual(Vector4.One, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]);
+    }
+
+    [TestMethod]
+    public void LargeArea_IsDrawnBeforeItsPipelineIsReady()
+    {
+        using var pipelines = new Pipelines();
+        using var goOn = new ManualResetEventSlim();
+        pipelines.IsFailing = index => index >= 2 && !goOn.Wait(s_timeout);
+        using var target = new GpuTarget(20, 20, hasDepth: true, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device) { MinAreaPixels = 1 };
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 20, 20), Colors.White.WithAlpha(0.5f));
+        Draw();
+        Assert.AreEqual(1, renderer.Layers.GetUses(renderer.Layers.Passes[0]).Length);
+        Draw();
+
+        // Two for frames with everything, and one for areas.
+        goOn.Set();
+        pipelines.WaitForCount(5);
+        for (var i = 0; i < 20; i++)
+        {
+            Draw();
+        }
+        renderer.Dispose();
+        Assert.AreEqual(5, pipelines.Count);
+
+        void Draw() => Assert.IsLessThanOrEqualTo(1e-6f, Vector4.Distance(new(0.5f), target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]));
     }
 
     [TestMethod]
@@ -302,19 +351,19 @@ public class PipelineSetTests
         var options = new RenderOptions { SubpixelOrder = order };
         for (var i = 0; i < 60; i++)
         {
-            // Frames with colors only, with gradients, and with images
+            // Frames with colors only, with gradients, with images, and with shadows
             var recorder = new PictureRecorder();
             for (var j = 0; j < 12; j++)
             {
-                AddShape(recorder, i % 3);
+                AddShape(recorder, i % 4);
             }
             using (recorder.Layer(new LayerOptions { Opacity = 0.7f, IsSeamless = i % 2 == 0 }))
             {
-                AddShape(recorder, i % 3);
-                AddShape(recorder, i % 3);
+                AddShape(recorder, i % 4);
+                AddShape(recorder, i % 4);
             }
             Vector4[]? expected = null;
-            for (var content = i % 3; content < 4; content++)
+            for (var content = i % 4; content < 5; content++)
             {
                 // Without a later one, a frame creates its own.
                 renderer.MinContent = content;
@@ -332,7 +381,7 @@ public class PipelineSetTests
         {
             var rect = RectF64.FromPoints(new(random.Next(-9, 70), random.Next(-9, 70)), new(random.Next(-9, 70), random.Next(-9, 70)));
             var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0.2, 1.3));
-            switch (random.NextInt(6))
+            switch (random.NextInt(7))
             {
                 case 0:
                     recorder.FillRect(rect, color);
@@ -355,6 +404,9 @@ public class PipelineSetTests
                     break;
                 case 5 when content > 1:
                     recorder.DrawImage(s_image, rect);
+                    break;
+                case 6 when content > 2:
+                    recorder.DrawShadow(new(rect, 5), new Shadow { Color = color, Blur = random.Next(0, 20), IsInner = random.NextInt(2) == 0 });
                     break;
                 default:
                     recorder.DrawGlyphs(new(font, 20, [0, 0], [new(rect.Left, rect.Top), new(rect.Right, rect.Bottom)]), color);

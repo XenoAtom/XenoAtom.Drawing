@@ -54,7 +54,7 @@ using (recorder.Layer(0.5f)) { ... }
 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
 ```
 
-- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `IsSeamless` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `IsSeamless` is for [shapes that touch](#shapes-that-touch). [Effects](#the-design-of-the-effects) add a blur and a color matrix.
 - **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
 - **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
 - **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
@@ -97,7 +97,7 @@ Only when the result is the same. The first version has one case: the layer has 
 
 ### Large transparent areas
 
-A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pipeline without the code for shapes when its area is above a threshold. Finished layers are such rectangles. Each one splits the draw call of its pass. The threshold is where the saved 0.005 ns per pixel are more than this costs. I expect about 512 × 512 pixels, and measure it. A test draws areas above and below the threshold on top of each other, transparent and opaque, and compares them with the same frame without the threshold.
+A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pipeline without the code for shapes when its area is above a threshold. Finished layers are such rectangles. Each one splits the draw call of its pass. The threshold is 512 × 512 pixels: from there on, the GPU saves more time than the CPU needs for another draw call. A test draws areas above and below the threshold on top of each other, transparent and opaque, and compares them with the same frame without the threshold.
 
 ### Memory and limits
 
@@ -116,6 +116,86 @@ A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pi
 
 The scenes of plan 4 before and after, because they must not get slower, and a frame without layers does not pay for them. The memory of a layer over a whole 4K target, and whether a page needs its depth. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
 
+## The design of the effects
+
+### For the user
+
+```csharp
+// The shadow of a card, without a layer
+recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25f), Offset = new SizeF64(0, 4), Blur = 16 });
+
+// A layer that is blurred when it is finished, and one without its colors
+using (recorder.Layer(new LayerOptions { Blur = 16 })) { ... }
+using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0) })) { ... }
+
+// Frosted glass: what the picture has drawn until now, blurred, inside of the card
+recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) });
+recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
+```
+
+- **`Blur` is the same length everywhere:** twice the standard deviation, as `box-shadow` of CSS. `blur(8px)` of CSS is a `Blur` of 16, and the docs say so.
+- **A layer has at most one blur and one color matrix, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
+- **The drop shadow of any shape** is the picture in a layer with a blur and a matrix that gives all pixels one color, moved, and then the picture itself. The docs show it. It needs no option of its own.
+- **A mask by luminance** is a layer with `DestinationIn` and `ColorMatrix.LuminanceToAlpha`.
+- **A color matrix works on colors that are not multiplied by their alpha**, in the numbers that the frame mixes, as the blend modes do. A pixel without alpha stays empty, or a matrix could color everything around the layer.
+- **The backdrop is a draw call and no option of a layer**, other than the plan for layers said. Below a layer with an opacity, nothing of the frame can be seen, so an option there would need rules of its own. As a call, it is simple: it reads what the picture, or the layer around it, has drawn before, and replaces it inside of a rounded rectangle. A clip gives it any other shape.
+- **At the edge of the target**, or of the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Beside the card, it does see the pixels, as real glass does.
+- **A matrix that turns or scales** changes the blur with the shape. If it skews, or scales a turned layer in one direction, the blur is the closest one along the axes of the pixels.
+
+### The blur
+
+A blur with a standard deviation $\sigma$ in pixels goes through smaller copies, each with half the size of the one before it. The smallest one is blurred along x and then along y, and the last draw makes it large again.
+
+- **How many copies:** as many as leave a standard deviation of at least 1.4 pixels in the smallest one. So the kernel has 11 to 23 pixels, which are 6 to 12 reads of the texture, however large the blur is.
+- **The kernels:** the weights 1 3 3 1 to make a copy, a normal distribution up to 3.5 standard deviations, and a cubic B-spline to make it large. Each of them adds its variance, and the normal distribution gets what is left of $\sigma^2$. So nothing jumps when an animation goes from one number of copies to the next.
+- **How exact it is**, computed for standard deviations from 1 to 70 pixels and each place on the grid of the smallest copy, as the largest error in one direction, in steps of 255:
+
+| Kernels to make smaller and larger | A sharp edge | Any picture |
+| :--- | --: | --: |
+| 1 3 3 1 and B-spline | 0.14 | 0.7 |
+| 1 3 3 1 and linear | 1.5 | 2.9 |
+| the mean of 2 × 2 pixels and linear, as usual | 3.5 | 16.4 |
+
+The last column is what can flicker when small bright points move.
+
+### In the frame
+
+- **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.
+- **The steps have a pipeline of their own**, without blending and a depth. The code for the last draw is in the pipelines for frames with effects, the ones of the shadows, so other frames do not pay.
+- **A blurred layer is larger than what can be seen of it**: what is outside of the window, or of the clip around it, also reaches in. If this gives a layer more than twice the pixels of the target, it is drawn with half the size, or less.
+- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end.
+- **The reach** of a blur is 3.5 standard deviations. `PictureLayerStyle` has the blur, so `FrameBuilder` and plan 10 can read it.
+
+### Tests
+
+- The blur of random pictures against a convolution in `double`: sizes, places on the grid, matrices, clips, and what is outside of the window.
+- An animation of the size, and a layer that moves by a part of a pixel: no pixel changes by more than the exact result does, and one step.
+- Tiny limits, no memory, wrong numbers, and no allocations.
+
+## The design of seamless layers without a target for samples
+
+Today, the content of a seamless layer is drawn four times into a target with 4 samples for each pixel, and an average follows each time. For the map this is 2 GB of memory traffic in a frame. No other option costs as much: the plain map takes 0.34 ms on an RTX 4070 and 0.47 on an RX 7600 XT, and the seamless one 5.13 and 10.93. Skia has no such layer, so there is nothing to compare with. A target that averages inside of a pass would leave less than half of the traffic, and only on GPUs that work in tiles.
+
+**The samples do not need to be stored.** From the front to the back, a pixel only has to know how much light each of its 16 samples still lets through. So one fragment shader looks at all shapes of a pixel, from the last to the first:
+
+1. It begins with 16 shares of 1, and with no color.
+2. For each shape, it finds the mask of the samples that the shape and its clips cover, with the functions of today, and the color of the paint.
+3. The color counts with the sum of the shares in the mask, divided by 16. Then each of these shares is multiplied by 1 − alpha.
+4. If no share is left, it stops. What is behind opaque shapes costs nothing, as with a depth.
+
+What comes out is the color of the group and its alpha, so it is blended like any other shape. The 16 shares stay in the registers. Each pixel is written once, with 8 bytes in place of about 320.
+
+**Which shapes a pixel looks at:** the processor sorts the instances of the layer into lists.
+- The cells of a list have 16 × 16 pixels, the size of the tiles of paths, so most instances are in one list. An instance that is larger than a block of 16 × 16 cells goes into the list of each block. The shader goes through the list of its cell and the one of its block together, by the number of the draw.
+- The lists are filled from the last instance to the first. Behind an opaque rectangle that covers a whole cell or block, nothing is added any more.
+- One quad for each cell with a list. Empty cells draw nothing.
+
+**What goes away:** the target with samples and the one for its average, the four draws, the parts of 2048 × 1024 pixels, and `HasSamples` in `LayerPlan`. A seamless layer that only has shapes needs no page: its cells are drawn into the target around it, with the opacity of the layer. With a blend mode in it, it gets a page like any other layer, and what is between two modes is drawn as one group each.
+
+**Open, to be measured first:** the time of the processor for the lists, the time of the shader where many transparent shapes are on top of each other, and what a device does that cannot choose a texture in an array: there, each other image ends a group.
+
+**Tests:** the ones of today stay as they are, and random groups are compared with a reference that has 16 samples in `double`. Limits of the lists are tested with small numbers.
+
 ## Steps
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
@@ -128,9 +208,12 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Fewer pipelines in the background, because each kind of content and each format of a page adds some.
 - [x] The paintings of glyphs with these modes, through layers, as a part of plan 6. `GlyphPainter` knows the mode only at the end of a group, so `PictureRecorder.ChangeLayer` gives it to the open layer.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
-- [ ] Shadows by formula, blur, backdrop blur, color matrix.
+- [x] Large transparent areas with a pipeline of their own.
+- [x] Shadows by a formula.
+- [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
+- [ ] Blur and color matrix of a layer.
+- [ ] The backdrop.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] Seamless layers with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
@@ -265,7 +348,7 @@ Without a profile, the cycles of two rounds are within 1 %, with one within 2 %,
 | Small groups | 0.51 (0.61) | 29.27 | 31.75 |
 | Nested layers | 1.10 (1.17) | 0.52 | 0.47 |
 
-Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia: each of their pixels goes through the shader for shapes, and a page has 16-bit floats with a depth. The step for large transparent areas has to look at this scene.
+Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia, which draws the same four layers: its pages have 8 bits for a color and no depth, ours have 16-bit floats and a depth. [Large transparent areas](#large-transparent-areas-1) has what is known about the rest.
 
 **A page keeps its depth.** Without one, the three scenes are 8 to 15 % slower. A depth that is not stored is not faster than one that is, so XenoAtom.Graphics needs no change for it. The times with a depth in the target and everything changed, as the fastest of 3 rounds:
 
@@ -355,6 +438,67 @@ In a new process, where the code for it also has to be compiled, the frame with 
 - **The first version** created all pipelines in the background, one after the other. The first clip by a path then stopped an animation for 57 ms, because its pipelines were the last ones.
 - **The first layer and the first use of a blend mode** create their pipelines in their frame, as before.
 - **The next renderer on the same device** takes 0.7 ms for its picture, from the cache of the driver, before and after.
+
+### Large transparent areas
+
+A rectangle of whole pixels that is blended has a pipeline of its own from 512 × 512 pixels on. Its fragment shader is the one of opaque rectangles, which only has the paints. The inside of a rectangle with round or cut edges counts too, and so does a finished layer. The pipelines come from the background: until they are there, the ones for shapes draw the same pixels.
+
+**The threshold** comes from `dotnet run -c Release -- areas` in the benchmark project. It draws 100 transparent rectangles with a small one after each, so that each large one interrupts a draw call. The time for one of them in µs:
+
+| Size | The GPU saves, with a depth | without | The CPU pays, with a depth | without |
+| :--- | --: | --: | --: | --: |
+| 128 × 128 | 0.0 | −0.1 | 1.2 | 0.4 |
+| 256 × 256 | 0.8 | 0.1 | 0.4 | 0.4 |
+| 384 × 384 | 1.0 | 0.3 | 0.4 | 0.4 |
+| 512 × 512 | 1.0 | 0.7 | 0.4 | 0.4 |
+| 768 × 768 | 1.4 | 1.4 | 0.6 | 0.4 |
+| 1024 × 1024 | 2.5 | 2.5 | 0.6 | 0.6 |
+| 2048 × 2048 | 10.2 | 10.2 | 0.7 | 0.6 |
+
+The GPU then needs 22 % less time for the largest ones: 47.1 → 36.9.
+
+**`Nested layers`**, the four layers over the whole target, in ms of the GPU, before → after, as the fastest of 3 rounds: 1.043 → 0.960 if nothing changes, 1.011 → 0.937 if everything does, and 1.119 → 1.013 without a depth.
+
+**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the fastest of 4 rounds in turns. The finished layers of the last two scenes are large areas:
+
+| | List | Icons | Map | Moving shapes | Editor | Fading rows |
+| :--- | --: | --: | --: | --: | --: | --: |
+| With a depth, all changed | 0.306 → 0.306 | 0.606 → 0.607 | 0.934 → 0.932 | 0.499 → 0.499 | 0.174 → 0.177 | 0.469 → 0.466 |
+| Without a depth | 0.638 → 0.623 | 0.318 → 0.289 | 0.753 → 0.741 | 0.484 → 0.465 | 0.202 → 0.184 | 0.557 → 0.473 |
+
+If nothing changes, the times are too noisy for this table, so `List` and `Icons` ran alone, 8 times each, beside the old version twice. `List` takes 0.232 with the step, and 0.233 and 0.232 without it. `Icons` takes 0.299, and 0.269 and 0.288 without it, with medians of 0.427 against 0.589 and 0.471: no difference that the noise would let one see.
+
+**What is left of the gap in `Nested layers`:** pages with 8 bits for a color in place of 16-bit floats are not faster on this Mac: 0.98 against 0.96 if nothing changes, 0.95 against 0.93 if everything does, and 1.04 against 1.01 without a depth. On the RTX 4070 and the RX 7600 XT the scene takes 0.87 and 1.70 ms, against 0.32 to 0.38 and 0.47 to 0.74 with Skia, before this step. These GPUs may blend 16-bit floats at half the speed, so the test with 8 bits has to be repeated there.
+
+**The CPU pays at most 0.4 % more instructions** in the scenes that have no such area, for the question how large each rectangle is. This is less than the noise of the time. The instructions of a frame, before → after, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 763,819 → 765,373 | 708,275 → 709,548 |
+| List | 808,001 → 811,260 | 726,545 → 728,882 |
+| Icons | 4,793,902 → 4,798,422 | 4,163,009 → 4,171,172 |
+| Map | 4,652,388 → 4,654,702 | 4,286,271 → 4,288,905 |
+| Moving shapes | 9,301,413 → 9,332,240 | 8,621,345 → 8,643,174 |
+| Board | 5,386,992 → 5,405,636 | 4,857,166 → 4,876,395 |
+
+### Shadows
+
+- **A shadow is a paint** on a rectangle of whole pixels, so clips, blend modes, layers and the pattern against bands need nothing new for it. Its middle, where the color no longer changes, is a rectangle of one color, which uses the depth or the pipeline for large areas.
+- **The formula:** the rows of the rectangle are parts of a normal distribution, and a sum of Gauss and Legendre with 7 nodes goes over the rows with corners. Beside a flat corner it goes over the columns. A pixel shows the average of its area, which is one more small blur.
+- **A shadow reaches 3 standard deviations.** What is left there, 0.2 %, is taken from the whole curve, so that no edge can be seen.
+- **An inner shadow** is what the shadow leaves of the color, in a clip with the shape.
+- **The code is only in the pipelines for frames with shadows** (`HasShadows`, a constant).
+
+**Frames without shadows do not pay on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 765,380 → 765,399 | 709,861 → 709,778 |
+| List | 811,258 → 811,303 | 729,087 → 729,177 |
+| Icons | 4,798,159 → 4,800,467 | 4,186,073 → 4,171,836 |
+| Map | 4,654,587 → 4,655,427 | 4,293,349 → 4,319,884 |
+| Moving shapes | 9,330,959 → 9,324,817 | 8,610,273 → 8,644,108 |
+| Board | 5,298,653 → 5,302,472 | 4,838,169 → 4,839,410 |
 
 ## Not in this plan
 
