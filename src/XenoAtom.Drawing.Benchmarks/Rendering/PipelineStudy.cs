@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -14,9 +15,6 @@ internal static class PipelineStudy
     private const int Size = 512;
     private const double FrameTime = 1000.0 / 120;
     private const double Delay = 100;
-
-    // A device has a cache for its pipelines, so each round has a new one.
-    private const int Rounds = 12;
 
     private static readonly (string Name, Action<PictureRecorder> Draw)[] s_contents =
     [
@@ -33,8 +31,11 @@ internal static class PipelineStudy
 
     public static void Run(ReadOnlySpan<string> arguments)
     {
+        // A device has a cache for its pipelines, so each round has a new one.
+        var rounds = arguments is ["--quick"] ? 1 : 12;
+
         using var manager = GraphicsManager.Create();
-        var adapter = manager.GetBestAdapter();
+        var adapter = GpuChoice.GetAdapter(manager);
         if (arguments is ["--once", var onlyName])
         {
             using var device = adapter.CreateDevice();
@@ -42,14 +43,14 @@ internal static class PipelineStudy
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {onlyName} | {first:0.0} | {changed:0.0} | {longest:0.0} |"));
             return;
         }
-        Console.WriteLine($"{adapter.DeviceName}, {Rounds} rounds, each with a new device: median (range) in ms");
+        Console.WriteLine($"{adapter.DeviceName}, {rounds} rounds, each with a new device: median (range) in ms");
         Console.WriteLine();
         Console.WriteLine($"| {Delay} ms after the first frame | First frame | That frame | Longest frame after the first one |");
         Console.WriteLine("|---|--:|--:|--:|");
         foreach (var (name, draw) in s_contents)
         {
-            var (first, changed, longest) = (new double[Rounds], new double[Rounds], new double[Rounds]);
-            for (var round = -1; round < Rounds; round++)
+            var (first, changed, longest) = (new double[rounds], new double[rounds], new double[rounds]);
+            for (var round = -1; round < rounds; round++)
             {
                 // The first round is for the JIT
                 var i = Math.Max(round, 0);
@@ -66,9 +67,9 @@ internal static class PipelineStudy
         {
             foreach (var hasNewDevice in (ReadOnlySpan<bool>)[true, false])
             {
-                var (drawn, all) = (new double[Rounds], new double[Rounds]);
+                var (drawn, all) = (new double[rounds], new double[rounds]);
                 using var sharedDevice = adapter.CreateDevice();
-                for (var round = -1; round < Rounds; round++)
+                for (var round = -1; round < rounds; round++)
                 {
                     var i = Math.Max(round, 0);
                     using var newDevice = hasNewDevice ? adapter.CreateDevice() : null;
