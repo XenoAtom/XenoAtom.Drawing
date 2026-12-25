@@ -29,6 +29,7 @@ public static class GpuDevice
                 catch (Exception ex) when (Environment.GetEnvironmentVariable("XENOATOM_DRAWING_REQUIRE_GPU") is null)
                 {
                     s_failure = ex.Message;
+                    s_messages.Clear(); // The loader also says that there is no driver
                 }
             }
             if (s_device is null)
