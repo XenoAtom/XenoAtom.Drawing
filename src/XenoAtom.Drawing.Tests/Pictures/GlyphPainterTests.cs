@@ -96,25 +96,66 @@ public sealed class GlyphPainterTests
     }
 
     [TestMethod]
-    public void WhatNeedsLayers_IsNotRecorded()
+    public void Groups_AreLayers()
+    {
+        var (fill, shape) = (new Solid(0, 1), new Shape(2, new Solid(TextColor, 1)));
+        CheckGraph(new Composite(shape, BlendMode.SourceOver, fill), "Rect, Path"); // The same without the group
+        CheckGraph(new Composite(fill, BlendMode.SourceIn, shape), "SourceOver(Path, SourceIn(Rect))");
+        CheckGraph(new Composite(shape, BlendMode.Destination, fill), "Rect");
+
+        // An outline cuts a group once. If there is only one shape in it, both are the same.
+        CheckGraph(new Shape(1, new Composite(shape, BlendMode.SourceOver, fill)), "Clip SourceOver(Rect, Path)");
+        CheckGraph(new Shape(1, new Composite(shape, BlendMode.Multiply, fill)), "Clip SourceOver(Rect, Multiply(Path))");
+        CheckGraph(new Shape(1, new Composite(shape, BlendMode.Destination, fill)), "Clip Rect");
+
+        // In the group, only its own outlines count, and after it the one around it again.
+        CheckGraph(new Shape(1, new Layers(new Composite(new Shape(2, shape), BlendMode.Xor, fill), fill)), "Clip SourceOver(Rect, Xor(Clip Path)), Rect");
+
+        static void CheckGraph(InventedFont.Paint graph, string expected)
+        {
+            // Glyph 1 is a square, and glyph 2 is none.
+            var font = CreateFont().Add(2, new PathBuilder().AddPolygon(new(0, 0), new(400, 100), new(100, 400)).Build()).Add(10, graph);
+            Assert.IsTrue(new GlyphPainter().TryRecord(font, 10, Colors.Black, out var picture));
+
+            // The box of the font is around everything.
+            Assert.AreEqual(expected, Describe(picture.Content, 1), $"{graph}");
+            Assert.AreEqual(PictureEffects.None, picture.Effects);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendMode.Multiply, "Rect, Multiply(Rect)")]
+    [DataRow(BlendMode.Clear, "Rect, Clear()")]
+    [DataRow((BlendMode)(-1), "Rect, Rect")]
+    [DataRow((BlendMode)99, "Rect, Rect")]
+    public void AModeWithoutAGroupAroundIt_IsAnEffect(BlendMode mode, string expected)
     {
         var painter = new GlyphPainter();
-        InventedFont.Paint[] graphs =
-        [
-            new Composite(new Solid(0, 1), BlendMode.SourceIn, new Solid(0, 1)),
-            new Shape(1, new Composite(new Solid(0, 1), BlendMode.SourceOver, new Solid(0, 1))),
-        ];
-        foreach (var graph in graphs)
+        var source = new PaintedSource(target =>
         {
-            Assert.IsFalse(painter.TryRecord(CreateFont().Add(10, graph), 10, Colors.Black, out var picture), $"{graph}");
-            Assert.IsNull(picture);
-        }
-        Assert.IsFalse(painter.TryRecord(CreateFont(), 1, Colors.Black, out _), "An outline");
+            target.Fill(new GlyphColor(Colors.Red));
+            target.PushGroup();
+            target.Fill(new GlyphColor(Colors.Blue));
+            target.PopGroup(mode);
+        });
+        Assert.IsTrue(painter.TryRecord(source, 0, Colors.Black, out var picture));
+        Assert.AreEqual(expected, Describe(picture.Content, 0));
+        Assert.AreEqual(expected.Contains('(') ? mode.GetEffects() : PictureEffects.None, picture.Effects);
 
-        // This is the same without the group. And the next glyph starts again with nothing.
-        Assert.IsTrue(painter.TryRecord(CreateFont().Add(10, new Composite(new Shape(1, new Solid(0, 1)), BlendMode.SourceOver, new Solid(0, 1))), 10, Colors.Black, out var last));
-        Assert.AreEqual(2, last.Content.Commands.Length);
+        // An exception in a group leaves nothing for the next glyph.
+        var broken = new PaintedSource(target =>
+        {
+            target.PushClip(new RectF64(0, 0, 1, 1));
+            target.PushGroup();
+            throw new InvalidOperationException();
+        });
+        Assert.ThrowsExactly<InvalidOperationException>(() => painter.TryRecord(broken, 0, Colors.Black, out _));
+        Assert.IsTrue(painter.TryRecord(source, 0, Colors.Black, out picture));
+        Assert.AreEqual(expected, Describe(picture.Content, 0));
     }
+
+    [TestMethod]
+    public void AnOutline_IsNotRecorded() => Assert.IsFalse(new GlyphPainter().TryRecord(CreateFont(), 1, Colors.Black, out _));
 
     [TestMethod]
     public void Bitmaps_AreDecoded()
@@ -146,6 +187,23 @@ public sealed class GlyphPainterTests
         }
     }
 
+    // The kinds of the commands, with the ones in a layer behind its mode. The first clips are around everything.
+    private static string Describe(PictureContent content, int clipCount)
+    {
+        var commands = new List<string>();
+        foreach (ref readonly var command in content.Commands)
+        {
+            var text = $"{command.Kind}";
+            if (command.Kind == PictureCommandKind.Layer)
+            {
+                ref readonly var layer = ref content.GetLayer(command);
+                text = $"{layer.Style.BlendMode}({Describe(content.GetContent(layer), 0)})";
+            }
+            commands.Add(command.Clip > clipCount ? $"Clip {text}" : text);
+        }
+        return string.Join(", ", commands);
+    }
+
     // Gets the gradient of a paint in an outline.
     private static Gradient Record(InventedFont.Paint paint, Color textColor, bool isShape = false)
     {
@@ -155,6 +213,21 @@ public sealed class GlyphPainterTests
 
     // Glyph 1 is a square with a side of half the font.
     private static InventedFont CreateFont() => new InventedFont(Color.FromLinear(1, 0, 0)).Add(1, new PathBuilder().AddRect(new(0, 0, 500, 500)).Build());
+
+    private sealed class PaintedSource(Action<IGlyphPainter> paint) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Painting;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -1, 1, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => false;
+
+        public override bool TryPaint(uint glyph, IGlyphPainter painter)
+        {
+            paint(painter);
+            return true;
+        }
+    }
 
     private sealed class BitmapFont(bool isFile, byte[] data) : GlyphSource
     {

@@ -53,17 +53,32 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the layer when it is disposed.</returns>
     public RecordingScope Layer(in LayerOptions options)
     {
-        var style = new PictureLayerStyle(options.IsSeamless, options.BlendMode is > BlendMode.SourceOver and <= BlendMode.Luminosity ? options.BlendMode : BlendMode.SourceOver, _effects);
-        var opacity = Math.Min(options.Opacity, 1);
-        if (style.BlendMode == BlendMode.Destination)
-        {
-            (style, opacity) = (style with { BlendMode = BlendMode.SourceOver }, 0); // Only what is below it stays
-        }
+        var (mode, opacity) = GetModeToDraw(options.BlendMode, Math.Min(options.Opacity, 1));
+        var style = new PictureLayerStyle(options.IsSeamless, mode, _effects);
         _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
         return new(this, _recording, _layer, 0);
     }
+
+    /// <summary>Changes the innermost open layer. The painting of a glyph only says at the end of a group how it is drawn.</summary>
+    /// <param name="mode">How the finished layer is mixed with what is below it.</param>
+    /// <param name="isCutOnce">Whether it stays a layer in any case, so that the clips around it cut the finished picture.</param>
+    internal void ChangeLayer(BlendMode mode, bool isCutOnce)
+    {
+        ref var layer = ref _openLayers.UnsafeGetRefAt(_openLayers.Count - 1);
+        (mode, layer.Opacity) = GetModeToDraw(mode, layer.Opacity);
+        layer.Style = layer.Style with { BlendMode = mode };
+        _effects |= isCutOnce ? PictureEffects.IsCutOnce : PictureEffects.None;
+    }
+
+    // With Destination, only what is below the layer stays. A mode that does not exist counts as SourceOver.
+    private static (BlendMode Mode, float Opacity) GetModeToDraw(BlendMode mode, float opacity) => mode switch
+    {
+        BlendMode.Destination => (BlendMode.SourceOver, 0),
+        > BlendMode.SourceOver and <= BlendMode.Luminosity => (mode, opacity),
+        _ => (BlendMode.SourceOver, opacity),
+    };
 
     // Ends a clip, or the layer itself without one. The scopes in it end with it.
     internal void End(long recording, int layer, int clip)

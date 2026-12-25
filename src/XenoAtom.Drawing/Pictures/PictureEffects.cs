@@ -15,6 +15,9 @@ internal enum PictureEffects
 
     /// <summary>One of these modes also changes the pixels where the layer is empty, so the bounds do not say what changes.</summary>
     ReachesOut = 2,
+
+    /// <summary>Its layer stays, also if its shapes give the same picture without it: a clip around it has to cut them once, and not each one.</summary>
+    IsCutOnce = 4,
 }
 
 /// <summary>What the modes do.</summary>
