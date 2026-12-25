@@ -92,6 +92,23 @@ GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 - At a corner, the direction is the one after it. Lengths are right up to about a billionth.
 - `GetPart` keeps curves as curves. With a growing end, it draws a line little by little.
 
+## The syntax of SVG
+
+```csharp
+GeometryPath star = GeometryPath.Parse("M50 5 79 95 2 39H98L21 95Z");
+string text = star.ToSvgString(); // M50 5L79 95L2 39L98 39L21 95Z
+
+// A file from the web: draw what is before the first error, as a browser does.
+GeometryPath.TryParse("M0 0H20V20 oops", out GeometryPath corner, out int errorPosition); // false, and the error is at 11
+```
+
+- `Parse` and `TryParse` read all commands of SVG 2, the text of the attribute `d`. An arc becomes cubic curves, as with `ArcTo`. An empty text is an empty path.
+- An error gives `false`, or a `FormatException` that says where it is and what should be there. The path of `TryParse` still has everything before the error. A segment without all of its numbers is not in it.
+- The grammar is that of SVG 2, as browsers read it. So `5.` is an error, because a digit has to follow the point, and `none` is one too: it is a word of CSS.
+- A path from a text is always finite. A number that is too large for a `double` is an error, also as the sum of relative numbers.
+- `ToSvgString` writes absolute commands and the shortest numbers that are exact. `Parse` makes the same path of them, bit by bit. A path that is not finite draws nothing, so its text is empty.
+- The text is the same in every culture. The time to read it grows only with its length.
+
 ## Limits
 
 They keep the time and the memory small for any input. Nothing hangs or throws because a number of a path or a stroke is huge, tiny, infinite or `NaN`. Only a tolerance that is not finite and above 0 throws.
@@ -158,5 +175,12 @@ Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, wh
 | A chart with 10,000 lines | 88 µs | 704 µs |
 
 Skia has no method for this question, so its time is that of the whole outline for each point.
+
+| Text of SVG, with two decimals | Read | Skia | Write | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| An icon with two arcs and 70 characters | 0.60 µs | 0.53 µs | 2.3 µs | 5.6 µs |
+| 74 glyphs | 54 µs | 63 µs | 142 µs | 480 µs |
+| 1000 random cubic curves | 55 µs | 89 µs | 201 µs | 656 µs |
+| A chart with 10,000 lines | 198 µs | 242 µs | 712 µs | 2061 µs |
 
 The outline of Skia still has curves, which have to become lines, and it has a method of its own for a rectangle. Neither the flattener nor the stroker allocates memory once they have run a few times.

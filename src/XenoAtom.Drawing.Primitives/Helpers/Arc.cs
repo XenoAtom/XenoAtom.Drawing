@@ -11,7 +11,10 @@ namespace XenoAtom.Drawing.Helpers;
 /// </remarks>
 internal readonly struct Arc
 {
-    private const double MaxCurveAngle = Math.PI / 4;
+    /// <summary>The number of curves of a whole turn.</summary>
+    public const int MaxCurveCount = 8;
+
+    private const double MaxCurveAngle = 2 * Math.PI / MaxCurveCount;
 
     // The point for an angle is the center + axisX * cos + axisY * sin. The center itself is never needed: it can be so far away that the
     // points would lose their precision.
@@ -29,7 +32,7 @@ internal readonly struct Arc
         _sweepAngle = sweepAngle;
 
         // Without the small factor, a rounding error could cut a quarter of a turn into three. NaN gives one curve, which has it too.
-        CurveCount = sweepAngle == 0 ? 0 : Math.Clamp((int)Math.Ceiling(Math.Abs(sweepAngle) / MaxCurveAngle * (1 - 1e-9)), 1, 8);
+        CurveCount = sweepAngle == 0 ? 0 : Math.Clamp((int)Math.Ceiling(Math.Abs(sweepAngle) / MaxCurveAngle * (1 - 1e-9)), 1, MaxCurveCount);
     }
 
     public PointF64 Start { get; }

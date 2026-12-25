@@ -43,6 +43,47 @@ public sealed class GeometryPath
     /// <summary>Gets a path without contours.</summary>
     public static GeometryPath Empty { get; } = new([], []);
 
+    /// <summary>Reads a path in the syntax of SVG, the text of the attribute <c>d</c>, such as <c>M0 50Q50 0 100 50Z</c>.</summary>
+    /// <param name="text">The text. An empty one gives an empty path.</param>
+    /// <remarks>
+    /// All commands of SVG 2 are there. Lines and curves stay what they are, and arcs become the curves of <see cref="PathBuilder.ArcTo"/>.
+    /// The time grows only with the length of the text.
+    /// </remarks>
+    /// <exception cref="FormatException">There is an error. The message says where, and what should be there.</exception>
+    public static GeometryPath Parse(ReadOnlySpan<char> text)
+    {
+        var builder = new PathBuilder();
+        var reader = new SvgPathReader(text, builder);
+        return reader.TryRead() ? builder.Build() : throw new FormatException(reader.GetErrorMessage());
+    }
+
+    /// <summary>Reads a path in the syntax of SVG, as <see cref="Parse"/> does, but without an exception.</summary>
+    /// <param name="text">The text. An empty one gives an empty path.</param>
+    /// <param name="path">
+    /// The path. If there is an error, it is everything before it: SVG draws that, so a program that shows files does not have to look at the
+    /// result.
+    /// </param>
+    /// <returns><c>false</c> if there is an error.</returns>
+    public static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path) => TryParse(text, out path, out _);
+
+    /// <summary>Reads a path in the syntax of SVG, as <see cref="Parse"/> does, and says where the first error is.</summary>
+    /// <param name="text">The text. An empty one gives an empty path.</param>
+    /// <param name="path">The path. If there is an error, it is everything before it, which is what SVG draws.</param>
+    /// <param name="errorPosition">
+    /// The index in the text of the first character that cannot be there, or of the number that is too large. It is the length of the text if
+    /// something is missing at its end, and -1 without an error.
+    /// </param>
+    /// <returns><c>false</c> if there is an error.</returns>
+    public static bool TryParse(ReadOnlySpan<char> text, out GeometryPath path, out int errorPosition)
+    {
+        var builder = new PathBuilder();
+        var reader = new SvgPathReader(text, builder);
+        var isValid = reader.TryRead();
+        path = builder.Build();
+        errorPosition = isValid ? -1 : reader.Position;
+        return isValid;
+    }
+
     /// <summary>
     /// Gets a comparer for paths with the same verbs and exactly the same points. It is for a dictionary or a cache that finds a path that was
     /// made again.
@@ -193,6 +234,13 @@ public sealed class GeometryPath
         matrix.Transform(_points, points);
         return new(_verbs, points);
     }
+
+    /// <summary>Writes the path in the syntax of SVG, for the attribute <c>d</c>, such as <c>M0 50Q50 0 100 50Z</c>.</summary>
+    /// <returns>
+    /// The text, the same in every culture. <see cref="Parse"/> makes a path with exactly the same verbs and points of it. A path that is not
+    /// finite draws nothing, so its text is empty.
+    /// </returns>
+    public string ToSvgString() => SvgPathWriter.Write(this);
 
     private sealed class Comparer : IEqualityComparer<GeometryPath>
     {

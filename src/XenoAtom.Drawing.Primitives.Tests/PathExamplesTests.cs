@@ -33,6 +33,13 @@ public sealed class PathExamplesTests
         Assert.AreEqual(0, PointF64.Distance(new(50, 25), point), 1e-9);
         Assert.AreEqual(0, (new SizeF64(1, 0) - direction).Length, 1e-9);
         Assert.AreEqual(0, PointF64.Distance(new(100, 50), firstHalf.Points[^1]), 1e-9);
+
+        GeometryPath star = GeometryPath.Parse("M50 5 79 95 2 39H98L21 95Z");
+        string text = star.ToSvgString();
+        Assert.AreEqual("M50 5L79 95L2 39L98 39L21 95Z", text);
+        Assert.IsFalse(GeometryPath.TryParse("M0 0H20V20 oops", out GeometryPath corner, out int errorPosition));
+        Assert.AreEqual(11, errorPosition);
+        Assert.AreEqual("M0 0L20 0L20 20", corner.ToSvgString());
     }
 
     private struct LineCounter : ILineSink

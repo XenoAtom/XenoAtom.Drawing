@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using BenchmarkDotNet.Attributes;
 using SkiaSharp;
 
@@ -129,6 +131,40 @@ public class StrokeViewBenchmarks
         PathStroker.Stroke(_path, _stroke, Matrix3x2F64.Identity, PathFlattener.DefaultTolerance, _view, ref sink);
         return sink.Sum;
     }
+}
+
+/// <summary>Reads and writes the path data of SVG. The numbers have two decimals, as in most files.</summary>
+public class SvgPathBenchmarks
+{
+    private GeometryPath _path = GeometryPath.Empty;
+    private SKPath _skiaPath = new();
+    private string _text = "";
+
+    [Params("Icon", "Text32", "Cubics", "Polyline")]
+    public string Path { get; set; } = "";
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _text = Path == "Icon" ? "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z" : WithTwoDecimals(PathData.Create(Path));
+        _path = GeometryPath.Parse(_text);
+        _skiaPath = PathData.ToSkia(_path);
+    }
+
+    [Benchmark(Baseline = true)]
+    public GeometryPath Parse() => GeometryPath.Parse(_text);
+
+    [Benchmark]
+    public void SkiaParse() => SKPath.ParseSvgPathData(_text)!.Dispose();
+
+    [Benchmark]
+    public string Write() => _path.ToSvgString();
+
+    [Benchmark]
+    public string SkiaWrite() => _skiaPath.ToSvgPathData();
+
+    private static string WithTwoDecimals(GeometryPath path)
+        => Regex.Replace(path.ToSvgString(), @"[-+.\dE]+", number => double.Parse(number.ValueSpan, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture));
 }
 
 /// <summary>The cheapest sink that still needs all lines.</summary>
