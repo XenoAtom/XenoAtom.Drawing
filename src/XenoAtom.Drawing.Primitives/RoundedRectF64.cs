@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>A rectangle with corners that are quarters of an ellipse, as in CSS. Each corner has its own radius.</summary>
 /// <remarks>
-/// A value is always valid. A radius that is negative or not a number is 0, and one with a side of 0 is a sharp corner. When corners are too
+/// A value is always valid. A radius that is negative or <c>NaN</c> is 0, and one with a side of 0 is a sharp corner. When corners are too
 /// large to fit beside each other, all radii shrink by the same factor until they do: the rule of CSS. So a huge radius gives the shape of a
 /// pill.
 /// </remarks>
@@ -181,7 +181,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The shape. It is exact at both ends, and when both shapes are equal.</returns>
+    /// <returns>The shape. With finite numbers, it is exact at both ends, and when both shapes are equal.</returns>
     public static RoundedRectF64 Lerp(in RoundedRectF64 from, in RoundedRectF64 to, double amount) => new(
         RectF64.Lerp(from._rect, to._rect, amount),
         SizeF64.Lerp(from._topLeft, to._topLeft, amount),
@@ -190,7 +190,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         SizeF64.Lerp(from._bottomLeft, to._bottomLeft, amount));
 
     /// <summary>Compares this shape with another one.</summary>
-    /// <remarks>As for every number in .NET, an edge that is not a number equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, an edge of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     public bool Equals(RoundedRectF64 other)
         => _rect.Equals(other._rect) && _topLeft.Equals(other._topLeft) && _topRight.Equals(other._topRight) && _bottomRight.Equals(other._bottomRight) && _bottomLeft.Equals(other._bottomLeft);
 
@@ -286,7 +286,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         return radius.Height / radius.Width;
     }
 
-    /// <summary>Compares two shapes. Edges that are not a number are never equal.</summary>
+    /// <summary>Compares two shapes. Edges of <c>NaN</c> are never equal.</summary>
     public static bool operator ==(in RoundedRectF64 left, in RoundedRectF64 right)
         => left._rect == right._rect && left._topLeft == right._topLeft && left._topRight == right._topRight && left._bottomRight == right._bottomRight && left._bottomLeft == right._bottomLeft;
 

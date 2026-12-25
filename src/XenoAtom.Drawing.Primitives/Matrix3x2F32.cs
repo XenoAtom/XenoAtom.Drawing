@@ -70,7 +70,7 @@ public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable
     public PointF32 Transform(PointF32 point) => new(point.X * _m11 + point.Y * _m21 + _m31, point.X * _m12 + point.Y * _m22 + _m32);
 
     /// <summary>Compares the numbers of this matrix with those of another one.</summary>
-    /// <remarks>As for every number in .NET, a number that is not one equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(Matrix3x2F32 other)
         => _m11.Equals(other._m11) && _m12.Equals(other._m12) && _m21.Equals(other._m21) && _m22.Equals(other._m22) && _m31.Equals(other._m31) && _m32.Equals(other._m32);
@@ -154,7 +154,7 @@ public readonly struct Matrix3x2F32 : IEquatable<Matrix3x2F32>, ISpanFormattable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(Matrix3x2F32 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.M11, value.M12, value.M21, value.M22, value.M31, value.M32], destination, out charsWritten, format);
 
-    /// <summary>Compares the numbers of two matrices. Numbers that are not one are never equal.</summary>
+    /// <summary>Compares the numbers of two matrices. <c>NaN</c> is never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(in Matrix3x2F32 left, in Matrix3x2F32 right)
         => left._m11 == right._m11 && left._m12 == right._m12 && left._m21 == right._m21 && left._m22 == right._m22 && left._m31 == right._m31 && left._m32 == right._m32;

@@ -29,12 +29,12 @@ internal static class VectorHelper
     }
 
     /// <summary>
-    /// Finds out whether a comparison is true in all lanes. Its bits are compared as integers, because a true lane is not a number.
+    /// Finds out whether a comparison is true in all lanes. Its bits are compared as integers, because a true lane is NaN.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsAllTrue<T>(Vector128<T> comparison) => Vector128.EqualsAll(comparison.AsInt64(), Vector128<long>.AllBitsSet);
 
-    /// <summary>Compares as <see cref="double.Equals(double)"/> does: what is not a number equals itself.</summary>
+    /// <summary>Compares as <see cref="double.Equals(double)"/> does: NaN equals NaN.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool EqualsAllOrNaN(Vector128<double> left, Vector128<double> right)
         => IsAllTrue(Vector128.Equals(left, right) | ~(Vector128.Equals(left, left) | Vector128.Equals(right, right)));

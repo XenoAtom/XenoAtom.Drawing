@@ -97,13 +97,13 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The value. It is exact at both ends, and when both values are equal.</returns>
+    /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static InsetsF64 Lerp(InsetsF64 from, InsetsF64 to, double amount)
         => new(VectorHelper.Lerp(from.LeftTopVector, to.LeftTopVector, amount), VectorHelper.Lerp(from.RightBottomVector, to.RightBottomVector, amount));
 
     /// <summary>Compares the four distances with those of another value.</summary>
-    /// <remarks>As for every number in .NET, a distance that is not a number equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, a distance of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(InsetsF64 other) => VectorHelper.EqualsAllOrNaN(LeftTopVector, other.LeftTopVector) && VectorHelper.EqualsAllOrNaN(RightBottomVector, other.RightBottomVector);
 
@@ -186,7 +186,7 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(InsetsF64 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.Left, value.Top, value.Right, value.Bottom], destination, out charsWritten, format);
 
-    /// <summary>Compares two values. Distances that are not a number are never equal.</summary>
+    /// <summary>Compares two values. Distances of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(InsetsF64 left, InsetsF64 right) => Vector128.EqualsAll(left.LeftTopVector, right.LeftTopVector) && Vector128.EqualsAll(left.RightBottomVector, right.RightBottomVector);
 

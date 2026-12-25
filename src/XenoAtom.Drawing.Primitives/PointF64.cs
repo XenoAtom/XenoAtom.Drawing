@@ -38,7 +38,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     /// <summary>Gets the vertical coordinate.</summary>
     public double Y => _y;
 
-    /// <summary>Gets whether both numbers are finite: neither infinite nor not a number.</summary>
+    /// <summary>Gets whether both numbers are finite: neither infinite nor <c>NaN</c>.</summary>
     public bool IsFinite
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -57,7 +57,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The value. It is exact at both ends, and when both values are equal.</returns>
+    /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PointF64 Lerp(PointF64 from, PointF64 to, double amount)
     {
@@ -77,16 +77,16 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Distance(PointF64 left, PointF64 right) => (left - right).Length;
 
-    /// <summary>Gets the smaller coordinates of two values, each one for itself. A number that is not a number stays one.</summary>
+    /// <summary>Gets the smaller coordinates of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PointF64 Min(PointF64 left, PointF64 right) => new(Math.Min(left._x, right._x), Math.Min(left._y, right._y));
 
-    /// <summary>Gets the larger coordinates of two values, each one for itself. A number that is not a number stays one.</summary>
+    /// <summary>Gets the larger coordinates of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PointF64 Max(PointF64 left, PointF64 right) => new(Math.Max(left._x, right._x), Math.Max(left._y, right._y));
 
     /// <summary>Compares this value with another one.</summary>
-    /// <remarks>As for every number in .NET, a coordinate that is not a number equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, a coordinate of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(PointF64 other) => _x.Equals(other._x) && _y.Equals(other._y);
 
@@ -169,7 +169,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(PointF64 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.X, value.Y], destination, out charsWritten, format);
 
-    /// <summary>Compares two values. Coordinates that are not a number are never equal.</summary>
+    /// <summary>Compares two values. Coordinates of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(PointF64 left, PointF64 right) => left._x == right._x && left._y == right._y;
 
@@ -207,7 +207,7 @@ public readonly struct PointF64 : IEquatable<PointF64>, ISpanFormattable, ISpanP
 
     /// <summary>
     /// Converts to <see cref="int"/>. The digits after the point are cut off, a number that is too large becomes the largest or the smallest
-    /// one, and what is not a number becomes 0.
+    /// one, and <c>NaN</c> becomes 0.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static explicit operator Point32(PointF64 value) => new((int)value._x, (int)value._y);

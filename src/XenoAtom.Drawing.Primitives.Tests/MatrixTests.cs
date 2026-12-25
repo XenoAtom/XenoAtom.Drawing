@@ -203,6 +203,11 @@ public sealed class MatrixTests
         Assert.IsFalse(Matrix3x2F64.CreateRotation(double.PositiveInfinity).IsFinite);
         Assert.IsTrue(Matrix3x2F64.CreateRotation(1e300).IsFinite);
 
+        // No number is a negative zero, which looks odd as a text.
+        Assert.AreEqual("1, 0, 0, 1, 0, 0", Matrix3x2F64.CreateRotation(0).ToString());
+        Assert.IsTrue(Matrix3x2F64.CreateScale(2).TryInvert(out var half));
+        Assert.AreEqual("0.5, 0, 0, 0.5, 0, 0", half.ToString());
+
         // To the right on a screen: the x axis goes to the y axis.
         Assert.AreEqual(new PointF64(0, 1), Matrix3x2F64.CreateRotation(Math.PI / 2).Transform(new PointF64(1, 0)));
         var center = new PointF64(3, 4);

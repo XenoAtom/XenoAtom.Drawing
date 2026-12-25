@@ -139,13 +139,13 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         get => IsScaleTranslation || (M11 == 0 && M22 == 0);
     }
 
-    /// <summary>Gets whether all numbers are finite: neither infinite nor not a number.</summary>
+    /// <summary>Gets whether all numbers are finite: neither infinite nor <c>NaN</c>.</summary>
     public bool IsFinite
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            // The difference of an infinite number and itself is not a number.
+            // The difference of an infinite number and itself is NaN.
             var zero = (_row0 - _row0) + (_row1 - _row1) + (_row2 - _row2);
             return Vector128.EqualsAll(zero, Vector128<double>.Zero);
         }
@@ -191,7 +191,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     public static Matrix3x2F64 CreateRotation(double radians)
     {
         var (sin, cos) = SinCos(radians);
-        return new(cos, sin, -sin, cos, 0, 0);
+        return new(cos, sin, 0 - sin, cos, 0, 0);
     }
 
     /// <summary>Creates a matrix that rotates around a point.</summary>
@@ -201,7 +201,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     public static Matrix3x2F64 CreateRotation(double radians, PointF64 center)
     {
         var (sin, cos) = SinCos(radians);
-        return new(cos, sin, -sin, cos, center.X - center.X * cos + center.Y * sin, center.Y - center.X * sin - center.Y * cos);
+        return new(cos, sin, 0 - sin, cos, center.X - center.X * cos + center.Y * sin, center.Y - center.X * sin - center.Y * cos);
     }
 
     /// <summary>Creates a matrix that skews, seen from the origin.</summary>
@@ -213,7 +213,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The matrix. It is exact at both ends, and when both matrices are equal.</returns>
+    /// <returns>The matrix. With finite numbers, it is exact at both ends, and when both matrices are equal.</returns>
     /// <remarks>
     /// Every point moves in a straight line. That is right for translations and scales. A rotation shrinks on its way: interpolate the
     /// angle instead.
@@ -240,13 +240,13 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
 
     /// <summary>Gets the smallest rectangle around the four transformed corners of a rectangle.</summary>
     /// <param name="rect">
-    /// The rectangle. It can be without a width or a height, as the bounds of a line. If one of them is negative or not a number, the
+    /// The rectangle. It can be without a width or a height, as the bounds of a line. If one of them is negative or <c>NaN</c>, the
     /// result is <see cref="RectF64.Empty"/>.
     /// </param>
     /// <returns>
     /// The rectangle, which contains the corners exactly as <see cref="Transform(PointF64)"/> gives them. If <see cref="IsAxisAligned"/>
-    /// is true, it is the transformed rectangle itself. The edges can be infinite. Those that cannot be computed, because this matrix has a
-    /// number that is not one, are infinite too.
+    /// is true, it is the transformed rectangle itself. The edges can be infinite. Those that cannot be computed, because a
+    /// number of this matrix is <c>NaN</c>, are infinite too.
     /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF64 TransformBounds(RectF64 rect)
@@ -257,7 +257,8 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         var top = _row1 * rect.Top;
         var bottom = _row1 * rect.Bottom;
         var sum = left + right + top + bottom + _row2;
-        if (!Vector128.EqualsAll(sum - sum, Vector128<double>.Zero) || !(rect.Left <= rect.Right && rect.Top <= rect.Bottom))
+        var isOrdinary = Vector128.Equals(sum - sum, Vector128<double>.Zero) & Vector128.LessThanOrEqual(rect.LeftTopVector, rect.RightBottomVector);
+        if (!VectorHelper.IsAllTrue(isOrdinary))
         {
             return TransformSpecialBounds(this, rect);
         }
@@ -280,16 +281,14 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         if (m12 == 0 && m21 == 0)
         {
             // A division by zero gives an infinite number, which is refused below.
-            inverse = new(1 / m11, 0, 0, 1 / m22, -(M31 / m11), -(M32 / m22));
+            inverse = new(1 / m11, 0, 0, 1 / m22, 0 - M31 / m11, 0 - M32 / m22);
         }
         else
         {
             // The largest number becomes 1. Without this, the products of tiny numbers would become 0, and those of huge ones infinite.
             var size = Math.Max(Math.Max(Math.Abs(m11), Math.Abs(m12)), Math.Max(Math.Abs(m21), Math.Abs(m22)));
-            m11 /= size;
-            m12 /= size;
-            m21 /= size;
-            m22 /= size;
+            var (row0, row1) = (_row0 / size, _row1 / size);
+            (m11, m12, m21, m22) = (row0.ToScalar(), row0.GetElement(1), row1.ToScalar(), row1.GetElement(1));
 
             // The determinant is the difference of two rounded products. When nothing but their rounding errors is left, it is as good as 0.
             var product1 = m11 * m22;
@@ -302,10 +301,12 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
                 return false;
             }
 
-            m11 = m11 / determinant / size;
-            m12 = m12 / determinant / size;
-            m21 = m21 / determinant / size;
-            m22 = m22 / determinant / size;
+            // The factor is the largest number of the inverse, so it is only infinite if the inverse is.
+            var factor = 1 / determinant / size;
+            m11 *= factor;
+            m12 *= factor;
+            m21 *= factor;
+            m22 *= factor;
             inverse = new(m22, -m12, -m21, m11, M32 * m21 - M31 * m22, M31 * m12 - M32 * m11);
         }
 
@@ -315,7 +316,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     }
 
     /// <summary>Compares the numbers of this matrix with those of another one.</summary>
-    /// <remarks>As for every number in .NET, a number that is not one equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(Matrix3x2F64 other)
         => VectorHelper.EqualsAllOrNaN(_row0, other._row0) && VectorHelper.EqualsAllOrNaN(_row1, other._row1) && VectorHelper.EqualsAllOrNaN(_row2, other._row2);
@@ -440,7 +441,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         static double Multiply(double factor, double edge) => factor == 0 ? 0 : factor * edge;
     }
 
-    /// <summary>Compares the numbers of two matrices. Numbers that are not one are never equal.</summary>
+    /// <summary>Compares the numbers of two matrices. <c>NaN</c> is never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(in Matrix3x2F64 left, in Matrix3x2F64 right)
         => Vector128.EqualsAll(left._row0, right._row0) && Vector128.EqualsAll(left._row1, right._row1) && Vector128.EqualsAll(left._row2, right._row2);

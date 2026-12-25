@@ -146,20 +146,20 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
         get => new(Left * 0.5f + Right * 0.5f, Top * 0.5f + Bottom * 0.5f);
     }
 
-    /// <summary>Gets whether all edges are finite: neither infinite nor not a number.</summary>
+    /// <summary>Gets whether all edges are finite: neither infinite nor <c>NaN</c>.</summary>
     public bool IsFinite
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            // The difference of an infinite number and itself is not a number.
+            // The difference of an infinite number and itself is NaN.
             return Vector128.EqualsAll(_edges - _edges, Vector128<float>.Zero);
         }
     }
 
     /// <summary>
     /// Gets whether the rectangle contains no point: its right edge is not at the right of its left one, its bottom edge is not below its
-    /// top one, or an edge is not a number.
+    /// top one, or an edge is <c>NaN</c>.
     /// </summary>
     public bool IsEmpty
     {
@@ -216,7 +216,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
             return left.IsEmpty ? default : left;
         }
 
-        // No edge is not a number here, so the fast minimum and maximum are exact.
+        // No edge is NaN here, so the fast minimum and maximum are exact.
         return left.IsEmpty ? right : new(Vector128.ConditionalSelect(LowerHalf, Vector128.MinNative(left._edges, right._edges), Vector128.MaxNative(left._edges, right._edges)));
     }
 
@@ -247,12 +247,12 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The rectangle. It is exact at both ends, and when both rectangles are equal.</returns>
+    /// <returns>The rectangle. With finite numbers, it is exact at both ends, and when both rectangles are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static RectF32 Lerp(RectF32 from, RectF32 to, float amount) => new(VectorHelper.Lerp(from._edges, to._edges, amount));
 
     /// <summary>Compares the edges of this rectangle with those of another one.</summary>
-    /// <remarks>As for every number in .NET, an edge that is not a number equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, an edge of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(RectF32 other) => VectorHelper.EqualsAllOrNaN(_edges, other._edges);
 
@@ -350,12 +350,12 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Overlap(RectF32 left, RectF32 right, out Vector128<float> edges)
     {
-        // The second and the third comparison are only there for numbers that are not one: the fast minimum and maximum can lose them.
+        // The second and the third comparison are only there for NaN: the fast minimum and maximum can lose it.
         edges = Vector128.ConditionalSelect(LowerHalf, Vector128.MaxNative(left._edges, right._edges), Vector128.MinNative(left._edges, right._edges));
         return IsInOrder(edges) & IsInOrder(left._edges) & IsInOrder(right._edges);
     }
 
-    /// <summary>Compares the edges of two rectangles. Edges that are not a number are never equal.</summary>
+    /// <summary>Compares the edges of two rectangles. Edges of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(RectF32 left, RectF32 right) => Vector128.EqualsAll(left._edges, right._edges);
 
@@ -381,7 +381,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
 
     /// <summary>
     /// Converts to <see cref="int"/>. The digits after the point are cut off, a number that is too large becomes the largest or the smallest
-    /// one, and what is not a number becomes 0. <see cref="RoundOut"/> gives all pixels that the rectangle touches.
+    /// one, and <c>NaN</c> becomes 0. <see cref="RoundOut"/> gives all pixels that the rectangle touches.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static explicit operator Rect32(RectF32 value) => Rect32.FromEdges(Vector128.ConvertToInt32(value._edges));

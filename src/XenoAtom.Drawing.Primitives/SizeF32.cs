@@ -48,14 +48,14 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
         get => _value.Y;
     }
 
-    /// <summary>Gets whether this size has no area: a side is zero, negative or not a number.</summary>
+    /// <summary>Gets whether this size has no area: a side is zero, negative or <c>NaN</c>.</summary>
     public bool IsEmpty
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => !(Width > 0 && Height > 0);
     }
 
-    /// <summary>Gets whether both numbers are finite: neither infinite nor not a number.</summary>
+    /// <summary>Gets whether both numbers are finite: neither infinite nor <c>NaN</c>.</summary>
     public bool IsFinite
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -89,7 +89,7 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The value. It is exact at both ends, and when both values are equal.</returns>
+    /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF32 Lerp(SizeF32 from, SizeF32 to, float amount)
     {
@@ -109,16 +109,16 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Cross(SizeF32 left, SizeF32 right) => left.Width * right.Height - left.Height * right.Width;
 
-    /// <summary>Gets the smaller numbers of two values, each one for itself. A number that is not a number stays one.</summary>
+    /// <summary>Gets the smaller numbers of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF32 Min(SizeF32 left, SizeF32 right) => new(Vector2.Min(left._value, right._value));
 
-    /// <summary>Gets the larger numbers of two values, each one for itself. A number that is not a number stays one.</summary>
+    /// <summary>Gets the larger numbers of two values, each one for itself. <c>NaN</c> stays <c>NaN</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF32 Max(SizeF32 left, SizeF32 right) => new(Vector2.Max(left._value, right._value));
 
     /// <summary>Compares this value with another one.</summary>
-    /// <remarks>As for every number in .NET, a coordinate that is not a number equals another one here, but not with the operator <c>==</c>.</remarks>
+    /// <remarks>As for every number in .NET, a coordinate of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Equals(SizeF32 other) => Width.Equals(other.Width) && Height.Equals(other.Height);
 
@@ -201,7 +201,7 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(SizeF32 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.Width, value.Height], destination, out charsWritten, format);
 
-    /// <summary>Compares two values. Coordinates that are not a number are never equal.</summary>
+    /// <summary>Compares two values. Coordinates of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(SizeF32 left, SizeF32 right) => left._value == right._value;
 
@@ -239,7 +239,7 @@ public readonly struct SizeF32 : IEquatable<SizeF32>, ISpanFormattable, ISpanPar
 
     /// <summary>
     /// Converts to <see cref="int"/>. The digits after the point are cut off, a number that is too large becomes the largest or the smallest
-    /// one, and what is not a number becomes 0.
+    /// one, and <c>NaN</c> becomes 0.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static explicit operator Size32(SizeF32 value) => new((int)value.Width, (int)value.Height);
