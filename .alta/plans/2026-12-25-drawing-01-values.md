@@ -38,16 +38,18 @@ Known faults of the prototype, which must not come back: `VectorHelpers.FusedMul
 | `RoundedRectF64` | A rectangle and four elliptic corners, as CSS has them, with the CSS rule for radii that are too large. Uniform radius is the fast case |
 | `InsetsF64` | Left, top, right, bottom |
 | `Matrix3x2F64`, `Matrix3x2F32` | With a cheap way to ask: only a translation, only a scale and a translation, a rotation by quarters. Most of an interface uses the first two |
-| `Color` | Linear light, primaries of sRGB, four `float` in one register, not premultiplied. Made from sRGB, Display P3, Rec. 2020, HSL, Oklab and Oklch. Interpolation in linear light, encoded sRGB, Oklab |
-| `ColorRgba8` | sRGB with 8 bits, in one `uint`. Parses and writes `#rrggbbaa`. Named colors of CSS in `Colors` |
+| `Color` | Linear light, primaries of sRGB, four `float` in one register, not premultiplied. Made from sRGB, Display P3, Rec. 2020, HSL, Oklab and Oklch. Interpolation in linear light, encoded sRGB, Oklab. No public constructor: `Color.FromLinear` says what the numbers are, `Color.FromSrgb` takes bytes, and `Color.FromSrgbF32` the encoded numbers from 0 to 1. With one name for both, an `int` would become a `float` without a word |
+| `ColorRgba8` | sRGB with 8 bits, in one `uint`. Parses and writes `#rrggbbaa`, and `#rrggbb` if it is opaque. It only stores colors, so it has no `Lerp`: it becomes a `Color` by itself. Named colors of CSS in `Colors` |
 
 Each type: `readonly`, equality, hash code, `ToString` and parsing with the invariant culture (`ISpanFormattable`, `ISpanParsable`), a static `Lerp`, deconstruction, conversions that say when they lose precision (`explicit`). No animation: a later library binds it with a struct as type parameter. No conversion to types of XenoAtom.Graphics.
 
 Batch kernels, as overloads beside the methods for one value: `Matrix3x2F64.Transform` of a span of points, `double` to `double` and `double` to `float`, with short ways for translation and scale; `RectF64.FromPoints` of a span; color conversions of spans between linear and sRGB 8 bits.
 
+**The kernels for colors** use tables and are exact in both directions. 256 numbers give the linear light. The way back finds a value and a threshold by the upper bits of the number, and compares once. All $2^{32}$ values of `float` were compared with the exact curve, in a run of 3 seconds that is not part of the tests: no color and no alpha differs. The tests check both sides of all 255 borders. Rec. 2020 has the power 2.4 of a reference display, as CSS Color 4 now says, and not the curve of a camera.
+
 ## The study of the layouts
 
-`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The CI runs it on Windows and Linux (summary of the job `values`).
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The numbers for x64 are from one run of the CI, on shared and noisy machines: there, the machine code is the proof. The CI no longer runs the study, only the tests of the machine code.
 
 Nanoseconds per operation, .NET 11, as ARM64 (M4 Pro) / x64 System V / x64 Windows (both on machines of GitHub):
 
@@ -79,7 +81,7 @@ What the machine code says:
 - **Two `double` stay in two registers** through every call on ARM64 and System V: `PointF64` has them. Two calls in a row cost 4.0 and 6.5 ns, with a vector 10.5 and 23.3 ns. Windows passes both by reference: 25.3 and 20.3 ns. Loops over arrays are faster with a vector, and the batch kernels are for them.
 - **`Vector2` for `PointF32`** instead of the two `float` of the first idea: two `float` share one register in System V, and the JIT takes them apart and puts them together through the stack. Only calls on ARM64 are slower.
 - **One `Vector256` for a rectangle** is the best in loops on x64, but reading an edge costs 12 ns on Linux instead of 3 ns, and ARM64 and x64 without AVX keep it in memory.
-- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (3.0 to 4.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API.
+- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (3.0 to 4.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API. A product that spreads the numbers with a shuffle takes 30 instead of 36 instructions with AVX, but up to 17 more over arrays without it, which is what NativeAOT gives by default. On ARM64 both take the same time, so the simple one stays.
 - `Math.Max` and `Vector128.Max` cost about nine instructions on x64 because of NaN. `MaxNative` costs one or two, but the platforms disagree about NaN: it is used only where NaN is excluded before.
 - A method that is not inlined and gets `this` by address keeps the value in memory in the whole method that calls it. So `ToString`, `Equals(object)` and similar ones are inlined shells that pass the value on.
 
@@ -87,7 +89,7 @@ Chosen for the types that were not measured: `Point32` and `Size32` have two `in
 
 ## Numbers of the types
 
-`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes 45 seconds. Nanoseconds for one value in a loop over arrays of 1000, on an M4 Pro:
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes less than two minutes. Nanoseconds for one value in a loop over arrays of 1000, on an M4 Pro. Two runs of the final types gave the same within 5 %, except where other work of the machine disturbed one of them:
 
 | Operation | Time | For comparison |
 | :--- | ---: | :--- |
@@ -109,29 +111,61 @@ Many points at once, nanoseconds for all of them, with a loop over the method fo
 
 | Operation | 12 points | 1000 points | Loop, 12 | Loop, 1000 |
 | :--- | ---: | ---: | ---: | ---: |
-| `Transform` to `double`, translation | 3.9 | 196 | | |
-| `Transform` to `double`, scale and translation | 3.5 | 198 | | |
-| `Transform` to `double`, rotation | 4.1 | 255 | 7.3 | 526 |
+| `Transform` to `double`, translation | 3.9 | 190 to 270 | | |
+| `Transform` to `double`, scale and translation | 3.8 | 190 to 260 | | |
+| `Transform` to `double`, rotation | 4.1 | 255 to 290 | 7.5 | 500 |
 | `Transform` to `float`, translation | 3.1 | 171 | | |
 | `Transform` to `float`, scale and translation | 3.5 | 203 | | |
 | `Transform` to `float`, rotation | 4.1 | 323 | 8.2 | 698 |
 | `RectF64.FromPoints` | 3.7 | 248 | 5.0 | 465 |
 
+Colors, nanoseconds for one of 1000, the same within 2 % in three runs:
+
+| Operation | Many | Loop over one | For comparison |
+| :--- | ---: | ---: | :--- |
+| `Color.FromSrgb`, 8 bits to linear light | 0.51 | 0.72 | |
+| `Color.ToSrgb`, linear light to 8 bits | 1.28 | 1.39 | `MathF.Pow`: 11.2, and not exact |
+| `Color.Lerp` in linear light | | 0.97 | |
+| `Color.Lerp` in Oklab | | 18.2 | |
+| `Color.Lerp` in encoded sRGB | | 68.2 | |
+
+The kernels to `double` with 1000 points have one speed in a process and another one in the next, without a change of the code. The place of the arrays in memory is the likely reason.
+
+The short way for a translation saves one multiplication: 15 to 17 % of the time to `float` in three runs with 1000 points, and nothing that repeats to `double`. The renderer needs `float`, so it stays.
+
 The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
+
+Instructions of a method that does only this operation, with loads, stores and return. ARM64 is the code of the JIT, x64 is cross-compiled. None uses the stack, which the tests check with the JIT on all platforms:
+
+| Operation | ARM64 | x64 | x64 without AVX |
+| :--- | ---: | ---: | ---: |
+| `PointF64.Lerp` | 22 | 21 | 25 |
+| `RectF64.Contains` of a point | 20 | 14 | 16 |
+| `RectF64.Intersect` | 14 | 19 | 25 |
+| `RectF64.RoundOut` | 24 | 27 | 35 |
+| `Matrix3x2F64` product | 23 | 30 | 31 |
+| `Matrix3x2F64.Transform` of a point | 10 | 12 | 15 |
+| `Color.Lerp` in linear light | 36 | 38 | 46 |
+| `Color.ToPremultiplied` | 5 | 6 | 8 |
+| `ColorRgba8` to `Color` | 21 | 18 | |
+| `Color` to `ColorRgba8` | 46 | 59 | |
+
+ARM64 is tested on Linux in the CI, and on macOS on the computer of the developer. The cross compiler gives the same stack accesses, calls and numbers of instructions for both, for all 144 methods.
 
 ## Steps
 
 - [x] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
-- [x] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI gets a job for Windows and macOS that runs only the tests of this package. Keep the lists easy to extend.
+- [x] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI has a job for Windows x64, Linux x64 and Linux ARM64 that runs only the tests of this package. Keep the lists easy to extend.
 - [x] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11, except with `--inProcess`. `0.16.0-preview.2` works, also with a process for each benchmark, and is used. Its version changes to the stable one when there is one.
 - [x] Points, sizes, insets.
 - [x] Rectangles and rounded rectangles.
 - [x] Matrices. `TryInvert` compares relative to the size of the elements.
-- [ ] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
+- [x] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
 - [x] Batch kernels for points, with equal results for `Vector128`, wider vectors and scalar code.
-- [ ] Batch kernels for colors, with equal results too.
-- [ ] Machine code and benchmarks of the final types, with the numbers in this plan.
-- [ ] `doc/primitives.md`, and the review.
+- [x] Batch kernels for colors, with equal results too.
+- [x] Machine code and benchmarks of the final types, with the numbers in this plan.
+- [x] `doc/primitives.md`.
+- [ ] The review.
 
 ## Tests
 
