@@ -238,6 +238,49 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         return new(result.ToScalar(), result.GetElement(1));
     }
 
+    /// <summary>Transforms many points.</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="result">
+    /// Where to write the transformed points, at least as many as <paramref name="points"/>. It can be the same span, but must not overlap
+    /// with it in another way.
+    /// </param>
+    /// <remarks>
+    /// Finite points give exactly what <see cref="Transform(PointF64)"/> gives for each one. A coordinate that is infinite can make the other
+    /// one <c>NaN</c>, except if this matrix only scales and moves.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="result"/> is too short, or overlaps with <paramref name="points"/> but does not start with it.</exception>
+    public void Transform(ReadOnlySpan<PointF64> points, Span<PointF64> result)
+    {
+        if (result.Length < points.Length)
+        {
+            ThrowTooShort();
+        }
+        if (points.Overlaps(result, out var offset) && offset != 0)
+        {
+            ThrowOverlap();
+        }
+        PointKernels.Transform(this, points, result);
+
+        static void ThrowOverlap() => throw new ArgumentException("The result overlaps with the points, but does not start at the same one.", nameof(result));
+    }
+
+    /// <summary>Transforms many points and converts them to <see cref="float"/>, as a renderer needs them.</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="result">Where to write the transformed points, at least as many as <paramref name="points"/>. It must not overlap with them.</param>
+    /// <remarks>
+    /// Everything is computed with <see cref="double"/> and rounded once at the end. Finite points give exactly what
+    /// <see cref="Transform(PointF64)"/> and a conversion give for each one.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="result"/> is too short.</exception>
+    public void Transform(ReadOnlySpan<PointF64> points, Span<PointF32> result)
+    {
+        if (result.Length < points.Length)
+        {
+            ThrowTooShort();
+        }
+        PointKernels.Transform(this, points, result);
+    }
+
     /// <summary>Gets the smallest rectangle around the four transformed corners of a rectangle.</summary>
     /// <param name="rect">
     /// The rectangle. It can be without a width or a height, as the bounds of a line. If one of them is negative or <c>NaN</c>, the
@@ -418,6 +461,8 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         return Math.SinCos(radians);
     }
 
+    private static void ThrowTooShort() => throw new ArgumentException("The result has less space than there are points.", "result");
+
     // Everything that is not the bounds of finite numbers. Here, 0 times an infinite edge is 0: a direction that does not count.
     private static RectF64 TransformSpecialBounds(Matrix3x2F64 matrix, RectF64 rect)
     {
@@ -440,6 +485,12 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
 
         static double Multiply(double factor, double edge) => factor == 0 ? 0 : factor * edge;
     }
+
+    internal Vector128<double> Row0 => _row0;
+
+    internal Vector128<double> Row1 => _row1;
+
+    internal Vector128<double> Row2 => _row2;
 
     /// <summary>Compares the numbers of two matrices. <c>NaN</c> is never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

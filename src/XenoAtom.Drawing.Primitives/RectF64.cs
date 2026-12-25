@@ -50,7 +50,7 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
 
     /// <summary>Creates a rectangle from two corners.</summary>
     /// <param name="topLeft">The corner at the left and the top.</param>
-    /// <param name="bottomRight">The corner at the right and the bottom. <see cref="FromPoints"/> takes corners in any order.</param>
+    /// <param name="bottomRight">The corner at the right and the bottom. <see cref="FromPoints(PointF64, PointF64)"/> takes corners in any order.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF64(PointF64 topLeft, PointF64 bottomRight)
     {
@@ -187,6 +187,15 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     /// <summary>Creates the smallest rectangle with two points as corners, which can be given in any order.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static RectF64 FromPoints(PointF64 first, PointF64 second) => new(PointF64.Min(first, second), PointF64.Max(first, second));
+
+    /// <summary>Gets the smallest rectangle around many points.</summary>
+    /// <param name="points">The points.</param>
+    /// <returns>
+    /// The rectangle, or <see cref="Empty"/> if there are no points. Its right and its bottom edge go through the last points, so it is
+    /// without a width or a height if all points are on a vertical or a horizontal line. If a coordinate is <c>NaN</c>, both edges in its
+    /// direction are <c>NaN</c>.
+    /// </returns>
+    public static RectF64 FromPoints(ReadOnlySpan<PointF64> points) => points.IsEmpty ? default : PointKernels.GetBounds(points);
 
     /// <summary>Finds out whether a point is in the rectangle. Points on the left and the top edge are, on the right and the bottom edge not.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

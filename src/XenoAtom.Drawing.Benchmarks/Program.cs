@@ -12,6 +12,8 @@ if (args is ["layouts", .. var rest])
     return;
 }
 
-// Short runs, for a machine that has other work. Add --iterationCount and --warmupCount for more.
-var job = Job.Default.WithLaunchCount(1).WithWarmupCount(3).WithIterationCount(10).WithIterationTime(TimeInterval.FromMilliseconds(100));
+// Short runs, for a machine that has other work. Add --iterationCount and --warmupCount for more. Without the delay, the methods reach their
+// highest tier during the warm-up. With it, some are still in a lower one when the measurement starts.
+var job = Job.Default.WithLaunchCount(1).WithWarmupCount(3).WithIterationCount(10).WithIterationTime(TimeInterval.FromMilliseconds(100))
+    .WithEnvironmentVariable("DOTNET_TC_CallCountingDelayMs", "0");
 BenchmarkSwitcher.FromAssembly(typeof(LayoutStudy).Assembly).Run(args, DefaultConfig.Instance.AddJob(job.AsDefault()));

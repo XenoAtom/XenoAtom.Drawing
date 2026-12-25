@@ -43,7 +43,7 @@ Known faults of the prototype, which must not come back: `VectorHelpers.FusedMul
 
 Each type: `readonly`, equality, hash code, `ToString` and parsing with the invariant culture (`ISpanFormattable`, `ISpanParsable`), a static `Lerp`, deconstruction, conversions that say when they lose precision (`explicit`). No animation: a later library binds it with a struct as type parameter. No conversion to types of XenoAtom.Graphics.
 
-Batch kernels in `PointTransform` or a better name: transform spans of points with a matrix, `double` to `double`, `double` to `float`, with short ways for translation and scale; bounds of a span of points; color conversions of spans between linear and sRGB 8 bits.
+Batch kernels, as overloads beside the methods for one value: `Matrix3x2F64.Transform` of a span of points, `double` to `double` and `double` to `float`, with short ways for translation and scale; `RectF64.FromPoints` of a span; color conversions of spans between linear and sRGB 8 bits.
 
 ## The study of the layouts
 
@@ -105,6 +105,20 @@ Chosen for the types that were not measured: `Point32` and `Size32` have two `in
 | `Matrix3x2F64.Transform` of a point | 0.49 | |
 | `Matrix3x2F64.TransformBounds` | 1.70 | |
 
+Many points at once, nanoseconds for all of them, with a loop over the method for one point as comparison:
+
+| Operation | 12 points | 1000 points | Loop, 12 | Loop, 1000 |
+| :--- | ---: | ---: | ---: | ---: |
+| `Transform` to `double`, translation | 3.9 | 196 | | |
+| `Transform` to `double`, scale and translation | 3.5 | 198 | | |
+| `Transform` to `double`, rotation | 4.1 | 255 | 7.3 | 526 |
+| `Transform` to `float`, translation | 3.1 | 171 | | |
+| `Transform` to `float`, scale and translation | 3.5 | 203 | | |
+| `Transform` to `float`, rotation | 4.1 | 323 | 8.2 | 698 |
+| `RectF64.FromPoints` | 3.7 | 248 | 5.0 | 465 |
+
+The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
+
 ## Steps
 
 - [x] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
@@ -114,7 +128,8 @@ Chosen for the types that were not measured: `Point32` and `Size32` have two `in
 - [x] Rectangles and rounded rectangles.
 - [x] Matrices. `TryInvert` compares relative to the size of the elements.
 - [ ] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
-- [ ] Batch kernels, with equal results for `Vector128`, wider vectors and scalar code.
+- [x] Batch kernels for points, with equal results for `Vector128`, wider vectors and scalar code.
+- [ ] Batch kernels for colors, with equal results too.
 - [ ] Machine code and benchmarks of the final types, with the numbers in this plan.
 - [ ] `doc/primitives.md`, and the review.
 

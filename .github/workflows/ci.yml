@@ -52,7 +52,8 @@ jobs:
         run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
         env:
           DOTNET_EnableAVX2: 0
-      - name: Study of the layouts
+      - name: Study of the layouts, and the kernels
         run: |
           dotnet build -c Release XenoAtom.Drawing.Benchmarks
           dotnet XenoAtom.Drawing.Benchmarks/bin/Release/net11.0/XenoAtom.Drawing.Benchmarks.dll layouts | tee -a "$GITHUB_STEP_SUMMARY"
+          dotnet XenoAtom.Drawing.Benchmarks/bin/Release/net11.0/XenoAtom.Drawing.Benchmarks.dll --filter '*PointKernel*' | grep '^|' | tee -a "$GITHUB_STEP_SUMMARY"
