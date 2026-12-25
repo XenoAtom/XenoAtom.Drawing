@@ -35,9 +35,9 @@ internal partial struct StrokeOutline
     {
         // From the start to hiddenEnd, nobody sees the curve. From there to seenEnd, somebody can.
         double hiddenEnd = 0, seenEnd = 1, viewStep = 1;
-        if (_view.IsLimited)
+        if (_lists.View.IsLimited)
         {
-            (hiddenEnd, seenEnd) = _view.FindNext(curve, 0, ref viewStep);
+            (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, 0, ref viewStep);
             if (hiddenEnd >= 1)
             {
                 SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
@@ -72,7 +72,7 @@ internal partial struct StrokeOutline
         {
             if (t0 >= seenEnd && seenEnd < 1)
             {
-                (hiddenEnd, seenEnd) = _view.FindNext(curve, t0, ref viewStep);
+                (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, t0, ref viewStep);
                 if (hiddenEnd >= 1)
                 {
                     SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);

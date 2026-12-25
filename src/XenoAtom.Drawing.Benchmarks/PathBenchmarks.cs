@@ -107,7 +107,9 @@ public class StrokeViewBenchmarks
     public void Setup()
     {
         _path = PathData.Create(Path);
-        _stroke = Style == "Solid" ? new(2) : new(2) { Dashes = [4, 2] };
+
+        // With shorter dashes, the chart has so many that it is solid without a view.
+        _stroke = Style == "Solid" ? new(2) : new(2) { Dashes = [40, 20] };
         var center = Path == "LargeCircle" ? new PointF64(_path.Bounds.Left, _path.Bounds.Center.Y) : _path.Bounds.Center;
         _view = new RectF64(center - new SizeF64(1000, 500), new SizeF64(2000, 1000));
     }

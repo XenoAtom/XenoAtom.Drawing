@@ -120,7 +120,7 @@ public static class PathStroker
     private static void Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         PathFlattener.CheckTolerance(tolerance);
-        if (!StrokeSpace.TryCreate(points, stroke, matrix, tolerance, view, out var space))
+        if (!StrokeSpace.TryCreate(points, stroke, matrix, tolerance, out var space, out var bounds))
         {
             return;
         }
@@ -128,8 +128,12 @@ public static class PathStroker
         var lists = StrokeLists.Rent();
         try
         {
+            if (!lists.View.TrySet(view, bounds, space, stroke))
+            {
+                return;
+            }
             var outline = new StrokeOutline(space, stroke, lists);
-            var dashes = DashWalker.Create(stroke, space, lists);
+            var hasDashes = stroke.DashArray is not null && DashWalker.TryCreate(stroke, space, lists);
             var pointIndex = 0;
             for (var i = 0; i < verbs.Length;)
             {
@@ -145,8 +149,8 @@ public static class PathStroker
                 // A move alone draws nothing.
                 var contour = verbs[first..i];
                 var contourPoints = points[firstPoint..pointIndex];
-                if (contour.Length == 1 || (space.View.IsLimited && space.View.IsHidden(space.Before.TransformBounds(RectF64.FromPoints(contourPoints))))
-                    || (dashes.IsValid && dashes.TryAddContour(contour, contourPoints, space, ref outline, ref sink)))
+                if (contour.Length == 1 || (lists.View.IsLimited && lists.View.IsHidden(space.Before.TransformBounds(RectF64.FromPoints(contourPoints))))
+                    || (hasDashes && lists.Dashes.TryAddContour(contour, contourPoints, space, ref outline, ref sink)))
                 {
                     continue;
                 }

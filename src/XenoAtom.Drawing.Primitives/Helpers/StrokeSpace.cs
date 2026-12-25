@@ -32,17 +32,15 @@ internal struct StrokeSpace
     /// <summary>The tolerance. It is not smaller than what rounding makes of the largest coordinate.</summary>
     public double Tolerance;
 
-    /// <summary>What somebody sees. It has no limits if that is everything.</summary>
-    public StrokeView View;
-
     // Squares, and products of four lengths, stay finite and keep all of their digits.
     private const double LargestSize = 1e70;
     private const double SmallestSize = 1e-60;
 
-    /// <summary>Finds the space. Returns <c>false</c> if the stroke covers nothing that somebody sees, or something that is too large to compute.</summary>
-    public static bool TryCreate(ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, out StrokeSpace space)
+    /// <summary>Finds the space, and the bounds of the points there. Returns <c>false</c> if the stroke covers nothing, or something that is too large to compute.</summary>
+    public static bool TryCreate(ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, out StrokeSpace space, out RectF64 bounds)
     {
         space = default;
+        bounds = default;
         if (!(stroke.Width > 0) || points.IsEmpty || !matrix.IsFinite)
         {
             return false;
@@ -73,7 +71,7 @@ internal struct StrokeSpace
         space.Radius = stroke.Width * 0.5 * scale;
 
         // Also with the longest miter, which is about a million times the radius.
-        var bounds = RectF64.FromPoints(points);
+        bounds = RectF64.FromPoints(points);
         if (!bounds.IsFinite)
         {
             return false;
@@ -81,31 +79,7 @@ internal struct StrokeSpace
         bounds = space.Before.TransformBounds(bounds);
         var size = space.Radius + Math.Max(Math.Max(Math.Abs(bounds.Left), Math.Abs(bounds.Right)), Math.Max(Math.Abs(bounds.Top), Math.Abs(bounds.Bottom)));
         space.Tolerance = Math.Max(tolerance, size * 1e-15);
-        return space.Radius > SmallestSize && size <= LargestSize && (!space.HasAfter || space.After.IsFinite) && space.TrySetView(bounds, stroke, view);
-    }
-
-    // Returns false if everything is hidden.
-    private bool TrySetView(RectF64 bounds, in Stroke stroke, RectF64 view)
-    {
-        // A view that is not a number hides nothing.
-        if (double.IsNaN(view.Left) || double.IsNaN(view.Top) || double.IsNaN(view.Right) || double.IsNaN(view.Bottom))
-        {
-            return true;
-        }
-
-        // Miters are the farthest from the path, then the corners of square caps.
-        var reach = stroke.Join == LineJoin.Miter && stroke.MiterLimit > 1 ? Math.Min(stroke.MiterLimit, StrokeOutline.LargestMiter) : 1;
-        if (stroke.Cap == LineCap.Square)
-        {
-            reach = Math.Max(reach, 1.4142135623730952);
-        }
-        View = new StrokeView(view, reach * Radius + Tolerance, HasAfter ? After : Matrix3x2F64.Identity);
-        if (View.Contains(bounds))
-        {
-            View = default;
-            return true;
-        }
-        return !View.IsHidden(bounds);
+        return space.Radius > SmallestSize && size <= LargestSize && (!space.HasAfter || space.After.IsFinite);
     }
 
     /// <summary>Gives a direction the length 1, also a tiny one whose square is 0.</summary>

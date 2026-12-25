@@ -55,7 +55,6 @@ internal struct DashWalker
         _lists = lists;
         _scale = space.Scale;
         _tolerance = space.Tolerance;
-        IsValid = true;
         _sum = sum;
         _offset = offset;
 
@@ -64,15 +63,12 @@ internal struct DashWalker
         _shortest = space.Tolerance / 65536;
     }
 
-    /// <summary>Gets whether the stroke has dashes that make sense.</summary>
-    public bool IsValid { get; }
-
-    /// <summary>Creates a walker for the dashes of a stroke.</summary>
-    public static DashWalker Create(in Stroke stroke, in StrokeSpace space, StrokeLists lists)
+    /// <summary>Makes the <see cref="StrokeLists.Dashes"/> of a stroke. Returns <c>false</c> if it has none, or none that make sense.</summary>
+    public static bool TryCreate(in Stroke stroke, in StrokeSpace space, StrokeLists lists)
     {
         if (stroke.DashArray is not { } dashes)
         {
-            return default;
+            return false;
         }
 
         // An odd number of lengths is used twice, so that a dash always has an even index. A line that is shorter than the pattern can still
@@ -80,7 +76,7 @@ internal struct DashWalker
         var count = dashes.Length + (long)(dashes.Length & 1) * dashes.Length;
         if (count > MaxDashesPerContour || !double.IsFinite(stroke.DashOffset))
         {
-            return default;
+            return false;
         }
 
         var sum = 0.0;
@@ -90,24 +86,25 @@ internal struct DashWalker
             var dash = dashes[i < dashes.Length ? i : i - dashes.Length];
             if (!(dash >= 0))
             {
-                return default;
+                return false;
             }
             sum += dash;
             lists.DashEnds.Add(sum);
         }
         if (!(sum > 0 && sum <= double.MaxValue))
         {
-            return default;
+            return false;
         }
 
         var offset = Math.IEEERemainder(stroke.DashOffset, sum);
-        return new DashWalker(lists, sum, offset < 0 ? offset + sum : offset, space);
+        lists.Dashes = new DashWalker(lists, sum, offset < 0 ? offset + sum : offset, space);
+        return true;
     }
 
     /// <summary>Gives the outlines of all dashes of a contour to a sink.</summary>
     /// <param name="verbs">The verbs of the contour, with the move at its start.</param>
     /// <param name="points">The points of the contour.</param>
-    /// <param name="space">The space of the stroke, as in <see cref="Create"/>.</param>
+    /// <param name="space">The space of the stroke, as in <see cref="TryCreate"/>.</param>
     /// <param name="outline">What makes the outlines.</param>
     /// <param name="sink">What takes the lines.</param>
     /// <returns><c>false</c> if the contour has to be solid. Then nothing is done.</returns>
@@ -128,7 +125,7 @@ internal struct DashWalker
 
         // The pattern at the end counts as a whole one.
         var maxPatternCount = MaxDashesPerContour / (_lists.DashEnds.Count * Math.Max(1, outline.CircleLineCount / SmallCircleLineCount));
-        if (patternCount > maxPatternCount && !(space.View.IsLimited && CountSeenPatterns(verbs, points, space, outline.Shortest2) <= maxPatternCount))
+        if (patternCount > maxPatternCount && !(_lists.View.IsLimited && CountSeenPatterns(verbs, points, space, outline.Shortest2) <= maxPatternCount))
         {
             return false;
         }
@@ -276,7 +273,7 @@ internal struct DashWalker
             double t = 0, viewStep = 1;
             while (t < 1)
             {
-                (var hiddenEnd, t) = space.View.FindNext(segments.Current, t, ref viewStep);
+                (var hiddenEnd, t) = _lists.View.FindNext(segments.Current, t, ref viewStep);
                 if (hiddenEnd < 1)
                 {
                     double start = position + ruler.GetDistance(hiddenEnd), end = position + ruler.GetDistance(t);
@@ -312,10 +309,10 @@ internal struct DashWalker
 
         // The place on the segment is a parameter from 0 to 1. A view hides it until hiddenEnd, and not from there to seenEnd.
         double t0 = 0, hiddenEnd = 0, seenEnd = 1, viewStep = 1;
-        var isLimited = space.View.IsLimited && !_isLast;
+        var isLimited = _lists.View.IsLimited && !_isLast;
         if (isLimited)
         {
-            (hiddenEnd, seenEnd) = space.View.FindNext(segment, 0, ref viewStep);
+            (hiddenEnd, seenEnd) = _lists.View.FindNext(segment, 0, ref viewStep);
         }
         while (true)
         {
@@ -323,7 +320,7 @@ internal struct DashWalker
             {
                 if (t0 >= seenEnd)
                 {
-                    (hiddenEnd, seenEnd) = space.View.FindNext(segment, t0, ref viewStep);
+                    (hiddenEnd, seenEnd) = _lists.View.FindNext(segment, t0, ref viewStep);
                 }
                 if (hiddenEnd >= 1)
                 {

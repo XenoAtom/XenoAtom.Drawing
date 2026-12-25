@@ -36,6 +36,12 @@ internal sealed class StrokeLists
     /// <summary>Where each dash and each gap of a pattern ends.</summary>
     public UnsafeList<double> DashEnds = new();
 
+    /// <summary>What somebody sees of the stroke. This one and the next are here because a stroke of one line would be slower with them on the stack.</summary>
+    public StrokeView View;
+
+    /// <summary>What cuts the contours into dashes.</summary>
+    public DashWalker Dashes;
+
     /// <summary>Gets lists. A sink can draw a stroke itself, so the thread does not have them any more until <see cref="Return"/>.</summary>
     public static StrokeLists Rent()
     {

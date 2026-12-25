@@ -55,7 +55,6 @@ internal partial struct StrokeOutline
     private readonly double _miterCos;
     private readonly LineJoin _join;
     private readonly LineCap _cap;
-    private readonly StrokeView _view;
 
     private readonly StrokeLists _lists;
 
@@ -102,7 +101,6 @@ internal partial struct StrokeOutline
         _radius = radius;
         _join = stroke.Join;
         _cap = stroke.Cap;
-        _view = space.View;
         _smallTolerance = tolerance * SmallPart;
 
         // The direction of a shorter line can be a rounding error. It would turn the corner of a closed contour into a long miter, if the end
@@ -358,7 +356,7 @@ internal partial struct StrokeOutline
             return;
         }
         var tangent = chord * (1 / Math.Sqrt(length2));
-        if (_view.IsLimited && _view.IsHidden(_end, end))
+        if (_lists.View.IsLimited && _lists.View.IsHidden(_end, end))
         {
             SkipSegment(end, tangent, tangent);
             return;
@@ -644,7 +642,7 @@ internal partial struct StrokeOutline
     // A contour without a length.
     private void AddDot(SizeF64 tangent)
     {
-        if (_view.IsLimited && _view.IsHidden(_point, _point))
+        if (_lists.View.IsLimited && _lists.View.IsHidden(_point, _point))
         {
             return;
         }
