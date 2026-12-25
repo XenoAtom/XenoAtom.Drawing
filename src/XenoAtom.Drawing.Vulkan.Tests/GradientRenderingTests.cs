@@ -374,6 +374,42 @@ public sealed class GradientRenderingTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void OnATransparentTarget_AColorIsAtMostOneStepAboveItsAlpha(BlendSpace blendSpace)
+    {
+        // The pattern changes the color and not the alpha, or a white would lose it over an opaque background. Each gradient can add a step.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(12);
+        for (var i = 0; i < 300; i++)
+        {
+            var recorder = new PictureRecorder();
+            var count = 1 + i % 3;
+            for (var j = 0; j < count; j++)
+            {
+                var opacity = (float)random.Next(0, 1);
+                switch (random.NextInt(3))
+                {
+                    case 0:
+                        recorder.FillRect(s_all, new Paint(CreateGradient(random, i)).MultiplyOpacity(opacity));
+                        break;
+                    case 1:
+                        // The colors that are as large as their alpha
+                        recorder.FillRect(s_all, new Paint(new LinearGradient(CreatePoint(random), CreatePoint(random), Colors.Transparent, random.NextInt(2) == 0 ? Colors.White : Colors.Yellow)).MultiplyOpacity(opacity));
+                        break;
+                    default:
+                        recorder.DrawShadow(new(RectF64.FromPoints(CreatePoint(random), CreatePoint(random)), 5), new() { Color = Colors.White.WithAlpha(opacity), Blur = random.Next(1, 60) });
+                        break;
+                }
+            }
+            var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+            var largest = pixels.Max(static pixel => (int)Math.Max(pixel & 0xFF, Math.Max((pixel >> 8) & 0xFF, (pixel >> 16) & 0xFF)) - (int)(pixel >> 24));
+            Assert.IsLessThanOrEqualTo(count, largest, $"Picture {i}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     public void ThePatternAgainstBands_KeepsColorsOfTheTarget(PixelFormat format)
