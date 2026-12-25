@@ -233,6 +233,54 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    public void View_ChangesNothing_ForStrokes()
+    {
+        // With a view, the stroker leaves out what nobody sees, and closes the outline in any way there. A path that is still in its builder too.
+        var random = new RandomNumbers(13);
+        for (var i = 0; i < 300; i++)
+        {
+            var builder = new PathBuilder().MoveTo(Next());
+            for (var segment = random.NextInt(5); segment >= 0; segment--)
+            {
+                _ = random.NextInt(3) == 0 ? builder.CubicTo(Next(), Next(), Next()) : builder.LineTo(Next());
+            }
+            if (random.NextInt(3) == 0)
+            {
+                builder.Close();
+            }
+
+            // Every tenth one is wider than all views.
+            var stroke = new Stroke(i % 10 == 0 ? 400 : random.Next(0.5, 40))
+            {
+                Join = (LineJoin)random.NextInt(3),
+                Cap = (LineCap)random.NextInt(3),
+                Dashes = i % 3 == 0 ? [random.Next(1, 40), random.Next(1, 40)] : [],
+            };
+            var all = DrawStroke(new(-112, -112, 272, 272));
+            var view = Rect32.FromSize(-112 + 16 * random.NextInt(16), -112 + 16 * random.NextInt(16), 16 * (1 + random.NextInt(8)), 16 * (1 + random.NextInt(8)));
+            var part = DrawStroke(view);
+            for (var y = view.Top; y < view.Bottom; y++)
+            {
+                for (var x = view.Left; x < view.Right; x++)
+                {
+                    Assert.AreEqual(all[x, y], part[x, y], AreaError, $"Stroke {i} at {x}, {y}");
+                }
+            }
+
+            CoverageMap DrawStroke(Rect32 view)
+            {
+                _tiles.Clear();
+                Assert.IsTrue(i % 2 == 0
+                    ? _tiler.TryAdd(builder.Build(), stroke, Matrix3x2F64.Identity, view, _tiles, out var origin)
+                    : _tiler.TryAdd(builder, builder.Build().Bounds, stroke, Matrix3x2F64.Identity, view, _tiles, out origin));
+                return TileShader.Draw(_tiles, FillRule.NonZero, origin, view);
+            }
+        }
+
+        PointF64 Next() => new(random.Next(-400, 560), random.Next(-400, 560));
+    }
+
+    [TestMethod]
     public void Origin_FollowsThePath()
     {
         // Moved by whole pixels, the tiles are the same, so that a renderer can keep them.

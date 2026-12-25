@@ -9,15 +9,17 @@ public class TileBenchmarks
     private readonly PathTiler _tiler = new();
     private readonly TileList _tiles = new();
     private GeometryPath _path = GeometryPath.Empty;
+    private Stroke? _stroke;
     private Rect32 _view;
 
-    [Params("Star48", "Star192", "Star768", "Circle", "Text32", "Cubics", "Polyline", "PolylineInPart")]
+    [Params("Star48", "Star192", "Star768", "Circle", "Text32", "Cubics", "Polyline", "PolylineInPart", "DashesInPart")]
     public string Path { get; set; } = "";
 
     [GlobalSetup]
     public void Setup()
     {
-        _path = Path.StartsWith("Star", StringComparison.Ordinal) ? CreateStar(Path) : PathData.Create(Path.Replace("InPart", ""));
+        _path = Path.StartsWith("Star", StringComparison.Ordinal) ? CreateStar(Path) : PathData.Create(Path.Replace("InPart", "").Replace("Dashes", "Polyline"));
+        _stroke = Path.StartsWith("Dashes", StringComparison.Ordinal) ? new Stroke(3) { Dashes = [12, 6] } : null;
         _view = Path.EndsWith("InPart", StringComparison.Ordinal) ? new(9000, 0, 11000, 1000) : new(0, -2000, 30000, 3000);
     }
 
@@ -25,7 +27,14 @@ public class TileBenchmarks
     public int Tile()
     {
         _tiles.Clear();
-        _tiler.TryAdd(_path, FillRule.NonZero, Matrix3x2F64.Identity, _view, _tiles, out _);
+        if (_stroke is { } stroke)
+        {
+            _tiler.TryAdd(_path, stroke, Matrix3x2F64.Identity, _view, _tiles, out _);
+        }
+        else
+        {
+            _tiler.TryAdd(_path, FillRule.NonZero, Matrix3x2F64.Identity, _view, _tiles, out _);
+        }
         return _tiles.Tiles.Count;
     }
 
