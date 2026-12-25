@@ -42,20 +42,20 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     }
 
     /// <summary>Creates a rectangle from two corners.</summary>
-    /// <param name="leftTop">The corner at the left and the top.</param>
-    /// <param name="rightBottom">The corner at the right and the bottom. <see cref="FromPoints"/> takes corners in any order.</param>
+    /// <param name="topLeft">The corner at the left and the top.</param>
+    /// <param name="bottomRight">The corner at the right and the bottom. <see cref="FromPoints"/> takes corners in any order.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Rect32(Point32 leftTop, Point32 rightBottom)
+    public Rect32(Point32 topLeft, Point32 bottomRight)
     {
-        _edges = Vector128.Create(leftTop.X, leftTop.Y, rightBottom.X, rightBottom.Y);
+        _edges = Vector128.Create(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y);
     }
 
     /// <summary>Creates a rectangle from a corner and a size.</summary>
-    /// <param name="leftTop">The corner at the left and the top.</param>
+    /// <param name="topLeft">The corner at the left and the top.</param>
     /// <param name="size">The width and the height.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Rect32(Point32 leftTop, Size32 size)
-        : this(leftTop, leftTop + size)
+    public Rect32(Point32 topLeft, Size32 size)
+        : this(topLeft, topLeft + size)
     {
     }
 
@@ -114,28 +114,28 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     }
 
     /// <summary>Gets the corner at the left and the top.</summary>
-    public Point32 LeftTop
+    public Point32 TopLeft
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Left, Top);
     }
 
     /// <summary>Gets the corner at the right and the top.</summary>
-    public Point32 RightTop
+    public Point32 TopRight
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Right, Top);
     }
 
     /// <summary>Gets the corner at the right and the bottom.</summary>
-    public Point32 RightBottom
+    public Point32 BottomRight
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Right, Bottom);
     }
 
     /// <summary>Gets the corner at the left and the bottom.</summary>
-    public Point32 LeftBottom
+    public Point32 BottomLeft
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Left, Bottom);

@@ -20,10 +20,10 @@ public sealed class RectTests
         Assert.AreEqual((1.0, 2.0, 30.0, 40.0), (rect.Left, rect.Top, rect.Right, rect.Bottom));
         Assert.AreEqual((29.0, 38.0), (rect.Width, rect.Height));
         Assert.AreEqual(new SizeF64(29, 38), rect.Size);
-        Assert.AreEqual(new PointF64(1, 2), rect.LeftTop);
-        Assert.AreEqual(new PointF64(30, 2), rect.RightTop);
-        Assert.AreEqual(new PointF64(30, 40), rect.RightBottom);
-        Assert.AreEqual(new PointF64(1, 40), rect.LeftBottom);
+        Assert.AreEqual(new PointF64(1, 2), rect.TopLeft);
+        Assert.AreEqual(new PointF64(30, 2), rect.TopRight);
+        Assert.AreEqual(new PointF64(30, 40), rect.BottomRight);
+        Assert.AreEqual(new PointF64(1, 40), rect.BottomLeft);
         Assert.AreEqual(new PointF64(15.5, 21), rect.Center);
         Assert.AreEqual(rect, new RectF64(new PointF64(1, 2), new PointF64(30, 40)));
         Assert.AreEqual(rect, new RectF64(new PointF64(1, 2), new SizeF64(29, 38)));
@@ -157,12 +157,12 @@ public sealed class RectTests
             Assert.AreEqual(a, RectF64.Lerp(a, b, 0));
             Assert.AreEqual(b, RectF64.Lerp(a, b, 1));
             Assert.AreEqual(a, RectF64.Lerp(a, a, t));
-            Assert.AreEqual(PointF64.Lerp(a.LeftTop, b.LeftTop, t), RectF64.Lerp(a, b, t).LeftTop);
-            Assert.AreEqual(PointF64.Lerp(a.RightBottom, b.RightBottom, t), RectF64.Lerp(a, b, t).RightBottom);
+            Assert.AreEqual(PointF64.Lerp(a.TopLeft, b.TopLeft, t), RectF64.Lerp(a, b, t).TopLeft);
+            Assert.AreEqual(PointF64.Lerp(a.BottomRight, b.BottomRight, t), RectF64.Lerp(a, b, t).BottomRight);
             var (c, d) = ((RectF32)a, (RectF32)b);
             Assert.AreEqual(c, RectF32.Lerp(c, d, 0));
             Assert.AreEqual(d, RectF32.Lerp(c, d, 1));
-            Assert.AreEqual(PointF32.Lerp(c.RightTop, d.RightTop, (float)t), RectF32.Lerp(c, d, (float)t).RightTop);
+            Assert.AreEqual(PointF32.Lerp(c.TopRight, d.TopRight, (float)t), RectF32.Lerp(c, d, (float)t).TopRight);
         }
     }
 

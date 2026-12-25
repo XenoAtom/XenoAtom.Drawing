@@ -38,15 +38,15 @@ internal readonly struct FourDoublesPacked(double left, double top, double right
     private readonly double _right = right;
     private readonly double _bottom = bottom;
 
-    private Vector128<double> LeftTop => Vector128.Create(_left, _top);
-    private Vector128<double> RightBottom => Vector128.Create(_right, _bottom);
-    private static FourDoublesPacked R(Vector128<double> leftTop, Vector128<double> rightBottom) => new(leftTop.ToScalar(), leftTop.GetElement(1), rightBottom.ToScalar(), rightBottom.GetElement(1));
+    private Vector128<double> TopLeft => Vector128.Create(_left, _top);
+    private Vector128<double> BottomRight => Vector128.Create(_right, _bottom);
+    private static FourDoublesPacked R(Vector128<double> topLeft, Vector128<double> bottomRight) => new(topLeft.ToScalar(), topLeft.GetElement(1), bottomRight.ToScalar(), bottomRight.GetElement(1));
 
     public static FourDoublesPacked Create(double left, double top, double right, double bottom) => new(left, top, right, bottom);
     public static double Width(FourDoublesPacked rect) => rect._right - rect._left;
     public static double Height(FourDoublesPacked rect) => rect._bottom - rect._top;
     public static bool Contains(FourDoublesPacked rect, double x, double y) => x >= rect._left && x < rect._right && y >= rect._top && y < rect._bottom;
-    public static FourDoublesPacked Intersect(FourDoublesPacked left, FourDoublesPacked right) => R(Vector128.Max(left.LeftTop, right.LeftTop), Vector128.Min(left.RightBottom, right.RightBottom));
+    public static FourDoublesPacked Intersect(FourDoublesPacked left, FourDoublesPacked right) => R(Vector128.Max(left.TopLeft, right.TopLeft), Vector128.Min(left.BottomRight, right.BottomRight));
     public static FourDoublesPacked Offset(FourDoublesPacked rect, double x, double y) => new(rect._left + x, rect._top + y, rect._right + x, rect._bottom + y);
 }
 
@@ -67,43 +67,43 @@ internal readonly struct FourDoublesWithSize(double x, double y, double width, d
 }
 
 /// <summary>Two points of two <see cref="double"/>: the two corners.</summary>
-internal readonly struct TwoPoints(TwoDoubles leftTop, TwoDoubles rightBottom) : IRectLayout<TwoPoints>
+internal readonly struct TwoPoints(TwoDoubles topLeft, TwoDoubles bottomRight) : IRectLayout<TwoPoints>
 {
-    private readonly TwoDoubles _leftTop = leftTop;
-    private readonly TwoDoubles _rightBottom = rightBottom;
+    private readonly TwoDoubles _topLeft = topLeft;
+    private readonly TwoDoubles _bottomRight = bottomRight;
 
     public static TwoPoints Create(double left, double top, double right, double bottom) => new(new(left, top), new(right, bottom));
-    public static double Width(TwoPoints rect) => TwoDoubles.X(rect._rightBottom) - TwoDoubles.X(rect._leftTop);
-    public static double Height(TwoPoints rect) => TwoDoubles.Y(rect._rightBottom) - TwoDoubles.Y(rect._leftTop);
-    public static bool Contains(TwoPoints rect, double x, double y) => x >= TwoDoubles.X(rect._leftTop) && x < TwoDoubles.X(rect._rightBottom) && y >= TwoDoubles.Y(rect._leftTop) && y < TwoDoubles.Y(rect._rightBottom);
+    public static double Width(TwoPoints rect) => TwoDoubles.X(rect._bottomRight) - TwoDoubles.X(rect._topLeft);
+    public static double Height(TwoPoints rect) => TwoDoubles.Y(rect._bottomRight) - TwoDoubles.Y(rect._topLeft);
+    public static bool Contains(TwoPoints rect, double x, double y) => x >= TwoDoubles.X(rect._topLeft) && x < TwoDoubles.X(rect._bottomRight) && y >= TwoDoubles.Y(rect._topLeft) && y < TwoDoubles.Y(rect._bottomRight);
     public static TwoPoints Intersect(TwoPoints left, TwoPoints right) => Create(
-        Math.Max(TwoDoubles.X(left._leftTop), TwoDoubles.X(right._leftTop)), Math.Max(TwoDoubles.Y(left._leftTop), TwoDoubles.Y(right._leftTop)),
-        Math.Min(TwoDoubles.X(left._rightBottom), TwoDoubles.X(right._rightBottom)), Math.Min(TwoDoubles.Y(left._rightBottom), TwoDoubles.Y(right._rightBottom)));
-    public static TwoPoints Offset(TwoPoints rect, double x, double y) => new(rect._leftTop + new TwoDoubles(x, y), rect._rightBottom + new TwoDoubles(x, y));
+        Math.Max(TwoDoubles.X(left._topLeft), TwoDoubles.X(right._topLeft)), Math.Max(TwoDoubles.Y(left._topLeft), TwoDoubles.Y(right._topLeft)),
+        Math.Min(TwoDoubles.X(left._bottomRight), TwoDoubles.X(right._bottomRight)), Math.Min(TwoDoubles.Y(left._bottomRight), TwoDoubles.Y(right._bottomRight)));
+    public static TwoPoints Offset(TwoPoints rect, double x, double y) => new(rect._topLeft + new TwoDoubles(x, y), rect._bottomRight + new TwoDoubles(x, y));
 }
 
 /// <summary>Two <see cref="Vector128{T}"/>: the prototype.</summary>
 internal readonly struct TwoVectors128 : IRectLayout<TwoVectors128>
 {
-    private readonly Vector128<double> _leftTop;
-    private readonly Vector128<double> _rightBottom;
+    private readonly Vector128<double> _topLeft;
+    private readonly Vector128<double> _bottomRight;
 
-    private TwoVectors128(Vector128<double> leftTop, Vector128<double> rightBottom)
+    private TwoVectors128(Vector128<double> topLeft, Vector128<double> bottomRight)
     {
-        _leftTop = leftTop;
-        _rightBottom = rightBottom;
+        _topLeft = topLeft;
+        _bottomRight = bottomRight;
     }
 
     public static TwoVectors128 Create(double left, double top, double right, double bottom) => new(Vector128.Create(left, top), Vector128.Create(right, bottom));
-    public static double Width(TwoVectors128 rect) => (rect._rightBottom - rect._leftTop).ToScalar();
-    public static double Height(TwoVectors128 rect) => (rect._rightBottom - rect._leftTop).GetElement(1);
+    public static double Width(TwoVectors128 rect) => (rect._bottomRight - rect._topLeft).ToScalar();
+    public static double Height(TwoVectors128 rect) => (rect._bottomRight - rect._topLeft).GetElement(1);
     public static bool Contains(TwoVectors128 rect, double x, double y)
     {
         var point = Vector128.Create(x, y);
-        return Vector128.GreaterThanOrEqualAll(point, rect._leftTop) && Vector128.LessThanAll(point, rect._rightBottom);
+        return Vector128.GreaterThanOrEqualAll(point, rect._topLeft) && Vector128.LessThanAll(point, rect._bottomRight);
     }
-    public static TwoVectors128 Intersect(TwoVectors128 left, TwoVectors128 right) => new(Vector128.Max(left._leftTop, right._leftTop), Vector128.Min(left._rightBottom, right._rightBottom));
-    public static TwoVectors128 Offset(TwoVectors128 rect, double x, double y) => new(rect._leftTop + Vector128.Create(x, y), rect._rightBottom + Vector128.Create(x, y));
+    public static TwoVectors128 Intersect(TwoVectors128 left, TwoVectors128 right) => new(Vector128.Max(left._topLeft, right._topLeft), Vector128.Min(left._bottomRight, right._bottomRight));
+    public static TwoVectors128 Offset(TwoVectors128 rect, double x, double y) => new(rect._topLeft + Vector128.Create(x, y), rect._bottomRight + Vector128.Create(x, y));
 }
 
 /// <summary>One <see cref="Vector256{T}"/>, with the right and bottom edges negated so that an intersection is one instruction.</summary>

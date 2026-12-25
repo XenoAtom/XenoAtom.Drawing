@@ -257,7 +257,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         var top = _row1 * rect.Top;
         var bottom = _row1 * rect.Bottom;
         var sum = left + right + top + bottom + _row2;
-        var isOrdinary = Vector128.Equals(sum - sum, Vector128<double>.Zero) & Vector128.LessThanOrEqual(rect.LeftTopVector, rect.RightBottomVector);
+        var isOrdinary = Vector128.Equals(sum - sum, Vector128<double>.Zero) & Vector128.LessThanOrEqual(rect.TopLeftVector, rect.BottomRightVector);
         if (!VectorHelper.IsAllTrue(isOrdinary))
         {
             return TransformSpecialBounds(this, rect);

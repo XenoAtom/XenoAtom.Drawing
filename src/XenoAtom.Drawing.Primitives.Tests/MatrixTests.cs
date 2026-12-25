@@ -66,10 +66,10 @@ public sealed class MatrixTests
             var rect = RectF64.FromPoints(new(random.NextFinite(), random.NextFinite()), new(random.NextFinite(), random.NextFinite()));
             if (random.NextInt(5) == 0)
             {
-                rect = new RectF64(rect.LeftTop, rect.RightTop); // Without a height, as the bounds of a line
+                rect = new RectF64(rect.TopLeft, rect.TopRight); // Without a height, as the bounds of a line
             }
 
-            PointF64[] corners = [m.Transform(rect.LeftTop), m.Transform(rect.RightTop), m.Transform(rect.RightBottom), m.Transform(rect.LeftBottom)];
+            PointF64[] corners = [m.Transform(rect.TopLeft), m.Transform(rect.TopRight), m.Transform(rect.BottomRight), m.Transform(rect.BottomLeft)];
             var expected = new RectF64(corners.Min(c => c.X), corners.Min(c => c.Y), corners.Max(c => c.X), corners.Max(c => c.Y));
             Assert.AreEqual(expected, m.TransformBounds(rect), $"{rect} by {m}");
         }
@@ -103,7 +103,7 @@ public sealed class MatrixTests
                 Assert.AreEqual(RectF64.Empty, bounds);
                 continue;
             }
-            foreach (var corner in new[] { rect.LeftTop, rect.RightTop, rect.RightBottom, rect.LeftBottom })
+            foreach (var corner in new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft })
             {
                 var transformed = m.Transform(corner);
                 Assert.IsFalse(transformed.X < bounds.Left || transformed.X > bounds.Right || transformed.Y < bounds.Top || transformed.Y > bounds.Bottom, $"{rect} by {m}: {bounds} without {transformed}");

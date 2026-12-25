@@ -19,22 +19,22 @@ namespace XenoAtom.Drawing;
 public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpanParsable<InsetsF64>
 {
     // As the edges of RectF64, to which they are added.
-    internal readonly Vector128<double> LeftTopVector;
-    internal readonly Vector128<double> RightBottomVector;
+    internal readonly Vector128<double> TopLeftVector;
+    internal readonly Vector128<double> BottomRightVector;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private InsetsF64(Vector128<double> leftTop, Vector128<double> rightBottom)
+    private InsetsF64(Vector128<double> topLeft, Vector128<double> bottomRight)
     {
-        LeftTopVector = leftTop;
-        RightBottomVector = rightBottom;
+        TopLeftVector = topLeft;
+        BottomRightVector = bottomRight;
     }
 
     /// <summary>Creates the same distance for all edges.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public InsetsF64(double all)
     {
-        LeftTopVector = Vector128.Create(all);
-        RightBottomVector = Vector128.Create(all);
+        TopLeftVector = Vector128.Create(all);
+        BottomRightVector = Vector128.Create(all);
     }
 
     /// <summary>Creates one distance for the left and the right edge, and one for the top and the bottom edge.</summary>
@@ -43,16 +43,16 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public InsetsF64(double horizontal, double vertical)
     {
-        LeftTopVector = Vector128.Create(horizontal, vertical);
-        RightBottomVector = LeftTopVector;
+        TopLeftVector = Vector128.Create(horizontal, vertical);
+        BottomRightVector = TopLeftVector;
     }
 
     /// <summary>Creates a distance for each edge.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public InsetsF64(double left, double top, double right, double bottom)
     {
-        LeftTopVector = Vector128.Create(left, top);
-        RightBottomVector = Vector128.Create(right, bottom);
+        TopLeftVector = Vector128.Create(left, top);
+        BottomRightVector = Vector128.Create(right, bottom);
     }
 
     /// <summary>Gets the value without any distance.</summary>
@@ -62,28 +62,28 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     public double Left
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => LeftTopVector.ToScalar();
+        get => TopLeftVector.ToScalar();
     }
 
     /// <summary>Gets the distance from the top edge.</summary>
     public double Top
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => LeftTopVector.GetElement(1);
+        get => TopLeftVector.GetElement(1);
     }
 
     /// <summary>Gets the distance from the right edge.</summary>
     public double Right
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => RightBottomVector.ToScalar();
+        get => BottomRightVector.ToScalar();
     }
 
     /// <summary>Gets the distance from the bottom edge.</summary>
     public double Bottom
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => RightBottomVector.GetElement(1);
+        get => BottomRightVector.GetElement(1);
     }
 
     /// <summary>Gets what the insets take from a size: left and right together, top and bottom together.</summary>
@@ -100,12 +100,12 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
     /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static InsetsF64 Lerp(InsetsF64 from, InsetsF64 to, double amount)
-        => new(VectorHelper.Lerp(from.LeftTopVector, to.LeftTopVector, amount), VectorHelper.Lerp(from.RightBottomVector, to.RightBottomVector, amount));
+        => new(VectorHelper.Lerp(from.TopLeftVector, to.TopLeftVector, amount), VectorHelper.Lerp(from.BottomRightVector, to.BottomRightVector, amount));
 
     /// <summary>Compares the four distances with those of another value.</summary>
     /// <remarks>As for every number in .NET, a distance of <c>NaN</c> equals another one here, but not with the operator <c>==</c>.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Equals(InsetsF64 other) => VectorHelper.EqualsAllOrNaN(LeftTopVector, other.LeftTopVector) && VectorHelper.EqualsAllOrNaN(RightBottomVector, other.RightBottomVector);
+    public bool Equals(InsetsF64 other) => VectorHelper.EqualsAllOrNaN(TopLeftVector, other.TopLeftVector) && VectorHelper.EqualsAllOrNaN(BottomRightVector, other.BottomRightVector);
 
     /// <inheritdoc />
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -188,7 +188,7 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
 
     /// <summary>Compares two values. Distances of <c>NaN</c> are never equal.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool operator ==(InsetsF64 left, InsetsF64 right) => Vector128.EqualsAll(left.LeftTopVector, right.LeftTopVector) && Vector128.EqualsAll(left.RightBottomVector, right.RightBottomVector);
+    public static bool operator ==(InsetsF64 left, InsetsF64 right) => Vector128.EqualsAll(left.TopLeftVector, right.TopLeftVector) && Vector128.EqualsAll(left.BottomRightVector, right.BottomRightVector);
 
     /// <summary>Compares two values.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -196,13 +196,13 @@ public readonly struct InsetsF64 : IEquatable<InsetsF64>, ISpanFormattable, ISpa
 
     /// <summary>Adds two values, such as a border and a padding.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static InsetsF64 operator +(InsetsF64 left, InsetsF64 right) => new(left.LeftTopVector + right.LeftTopVector, left.RightBottomVector + right.RightBottomVector);
+    public static InsetsF64 operator +(InsetsF64 left, InsetsF64 right) => new(left.TopLeftVector + right.TopLeftVector, left.BottomRightVector + right.BottomRightVector);
 
     /// <summary>Subtracts a value from another one.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static InsetsF64 operator -(InsetsF64 left, InsetsF64 right) => new(left.LeftTopVector - right.LeftTopVector, left.RightBottomVector - right.RightBottomVector);
+    public static InsetsF64 operator -(InsetsF64 left, InsetsF64 right) => new(left.TopLeftVector - right.TopLeftVector, left.BottomRightVector - right.BottomRightVector);
 
     /// <summary>Scales all distances.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static InsetsF64 operator *(InsetsF64 left, double right) => new(left.LeftTopVector * right, left.RightBottomVector * right);
+    public static InsetsF64 operator *(InsetsF64 left, double right) => new(left.TopLeftVector * right, left.BottomRightVector * right);
 }

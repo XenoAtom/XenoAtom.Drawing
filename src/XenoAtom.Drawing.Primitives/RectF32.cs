@@ -42,20 +42,20 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     }
 
     /// <summary>Creates a rectangle from two corners.</summary>
-    /// <param name="leftTop">The corner at the left and the top.</param>
-    /// <param name="rightBottom">The corner at the right and the bottom. <see cref="FromPoints"/> takes corners in any order.</param>
+    /// <param name="topLeft">The corner at the left and the top.</param>
+    /// <param name="bottomRight">The corner at the right and the bottom. <see cref="FromPoints"/> takes corners in any order.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public RectF32(PointF32 leftTop, PointF32 rightBottom)
+    public RectF32(PointF32 topLeft, PointF32 bottomRight)
     {
-        _edges = Vector128.Create(leftTop.X, leftTop.Y, rightBottom.X, rightBottom.Y);
+        _edges = Vector128.Create(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y);
     }
 
     /// <summary>Creates a rectangle from a corner and a size.</summary>
-    /// <param name="leftTop">The corner at the left and the top.</param>
+    /// <param name="topLeft">The corner at the left and the top.</param>
     /// <param name="size">The width and the height.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public RectF32(PointF32 leftTop, SizeF32 size)
-        : this(leftTop, leftTop + size)
+    public RectF32(PointF32 topLeft, SizeF32 size)
+        : this(topLeft, topLeft + size)
     {
     }
 
@@ -112,28 +112,28 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     }
 
     /// <summary>Gets the corner at the left and the top.</summary>
-    public PointF32 LeftTop
+    public PointF32 TopLeft
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Left, Top);
     }
 
     /// <summary>Gets the corner at the right and the top.</summary>
-    public PointF32 RightTop
+    public PointF32 TopRight
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Right, Top);
     }
 
     /// <summary>Gets the corner at the right and the bottom.</summary>
-    public PointF32 RightBottom
+    public PointF32 BottomRight
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Right, Bottom);
     }
 
     /// <summary>Gets the corner at the left and the bottom.</summary>
-    public PointF32 LeftBottom
+    public PointF32 BottomLeft
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => new(Left, Bottom);
@@ -375,8 +375,8 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator RectF64(RectF32 value)
     {
-        var (leftTop, rightBottom) = Vector128.Widen(value._edges);
-        return RectF64.FromEdges(leftTop, rightBottom);
+        var (topLeft, bottomRight) = Vector128.Widen(value._edges);
+        return RectF64.FromEdges(topLeft, bottomRight);
     }
 
     /// <summary>
