@@ -74,6 +74,29 @@ public sealed class Picture
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
     internal int Depth { get; }
 
+    /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
+    /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    public Bitmap ToBitmap(int width, int height) => ToBitmap(width, height, default);
+
+    /// <summary>Draws the picture into a new bitmap, without a GPU.</summary>
+    /// <remarks>
+    /// The format is <see cref="BitmapFormat.Rgba8Srgb"/>. Where the picture draws nothing, the bitmap is transparent, and its alpha is
+    /// <see cref="BitmapAlpha.Straight"/>, as a PNG has it. If all pixels are opaque, it is <see cref="BitmapAlpha.Opaque"/>. For another format,
+    /// or for many frames, use a <see cref="BitmapRenderer"/>, which also says what it cannot draw yet.
+    /// </remarks>
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, new(width, height), options);
+
     internal PictureContent Content => new()
     {
         Commands = _commands,

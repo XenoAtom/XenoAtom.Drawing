@@ -1,0 +1,242 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Draws the same pictures with the CPU and with the GPU, and compares the pixels.</summary>
+[TestClass]
+public sealed class BitmapRendererTests
+{
+    private const int Width = 320;
+    private const int Height = 240;
+
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void RandomShapes_LookTheSame(BlendSpace blendSpace)
+    {
+        // Shapes turned and not, over each other, on an opaque ground: no pixel differs by more than one step of 8 bits.
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var (_, largest, message) = Compare(CreatePicture(seed, hasOverlaps: false), new RenderOptions { BlendSpace = blendSpace });
+            Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void PicturesWithOverlaps_DifferInFewPixels(BlendSpace blendSpace)
+    {
+        // The same with paths whose contours overlap. See SingleShapesWithOverlaps_DifferInFewPixels for the reason of the limit.
+        var count = 0;
+        const int pictureCount = 20;
+        for (var seed = 0; seed < pictureCount; seed++)
+        {
+            var (differentCount, largest, message) = Compare(CreatePicture(seed, hasOverlaps: true), new RenderOptions { BlendSpace = blendSpace });
+            count += differentCount;
+            if (differentCount > 0)
+            {
+                TestContext.WriteLine($"Picture {seed}: {differentCount} pixels differ by more than 1. The largest: {message}");
+            }
+        }
+        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels");
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 50_000, count);
+    }
+
+    [TestMethod]
+    [DataRow(0)] // Any size
+    [DataRow(0.3)]
+    [DataRow(1)]
+    [DataRow(4)]
+    [DataRow(30)]
+    [DataRow(200)]
+    public void SingleShapes_HaveTheSameCoverage(double size)
+    {
+        // One shape on nothing, so that each error can be seen. The renderer decides for each cell whether a formula is needed in it, so the
+        // shapes begin anywhere.
+        CompareCoverage(size, hasOverlaps: false, out _, out var count);
+        Assert.AreEqual(0, count);
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(4)]
+    [DataRow(30)]
+    [DataRow(200)]
+    public void SingleShapesWithOverlaps_DifferInFewPixels(double size)
+    {
+        // Where contours overlap in a pixel, its 16 samples decide. The two renderers round a line to 1/2048 of a pixel at different places: where
+        // it leaves a tile, because the tiles of the CPU lie on the grid of the target, and the ones of the GPU begin at the shape, so that they
+        // can be kept. And the GPU rounds the place of the shape. So if a line almost goes through a sample, the sample can be on the other side
+        // of it. If no other one has its winding number, the pixel may also take its area in place of the samples, or the other way round.
+        CompareCoverage(size, hasOverlaps: true, out var edgeCount, out var count);
+        TestContext.WriteLine($"{count} of {edgeCount} pixels at edges differ");
+        Assert.IsLessThanOrEqualTo(Math.Max(edgeCount / 5000, 3), count);
+    }
+
+    // Draws many shapes, one after the other. Without overlaps, all pixels must have the same coverage. Otherwise it counts the ones that differ, by
+    // three samples at most: one that is on the other side, and what the area and the samples of a pixel differ by.
+    private void CompareCoverage(double size, bool hasOverlaps, out int edgeCount, out int differentCount)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied);
+        var random = new RandomNumbers(7);
+        var largest = 0f;
+        (edgeCount, differentCount) = (0, 0);
+        for (var i = 0; i < 300; i++)
+        {
+            var recorder = new PictureRecorder();
+            AddShape(recorder, random, Colors.White, hasOverlaps, size);
+            var picture = recorder.Finish();
+            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            using (var writer = bitmap.Write())
+            {
+                for (var y = 0; y < Height; y++)
+                {
+                    writer.GetRow(y).Clear();
+                }
+            }
+            new BitmapRenderer().Render(picture, bitmap);
+            using var reader = bitmap.Read();
+            var pixels = MemoryMarshal.Cast<byte, Half>(reader.Pixels);
+            for (var pixel = 0; pixel < expected.Length; pixel++)
+            {
+                float left = expected[pixel].W, right = (float)pixels[pixel * 4 + 3], difference = Math.Abs(left - right);
+                edgeCount += left is > 0 and < 1 ? 1 : 0;
+                var isDifferent = difference > 0.5f / 255;
+                if (isDifferent)
+                {
+                    TestContext.WriteLine($"Shape {i}, pixel {pixel % Width}, {pixel / Width}: {right} instead of {left}");
+                    differentCount++;
+                }
+                largest = Math.Max(largest, difference);
+                Assert.IsLessThanOrEqualTo(hasOverlaps ? 3f / TileCoverage.SampleCount : 0.5f / 255, difference, $"Shape {i}, pixel {pixel % Width}, {pixel / Width}: {right} instead of {left}");
+            }
+        }
+        TestContext.WriteLine($"Largest difference: {largest * 255} of 255");
+    }
+
+    private static Picture CreatePicture(int seed, bool hasOverlaps)
+    {
+        var random = new RandomNumbers(seed);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(1));
+        for (var i = 0; i < 100; i++)
+        {
+            AddShape(recorder, random, NextColor(random), hasOverlaps && i % 2 == 0);
+        }
+        return recorder.Finish();
+    }
+
+    // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference.
+    private static (int Count, int Largest, string Message) Compare(Picture picture, RenderOptions options)
+    {
+        // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+        var expected = new ColorRgba8[colors.Length];
+        Color.ToSrgb(MemoryMarshal.Cast<Vector4, Color>(colors.AsSpan()), expected);
+
+        var bitmap = picture.ToBitmap(Width, Height, options);
+        Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
+        var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);
+        var (count, largest, place) = (0, 0, 0);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var (left, right) = (expected[i], pixels[i]);
+            var difference = Math.Max(Math.Abs(left.R - right.R), Math.Max(Math.Abs(left.G - right.G), Math.Abs(left.B - right.B)));
+            count += difference > 1 ? 1 : 0;
+            if (difference > largest)
+            {
+                (largest, place) = (difference, i);
+            }
+        }
+        return (count, largest, $"pixel {place % Width}, {place / Width} is {pixels[place]} instead of {expected[place]}");
+    }
+
+    private static Color NextColor(RandomNumbers random)
+        => Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256), (byte)(random.NextInt(2) == 0 ? 255 : random.NextInt(256)));
+
+    private static void AddShape(PictureRecorder recorder, RandomNumbers random, Color color, bool hasOverlaps, double size = 0)
+    {
+        if (size == 0)
+        {
+            size = Math.Pow(10, random.Next(-0.5, 2));
+        }
+        var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
+        double halfWidth = size * random.Next(0.3, 1), halfHeight = size * random.Next(0.3, 1), radius = random.Next(0, 1) * Math.Min(halfWidth, halfHeight);
+        var rect = new RectF64(center.X - halfWidth, center.Y - halfHeight, center.X + halfWidth, center.Y + halfHeight);
+        var corners = new RoundedRectF64(rect, radius, 0, radius * 0.5, Math.Min(halfWidth, halfHeight));
+        var matrix = random.NextInt(3) switch
+        {
+            0 => Matrix3x2F64.CreateRotation(random.Next(0, 6), center),
+            1 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * new Matrix3x2F64(random.Next(0.5, 1.5), random.Next(-0.5, 0.5), random.Next(-0.5, 0.5), random.Next(0.5, 1.5), center.X, center.Y),
+            _ => Matrix3x2F64.Identity,
+        };
+        var stroke = new Stroke(size * random.Next(0.05, 0.5)) { Join = (LineJoin)random.NextInt(3), Cap = (LineCap)random.NextInt(3) };
+        if (hasOverlaps)
+        {
+            switch (random.NextInt(4))
+            {
+                case 0:
+                    recorder.StrokeEllipse(rect, stroke, color, matrix);
+                    break;
+                case 1:
+                    recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke with { Dashes = [size * 0.2, size * 0.1] }, color, matrix);
+                    break;
+                case 2:
+                    recorder.Fill(new PathBuilder().AddEllipse(rect).AddEllipse(rect.Inflate(-0.2 * Math.Min(halfWidth, halfHeight))).Build(), (FillRule)random.NextInt(2), color, matrix);
+                    break;
+                default:
+                    var crossed = new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).LineTo(rect.TopRight).Close().Build();
+                    recorder.Fill(crossed, (FillRule)random.NextInt(2), color, matrix);
+                    break;
+            }
+            return;
+        }
+
+        switch (random.NextInt(8))
+        {
+            case 0:
+                recorder.FillRect(rect, color, matrix);
+                break;
+            case 1:
+                recorder.FillRoundedRect(corners, color, matrix);
+                break;
+            case 2:
+                recorder.FillEllipse(rect, color, matrix);
+                break;
+            case 3:
+                recorder.StrokeRect(rect, stroke with { Join = LineJoin.Round }, color, matrix);
+                break;
+            case 4:
+                recorder.StrokeRoundedRect(new(rect, radius), stroke with { Join = LineJoin.Round }, color, matrix);
+                break;
+            case 5:
+                recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke, color, matrix);
+                break;
+            case 6:
+                // Two curves and a dent
+                var leaf = new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).QuadraticTo(rect.Center, rect.TopLeft).Close().Build();
+                recorder.Fill(leaf, (FillRule)random.NextInt(2), color, matrix);
+                break;
+            default:
+                var points = new PointF64[14];
+                for (var i = 0; i < points.Length; i++)
+                {
+                    var (sin, cos) = Math.SinCos(i * Math.Tau / points.Length);
+                    points[i] = new(center.X + halfWidth * cos * (1 - 0.6 * (i & 1)), center.Y + halfHeight * sin * (1 - 0.6 * (i & 1)));
+                }
+                recorder.Fill(new PathBuilder().AddPolygon(points).Build(), (FillRule)random.NextInt(2), color, matrix);
+                break;
+        }
+    }
+}

@@ -1,0 +1,401 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>How the coverage of a <see cref="CellItem"/> is computed.</summary>
+internal enum CellItemKind : byte
+{
+    /// <summary>A rectangle whose sides are horizontal and vertical.</summary>
+    Rect,
+
+    /// <summary>A formula, a <see cref="CellShape"/>.</summary>
+    Shape,
+
+    /// <summary>The tiles of a path or of a stroke.</summary>
+    Tiles,
+}
+
+/// <summary>Something that a frame draws, in the order of the painter.</summary>
+internal struct CellItem
+{
+    /// <summary>The color, multiplied by its alpha.</summary>
+    public Vector4 Color;
+
+    /// <summary>All pixels that it can touch. For tiles, they are not known.</summary>
+    public Rect32 Pixels;
+
+    /// <summary>The index of the rectangle, of the formula, or of the result of the <see cref="TileBatch"/>.</summary>
+    public int Index;
+
+    public CellItemKind Kind;
+
+    public FillRule FillRule;
+
+    /// <summary>Whether nothing can be seen through a pixel that it covers completely.</summary>
+    public bool IsOpaque;
+}
+
+/// <summary>What an item has in a row of cells.</summary>
+internal struct CellRowItem
+{
+    public int Item;
+
+    /// <summary>The next one below it in the same row, or -1.</summary>
+    public int Next;
+
+    public int FirstTile;
+    public int TileCount;
+    public int FirstSpan;
+    public int SpanCount;
+}
+
+/// <summary>How much memory a frame can take. An area that needs more is divided, and drawn in parts.</summary>
+/// <param name="Items">How many things that are drawn.</param>
+/// <param name="Edges">How many edges in tiles.</param>
+/// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
+/// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
+internal readonly record struct CellLimits(int Items, int Edges, int RowItems, int Entries)
+{
+    /// <summary>Each one is about 200 MB.</summary>
+    public static CellLimits Default => new(1 << 20, 1 << 25, 1 << 23, 1 << 24);
+}
+
+/// <summary>Turns the commands of a picture into what each row of cells of a <see cref="BitmapRenderer"/> draws.</summary>
+/// <remarks>
+/// It leaves out what the renderer for the GPU leaves out, and takes a formula where that one does. It moves a side of a rectangle that nobody
+/// sees in the same way too.
+/// </remarks>
+/// <param name="batch">What makes the tiles. They have to lie on one grid.</param>
+/// <param name="limits">How much memory the frame can take.</param>
+internal sealed class CellFrame(TileBatch batch, CellLimits limits)
+{
+    private const int TileSize = TileBuilder.TileSize;
+    private const int TileShift = 4;
+
+    // As many as the smallest device has for the renderer of the GPU.
+    private const int MaxCommands = 1 << 22;
+
+    private readonly TileBatch _batch = batch;
+    private Rect32 _view;
+    private Rect32 _visible;
+    private RectF64 _viewRect;
+    private int _commandsLeft;
+    private bool _isEncoded;
+    private bool _isClipped;
+    private Color _lastColor;
+    private Vector4 _lastValues;
+
+    public UnsafeList<CellItem> Items = new();
+    public UnsafeList<CellShape> Shapes = new();
+    public UnsafeList<RectF64> Rects = new();
+    public UnsafeList<CellRowItem> RowItems = new();
+
+    // For each row of cells, its topmost item in RowItems, or -1.
+    private UnsafeList<int> _rows = new();
+
+    /// <summary>Gets the first row of cells of the view.</summary>
+    public int FirstRow { get; private set; }
+
+    /// <summary>Gets the number of rows of cells.</summary>
+    public int RowCount => _rows.Count;
+
+    /// <summary>Gets the first column of cells.</summary>
+    public int FirstColumn { get; private set; }
+
+    /// <summary>Gets the number of columns of cells.</summary>
+    public int ColumnCount { get; private set; }
+
+    /// <summary>Gets a rectangle around all pixels that the frame can change.</summary>
+    public Rect32 Bounds { get; private set; }
+
+    /// <summary>Gets what makes the tiles.</summary>
+    public TileBatch Batch => _batch;
+
+    /// <summary>Gets the topmost item of a row of cells, or -1.</summary>
+    /// <param name="row">The row, from 0 for <see cref="FirstRow"/>.</param>
+    public int GetTopItem(int row) => _rows[row];
+
+    /// <summary>Gets whether there can be tiles for so many pixels.</summary>
+    public static bool CanSee(Rect32 pixels)
+    {
+        long columns = GetCellCount(pixels.Left, pixels.Right), rows = GetCellCount(pixels.Top, pixels.Bottom);
+        return columns <= TileBuilder.MaxColumns && rows <= TileBuilder.MaxColumns && (columns + 2) * (rows + 1) <= TileBuilder.MaxCells;
+    }
+
+    private static int GetCellCount(int start, int end) => ((end + TileSize - 1) >> TileShift) - (start >> TileShift);
+
+    /// <summary>Builds a part of a frame. The pixels do not depend on how the frame is divided.</summary>
+    /// <param name="content">What to draw.</param>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    /// <param name="view">The pixels to draw: whole rows of cells, or a part of one row. The left and the upper side are multiples of the size of a cell.</param>
+    /// <param name="visible">
+    /// All pixels that are drawn, before, now or after this. The lines of paths are cut and rounded for them. <see cref="CanSee"/> must be true.
+    /// </param>
+    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    /// <param name="isLimited">
+    /// Whether to leave out what needs more memory than there can be. Otherwise the result is <c>false</c> then, and the caller draws a smaller
+    /// view, which needs less.
+    /// </param>
+    /// <returns>Whether the frame can be drawn.</returns>
+    public bool TryBuild(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, Rect32 visible, bool isEncoded, bool isClipped, bool isLimited)
+    {
+        Clear();
+        (_view, _viewRect, _visible, _commandsLeft) = (view, view, visible, MaxCommands);
+        (_isEncoded, _isClipped, _lastColor, _lastValues) = (isEncoded, isClipped, default, default);
+        (FirstColumn, FirstRow) = (view.Left >> TileShift, view.Top >> TileShift);
+        ColumnCount = GetCellCount(view.Left, view.Right);
+        _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
+        _rows.AsSpan().Fill(-1);
+        if (matrix.IsFinite)
+        {
+            Add(content, matrix);
+        }
+        if (Items.Count >= limits.Items && !isLimited)
+        {
+            return false;
+        }
+        _batch.Run(limits.Edges, view == visible ? null : view);
+        return TryAddRows(isLimited);
+    }
+
+    /// <summary>Forgets the frame, but keeps the memory of its lists.</summary>
+    public void Clear()
+    {
+        Items.Clear();
+        Shapes.Clear();
+        Rects.Clear();
+        RowItems.Clear();
+        _rows.Clear();
+        _batch.Clear();
+        Bounds = Rect32.Empty;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Add(in PictureContent content, in Matrix3x2F64 matrix)
+    {
+        foreach (ref readonly var command in content.Commands)
+        {
+            // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
+            if (_commandsLeft == 0 || Items.Count >= limits.Items)
+            {
+                break;
+            }
+            _commandsLeft--;
+            var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
+            if (command.Clip != 0 || command.HasSource)
+            {
+                throw new NotImplementedException();
+            }
+            if (command.Kind < PictureCommandKind.Path)
+            {
+                AddShape(content, command, transform);
+            }
+            else if (command.Kind == PictureCommandKind.Path)
+            {
+                AddPath(content, command, transform);
+            }
+            else if (command.Kind == PictureCommandKind.Picture)
+            {
+                var picture = (Picture)content.Objects[command.Shape];
+                if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _visible).IsEmpty)
+                {
+                    Add(picture.Content, transform);
+                }
+            }
+            else
+            {
+                throw new NotImplementedException();
+            }
+        }
+    }
+
+    private bool IsOutside(RectF64 bounds) => RectF64.Intersect(bounds, _viewRect).IsEmpty;
+
+    [SkipLocalsInit]
+    private void AddShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
+        ShapeFormula formula;
+        bool isFormula;
+        if (command.Kind == PictureCommandKind.Line)
+        {
+            var (from, to) = content.GetLine(command.Shape);
+            isFormula = ShapeFormula.TryCreate(from, to, content.GetStroke(command.Stroke), transform, out formula);
+        }
+        else if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
+        {
+            AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command);
+            return;
+        }
+        else
+        {
+            var rect = content.GetRoundedRect(command.Kind, command.Shape);
+            isFormula = command.Stroke == 0
+                ? ShapeFormula.TryCreate(rect, transform, out formula)
+                : ShapeFormula.TryCreate(rect, content.GetStroke(command.Stroke), transform, out formula);
+        }
+
+        if (isFormula)
+        {
+            AddFormula(formula, content, command);
+        }
+        else
+        {
+            AddShapeAsPath(content, command, transform);
+        }
+    }
+
+    private void AddPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
+        var path = (GeometryPath)content.Objects[command.Shape];
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        if (GetVisible(path.Bounds, stroke, transform) is { IsEmpty: false } visible)
+        {
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, _visible), visible);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddShapeAsPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
+        var (from, to) = content.GetLine(command.Shape);
+        var bounds = command.Kind == PictureCommandKind.Line ? RectF64.FromPoints(from, to) : content.GetRect(command.Shape);
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        if (GetVisible(bounds, stroke, transform) is { IsEmpty: false } visible)
+        {
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, _visible), visible);
+        }
+    }
+
+    // The pixels of a shape or its stroke that are in the view.
+    private Rect32 GetVisible(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform)
+    {
+        bounds = stroke is null ? transform.TransformBounds(bounds) : PathTiler.GetStrokeBounds(bounds, stroke.GetValueOrDefault(), transform);
+        return bounds.IsFinite && !IsOutside(bounds) ? Rect32.Intersect(bounds.RoundOut(), _view) : Rect32.Empty;
+    }
+
+    // A rectangle whose sides are horizontal and vertical, of any size. A side that is outside of the view can be anywhere, so let it be at the
+    // end of the view: then the cells there are covered completely.
+    private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command)
+    {
+        if (IsOutside(rect))
+        {
+            return;
+        }
+        rect = new(rect.Left <= _viewRect.Left ? _viewRect.Left : rect.Left, rect.Top <= _viewRect.Top ? _viewRect.Top : rect.Top,
+            rect.Right >= _viewRect.Right ? _view.Right + TileSize : rect.Right, rect.Bottom >= _viewRect.Bottom ? _view.Bottom + TileSize : rect.Bottom);
+        Rects.Add(rect);
+        AddItem(content, command, CellItemKind.Rect, Rects.Count - 1, Rect32.Intersect(rect.RoundOut(), _view));
+    }
+
+    private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command)
+    {
+        var pixels = Rect32.Intersect(CellShape.GetPixels(formula), _view);
+        if (!pixels.IsEmpty)
+        {
+            Shapes.Add(new(formula.Shape));
+            AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels);
+        }
+    }
+
+    private void AddItem(in PictureContent content, in PictureCommand command, CellItemKind kind, int index, Rect32 pixels)
+    {
+        Bounds = Rect32.Union(Bounds, pixels);
+        Items.Add(new()
+        {
+            Color = GetValues(command.Color),
+            Pixels = pixels,
+            Index = index,
+            Kind = kind,
+            FillRule = kind == CellItemKind.Tiles && command.Kind == PictureCommandKind.Path && command.Stroke == 0 ? command.FillRule : FillRule.NonZero,
+            IsOpaque = content.IsOpaque(command),
+        });
+    }
+
+    // What the cells get, multiplied by the alpha.
+    private Vector4 GetValues(Color color)
+    {
+        if (!_isEncoded && !_isClipped)
+        {
+            return color.ToPremultiplied();
+        }
+        if (color != _lastColor)
+        {
+            _lastColor = color;
+            var values = color.ToLinear();
+            if (_isClipped)
+            {
+                values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
+            }
+            if (_isEncoded)
+            {
+                var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
+                values = new(red, green, blue, values.W);
+            }
+            _lastValues = new(values.AsVector3() * values.W, values.W);
+        }
+        return _lastValues;
+    }
+
+    // Puts each item on top of the rows that it touches.
+    private bool TryAddRows(bool isLimited)
+    {
+        for (var i = 0; i < Items.Count; i++)
+        {
+            ref readonly var item = ref Items.UnsafeGetRefAt(i);
+            int row = (item.Pixels.Top >> TileShift) - FirstRow, end = ((item.Pixels.Bottom + TileSize - 1) >> TileShift) - FirstRow;
+            if (RowItems.Count > limits.RowItems - (end - row))
+            {
+                return isLimited;
+            }
+            if (item.Kind != CellItemKind.Tiles)
+            {
+                for (; row < end; row++)
+                {
+                    AddToRow(row, new() { Item = i });
+                }
+                continue;
+            }
+
+            // The tiles and the spans come row by row.
+            var result = _batch.GetResult(item.Index);
+            if (result.IsLeftOut && !isLimited)
+            {
+                return false;
+            }
+            var tiles = result.Tiles;
+            var spans = result.Spans;
+            var firstRow = (result.Origin.Y >> TileShift) - FirstRow;
+            for (int tile = 0, span = 0; tile < tiles.Length || span < spans.Length;)
+            {
+                row = Math.Min(tile < tiles.Length ? tiles[tile].Row : int.MaxValue, span < spans.Length ? spans[span].Row : int.MaxValue);
+                var (firstTile, firstSpan) = (tile, span);
+                while (tile < tiles.Length && tiles[tile].Row == row)
+                {
+                    tile++;
+                }
+                while (span < spans.Length && spans[span].Row == row)
+                {
+                    span++;
+                }
+                AddToRow(firstRow + row, new() { Item = i, FirstTile = firstTile, TileCount = tile - firstTile, FirstSpan = firstSpan, SpanCount = span - firstSpan });
+            }
+        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddToRow(int row, CellRowItem item)
+    {
+        ref var top = ref _rows.UnsafeGetRefAt(row);
+        item.Next = top;
+        top = RowItems.Count;
+        RowItems.Add(item);
+    }
+}
