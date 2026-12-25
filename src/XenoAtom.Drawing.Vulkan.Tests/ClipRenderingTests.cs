@@ -143,7 +143,7 @@ public sealed class ClipRenderingTests
     [TestMethod]
     public void LargeCorners_CanReachBeyondTheMiddle()
     {
-        // Opposite corners that are both large have no formula together: the clip takes two, and the shape is a path.
+        // Opposite corners that are both large have no formula together: the clip and the shape are a path.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var random = new RandomNumbers(4);
@@ -165,7 +165,7 @@ public sealed class ClipRenderingTests
             {
                 recorder.FillRect(s_view, s_white);
             }
-            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, 0.14, $"Clip {i}");
+            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, error, $"Clip {i}");
         }
 
         SizeF64 Next() => random.Next(0, 1) < 0.5 ? default : new(random.Next(15, 100), random.Next(15, 90));
@@ -250,10 +250,12 @@ public sealed class ClipRenderingTests
             {
                 var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(3) == 0 ? 0.5f : 1);
                 var rect = RectF64.FromPoints(Next(), Next());
-                using var clip = random.NextInt(4) switch
+                using var clip = random.NextInt(6) switch
                 {
                     0 => recorder.Clip(RectF64.FromPoints(Next(), Next())),
                     1 => recorder.Clip(new RoundedRectF64(RectF64.FromPoints(Next(), Next()), random.Next(0, 40))),
+                    2 => recorder.Clip(new PathBuilder().AddPolygon(Next(), Next(), Next()).Build()),
+                    3 => recorder.ClipOut(new RoundedRectF64(RectF64.FromPoints(Next(), Next()), random.Next(0, 40))),
                     _ => default,
                 };
                 switch (random.NextInt(6))

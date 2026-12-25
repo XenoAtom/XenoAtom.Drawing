@@ -316,9 +316,62 @@ public sealed class PictureRecorderTests
         Assert.AreEqual(0, content.GetClip(1).Parent);
         Assert.AreEqual(1, content.GetClip(2).Parent);
         Assert.AreEqual(1, content.GetClip(3).Parent);
-        Assert.AreEqual(PictureCommandKind.UniformRoundedRect, content.GetClip(2).Kind);
+        Assert.AreEqual(PictureCommandKind.UniformRoundedRect, content.GetClip(2).ShapeKind);
         Assert.AreEqual(Matrix3x2F64.CreateScale(2), content.GetTransform(content.GetClip(2).Transform));
         Assert.AreEqual(new RectF64(0, 0, 100, 100), content.GetClip(2).Bounds);
+    }
+
+    [TestMethod]
+    public void PathClips_KeepTheirPathAndRule()
+    {
+        var recorder = new PictureRecorder();
+        var path = new PathBuilder().AddPolygon(new(0, 0), new(10, 0), new(5, 20)).Build();
+        recorder.Clip(path, FillRule.EvenOdd, Matrix3x2F64.CreateScale(2)).Dispose();
+        recorder.ClipOut(path, (FillRule)16).Dispose();
+        recorder.Clip(new PathBuilder().AddRect(new(1, 2, 3, 4)).Build()).Dispose();
+        recorder.ClipOut(new PathBuilder().AddEllipse(new(1, 2, 3, 6)).Build()).Dispose();
+
+        var content = recorder.Content;
+        var clip = content.GetClip(1);
+        Assert.AreEqual((PictureClipKind.Inside, PictureCommandKind.Path, FillRule.EvenOdd), (clip.Kind, clip.ShapeKind, clip.FillRule));
+        Assert.AreSame(path, content.Objects[clip.Shape]);
+        Assert.AreEqual(Matrix3x2F64.CreateScale(2), content.GetTransform(clip.Transform));
+        Assert.AreEqual(new RectF64(0, 0, 20, 40), clip.Bounds);
+        clip = content.GetClip(2);
+        Assert.AreEqual((PictureClipKind.Outside, PictureCommandKind.Path, FillRule.NonZero), (clip.Kind, clip.ShapeKind, clip.FillRule));
+        clip = content.GetClip(3);
+        Assert.AreEqual((PictureClipKind.Inside, PictureCommandKind.Rect), (clip.Kind, clip.ShapeKind));
+        Assert.AreEqual(new RectF64(1, 2, 3, 4), content.GetRect(clip.Shape));
+        clip = content.GetClip(4);
+        Assert.AreEqual((PictureClipKind.Outside, PictureCommandKind.UniformRoundedRect), (clip.Kind, clip.ShapeKind));
+        Assert.AreEqual(new RoundedRectF64(new(1, 2, 3, 6), new SizeF64(1, 2)), content.GetRoundedRect(clip.ShapeKind, clip.Shape));
+    }
+
+    [TestMethod]
+    public void ClipOut_HidesNothingIfItsShapeIsEmpty()
+    {
+        var recorder = new PictureRecorder();
+        var broken = new PathBuilder().AddPolygon(new(0, 0), new(10, 0), new(double.NaN, 20)).Build();
+        RecordingScope[] scopes = [recorder.ClipOut(default(RectF64)), recorder.ClipOut(broken), recorder.ClipOut(s_rect, Matrix3x2F64.CreateScale(double.NaN)), recorder.ClipOut(s_rect)];
+        recorder.FillRect(s_rect, Colors.Red);
+        Assert.AreEqual(s_rect, recorder.Bounds);
+        for (var i = 1; i <= 3; i++)
+        {
+            Assert.AreEqual(PictureClipKind.None, recorder.Content.GetClip(i).Kind);
+        }
+        Assert.AreEqual(PictureClipKind.Outside, recorder.Content.GetClip(4).Kind);
+
+        // Its bounds are the ones of the clip around it.
+        scopes[0].Dispose();
+        using (recorder.Clip(new RectF64(0, 0, 60, 60)))
+        using (recorder.ClipOut(new RectF64(1000, 0, 2000, 10)))
+        {
+            Assert.AreEqual(new RectF64(0, 0, 60, 60), recorder.Content.GetClip(6).Bounds);
+        }
+        recorder.Clear();
+        recorder.Clip(broken);
+        recorder.FillRect(s_rect, Colors.Red);
+        Assert.IsTrue(recorder.IsEmpty);
     }
 
     [TestMethod]
@@ -375,6 +428,8 @@ public sealed class PictureRecorderTests
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Stroke(null!, new(1), Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawGlyphs(null!, Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Clip(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.ClipOut(null!));
     }
 
     [TestMethod]

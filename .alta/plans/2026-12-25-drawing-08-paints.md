@@ -120,7 +120,7 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
 - [x] Gradients, with golden images of the reference and a comparison with Skia.
 - [x] Dithering of gradients against bands on targets with 8 bits.
-- [ ] Clips by a path, with the case of the shared edge first as a test.
+- [x] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
 - [ ] Blend modes and masks, each with half-covered edges.
@@ -204,6 +204,15 @@ What the early exit gives, in ms of the GPU for a frame, the old shader → the 
 | Without a depth | 0.657 → 0.601 | 0.383 → 0.326 | 0.533 → 0.482 | 0.295 → 0.215 |
 
 All gradients take 14 to 26 % less time for each pixel. Up to 2 % more in small shapes with a depth is a good price for that.
+
+### Clips by a path
+
+- **A clip has tiles like a path**, and a grid over its bounds inside of the clip around it. For each square of 16 × 16 pixels, the grid says whether it is hidden, inside, or cut by edges. It lies behind the edges in the same buffer, so a frame in which nothing changes uploads nothing.
+- **The CPU compares each draw with the grid.** What is hidden is dropped, what is completely inside gets the clip around it, and only the rest looks at two outlines in the shader. A text that is inside keeps its images, and of one that is cut only the glyphs at the edge get tiles.
+- **Two edges in one pixel:** both areas $a$ and $b$ are exact, and the 16 samples only say which part of the one is in the other. With $n_a$ and $n_b$ samples in each and $n$ in both, the area is $\frac{(1-a)\,a\,n/n_a + (1-b)\,b\,n/n_b}{(1-a) + (1-b)}$, never less than $a + b - 1$ and never more than the smaller one. For the same edge this is exact, and when one of them gets to 1, the result gets to the other one without a jump.
+- **Lines and corners that no sample hits:** if that is so for both, the smaller area counts, because it is nearly always the same corner twice. If it is so for one, the product counts.
+- **`ClipOut` takes away the same number** that `Clip` leaves. So both parts of a shape are together the shape, up to the 8 bits of the atlas.
+- **Limits:** a clip by a path counts as one of the 64 clips in each other. All new grids of a frame have 32 MB, which is 4 million squares. What needs more is not drawn.
 
 ## Not in this plan
 

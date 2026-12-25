@@ -58,6 +58,8 @@ The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, 
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 
+A clip by a path has tiles of its own, which stay in the same way. What is drawn in it is compared with them before it goes to the GPU: what is outside costs nothing there, and what is completely inside costs as much as without the clip.
+
 **Images.** The first frame with a `Bitmap` copies its pixels to the GPU, which converts them and makes the smaller copies for `LinearMipmap`. This takes 1.4 ms for 1,024 icons of 64 × 64 pixels, and about 10 ms for a photo of 4096 × 4096, on an Apple M4 Pro. Later frames find the image if the `Bitmap` object is the same, whatever else has changed. Of a `WritableBitmap`, only the area that has changed is copied.
 
 - Images with up to 256 pixels in each direction share textures, and larger ones have a texture each. One draw call can have many textures, so a frame with many different images still needs very few.
@@ -134,7 +136,7 @@ An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The cove
 
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.
 - Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
-- Where the edge of a shape and the edge of a rounded or turned clip meet in one pixel, 16 samples decide. A clip that is a straight rectangle is exact.
+- Where the edge of a shape and the edge of a clip meet in one pixel, 16 samples say how much of the one is in the other. Their mean error is 0.02, and the largest 0.13. A clip that is a straight rectangle is exact, and so is a shape in a clip with the same path and matrix.
 
 Two shapes that share an edge are blended one after the other, as in every renderer that does not keep samples: a little of the background shines through between them. Draw one shape a little below the other, or put both into one path.
 
@@ -144,7 +146,8 @@ Shapes and numbers never make `Render` throw. Only an image that is not there do
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
-- What is in more than 64 clips with round corners, or with a transform that turns them, is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely between the corners of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
+- What is in more than 64 clips that are not straight rectangles is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely inside of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
+- A clip by a path needs 8 bytes for each square of 16 × 16 pixels in its bounds, also for the empty ones. If all new ones of a frame need more than 32 MB, what is in the last ones is not drawn in this frame.
 - A frame has at most as many gradients and images as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
 - An image that is larger than a texture of the device can be is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384.
 - An image is not drawn if the GPU has no memory for it. The next frame tries again.

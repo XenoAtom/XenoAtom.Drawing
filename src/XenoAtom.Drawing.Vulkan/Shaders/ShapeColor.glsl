@@ -123,6 +123,8 @@ uint GetMaskOfShape(Shape shape, Box box)
     return ToMask(isInside[0], isInside[1], isInside[2], isInside[3]);
 }
 
+#include "ClipCoverage.glsl"
+
 // The share of the pixel that the shape and its clips leave. For text with subpixels, each color has another factor.
 float GetCoverage(vec4 color, inout vec3 coverageOfColors)
 {
@@ -194,32 +196,36 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
     // A byte has no mask. Multiply it by the intersection of the clips, not by each clip separately.
     share *= coverageOfByte;
 
-    // The clips that are formulas. Where one cuts a pixel that is only partly covered, the samples say what is left of both.
+    // Where a clip cuts a pixel that is only partly covered, the samples say what is left of both.
     uint mask = 0xFFFFu;
     bool hasMask = false;
     uint firstClip = None;
     for (uint i = InClipShape; i != None; i = Shapes[i].Next)
     {
-        float visible = GetCoverageOfShape(Shapes[i], box);
+        float visible = GetCoverageOfClip(i, ivec2(pixel), box, share);
         if (IsPart(visible) && IsPart(coverage))
         {
             if (!hasMask)
             {
                 hasMask = true;
-                uint first = firstClip != None ? firstClip : kind >= KindShape ? InTile.z : None;
-                if (first != None)
+                if (firstClip != None)
                 {
-                    mask = GetMaskOfShape(Shapes[first], box);
+                    mask = GetMaskOfClip(firstClip, ivec2(pixel), box);
+                }
+                else if (kind >= KindShape)
+                {
+                    mask = GetMaskOfShape(Shapes[InTile.z], box);
                 }
                 else if (kind == KindEdges)
                 {
-                    ivec4 windings[4];
-                    GetWindings(GetWinding(InTile.y), InTile.z, (InTile.y >> 16) & 0xFFu, tileBox, windings);
-                    mask = GetMask(windings, ((InTile.y >> 24) & FlagEvenOdd) != 0);
+                    mask = GetMaskOfEdges(InTile.y, InTile.z, tileBox);
                 }
             }
-            mask &= GetMaskOfShape(Shapes[i], box);
-            coverage = min(coverage, float(bitCount(mask)) / 16);
+            uint clipMask = GetMaskOfClip(i, ivec2(pixel), box);
+            coverage = (Shapes[i].Tiles != None && (Shapes[i].Tiles & 1u) != 0)
+                ? coverage - GetIntersection(coverage, 1 - visible, mask, ~clipMask & 0xFFFFu)
+                : GetIntersection(coverage, visible, mask, clipMask);
+            mask &= clipMask;
         }
         else
         {

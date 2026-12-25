@@ -156,6 +156,142 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PathClip_NeedsTheGpuOnlyAtItsOutline(bool isOut)
+    {
+        // A large opaque rectangle in a large clip: most of it can hide what is below, and only the tiles at the outline look at the clip.
+        var recorder = new PictureRecorder();
+        var path = new PathBuilder().AddPolygon(new(50, 20), new(450, 60), new(400, 380), new(20, 300)).Build();
+        using (isOut ? recorder.ClipOut(path) : recorder.Clip(path))
+        {
+            recorder.FillRect(s_view, Colors.Red);
+        }
+        var cache = new TileCache(new());
+        var builder = new FrameBuilder(cache);
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: true);
+        Assert.AreEqual(2, builder.Draws.Count);
+        var (solidArea, cutArea) = (0, 0);
+        foreach (ref readonly var instance in builder.Solids.AsSpan())
+        {
+            Assert.AreEqual(1, instance.DrawIndex);
+            solidArea += GetArea(instance);
+        }
+        foreach (ref readonly var instance in builder.Instances.AsSpan())
+        {
+            Assert.AreEqual(0, instance.DrawIndex);
+            cutArea += GetArea(instance);
+        }
+        var area = 119_000; // Of the polygon, a bit less than it is
+        Assert.IsGreaterThan((isOut ? s_view.Width * s_view.Height - 125_000 : area) * 7 / 10, solidArea);
+        Assert.IsLessThan(35_000, cutArea);
+
+        // The grid stays on the GPU.
+        cache.OnUploaded();
+        cache.BeginFrame();
+        builder.Build(recorder.Content, Matrix3x2F64.CreateTranslation(3, 0), s_view, hasDepth: true);
+        Assert.AreEqual(0, cache.NewEdges.Length);
+
+        static int GetArea(in GpuInstance instance) => (int)(instance.Data & 0xFFFF) * (int)(instance.Data >> 16);
+    }
+
+    [TestMethod]
+    public void ShapesInsideOfAPathClip_DoNotNeedIt()
+    {
+        var recorder = new PictureRecorder();
+        var path = new PathBuilder().AddPolygon(new(50, 20), new(450, 60), new(400, 380), new(20, 300)).Build();
+        using (recorder.Clip(path))
+        {
+            recorder.FillRect(new(200, 100, 230, 130), Colors.Red);
+            recorder.Fill(s_paths[0], Colors.Red, Matrix3x2F64.CreateTranslation(150, 150));
+            recorder.FillEllipse(new(0, 0, 25, 25), Colors.Red); // Hidden
+            using (recorder.Clip(new RoundedRectF64(new(200, 200, 300, 300), 20)))
+            {
+                recorder.FillRect(new(0, 0, 500, 400), Colors.Red);
+            }
+            using (recorder.Clip(new RectF64(0, 0, 25, 25)))
+            {
+                recorder.FillRect(new(0, 0, 500, 400), Colors.Red);
+            }
+        }
+        var builder = new FrameBuilder(new TileCache(new()));
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        foreach (ref readonly var instance in builder.Instances.AsSpan())
+        {
+            for (var shape = builder.Clips[(int)builder.Draws[instance.DrawIndex].Clip].Shape; shape != GpuShape.None; shape = builder.Shapes[(int)shape].Next)
+            {
+                Assert.AreEqual(GpuShape.None, builder.Shapes[(int)shape].Tiles);
+            }
+        }
+        Assert.AreNotEqual(0, builder.Instances.Count);
+    }
+
+    [TestMethod]
+    public void PathClips_HaveALimitInCopiesOfAPicture()
+    {
+        // In the bounds of the path, but in none of its tiles. Two to the power of 40 copies would never end.
+        var path = new PathBuilder().AddPolygon(new(0, 0), new(500, 0), new(500, 20), new(20, 20), new(20, 400), new(0, 400)).Build();
+        foreach (var isNewClip in new[] { false, true })
+        {
+            var recorder = new PictureRecorder();
+            using (isNewClip ? recorder.Clip(path) : default)
+            {
+                recorder.FillRect(new(100, 100, 400, 390), Colors.Red);
+                recorder.Fill(s_paths[0], Colors.Red, Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(100, 100));
+            }
+            var picture = recorder.Finish();
+            for (var i = 0; i < 40; i++)
+            {
+                recorder.Draw(picture);
+                recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0.25, 0));
+                picture = recorder.Finish();
+            }
+            using (isNewClip ? default : recorder.Clip(path))
+            {
+                recorder.Draw(picture);
+            }
+            var builder = new FrameBuilder(new TileCache(new()), 1 << 20);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(0, builder.Instances.Count);
+        }
+    }
+
+    [TestMethod]
+    public void MoreCellsThanTheLimit_HideEverything()
+    {
+        // Each clip is as large as the view, and none is like another. Four of them have as many cells as a frame can make.
+        var view = new Rect32(0, 0, 16384, 16384);
+        var cache = new TileCache(new());
+        var builder = new FrameBuilder(cache);
+        foreach (var isOut in new[] { false, true })
+        {
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < 6; i++)
+            {
+                var path = new PathBuilder().AddPolygon(new(i, 0), new(16384, 0), new(16384, 16384)).Build();
+                using (isOut ? recorder.ClipOut(path) : recorder.Clip(path))
+                {
+                    recorder.FillRect(new(0, 0, 16384, 16384), Colors.Red);
+                }
+            }
+            cache.Clear();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: false);
+            var draws = new HashSet<int>();
+            foreach (ref readonly var instance in builder.Instances.AsSpan())
+            {
+                draws.Add(instance.DrawIndex / 2);
+            }
+            Assert.IsTrue(draws.SetEquals([0, 1, 2, 3]), string.Join(", ", draws));
+
+            // The next frame tries the others again.
+            cache.OnUploaded();
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: false);
+            Assert.AreEqual(12, builder.Draws.Count);
+        }
+    }
+
+    [TestMethod]
     public void Glyphs_CountAsCommands()
     {
         // Most of the glyphs are empty, but somebody has to look at them. The frame has room for 32 draws.
@@ -182,6 +318,32 @@ public sealed class FrameBuilderTests
         recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(1, builder.Draws.Count);
+    }
+
+    [TestMethod]
+    public void TextInsideOfPathClip_PaysNothingForIt()
+    {
+        var cache = new TileCache(new());
+        cache.ResetAtlas(1 << 14);
+        var builder = new FrameBuilder(cache);
+        var run = new GlyphRun(s_font, 12, [0, 0, 0], [new(20, 40), new(30, 40), new(40, 40)]);
+        var clip = new PathBuilder().AddPolygon([new(-900, -500), new(900, -500), new(0, 900)]).Build();
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Clip(clip))
+            {
+                recorder.DrawGlyphs(run, Colors.Red);
+            }
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(3, builder.Instances.Count);
+            foreach (var instance in builder.Instances)
+            {
+                Assert.AreEqual((uint)GpuInstanceKind.Glyph, instance.Draw >> 24);
+                Assert.AreEqual(GpuShape.None, builder.Clips[(int)builder.Draws[(int)(instance.Draw & 0xFFFFFF)].Clip].Shape);
+            }
+        }
     }
 
     [TestMethod]
@@ -437,6 +599,12 @@ public sealed class FrameBuilderTests
             }
             var path = s_paths[random.NextInt(s_paths.Length)];
             var matrix = Matrix3x2F64.CreateScale(random.NextInt(2) == 0 ? 1 : 1 + frame * 0.01) * Matrix3x2F64.CreateTranslation(random.NextInt(400), random.NextInt(300));
+            using var outerClip = random.NextInt(6) switch
+            {
+                0 => recorder.Clip(s_paths[random.NextInt(s_paths.Length)], Matrix3x2F64.CreateScale(4)),
+                1 => recorder.ClipOut(path, matrix),
+                _ => default,
+            };
             using var clip = random.NextInt(4) switch
             {
                 0 => recorder.Clip(new RectF64(100, 50, 300, 250)),
