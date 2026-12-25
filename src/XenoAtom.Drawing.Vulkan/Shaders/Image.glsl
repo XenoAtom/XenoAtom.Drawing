@@ -16,6 +16,9 @@ const uint TileMirror = 2;
 const uint TileNone = 3;
 const uint TileMask = 0x0F000F00u;
 
+// The texture unit rounds a place to 1/256 of a pixel, and the division by the size of the texture before that is not exact.
+const float MaxPlaceError = 1.0 / 64;
+
 // The numbers can be negative, or larger than their alpha.
 const uint FlagExtendedRange = 1u << 28;
 
@@ -101,10 +104,12 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
 {
     ImageLevel level = GetImageLevel(image, isNext);
     place *= vec2(level.Size) / vec2(UnpackPair(image.Size));
-    if ((image.Flags & TileMask) == 0)
+
+    // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
+    // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote.
+    if ((image.Flags & TileMask) == 0 && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
     {
-        place = level.Place + clamp(place, level.First + 0.5, level.End - 0.5);
-        return textureLod(TEXTURE(image.Texture), place / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
+        return textureLod(TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
     }
     place -= 0.5;
     vec2 share = fract(place);
