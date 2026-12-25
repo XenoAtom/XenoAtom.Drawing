@@ -117,6 +117,7 @@ internal static class SceneStudy
     {
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
+        Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         var scenes = Scene.CreateAll().Where(scene => names.Length == 0 || names.Contains(scene.Name)).ToArray();
         Console.WriteLine($"| Time of the GPU in ms | {string.Join(" | ", scenes.Select(scene => scene.Name))} |");
         Console.WriteLine($"|---|{string.Concat(scenes.Select(_ => "--:|"))}");
@@ -128,10 +129,10 @@ internal static class SceneStudy
                 scene.Load(renderer.Canvas);
                 var picture = renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
                 var times = new List<double>();
-                for (var i = 0; i < 500; i++)
+                for (var i = 0; i < 100; i++)
                 {
-                    renderer.Submit(picture, isChanged ? Matrix3x2F64.CreateScale(0.95 + i % 250 * 0.0002) : Matrix3x2F64.Identity);
-                    renderer.Wait();
+                    var matrix = isChanged ? Matrix3x2F64.CreateScale(0.95 + i * 0.0005) : Matrix3x2F64.Identity;
+                    renderer.MeasureGpuTime(() => renderer.Submit(picture, matrix));
                     times.Add(renderer.GetGpuTime());
                 }
                 times.Sort();
