@@ -12,9 +12,10 @@ namespace XenoAtom.Drawing;
 /// The tiles only depend on the shape and on where it is within a pixel: moved by whole pixels, the same shape gives the same tiles with
 /// another origin, as long as the view does not cut it.
 /// </remarks>
-internal sealed class PathTiler
+/// <param name="maxEdgesPerTile">A tile with more edges gets the coverage of its pixels in place of them.</param>
+internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTile)
 {
-    private readonly TileBuilder _builder = new();
+    private readonly TileBuilder _builder = new(maxEdgesPerTile);
 
     /// <summary>Makes the tiles of the inside of a path.</summary>
     /// <param name="path">The path.</param>

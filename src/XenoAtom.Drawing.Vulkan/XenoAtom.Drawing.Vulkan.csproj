@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <RootNamespace>XenoAtom.Drawing.Vulkan</RootNamespace>
+    <Description>Draws the pictures of XenoAtom.Drawing on the GPU with Vulkan, through XenoAtom.Graphics.</Description>
+    <PackageTags>graphics;2d;vector;drawing;path;gpu;vulkan;renderer</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="XenoAtom.Collections" />
+    <PackageReference Include="XenoAtom.Graphics" />
+    <PackageReference Include="XenoAtom.ShaderCompiler.Build">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
+  </ItemGroup>
+</Project>

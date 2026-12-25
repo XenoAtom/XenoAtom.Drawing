@@ -28,7 +28,8 @@ namespace XenoAtom.Drawing;
 /// the right and a row at the bottom whose content nobody needs. One thread at a time can use a builder.
 /// </para>
 /// </remarks>
-internal sealed class TileBuilder
+/// <param name="maxEdgesPerTile">A tile with more edges gets its coverage here, at most <see cref="MaxEdgesPerTile"/>.</param>
+internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTile)
 {
     /// <summary>The width and the height of a tile in pixels.</summary>
     public const int TileSize = 16;
@@ -36,7 +37,7 @@ internal sealed class TileBuilder
     /// <summary>The number of units in a pixel.</summary>
     public const int UnitsPerPixel = 1 << UnitShift;
 
-    /// <summary>The largest number of edges that a shader has to read for a pixel. A tile with more gets its coverage here.</summary>
+    /// <summary>The largest number of edges that a shader has to read for a pixel.</summary>
     public const int MaxEdgesPerTile = 255;
 
     /// <summary>The largest number of edges of a shape in the view, also counted once for each tile that they cross. One with more is not drawn.</summary>
@@ -208,7 +209,7 @@ internal sealed class TileBuilder
 
                 var next = (uint)localX | ((uint)localY << 16);
                 Unsafe.Add(ref edges, count) = last | ((ulong)next << 32);
-                count += (next ^ last) > 0xFFFF ? 1 : 0; // One without a height covers nothing
+                count += IsEdge(last, next) ? 1 : 0;
                 directions |= GetDirection(localX - (int)(last & 0xFFFF), localY - (int)(last >> 16));
                 last = next;
                 point = ref Unsafe.Add(ref point, 1);
@@ -482,7 +483,7 @@ internal sealed class TileBuilder
 
         // One curve through the tile that never turns back has two sides, and nothing overlaps.
         var flags = isConvex || (single.Previous == 0 && single.IsSimple) ? TileFlags.None : TileFlags.MayOverlap;
-        if (count > MaxEdgesPerTile)
+        if (count > maxEdgesPerTile)
         {
             TileCoverage.Replace(result, first, winding, fillRule, flags);
             (count, flags, winding) = (0, TileFlags.HasCoverage, 0);
@@ -553,7 +554,7 @@ internal sealed class TileBuilder
             // Along the whole left side: the tile has it in its winding number.
             _run.Closed += next == 0 ? -1 : 1;
         }
-        else if ((next ^ _last) > 0xFFFF)
+        else if (IsEdge(_last, next))
         {
             _edges.Add(_last | ((ulong)next << 32));
         }
@@ -596,6 +597,10 @@ internal sealed class TileBuilder
             _edges.Add((y << 16) | ((ulong)TileUnits << 48));
         }
     }
+
+    // A horizontal line covers nothing, but it can divide a pixel, except along its border.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsEdge(uint from, uint to) => (to ^ from) > 0xFFFF || (to != from && (to & ((UnitsPerPixel - 1) << 16)) != 0);
 
     // A bit for each quarter of the circle.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
