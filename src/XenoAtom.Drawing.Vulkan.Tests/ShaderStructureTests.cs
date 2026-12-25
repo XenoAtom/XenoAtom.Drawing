@@ -1,0 +1,75 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Compares the structures in C# with the ones in the compiled shaders.</summary>
+[TestClass]
+public sealed class ShaderStructureTests
+{
+    [TestMethod]
+    public void Structures_AreTheSameInTheShaders()
+    {
+        var vertex = ReadBuffers(CompiledShaders.Shaders.Shape_vert);
+        Check<GpuInstance>(vertex[0]);
+        Check<GpuDraw>(vertex[1]);
+        Check<GpuClip>(vertex[2]);
+        var fragment = ReadBuffers(CompiledShaders.Shaders.Shape_frag);
+        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[3].Stride);
+    }
+
+    private static void Check<T>((int Stride, int[] Offsets) buffer) where T : unmanaged
+    {
+        Assert.AreEqual(Unsafe.SizeOf<T>(), buffer.Stride, $"The size of {typeof(T).Name}");
+
+        // A vector in the shader can be several fields here.
+        var offsets = typeof(T).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Select(field => (int)Marshal.OffsetOf<T>(field.Name)).ToArray();
+        CollectionAssert.IsSubsetOf(buffer.Offsets, offsets, $"{typeof(T).Name}: {string.Join(", ", buffer.Offsets)} in the shader, {string.Join(", ", offsets)} in C#");
+        Assert.IsNotEmpty(buffer.Offsets);
+    }
+
+    // For each binding, the distance between two elements of its array, and where the members of an element are.
+    private static Dictionary<int, (int Stride, int[] Offsets)> ReadBuffers(ReadOnlySpan<byte> code)
+    {
+        const int OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpVariable = 59, OpDecorate = 71, OpMemberDecorate = 72;
+        const int DecorationArrayStride = 6, DecorationBinding = 33, DecorationOffset = 35;
+        var types = new Dictionary<int, int[]>();
+        var variables = new Dictionary<int, int>();
+        var (strides, bindings, offsets) = (new Dictionary<int, int>(), new Dictionary<int, int>(), new Dictionary<int, SortedDictionary<int, int>>());
+        var words = MemoryMarshal.Cast<byte, int>(code);
+        for (var i = 5; i < words.Length; i += words[i] >> 16)
+        {
+            var arguments = words.Slice(i + 1, (words[i] >> 16) - 1);
+            switch (words[i] & 0xFFFF)
+            {
+                case OpTypeRuntimeArray or OpTypeStruct:
+                    types[arguments[0]] = arguments[1..].ToArray();
+                    break;
+                case OpTypePointer:
+                    types[arguments[0]] = [arguments[2]];
+                    break;
+                case OpVariable:
+                    variables[arguments[1]] = arguments[0];
+                    break;
+                case OpDecorate when arguments[1] == DecorationArrayStride:
+                    strides[arguments[0]] = arguments[2];
+                    break;
+                case OpDecorate when arguments[1] == DecorationBinding:
+                    bindings[arguments[0]] = arguments[2];
+                    break;
+                case OpMemberDecorate when arguments[2] == DecorationOffset:
+                    offsets.TryAdd(arguments[0], []);
+                    offsets[arguments[0]][arguments[1]] = arguments[3];
+                    break;
+            }
+        }
+
+        // A variable points to a block, whose only member is an array of the elements.
+        return bindings.ToDictionary(binding => binding.Value, binding =>
+        {
+            var array = types[types[variables[binding.Key]][0]][0];
+            return (strides[array], offsets.TryGetValue(types[array][0], out var members) ? members.Values.ToArray() : []);
+        });
+    }
+}

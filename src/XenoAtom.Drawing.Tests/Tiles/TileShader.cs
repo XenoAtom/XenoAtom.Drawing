@@ -49,14 +49,18 @@ internal static class TileShader
 
         var edges = tiles.Edges.AsSpan().Slice(tile.FirstEdge, tile.EdgeCount);
         var area = (float)tile.Winding;
-        var count = 0;
+        var (count, mayOverlap, last) = (0, false, default(TileEdge));
         foreach (var edge in edges)
         {
-            var part = GetArea(edge, x, y);
-            area += part;
-            count += part is not 0 and not 1 and not -1 ? 1 : 0;
+            area += GetArea(edge, x, y, out var isInside);
+            if (isInside)
+            {
+                mayOverlap = count > 1 || (count == 1 && (edge.X0 != last.X1 || edge.Y0 != last.Y1));
+                last = edge;
+                count++;
+            }
         }
-        if ((tile.Flags & TileFlags.MayOverlap) != 0 && count > 1)
+        if ((tile.Flags & TileFlags.MayOverlap) != 0 && mayOverlap)
         {
             var (min, max, inside) = (int.MaxValue, int.MinValue, 0);
             for (var i = 0; i < TileCoverage.SampleCount; i++)
@@ -79,7 +83,7 @@ internal static class TileShader
     }
 
     // The area at the right of an edge, with the sign of its direction.
-    private static float GetArea(TileEdge edge, int x, int y)
+    private static float GetArea(TileEdge edge, int x, int y, out bool isInside)
     {
         var (x0, y0, x1, y1) = ToPixels(edge);
         x0 -= x;
@@ -89,10 +93,12 @@ internal static class TileShader
         float start = Math.Clamp(y0, 0, 1), end = Math.Clamp(y1, 0, 1);
         if (start == end)
         {
+            isInside = start is > 0 and < 1 && Math.Min(x0, x1) < 1 && Math.Max(x0, x1) > 0;
             return 0;
         }
         float slope = (x1 - x0) / (y1 - y0), startX = start == y0 ? x0 : x0 + (start - y0) * slope, endX = end == y1 ? x1 : x0 + (end - y0) * slope;
         float left = Math.Min(startX, endX), right = Math.Max(startX, endX), width = right - left;
+        isInside = left < 1 && right > 0;
         float first = Math.Clamp(left, 0, 1), last = Math.Clamp(right, 0, 1);
         var share = width < 1e-4f
             ? Math.Clamp(1 - 0.5f * (left + right), 0, 1)

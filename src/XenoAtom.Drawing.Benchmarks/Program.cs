@@ -3,12 +3,20 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using Perfolizer.Horology;
 using XenoAtom.Drawing.Benchmarks.Layouts;
+using XenoAtom.Drawing.Benchmarks.Rendering;
 
 // dotnet run -c Release -- layouts          the study of the layouts
+// dotnet run -c Release -- coverage         the study of the ways to get coverage on the GPU
 // dotnet run -c Release -- --filter *Rect*  benchmarks
 if (args is ["layouts", .. var rest])
 {
     LayoutStudy.Run(rest);
+    return;
+}
+
+if (args is ["coverage"])
+{
+    CoverageStudy.Run();
     return;
 }
 

@@ -132,6 +132,17 @@ public sealed class PathTilerTests
     [TestMethod]
     [DataRow(FillRule.NonZero)]
     [DataRow(FillRule.EvenOdd)]
+    public void RectsWithEdgesInTheSamePixels(FillRule fillRule)
+    {
+        // Horizontal edges cover nothing, but the samples must know that they are there.
+        var path = new PathBuilder().AddRect(new(5.2, 10.3, 90.4, 70.8)).AddRect(new(20.5, 10.6, 95.1, 70.2)).Build();
+        CheckExact(path, fillRule, Matrix3x2F64.Identity, "Rects", SampleError);
+        Assert.AreEqual(fillRule == FillRule.NonZero ? 0.7 : 0.3, Draw(path, fillRule, Matrix3x2F64.Identity, s_view)[50, 10], SampleError / 2);
+    }
+
+    [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
     public void PathsThatLeaveTheView_AreExact(FillRule fillRule)
     {
         // Beyond each side, with contours that go around the view too.
@@ -247,7 +258,6 @@ public sealed class PathTilerTests
             {
                 edges[edge] = new(Next(), Next(), Next(), Next());
             }
-            edges = [.. edges.Where(edge => edge.Y0 != edge.Y1)];
             ushort Next() => (ushort)(random.NextInt(32768 / step + 1) * step);
 
             foreach (var flags in new[] { TileFlags.None, TileFlags.MayOverlap })
@@ -390,7 +400,7 @@ public sealed class PathTilerTests
             {
                 foreach (var edge in _tiles.Edges.AsSpan().Slice(tile.FirstEdge, count))
                 {
-                    Assert.IsTrue(edge.X0 <= 32768 && edge.Y0 <= 32768 && edge.X1 <= 32768 && edge.Y1 <= 32768 && edge.Y0 != edge.Y1);
+                    Assert.IsTrue(edge.X0 <= 32768 && edge.Y0 <= 32768 && edge.X1 <= 32768 && edge.Y1 <= 32768);
                 }
             }
         }

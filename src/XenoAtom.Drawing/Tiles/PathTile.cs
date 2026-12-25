@@ -27,8 +27,7 @@ internal enum TileFlags : ushort
     None = 0,
 
     /// <summary>
-    /// Contours may overlap in this tile. A pixel with more than one edge needs a look at its samples: the area alone could count a place
-    /// twice.
+    /// Contours may overlap in this tile. A pixel with several edges needs a look at its samples: the area alone could count a place twice.
     /// </summary>
     MayOverlap = 1,
 

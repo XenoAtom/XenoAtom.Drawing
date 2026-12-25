@@ -8,6 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The renderers read what a picture contains, and share the tiles. Their packages need this one in the same version. -->
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Tests" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
   </ItemGroup>

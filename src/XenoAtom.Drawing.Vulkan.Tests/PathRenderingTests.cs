@@ -1,0 +1,142 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests.Tiles;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Compares what the GPU draws with the exact coverage, and with the version of the shader in C#.</summary>
+[TestClass]
+public sealed class PathRenderingTests
+{
+    private const int Width = 200;
+    private const int Height = 150;
+
+    // One step of a color with 8 bits.
+    private const double AreaError = 1 / 255.0;
+
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+
+    [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
+    public void PathsWithoutOverlaps_AreExact(FillRule fillRule)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(1);
+        for (var i = 0; i < 20; i++)
+        {
+            // A ring, which can leave the view. With both rules, the inner one is a hole.
+            var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
+            double radius = random.Next(1, 120), hole = radius * random.Next(0.2, 0.8);
+            var path = new PathBuilder()
+                .AddEllipse(new(center.X - radius, center.Y - radius, center.X + radius, center.Y + radius))
+                .AddPolygon(new(center.X - hole, center.Y), new(center.X, center.Y + hole), new(center.X + hole, center.Y), new(center.X, center.Y - hole))
+                .Build();
+            var recorder = new PictureRecorder();
+            recorder.Fill(path, fillRule, Color.FromLinear(1, 0.5f, 0.25f, 0.5f));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Check(pixels, new Vector4(0.5f, 0.25f, 0.125f, 0.5f), DrawReference(path, fillRule), AreaError, $"Path {i}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
+    public void PathsThatCrossThemselves_AreTheSameAsInCSharp(FillRule fillRule)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(2);
+        var differences = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            var builder = new PathBuilder().MoveTo(Next());
+            for (var line = 0; line < 14; line++)
+            {
+                builder.LineTo(Next());
+            }
+            var path = builder.Build();
+            var recorder = new PictureRecorder();
+            recorder.Fill(path, fillRule, Color.FromLinear(1, 1, 1));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+
+            var tiles = new TileList();
+            Assert.IsTrue(new PathTiler().TryAdd(path, fillRule, Matrix3x2F64.Identity, s_view, tiles, out var origin));
+            var expected = TileShader.Draw(tiles, fillRule, origin, s_view);
+
+            // A sample that is on an edge up to rounding errors can have another result.
+            Check(pixels, Vector4.One, expected, 1 / 16.0 + 1e-4, $"Path {i}");
+            differences += pixels.Index().Count(pixel => Math.Abs(pixel.Item.X - expected[pixel.Index % Width, pixel.Index / Width]) > 1e-3);
+        }
+        Assert.IsLessThan(20, differences);
+
+        PointF64 Next() => new(random.Next(-20, Width + 20), random.Next(-20, Height + 20));
+    }
+
+    [TestMethod]
+    public void TileWithManyEdges_IsDrawnFromItsCoverage()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var points = new PointF64[1000];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var (sin, cos) = Math.SinCos(i * Math.Tau / points.Length);
+            points[i] = new(70 + cos * (50 + i % 2 * 0.5), 70 + sin * (50 + i % 2 * 0.5));
+        }
+
+        // Small, so that a tile has many of them.
+        var path = new PathBuilder().AddPolygon(points).Build().Transform(Matrix3x2F64.CreateScale(0.1));
+        var recorder = new PictureRecorder();
+        recorder.Fill(path, Color.FromLinear(1, 1, 1));
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Check(pixels, Vector4.One, DrawReference(path, FillRule.NonZero), AreaError, "Path");
+    }
+
+    [TestMethod]
+    public void Pictures_AreDrawnWithTheirMatrices()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var path = new PathBuilder().MoveTo(new(0, 0)).QuadraticTo(new(15, 0), new(12, 7)).LineTo(new(3, 6)).Build();
+        var recorder = new PictureRecorder();
+        recorder.Fill(path, Color.FromLinear(1, 1, 1), Matrix3x2F64.CreateTranslation(1, 2));
+        var inner = recorder.Finish();
+        recorder.Draw(inner, Matrix3x2F64.CreateRotation(0.3));
+        var picture = recorder.Finish();
+
+        var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(5) * Matrix3x2F64.CreateTranslation(30, 10) };
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+        var matrix = Matrix3x2F64.CreateTranslation(1, 2) * Matrix3x2F64.CreateRotation(0.3) * options.Transform;
+        Check(pixels, Vector4.One, DrawReference(path, FillRule.NonZero, matrix), AreaError, "Picture");
+    }
+
+    [TestMethod]
+    public void EmptyPicture_DrawsNothing()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, Picture.Empty, default), new(0.25f, 0.5f, 0.75f, 1));
+        Assert.IsTrue(pixels.All(pixel => pixel == new Vector4(0.25f, 0.5f, 0.75f, 1)));
+    }
+
+    private static CoverageMap DrawReference(GeometryPath path, FillRule fillRule) => DrawReference(path, fillRule, Matrix3x2F64.Identity);
+
+    private static CoverageMap DrawReference(GeometryPath path, FillRule fillRule, in Matrix3x2F64 matrix)
+    {
+        var lines = new LineRecorder();
+        PathFlattener.Flatten(path, matrix, PathFlattener.DefaultTolerance, ref lines);
+        return lines.ToRasterizer().Rasterize(s_view, fillRule);
+    }
+
+    private static void Check(Vector4[] pixels, Vector4 color, CoverageMap expected, double error, string message)
+    {
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var coverage = (float)expected[i % Width, i / Width];
+            var difference = Vector4.Abs(pixels[i] - color * coverage);
+            Assert.IsLessThanOrEqualTo(error, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"{message}, pixel {i % Width}, {i / Width}: {pixels[i]} with a coverage of {coverage}");
+        }
+    }
+}

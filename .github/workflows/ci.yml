@@ -17,12 +17,19 @@ jobs:
       actions: write
       contents: write # GitHub release
     runs-on: 'ubuntu-latest'
+    env:
+      XENOATOM_DRAWING_REQUIRE_GPU: 1 # The tests of the renderer fail without a device, and are not skipped
     steps:
+      # A driver for Vulkan: Lavapipe (software), checked by the Khronos validation layer.
+      - name: "Install Mesa (Lavapipe) and the Vulkan validation layer"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-validationlayers
       - name: "Build, Test, Pack and Publish"
         uses: xoofx/.github/.github/actions/dotnet-releaser-action@main
 
   # All libraries on each system. The values of the primitives must stay in registers with every calling convention: x64 of Windows, x64 of
-  # Linux, and ARM64.
+  # Linux, and ARM64. The renderer runs on Linux only, where a software driver for Vulkan is easy to install.
   test:
     permissions:
       contents: read
@@ -42,6 +49,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: src/global.json
+      - name: Install Mesa (Lavapipe) and the Vulkan validation layer
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-tools vulkan-validationlayers
+          vulkaninfo --summary
+          echo "XENOATOM_DRAWING_REQUIRE_GPU=1" >> "$GITHUB_ENV"
       - name: Test
         run: dotnet test -c Release
       # The results must be the same without vectors, and without the wider ones. The machine code is another one then.
