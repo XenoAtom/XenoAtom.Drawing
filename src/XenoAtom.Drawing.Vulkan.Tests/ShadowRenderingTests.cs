@@ -275,7 +275,12 @@ public sealed class ShadowRenderingTests
             recorder.DrawShadow(shape, shadow, matrix ?? Matrix3x2F64.Identity);
             var builder = new FrameBuilder(new TileCache(new()));
             builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 512, 512), hasDepth: true);
-            Assert.IsTrue(builder.Paints.HasShadows);
+
+            // Only the edge has the pipeline for shadows, not the middle or another shape of the frame.
+            builder.Layers.Complete(builder.Draws.Count);
+            var use = builder.Layers.GetUses(builder.Layers.Passes[0])[0];
+            Assert.AreEqual((1, BlendWay.Effect, 0, 1), (builder.Layers.GetUses(builder.Layers.Passes[0]).Length, use.Way, use.FirstDraw, use.EndDraw));
+            Assert.IsFalse(builder.Paints.HasGradients);
             return (builder.Solids.Count, builder.Instances.Count, builder.Draws.Count);
         }
     }

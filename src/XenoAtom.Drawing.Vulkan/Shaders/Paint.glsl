@@ -188,7 +188,7 @@ vec4 GetColorOfStops(uint first, uint count, float place, out bool isChanging)
     return mix(from.Color, to.Color, (place - from.Offset) / (to.Offset - from.Offset));
 }
 
-// Whether a paint of the frame is a shadow. The code for it would make gradients and images slower.
+// Whether the draws can be shadows. The code for them would make all other shapes slower, so shadows have a pipeline of their own.
 layout(constant_id = 3) const bool HasShadows = true;
 
 // The color of the pixel, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes. Only in a fragment shader.

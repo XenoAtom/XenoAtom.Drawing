@@ -70,6 +70,7 @@ internal sealed partial class FrameBuilder
             return;
         }
 
+        var firstDraw = Draws.Count;
         var draw = AddDraw(new(paint, 0, 0, -1), pixels.TopLeft, clip);
         var inner = default(Rect32);
         if (transform.IsAxisAligned)
@@ -82,11 +83,13 @@ internal sealed partial class FrameBuilder
         if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
             AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
+            AddEffect(pixels, Layers.AddGroup(), firstDraw);
             return;
         }
 
         // Only the edge changes from pixel to pixel. The middle is one color, or nothing.
         AddAround(inner, pixels, draw, clip);
+        AddEffect(pixels, Layers.AddGroup(), firstDraw);
         if (!isInner)
         {
             var isOpaque = false;
