@@ -28,6 +28,10 @@ internal struct GpuImage
     // A matrix that turns or moves an image is not exact. So little does not make it smaller.
     private const double MaxScaleError = 1e-6;
 
+    // The same for an image with its own size: over 65,536 pixels, the middle of a pixel stays at the middle of one of the image.
+    private const double MaxCopyScaleError = 1e-10;
+    private const double MaxCopyMoveError = 1e-5;
+
     /// <summary>From pixels to the ones of the largest level of the image: the two columns.</summary>
     public Vector4 Matrix;
 
@@ -112,12 +116,16 @@ internal struct GpuImage
             scale = double.PositiveInfinity;
         }
 
+        var isCopy = TryAlign(ref toPixels);
         var isSmaller = scale > 1 + MaxScaleError;
         var levels = new ImageLevels(image.Size, image.Levels, part, isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic ? scale : 1);
         var gpuFilter = filter switch
         {
             ImageFilter.Nearest => GpuImageFilter.Nearest,
-            ImageFilter.Cubic when !isSmaller => GpuImageFilter.Cubic,
+            ImageFilter.Cubic when !isSmaller => GpuImageFilter.Cubic, // It also cuts a color off at its alpha, so it is never a plain copy
+
+            // Each pixel shows exactly one of the image. To read only this one gives the same as a linear filter, and is the fastest.
+            _ when isCopy => GpuImageFilter.Nearest,
             _ => GpuImageFilter.Linear,
         };
         if (!source.HasExtendedRange)
@@ -138,6 +146,19 @@ internal struct GpuImage
             Level = (uint)levels.Level,
             NextShare = levels.NextShare,
         };
+
+        // Whether an image has its own size, is not turned and lies on whole pixels. The matrix then becomes exact.
+        static bool TryAlign(ref Matrix3x2F64 matrix)
+        {
+            var (x, y) = (Math.Round(matrix.M31), Math.Round(matrix.M32));
+            if (!(Math.Abs(matrix.M11 - 1) <= MaxCopyScaleError && Math.Abs(matrix.M12) <= MaxCopyScaleError && Math.Abs(matrix.M21) <= MaxCopyScaleError
+                && Math.Abs(matrix.M22 - 1) <= MaxCopyScaleError && Math.Abs(matrix.M31 - x) <= MaxCopyMoveError && Math.Abs(matrix.M32 - y) <= MaxCopyMoveError))
+            {
+                return false;
+            }
+            matrix = new(1, 0, 0, 1, x, y);
+            return true;
+        }
 
         static uint Pack(Point32 pair) => GpuImageJob.Pack(pair.X, pair.Y);
 

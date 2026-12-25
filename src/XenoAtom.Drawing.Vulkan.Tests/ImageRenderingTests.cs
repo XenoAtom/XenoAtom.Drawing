@@ -55,6 +55,106 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    public void AnImageOnWholePixels_IsReadWithoutAFilter()
+    {
+        var builder = new FrameBuilder(new(new()));
+        var image = CreateImage(1, new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var place = RectF64.FromSize(10, 12, 40, 30);
+        Check(0, 1, recorder => recorder.DrawImage(image, place, new() { Filter = ImageFilter.Cubic }));
+        foreach (var filter in new[] { ImageFilter.LinearMipmap, ImageFilter.Linear })
+        {
+            var options = new ImageOptions { Filter = filter };
+            Check(1, 1, recorder => recorder.DrawImage(image, place, options));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(5, 6, 20, 15), options, Matrix3x2F64.CreateScale(2)));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(2, 4, 40 / 1.5, 20), options, Matrix3x2F64.CreateScale(1.5)));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(0.1, 0.7, 4, 3), options, Matrix3x2F64.CreateScale(10)));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(-7, 3, 10, 9), options with { Source = new(20, 10, 30, 19) }));
+            Check(1, 1, recorder => recorder.FillEllipse(s_all, new ImagePattern(image) { Filter = filter, TileX = ImageTile.Repeat, TileY = ImageTile.Mirror, Transform = Matrix3x2F64.CreateTranslation(1e6, -7) }));
+
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateTranslation(0.5, 0)));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateTranslation(0, 0.001)));
+            Check(0, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(10, 12, 40, 30.001), options));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options with { Source = new(0.5, 0, 40.5, 30) }));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateRotation(1e-6)));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateRotation(Math.PI, new(40, 40))));
+            Check(0, 1, recorder => recorder.FillEllipse(s_all, new ImagePattern(image) { Filter = filter, Transform = Matrix3x2F64.CreateTranslation(0.25, 0) }));
+
+            // Of nine parts, only the corners have their size.
+            Check(4, 9, recorder => recorder.DrawImage(image, RectF64.FromSize(10, 12, 100, 90), options with { Center = new(10, 10, 20, 20) }));
+        }
+
+        void Check(int count, int total, Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+            var images = builder.Paints.Paints.AsSpan().ToArray().Where(paint => (paint.Flags & 0xFF) == (uint)GpuPaintKind.Image).ToArray();
+            Assert.HasCount(total, images);
+            Assert.AreEqual(count, images.Count(paint => (GpuImageFilter)(paint.Flags >> 20 & 0xF) == GpuImageFilter.Nearest));
+        }
+    }
+
+    [TestMethod]
+    public void AnImageOnWholePixels_LooksAsWithItsFilter()
+    {
+        // A source that is moved so little is not at a whole pixel any more. A color then changes by the share of a neighbor, which the texture
+        // unit rounds to 1/256 in each direction. The edges of the destination stay where they are.
+        const double shift = 2e-5;
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = CreateRendererWithOldMemory();
+        var random = new RandomNumbers(6);
+        for (var i = 0; i < 96; i++)
+        {
+            var (format, alpha) = s_formats[i % s_formats.Length];
+            var bitmap = CreateImage(i, i % 5 == 0 ? new(300 + i, 200) : new(1 + random.NextInt(100), 1 + random.NextInt(80)), format, alpha);
+            var all = new Rect32(0, 0, bitmap.Width, bitmap.Height);
+            var source = i % 2 == 0 ? all : Rect32.FromSize(random.NextInt(bitmap.Width), random.NextInt(bitmap.Height), 1 + random.NextInt(bitmap.Width), 1 + random.NextInt(bitmap.Height));
+            var destination = RectF64.FromSize(random.NextInt(40), random.NextInt(30), source.Width, source.Height);
+            foreach (var filter in new[] { ImageFilter.LinearMipmap, ImageFilter.Linear })
+            {
+                var (pixels, filtered) = (Draw(0), Draw(shift));
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    var error = Vector4.Abs(pixels[j] - filtered[j]);
+                    Assert.IsLessThan(2.1f / 256, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Image {i}, {bitmap}, {filter}, {source}, pixel {j % Width}, {j / Width}: {pixels[j]} and {filtered[j]}");
+                }
+
+                Vector4[] Draw(double move)
+                {
+                    var recorder = new PictureRecorder();
+                    recorder.DrawImage(bitmap, destination, new() { Source = new(source.Left + move, source.Top + move, source.Right + move, source.Bottom + move), Filter = filter });
+                    return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(ImageFilter.LinearMipmap)]
+    [DataRow(ImageFilter.Linear)]
+    [DataRow(ImageFilter.Cubic)]
+    public void AnImageBetweenTwoPixels_IsFiltered(ImageFilter filter)
+    {
+        // Black and white columns become gray.
+        var bitmap = Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
+            }
+        });
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, RectF64.FromSize(10.5, 10, 40, 30), new() { Filter = filter });
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        for (var x = 13; x < 48; x++)
+        {
+            Assert.AreEqual(0.5f, pixels[20 * Width + x].X, 1.1f / 256, $"Pixel {x}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Images_HaveTheirColors(bool hasDepth)

@@ -115,7 +115,7 @@ The image is stretched to the destination, so give both the same proportions. Th
 | `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
 
 - Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
-- An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter.
+- An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. Only `Cubic` changes a premultiplied color that is brighter than its alpha: it cuts it off there.
 - `LinearMipmap` takes the direction in which the image gets smaller the most. An image that is only squeezed in one direction also gets softer in the other one.
 
 ### Nine parts
