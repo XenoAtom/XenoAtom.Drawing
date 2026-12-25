@@ -78,6 +78,7 @@ struct LineCounter : ILineSink
 
 ```csharp
 bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
+bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);
 
 var measure = new PathMeasure(leaf);
 measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 direction);
@@ -85,7 +86,8 @@ GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 ```
 
 - `Contains` asks the curves themselves, not lines beside them. Edges belong to a path as they do to a rectangle: the left and the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
-- Both work in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.
+- `StrokeContains` tells whether a point is on the line, with its joins, caps and dashes. It makes only the part of the outline that is near the point. To find a thin line near a pointer, ask for a wider one.
+- All of them work in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.
 - The distance of a `PathMeasure` goes through all contours, one after the other. The way between two contours does not count, and the line that closes one does.
 - At a corner, the direction is the one after it. Lengths are right up to about a billionth.
 - `GetPart` keeps curves as curves. With a growing end, it draws a line little by little.
@@ -146,5 +148,15 @@ Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, wh
 | 74 glyphs, 32 pixels | 3.2 µs | 4.2 µs |
 | 1000 random cubic curves | 16 µs | 33 µs |
 | A chart with 10,000 lines | 8.7 µs | 18 µs |
+
+| Is a point on a line of 5 pixels | Time | Skia |
+| :--- | ---: | ---: |
+| A rectangle | 145 ns | 336 ns |
+| A circle | 1.45 µs | 1.48 µs |
+| 74 glyphs, 32 pixels | 7.1 µs | 132 µs |
+| 1000 random cubic curves | 165 µs | 1301 µs |
+| A chart with 10,000 lines | 88 µs | 704 µs |
+
+Skia has no method for this question, so its time is that of the whole outline for each point.
 
 The outline of Skia still has curves, which have to become lines, and it has a method of its own for a rectangle. Neither the flattener nor the stroker allocates memory once they have run a few times.

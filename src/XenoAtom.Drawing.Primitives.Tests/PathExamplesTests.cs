@@ -24,7 +24,8 @@ public sealed class PathExamplesTests
         Assert.IsTrue(counter.Count is > 8 and < 40, $"{counter.Count}");
 
         bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
-        Assert.IsTrue(isInside);
+        bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);
+        Assert.IsTrue(isInside && isOnLine);
 
         var measure = new PathMeasure(leaf);
         measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 direction);

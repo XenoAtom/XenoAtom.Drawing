@@ -190,6 +190,27 @@ public class HitTestBenchmarks
         }
         return count;
     }
+
+    [Benchmark(OperationsPerInvoke = PointCount)]
+    public int StrokeContains()
+    {
+        var count = 0;
+        var stroke = new Stroke(5);
+        foreach (var point in _points)
+        {
+            count += _path.StrokeContains(point, stroke) ? 1 : 0;
+        }
+        return count;
+    }
+
+    // Skia has no method for it: this makes the whole outline once for each point.
+    [Benchmark]
+    public bool SkiaStroke()
+    {
+        using var paint = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 5 };
+        using var outline = paint.GetFillPath(_skiaPath);
+        return outline.Contains((float)_points[0].X, (float)_points[0].Y);
+    }
 }
 
 internal static class PathData

@@ -257,14 +257,115 @@ public sealed class HitTestTests
     }
 
     [TestMethod]
-    public void Contains_AllocatesNothing()
+    public void Strokes_ContainWhatTheReferenceCovers()
+    {
+        var random = new RandomNumbers(7);
+        int inside = 0, outside = 0;
+        for (var round = 0; round < 300; round++)
+        {
+            var size = Math.ScaleB(1, random.NextInt(11));
+            PointF64 Next() => round % 3 == 0 ? new(random.NextSmall() * size / 8, random.NextSmall() * size / 8) : new(random.Next(0, size), random.Next(0, size));
+            var builder = new PathBuilder().MoveTo(Next());
+            for (var i = random.NextInt(4); i >= 0; i--)
+            {
+                _ = random.NextInt(3) switch { 0 => builder.LineTo(Next()), 1 => builder.QuadraticTo(Next(), Next()), _ => builder.CubicTo(Next(), Next(), Next()) };
+            }
+            var path = random.NextInt(2) == 0 ? builder.Close().Build() : builder.Build();
+            var stroke = new Stroke(size * Math.ScaleB(random.Next(0.5, 1), -random.NextInt(6)))
+            {
+                Join = (LineJoin)random.NextInt(3),
+                Cap = (LineCap)random.NextInt(3),
+                Dashes = random.NextInt(3) == 0 ? [size * random.Next(0.05, 0.5), size * random.Next(0.05, 0.5)] : [],
+                DashOffset = random.Next(-size, size),
+            };
+
+            // Points on the path, up to a width away from it.
+            var tolerance = stroke.Width / 4096;
+            var reference = new StrokeReference(path, stroke, Matrix3x2F64.Identity, tolerance / 4);
+            var measure = new PathMeasure(path);
+            for (var i = 0; i < 30; i++)
+            {
+                measure.TryGetPoint(random.Next(0, measure.Length), out var point, out _);
+                point += new SizeF64(random.Next(-1, 1), random.Next(-1, 1)) * stroke.Width;
+                var contains = path.StrokeContains(point, stroke);
+                Assert.IsTrue(reference.Allows(point, contains ? 1 : 0, 2 * tolerance), $"Round {round} of size {size} at {point}: {contains}, width {stroke.Width}");
+                _ = contains ? inside++ : outside++;
+            }
+        }
+        Assert.IsTrue(inside > 2000 && outside > 2000, $"{inside} inside, {outside} outside");
+    }
+
+    [TestMethod]
+    public void Strokes_HaveTheEdgesOfARectangle()
+    {
+        // The left and the top edges belong to the line, also those of the hole: there, they are the right and the bottom edges of the line.
+        var path = new PathBuilder().AddRect(new(2, 2, 8, 8)).Build();
+        RectF64 outer = new(1, 1, 9, 9), hole = new(3, 3, 7, 7);
+        for (var i = 0; i < 21 * 21; i++)
+        {
+            var point = new PointF64(i % 21 * 0.5, i / 21 * 0.5);
+            Assert.AreEqual(outer.Contains(point) && !hole.Contains(point), path.StrokeContains(point, new Stroke(2)), $"{point}");
+        }
+
+        // Joins, caps and dashes count.
+        var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).LineTo(new(10, 10)).Build();
+        Assert.IsTrue(line.StrokeContains(new(10.9, -0.9), new Stroke(2)));
+        Assert.IsFalse(line.StrokeContains(new(10.9, -0.9), new Stroke(2) { Join = LineJoin.Round }));
+        Assert.IsFalse(line.StrokeContains(new(-0.5, 0), new Stroke(2)));
+        Assert.IsTrue(line.StrokeContains(new(-0.5, 0), new Stroke(2) { Cap = LineCap.Round }));
+        Assert.IsFalse(line.StrokeContains(new(-0.9, -0.9), new Stroke(2) { Cap = LineCap.Round }));
+        Assert.IsTrue(line.StrokeContains(new(-0.9, -0.9), new Stroke(2) { Cap = LineCap.Square }));
+        Assert.IsTrue(line.StrokeContains(new(3, 0), new Stroke(2) { Dashes = [4, 2] }));
+        Assert.IsFalse(line.StrokeContains(new(5, 0), new Stroke(2) { Dashes = [4, 2] }));
+        Assert.IsTrue(line.StrokeContains(new(5, 0), new Stroke(2) { Dashes = [4, 2], DashOffset = 4 - 2 }));
+    }
+
+    [TestMethod]
+    public void Strokes_OfSpecialNumbers()
+    {
+        var circle = new PathBuilder().AddEllipse(new(-10, -10, 10, 10)).Build();
+        foreach (var special in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.MaxValue })
+        {
+            Assert.IsFalse(circle.StrokeContains(new(special, 0), new Stroke(2)));
+            Assert.IsFalse(circle.StrokeContains(new(0, special), new Stroke(2)));
+        }
+        foreach (var width in new[] { 0, -2, double.NaN, double.PositiveInfinity, double.Epsilon })
+        {
+            Assert.IsFalse(circle.StrokeContains(new(3, 3), new Stroke(width)));
+        }
+        Assert.IsFalse(circle.StrokeContains(new(10, 0), default));
+        Assert.IsFalse(GeometryPath.Empty.StrokeContains(default, new Stroke(2)));
+
+        // Whatever the numbers are, it ends.
+        var random = new RandomNumbers(8);
+        for (var round = 0; round < 5000; round++)
+        {
+            PointF64 Any() => new(random.NextAny(), random.NextAny());
+            var path = new PathBuilder().MoveTo(Any()).QuadraticTo(Any(), Any()).CubicTo(Any(), Any(), Any()).Build();
+            var stroke = new Stroke(random.NextAny()) { Dashes = round % 2 == 0 ? [] : [Math.Abs(random.NextAny()), Math.Abs(random.NextAny())], DashOffset = random.NextAny() };
+            path.StrokeContains(Any(), stroke);
+            path.StrokeContains(path.Points[round % path.Points.Length], stroke);
+        }
+    }
+
+    [TestMethod]
+    public void HitTests_AllocateNothing()
     {
         var path = new PathBuilder().AddEllipse(new(0, 0, 100, 100)).AddRect(new(5, 5, 50, 50)).Build();
-        path.Contains(new(3, 40), FillRule.NonZero);
+        Stroke solid = new(3), dashed = new(3) { Dashes = [5, 3], Cap = LineCap.Round };
+        for (var i = 0; i < 10; i++)
+        {
+            path.Contains(new(3, 40), FillRule.NonZero);
+            path.StrokeContains(new(3, 40), solid);
+            path.StrokeContains(new(3, 40), dashed);
+        }
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 1000; i++)
         {
-            path.Contains(new(i * 0.1, i * 0.05), FillRule.NonZero);
+            var point = new PointF64(i * 0.1, i * 0.05);
+            path.Contains(point, FillRule.NonZero);
+            path.StrokeContains(point, solid);
+            path.StrokeContains(point, dashed);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }

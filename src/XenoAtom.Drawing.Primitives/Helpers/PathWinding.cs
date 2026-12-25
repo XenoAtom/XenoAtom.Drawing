@@ -136,3 +136,30 @@ internal static class PathWinding
     // Two products, because the sum of two huge numbers can be infinite.
     private static PointF64 GetMiddle(PointF64 first, PointF64 second) => new(first.X * 0.5 + second.X * 0.5, first.Y * 0.5 + second.Y * 0.5);
 }
+
+/// <summary>Counts how often lines go around a point.</summary>
+internal struct WindingCounter(PointF64 point) : ILineSink
+{
+    private PointF64 _start;
+    private PointF64 _last;
+
+    /// <summary>Gets the winding number, after the end of a contour.</summary>
+    public int Winding { get; private set; }
+
+    public void BeginContour(PointF64 start) => _start = _last = start;
+
+    public void AddLines(scoped ReadOnlySpan<PointF64> points)
+    {
+        var last = _last;
+        var winding = 0;
+        foreach (var next in points)
+        {
+            winding += PathWinding.GetLine(last, next, point);
+            last = next;
+        }
+        _last = last;
+        Winding += winding;
+    }
+
+    public void EndContour(bool isClosed) => Winding += PathWinding.GetLine(_last, _start, point);
+}
