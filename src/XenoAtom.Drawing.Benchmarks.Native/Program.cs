@@ -11,7 +11,8 @@ using XenoAtom.Drawing.Benchmarks;
 // DOTNET_TieredPGO=0 dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.Native    the JIT without one
 // dotnet publish -c Release --project XenoAtom.Drawing.Benchmarks.Native -p:PublishAot=true --use-current-runtime    a program of NativeAOT
 //
-// The number of rounds can follow, then parts of names: only the cases that contain one of them run.
+// The number of rounds can follow, then parts of names: only the cases that contain one of them run. The whole name of a case chooses only
+// that one. Do that for a number with a profile that decides something: the cases of one process shape the code of each other.
 var roundCount = 40;
 if (args is [var first, .. var names] && int.TryParse(first, CultureInfo.InvariantCulture, out var number))
 {
@@ -22,7 +23,8 @@ var shortestRound = TimeSpan.FromMilliseconds(1);
 // The JIT waits for a tenth of a second without new methods before it makes the final code. NativeAOT has it from the start.
 var warmUp = TimeSpan.FromSeconds(RuntimeFeature.IsDynamicCodeCompiled ? 1.5 : 0.1);
 
-var cases = Cases.Create().Concat(DrawingCases.Create()).Where(c => args.Length == 0 || args.Any(a => c.Name.Contains(a, StringComparison.OrdinalIgnoreCase))).ToArray();
+var cases = Cases.Create().Concat(DrawingCases.Create()).ToArray();
+cases = Array.FindAll(cases, c => args.Length == 0 || args.Any(a => cases.Any(other => IsName(other.Name, a)) ? IsName(c.Name, a) : c.Name.Contains(a, StringComparison.OrdinalIgnoreCase)));
 var sum = 0.0;
 for (var start = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(start) < warmUp;)
 {
@@ -49,6 +51,8 @@ for (var i = 0; i < cases.Length; i++)
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{cases[i].Name,-28}{times[i][roundCount / 2],14:0.0}{times[i][0],14:0.0}"));
 }
 return double.IsNaN(sum) ? 1 : 0;
+
+static bool IsName(string name, string argument) => name.Equals(argument, StringComparison.OrdinalIgnoreCase);
 
 // How many calls a round needs.
 int GetCount(Func<double> run)
