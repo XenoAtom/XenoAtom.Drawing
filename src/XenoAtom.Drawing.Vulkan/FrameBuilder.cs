@@ -172,7 +172,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
-        if (!RectF64.Intersect(transform.TransformBounds(picture.Bounds), _clips[clip].Rect).IsEmpty)
+        if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
         {
             Add(picture.Content, transform, clip);
         }

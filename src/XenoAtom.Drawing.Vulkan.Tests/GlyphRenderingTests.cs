@@ -181,6 +181,37 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Clip_SeesTheRoundedPosition(bool nested)
+    {
+        // The square ends at 20.5, above the clip, but on the screen at 21.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        var run = new GlyphRun(font, 10, [1], [new(5, 20.5)]);
+        var recorder = new PictureRecorder();
+        if (nested)
+        {
+            recorder.DrawGlyphs(run, Colors.White);
+            var picture = recorder.Finish();
+            using (recorder.Clip(new RectF64(0, 20.75, Width, Height)))
+            {
+                recorder.Draw(picture);
+            }
+        }
+        else
+        {
+            using (recorder.Clip(new RectF64(0, 20.75, Width, Height)))
+            {
+                recorder.DrawGlyphs(run, Colors.White);
+            }
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        Assert.AreEqual(0.25f, pixels[20 * Width + 10].W, 1 / 255f);
+    }
+
+    [TestMethod]
     public void SourceThatIsWrong_DoesNoHarm()
     {
         using var target = new GpuTarget(Width, Height);

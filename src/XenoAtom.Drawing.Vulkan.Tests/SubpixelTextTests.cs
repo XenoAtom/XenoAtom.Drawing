@@ -133,6 +133,21 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
+    public void PictureAtTheEdge_IncludesTheLastSubpixel()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        var recorder = Record(new GlyphRun(font, 10, [1], [new(-10, 20)]), Colors.White, Matrix3x2F64.Identity);
+        var expected = Draw(target, renderer, recorder, Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        var picture = recorder.Finish();
+        recorder.Draw(picture);
+        var actual = Draw(target, renderer, recorder, Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        Assert.IsGreaterThan(0.3f, expected[Width * 15].X);
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    [TestMethod]
     public void Device_WithoutTheFeature_DrawsGrayText()
     {
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { OptionalFeatures = GraphicsFeatures.Default & ~GraphicsFeatures.DualSourceBlend });

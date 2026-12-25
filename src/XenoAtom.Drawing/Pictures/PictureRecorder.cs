@@ -45,6 +45,9 @@ public sealed class PictureRecorder : ITextTarget
     private UnsafeList<Stroke> _strokes = new();
     private UnsafeList<object> _objects = new();
     private RectF64 _bounds;
+
+    // Around the glyphs, with room for what a renderer changes.
+    private RectF64 _glyphBounds;
     private int _depth;
     private int _clip;
 
@@ -308,7 +311,9 @@ public sealed class PictureRecorder : ITextTarget
     public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
-        if (!glyphs.Bounds.IsEmpty && TryAddBounds(glyphs.Bounds, paint, transform))
+        // Nobody knows the size of a pixel here. But what a renderer changes is less than two of them, and so is no text that can be read.
+        var bounds = glyphs.Bounds;
+        if (!bounds.IsEmpty && paint.IsVisible && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(glyphs.Size))))
         {
             Add(PictureCommandKind.Glyphs, AddObject(glyphs), 0, paint, transform);
         }
@@ -385,7 +390,8 @@ public sealed class PictureRecorder : ITextTarget
     public void Draw(Picture picture, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        if (picture.Depth is > 0 and < Picture.MaxDepth && TryAddBounds(transform.TransformBounds(picture.Bounds)))
+        if (picture.Depth is > 0 and < Picture.MaxDepth
+            && TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)))
         {
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);
@@ -427,7 +433,7 @@ public sealed class PictureRecorder : ITextTarget
     /// <returns>The picture. A clip that is still open ends with it.</returns>
     public Picture Finish()
     {
-        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, Math.Max(_depth, 1));
+        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, RectF64.Union(_bounds, _glyphBounds), Math.Max(_depth, 1));
         Clear();
         return picture;
     }
@@ -442,6 +448,7 @@ public sealed class PictureRecorder : ITextTarget
         _strokes.Clear();
         _objects.Clear();
         _bounds = default;
+        _glyphBounds = default;
         _depth = 0;
         _clip = 0;
         _source = -1;
@@ -484,6 +491,24 @@ public sealed class PictureRecorder : ITextTarget
             return false;
         }
         _bounds = RectF64.Union(_bounds, bounds);
+        return true;
+    }
+
+    // The same for something with glyphs, which can also be seen a little outside of its bounds.
+    private bool TryAddGlyphBounds(RectF64 bounds, RectF64 outerBounds)
+    {
+        if (!outerBounds.IsFinite)
+        {
+            return false;
+        }
+        var clip = _clip == 0 ? s_everything : _clips[_clip - 1].Bounds;
+        outerBounds = RectF64.Intersect(outerBounds, clip);
+        if (outerBounds.IsEmpty)
+        {
+            return false;
+        }
+        _bounds = RectF64.Union(_bounds, RectF64.Intersect(bounds, clip));
+        _glyphBounds = RectF64.Union(_glyphBounds, outerBounds);
         return true;
     }
 
