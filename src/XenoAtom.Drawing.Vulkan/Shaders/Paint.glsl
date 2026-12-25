@@ -104,6 +104,12 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, out float place)
 
     // factor * place^2 - 2 * middle * place + rest = 0. This form of the discriminant loses no digits.
     float middle = point.x * way + radius * growth, rest = dot(point, point) - radius * radius;
+    if (factor == 0 && middle == 0)
+    {
+        // The circles touch in one point, and this is the line across it. The point itself is on all of them.
+        place = growth > 0 ? 1 : -radius / growth;
+        return point.y == 0;
+    }
     float discriminant = growth * point.x + way * radius;
     discriminant = discriminant * discriminant - factor * point.y * point.y;
     if (discriminant < 0)

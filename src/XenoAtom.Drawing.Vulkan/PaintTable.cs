@@ -31,8 +31,7 @@ internal sealed class PaintTable(uint maxBufferSize)
     private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
     private readonly int _maxStops = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
     private bool _hasNoPlace;
-    private Gradient? _lastGradient;
-    private int _firstStop;
+    private UnsafeDictionary<GradientKey, int> _firstStops = new();
 
     /// <summary>Gets what the target of this frame gets.</summary>
     public GpuPaintTarget Target { get; private set; }
@@ -56,7 +55,8 @@ internal sealed class PaintTable(uint maxBufferSize)
     {
         Paints.Clear();
         Stops.Clear();
-        (_hasNoPlace, _lastGradient) = (false, null);
+        _firstStops.Clear();
+        _hasNoPlace = false;
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0);
     }
 
@@ -108,9 +108,15 @@ internal sealed class PaintTable(uint maxBufferSize)
             return CreateLastColor(gradient);
         }
         (length, growth) = (length / scale, growth / scale);
+
+        // Circles that almost touch do it, because the shader could not tell where they do not. No opaque gradient has such circles.
         var factor = (length - growth) * (length + growth);
+        if (Math.Abs(factor) < RadialGradient.MinDistance * 0.1)
+        {
+            factor = 0;
+        }
         return Create(GpuPaintKind.RadialStops, gradient, toPaint,
-            new((float)length, (float)growth, (float)(gradient.StartRadius / scale), Math.Abs(factor) < 1e-7 ? 0 : (float)factor));
+            new((float)length, (float)growth, (float)(gradient.StartRadius / scale), (float)factor));
     }
 
     private GpuPaint Create(SweepGradient gradient, in Matrix3x2F64 matrix)
@@ -127,22 +133,24 @@ internal sealed class PaintTable(uint maxBufferSize)
 
     private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry)
     {
+        // Many shapes can have the same gradients, and take turns with them.
         var stops = gradient.Stops;
-        if (!ReferenceEquals(gradient, _lastGradient))
+        if (!_firstStops.TryGetValue(new(gradient), out var firstStop))
         {
             if (stops.Length > _maxStops - Stops.Count)
             {
                 _hasNoPlace = true;
                 return CreateLastColor(gradient);
             }
-            (_lastGradient, _firstStop) = (gradient, Stops.Count);
+            firstStop = Stops.Count;
+            _firstStops.Add(new(gradient), firstStop);
             for (var i = 0; i < stops.Length; i++)
             {
                 Stops.Add(new(gradient.Values[i], (float)stops[i].Offset));
             }
         }
         var result = CreateTwoColors(gradient, geometry, new(stops.Length, 0, 0, 0), gradient.Spread, toPaint, kind);
-        result.FirstStop = (uint)_firstStop;
+        result.FirstStop = (uint)firstStop;
         return result;
     }
 
@@ -173,4 +181,15 @@ internal sealed class PaintTable(uint maxBufferSize)
            && Math.Abs(matrix.M31) < MaxValue && Math.Abs(matrix.M32) < MaxValue;
 
     private static bool TryInvert(in Matrix3x2F64 matrix, out Matrix3x2F64 result) => matrix.TryInvert(out result) && IsSmall(result);
+
+    private readonly struct GradientKey(Gradient gradient) : IEquatable<GradientKey>
+    {
+        private readonly Gradient _gradient = gradient;
+
+        public bool Equals(GradientKey other) => ReferenceEquals(_gradient, other._gradient);
+
+        public override bool Equals(object? obj) => obj is GradientKey other && Equals(other);
+
+        public override int GetHashCode() => RuntimeHelpers.GetHashCode(_gradient);
+    }
 }

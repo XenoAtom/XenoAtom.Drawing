@@ -95,6 +95,85 @@ public sealed class GradientRenderingTests
     }
 
     [TestMethod]
+    public void ASweepFromTheTop_IsTheOneOfCss()
+    {
+        // The example of doc/paints.md. It turns clockwise, as conic-gradient(red, lime 25%, blue).
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        PointF64 center = new(60, 60);
+        GradientStop[] stops = [new(0, Colors.Red), new(0.25, Colors.Lime), new(1, Colors.Blue)];
+        var fromTop = new SweepGradient(center, -0.5 * Math.PI, 1.5 * Math.PI, stops) { Spread = GradientSpread.Repeat };
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, fromTop);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        CheckColor(60, 2, Colors.Red);
+        CheckColor(118, 60, Colors.Lime);
+        CheckColor(59, 2, Colors.Blue);
+
+        // Half a pixel beside the exact direction, the color is a little different.
+        void CheckColor(int x, int y, Color color) => Assert.IsLessThan(0.05f, (pixels[y * Width + x] - color.ToPremultiplied()).Length(), $"{x}, {y}: {pixels[y * Width + x]}");
+    }
+
+    [TestMethod]
+    public void CirclesThatTouch_LeaveWhatIsBehindThePoint()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+
+        // 32.3 - 12.3 is less than 20 for a double.
+        foreach (var gradient in (RadialGradient[])
+                 [
+                     new(new(12.3, 40), 0, new(32.3, 40), 20, Colors.Red, Colors.Blue),
+                     new(new(32.3, 40), 20, new(12.3, 40), 0, Colors.Red, Colors.Blue),
+                 ])
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, Colors.White);
+            recorder.FillRect(s_all, gradient);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                Assert.AreEqual(1, pixels[i].W, 1e-6f, $"Pixel {i % Width}, {i / Width}");
+                if (i % Width < 12)
+                {
+                    Assert.AreEqual(Vector4.One, pixels[i], $"Pixel {i % Width}, {i / Width}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(30.5, 0, 46.5, 16)]
+    [DataRow(46.5, 16, 30.5, 0)]
+    [DataRow(34.5, 4, 50.5, 20)]
+    [DataRow(50.5, 20, 34.5, 4)]
+    [DataRow(30.5, 0, 14.5, 16)]
+    public void TheLineAcrossTheTouchingPoint_HasNoColor(double startX, double startRadius, double endX, double endRadius)
+    {
+        // The circles touch in the middle of a pixel, and the numbers are exact for a float.
+        const int touchX = 30, touchY = 40;
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var spread in Enum.GetValues<GradientSpread>())
+        {
+            var gradient = new RadialGradient(new(startX, touchY + 0.5), startRadius, new(endX, touchY + 0.5), endRadius, Colors.Red, Colors.Blue) { Spread = spread };
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, gradient);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            for (var y = 0; y < Height; y++)
+            {
+                var expected = GradientReference.GetColor(gradient, new(touchX + 0.5, y + 0.5));
+                Assert.AreEqual(y == touchY ? 1 : 0, expected.W);
+                Assert.IsLessThan(0.002f, (pixels[y * Width + touchX] - expected).Length(), $"{spread}, row {y}: {pixels[y * Width + touchX]} and not {expected}");
+            }
+            if (spread == GradientSpread.Pad)
+            {
+                Check(pixels, 0.002, "Pad", (x, y) => GradientReference.GetColor(gradient, new(x + 0.5, y + 0.5)));
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void EveryRoute_HasTheSameColors(bool hasDepth)
