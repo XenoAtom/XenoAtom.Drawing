@@ -19,6 +19,9 @@ internal abstract class SceneRenderer : IDisposable
     /// <summary>Waits until the GPU is done.</summary>
     public abstract void Wait();
 
+    /// <summary>Draws a picture, and gets how long the GPU worked on it, in milliseconds.</summary>
+    public abstract double MeasureGpuTime(object picture);
+
     /// <summary>Writes what was drawn last.</summary>
     public abstract void Save(string file);
 

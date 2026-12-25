@@ -13,6 +13,7 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
 
     private readonly SkiaCanvas _canvas = new();
     private readonly int _samples;
+    private readonly nint _queue;
     private readonly GRContext? _ganesh;
     private readonly SKGraphiteContext? _graphite;
     private readonly SKGraphiteRecorder? _recorder;
@@ -24,15 +25,15 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
     {
         _samples = samples;
         var device = MTLCreateSystemDefaultDevice();
-        var queue = SendMessage(device, RegisterName("newCommandQueue"));
+        _queue = SendMessage(device, RegisterName("newCommandQueue"));
         if (samples == 0)
         {
-            _ganesh = GRContext.CreateMetal(new GRMtlBackendContext { DeviceHandle = device, QueueHandle = queue });
+            _ganesh = GRContext.CreateMetal(new GRMtlBackendContext { DeviceHandle = device, QueueHandle = _queue });
             _surface = SKSurface.Create(_ganesh, true, s_info);
         }
         else
         {
-            _graphite = SKGraphiteContext.CreateMetal(new SKGraphiteMtlBackendContext { MtlDevice = device, MtlQueue = queue },
+            _graphite = SKGraphiteContext.CreateMetal(new SKGraphiteMtlBackendContext { MtlDevice = device, MtlQueue = _queue },
                 new SKGraphiteContextOptions { InternalMultisampleCount = samples, GpuBudgetInBytes = CacheSize });
             _recorder = _graphite.CreateRecorder(CacheSize);
             _surface = SKSurface.Create(_recorder, s_info);
@@ -71,6 +72,28 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
     {
         _ganesh?.Submit(true);
         _graphite?.Submit(new SKGraphiteSubmitInfo { Sync = true });
+    }
+
+    // SkiaSharp does not tell the time of the GPU. So it is the time between two empty command buffers around the work of Skia. If the GPU
+    // waits for the processor in between, this counts too.
+    public override double MeasureGpuTime(object picture)
+    {
+        var before = CommitEmpty();
+        Submit(picture, Matrix3x2F64.Identity);
+        var after = CommitEmpty();
+        SendMessage(after, RegisterName("waitUntilCompleted"));
+        Wait();
+        var time = GetNumber(after, RegisterName("GPUStartTime")) - GetNumber(before, RegisterName("GPUEndTime"));
+        SendMessage(before, RegisterName("release"));
+        SendMessage(after, RegisterName("release"));
+        return time * 1000;
+
+        nint CommitEmpty()
+        {
+            var commands = SendMessage(SendMessage(_queue, RegisterName("commandBuffer")), RegisterName("retain"));
+            SendMessage(commands, RegisterName("commit"));
+            return commands;
+        }
     }
 
     public override void Save(string file)
@@ -139,4 +162,7 @@ internal sealed partial class SkiaSceneRenderer : SceneRenderer
 
     [LibraryImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static partial nint SendMessage(nint receiver, nint selector);
+
+    [LibraryImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+    private static partial double GetNumber(nint receiver, nint selector);
 }

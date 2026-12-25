@@ -35,9 +35,9 @@ internal static class SceneStudy
             return;
         }
 
-        if (arguments is ["--gpu"])
+        if (arguments is ["--gpu", .. var sceneNames])
         {
-            MeasureGpu();
+            MeasureGpu(sceneNames);
             return;
         }
 
@@ -97,11 +97,11 @@ internal static class SceneStudy
     }
 
     // Only our renderer, for work on the shaders: the fastest tenth of many frames, because other programs use the same GPU.
-    private static void MeasureGpu()
+    private static void MeasureGpu(string[] names)
     {
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
-        var scenes = Scene.CreateAll();
+        var scenes = Scene.CreateAll().Where(scene => names.Length == 0 || names.Contains(scene.Name)).ToArray();
         Console.WriteLine($"| Time of the GPU in ms | {string.Join(" | ", scenes.Select(scene => scene.Name))} |");
         Console.WriteLine($"|---|{string.Concat(scenes.Select(_ => "--:|"))}");
         foreach (var (hasDepth, isChanged) in new[] { (true, false), (true, true), (false, false) })

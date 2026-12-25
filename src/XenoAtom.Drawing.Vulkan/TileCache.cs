@@ -22,6 +22,7 @@ internal struct CachedTiles
     /// <summary>The place of the edges in the buffer on the GPU.</summary>
     public int FirstEdge;
 
+    /// <summary>How many edges there are, with the grid of a clip after them.</summary>
     public int EdgeCount;
 
     /// <summary>The upper left corner of the first tile, in the space of <see cref="TilePlacement.Matrix"/>.</summary>
@@ -50,6 +51,18 @@ internal struct CachedTiles
 
     /// <summary>The last frame that wanted the slots.</summary>
     public long LastAtlasFrame;
+
+    /// <summary>Whether they are for a clip, and have a grid.</summary>
+    public bool IsClip;
+
+    /// <summary>The size of the grid in tiles, from <see cref="Origin"/> on. Outside, there is nothing.</summary>
+    public Size32 GridSize;
+
+    /// <summary>The first cell of the grid for the processor.</summary>
+    public int FirstCell;
+
+    /// <summary>Gets the place of the grid in the buffer on the GPU.</summary>
+    public readonly int Grid => FirstEdge + EdgeCount - GridSize.Width * GridSize.Height - 1;
 }
 
 /// <summary>A part of the edges that moves to another buffer.</summary>
@@ -296,6 +309,7 @@ internal sealed partial class TileCache(TileBatch batch)
     {
         EdgeCount += _newEdges.Count;
         _newEdges.Clear();
+        _newCells = 0;
     }
 
     /// <summary>Forgets everything.</summary>
@@ -308,6 +322,8 @@ internal sealed partial class TileCache(TileBatch batch)
         _glyphs.Clear();
         _entries.Clear();
         _instances.Clear();
+        _cells.Clear();
+        _newCells = 0;
         _newAtlasTiles.Clear();
         _firstWaiting = 0;
         ClearImages();
@@ -338,9 +354,10 @@ internal sealed partial class TileCache(TileBatch batch)
 
         _copies.Clear();
         _newIndices.Clear();
-        int count = 0, instanceCount = 0, edgeCount = 0;
+        int count = 0, instanceCount = 0, edgeCount = 0, cellCount = 0;
         var entries = _entries.AsSpan();
         var instances = _instances.AsSpan();
+        var cells = _cells.AsSpan();
         foreach (ref readonly var old in entries)
         {
             if (!IsKept(old))
@@ -355,6 +372,10 @@ internal sealed partial class TileCache(TileBatch batch)
             ownInstances.CopyTo(instances[instanceCount..]);
             entry.FirstInstance = instanceCount;
             instanceCount += ownInstances.Length;
+            var ownCells = GetCells(entry);
+            ownCells.CopyTo(cells[cellCount..]);
+            entry.FirstCell = cellCount;
+            cellCount += ownCells.Length;
             if (_copies.Count > 0 && _copies[_copies.Count - 1] is var last && last.From + last.Count == entry.FirstEdge)
             {
                 _copies[_copies.Count - 1] = last with { Count = last.Count + entry.EdgeCount };
@@ -370,6 +391,7 @@ internal sealed partial class TileCache(TileBatch batch)
         _entries.UnsafeSetCount(count);
         _firstWaiting = count;
         _instances.UnsafeSetCount(instanceCount);
+        _cells.UnsafeSetCount(cellCount);
         EdgeCount = edgeCount;
         KeepIndices(ref _paths, ref _otherPaths);
         KeepIndices(ref _shapes, ref _otherShapes);
@@ -466,10 +488,10 @@ internal sealed partial class TileCache(TileBatch batch)
         tiles.Job = -1;
         tiles.FirstInstance = _instances.Count;
         tiles.FirstEdge = EdgeCount + _newEdges.Count;
-        if (result.IsLeftOut || result.Edges.Length > maxNewEdges - _newEdges.Count)
+        if (result.IsLeftOut || result.Edges.Length + (tiles.IsClip ? MeasureGrid(ref tiles, result) : 0) > maxNewEdges - _newEdges.Count)
         {
             // The next frame does not find it, and tries again.
-            tiles.Region = default;
+            (tiles.Region, tiles.GridSize) = (default, default);
             return;
         }
 
@@ -494,6 +516,10 @@ internal sealed partial class TileCache(TileBatch batch)
         for (var i = 0; i < instances.Length; i++)
         {
             instances[i] = GpuInstance.CreateTile(result.Tiles[i], fillRule, -result.FirstEdge, 0);
+        }
+        if (tiles.IsClip)
+        {
+            AddGrid(ref tiles);
         }
     }
 
@@ -571,10 +597,10 @@ internal sealed partial class TileCache(TileBatch batch)
         private readonly double _m21;
         private readonly double _m22;
         private readonly uint _fraction;
-        private readonly FillRule _fillRule;
+        private readonly int _kind; // The rule, and 2 for a clip
         private readonly Stroke? _stroke;
 
-        public PathKey(object? path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
+        public PathKey(object? path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement, bool isClip = false)
         {
             _path = path;
             _m11 = placement.Matrix.M11;
@@ -582,13 +608,13 @@ internal sealed partial class TileCache(TileBatch batch)
             _m21 = placement.Matrix.M21;
             _m22 = placement.Matrix.M22;
             _fraction = placement.Fraction;
-            _fillRule = fillRule;
+            _kind = (int)fillRule + (isClip ? 2 : 0);
             _stroke = stroke;
         }
 
         public bool Equals(PathKey other)
             => ReferenceEquals(_path, other._path) && _m11 == other._m11 && _m12 == other._m12 && _m21 == other._m21 && _m22 == other._m22
-               && _fraction == other._fraction && _fillRule == other._fillRule
+               && _fraction == other._fraction && _kind == other._kind
                && _stroke.HasValue == other._stroke.HasValue && (!_stroke.HasValue || _stroke.GetValueOrDefault().Equals(other._stroke.GetValueOrDefault()));
 
         public override bool Equals(object? obj) => obj is PathKey other && Equals(other);
