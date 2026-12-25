@@ -4,7 +4,6 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -292,7 +291,12 @@ public sealed class VulkanRenderer : IDisposable
             // There is no memory for some, so the frame is drawn without them.
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
-        _frame.Complete();
+        _frame.Layers.Complete(_frame.Draws.Count);
+        if (!_layerTargets.TryTakeAll(_frame.Layers, new(view.Width, view.Height)))
+        {
+            _frame.RemoveLayersWithoutTarget();
+        }
+        _frame.CompleteImages();
         ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
         if (_frame.Draws.Count > 0)
@@ -403,28 +407,34 @@ public sealed class VulkanRenderer : IDisposable
     {
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         var passes = _frame.Layers.Passes;
+        foreach (ref readonly var pass in passes)
+        {
+            // All of them before the first command: if one cannot be created, there is no half frame.
+            if (GetTarget(pass) is { } target)
+            {
+                GetPipelinesOfPass(pass, target, hasSubpixels && pass.Page is null);
+            }
+        }
         for (var i = 0; i < passes.Length; i++)
         {
             ref readonly var pass = ref passes[i];
-            if (pass.Page is { } page)
-            {
-                page.Target ??= _layerTargets.Take(page.Size, new((int)framebuffer.Width, (int)framebuffer.Height));
-                DrawPass(pass, page.Target.Framebuffer, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isNew: page.FirstPass == i);
-            }
-            else
+            if (pass.Page is null)
             {
                 DrawPass(pass, framebuffer, depthScale, hasSubpixels, isNew);
                 isNew = false;
             }
-            ReturnTargets(pass, i);
+            else if (GetTarget(pass) is { } target)
+            {
+                DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isNew: pass.Page.FirstPass == i);
+            }
         }
+
+        // Null for a page without memory.
+        Framebuffer? GetTarget(in LayerPass pass) => pass.Page is { } page ? page.Target?.Framebuffer : framebuffer;
 
         void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew)
         {
-            var batches = _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount);
-            var output = target.OutputDescription;
-            var content = _frame.HasTileClips ? FrameContent.TileClips : batches[0].PageCount > 0 ? FrameContent.Images : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
-            var pipelines = GetPipelines((output, hasSubpixels), content);
+            var (pipelines, content) = GetPipelinesOfPass(pass, target, hasSubpixels);
             commands.SetFramebuffer(target);
             if (isNew)
             {
@@ -432,7 +442,7 @@ public sealed class VulkanRenderer : IDisposable
             }
             commands.SetFullViewports();
             commands.SetFullScissorRects();
-            if (output.DepthAttachment is not null)
+            if (target.OutputDescription.DepthAttachment is not null)
             {
                 commands.ClearDepthStencil(0);
             }
@@ -472,22 +482,6 @@ public sealed class VulkanRenderer : IDisposable
         TransientBufferRange Write<T>(ReadOnlySpan<T> values) where T : unmanaged => commands.WriteTransient(values.IsEmpty ? [default] : values);
     }
 
-    // Lets the next pages have the textures that only this pass and the ones before it needed.
-    private void ReturnTargets(in LayerPass pass, int index)
-    {
-        foreach (ref readonly var batch in _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount))
-        {
-            foreach (var texture in CollectionsMarshal.AsSpan(_frame.Images.Pages).Slice(batch.FirstPage, batch.PageCount))
-            {
-                if (texture is LayerPage { Target: { } target } page && page.LastPass == index)
-                {
-                    _layerTargets.Return(target);
-                    page.Target = null;
-                }
-            }
-        }
-    }
-
     // Blends a whole picture over what is in its target.
     private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion)
     {
@@ -508,6 +502,13 @@ public sealed class VulkanRenderer : IDisposable
         commands.PushConstant(ShaderStages.Fragment, (int)conversion);
         commands.SetGraphicsResources(0, source);
         commands.Draw(4, 1, 0, 0);
+    }
+
+    private (Pipelines Pipelines, FrameContent Content) GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+    {
+        var content = _frame.HasTileClips ? FrameContent.TileClips : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
+            : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
+        return (GetPipelines((target.OutputDescription, hasSubpixels), content), content);
     }
 
     private Pipelines GetPipelines((OutputDescription Output, bool HasSubpixels) target, FrameContent content)

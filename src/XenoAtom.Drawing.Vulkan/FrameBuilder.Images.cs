@@ -20,10 +20,9 @@ internal sealed partial class FrameBuilder
     /// <summary>The images of the draws. The renderer completes them when the textures are there.</summary>
     public readonly ImageBatches Images = new(maxTextures);
 
-    /// <summary>Finds the passes, and puts the place of each texture into the paints.</summary>
-    public void Complete()
+    /// <summary>Finds the batches of each pass, and puts the place of each texture into the paints. The passes must be there.</summary>
+    public void CompleteImages()
     {
-        Layers.Complete(Draws.Count);
         foreach (ref var pass in Layers.Passes)
         {
             (pass.FirstBatch, pass.BatchCount) = Images.AddPass(Layers.GetRanges(pass));

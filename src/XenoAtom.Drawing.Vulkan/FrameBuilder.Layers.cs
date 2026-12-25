@@ -17,7 +17,7 @@ internal sealed partial class FrameBuilder
     public readonly LayerPlan Layers = new();
 
     /// <summary>Gets the instances of a pass, until the next call.</summary>
-    /// <param name="pass">The pass, after <see cref="Complete()"/>.</param>
+    /// <param name="pass">The pass, after <see cref="LayerPlan.Complete"/>.</param>
     /// <param name="all"><see cref="Solids"/> or <see cref="Instances"/>.</param>
     public ReadOnlySpan<GpuInstance> GetInstances(in LayerPass pass, ReadOnlySpan<GpuInstance> all)
     {
@@ -41,6 +41,22 @@ internal sealed partial class FrameBuilder
         return _instancesOfPass.AsSpan();
 
         static ReadOnlySpan<GpuInstance> Get(DrawRange range, ReadOnlySpan<GpuInstance> all) => all[ImageBatches.Find(range.First, all)..ImageBatches.Find(range.End, all)];
+    }
+
+    /// <summary>Removes the layers whose page has no texture. What is below and above them stays.</summary>
+    public void RemoveLayersWithoutTarget()
+    {
+        var paints = Images.RemoveLayersWithoutTarget();
+        var count = 0;
+        foreach (ref readonly var instance in Instances.AsSpan())
+        {
+            var color = Draws[instance.DrawIndex].Color;
+            if (color.W >= 0 || !paints.Contains((int)color.X))
+            {
+                Instances[count++] = instance;
+            }
+        }
+        Instances.UnsafeSetCount(count);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

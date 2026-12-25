@@ -24,6 +24,9 @@ internal struct LayerPass
     public int FirstBatch;
 
     public int BatchCount;
+
+    /// <summary>The first of the pages that no later pass needs.</summary>
+    public LayerPage? LastPages;
 }
 
 /// <summary>
@@ -90,7 +93,10 @@ internal sealed class LayerPlan
         _open.Clear();
         _ended.Clear();
         Array.Clear(_levels);
-        _pageCount = 0;
+        for (; _pageCount > 0; _pageCount--)
+        {
+            _pages[_pageCount - 1].Target = null;
+        }
         _pageSize = target;
         _pixelsLeft = (long)target.Width * target.Height * MaxTargetsPerFrame;
         Open(null, 0);
@@ -263,6 +269,14 @@ internal sealed class LayerPlan
                     reader = _segments[reader].Reader; // It continues the same page, but draws nothing
                 }
                 page.LastPass = Math.Max(page.LastPass, _segments[reader].Pass);
+            }
+        }
+        for (var i = 0; i < _pageCount; i++)
+        {
+            if (_pages[i] is { LastPass: >= 0 } page)
+            {
+                ref var pass = ref _passes.UnsafeGetRefAt(page.LastPass);
+                (page.NextLastPage, pass.LastPages) = (pass.LastPages, page);
             }
         }
     }

@@ -85,6 +85,49 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    [DataRow(-60, 0, false)]
+    [DataRow(200, 0, false)]
+    [DataRow(0, -60, false)]
+    [DataRow(0, 100, false)]
+    [DataRow(-49, 0, true)]
+    [DataRow(199, 0, true)]
+    [DataRow(0, -49, true)]
+    [DataRow(0, 99, true)]
+    public void OnlyLayersInTheWindow_HaveAPlace(double x, double y, bool isVisible)
+    {
+        // Alone, in a picture, and in another layer that is visible.
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(new(0, 0, 50, 50), Colors.Red);
+            recorder.FillRect(new(0, 0, 50, 50), Colors.Blue);
+        }
+        var picture = recorder.Finish();
+        var builder = new FrameBuilder(new TileCache(new()));
+        Assert.AreEqual(isVisible, Build(picture.Content, Matrix3x2F64.CreateTranslation(x, y)).HasLayers);
+
+        recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x, y));
+        Assert.AreEqual(isVisible, Build(recorder.Content, Matrix3x2F64.Identity).HasLayers);
+
+        recorder.Clear();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(new(0, 0, 200, 100), Colors.Red);
+            recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x, y));
+        }
+        var plan = Build(recorder.Content, Matrix3x2F64.Identity);
+        Assert.AreEqual(isVisible ? 3 : 2, plan.Passes.Length);
+        Assert.AreEqual(isVisible ? new Size32(x == 0 ? 50 : 1, y == 0 ? 50 : 1) : s_target, plan.Passes[0].Page!.Size);
+
+        LayerPlan Build(PictureContent content, Matrix3x2F64 matrix)
+        {
+            builder.Build(content, matrix, new(0, 0, s_target.Width, s_target.Height), hasDepth: true);
+            builder.Layers.Complete(builder.Draws.Count);
+            return builder.Layers;
+        }
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
     [DataRow(4)]
@@ -166,7 +209,11 @@ public sealed class LayerPlanTests
                     }
                 }
             }
-            alive.RemoveWhere(page => page.LastPass == i);
+            for (var old = passes[i].LastPages; old is not null; old = old.NextLastPage)
+            {
+                Assert.AreEqual(i, old.LastPass, message);
+                Assert.IsTrue(alive.Remove(old), message);
+            }
         }
         Assert.IsEmpty(alive, message);
 

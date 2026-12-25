@@ -162,7 +162,7 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 - Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. What is deeper or beyond that is not drawn.
 - A frame has at most as many gradients, images and layers as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
 - A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.
-- An image is not drawn if the GPU has no memory for it. The next frame tries again.
+- An image is not drawn if the GPU has no memory for it, and neither is a layer. The rest of the frame is there, and the next frame tries again.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 
 A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.
