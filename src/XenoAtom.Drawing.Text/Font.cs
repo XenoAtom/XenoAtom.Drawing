@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text;
@@ -136,16 +137,25 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Sorts by the tag and keeps the last value of each one, so that two lists that mean the same are equal.</summary>
     private static T[] Normalize<T>(ReadOnlySpan<T> values, Func<T, OpenTypeTag> getTag)
     {
-        if (values.IsEmpty)
-        {
-            return [];
-        }
-
-        var byTag = new SortedDictionary<uint, T>();
+        var sorted = new UnsafeList<T>(values.Length);
         foreach (var value in values)
         {
-            byTag[getTag(value).Value] = value;
+            var tag = getTag(value).Value;
+            var place = sorted.Count;
+            while (place > 0 && getTag(sorted[place - 1]).Value > tag)
+            {
+                place--;
+            }
+
+            if (place > 0 && getTag(sorted[place - 1]).Value == tag)
+            {
+                sorted[place - 1] = value;
+            }
+            else
+            {
+                sorted.Insert(place, value);
+            }
         }
-        return [.. byTag.Values];
+        return sorted.ToArray();
     }
 }

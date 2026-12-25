@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="XenoAtom.Collections" />
     <PackageReference Include="XenoAtom.Interop.harfbuzz" />
     <!-- HarfBuzz itself. An application can leave these out and use the library of the system: see doc/text.md -->
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />

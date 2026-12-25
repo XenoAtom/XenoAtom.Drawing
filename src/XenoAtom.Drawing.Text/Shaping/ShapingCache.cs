@@ -10,6 +10,7 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// <summary>Remembers the shaped texts that were used last, up to a number of bytes. Finding one does not allocate.</summary>
 internal sealed class ShapingCache
 {
+    // The one of .NET: with it, a piece of a text is found without a string for the key.
     private readonly HashSet<Entry> _entries = new(EntryComparer.Instance);
     private readonly HashSet<Entry>.AlternateLookup<ShapingRequest> _lookup;
     private readonly long _budget;

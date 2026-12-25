@@ -3,7 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Shaping;
 using static XenoAtom.Interop.harfbuzz;
 
@@ -31,7 +31,8 @@ public sealed unsafe class FontFace
     private readonly FontAxis[] _axes;
     private readonly bool _hasTracking;
     private readonly FontInstance _defaultInstance;
-    private readonly Dictionary<FontInstanceKey, WeakReference<FontInstance>> _instances = [];
+    private UnsafeDictionary<FontInstanceKey, WeakReference<FontInstance>> _instances = new();
+    private readonly Lock _instancesLock = new();
     private int _instancesToClean = 16;
 
     private FontFace(hb_face_t face, int index, int count)
@@ -213,9 +214,9 @@ public sealed unsafe class FontFace
         }
 
         var key = new FontInstanceKey(coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0);
-        lock (_instances)
+        lock (_instancesLock)
         {
-            ref var reference = ref CollectionsMarshal.GetValueRefOrAddDefault(_instances, key, out _);
+            ref var reference = ref _instances.GetValueRefOrAddDefault(key, out _);
             if (reference is null || !reference.TryGetTarget(out var instance))
             {
                 instance = new FontInstance(this, _face, key);
