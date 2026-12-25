@@ -26,7 +26,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 }
 ```
 
-`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. It draws over what the framebuffer has. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that.
+`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. It draws over what the framebuffer has. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that. All renderers have the same `RenderOptions`, so they are in `XenoAtom.Drawing`.
 
 A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
 
