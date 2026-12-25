@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -36,10 +37,14 @@ internal static class VectorHelper
     public static Vector128<T> Combine<T>(Vector128<T> lower, Vector128<T> upper) => upper.AsDouble().WithElement(0, lower.AsDouble().ToScalar()).As<double, T>();
 
     /// <summary>
-    /// Finds out whether a comparison is true in all lanes. Its bits are compared as integers, because a true lane is NaN.
+    /// Finds out whether a comparison is true in all lanes. On x64, the signs of the lanes say it with the fewest instructions. With AVX-512, the
+    /// JIT would need six of them for the other way. On ARM64, the bits are compared as integers, because a true lane is NaN.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool IsAllTrue<T>(Vector128<T> comparison) => Vector128.EqualsAll(comparison.AsInt64(), Vector128<long>.AllBitsSet);
+    public static bool IsAllTrue<T>(Vector128<T> comparison)
+        => X86Base.IsSupported
+            ? comparison.ExtractMostSignificantBits() == (1u << Vector128<T>.Count) - 1
+            : Vector128.EqualsAll(comparison.AsInt64(), Vector128<long>.AllBitsSet);
 
     /// <summary>Compares as <see cref="double.Equals(double)"/> does: NaN equals NaN.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
