@@ -335,6 +335,16 @@ A pipeline without text would only help frames without any text, and a user inte
 - A glyph only changes if its outline has one of these heights and stands on the baseline. So Arabic, Devanagari, Japanese, Korean, Thai and Hebrew glyphs stay as they are, and in pictures from 11 to 14 pixels no script looks worse. `e`, `a` and `s` keep their openings, and accents stay apart, also in bold.
 - The fit is complete from 8 to 14 pixels and fades out until 4 and 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less. Without an end below, a page that is drawn very small would get too dark, because each letter would be at least a pixel high.
 
+**Curves.** The lines of a glyph are 0.05 pixels away from its curves at most, and not 0.2 as for paths. In Noto Sans Mono with 14 pixels, the largest error of a pixel falls from 0.19 to 0.04, with 1.5 times as many lines. An image of a glyph is made once and seen for a long time.
+
+- The tolerance only depends on the size on the screen: 0.05 pixels up to 64, then it grows with the size to 0.2 at 256 pixels. Whether a glyph is an image or has tiles does not matter, so nothing jumps where the one follows the other.
+- The first frame of `Page` and `Editor` with fonts that the renderer has not seen (`scenes --glyphs`), as the range of three rounds. The medians of `Editor` go from 0.4 to 1.8 ms with each tolerance, so only the fastest tenth of its frames can be compared.
+
+| Fastest tenth of the frames, in ms | CPU, 0.2 | CPU, 0.1 | CPU, 0.05 | GPU, 0.2 | GPU, 0.1 | GPU, 0.05 |
+|---|--:|--:|--:|--:|--:|--:|
+| `Editor` | 0.303-0.336 | 0.302-0.312 | 0.295-0.312 | 0.163-0.185 | 0.174-0.183 | 0.157-0.172 |
+| `Page` | 0.633-0.698 | 0.619-0.652 | 0.615-0.650 | 0.268-0.282 | 0.261-0.272 | 0.265-0.268 |
+
 ## Tests
 
 The shaping results against `hb-shape` for a list of texts in all scripts of the test fonts. Layouts as readable text snapshots: lines, positions, runs, the place in the text. Texts that need several fonts in one sequence, or that no font has. Text in color on color for LCD, in both orders. Golden images for glyphs, LCD and color glyphs. A layout of a long text does not allocate per glyph. Broken fonts from a small set of damaged files never crash the process: HarfBuzz checks its tables, our own code too.
