@@ -444,8 +444,8 @@ public sealed class VulkanRenderer : IDisposable
         }
     }
 
-    // Most of the time of the first frame goes into pipelines, so it only waits for the ones that it needs. Another thread creates the others at once,
-    // or the first gradient or image would stop an animation.
+    // Each kind takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
+    // gradient or image would stop an animation.
     private Task<Pipelines>[] CreatePipelines(OutputDescription output, PaintKinds firstKinds)
     {
         var pipelines = new Task<Pipelines>[(int)PaintKinds.Images + 1];
