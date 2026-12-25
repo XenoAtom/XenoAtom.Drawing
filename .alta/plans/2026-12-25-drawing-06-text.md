@@ -75,7 +75,7 @@ The time grows with the length only. Tests check it with a million characters of
 - The cache uses the `HashSet` of .NET and not `XenoAtom.Collections`: it finds a piece of a text without a string for the key.
 - Nothing is disposable except the shaper. The garbage collector frees faces and instances, and with them the memory or the mapped file.
 
-**Tests:** 55 texts in all scripts of the test fonts give the glyphs, places and safe cuts of `hb-shape`. Random texts are cut at every safe place, and both sides give the glyphs of the whole. Damaged fonts, a font that makes 16 million glyphs of one letter, and random UTF-16 do not crash. The packed library works in a new application, also with NativeAOT, with the binaries of the package and with the HarfBuzz of the system.
+**Tests:** 56 texts in all scripts of the test fonts give the glyphs, places and safe cuts of `hb-shape`. Random texts are cut at every safe place, and both sides give the glyphs of the whole. Damaged fonts, a font that makes 16 million glyphs of one letter, and random UTF-16 do not crash. The packed library works in a new application, also with NativeAOT, with the binaries of the package and with the HarfBuzz of the system.
 
 **Speed**, nanoseconds for one UTF-16 unit of lines of 40, on an Apple M4 Pro. A text in the cache does not allocate, a new one allocates its result, about 32 bytes for each unit.
 
