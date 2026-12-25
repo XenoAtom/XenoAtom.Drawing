@@ -251,37 +251,57 @@ Milliseconds per frame on an Apple M4 Pro: the CPU until the frame is submitted,
 
 | Scene | Renderer | First | Unchanged | Scroll | All changed |
 |---|---|--:|--:|--:|--:|
-| Dashboard | **XenoAtom** | 0.38 / **0.59** (0.59-0.64) | 0.06 / **0.34** (0.34-0.34) | 0.05 / **0.34** (0.34-0.35) | 0.29 / **0.58** (0.57-0.58) |
-| Dashboard | XenoAtom, no depth target | 0.33 / 0.84 (0.83-0.85) | 0.05 / 0.57 (0.56-0.58) | 0.05 / 0.58 (0.57-0.58) | 0.26 / 0.79 (0.78-0.81) |
-| Dashboard | Skia Ganesh, 4 samples | 7.65 / 7.81 (7.80-8.08) | 0.70 / 0.71 (0.70-0.72) | 0.70 / 0.72 (0.71-0.74) | 7.97 / 8.01 (7.83-8.12) |
-| Dashboard | Skia Graphite, 4 samples | 0.29 / 0.36 (0.36-0.37) | 0.31 / 0.33 (0.32-0.33) | 0.32 / 0.34 (0.33-0.35) | 0.31 / 0.33 (0.32-0.34) |
-| Dashboard | Skia Graphite, 256 levels | 7.95 / 8.15 (8.00-8.34) | 7.93 / 7.99 (7.93-8.07) | 7.97 / 8.02 (8.00-8.10) | 8.20 / 8.30 (8.09-8.34) |
-| List | **XenoAtom** | 0.10 / **0.33** (0.33-0.33) | 0.07 / **0.28** (0.27-0.28) | 0.07 / **0.27** (0.27-0.27) | 0.14 / **0.36** (0.35-0.37) |
-| List | XenoAtom, no depth target | 0.10 / 0.76 (0.76-0.78) | 0.07 / 0.70 (0.69-0.71) | 0.07 / 0.71 (0.69-0.71) | 0.15 / 0.82 (0.81-0.84) |
-| List | Skia Ganesh, 4 samples | 0.29 / 0.34 (0.33-0.35) | 0.35 / 0.36 (0.30-0.38) | 0.35 / 0.37 (0.30-0.39) | 0.39 / 0.40 (0.38-0.45) |
-| List | Skia Graphite, 4 samples | 0.28 / 0.34 (0.33-0.36) | 0.32 / 0.34 (0.30-0.36) | 0.35 / 0.37 (0.33-0.40) | 0.35 / 0.37 (0.33-0.38) |
-| List | Skia Graphite, 256 levels | 0.35 / 0.40 (0.40-0.41) | 0.38 / 0.39 (0.36-0.40) | 0.39 / 0.41 (0.38-0.43) | 0.87 / 0.89 (0.83-0.90) |
-| Icons | **XenoAtom** | 0.34 / **0.99** (0.78-1.02) | 0.23 / **0.47** (0.41-0.51) | 0.28 / **0.44** (0.41-0.49) | 0.99 / **1.03** (0.98-1.08) |
-| Icons | XenoAtom, no depth target | 0.33 / 0.93 (0.81-1.02) | 0.24 / 0.48 (0.45-0.51) | 0.30 / 0.46 (0.43-0.48) | 0.99 / 1.06 (1.02-1.36) |
-| Icons | Skia Ganesh, 4 samples | 1.61 / 1.71 (1.67-1.73) | 1.57 / 1.60 (1.57-1.61) | 1.48 / 1.51 (1.46-1.54) | 1.63 / 1.66 (1.63-1.68) |
-| Icons | Skia Graphite, 4 samples | 1.97 / 2.05 (2.04-2.43) | 1.98 / 2.00 (1.98-2.03) | 1.96 / 1.98 (1.97-1.98) | 2.03 / 2.08 (2.04-2.14) |
-| Icons | Skia Graphite, 256 levels | 2.33 / 2.47 (2.44-2.53) | 2.34 / 2.38 (2.32-2.44) | 2.43 / 2.47 (2.44-2.49) | 12.71 / 12.79 (12.49-12.92) |
-| Map | **XenoAtom** | 1.51 / **1.70** (1.58-1.95) | 0.32 / **0.72** (0.70-0.78) | 0.36 / **0.67** (0.67-0.74) | 1.40 / **1.46** (1.42-1.54) |
-| Map | XenoAtom, no depth target | 1.55 / 1.79 (1.64-2.02) | 0.32 / 0.96 (0.95-0.98) | 0.35 / 0.98 (0.97-1.00) | 1.41 / 1.48 (1.46-1.49) |
-| Map | Skia Ganesh, 4 samples | 41.09 / 43.51 (42.38-43.59) | 6.96 / 7.06 (7.01-8.20) | 7.13 / 7.23 (7.15-7.33) | 41.61 / 41.98 (40.71-45.00) |
-| Map | Skia Graphite, 4 samples | 1.22 / 1.39 (1.34-1.51) | 1.22 / 1.25 (1.21-1.40) | 1.25 / 1.28 (1.26-1.30) | 1.30 / 1.36 (1.31-1.48) |
-| Map | Skia Graphite, 256 levels | 34.13 / 35.49 (35.26-35.85) | 14.27 / 14.45 (14.26-15.43) | 35.76 / 36.09 (36.06-36.97) | 42.69 / 43.22 (42.48-44.49) |
-| Moving shapes | **XenoAtom** | 0.98 / **1.16** (1.06-1.19) | 0.53 / **0.63** (0.61-0.66) | 0.69 / **0.73** (0.72-0.78) | 0.99 / **1.04** (1.03-1.06) |
-| Moving shapes | XenoAtom, no depth target | 0.99 / 1.15 (1.08-1.17) | 0.53 / 0.60 (0.59-0.65) | 0.69 / 0.72 (0.72-0.73) | 0.98 / 1.03 (1.01-1.05) |
-| Moving shapes | Skia Ganesh, 4 samples | 4.36 / 4.57 (4.49-4.68) | 4.39 / 4.45 (4.41-4.47) | 4.75 / 4.82 (4.76-5.13) | 15.40 / 15.52 (15.41-15.94) |
-| Moving shapes | Skia Graphite, 4 samples | 3.92 / 4.29 (4.05-4.37) | 3.87 / 3.97 (3.95-4.02) | 4.22 / 4.38 (4.30-4.43) | 4.97 / 5.16 (5.08-5.23) |
-| Moving shapes | Skia Graphite, 256 levels | 7.30 / 7.76 (7.69-7.88) | 7.29 / 7.43 (7.40-7.59) | 7.69 / 7.83 (7.77-7.93) | 9.09 / 9.23 (9.13-9.68) |
+| Dashboard | **XenoAtom** | 0.34 / **0.59** (0.57-0.61) | 0.06 / **0.33** (0.33-0.48) | 0.06 / **0.34** (0.33-0.35) | 0.28 / **0.57** (0.56-0.58) |
+| Dashboard | XenoAtom, no depth target | 0.33 / 0.82 (0.81-0.84) | 0.06 / 0.57 (0.56-0.70) | 0.05 / 0.56 (0.56-0.57) | 0.25 / 0.79 (0.77-0.80) |
+| Dashboard | Skia Ganesh, 4 samples | 7.97 / 8.16 (8.11-8.22) | 0.71 / 0.73 (0.72-0.76) | 0.71 / 0.73 (0.73-0.76) | 8.27 / 8.32 (8.20-8.51) |
+| Dashboard | Skia Graphite, 4 samples | 0.30 / 0.36 (0.35-0.37) | 0.31 / 0.33 (0.31-0.35) | 0.31 / 0.33 (0.32-0.34) | 0.31 / 0.33 (0.32-0.34) |
+| Dashboard | Skia Graphite, 256 levels | 8.16 / 8.36 (8.34-8.51) | 8.24 / 8.29 (8.21-8.93) | 8.27 / 8.32 (8.28-8.37) | 8.46 / 8.55 (8.35-8.61) |
+| List | **XenoAtom** | 0.09 / **0.33** (0.33-0.34) | 0.07 / **0.27** (0.27-0.28) | 0.07 / **0.27** (0.27-0.27) | 0.14 / **0.35** (0.35-0.36) |
+| List | XenoAtom, no depth target | 0.09 / 0.77 (0.75-0.79) | 0.07 / 0.70 (0.70-0.71) | 0.07 / 0.70 (0.70-0.71) | 0.14 / 0.81 (0.80-0.83) |
+| List | Skia Ganesh, 4 samples | 0.29 / 0.34 (0.34-0.35) | 0.32 / 0.34 (0.30-0.37) | 0.36 / 0.38 (0.34-0.39) | 0.38 / 0.40 (0.37-0.46) |
+| List | Skia Graphite, 4 samples | 0.29 / 0.35 (0.34-0.35) | 0.32 / 0.34 (0.30-0.36) | 0.36 / 0.38 (0.35-0.41) | 0.32 / 0.34 (0.32-0.39) |
+| List | Skia Graphite, 256 levels | 0.36 / 0.41 (0.40-0.43) | 0.37 / 0.39 (0.36-0.40) | 0.39 / 0.41 (0.39-0.43) | 0.85 / 0.87 (0.83-0.89) |
+| Icons | **XenoAtom** | 0.33 / **1.01** (0.86-1.10) | 0.23 / **0.47** (0.31-0.50) | 0.23 / **0.47** (0.42-0.50) | 0.97 / **1.01** (0.94-3.93) |
+| Icons | XenoAtom, no depth target | 0.34 / 0.92 (0.85-1.02) | 0.24 / 0.48 (0.43-0.51) | 0.24 / 0.47 (0.45-0.49) | 1.00 / 1.11 (0.97-7.63) |
+| Icons | Skia Ganesh, 4 samples | 1.59 / 1.68 (1.65-1.91) | 1.49 / 1.51 (1.50-1.53) | 1.49 / 1.52 (1.47-1.61) | 1.55 / 1.59 (1.56-2.46) |
+| Icons | Skia Graphite, 4 samples | 2.07 / 2.16 (2.04-2.26) | 1.98 / 2.01 (1.98-2.02) | 1.96 / 1.99 (1.98-2.11) | 2.30 / 2.33 (2.07-3.27) |
+| Icons | Skia Graphite, 256 levels | 2.47 / 2.57 (2.54-2.61) | 2.33 / 2.36 (2.34-2.41) | 2.46 / 2.50 (2.46-2.74) | 13.71 / 13.78 (12.74-30.24) |
+| Map | **XenoAtom** | 1.94 / **2.21** (1.81-2.46) | 0.31 / **0.76** (0.65-1.07) | 0.36 / **0.78** (0.68-0.82) | 1.37 / **1.43** (1.37-1.97) |
+| Map | XenoAtom, no depth target | 1.78 / 2.05 (1.71-2.26) | 0.33 / 0.96 (0.95-0.99) | 0.34 / 0.96 (0.96-1.00) | 1.30 / 1.40 (1.38-1.46) |
+| Map | Skia Ganesh, 4 samples | 45.53 / 47.64 (46.61-48.59) | 7.34 / 7.45 (7.05-7.96) | 7.24 / 7.33 (7.23-7.67) | 43.40 / 43.88 (42.57-44.28) |
+| Map | Skia Graphite, 4 samples | 1.42 / 1.74 (1.55-2.64) | 1.21 / 1.23 (1.22-1.28) | 1.27 / 1.30 (1.28-1.35) | 1.30 / 1.36 (1.30-1.52) |
+| Map | Skia Graphite, 256 levels | 37.06 / 38.16 (37.17-39.53) | 14.59 / 14.79 (14.56-15.60) | 37.44 / 37.82 (37.60-37.94) | 45.23 / 45.60 (44.65-45.99) |
+| Moving shapes | **XenoAtom** | 0.96 / **1.10** (1.07-1.16) | 0.54 / **0.62** (0.61-0.63) | 0.71 / **0.75** (0.73-0.80) | 1.05 / **1.11** (1.05-1.16) |
+| Moving shapes | XenoAtom, no depth target | 0.95 / 1.10 (1.04-1.23) | 0.53 / 0.59 (0.59-0.60) | 0.71 / 0.75 (0.73-0.82) | 1.04 / 1.08 (1.01-1.16) |
+| Moving shapes | Skia Ganesh, 4 samples | 4.48 / 4.65 (4.65-4.81) | 4.48 / 4.53 (4.48-4.57) | 4.87 / 4.92 (4.86-4.99) | 16.11 / 16.25 (15.63-16.50) |
+| Moving shapes | Skia Graphite, 4 samples | 3.97 / 4.37 (4.23-4.61) | 3.98 / 4.10 (4.04-4.17) | 4.27 / 4.43 (4.36-4.58) | 5.25 / 5.41 (5.19-5.53) |
+| Moving shapes | Skia Graphite, 256 levels | 7.75 / 8.18 (8.03-8.47) | 7.54 / 7.67 (7.58-7.70) | 7.91 / 8.04 (7.84-8.16) | 9.43 / 9.58 (9.32-10.23) |
 
+- **When.** This is the second of two runs at `b765896`, after the merge of `main` at `6f7a2dc`. The other one, and the one before the merge, give nearly the same ratios to Skia: against 4 samples, a cell of the table differs by at most 0.11 between the runs. The first frame of `Map` is the least certain number: 1.70, 1.89 and 2.21 ms in the three runs.
 - **How it is measured.** Within a block, no frame waits for the GPU, so the slower processor counts, as in a program that is busy. The renderers take turns. Before each block, 50 ms of frames that do not count raise the clock of the GPU: without them, our frames took up to twice as long after a block of Skia, which mostly needs the CPU, and the spread was large.
 - **Skia has two rows that matter:** the fastest one has 4 samples, so 5 levels for an edge. The one with the same quality as ours has 256 levels.
-- **With the same quality,** every number of ours is lower: 1.2 to 2.5 times for the list, and 2.5 to 54 times for the others.
-- **Against the fastest Skia,** data that is reused is on the same level in `Dashboard` (0.34 to 0.33 and 0.34), and 1.2 to 6 times faster in the others. Frames where all is new or changed are faster or within 1.22 times, except in `Dashboard`: 0.59 to 0.36 and 0.58 to 0.33. There the GPU needs 0.5 ms for the edges of the new tiles, and the CPU 0.3.
-- Our CPU needs 0.05 ms where nothing changed in `Dashboard`, and Skia 0.31.
+- **With the same quality,** every number of ours is lower in all runs: 1.2 to 2.5 times for the list, and 2.4 to 53 times for the others.
+- **Against the fastest Skia,** data that is reused is on the same level in `Dashboard` (1.00 to 1.09 times its time in the three runs), and 1.1 to 7 times faster in the others. Frames where all is new or changed are faster or within 1.28 times, except in `Dashboard`: 1.6 times for the first frame, and 1.7 where all changed.
+- Our CPU needs 0.06 ms where nothing changed in `Dashboard`, and Skia 0.31.
+
+**Where the time goes in `Dashboard`.** A frame where all changed takes 0.57 ms. The CPU is done after 0.28 and the GPU works on the frame for the whole 0.57. Parts of the work left out, one after the other, in a copy of the code:
+
+| What is left out | Unchanged, atlas | Unchanged, edges instead of the atlas | All changed |
+|---|--:|--:|--:|
+| Nothing | 0.33 | 0.50 | 0.57 |
+| The 16 samples where contours can overlap | 0.34 | 0.41 | 0.46 |
+| All edges: a tile has a constant coverage | 0.31 | 0.31 | 0.36 |
+| The tiles | 0.28 | 0.29 | 0.32 |
+| The formula shapes | 0.28 | 0.45 | 0.52 |
+
+- 0.32 ms are for everything that is not a tile: the target with its 6 million pixels, rectangles, formula shapes, and the upload. That alone is what Skia needs for the whole frame with 4 samples.
+- **0.21 ms are for the edges,** and half of that for the samples. The scene has 6,083 tiles with 6.7 edges on average, and 44 % of them are marked for overlaps: the outlines of the lines in the charts. Each pixel of a tile looks at all its edges.
+- 1.3 times Skia is 0.43 ms, so two thirds of the time for the edges would have to go.
+
+Not tried yet. What it could give is an estimate:
+
+1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. Perhaps half of the 0.21 ms, so 0.46 to 0.48 for the frame. The CPU has room for it in this scene, but not in `Icons` and `Map`, where it is the slower one: only tiles with many edges should get bands.
+2. **The compute shader for new tiles too,** which visits each edge once for each row that it crosses, and not once for each pixel. Perhaps 0.42 to 0.46. It needs a counter for each of the 16 samples, or another rule for overlaps, so it is much more work.
 
 ## The gate
 
@@ -289,8 +309,8 @@ The architecture stands when frames that reuse data are at least as fast as Skia
 
 | Condition | Result |
 |---|---|
-| Frames that reuse data are at least as fast as Skia | Yes: with the same quality 1.4 to 54 times faster. Against 4 samples level in `Dashboard`, and faster in the others |
-| A frame where all changed is not slower than 1.3 times Skia | Yes with the same quality (faster in each scene). Against 4 samples: `Dashboard` 1.76, `Map` 1.07, others 0.2 to 0.97 |
+| Frames that reuse data are at least as fast as Skia | Yes: with the same quality 1.3 to 53 times faster. Against 4 samples level in `Dashboard` (1.00 to 1.09), and faster in the others |
+| A frame where all changed is not slower than 1.3 times Skia | Yes with the same quality (faster in each scene). Against 4 samples: `Dashboard` 1.7, `Map` 1.05, `List` 1.0, others 0.2 to 0.7 |
 | Edges in the shader beat the bytes of the CPU in frames that change | Yes, by 10 times and more. The atlas that Skia fills with the CPU is tuned, and is still 3 to 10 times slower |
 | The pictures match the reference | Yes, within the errors given above |
 
