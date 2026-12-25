@@ -1,6 +1,6 @@
 ---
 title: "Drawing 2: paths, strokes and the exact reference"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: An immutable GeometryPath and its builder, flattening within a tolerance, strokes, dashes, bounds, hit testing, SVG path syntax, and a slow reference rasterizer that proves the curve code.
 ---
@@ -50,7 +50,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - [x] Hit testing and measure: `Contains`, `StrokeContains` and `PathMeasure`.
 - [x] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
 - [x] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in `doc/paths.md`.
-- [ ] `doc/paths.md`, and the review.
+- [x] `doc/paths.md`, and the review, in two rounds.
 
 ## Decisions on the way
 
