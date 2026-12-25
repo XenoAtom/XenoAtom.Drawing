@@ -1,6 +1,17 @@
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Jobs;
+using BenchmarkDotNet.Running;
+using Perfolizer.Horology;
 using XenoAtom.Drawing.Benchmarks.Layouts;
 
+// dotnet run -c Release -- layouts          the study of the layouts
+// dotnet run -c Release -- --filter *Rect*  benchmarks
 if (args is ["layouts", .. var rest])
 {
     LayoutStudy.Run(rest);
+    return;
 }
+
+// Short runs, for a machine that has other work. Add --iterationCount and --warmupCount for more.
+var job = Job.Default.WithLaunchCount(1).WithWarmupCount(3).WithIterationCount(10).WithIterationTime(TimeInterval.FromMilliseconds(100));
+BenchmarkSwitcher.FromAssembly(typeof(LayoutStudy).Assembly).Run(args, DefaultConfig.Instance.AddJob(job.AsDefault()));

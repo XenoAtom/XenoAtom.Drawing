@@ -85,11 +85,31 @@ What the machine code says:
 
 Chosen for the types that were not measured: `Point32` and `Size32` have two `int`, `RectF32` and `Rect32` one `Vector128` as the color, `InsetsF64` two `Vector128<double>` as the rectangle, and `Matrix3x2F32` six `float`, because the GPU gets it with 24 bytes. Rectangles are passed by value, matrices with `in`.
 
+## Numbers of the types
+
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes 45 seconds. Nanoseconds for one value in a loop over arrays of 1000, on an M4 Pro:
+
+| Operation | Time | For comparison |
+| :--- | ---: | :--- |
+| `PointF64.Lerp` | 0.56 | |
+| `PointF32.Lerp` | 0.33 | `Vector2.Lerp`: 0.35, not exact at both ends |
+| `PointF64.Distance` | 0.73 | |
+| `RectF64.Intersect` | 0.73 | |
+| `RectF64.IntersectsWith` | 0.62 | |
+| `RectF64.Contains` of a point | 0.48 | |
+| `RectF64.Union` | 0.73 | |
+| `RectF64.RoundOut` | 0.94 | |
+| `RoundedRectF64` with one radius | 1.89 | |
+| `Matrix3x2F64` product | 1.06 | `Matrix3x2` with `float`: 0.98 |
+| `Matrix3x2F64.TryInvert`, rotation | 4.16 | `Matrix3x2.Invert` with `float`: 2.09, compares the determinant with `float.Epsilon` |
+| `Matrix3x2F64.Transform` of a point | 0.49 | |
+| `Matrix3x2F64.TransformBounds` | 1.70 | |
+
 ## Steps
 
 - [x] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
 - [x] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI gets a job for Windows and macOS that runs only the tests of this package. Keep the lists easy to extend.
-- [ ] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11: find a way (the in-process toolchain, or a newer version).
+- [x] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11, except with `--inProcess`. `0.16.0-preview.2` works, also with a process for each benchmark, and is used. Its version changes to the stable one when there is one.
 - [x] Points, sizes, insets.
 - [x] Rectangles and rounded rectangles.
 - [x] Matrices. `TryInvert` compares relative to the size of the elements.
