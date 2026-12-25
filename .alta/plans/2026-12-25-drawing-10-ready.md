@@ -13,9 +13,9 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 
 - [ ] **Partial redraws.** `Render` takes the area that changed. An image that was shown three frames ago lacks the changes of three frames. So the renderer keeps the changed areas of the last frames, unites those that the age of the image (plan 3) asks for, clears that area and draws all that meets it, in order. When the history is too short or the age is 0, it draws everything. A helper compares two pictures and gives the area that differs; a live bitmap adds its own. The test compares with full redraws, with images in another order, a new size, and frames that were dropped.
 - [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix.
-- [ ] **The GPU on Windows.** All times of the GPU in these plans come from a Mac. There our renderer goes through the driver KosmicKrisp, which translates Vulkan to Metal, and Skia uses Metal itself. So a part of what looks slower than Skia can be the translation. A layer whose shader only writes a color costs the same as with Skia (0.008 ns for each pixel, plan 8), so passes and blending lose little. What the driver makes of the large shader is not known. On Windows, Skia can draw on the same Vulkan device as our renderer, with Ganesh and with Graphite. One command, `gpu`, measures all scenes, layers, images, text and the time per pixel there, and writes one file. What decides is how many times the least that is possible the large shader costs, on both computers. Until this is known, no shader is rearranged only because of a number of the Mac.
+- [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks/readme.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. The first run on Windows says that this translation is not why gradients and images are slower than with Skia: [what it has shown, and what the next run must confirm](#the-gpu-on-windows).
 - [ ] **Speed without a profile.** NativeAOT has no profile of the JIT, so small methods stay calls in hot loops. With `DOTNET_TieredPGO=0`, text takes 1.8 times as long to flatten and dashes 1.6 times (plan 4, task `6tr7`). Run all benchmarks both ways, with a mix of inputs, find the calls in the machine code, and inline what helps. Then compare with a program that NativeAOT compiled. The flattener, the stroker and the other primitives come first, in a session of their own. Done on ARM64 and x64: the kernels for points, the flattener, the stroker, the hit tests, `PathMeasure` and reading SVG, with the numbers and the way to measure in [plan 2](2026-12-25-drawing-02-paths.md). The colors are done on x64. Still open: a test of the machine code, then the tiles, the colors on ARM64 and the codecs.
-- [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them.
+- [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them. The reason is the first run [on Windows](#the-gpu-on-windows): transparent gradients and images take up to 5 times as long as with Skia Ganesh on an RTX 4070, and up to 10.6 times on an RX 7600 XT, without any translation to Metal.
 - [ ] **Many small paths.** `Icons` draws 5,000 small paths that can all be seen. An unchanged frame takes 10 to 16 % longer than before the clips with a profile, and 11 to 12 % without one, with only 3 % more instructions (plan 7). But one program with the same code took 229 µs in one process and 271 µs in the next. So one run says little: compare at least ten processes for each build, and look first at what differs between two processes, such as where the buffers lie in memory. When plan 8 no longer changes the loop, find where the cycles go, on ARM64 and x64. Fix it if the cause is in the source.
 - [ ] **Memory and start.** Time and memory of a small program until its first frame. Budgets of all caches are documented in one place.
 - [ ] **Long run.** Ten minutes of a changing scene: no growth of memory, no validation message, and no allocation in any thread for frames that are drawn without a snapshot. A lost device is reported as one error and can be recovered from.
@@ -26,6 +26,39 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [ ] **No task is left open.** The tasks that sessions proposed while they built these plans are done, in this repository and in XenoAtom.Interop.
 - [ ] **Ready for x64.** The primitives are measured and optimized on an AMD Ryzen 9 9950X ([plan 1](2026-12-25-drawing-01-values.md), [plan 2](2026-12-25-drawing-02-paths.md)). All other numbers in the plans are from an Apple M4 Pro, and the CI only shows that the tests pass on x64. After this plan, the user runs everything on an x64 machine and optimizes there if needed. For that, one command runs all benchmarks and scenes and writes one file, with the machine, the driver and the versions. A page says how to run it, has the numbers of this Mac beside it, and lists what to look at first: the loops of pixels with 256 and 512 bits, the codecs (`JpegInverseTransform` stores halves of vectors, which go over the stack there), a GPU with memory of its own (uploads, the atlas, the budget of the images), and the cost of depth on a GPU that does not draw in tiles.
 - [ ] **First packages.** Version 0.1.0 of all four on nuget.org, published by the tag `0.1.0` through `ci.yml`, which NuGet trusts. Installed and used by a project outside of the repository.
+
+## The GPU on Windows
+
+The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with commit `8060aa2`. Its files are in the branch `gpu-windows-results`.
+
+**What it has shown**
+
+| Time of the GPU | RTX 4070 | RX 7600 XT |
+| :--- | --: | --: |
+| One transparent color, each further layer: ours, times the least that is possible | 1.0 | 1.0 |
+| Transparent gradients and images, each further layer: ours, times Skia Ganesh | 1.3 to 5.0 | 2.8 to 10.6 |
+| `Nested layers`, nothing changed: ours, times Skia Ganesh | 2.7 | 3.6 |
+| `Fading rows`, nothing changed: Skia Ganesh, times ours | 3.1 | 3.5 |
+| `Small groups`, nothing changed: Skia Ganesh, times ours | 18 | 18 |
+
+- **The shader for gradients and images is slow on each GPU**, and not only through the translation to Metal. So it can be arranged anew with the numbers of any of them.
+- **One color says little on the RTX 4070.** There, the least itself takes 0.0117 ns for each pixel, and one color of Skia 0.0059. The likely reason is the target: ours converts to sRGB, and the one of Skia does not. This can hide what our shader costs.
+- **`Seamless map` cannot be compared**, because Skia draws it without joined edges.
+- **Light scenes were not measured well**, because the clock of the GPU was not steady: the RTX 4070 went from 795 to 2790 MHz during `Moving shapes`. `Icons`, `Map`, `Editor` and `Page` have wide ranges there too. The layers over the whole target have narrow ranges, and count.
+
+**A GPU lowers its clock when it has little to do.** The command now lets it work right before each measured frame, and checks whether this was enough. `scenes --gpu` and `scenes --glyphs` do the same. Do not compare new numbers of light scenes with older ones of these commands: on the Mac, `Icons` took 0.30 to 1.03 ms before, and 0.25 ms now.
+
+**To be confirmed by the run of the user**
+
+| What | What we expect |
+| :--- | :--- |
+| `SharedEdge_StaysTheSame` and `TilesOfTheAtlas_HaveTheCoverageOfTheirEdges` failed on the RTX 4070 | They pass with the limits they had. Vulkan lets a GPU store either of the two nearest steps of 8 bits, and this one was up to 0.54 steps off. Our shader now rounds by itself |
+| `Pictures_AreTheSameAsInAFloatTarget` failed there | It passes. The GPU rounds the alpha to 8 bits before it mixes, or cuts it to 16 bits, and Vulkan allows both. The test measures this error, writes it into its output, and only allows that much more |
+| `Images_HaveTheirColors` and `NineParts_HaveTheirColors` failed there | They pass. The weights between pixels are probably up to 2/256 off, which the conformance tests of Vulkan allow. The test measures this too. If they still fail, the reason is another one |
+| Light scenes | The file says that the clock was steady, and their ranges are narrow |
+| The column *XenoAtom, sRGB numbers* | On the RTX 4070, the least for such a target takes about as long as one color of Skia. Then ours, times this least, says what our shader costs |
+| The small GPU in the processor, with `--adapter 1` | Nothing is known yet. It shows best what our shaders cost on weak hardware |
+| What other programs used of the GPU | The file names them. The CI has shown that the counters of Windows are there, but it has no GPU, so no numbers were seen yet |
 
 ## Not in this plan
 
