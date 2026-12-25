@@ -46,5 +46,7 @@ Colors are multiplied by their alpha before they are mixed. So a color that goes
 
 - A gradient without a length, whose start is its end or whose matrix has no inverse, is its last color everywhere.
 - A gradient with a number that is infinite or `NaN`, in its points, its colors or its matrix, draws nothing. So does one whose colors are all transparent.
-- An alpha below 0 counts as 0, and one above 1 as 1.
+- An alpha below 0 counts as 0, and one above 1 as 1. An alpha or an opacity below 1.2e-38 draws nothing, because a GPU can take such a number as 0.
+- Light above 1e30 counts as 1e30 in a gradient.
+- A `GradientSpread` that does not exist counts as `Pad`.
 - The color of a pixel is the one in its middle. A gradient that repeats within less than two pixels gives a pattern, not a mean color.

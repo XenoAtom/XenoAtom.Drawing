@@ -18,6 +18,9 @@ const uint SpaceOklab = 2;
 const uint TargetEncoded = 1; // The numbers of sRGB, and not linear light
 const uint TargetClipped = 2; // Only numbers from 0 to 1
 
+// Paint.MinAlpha: below, a GPU can take a number as 0, or get infinity when it divides by it.
+const float MinAlpha = 1.17549435e-38;
+
 struct Paint
 {
     vec4 Matrix; // From pixels to the space of the paint: the two columns
@@ -52,7 +55,7 @@ vec4 ToTarget(vec4 color, uint flags)
     {
         return color;
     }
-    if (color.a <= 0)
+    if (color.a < MinAlpha)
     {
         return vec4(0);
     }

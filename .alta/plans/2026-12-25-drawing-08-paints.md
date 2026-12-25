@@ -47,6 +47,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePaint` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
 - [ ] Gradients, with golden images of the reference and a comparison with Skia.
+- [ ] Dithering of gradients against bands on targets with 8 bits.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
@@ -62,11 +63,12 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 ### The base for paints that are not one color
 
 - **`Paint`** has 24 bytes: a color, and a reference to a `PaintSource` or `null`. With a source, the color is white and its alpha is the opacity (`Paint.WithOpacity`), which layers can use later. `Gradient` and `LinearGradient` are sources, and so will be the image paint of plan 7. A source has two answers for the recorder and the renderer: whether it leaves a mark, and whether it is opaque.
-- **A command** still has 36 bytes. The source is one of the objects of the picture, as a path is. Its index and the opacity are in the place of the color, and a flag says so.
+- **A command** still has 36 bytes. The source is one of the objects of the picture, as a path is. Its index and the opacity are in the place of the color, and a negative alpha says so.
 - **The space** of a source is the one of the shape, so the matrix of a call moves both. A gradient has a matrix of its own before that.
 - **On the GPU**, a frame has a table of paints beside the one of draws (`PaintTable`, `GpuPaint`, 64 bytes): the matrix from pixels to the space of the paint, the flags, and two vectors that each kind uses as it likes. The code is in files of its own: a new kind needs a case in `PaintTable.Add` and one in `GetColorOfPaint` of `Paint.glsl`. `ToTarget` there brings a color from linear light, sRGB or Oklab to what the target gets, with its clipping.
 - **A draw** has the index of its paint and the opacity inside of its color, with a negative alpha as the mark. A number of its own went from the vertex to the fragment shader first, and this made every pixel slower, also the ones with one color: 10 % in `Map`, 5 % in `Icons`.
 - **A frame with colors only** has pipelines without the code of the paints (`HasPaints`, a constant of the pipeline). Without them, 1 to 5 % of the time on the GPU remained in the scenes where everything changes. Both kinds are created with the first frame of a target, because the first gradient of an animation took 58 ms when its pipelines came later.
+- **The opacity is never a subnormal number.** A GPU can take such a number as 0, and then the index of the paint was drawn as red light. A paint with an alpha below 2^-126 is not recorded, and the shader does not divide by a smaller one.
 - **An opaque gradient uses the depth** like an opaque color: its whole pixels are drawn first, from front to back, and hide what is below. A gradient is opaque if all its colors are, and its opacity is 1.
 - **The place in a gradient** is computed for each pixel from its coordinates in the target, not interpolated over a quad, so tiles of the same shape cannot differ. A gradient that repeats far away from its start counts again from a near one, because a `float` has too few digits.
 

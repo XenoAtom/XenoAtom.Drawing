@@ -48,7 +48,7 @@ internal readonly struct PictureCommand
 
     /// <summary>Creates a command whose paint is a color.</summary>
     /// <param name="kind">What it draws.</param>
-    /// <param name="fillRule">The rule for a path that is filled.</param>
+    /// <param name="fillRule">The rule for a path that is filled. One that does not exist counts as <see cref="FillRule.NonZero"/>.</param>
     /// <param name="shape">The index of its first number, or of its object.</param>
     /// <param name="stroke">The index of its stroke, starting with 1, or 0 to fill the shape.</param>
     /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
@@ -56,7 +56,7 @@ internal readonly struct PictureCommand
     /// <param name="color">Its color. An alpha above 1 counts as 1.</param>
     public PictureCommand(PictureCommandKind kind, FillRule fillRule, int shape, int stroke, int transform, int clip, Color color)
     {
-        _kind = (uint)kind | ((uint)fillRule << 4);
+        _kind = (uint)kind | ((uint)(fillRule == FillRule.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero) << 4);
         Shape = shape;
         Stroke = stroke;
         Transform = transform;

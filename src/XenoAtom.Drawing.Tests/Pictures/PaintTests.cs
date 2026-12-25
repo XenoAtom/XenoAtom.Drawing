@@ -121,6 +121,41 @@ public sealed class PaintTests
     }
 
     [TestMethod]
+    public void AnOpacityThatAGpuTakesAs0_IsNotRecorded()
+    {
+        // An animation that multiplies the opacity in each frame gets there.
+        var recorder = new PictureRecorder();
+        foreach (var tiny in (float[])[1.17e-38f, 1e-40f, float.Epsilon])
+        {
+            recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity(tiny));
+            recorder.FillRect(s_rect, Colors.Red.WithAlpha(tiny));
+            recorder.FillRect(s_rect, new LinearGradient(new(0, 0), new(9, 9), Colors.Red.WithAlpha(tiny), Colors.Blue.WithAlpha(tiny)));
+        }
+        Assert.IsTrue(recorder.IsEmpty);
+
+        recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity(1.18e-38f));
+        Assert.IsFalse(recorder.IsEmpty);
+    }
+
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(16)]
+    [DataRow(17)]
+    [DataRow(256)]
+    [DataRow(0x10000001)]
+    [DataRow(-1)]
+    public void ValuesThatDoNotExist_CountAsTheDefault(int value)
+    {
+        var recorder = new PictureRecorder();
+        recorder.Fill(s_triangle, (FillRule)value, Colors.Red);
+        var command = recorder.Content.Commands[0];
+        Assert.AreEqual((PictureCommandKind.Path, FillRule.NonZero, false), (command.Kind, command.FillRule, command.HasSource));
+
+        var spread = value == 2 ? 3 : value;
+        Assert.AreEqual(GradientSpread.Pad, new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Spread = (GradientSpread)spread }.Spread);
+    }
+
+    [TestMethod]
     public void AGradient_KnowsWhetherItIsOpaque()
     {
         Assert.IsTrue(CreateGradient().IsOpaque);

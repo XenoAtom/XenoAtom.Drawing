@@ -65,6 +65,7 @@ Nothing throws because of what is drawn, so that a wrong number in a file or in 
 - A shape with a number that is infinite or `NaN` in its points, its paint, its matrix or the width of its stroke is not drawn. The other numbers of a stroke do not hide it: a line with such a dash is solid, and a corner whose `MiterLimit` is `NaN` is a bevel.
 - An empty rectangle, a stroke without a width and a paint without alpha are not drawn. A line without a length has its caps, if they are round or square.
 - Nothing is visible through a clip that is empty or not finite.
+- A `FillRule` that does not exist counts as `NonZero`.
 - A path or a stroke with more than 4 million edges in the view is not drawn. Its curves count as the short lines that they become, and a line counts again for each square of 16 × 16 pixels that it enters. A stroke with very short dashes along a very long path can get there.
 
 A missing argument, such as a path that is `null`, throws an `ArgumentNullException`.

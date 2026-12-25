@@ -169,7 +169,8 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip)
 {
     /// <summary>
     /// The color, multiplied by its alpha. If the alpha is negative, it is the index of a <see cref="GpuPaint"/> and the opacity:
-    /// (index, 0, 0, -opacity). A number of its own would make each pixel slower, also with a color.
+    /// (index, 0, 0, -opacity). The opacity is at least <see cref="Paint.MinAlpha"/>, so no GPU takes it as 0. A number of its own would make
+    /// each pixel slower, also with a color.
     /// </summary>
     public readonly Vector4 Color = color;
 

@@ -181,6 +181,76 @@ public sealed class GradientRenderingTests
     }
 
     [TestMethod]
+    [DataRow(3)]
+    [DataRow(16)]
+    [DataRow(17)]
+    [DataRow(256)]
+    [DataRow(-1)]
+    public void ValuesThatDoNotExist_DrawAsTheDefault(int value)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var path = new PathBuilder().AddRect(new(10, 10, 100, 100)).Build();
+        CollectionAssert.AreEqual(Draw(FillRule.NonZero, GradientSpread.Pad), Draw((FillRule)value, (GradientSpread)value));
+
+        Vector4[] Draw(FillRule fillRule, GradientSpread spread)
+        {
+            // The place in the gradient is far away on one side, where a repeated one would count it again.
+            var recorder = new PictureRecorder();
+            recorder.Fill(path, fillRule, Color.FromLinear(3, 0.5f, 0.2f));
+            recorder.FillRect(new(50, 50, Width, Height), new LinearGradient(new(60, 0), new(60.01, 0), Colors.Orange, Colors.DarkBlue) { Spread = spread });
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void TinyOpacitiesAndAlphas_DrawNothing(BlendSpace blendSpace)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var visible = new LinearGradient(new(0, 0), new(Width, 0), Colors.White, Colors.Red);
+        foreach (var tiny in (float[])[1e-30f, 1.2e-38f, 1e-38f, 1e-40f, float.Epsilon])
+        {
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
+                var recorder = new PictureRecorder();
+                for (var i = 0; i < 3; i++)
+                {
+                    // Each has a paint of its own, and the index of the first one is 0.
+                    recorder.FillRect(s_all, new Paint(visible).WithOpacity(tiny));
+                    recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Colors.White.WithAlpha(tiny), Colors.Red.WithAlpha(tiny)) { Interpolation = interpolation });
+                    recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Colors.White.WithAlpha(tiny), Colors.Transparent) { Interpolation = interpolation });
+                }
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                Check(pixels, 1e-20, $"{tiny}, {interpolation}", (_, _) => Vector4.Zero);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void HugeColors_AreFinite(BlendSpace blendSpace)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        foreach (var light in (float[])[1e10f, 1e20f, 1e30f, float.MaxValue])
+        {
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
+                var recorder = new PictureRecorder();
+                recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(light, 0, 0), Color.FromLinear(-light, light, light, 0.1f)) { Interpolation = interpolation });
+                foreach (var pixel in target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })))
+                {
+                    Assert.IsTrue(Color.FromLinear(pixel).IsFinite, $"{light}, {interpolation}: {pixel}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void HugeAndFarGradients_AreRightOrFinite()
     {
         using var target = new GpuTarget(Width, Height);
@@ -242,7 +312,7 @@ public sealed class GradientRenderingTests
         {
             var color = expected(i % Width, i / Width);
             var difference = Vector4.Abs(pixels[i] - color);
-            if (Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)) > error && ++others > maxOthers)
+            if (!(Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)) <= error) && ++others > maxOthers)
             {
                 Assert.Fail($"{message}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {color}");
             }

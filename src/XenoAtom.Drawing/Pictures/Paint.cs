@@ -27,6 +27,9 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("{Source ?? (object)Color}")]
 public readonly struct Paint : IEquatable<Paint>
 {
+    /// <summary>The smallest alpha that counts, 2^-126. A GPU can take a smaller number as 0, or get infinity when it divides by it.</summary>
+    internal const float MinAlpha = 1.17549435e-38f;
+
     // Not a Color: it is aligned like a vector, and the paint would have 32 bytes instead of 24.
     private readonly Vector4 _color;
 
@@ -62,7 +65,7 @@ public readonly struct Paint : IEquatable<Paint>
     internal bool IsVisible
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _color.W > 0 && Color.IsFinite && (Source is null || Source.IsVisible);
+        get => _color.W >= MinAlpha && Color.IsFinite && (Source is null || Source.IsVisible);
     }
 
     /// <summary>Returns the same paint, but more transparent.</summary>

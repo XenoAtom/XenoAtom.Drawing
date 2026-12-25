@@ -18,6 +18,9 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 public abstract class Gradient : PaintSource
 {
+    // More light than any target shows. With the largest float, a number becomes infinite on the way from Oklab to linear light.
+    private const float MaxLight = 1e30f;
+
     private protected Gradient(Color startColor, Color endColor)
     {
         (StartColor, EndColor) = (Clamp(startColor), Clamp(endColor));
@@ -25,7 +28,8 @@ public abstract class Gradient : PaintSource
         Interpolation = ColorInterpolation.Oklab;
 
         // An alpha above 1 is as opaque as 1.
-        static Color Clamp(Color color) => color.WithAlpha(Math.Clamp(color.A, 0, 1));
+        static Color Clamp(Color color)
+            => Color.FromLinear(Vector4.Clamp(color.ToLinear(), new(-MaxLight, -MaxLight, -MaxLight, 0), new(MaxLight, MaxLight, MaxLight, 1)));
     }
 
     /// <summary>
@@ -45,8 +49,14 @@ public abstract class Gradient : PaintSource
         }
     }
 
-    /// <summary>Gets what is before the first color and after the last one. By default, these two go on.</summary>
-    public GradientSpread Spread { get; init; }
+    /// <summary>
+    /// Gets what is before the first color and after the last one. By default, these two go on, and so they do with a value that does not exist.
+    /// </summary>
+    public GradientSpread Spread
+    {
+        get;
+        init => field = value is GradientSpread.Repeat or GradientSpread.Reflect ? value : GradientSpread.Pad;
+    }
 
     /// <summary>Gets the matrix from the space of the gradient to the one of the shape. By default, both are the same.</summary>
     public Matrix3x2F64 Transform { get; init; } = Matrix3x2F64.Identity;
@@ -64,7 +74,7 @@ public abstract class Gradient : PaintSource
     internal Vector4 EndValues { get; private set; }
 
     /// <inheritdoc />
-    internal override bool IsVisible => AreColorsFinite && Transform.IsFinite && (StartColor.A > 0 || EndColor.A > 0);
+    internal override bool IsVisible => AreColorsFinite && Transform.IsFinite && Math.Max(StartColor.A, EndColor.A) >= Paint.MinAlpha;
 
     /// <inheritdoc />
     internal override bool IsOpaque => StartColor.A >= 1 && EndColor.A >= 1;
