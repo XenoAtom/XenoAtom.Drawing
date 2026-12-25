@@ -42,10 +42,11 @@ internal static class ImageShrinker
                 var share = GetShare(y, i, size.Height);
                 if (share > 0)
                 {
-                    ColorKernels.Read(pixels.Slice((2 * y + i) * stride, stride), format, alpha, colors);
+                    // Keep premultiplied values as they are. Clean and multiply straight colors just as ImageRead.glsl does.
+                    ColorKernels.Read(pixels.Slice((2 * y + i) * stride, stride), format, BitmapAlpha.Straight, colors);
                     for (var x = 0; x < colors.Length; x++)
                     {
-                        sums[x] += Clean(colors[x].ToPremultiplied().AsVector128()) * share;
+                        sums[x] += Clean(colors[x].ToLinear().AsVector128(), alpha) * share;
                     }
                 }
             }
@@ -57,9 +58,9 @@ internal static class ImageShrinker
                     var share = GetShare(x, i, size.Width);
                     sum += share > 0 ? sums[2 * x + i] * share : default;
                 }
-                nextColors[x] = Color.FromPremultiplied(sum.AsVector4());
+                nextColors[x] = Color.FromLinear(sum.AsVector4());
             }
-            ColorKernels.Write(nextColors, nextFormat, nextAlpha, result.AsSpan(y * nextStride, nextStride));
+            ColorKernels.Write(nextColors, nextFormat, BitmapAlpha.Straight, result.AsSpan(y * nextStride, nextStride));
         }
         return Bitmap.FromArray(result, next, nextFormat, nextAlpha);
     }
@@ -80,10 +81,12 @@ internal static class ImageShrinker
     }
 
     // As in ImageRead.glsl: numbers that are not finite would spread to other pixels.
-    private static Vector128<float> Clean(Vector128<float> color)
+    private static Vector128<float> Clean(Vector128<float> color, BitmapAlpha alpha)
     {
         const float max = 65504;
         color = Vector128.ConditionalSelect(Vector128.Equals(color, color), color, Vector128<float>.Zero);
-        return Vector128.Min(Vector128.Max(color, Vector128.Create(-max)), Vector128.Create(max));
+        color = Vector128.Min(Vector128.Max(color, Vector128.Create(-max)), Vector128.Create(max));
+        var opacity = alpha == BitmapAlpha.Opaque ? 1 : Math.Clamp(color.GetElement(3), 0, 1);
+        return (alpha == BitmapAlpha.Straight ? color * opacity : color).WithElement(3, opacity);
     }
 }

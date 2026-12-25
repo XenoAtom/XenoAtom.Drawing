@@ -135,6 +135,9 @@ internal struct CachedImage
 
     public int Levels;
 
+    /// <summary>The range of the pixels that are drawn, which can differ between a texture and its fallback.</summary>
+    public bool HasExtendedRange;
+
     /// <summary>How many pixels of the page it takes.</summary>
     public long Area;
 
@@ -195,7 +198,7 @@ internal sealed class ImageCache
     /// <param name="maxBytes">How many bytes the textures can have. What a single frame draws can need more.</param>
     public ImageCache(int maxTextureSize, long maxBytes = DefaultMaxBytes)
     {
-        _maxTextureSize = maxTextureSize;
+        _maxTextureSize = Math.Min(maxTextureSize, ushort.MaxValue); // GpuImage and GpuImageJob pack two sizes in one uint.
         _maxBytes = maxBytes;
         _comparison = (left, right) => this[left].Page!.Order.CompareTo(this[right].Page!.Order);
     }
@@ -232,8 +235,8 @@ internal sealed class ImageCache
     /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
     public bool HasFailedImages => _failedImages.Count > 0;
 
-    /// <summary>Gets whether there was no memory for an image in this frame.</summary>
-    public bool HasFailed(ImageSource? source) => source is not null && _indices.TryGetValue(source.Id, out var index) && this[index].Page is null;
+    /// <summary>Whether this frame prepared the image. Skipping a failed image can make room for commands beyond the original paint limit.</summary>
+    public bool IsPrepared(ImageSource source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame == _frame && this[index].Page is not null;
 
     /// <summary>Gets the pages that have left.</summary>
     public List<ImagePage> OldPages => _oldPages;
@@ -292,7 +295,7 @@ internal sealed class ImageCache
         {
             var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
             _pages.Add(page);
-            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, Area = (long)source.Size.Width * source.Size.Height });
+            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, HasExtendedRange = source.HasExtendedRange, Area = (long)source.Size.Width * source.Size.Height });
         }
         ref var image = ref this[index];
         image.LastFrame = _frame;
@@ -376,7 +379,7 @@ internal sealed class ImageCache
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
     {
         var size = source.Size;
-        var image = new CachedImage { Source = new(source), Id = source.Id };
+        var image = new CachedImage { Source = new(source), Id = source.Id, HasExtendedRange = source.HasExtendedRange };
         if (!isLive && Math.Max(size.Width, size.Height) <= MaxSharedSize && _maxTextureSize >= MinPageSize)
         {
             // Each level begins at a whole pixel, and no two images have a pixel together.

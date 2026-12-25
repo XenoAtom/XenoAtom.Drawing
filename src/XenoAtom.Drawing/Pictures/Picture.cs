@@ -36,7 +36,7 @@ public sealed class Picture
     private readonly Stroke[] _strokes;
     private readonly object[] _objects;
 
-    internal Picture(in PictureContent content, RectF64 bounds, int depth)
+    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, int depth)
     {
         _commands = content.Commands.ToArray();
         _numbers = content.Numbers.ToArray();
@@ -45,6 +45,7 @@ public sealed class Picture
         _strokes = content.Strokes.ToArray();
         _objects = content.Objects.ToArray();
         Bounds = bounds;
+        OuterBounds = outerBounds;
         Depth = depth;
     }
 
@@ -53,8 +54,17 @@ public sealed class Picture
     /// <summary>Gets a picture that draws nothing.</summary>
     public static Picture Empty { get; } = new();
 
-    /// <summary>Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke.</summary>
+    /// <summary>
+    /// Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke. Small text can go
+    /// beyond it by about a pixel, because a renderer moves it to whole pixels.
+    /// </summary>
     public RectF64 Bounds { get; }
+
+    /// <summary>
+    /// Gets the bounds with room around the glyphs for what a renderer changes: their places, their heights, and the colors of a pixel, which
+    /// lie side by side. Outside of it, no pixel changes.
+    /// </summary>
+    internal RectF64 OuterBounds { get; }
 
     /// <summary>Gets whether nothing is drawn.</summary>
     public bool IsEmpty => _commands.Length == 0;

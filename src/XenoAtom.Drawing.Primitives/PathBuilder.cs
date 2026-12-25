@@ -287,6 +287,28 @@ public sealed class PathBuilder : ILineSink
         return this;
     }
 
+    /// <summary>Adds the outlines of glyphs at their places, such as for a clip by a text. Fill them with <see cref="FillRule.NonZero"/>.</summary>
+    /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    public PathBuilder AddGlyphs(GlyphRun glyphs)
+    {
+        ArgumentNullException.ThrowIfNull(glyphs);
+        var numbers = glyphs.Glyphs;
+        var positions = glyphs.Positions;
+        var size = glyphs.Size;
+        for (var i = 0; i < numbers.Length; i++)
+        {
+            // The first point of the glyph takes the place of a move at the end.
+            var (verbCount, first) = (_verbs.Count, _points.Count - (EndsWithMove ? 1 : 0));
+            if (positions[i].IsFinite && glyphs.Source.TryGetOutline(numbers[i], this) && _verbs.Count > verbCount)
+            {
+                var points = _points.AsSpan()[first..];
+                new Matrix3x2F64(size, 0, 0, size, positions[i].X, positions[i].Y).Transform(points, points);
+            }
+        }
+        return this;
+    }
+
     void ILineSink.BeginContour(PointF64 start) => MoveTo(start);
 
     void ILineSink.AddLines(scoped ReadOnlySpan<PointF64> points) => LinesTo(points);

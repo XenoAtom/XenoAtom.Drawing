@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using SkiaSharp;
@@ -180,85 +179,114 @@ internal static class PaintStudy
     private static SKPoint ToSkia(PointF64 point) => new((float)point.X, (float)point.Y);
 
     // The whole target many times. What does not grow with the number of layers is not part of the result.
+    // Layers over the whole target. The first one also pays for what the GPU does once in each frame. The others show the time of a pixel, but
+    // opaque ones only if the GPU cannot tell that they are hidden.
     private static void MeasureTime()
     {
-        const int few = 10, many = 40;
+        const int many = 20, rounds = 40;
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
-        using var ours = new VulkanSceneRenderer(device, hasDepth: false);
-        SceneRenderer[] renderers = SkiaSceneRenderer.IsSupported ? [ours, new SkiaSceneRenderer(0), new SkiaSceneRenderer(4)] : [ours];
-        Console.WriteLine($"| Paint, ns per pixel | {string.Join(" | ", renderers.Select(renderer => renderer.Name))} |");
+        using var ours = new VulkanSceneRenderer(device, hasDepth: true);
+        using var oursWithoutDepth = new VulkanSceneRenderer(device, hasDepth: false);
+        SceneRenderer[] skia = SkiaSceneRenderer.IsSupported ? [new SkiaSceneRenderer(0), new SkiaSceneRenderer(4)] : [];
+        SceneRenderer[] renderers = [ours, oursWithoutDepth, .. skia];
+        Console.WriteLine($"{device.Adapter.DeviceName}, {Scene.Width} x {Scene.Height}, time of the GPU in ns per pixel: the first layer / each further one");
+        Console.WriteLine($"| Paint | {string.Join(" | ", renderers.Select(renderer => renderer.Name))} |");
         Console.WriteLine($"|---|{string.Concat(renderers.Select(_ => "--:|"))}");
         PointF64 center = new(Scene.Width * 0.5, Scene.Height * 0.5);
-        var paints = new List<(string Name, Paint Paint)> { ("Color", Colors.Red.WithAlpha(0.5f)) };
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
-        {
-            paints.Add(($"Linear, 2 colors, {interpolation}", new LinearGradient(default, center, Colors.Red.WithAlpha(0.5f), Colors.Blue) { Interpolation = interpolation }));
-        }
-        foreach (var count in new[] { 2, 3, 8, 32, 256 })
-        {
-            // Two stops at other places than the ends need the search too.
-            var stops = Enumerable.Range(0, count).Select(i => new GradientStop((i + 0.5) / count, Color.FromLinear(i % 3 * 0.5f, i % 5 * 0.25f, i % 2, 0.5f))).ToArray();
-            paints.Add(($"Linear, {count} stops", new LinearGradient(default, center, stops)));
-            if (count is 2 or 8)
-            {
-                paints.Add(($"Radial, {count} stops", new RadialGradient(center, Scene.Width * 0.5, stops)));
-                paints.Add(($"Two circles, {count} stops", new RadialGradient(center, 10, default, 300, stops)));
-                paints.Add(($"Sweep, {count} stops", new SweepGradient(center, stops)));
-            }
-        }
-        foreach (var (name, paint) in paints)
-        {
-            // In turns, and the fastest frame counts: this computer can have other work.
-            var pictures = renderers.Select(renderer => (Renderer: renderer, Few: CreatePicture(renderer, few), Many: CreatePicture(renderer, many))).ToArray();
-            var times = pictures.Select(_ => (Few: double.MaxValue, Many: double.MaxValue)).ToArray();
-            for (var round = 0; round < 40; round++)
-            {
-                for (var i = 0; i < pictures.Length; i++)
-                {
-                    var (renderer, fewLayers, manyLayers) = pictures[i];
-                    times[i] = (Math.Min(times[i].Few, Measure(renderer, fewLayers)), Math.Min(times[i].Many, Measure(renderer, manyLayers)));
-                }
-            }
-            var results = times.Select(time => (time.Many - time.Few) / (many - few) * 1e6 / (Scene.Width * Scene.Height));
-            Console.WriteLine($"| {name} | {string.Join(" | ", results.Select(result => result.ToString("F3", CultureInfo.InvariantCulture)))} |");
 
-            object CreatePicture(SceneRenderer renderer, int layers) => renderer.Canvas.CreatePicture(canvas =>
+        using (var floor = new LayerFloor(device, Colors.Red.WithAlpha(0.5f), many))
+        {
+            for (var i = 0; i < 300; i++)
             {
-                using var skiaPaint = new SKPaint();
-                if (paint.Source is Gradient gradient)
-                {
-                    skiaPaint.Shader = CreateShader(gradient);
-                }
-                else
-                {
-                    skiaPaint.ColorF = new(paint.Color.R, paint.Color.G, paint.Color.B, paint.Color.A);
-                }
-                for (var i = 0; i < layers; i++)
-                {
-                    if (canvas is RecorderCanvas recorder)
-                    {
-                        recorder.Recorder.FillRect(new(0, 0, Scene.Width, Scene.Height), paint);
-                    }
-                    else
-                    {
-                        ((SkiaCanvas)canvas).Canvas.DrawRect(0, 0, Scene.Width, Scene.Height, skiaPaint);
-                    }
-                }
-            });
+                floor.MeasureGpuTime(many); // Until the GPU has its highest clock
+            }
+            var times = CreateTimes();
+            for (var round = 0; round < rounds; round++)
+            {
+                times[0].Add(floor.MeasureGpuTime(0));
+                times[1].Add(floor.MeasureGpuTime(1));
+                times[2].Add(floor.MeasureGpuTime(many));
+            }
+            Console.WriteLine($"| Alpha 0.5: only a color, without code for shapes | {Format(times)} |{string.Concat(renderers.Skip(1).Select(_ => " |"))}");
         }
-        foreach (var renderer in renderers.Where(renderer => renderer != ours))
+
+        foreach (var alpha in new[] { 0.5f, 1 })
+        {
+            Measure("one color", Colors.Red.WithAlpha(alpha));
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
+                Measure($"linear, 2 colors, {interpolation}", new LinearGradient(default, center, Colors.Red.WithAlpha(alpha), Colors.Blue.WithAlpha(alpha)) { Interpolation = interpolation });
+            }
+            foreach (var count in new[] { 2, 8, 256 })
+            {
+                // Two stops at other places than the ends need the search too.
+                var stops = Enumerable.Range(0, count).Select(i => new GradientStop((i + 0.5) / count, Color.FromLinear(i % 3 * 0.5f, i % 5 * 0.25f, i % 2, alpha))).ToArray();
+                Measure($"linear, {count} stops", new LinearGradient(default, center, stops));
+                if (count == 8)
+                {
+                    Measure($"radial, {count} stops", new RadialGradient(center, Scene.Width * 0.5, stops));
+                    Measure($"two circles, {count} stops", new RadialGradient(center, 10, default, 300, stops));
+                    Measure($"sweep, {count} stops", new SweepGradient(center, stops));
+                }
+            }
+
+            void Measure(string name, Paint paint)
+            {
+                // In turns, because the GPU can change its clock.
+                var pictures = renderers.Select(renderer => new[] { 0, 1, many }.Select(layers => CreatePicture(renderer, paint, layers)).ToArray()).ToArray();
+                var times = renderers.Select(_ => CreateTimes()).ToArray();
+                for (var round = 0; round < rounds; round++)
+                {
+                    for (var i = 0; i < renderers.Length; i++)
+                    {
+                        for (var layers = 0; layers < 3; layers++)
+                        {
+                            times[i][layers].Add(renderers[i].MeasureGpuTime(pictures[i][layers]));
+                        }
+                    }
+                }
+                Console.WriteLine($"| {(alpha < 1 ? "Alpha 0.5" : "Opaque")}: {name} | {string.Join(" | ", times.Select(Format))} |");
+            }
+        }
+        foreach (var renderer in skia)
         {
             renderer.Dispose();
         }
 
-        // Milliseconds until the GPU is done
-        static double Measure(SceneRenderer renderer, object picture)
+        // Without layers, with one, and with many
+        static List<double>[] CreateTimes() => [[], [], []];
+
+        static string Format(List<double>[] times)
         {
-            var start = Stopwatch.GetTimestamp();
-            renderer.Submit(picture, Matrix3x2F64.Identity);
-            renderer.Wait();
-            return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var (none, one, all) = (GetTime(times[0]), GetTime(times[1]), GetTime(times[2]));
+            return string.Create(CultureInfo.InvariantCulture, $"{one - none:F4} / {(all - one) / (many - 1):F4}");
         }
+
+        static double GetTime(List<double> times) => times.Order().ElementAt(times.Count / 4) * 1e6 / (Scene.Width * Scene.Height);
+
+        static object CreatePicture(SceneRenderer renderer, Paint paint, int layers) => renderer.Canvas.CreatePicture(canvas =>
+        {
+            using var skiaPaint = new SKPaint();
+            if (paint.Source is Gradient gradient)
+            {
+                skiaPaint.Shader = CreateShader(gradient);
+            }
+            else
+            {
+                skiaPaint.ColorF = new(paint.Color.R, paint.Color.G, paint.Color.B, paint.Color.A);
+            }
+            for (var i = 0; i < layers; i++)
+            {
+                if (canvas is RecorderCanvas recorder)
+                {
+                    recorder.Recorder.FillRect(new(0, 0, Scene.Width, Scene.Height), paint);
+                }
+                else
+                {
+                    ((SkiaCanvas)canvas).Canvas.DrawRect(0, 0, Scene.Width, Scene.Height, skiaPaint);
+                }
+            }
+        });
     }
 }

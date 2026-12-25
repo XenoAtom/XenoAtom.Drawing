@@ -38,10 +38,10 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // Whether there was no memory for the image of a command when the frame was built before.
+    // When rebuilding after an upload failure, only use images that were prepared in this frame.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool HasFailed(in PictureContent content, in PictureCommand command)
-        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { } image && _images.HasFailed(GetDrawable(image));
+        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { } image && !_images.IsPrepared(GetDrawable(image));
 
     // An image is a rectangle with a paint.
     [MethodImpl(MethodImplOptions.NoInlining)]

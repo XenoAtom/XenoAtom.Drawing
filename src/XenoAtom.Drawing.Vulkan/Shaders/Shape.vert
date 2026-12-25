@@ -66,8 +66,14 @@ void main()
         kind = KindAtlas; // For a pixel, there is no difference
     }
 
+    bool isCut = fract(clip.Rect) != vec4(0) || kind == KindTurnedShape;
+    if (kind == KindSolid && !isCut && clip.Shape == None)
+    {
+        kind = KindWhole;
+    }
+
     OutColor = draw.Color;
-    OutTile = uvec4(kind, instance.Data, index, (fract(clip.Rect) == vec4(0) && kind != KindTurnedShape ? 0 : 1) | (draw.Weight << 1));
+    OutTile = uvec4(kind, instance.Data, index, (isCut ? 1 : 0) | (draw.Weight << 1));
     OutCorner = corner;
     OutClip = clip.Rect;
     OutClipShape = clip.Shape;

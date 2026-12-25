@@ -181,6 +181,66 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PathClip_CutsGlyphs(bool isFitted)
+    {
+        // A path with a rectangle, and with another one far away, or it would be a clip without tiles. Letters that it does not cut are images.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", isFitted ? 14 : 20);
+        var matrix = Matrix3x2F64.CreateTranslation(5, 16);
+        var clip = new RectF64(20.25, 2.5, 90.75, 60.25);
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new PathBuilder().AddRect(clip).AddRect(new(150, 120, 180, 140)).Build()))
+        {
+            recorder.DrawGlyphs(run, Colors.White, matrix);
+        }
+
+        var expected = DrawCutReference(run, matrix, clip, isFitted);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                // Where the sides of the clip meet the edges of letters, samples decide.
+                CheckPixel(expected[i], pixels[i], i % Width is 20 or 90 ? 0.15 : AreaError, $"Frame {frame}", i);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Clip_SeesTheRoundedPosition(bool nested)
+    {
+        // The square ends at 20.5, above the clip, but on the screen at 21.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        var run = new GlyphRun(font, 10, [1], [new(5, 20.5)]);
+        var recorder = new PictureRecorder();
+        if (nested)
+        {
+            recorder.DrawGlyphs(run, Colors.White);
+            var picture = recorder.Finish();
+            using (recorder.Clip(new RectF64(0, 20.75, Width, Height)))
+            {
+                recorder.Draw(picture);
+            }
+        }
+        else
+        {
+            using (recorder.Clip(new RectF64(0, 20.75, Width, Height)))
+            {
+                recorder.DrawGlyphs(run, Colors.White);
+            }
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        Assert.AreEqual(0.25f, pixels[20 * Width + 10].W, 1 / 255f);
+    }
+
+    [TestMethod]
     public void SourceThatIsWrong_DoesNoHarm()
     {
         using var target = new GpuTarget(Width, Height);

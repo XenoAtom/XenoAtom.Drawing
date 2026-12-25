@@ -110,7 +110,7 @@ public sealed class PaintingTests
             yield return ["two stops in one place", new Linear(new(0, 0), new(800, 0), new(0, 100), GradientSpread.Pad, (0, 0, 1), (0.5, 2, 1), (0.5, 1, 1), (1, 3, 1))];
             yield return ["transform", new Transformed(new(0.5, 0.25, -0.25, 0.75, 200, 50), new Shape(s_shapes[1], new Linear(new(0, 0), new(0, 700), new(100, 0), GradientSpread.Pad, stops)))];
             yield return ["transform in a shape", new Shape(s_shapes[1], new Transformed(new(1, 0, 0.5, 1, 0, 0), new Radial(new(200, 300), 0, new(200, 300), 400, GradientSpread.Pad, stops)))];
-            foreach (var mode in Enum.GetValues<BlendMode>().Where(mode => mode is <= BlendMode.Multiply or BlendMode.SoftLight))
+            foreach (var mode in Enum.GetValues<BlendMode>())
             {
                 yield return [$"blend {mode}", new Composite(round, mode, letter)];
             }

@@ -111,17 +111,34 @@ internal readonly struct PictureCommand
     public float Opacity => Math.Abs(_color.W);
 }
 
+/// <summary>What a clip hides.</summary>
+internal enum PictureClipKind
+{
+    /// <summary>Nothing.</summary>
+    None,
+
+    /// <summary>What is outside of its shape.</summary>
+    Inside,
+
+    /// <summary>What is inside of its shape.</summary>
+    Outside,
+}
+
 /// <summary>A clip, inside of its parent.</summary>
-/// <param name="kind">A rectangle or a rounded rectangle.</param>
-/// <param name="shape">The index of its first number.</param>
+/// <param name="kind">What it hides.</param>
+/// <param name="shapeKind">What the shape is: a rectangle, a rounded rectangle or a path.</param>
+/// <param name="shape">The index of its first number, or of the path.</param>
+/// <param name="fillRule">What is inside of a path. A rule that does not exist counts as <see cref="FillRule.NonZero"/>.</param>
 /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
 /// <param name="parent">The index of the clip around it, starting with 1, or 0 for none.</param>
 /// <param name="bounds">What can be seen through it and through all its parents, at most, in the space of the picture.</param>
-internal readonly struct PictureClip(PictureCommandKind kind, int shape, int transform, int parent, RectF64 bounds)
+internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind shapeKind, int shape, FillRule fillRule, int transform, int parent, RectF64 bounds)
 {
     public readonly RectF64 Bounds = bounds;
-    public readonly PictureCommandKind Kind = kind;
+    public readonly PictureClipKind Kind = kind;
+    public readonly PictureCommandKind ShapeKind = shapeKind;
     public readonly int Shape = shape;
+    public readonly FillRule FillRule = fillRule == FillRule.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero;
     public readonly int Transform = transform;
     public readonly int Parent = parent;
 }
