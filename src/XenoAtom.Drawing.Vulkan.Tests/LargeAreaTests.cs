@@ -44,11 +44,11 @@ public sealed class LargeAreaTests
             renderer.MinAreaPixels = long.MaxValue;
             Draw();
             var expected = Draw();
-            Assert.AreEqual(0, CountAreas(isInPage: null));
+            Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
             renderer.MinAreaPixels = i % 2 == 0 ? 2000 : 1;
             var actual = Draw();
-            areas += CountAreas(isInPage: null);
-            inPages += CountAreas(isInPage: true);
+            areas += CountAreas(renderer, isInPage: null);
+            inPages += CountAreas(renderer, isInPage: true);
             for (var j = 0; j < expected.Length; j++)
             {
                 // The last bit of a color can be one step of the 16-bit floats in the page of a layer.
@@ -108,19 +108,6 @@ public sealed class LargeAreaTests
         Assert.IsGreaterThan(50, inPages);
         Assert.IsGreaterThan(300, others);
 
-        int CountAreas(bool? isInPage)
-        {
-            var count = 0;
-            foreach (ref readonly var pass in renderer.Layers.Passes)
-            {
-                foreach (ref readonly var use in renderer.Layers.GetUses(pass))
-                {
-                    count += use.Way == BlendWay.Area && (isInPage is null || isInPage == pass.Page is not null) ? 1 : 0;
-                }
-            }
-            return count;
-        }
-
         RectF64 CreateRect()
         {
             var rect = RectF64.FromPoints(new(random.Next(-40, Width + 40), random.Next(-40, Height + 40)), new(random.Next(-40, Width + 40), random.Next(-40, Height + 40)));
@@ -136,6 +123,72 @@ public sealed class LargeAreaTests
                 1 => new RadialGradient(new(30, 30), 50, [new(0, color), new(0.4, Colors.Lime), new(1, Colors.Red)]),
                 _ => color,
             };
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    public void OnTargetsWithFewBits_AreasHaveTheSamePattern(PixelFormat format)
+    {
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        var paints = new Paint[]
+        {
+            new LinearGradient(new(0, 0), new(Width, Height), Color.FromSrgb(60, 61, 62).WithAlpha(0.9f), Color.FromSrgb(63, 65, 61).WithAlpha(0.9f)), // An opaque one is no area
+            new LinearGradient(new(0, 0), new(Width, 0), Colors.Black.WithAlpha(0.03f), Colors.Transparent),
+            new RadialGradient(new(60, 40), 90, [new(0, Colors.White.WithAlpha(0.1f)), new(0.5, Colors.Teal.WithAlpha(0.12f)), new(1, Colors.Transparent)]),
+            Colors.Orange.WithAlpha(0.3f),
+        };
+        var (most, message) = (0, "");
+        foreach (var space in Enum.GetValues<BlendSpace>())
+        {
+            for (var i = 0; i < 2 * paints.Length; i++)
+            {
+                var recorder = new PictureRecorder();
+                recorder.FillRect(new(0, 0, Width, Height), Color.FromSrgb(170, 170, 170));
+                using (i % 2 == 0 ? default : recorder.Layer(new LayerOptions { Opacity = 0.7f }))
+                {
+                    recorder.FillRect(new(8, 0, Width, Height - 8), paints[i / 2]);
+                    recorder.FillRect(new(0, 8, Width - 8, Height), paints[i / 2]);
+                }
+                renderer.MinAreaPixels = long.MaxValue;
+                var expected = Draw();
+                Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
+                renderer.MinAreaPixels = 1;
+                var actual = Draw();
+                Assert.IsGreaterThan(0, CountAreas(renderer, isInPage: false));
+
+                var (different, largest) = (0, 0);
+                for (var j = 0; j < expected.Length; j++)
+                {
+                    different += expected[j] == actual[j] ? 0 : 1;
+                    largest = Math.Max(largest, GetDifference(expected[j], actual[j]));
+                }
+                Assert.IsLessThanOrEqualTo(1, largest, $"Picture {i}, {space}: {different} pixels, up to {largest} steps");
+                if (different >= most)
+                {
+                    (most, message) = (different, $"Picture {i}, {space}: {different} of {expected.Length} pixels are different");
+                }
+
+                uint[] Draw() => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = space }));
+            }
+        }
+
+        // Two shaders can round the last bit of a color in another way. This only changes a pixel that is between two steps.
+        Console.WriteLine(message);
+        Assert.IsLessThanOrEqualTo(Width * Height / 200, most, message);
+
+        int GetDifference(uint left, uint right)
+        {
+            var (bits, result) = (format == PixelFormat.R10_G10_B10_A2_UNorm ? 10 : 8, 0);
+            for (var shift = 0; shift < 32; shift += bits)
+            {
+                var mask = (1u << bits) - 1;
+                result = Math.Max(result, Math.Abs((int)((left >> shift) & mask) - (int)((right >> shift) & mask)));
+            }
+            return result;
         }
     }
 
@@ -242,5 +295,19 @@ public sealed class LargeAreaTests
             recorder.FillRect(new(0, 0, 10, 10), half);
             recorder.FillRect(new(1000, 1000, 1010, 1010), half);
         }
+    }
+
+    // How many draws have the shader for areas: all, or the ones in a page or not in one.
+    private static int CountAreas(VulkanRenderer renderer, bool? isInPage)
+    {
+        var count = 0;
+        foreach (ref readonly var pass in renderer.Layers.Passes)
+        {
+            foreach (ref readonly var use in renderer.Layers.GetUses(pass))
+            {
+                count += use.Way == BlendWay.Area && (isInPage is null || isInPage == pass.Page is not null) ? 1 : 0;
+            }
+        }
+        return count;
     }
 }
