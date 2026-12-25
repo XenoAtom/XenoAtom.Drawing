@@ -16,7 +16,10 @@ public sealed class BitmapDecodeOptions
     public static BitmapDecodeOptions Default { get; } = new();
 
     /// <summary>Gets the format of the bitmap. It does not depend on the file, unless you choose it for each one.</summary>
-    /// <value>The default is <see cref="BitmapFormat.Rgba8Srgb"/>.</value>
+    /// <value>
+    /// The default is <see cref="BitmapFormat.Rgba8Srgb"/>. Only <see cref="BitmapFormat.RgbaF16Linear"/> keeps colors that sRGB does not have,
+    /// such as the strong ones of a photo in Display P3. All others clip them.
+    /// </value>
     /// <exception cref="ArgumentOutOfRangeException">The format does not exist.</exception>
     public BitmapFormat Format
     {

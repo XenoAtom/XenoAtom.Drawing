@@ -51,14 +51,16 @@ internal readonly record struct ColorMatrix(ColorVector Column0, ColorVector Col
         }
     }
 
-    /// <summary>Gets whether this matrix changes nothing that could be seen.</summary>
+    /// <summary>
+    /// Gets whether this matrix is that of sRGB, except for how files round it. Usual profiles of sRGB differ from it by 0.0003.
+    /// </summary>
     public bool IsCloseToIdentity
     {
         get
         {
             return IsClose(Column0, new(1, 0, 0)) && IsClose(Column1, new(0, 1, 0)) && IsClose(Column2, new(0, 0, 1));
 
-            static bool IsClose(ColorVector a, ColorVector b) => Math.Abs(a.X - b.X) < 0.002 && Math.Abs(a.Y - b.Y) < 0.002 && Math.Abs(a.Z - b.Z) < 0.002;
+            static bool IsClose(ColorVector a, ColorVector b) => Math.Abs(a.X - b.X) < 0.0005 && Math.Abs(a.Y - b.Y) < 0.0005 && Math.Abs(a.Z - b.Z) < 0.0005;
         }
     }
 

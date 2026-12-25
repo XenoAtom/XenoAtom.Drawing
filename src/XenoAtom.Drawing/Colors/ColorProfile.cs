@@ -39,7 +39,10 @@ public sealed class ColorProfile
     /// <summary>Gets whether the colors can be converted.</summary>
     public bool IsSupported => _curves.Length > 0;
 
-    /// <summary>Gets whether the profile is sRGB, or so close to it that no color with 8 bits changes by more than one step.</summary>
+    /// <summary>
+    /// Gets whether the profile is sRGB. A file rounds the numbers that describe it, which does not count, so the pixels of such an image stay
+    /// exactly as they are.
+    /// </summary>
     public bool IsSrgb { get; }
 
     /// <summary>Gets whether the profile is only for gray.</summary>

@@ -228,4 +228,25 @@ public sealed class BitmapFileTests
 
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    [TestMethod]
+    public void Decode_AllocatesLittleBesideThePixels()
+    {
+        // Everything that grows with the image comes from the shared pool, also when colors are converted.
+        var bitmap = TestImages.CreateSmooth(new Random(3), new(1000, 700), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var png = bitmap.Encode(PngEncodeOptions.Default);
+        var jpeg = bitmap.Encode(JpegEncodeOptions.Default);
+        foreach (var (name, file) in new[] { ("PNG", png), ("PNG with Rec. 2020", PngTests.InsertChunk(png, "cICP"u8, [9, 14, 0, 1])), ("JPEG", jpeg) })
+        {
+            foreach (var format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear })
+            {
+                var options = new BitmapDecodeOptions { Format = format };
+                _ = Bitmap.Decode(file, options);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var result = Bitmap.Decode(file, options);
+                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.IsLessThan(64 * 1024L, allocated - result.Pixels.Length, $"{name}, {format}");
+            }
+        }
+    }
 }

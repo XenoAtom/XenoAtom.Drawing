@@ -231,7 +231,8 @@ internal sealed class PngHeader
                 _cicpProfile = content[2] == 0 && content[3] == 1 ? ColorProfile.FromCicp(content[0], content[1])
                     : ColorProfile.CreateUnsupported($"H.273 matrix {content[2]}, range {content[3]}");
                 break;
-            case iCCP:
+            case iCCP when _iccProfile is null:
+                // The format allows only one. A small file with many large ones would take long.
                 _iccProfile = ReadIccProfile(content);
                 break;
             case sRGB:

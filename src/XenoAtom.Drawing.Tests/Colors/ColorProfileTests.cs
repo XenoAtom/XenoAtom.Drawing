@@ -79,6 +79,10 @@ public sealed class ColorProfileTests
         Assert.IsTrue(ColorProfile.FromIcc(IccBuilder.CreateRgb("sRGB", IccBuilder.SrgbColors, srgb)).IsSrgb);
         Assert.IsFalse(ColorProfile.FromIcc(IccBuilder.CreateRgb("sRGB, 2.2", IccBuilder.SrgbColors, gamma22)).IsSrgb);
 
+        // Files round the primaries of sRGB. What is further away changes strong colors by some steps.
+        AssertCloseToSrgb(0.0001, true);
+        AssertCloseToSrgb(0.0005, false);
+
         // Adobe RGB has the red and the blue of sRGB, but a green outside of it. The numbers are those of the known matrix.
         var adobe = ColorProfile.FromIcc(IccBuilder.CreateRgb("Adobe RGB (1998)", IccBuilder.AdobeColors, gamma22));
         Assert.AreEqual("Adobe RGB (1998)", adobe.Name);
@@ -86,6 +90,12 @@ public sealed class ColorProfileTests
         AssertColumn(matrix.Column0, 1.3984, 0, 0);
         AssertColumn(matrix.Column1, -0.3984, 1, -0.0429);
         AssertColumn(matrix.Column2, 0, 0, 1.0429);
+
+        void AssertCloseToSrgb(double difference, bool expected)
+        {
+            double[][] colors = [[IccBuilder.SrgbColors[0][0] + difference, .. IccBuilder.SrgbColors[0][1..]], IccBuilder.SrgbColors[1], IccBuilder.SrgbColors[2]];
+            Assert.AreEqual(expected, ColorProfile.FromIcc(IccBuilder.CreateRgb("Close", colors, srgb)).IsSrgb);
+        }
 
         static void AssertColumn(ColorVector column, double x, double y, double z)
         {
@@ -223,6 +233,9 @@ public sealed class ColorProfileTests
         AssertProfile("Adobe", PngTests.InsertChunk(icc, "cICP"u8, [9, 16, 9, 1]));
         AssertProfile("sRGB with other primaries", PngTests.InsertChunk(primaries, "iCCP"u8, CreateIccChunk(IccBuilder.CreateGray("Gray", IccBuilder.Curve()))));
         AssertProfile("sRGB with other primaries", PngTests.InsertChunk(primaries, "iCCP"u8, "damaged\0\0xxxxxxx"u8));
+
+        // A file has one profile. More of them would only cost time.
+        AssertProfile("First", PngTests.InsertChunk(icc, "iCCP"u8, CreateIccChunk(IccBuilder.CreateRgb("First", IccBuilder.SrgbColors, IccBuilder.Curve()))));
 
         // Chunks without sense count as if they were not there.
         AssertProfile("sRGB", PngTests.InsertChunk(CreatePng(BitmapFormat.Rgba8Srgb), "gAMA"u8, [0, 0, 0, 0]));
