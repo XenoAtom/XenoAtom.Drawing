@@ -7,6 +7,7 @@ namespace XenoAtom.Drawing.Benchmarks.Scenes;
 internal sealed class SkiaCanvas : SceneCanvas
 {
     private readonly ConditionalWeakTable<GeometryPath, SKPath> _paths = [];
+    private readonly ConditionalWeakTable<GlyphRun, SKTextBlob> _texts = [];
     private readonly SKPaint _fill = new() { IsAntialias = true };
     private readonly SKPaint _stroke = new() { IsAntialias = true, IsStroke = true };
     private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
@@ -71,6 +72,26 @@ internal sealed class SkiaCanvas : SceneCanvas
         _roundStroke.Color = color.Skia;
         _roundStroke.StrokeWidth = (float)width;
         Canvas.DrawPath(GetPath(path), _roundStroke);
+    }
+
+    public override void DrawGlyphs(GlyphRun glyphs, SceneFont font, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _fill.Color = color.Skia;
+        if (!_texts.TryGetValue(glyphs, out var text))
+        {
+            using var skiaFont = new SKFont(font.Skia, (float)glyphs.Size) { Subpixel = true, Hinting = SKFontHinting.None, Edging = SKFontEdging.Antialias, LinearMetrics = true, BaselineSnap = false };
+            using var builder = new SKTextBlobBuilder();
+            var buffer = builder.AllocatePositionedRun(skiaFont, glyphs.Count);
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                buffer.Glyphs[i] = (ushort)glyphs.Glyphs[i];
+                buffer.Positions[i] = ToSkia(glyphs.Positions[i]);
+            }
+            text = builder.Build()!;
+            _texts.Add(glyphs, text);
+        }
+        Canvas.DrawText(text, 0, 0, _fill);
     }
 
     public override void Draw(object picture, in Matrix3x2F64 matrix)

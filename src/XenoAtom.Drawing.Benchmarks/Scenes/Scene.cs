@@ -24,5 +24,5 @@ internal abstract class Scene
     public abstract void Draw(SceneCanvas canvas, SceneFrame frame);
 
     /// <summary>Creates all scenes.</summary>
-    public static Scene[] CreateAll() => [new DashboardScene(), new ListScene(), new IconScene(), new MapScene(), new MovingShapesScene()];
+    public static Scene[] CreateAll() => [new DashboardScene(), new ListScene(), new IconScene(), new MapScene(), new MovingShapesScene(), new EditorScene(), new PageScene()];
 }
