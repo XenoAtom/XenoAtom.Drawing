@@ -59,7 +59,7 @@ internal sealed partial class FrameBuilder
         var size = run.Size;
         var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
         var color = command.HasSource ? AddPaint(content, command, transform, run.Count) : GetValues(command.Color);
-        var isOpaque = content.IsOpaque(command);
+        var isOpaque = _hasDepth && content.IsOpaque(command);
         if (transform.IsAxisAligned && Math.Max(Math.Abs(matrix.M11) + Math.Abs(matrix.M12), Math.Abs(matrix.M21) + Math.Abs(matrix.M22)) <= MaxSizeOfImages)
         {
             AddImages(run, content, command, matrix, transform, color, isOpaque, clip);

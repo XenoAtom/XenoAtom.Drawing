@@ -119,9 +119,13 @@ internal static class SceneStudy
                     times.Add(renderer.GetGpuTime());
                 }
                 times.Sort();
-                return times[times.Count / 10];
-            });
-            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(time => time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+                return (Time: times[times.Count / 10], renderer.PassCount);
+            }).ToArray();
+            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(result => result.Time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+            if (hasDepth && !isChanged)
+            {
+                Console.WriteLine($"| Passes | {string.Join(" | ", results.Select(result => result.PassCount))} |");
+            }
         }
     }
 
@@ -174,6 +178,10 @@ internal static class SceneStudy
                     else if (command.Kind == PictureCommandKind.Picture)
                     {
                         AddPaths(((Picture)content.Objects[command.Shape]).Content, transform);
+                    }
+                    else if (command.Kind == PictureCommandKind.Layer)
+                    {
+                        AddPaths(content.GetContent(content.GetLayer(command)), matrix);
                     }
                 }
             }
@@ -232,6 +240,10 @@ internal static class SceneStudy
             frame.Build(canvas.Recorder.Content, Matrix3x2F64.Identity, new(0, 0, Scene.Width, Scene.Height), hasDepth: false);
             var instances = frame.Instances.AsSpan().ToArray();
             var tiles = instances.Where(instance => instance.Draw >> 24 == (uint)GpuInstanceKind.Edges).ToArray();
+            if (tiles.Length == 0)
+            {
+                continue;
+            }
             var counts = tiles.Select(tile => (int)(tile.Data >> 16) & 0xFF).Order().ToArray();
             double Share(long pixels) => pixels / (double)(Scene.Width * Scene.Height);
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {instances.Count(instance => instance.Draw >> 24 == 0)} | {instances.Count(instance => instance.Draw >> 24 >= (uint)GpuInstanceKind.Shape)} | {tiles.Length} | {tiles.Count(tile => (tile.Data >> 24 & 1) != 0) * 100.0 / tiles.Length:F0} % | {counts.Average():F1} | {counts[counts.Length * 9 / 10]} | {Share(tiles.Length * 256L):F2} | {Share(counts.Sum() * 256L):F1} |"));

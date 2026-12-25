@@ -33,8 +33,11 @@ internal sealed class PaintTable(uint maxBufferSize)
     private bool _hasNoPlace;
     private UnsafeDictionary<GradientKey, int> _firstStops = new();
 
-    /// <summary>Gets what the target of this frame gets.</summary>
-    public GpuPaintTarget Target { get; private set; }
+    /// <summary>Gets or sets what the target gets: the one of the frame, or a layer.</summary>
+    public GpuPaintTarget Target { get; set; }
+
+    /// <summary>Gets how many gradients there are until now. Where one is in a layer, this gets a pattern against bands.</summary>
+    public int GradientCount { get; private set; }
 
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
@@ -58,6 +61,7 @@ internal sealed class PaintTable(uint maxBufferSize)
         Stops.Clear();
         _firstStops.Clear();
         _hasNoPlace = false;
+        GradientCount = 0;
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
@@ -68,6 +72,7 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <returns>Its index.</returns>
     public int Add(PaintSource source, in Matrix3x2F64 matrix)
     {
+        GradientCount++;
         Paints.Add(source switch
         {
             LinearGradient gradient => Create(gradient, matrix),

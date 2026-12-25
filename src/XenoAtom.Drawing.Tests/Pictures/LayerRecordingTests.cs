@@ -1,0 +1,415 @@
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Pictures;
+
+using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with this name
+
+[TestClass]
+public sealed class LayerRecordingTests
+{
+    private static readonly RectF64 s_rect = new(10, 20, 110, 70);
+    private static readonly GlyphRun s_glyphs = new(new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build()), 10, [1, 1], [new(0, 20), new(5, 20)]);
+
+    [TestMethod]
+    public void Options_ChangeNothingByDefault()
+    {
+        Assert.AreEqual(1, default(LayerOptions).Opacity);
+        Assert.AreEqual(1, new LayerOptions().Opacity);
+        Assert.AreEqual(0, new LayerOptions { Opacity = 0 }.Opacity);
+    }
+
+    [TestMethod]
+    public void ALayer_KeepsItsCommandsApart()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Black);
+        using (recorder.Clip(new RectF64(0, 0, 100, 100)))
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            using (recorder.Clip(new RectF64(0, 0, 50, 50)))
+            {
+                recorder.FillRect(s_rect, Colors.Blue);
+            }
+        }
+        recorder.FillRect(s_rect, Colors.Lime);
+        Assert.AreEqual(new RectF64(0, 0, 110, 70), recorder.Bounds);
+
+        var content = recorder.Finish().Content;
+        Assert.AreEqual("Rect, Layer, Rect", GetKinds(content));
+        CollectionAssert.AreEqual(new[] { 0, 1, 0 }, Array.ConvertAll(content.Commands.ToArray(), command => command.Clip));
+        Assert.AreEqual(1, content.Clips.Length);
+
+        ref readonly var layer = ref content.GetLayer(content.Commands[1]);
+        Assert.AreEqual((0.5f, s_rect), (content.Commands[1].Opacity, layer.Bounds));
+        var inner = content.GetContent(layer);
+        Assert.AreEqual("Rect, Rect", GetKinds(inner));
+        Assert.AreEqual((0, 1), (inner.Commands[0].Clip, inner.Commands[1].Clip));
+        Assert.AreEqual((0, new RectF64(0, 0, 50, 50)), (inner.GetClip(1).Parent, inner.GetClip(1).Bounds));
+        Assert.AreEqual(s_rect, inner.GetRect(inner.Commands[1].Shape));
+    }
+
+    [TestMethod]
+    [DataRow(1f)]
+    [DataRow(2f)]
+    [DataRow(float.PositiveInfinity)]
+    public void ALayerThatChangesNothing_IsNotRecorded(float opacity)
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new RectF64(0, 0, 60, 60)))
+        {
+            using (recorder.Layer(opacity))
+            using (recorder.Layer(default(LayerOptions)))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                recorder.FillRect(s_rect, Colors.Blue);
+            }
+            recorder.FillRect(s_rect, Colors.Lime);
+        }
+        Assert.AreEqual("Rect, Rect, Rect", GetKinds(recorder.Content));
+        Assert.AreEqual(new RectF64(10, 20, 60, 60), recorder.Bounds);
+        Assert.AreEqual(1, recorder.Content.Commands[2].Clip);
+    }
+
+    [TestMethod]
+    [DataRow(0f)]
+    [DataRow(-1f)]
+    [DataRow(1e-40f)]
+    [DataRow(float.NaN)]
+    [DataRow(float.NegativeInfinity)]
+    public void ALayerThatNobodySees_IsNotRecorded(float opacity)
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(opacity))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+
+            // A frame while the layer is open does not have it either.
+            var content = recorder.Content;
+            Assert.IsTrue(content.GetLayer(content.Commands[0]).Bounds.IsEmpty);
+        }
+        using (recorder.Layer(0.5f))
+        {
+        }
+        using (recorder.Clip(new RectF64(500, 500, 600, 600)))
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+        Assert.IsTrue(recorder.IsEmpty);
+        Assert.IsTrue(recorder.Bounds.IsEmpty);
+        Assert.AreSame(Picture.Empty, recorder.Finish());
+    }
+
+    [TestMethod]
+    public void ASingleShape_GetsTheOpacity()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        using (recorder.Clip(new RectF64(0, 0, 60, 60)))
+        {
+            using (recorder.Layer(0.5f))
+            using (recorder.Layer(0.5f))
+            {
+                recorder.FillEllipse(s_rect, Colors.Red.WithAlpha(0.8f));
+            }
+            using (recorder.Layer(0.25f))
+            using (recorder.Layer(1))
+            {
+                recorder.FillRect(s_rect, gradient);
+            }
+        }
+        var commands = recorder.Content.Commands;
+        Assert.AreEqual("Ellipse, Rect", GetKinds(recorder.Content));
+        Assert.AreEqual(0.2f, commands[0].Color.A, 1e-6f);
+        Assert.IsTrue(commands[1].HasSource);
+        Assert.AreEqual(0.25f, commands[1].Opacity);
+        Assert.AreSame(gradient, recorder.Content.GetSource(commands[1]));
+        Assert.AreEqual((1, 1), (commands[0].Clip, commands[1].Clip));
+    }
+
+    [TestMethod]
+    public void WhatCanOverlap_NeedsItsLayer()
+    {
+        var picture = Record(recorder => recorder.FillRect(s_rect, Colors.Red));
+        Check("Layer", recorder => recorder.DrawGlyphs(s_glyphs, Colors.Red));
+        Check("Layer", recorder => recorder.Draw(picture));
+        Check("Layer", recorder =>
+        {
+            // This clip does not cut the pixels as one around the layer does.
+            using var clip = recorder.Clip(new RoundedRectF64(s_rect, 5));
+            recorder.FillRect(s_rect, Colors.Red);
+        });
+        Check("Rect", recorder => recorder.FillRect(s_rect, Colors.Red));
+
+        static void Check(string expected, Action<PictureRecorder> draw) => Assert.AreEqual(expected, GetKinds(Record(recorder =>
+        {
+            using var layer = recorder.Layer(0.5f);
+            draw(recorder);
+        }).Content));
+    }
+
+    [TestMethod]
+    public void Scopes_EndWhatIsInThem()
+    {
+        var recorder = new PictureRecorder();
+        var outerClip = recorder.Clip(new RectF64(0, 0, 100, 100));
+        var outer = recorder.Layer(0.5f);
+        AddTwo();
+        var clip = recorder.Clip(new RectF64(0, 0, 90, 90));
+        var inner = recorder.Layer(0.25f);
+        AddTwo();
+
+        // The clip in the outer layer ends the inner one.
+        clip.Dispose();
+        AddTwo();
+        inner.Dispose();
+        clip.Dispose();
+        AddTwo();
+        Assert.AreEqual("Layer", GetKinds(recorder.Content));
+
+        // The clip around the outer layer ends it.
+        outerClip.Dispose();
+        outer.Dispose();
+        recorder.FillRect(s_rect, Colors.Lime);
+        inner.Dispose();
+        default(RecordingScope).Dispose();
+        recorder.FillRect(s_rect, Colors.Lime);
+
+        var content = recorder.Finish().Content;
+        Assert.AreEqual("Layer, Rect, Rect", GetKinds(content));
+        CollectionAssert.AreEqual(new[] { 1, 0, 0 }, Array.ConvertAll(content.Commands.ToArray(), command => command.Clip));
+        content = content.GetContent(content.GetLayer(content.Commands[0]));
+        Assert.AreEqual("Rect, Rect, Layer, Rect, Rect, Rect, Rect", GetKinds(content));
+        CollectionAssert.AreEqual(new[] { 0, 0, 1, 0, 0, 0, 0 }, Array.ConvertAll(content.Commands.ToArray(), command => command.Clip));
+        content = content.GetContent(content.GetLayer(content.Commands[2]));
+        Assert.AreEqual("Rect, Rect", GetKinds(content));
+
+        void AddTwo()
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+    }
+
+    [TestMethod]
+    public void AScope_OfAnEarlierPicture_EndsNothing()
+    {
+        var recorder = new PictureRecorder();
+        var old = recorder.Layer(0.5f);
+        recorder.FillRect(s_rect, Colors.Red);
+        recorder.Clear();
+        Assert.IsTrue(recorder.IsEmpty);
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            old.Dispose();
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        Assert.AreEqual("Layer", GetKinds(recorder.Content));
+    }
+
+    [TestMethod]
+    public void OpenLayers_AreInTheContentAsIfTheyEnded()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Black);
+        recorder.Clip(new RectF64(0, 0, 100, 60));
+        recorder.Layer(0.5f);
+        Assert.IsFalse(recorder.IsEmpty);
+        Assert.AreEqual(new RectF64(0, 0, 5, 5), recorder.Bounds);
+        recorder.FillRect(s_rect, Colors.Red);
+        using (recorder.Layer(0.25f))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Lime);
+        }
+        recorder.Layer(0.75f);
+        recorder.FillRect(new(50, 30, 200, 40), Colors.Red);
+        recorder.FillRect(new(50, 30, 200, 40), Colors.Blue);
+
+        // The frames change nothing, however many there are.
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.AreEqual(new RectF64(0, 0, 100, 60), recorder.Bounds);
+            CheckContent(recorder.Content);
+        }
+        CheckContent(recorder.Finish().Content);
+        Assert.IsTrue(recorder.IsEmpty);
+
+        static void CheckContent(PictureContent content)
+        {
+            Assert.AreEqual("Rect, Layer", GetKinds(content));
+            Assert.AreEqual(1, content.Commands[1].Clip);
+            Assert.AreEqual(0.5f, content.Commands[1].Opacity);
+            content = content.GetContent(content.GetLayer(content.Commands[1]));
+            Assert.AreEqual("Rect, Layer, Layer", GetKinds(content));
+            Assert.AreEqual(0.25f, content.Commands[1].Opacity);
+            ref readonly var inner = ref content.GetLayer(content.Commands[2]);
+            Assert.AreEqual((0.75f, new RectF64(50, 30, 200, 40)), (content.Commands[2].Opacity, inner.Bounds));
+            Assert.AreEqual("Rect, Rect", GetKinds(content.GetContent(inner)));
+        }
+    }
+
+    [TestMethod]
+    public void RandomScopes_GiveTheSameAsATree()
+    {
+        // The recorder gets its calls in any order, and a simple model with a stack says what each shape is in.
+        var random = new RandomNumbers(1);
+        for (var i = 0; i < 300; i++)
+        {
+            var recorder = new PictureRecorder();
+            var open = new List<(RecordingScope Scope, int Id, float Opacity)>();
+            var ended = new List<RecordingScope>();
+            var (shapes, expected) = (0, new List<string>());
+            for (var step = random.NextInt(60); step >= 0; step--)
+            {
+                switch (random.NextInt(5))
+                {
+                    case 0:
+                        open.Add((recorder.Clip(new RectF64(0, 0, 1000, 1000 + open.Count)), 0, 1));
+                        break;
+                    case 1:
+                        var opacity = random.NextInt(4) == 0 ? 1 : (float)random.Next(0.5, 0.9);
+                        open.Add((recorder.Layer(opacity), step + 1, opacity));
+                        break;
+                    case 2 when open.Count > 0:
+                        var index = open.Count - 1 - random.NextInt(Math.Min(open.Count, 3));
+                        open[index].Scope.Dispose();
+                        ended.AddRange(open.Skip(index).Select(item => item.Scope));
+                        open.RemoveRange(index, open.Count - index);
+                        break;
+                    case 3 when ended.Count > 0:
+                        ended[random.NextInt(ended.Count)].Dispose();
+                        break;
+                    default:
+                        // What is in a layer with this shape: the product of the opacities, and how many clips there are.
+                        recorder.FillRect(new(shapes++, 0, 1000, 1), Colors.Red);
+                        expected.Add($"{open.Aggregate(1f, (product, item) => product * item.Opacity):F3} {open.Count(item => item.Id == 0)}");
+                        break;
+                }
+                if (step % 7 == 0)
+                {
+                    CheckShapes(recorder.Content, expected);
+                }
+            }
+            CheckShapes(recorder.Finish().Content, expected);
+        }
+
+        static void CheckShapes(PictureContent content, List<string> expected)
+        {
+            var actual = new List<string>();
+            AddShapes(content, 1, 0, actual);
+            CollectionAssert.AreEqual(expected, actual);
+        }
+
+        static void AddShapes(PictureContent content, float opacity, int clips, List<string> result)
+        {
+            foreach (ref readonly var command in content.Commands)
+            {
+                var count = clips;
+                for (var clip = command.Clip; clip != 0; clip = content.GetClip(clip).Parent)
+                {
+                    count += content.GetClip(clip).Kind == PictureClipKind.None ? 0 : 1;
+                }
+                if (command.Kind == PictureCommandKind.Layer)
+                {
+                    AddShapes(content.GetContent(content.GetLayer(command)), opacity * command.Opacity, count, result);
+                }
+                else
+                {
+                    Assert.AreEqual(result.Count, content.GetRect(command.Shape).Left);
+                    result.Add($"{opacity * command.Opacity:F3} {count}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Bounds_HaveRoomForSmallText()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.DrawGlyphs(s_glyphs, Colors.Red);
+        }
+        var picture = recorder.Finish();
+        Assert.IsTrue(picture.OuterBounds.Contains(picture.Bounds));
+        Assert.AreNotEqual(picture.Bounds, picture.OuterBounds);
+        Assert.AreEqual(picture.OuterBounds, picture.Content.GetLayer(picture.Content.Commands[0]).Bounds);
+    }
+
+    [TestMethod]
+    public void APicture_DoesNotChangeWithItsRecorder()
+    {
+        var recorder = new PictureRecorder();
+        var picture = Draw(0.5f, Colors.Red);
+        Draw(0.25f, Colors.Blue);
+        var content = picture.Content;
+        Assert.AreEqual(0.5f, content.Commands[0].Opacity);
+        Assert.AreEqual(Colors.Red, content.GetContent(content.GetLayer(content.Commands[0])).Commands[0].Color);
+        Assert.IsNull(Record(recorder => recorder.FillRect(s_rect, Colors.Red)).Content.Layers);
+
+        Picture Draw(float opacity, Color color)
+        {
+            using (recorder.Layer(opacity))
+            {
+                recorder.FillRect(s_rect, color);
+                recorder.FillRect(s_rect, color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void Recording_AllocatesNothing_OnceWarm()
+    {
+        var recorder = new PictureRecorder();
+        Draw(3);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Draw(100);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Draw(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                recorder.Clear();
+                for (var j = 0; j < 20; j++)
+                {
+                    using var layer = recorder.Layer(0.5f);
+                    recorder.FillRect(s_rect, Colors.Red);
+                    using var inner = recorder.Layer(0.5f);
+                    recorder.FillRect(s_rect, Colors.Red);
+                    recorder.FillRect(s_rect, Colors.Red);
+                    Assert.IsFalse(recorder.Content.Commands.IsEmpty);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Example_OfTheDocs()
+    {
+        // The code of doc/layers.md. Change both together.
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
+            recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);
+        }
+        Assert.AreEqual(new RectF64(0, 0, 150, 150), recorder.Bounds);
+        Assert.AreEqual("Layer", GetKinds(recorder.Content));
+    }
+
+    private static string GetKinds(PictureContent content) => string.Join(", ", content.Commands.ToArray().Select(command => command.Kind));
+
+    private static Picture Record(Action<PictureRecorder> draw)
+    {
+        var recorder = new PictureRecorder();
+        draw(recorder);
+        return recorder.Finish();
+    }
+}
