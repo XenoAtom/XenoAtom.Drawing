@@ -1,0 +1,67 @@
+# Drawing: pictures and their recorder
+
+A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. A renderer draws it. There is one for the GPU, in development.
+
+```csharp
+var recorder = new PictureRecorder();
+recorder.FillRect(new RectF64(0, 0, 800, 600), Colors.White);
+recorder.FillRoundedRect(new RoundedRectF64(new RectF64(20, 20, 220, 120), 8), Colors.SteelBlue);
+recorder.Fill(path, Colors.Teal, Matrix3x2F64.CreateRotation(0.1));
+recorder.Stroke(path, new Stroke(2) { Join = LineJoin.Round }, Colors.Black);
+
+Picture picture = recorder.Finish();
+```
+
+What comes later is drawn over what came before. +x goes to the right and +y down.
+
+## Each call says everything
+
+There is no current color, no current matrix, and nothing to save and to restore. A call has the shape, its paint, and a matrix if the shape is not already where it belongs.
+
+| Shape | Inside | Outline |
+| :--- | :--- | :--- |
+| Rectangle | `FillRect` | `StrokeRect` |
+| Rounded rectangle | `FillRoundedRect` | `StrokeRoundedRect` |
+| Ellipse in a rectangle | `FillEllipse` | `StrokeEllipse` |
+| Line | | `StrokeLine` |
+| Any path | `Fill` | `Stroke` |
+
+- A `Paint` is what fills a shape. A `Color` and a `ColorRgba8` become one by themselves.
+- A matrix applies to the shape **and** to its outline: a stroke of 2 with a scale of 3 is 6 pixels wide.
+- `Fill` takes a `FillRule` for a path that crosses itself. Without one, it is `NonZero`.
+- A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such, so it does not matter how you made it.
+
+## Clips
+
+What is recorded between `Clip` and the end of its scope is only visible inside of a rectangle or a rounded rectangle:
+
+```csharp
+using (recorder.Clip(new RectF64(0, 40, 300, 600)))
+{
+    recorder.Draw(list, Matrix3x2F64.CreateTranslation(0, 40 - scroll));
+}
+```
+
+Clips can be in each other, and then all of them count. A clip can have a matrix too. Its edges are as smooth as the ones of a shape.
+
+## Pictures in pictures
+
+`Draw` puts a picture into another one, with a matrix. This is also how a renderer knows what stays the same: it keeps the data of a picture on the GPU, and draws it at another place without computing or copying it again. So make a picture of each part that stays the same and moves as one, such as the content of a list, and draw it into the picture of the frame.
+
+Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
+
+## Memory
+
+Keep the recorder. After `Finish` it is empty and can record the next picture in the same memory, so that only the picture itself is allocated. If nobody needs a picture, because the frame changes each time, give the recorder itself to the renderer, and then call `Clear`. That allocates nothing.
+
+One thread at a time can use a recorder. Several threads record with one each, and one of them draws the pictures into the picture of the frame.
+
+## What draws nothing
+
+Nothing throws because of what is drawn, so that a wrong number in a file or in a layout does not end a program:
+
+- A shape with a number that is infinite or `NaN`, in its points, its stroke, its color or its matrix, is not drawn.
+- An empty rectangle, a stroke without a width and a color without alpha are not drawn. A line without a length has its caps, if they are round or square.
+- Nothing is visible through a clip that is empty or not finite.
+
+A missing argument, such as a path that is `null`, throws an `ArgumentNullException`.

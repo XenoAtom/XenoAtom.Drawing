@@ -1,0 +1,114 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Makes the tiles of paths and strokes. One thread at a time can use it.</summary>
+/// <remarks>
+/// The tiles only depend on the shape and on where it is within a pixel: moved by whole pixels, the same shape gives the same tiles with
+/// another origin, as long as the view does not cut it.
+/// </remarks>
+internal sealed class PathTiler
+{
+    private readonly TileBuilder _builder = new();
+
+    /// <summary>Makes the tiles of the inside of a path.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="fillRule">What is inside.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <param name="view">The pixels that somebody sees. There are no tiles that are completely outside.</param>
+    /// <param name="result">What gets the tiles, after the ones that it already has.</param>
+    /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
+    /// <returns><c>false</c> if the path has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
+    public bool TryAdd(GeometryPath path, FillRule fillRule, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    {
+        if (!TryBegin(matrix.TransformBounds(path.Bounds), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
+        {
+            return !isTooLarge;
+        }
+
+        var sink = new Sink(_builder);
+        var pathToUnits = matrix * toUnits;
+        if (unitView.IsEmpty)
+        {
+            PathFlattener.Flatten(path, pathToUnits, Tolerance, ref sink);
+        }
+        else
+        {
+            PathFlattener.Flatten(path, pathToUnits, Tolerance, unitView, ref sink);
+        }
+        return _builder.End(fillRule, path.IsConvex, result);
+    }
+
+    /// <summary>Makes the tiles of a stroke.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="stroke">How to draw its outline.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <param name="view">The pixels that somebody sees. There are no tiles that are completely outside.</param>
+    /// <param name="result">What gets the tiles, after the ones that it already has.</param>
+    /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
+    /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
+    public bool TryAdd(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    {
+        // The outline has a tolerance too.
+        var bounds = matrix.TransformBounds(path.Bounds.Inflate(stroke.GetReach(hasCorners: true))).Inflate(2 * PathFlattener.DefaultTolerance);
+        if (!TryBegin(bounds, view, out origin, out var toUnits, out _, out var isTooLarge))
+        {
+            return !isTooLarge;
+        }
+
+        var sink = new Sink(_builder);
+        PathStroker.Stroke(path, stroke, matrix * toUnits, Tolerance, ref sink);
+        return _builder.End(FillRule.NonZero, isConvex: false, result);
+    }
+
+    private const double Tolerance = PathFlattener.DefaultTolerance * TileBuilder.UnitsPerPixel;
+
+    private bool TryBegin(RectF64 bounds, Rect32 view, out Point32 origin, out Matrix3x2F64 toUnits, out RectF64 unitView, out bool isTooLarge)
+    {
+        (origin, toUnits, unitView, isTooLarge) = (default, default, default, false);
+        if (!bounds.IsFinite)
+        {
+            return false;
+        }
+
+        var pixels = Rect32.Intersect(bounds.RoundOut(), view);
+        if (pixels.IsEmpty)
+        {
+            return false;
+        }
+
+        const int size = TileBuilder.TileSize;
+        long columns = ((long)pixels.Right - pixels.Left + size - 1) / size, rows = ((long)pixels.Bottom - pixels.Top + size - 1) / size;
+        if (columns > TileBuilder.MaxColumns || rows > TileBuilder.MaxColumns || (columns + 2) * (rows + 1) > TileBuilder.MaxCells)
+        {
+            isTooLarge = true;
+            return false;
+        }
+
+        origin = pixels.TopLeft;
+        var grid = new RectF64(origin.X, origin.Y, origin.X + (double)(columns * size), origin.Y + (double)(rows * size));
+        var isClipped = !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
+        const double scale = TileBuilder.UnitsPerPixel;
+        toUnits = new(scale, 0, 0, scale, -scale * origin.X, -scale * origin.Y);
+        unitView = isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : default;
+        _builder.Begin((int)columns, (int)rows, isClipped);
+        return true;
+    }
+
+    private readonly struct Sink(TileBuilder builder) : ILineSink
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void BeginContour(PointF64 start) => builder.BeginContour(start);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void AddLines(scoped ReadOnlySpan<PointF64> points) => builder.AddLines(points);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void EndContour(bool isClosed) => builder.EndContour();
+    }
+}

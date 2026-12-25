@@ -1,0 +1,638 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Sorts the lines of an outline into tiles of 16 × 16 pixels.</summary>
+/// <remarks>
+/// <para>
+/// An outline is a walk from tile to tile, and all follows from its moves. A move over the border between two rows changes the winding number
+/// of all tiles at its right in the lower row. A move over the border between two columns changes it from this height on, only in the right
+/// tile: it leaves a vertical edge there, along the left side, that ends at the lower corner. So it does not matter to which tile a point on
+/// a border belongs, or how a crossing is rounded, as long as each move is counted once.
+/// </para>
+/// <para>
+/// The outline is given in units of 1/2048 of a pixel, from the upper left corner of the first tile. From then on, everything is computed with
+/// integers, or with <see cref="double"/> where two lines cross, so the result is the same on every machine.
+/// </para>
+/// <para>
+/// The grid of tiles has a border: a column at the left for everything beyond the view, whose moves between rows still count, and a column at
+/// the right and a row at the bottom whose content nobody needs. One thread at a time can use a builder.
+/// </para>
+/// </remarks>
+internal sealed class TileBuilder
+{
+    /// <summary>The width and the height of a tile in pixels.</summary>
+    public const int TileSize = 16;
+
+    /// <summary>The number of units in a pixel.</summary>
+    public const int UnitsPerPixel = 1 << UnitShift;
+
+    /// <summary>The largest number of edges that a shader has to read for a pixel. A tile with more gets its coverage here.</summary>
+    public const int MaxEdgesPerTile = 255;
+
+    /// <summary>The largest number of edges of a shape in the view, also counted once for each tile that they cross. One with more is not drawn.</summary>
+    public const int MaxEdges = 1 << 22;
+
+    /// <summary>The largest width and height of a view in tiles: a coordinate has 32 bits, and the place of a tile 16.</summary>
+    public const int MaxColumns = (1 << 16) - 2;
+
+    /// <summary>The largest number of tiles in a view, with its border.</summary>
+    public const int MaxCells = 1 << 23;
+
+    private const int UnitShift = 11;
+    private const int TileShift = UnitShift + 4;
+    private const int TileUnits = 1 << TileShift;
+
+    // Added to a double, it leaves the nearest integer in the lowest bits, on every machine and also for two numbers at once.
+    private const double Rounder = 6755399441055744.0;
+
+    // The parts of the outline that are in one tile without leaving it.
+    private UnsafeList<TileRun> _runs = new(64);
+    private UnsafeList<ulong> _edges = new(256);
+
+    // The last run of each cell, with 1 for the first one of all, and 0 for none. The bits tell which cells have one. Both are 0 between two shapes.
+    private int[] _lastRuns = [];
+    private ulong[] _occupied = [];
+    private int _columns;
+    private int _rows;
+    private int _stride;
+    private int _words;
+
+    // The run that is open: where it is, its last point from the corner of its tile, and what TileRun has.
+    private int _column;
+    private int _row;
+    private uint _last;
+    private TileRun _run;
+    private bool _hasClosingEdge;
+    private bool _isRunOpen;
+
+    // The contour.
+    private PointF64 _start;
+    private PointF64 _lastPoint;
+    private bool _isLastPointInView;
+    private bool _isClipped;
+    private bool _isTooLarge;
+
+    // The size of the view in units.
+    private double _right;
+    private double _bottom;
+    private int _firstSpan;
+
+    /// <summary>Starts a shape.</summary>
+    /// <param name="columns">The width of the view in tiles.</param>
+    /// <param name="rows">The height of the view in tiles.</param>
+    /// <param name="isClipped">Whether the outline can leave the view.</param>
+    public void Begin(int columns, int rows, bool isClipped)
+    {
+        Debug.Assert(columns is > 0 and <= MaxColumns && rows is > 0 and <= MaxColumns && (long)(columns + 2) * (rows + 1) <= MaxCells);
+        Debug.Assert(_runs.Count == 0 && _edges.Count == 0);
+        _columns = columns;
+        _rows = rows;
+        _stride = columns + 2;
+        _words = (_stride + 63) >> 6;
+        _isClipped = isClipped;
+        _isTooLarge = false;
+        _right = (double)columns * TileUnits;
+        _bottom = (double)rows * TileUnits;
+        if (_lastRuns.Length < _stride * (rows + 1))
+        {
+            _lastRuns = new int[BitOperations.RoundUpToPowerOf2((uint)(_stride * (rows + 1)))];
+        }
+        if (_occupied.Length < _words * (rows + 1))
+        {
+            _occupied = new ulong[BitOperations.RoundUpToPowerOf2((uint)(_words * (rows + 1)))];
+        }
+    }
+
+    /// <summary>Starts a contour.</summary>
+    public void BeginContour(PointF64 start)
+    {
+        _start = start;
+        _lastPoint = start;
+        _isLastPointInView = !_isClipped || IsInView(start);
+        if (_isLastPointInView)
+        {
+            OpenRun(start);
+        }
+    }
+
+    /// <summary>Continues the contour with lines through these points, at least one.</summary>
+    public void AddLines(ReadOnlySpan<PointF64> points)
+    {
+        while (_isClipped && !points.IsEmpty)
+        {
+            var count = 0;
+            while (_isLastPointInView && count < points.Length && IsInView(points[count]))
+            {
+                count++;
+            }
+            if (count > 0)
+            {
+                AddLinesInView(points[..count]);
+                _lastPoint = points[count - 1];
+            }
+            else
+            {
+                AddClippedLine(_lastPoint, points[0]);
+                _lastPoint = points[0];
+                _isLastPointInView = IsInView(_lastPoint);
+                count = 1;
+            }
+            points = points[count..];
+        }
+
+        if (!points.IsEmpty)
+        {
+            AddLinesInView(points);
+            _lastPoint = points[^1];
+        }
+    }
+
+    /// <summary>Ends a contour, with a line back to its start.</summary>
+    public void EndContour()
+    {
+        if (_lastPoint != _start)
+        {
+            AddLines([_start]);
+        }
+        if (_isRunOpen)
+        {
+            CloseRun();
+        }
+    }
+
+    [SkipLocalsInit]
+    private void AddLinesInView(ReadOnlySpan<PointF64> points)
+    {
+        if (points.Length > MaxEdges)
+        {
+            _isTooLarge = true;
+            return;
+        }
+
+        ref var point = ref MemoryMarshal.GetReference(points);
+        ref var end = ref Unsafe.Add(ref point, points.Length);
+        while (Unsafe.IsAddressLessThan(ref point, ref end))
+        {
+            if (_edges.Count > MaxEdges || _runs.Count > MaxEdges)
+            {
+                _isTooLarge = true;
+                return;
+            }
+
+            // As long as the outline stays in a tile, a line is only its last point and this one.
+            int left = _column << TileShift, top = _row << TileShift;
+            var last = _last;
+            var directions = _run.Directions;
+            var count = _edges.Count;
+            _edges.UnsafeSetCount(count + (int)(Unsafe.ByteOffset(ref point, ref end) / Unsafe.SizeOf<PointF64>()));
+            ref var edges = ref _edges.UnsafeFirstRef;
+            int x, y;
+            while (true)
+            {
+                (x, y) = Round(point);
+                int localX = x - left, localY = y - top;
+                if ((uint)(localX | localY) >= TileUnits)
+                {
+                    break;
+                }
+
+                var next = (uint)localX | ((uint)localY << 16);
+                Unsafe.Add(ref edges, count) = last | ((ulong)next << 32);
+                count += (next ^ last) > 0xFFFF ? 1 : 0; // One without a height covers nothing
+                directions |= GetDirection(localX - (int)(last & 0xFFFF), localY - (int)(last >> 16));
+                last = next;
+                point = ref Unsafe.Add(ref point, 1);
+                if (!Unsafe.IsAddressLessThan(ref point, ref end))
+                {
+                    _edges.UnsafeSetCount(count);
+                    _last = last;
+                    _run.Directions = directions;
+                    return;
+                }
+            }
+
+            _edges.UnsafeSetCount(count);
+            _last = last;
+            _run.Directions = directions;
+            Walk(x, y);
+            point = ref Unsafe.Add(ref point, 1);
+        }
+    }
+
+    // Goes to a point in another tile.
+    private void Walk(int endX, int endY)
+    {
+        (endX, endY) = ClampToGrid(endX, endY);
+        int column = _column, row = _row;
+        int lastColumn = endX >> TileShift, lastRow = endY >> TileShift;
+        int x = (column << TileShift) + (int)(_last & 0xFFFF), y = (row << TileShift) + (int)(_last >> 16);
+        double startX = x, startY = y, deltaX = (double)endX - x, deltaY = (double)endY - y;
+        double slopeX = deltaX / deltaY, slopeY = deltaY / deltaX; // Only used when the line crosses such a border
+        int stepX = lastColumn < column ? -1 : 1, stepY = lastRow < row ? -1 : 1;
+        var direction = GetDirection(endX < x ? -1 : 0, endY < y ? -1 : 0);
+
+        while (true)
+        {
+            _run.Directions |= direction;
+            var isInLastRow = row == lastRow;
+            if (column == lastColumn && isInLastRow)
+            {
+                AddEdge((uint)(endX - (column << TileShift)) | ((uint)(endY - (row << TileShift)) << 16));
+                return;
+            }
+
+            var borderX = (column + (stepX > 0 ? 1 : 0)) << TileShift;
+            var borderY = (row + (stepY > 0 ? 1 : 0)) << TileShift;
+            var crossingY = 0.0;
+            var isMoveX = column != lastColumn;
+            if (isMoveX)
+            {
+                crossingY = startY + (borderX - startX) * slopeY;
+
+                // Through a corner, it goes along the lower row, where the edge at the left side has no height.
+                isMoveX = isInLastRow || (stepY > 0 ? crossingY <= borderY : crossingY > borderY);
+            }
+
+            if (isMoveX)
+            {
+                // Rounded, but not back, and not out of the tile.
+                y = ClampBetween(RoundToInt(crossingY), y, isInLastRow ? endY : borderY);
+                x = borderX;
+                var localY = (uint)(y - (row << TileShift));
+                if (stepX > 0)
+                {
+                    AddEdge(TileUnits | (localY << 16));
+                    CloseRun();
+                    OpenRun(++column, row, localY << 16);
+                    EnterFromLeft(localY);
+                }
+                else
+                {
+                    AddEdge(localY << 16);
+                    LeaveToLeft(localY);
+                    CloseRun();
+                    OpenRun(--column, row, TileUnits | (localY << 16));
+                }
+            }
+            else
+            {
+                x = ClampBetween(RoundToInt(startX + (borderY - startY) * slopeX), x, column == lastColumn ? endX : borderX);
+                y = borderY;
+                var localX = (uint)(x - (column << TileShift));
+                if (stepY > 0)
+                {
+                    AddEdge(localX | ((uint)TileUnits << 16));
+                    CloseRun();
+                    OpenRun(column, ++row, localX);
+                    _run.Delta = 1;
+                }
+                else
+                {
+                    AddEdge(localX);
+                    _run.Delta--;
+                    CloseRun();
+                    OpenRun(column, --row, localX | ((uint)TileUnits << 16));
+                }
+            }
+        }
+    }
+
+    // The part of a line that somebody sees. What is at the left of the view is moved into the column before it, because its moves between two
+    // rows count for the whole row. What is above, below or at the right does not matter.
+    private void AddClippedLine(PointF64 from, PointF64 to)
+    {
+        double right = _right, bottom = _bottom;
+        if (Math.Max(from.Y, to.Y) < 0 || Math.Min(from.Y, to.Y) >= bottom || Math.Min(from.X, to.X) >= right || from == to)
+        {
+            return;
+        }
+
+        // Halves, because the distance between two finite numbers can be infinite.
+        double halfX = to.X * 0.5 - from.X * 0.5, halfY = to.Y * 0.5 - from.Y * 0.5;
+        bool isFromAbove = from.Y < 0, isToAbove = to.Y < 0;
+        var start = isFromAbove ? AtHeight(0) : from.Y > bottom ? AtHeight(bottom) : from;
+        var end = isToAbove ? AtHeight(0) : to.Y > bottom ? AtHeight(bottom) : to;
+
+        // In the middle of the column before the view.
+        const double outside = -TileUnits * 0.5;
+        bool isStartAtLeft = start.X < 0, isEndAtLeft = end.X < 0;
+        if (isStartAtLeft && isEndAtLeft)
+        {
+            AddPart(new(outside, start.Y), new(outside, end.Y), isFromAbove, isToAbove);
+        }
+        else if (isStartAtLeft)
+        {
+            var crossing = AtColumn(0);
+            AddPart(new(outside, start.Y), new(outside, crossing.Y), isFromAbove, false);
+            AddPart(new(outside, crossing.Y), crossing, false, false);
+            AddPartBeforeRight(crossing, end, false, isToAbove);
+        }
+        else if (isEndAtLeft)
+        {
+            var crossing = AtColumn(0);
+            AddPartBeforeRight(start, crossing, isFromAbove, false);
+            AddPart(crossing, new(outside, crossing.Y), false, false);
+            AddPart(new(outside, crossing.Y), new(outside, end.Y), false, isToAbove);
+        }
+        else
+        {
+            AddPartBeforeRight(start, end, isFromAbove, isToAbove);
+        }
+
+        PointF64 AtHeight(double y) => new(ClampBetween(from.X + (y - from.Y) * 0.5 / halfY * halfX * 2, from.X, to.X), y);
+
+        PointF64 AtColumn(double x) => new(x, ClampBetween(from.Y + (x - from.X) * 0.5 / halfX * halfY * 2, start.Y, end.Y));
+
+        void AddPartBeforeRight(PointF64 start, PointF64 end, bool isFromAbove, bool isToAbove)
+        {
+            if (start.X > right && end.X > right)
+            {
+                return;
+            }
+            if (start.X > right)
+            {
+                (start, isFromAbove) = (AtColumn(right), false);
+            }
+            else if (end.X > right)
+            {
+                (end, isToAbove) = (AtColumn(right), false);
+            }
+            AddPart(start, end, isFromAbove, isToAbove);
+        }
+
+        void AddPart(PointF64 start, PointF64 end, bool isFromAbove, bool isToAbove)
+        {
+            // It continues what is open, if that ended at the same point.
+            var (x, y) = Round(start);
+            if (!_isRunOpen || isFromAbove || x != (_column << TileShift) + (int)(_last & 0xFFFF) || y != (_row << TileShift) + (int)(_last >> 16))
+            {
+                if (_isRunOpen)
+                {
+                    CloseRun();
+                }
+                OpenRun(start);
+                _run.Delta = isFromAbove ? 1 : 0;
+            }
+            AddLinesInView([end]);
+            if (isToAbove)
+            {
+                _run.Delta--;
+                CloseRun();
+            }
+        }
+    }
+
+    /// <summary>Ends the shape and gives its tiles.</summary>
+    /// <param name="fillRule">What is inside.</param>
+    /// <param name="isConvex">Whether the outline is known to be convex, so that nothing overlaps.</param>
+    /// <param name="result">What gets the tiles, after the ones that it already has.</param>
+    /// <returns><c>false</c> if the outline was too large. There are no tiles then.</returns>
+    public bool End(FillRule fillRule, bool isConvex, TileList result)
+    {
+        var mask = fillRule == FillRule.EvenOdd ? 1 : -1;
+        _firstSpan = result.Spans.Count;
+        for (var row = 0; row <= _rows; row++)
+        {
+            var (winding, column) = (0, 0);
+            for (var word = 0; word < _words; word++)
+            {
+                ref var occupied = ref _occupied[row * _words + word];
+                var bits = occupied;
+                occupied = 0;
+                for (; bits != 0; bits &= bits - 1)
+                {
+                    var cell = word * 64 + BitOperations.TrailingZeroCount(bits);
+                    ref var lastRun = ref _lastRuns[row * _stride + cell];
+                    var run = lastRun;
+                    lastRun = 0;
+                    if (_isTooLarge || row == _rows || cell > _columns)
+                    {
+                        continue; // Nobody sees it
+                    }
+
+                    var next = cell - 1;
+                    if (next > column && (winding & mask) != 0)
+                    {
+                        AddSpan(result, column, row, next - column);
+                    }
+                    if (next >= 0)
+                    {
+                        AddTile(result, next, row, run, winding, fillRule, isConvex);
+                        column = next + 1;
+                    }
+                    for (; run != 0; run = _runs[run - 1].Previous)
+                    {
+                        winding += _runs[run - 1].Delta;
+                    }
+                }
+            }
+
+            if (column < _columns && (winding & mask) != 0)
+            {
+                AddSpan(result, column, row, _columns - column);
+            }
+        }
+        _runs.Clear();
+        _edges.Clear();
+        return !_isTooLarge;
+    }
+
+    private void AddTile(TileList result, int column, int row, int lastRun, int winding, FillRule fillRule, bool isConvex)
+    {
+        ref var single = ref _runs.UnsafeGetRefAt(lastRun - 1);
+        var count = 0;
+        for (var i = lastRun; i != 0; i = _runs[i - 1].Previous)
+        {
+            ref var run = ref _runs.UnsafeGetRefAt(i - 1);
+            winding += run.Closed;
+            count += run.EdgeCount;
+        }
+
+        // Each edge changes the winding number by one at most.
+        winding = fillRule == FillRule.EvenOdd ? winding & 1 : winding;
+        if (count == 0 || (fillRule == FillRule.NonZero && Math.Abs((long)winding) > count))
+        {
+            if (winding != 0)
+            {
+                AddSpan(result, column, row, 1);
+            }
+            return;
+        }
+
+        var first = result.Edges.Count;
+        result.Edges.UnsafeSetCount(first + count);
+        var destination = MemoryMarshal.Cast<TileEdge, ulong>(result.Edges.AsSpan()[first..]);
+        var edges = _edges.AsSpan();
+        for (var i = lastRun; i != 0; i = _runs[i - 1].Previous)
+        {
+            ref var run = ref _runs.UnsafeGetRefAt(i - 1);
+            edges.Slice(run.FirstEdge, run.EdgeCount).CopyTo(destination);
+            destination = destination[run.EdgeCount..];
+        }
+
+        // One curve through the tile that never turns back has two sides, and nothing overlaps.
+        var flags = isConvex || (single.Previous == 0 && single.IsSimple) ? TileFlags.None : TileFlags.MayOverlap;
+        if (count > MaxEdgesPerTile)
+        {
+            TileCoverage.Replace(result, first, winding, fillRule, flags);
+            (count, flags, winding) = (0, TileFlags.HasCoverage, 0);
+        }
+        result.Tiles.Add(new(column, row, winding, flags, first, count));
+    }
+
+    private void AddSpan(TileList result, int column, int row, int width)
+    {
+        // A tile without edges, such as below a horizontal line along its border, continues the one before.
+        var count = result.Spans.Count;
+        if (count > _firstSpan)
+        {
+            ref var last = ref result.Spans.UnsafeGetRefAt(count - 1);
+            if (last.Row == row && last.Column + last.Width == column)
+            {
+                last = new(last.Column, row, last.Width + width);
+                return;
+            }
+        }
+        result.Spans.Add(new(column, row, width));
+    }
+
+    private bool IsInView(PointF64 point) => point.X >= 0 && point.Y >= 0 && point.X < _right && point.Y < _bottom;
+
+    // A matrix whose numbers almost cancel each other can move a point far out of the bounds that it gives.
+    private (int X, int Y) ClampToGrid(int x, int y) => (Math.Clamp(x, -TileUnits, ((_columns + 1) << TileShift) - 1), Math.Clamp(y, 0, ((_rows + 1) << TileShift) - 1));
+
+    private void OpenRun(PointF64 point)
+    {
+        var (x, y) = Round(point);
+        (x, y) = ClampToGrid(x, y);
+        int column = x >> TileShift, row = y >> TileShift;
+        OpenRun(column, row, (uint)(x - (column << TileShift)) | ((uint)(y - (row << TileShift)) << 16));
+    }
+
+    private void OpenRun(int column, int row, uint point)
+    {
+        _column = column;
+        _row = row;
+        _last = point;
+        _run = new() { FirstEdge = _edges.Count };
+        _hasClosingEdge = false;
+        _isRunOpen = true;
+    }
+
+    private void CloseRun()
+    {
+        _isRunOpen = false;
+        _run.EdgeCount = _edges.Count - _run.FirstEdge;
+        if (_run.EdgeCount == 0 && _run.Delta == 0 && _run.Closed == 0)
+        {
+            return;
+        }
+
+        var cell = _column + 1;
+        ref var last = ref _lastRuns[_row * _stride + cell];
+        _run.Previous = last;
+        _runs.AddByRef(_run);
+        last = _runs.Count;
+        _occupied[_row * _words + (cell >> 6)] |= 1UL << (cell & 63);
+    }
+
+    private void AddEdge(uint next)
+    {
+        if ((next ^ _last) == (uint)TileUnits << 16 && (next & 0xFFFF) == 0)
+        {
+            // Along the whole left side: the tile has it in its winding number.
+            _run.Closed += next == 0 ? -1 : 1;
+        }
+        else if ((next ^ _last) > 0xFFFF)
+        {
+            _edges.Add(_last | ((ulong)next << 32));
+        }
+        _last = next;
+    }
+
+    // Below this height, the outline is no longer at the left of the tile.
+    private void EnterFromLeft(uint y)
+    {
+        if (y == 0)
+        {
+            _run.Closed--;
+        }
+        else if (y < TileUnits)
+        {
+            _edges.Add(((ulong)TileUnits << 16) | ((ulong)y << 48));
+            _hasClosingEdge = true;
+        }
+    }
+
+    private void LeaveToLeft(uint y)
+    {
+        if (_hasClosingEdge)
+        {
+            // Both ends of the outline are at the left side: the edge goes from one to the other.
+            ref var edge = ref _edges.UnsafeGetRefAt(_run.FirstEdge);
+            edge = (edge & 0xFFFF_0000_0000_0000) | (y << 16);
+            if (edge >> 48 == y)
+            {
+                edge = _edges[_edges.Count - 1];
+                _edges.UnsafeSetCount(_edges.Count - 1);
+            }
+        }
+        else if (y == 0)
+        {
+            _run.Closed++;
+        }
+        else if (y < TileUnits)
+        {
+            _edges.Add((y << 16) | ((ulong)TileUnits << 48));
+        }
+    }
+
+    // A bit for each quarter of the circle.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint GetDirection(int deltaX, int deltaY) => 1u << (((deltaX >> 31) & 1) | ((deltaY >> 31) & 2));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (int X, int Y) Round(PointF64 point)
+    {
+        var bits = (Vector128.LoadUnsafe(ref Unsafe.As<PointF64, double>(ref point)) + Vector128.Create(Rounder)).AsInt32();
+        return (bits[0], bits[2]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int RoundToInt(double value) => (int)BitConverter.DoubleToInt64Bits(value + Rounder);
+
+    private static int ClampBetween(int value, int first, int second) => first < second ? Math.Clamp(value, first, second) : Math.Clamp(value, second, first);
+
+    private static double ClampBetween(double value, double first, double second) => first < second ? Math.Clamp(value, first, second) : Math.Clamp(value, second, first);
+
+    private struct TileRun
+    {
+        public int FirstEdge;
+        public int EdgeCount;
+
+        /// <summary>The run before this one in the same tile, starting with 1, or 0 for none.</summary>
+        public int Previous;
+
+        /// <summary>The change of the winding number for all tiles at the right.</summary>
+        public int Delta;
+
+        /// <summary>The change of the winding number along the whole left side of this tile.</summary>
+        public int Closed;
+
+        /// <summary>A bit for each quarter of the circle that contains the direction of a line.</summary>
+        public uint Directions;
+
+        /// <summary>Gets whether the curve only goes up or only down, or only left or only right, so that it cannot cross itself.</summary>
+        public readonly bool IsSimple => (Directions & 0b0011) == 0 || (Directions & 0b1100) == 0 || (Directions & 0b0101) == 0 || (Directions & 0b1010) == 0;
+    }
+}

@@ -1,0 +1,397 @@
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing.Tests.Pictures;
+
+using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with this name
+
+[TestClass]
+public sealed class PictureRecorderTests
+{
+    private static readonly RectF64 s_rect = new(10, 20, 110, 70);
+    private static readonly GeometryPath s_triangle = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).LineTo(new(0, 10)).Close().Build();
+
+    [TestMethod]
+    public void Finish_WithNothing_IsTheEmptyPicture()
+    {
+        var picture = new PictureRecorder().Finish();
+        Assert.AreSame(Picture.Empty, picture);
+        Assert.IsTrue(picture.IsEmpty);
+        Assert.IsTrue(picture.Bounds.IsEmpty);
+    }
+
+    [TestMethod]
+    public void Shapes_KeepTheirNumbers()
+    {
+        var uniform = new RoundedRectF64(s_rect, new SizeF64(5, 3));
+        var general = new RoundedRectF64(s_rect, 1, 2, 3, 4);
+        var stroke = new Stroke(3) { Cap = LineCap.Round };
+        var transform = Matrix3x2F64.CreateScale(2);
+
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_rect, Colors.Red);
+        recorder.FillRoundedRect(uniform, Colors.Green, transform);
+        recorder.FillRoundedRect(general, Colors.Blue, transform);
+        recorder.FillEllipse(s_rect, Colors.Black.WithAlpha(0.5f));
+        recorder.StrokeLine(new(1, 2), new(3, 4), stroke, Colors.Red);
+        recorder.Fill(s_triangle, FillRule.EvenOdd, Colors.Red);
+        var content = recorder.Finish().Content;
+
+        Check(content, 0, PictureCommandKind.Rect, Colors.Red, Matrix3x2F64.Identity);
+        Assert.AreEqual(s_rect, content.GetRect(content.Commands[0].Shape));
+        Check(content, 1, PictureCommandKind.UniformRoundedRect, Colors.Green, transform);
+        Assert.AreEqual(uniform, content.GetRoundedRect(content.Commands[1].Kind, content.Commands[1].Shape));
+        Check(content, 2, PictureCommandKind.RoundedRect, Colors.Blue, transform);
+        Assert.AreEqual(general, content.GetRoundedRect(content.Commands[2].Kind, content.Commands[2].Shape));
+        Check(content, 3, PictureCommandKind.Ellipse, Colors.Black.WithAlpha(0.5f), Matrix3x2F64.Identity);
+        Assert.AreEqual(new RoundedRectF64(s_rect, new SizeF64(50, 25)), content.GetRoundedRect(content.Commands[3].Kind, content.Commands[3].Shape));
+        Check(content, 4, PictureCommandKind.Line, Colors.Red, Matrix3x2F64.Identity);
+        Assert.AreEqual((new PointF64(1, 2), new PointF64(3, 4)), content.GetLine(content.Commands[4].Shape));
+        Assert.AreEqual(stroke, content.GetStroke(content.Commands[4].Stroke));
+        Check(content, 5, PictureCommandKind.Path, Colors.Red, Matrix3x2F64.Identity);
+        Assert.AreSame(s_triangle, content.Objects[content.Commands[5].Shape]);
+        Assert.AreEqual(FillRule.EvenOdd, content.Commands[5].FillRule);
+
+        // The matrix that two shapes share is there once.
+        Assert.AreEqual(1, content.Transforms.Length);
+
+        static void Check(PictureContent content, int index, PictureCommandKind kind, Color color, Matrix3x2F64 transform)
+        {
+            var command = content.Commands[index];
+            Assert.AreEqual(kind, command.Kind);
+            Assert.AreEqual(color, command.Color);
+            Assert.AreEqual(transform, content.GetTransform(command.Transform));
+            Assert.AreEqual(0, command.Clip);
+        }
+    }
+
+    [TestMethod]
+    public void Paths_WithASimpleShape_BecomeThisShape()
+    {
+        var rect = new PathBuilder().AddRect(s_rect).Build();
+        var ellipse = new PathBuilder().AddEllipse(s_rect).Build();
+        var rounded = new PathBuilder().AddRoundedRect(new(s_rect, 8)).Build();
+        var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
+        var solid = new Stroke(2);
+        var dashed = new Stroke(2) { Dashes = [3, 1] };
+
+        CollectionAssert.AreEqual(
+            new[] { PictureCommandKind.Rect, PictureCommandKind.Ellipse, PictureCommandKind.UniformRoundedRect },
+            GetKinds(recorder =>
+            {
+                recorder.Fill(rect, Colors.Red);
+                recorder.Fill(ellipse, Colors.Red);
+                recorder.Fill(rounded, Colors.Red);
+                recorder.Fill(line, Colors.Red); // It has no inside
+            }));
+        CollectionAssert.AreEqual(
+            new[] { PictureCommandKind.Rect, PictureCommandKind.Ellipse, PictureCommandKind.UniformRoundedRect, PictureCommandKind.Line },
+            GetKinds(recorder =>
+            {
+                recorder.Stroke(rect, solid, Colors.Red);
+                recorder.Stroke(ellipse, solid, Colors.Red);
+                recorder.Stroke(rounded, solid, Colors.Red);
+                recorder.Stroke(line, solid, Colors.Red);
+            }));
+
+        // The path says where its dashes start.
+        CollectionAssert.AreEqual(
+            new[] { PictureCommandKind.Path, PictureCommandKind.Path, PictureCommandKind.Path, PictureCommandKind.Line },
+            GetKinds(recorder =>
+            {
+                recorder.Stroke(rect, dashed, Colors.Red);
+                recorder.Stroke(ellipse, dashed, Colors.Red);
+                recorder.Stroke(rounded, dashed, Colors.Red);
+                recorder.Stroke(line, dashed, Colors.Red);
+            }));
+
+        static PictureCommandKind[] GetKinds(Action<PictureRecorder> record)
+        {
+            var recorder = new PictureRecorder();
+            record(recorder);
+            var kinds = new List<PictureCommandKind>();
+            foreach (var command in recorder.Finish().Content.Commands)
+            {
+                kinds.Add(command.Kind);
+            }
+            return [.. kinds];
+        }
+    }
+
+    [TestMethod]
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    [DataRow(double.NegativeInfinity)]
+    public void NumbersThatAreNotFinite_DrawNothing(double bad)
+    {
+        var recorder = new PictureRecorder();
+        var picture = CreatePicture(s_rect);
+        for (var i = 0; i < 4; i++)
+        {
+            var rect = new RectF64(i == 0 ? bad : 10, i == 1 ? bad : 10, i == 2 ? bad : 20, i == 3 ? bad : 20);
+            recorder.FillRect(rect, Colors.Red);
+            recorder.FillEllipse(rect, Colors.Red);
+            recorder.FillRoundedRect(new(rect, 3), Colors.Red);
+            recorder.StrokeRect(rect, new(2), Colors.Red);
+            recorder.StrokeEllipse(rect, new(2), Colors.Red);
+            recorder.StrokeRoundedRect(new(rect, 3), new(2), Colors.Red);
+            recorder.StrokeLine(rect.TopLeft, rect.BottomRight, new(2), Colors.Red);
+            recorder.Fill(new PathBuilder().MoveTo(rect.TopLeft).LineTo(rect.BottomRight).LineTo(new(0, 50)).Build(), Colors.Red);
+            recorder.Stroke(new PathBuilder().MoveTo(rect.TopLeft).LineTo(rect.BottomRight).LineTo(new(0, 50)).Build(), new(2), Colors.Red);
+            using (recorder.Clip(rect))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+            }
+            using (recorder.Clip(new RoundedRectF64(rect, 3)))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+            }
+
+            var color = Color.FromLinear(i == 0 ? (float)bad : 1, i == 1 ? (float)bad : 1, i == 2 ? (float)bad : 1, i == 3 ? (float)bad : 1);
+            recorder.FillRect(s_rect, color);
+        }
+        for (var i = 0; i < 6; i++)
+        {
+            var transform = new Matrix3x2F64(i == 0 ? bad : 1, i == 1 ? bad : 0, i == 2 ? bad : 0, i == 3 ? bad : 1, i == 4 ? bad : 0, i == 5 ? bad : 0);
+            recorder.FillRect(s_rect, Colors.Red, transform);
+            recorder.Stroke(s_triangle, new(2), Colors.Red, transform);
+            recorder.Draw(picture, transform);
+            using (recorder.Clip(s_rect, transform))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+            }
+        }
+        recorder.StrokeRect(s_rect, new(bad), Colors.Red);
+        recorder.Stroke(s_triangle, new(bad), Colors.Red);
+        Assert.IsTrue(recorder.IsEmpty);
+        Assert.IsTrue(recorder.Bounds.IsEmpty);
+    }
+
+    [TestMethod]
+    public void WhatCannotBeSeen_IsNotRecorded()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10, 10, 10, 20), Colors.Red);
+        recorder.FillRect(new(20, 10, 10, 20), Colors.Red);
+        recorder.FillRect(s_rect, Colors.Transparent);
+        recorder.FillRect(s_rect, default);
+        recorder.FillRect(s_rect, Colors.Red.WithAlpha(-1));
+        recorder.StrokeRect(s_rect, default, Colors.Red);
+        recorder.StrokeRect(s_rect, new(-1), Colors.Red);
+        recorder.Fill(GeometryPath.Empty, Colors.Red);
+        recorder.Stroke(GeometryPath.Empty, new(1), Colors.Red);
+        recorder.Draw(Picture.Empty);
+        using (recorder.Clip(new RectF64(200, 200, 300, 300)))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            using (recorder.Clip(s_rect))
+            {
+                recorder.FillRect(new(0, 0, 1000, 1000), Colors.Red);
+            }
+        }
+        Assert.IsTrue(recorder.IsEmpty);
+    }
+
+    [TestMethod]
+    public void Bounds_ContainWhatIsDrawn()
+    {
+        Check(new(10, 20, 110, 70), recorder => recorder.FillRect(s_rect, Colors.Red));
+        Check(new(20, 40, 220, 140), recorder => recorder.FillRect(s_rect, Colors.Red, Matrix3x2F64.CreateScale(2)));
+        Check(new(8, 18, 112, 72), recorder => recorder.StrokeRect(s_rect, new(4), Colors.Red));
+        Check(new(-2, 4, 12, 8), recorder => recorder.StrokeLine(new(0, 6), new(10, 6), new(4), Colors.Red));
+
+        // A miter of the triangle can be 4 times the width long.
+        Check(new(-4, -4, 14, 14), recorder => recorder.Stroke(s_triangle, new(2), Colors.Red));
+        Check(new(-1, -1, 11, 11), recorder => recorder.Stroke(s_triangle, new(2) { Join = LineJoin.Round }, Colors.Red));
+        Check(new(50, 20, 110, 60), recorder =>
+        {
+            using (recorder.Clip(new RectF64(50, 0, 200, 60)))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+            }
+        });
+
+        // Of several, also of one in another picture.
+        Check(new(10, 20, 510, 570), recorder =>
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.Draw(CreatePicture(s_rect), Matrix3x2F64.CreateTranslation(400, 500));
+        });
+
+        static void Check(RectF64 expected, Action<PictureRecorder> record)
+        {
+            var recorder = new PictureRecorder();
+            record(recorder);
+            Assert.AreEqual(expected, recorder.Bounds);
+            Assert.AreEqual(expected, recorder.Finish().Bounds);
+        }
+    }
+
+    [TestMethod]
+    public void AMiterWithoutALimit_HasFiniteBounds()
+    {
+        var recorder = new PictureRecorder();
+        recorder.Stroke(s_triangle, new(2) { MiterLimit = double.PositiveInfinity }, Colors.Red);
+        Assert.IsFalse(recorder.IsEmpty);
+        Assert.IsTrue(recorder.Bounds.IsFinite);
+    }
+
+    [TestMethod]
+    public void Clips_EndWithTheirScope()
+    {
+        var recorder = new PictureRecorder();
+        var outer = recorder.Clip(new RectF64(0, 0, 100, 100));
+        recorder.FillRect(s_rect, Colors.Red);
+        var inner = recorder.Clip(new RoundedRectF64(new(0, 0, 50, 50), 5), Matrix3x2F64.CreateScale(2));
+        recorder.FillRect(s_rect, Colors.Red);
+        inner.Dispose();
+        recorder.FillRect(s_rect, Colors.Red);
+
+        // The inner one is over, so this must not end the one that has come after it.
+        var second = recorder.Clip(new RectF64(0, 0, 60, 60));
+        inner.Dispose();
+        recorder.FillRect(s_rect, Colors.Red);
+
+        // The end of the outer one ends the one in it.
+        outer.Dispose();
+        recorder.FillRect(s_rect, Colors.Red);
+        second.Dispose();
+        default(RecordingScope).Dispose();
+        recorder.FillRect(s_rect, Colors.Red);
+
+        var content = recorder.Finish().Content;
+        int[] clips = [.. Array.ConvertAll(content.Commands.ToArray(), command => command.Clip)];
+        CollectionAssert.AreEqual(new[] { 1, 2, 1, 3, 0, 0 }, clips);
+        Assert.AreEqual(0, content.GetClip(1).Parent);
+        Assert.AreEqual(1, content.GetClip(2).Parent);
+        Assert.AreEqual(1, content.GetClip(3).Parent);
+        Assert.AreEqual(PictureCommandKind.UniformRoundedRect, content.GetClip(2).Kind);
+        Assert.AreEqual(Matrix3x2F64.CreateScale(2), content.GetTransform(content.GetClip(2).Transform));
+        Assert.AreEqual(new RectF64(0, 0, 100, 100), content.GetClip(2).Bounds);
+    }
+
+    [TestMethod]
+    public void AScope_OfAnEarlierPicture_EndsNothing()
+    {
+        var recorder = new PictureRecorder();
+        var old = recorder.Clip(new RectF64(0, 0, 100, 100));
+        recorder.Finish();
+
+        using (recorder.Clip(new RectF64(0, 0, 50, 50)))
+        {
+            old.Dispose();
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        Assert.AreEqual(1, recorder.Finish().Content.Commands[0].Clip);
+    }
+
+    [TestMethod]
+    public void Pictures_AreNotDeeperThanTheLimit()
+    {
+        var recorder = new PictureRecorder();
+        var picture = CreatePicture(s_rect);
+        for (var depth = 2; depth <= Picture.MaxDepth; depth++)
+        {
+            recorder.Draw(picture);
+            recorder.Draw(Picture.Empty);
+            picture = recorder.Finish();
+            Assert.IsFalse(picture.IsEmpty);
+            Assert.AreEqual(depth, picture.Depth);
+        }
+        recorder.Draw(picture);
+        Assert.IsTrue(recorder.IsEmpty);
+    }
+
+    [TestMethod]
+    public void APicture_DoesNotChangeWithItsRecorder()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_rect, Colors.Red, Matrix3x2F64.CreateScale(2));
+        var picture = recorder.Finish();
+        recorder.FillEllipse(new(0, 0, 1, 1), Colors.Blue, Matrix3x2F64.CreateScale(3));
+
+        var content = picture.Content;
+        Assert.AreEqual(1, content.Commands.Length);
+        Assert.AreEqual(s_rect, content.GetRect(0));
+        Assert.AreEqual(Matrix3x2F64.CreateScale(2), content.GetTransform(1));
+    }
+
+    [TestMethod]
+    public void Null_Throws()
+    {
+        var recorder = new PictureRecorder();
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Fill(null!, Colors.Red));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Stroke(null!, new(1), Colors.Red));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!));
+    }
+
+    [TestMethod]
+    public void Recording_AllocatesNothing_OnceWarm()
+    {
+        var recorder = new PictureRecorder();
+        var picture = CreatePicture(s_rect);
+        for (var i = 0; i < 3; i++)
+        {
+            Record(recorder, picture);
+            recorder.Clear();
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            Record(recorder, picture);
+            recorder.Clear();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [TestMethod]
+    public void Finish_AllocatesTheArraysOfThePicture_AndNothingElse()
+    {
+        var recorder = new PictureRecorder();
+        var nested = CreatePicture(s_rect);
+        for (var i = 0; i < 3; i++)
+        {
+            Record(recorder, nested);
+            recorder.Finish();
+        }
+
+        Record(recorder, nested);
+        var content = recorder.Content;
+        var expected = Array<PictureCommand>(content.Commands.Length) + Array<double>(content.Numbers.Length) + Array<Matrix3x2F64>(content.Transforms.Length)
+                       + Array<PictureClip>(content.Clips.Length) + Array<Stroke>(content.Strokes.Length) + Array<object>(content.Objects.Length);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var picture = recorder.Finish();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsFalse(picture.IsEmpty);
+
+        // The object itself has 6 arrays, its bounds and its depth.
+        Assert.IsLessThanOrEqualTo(expected + 128, allocated);
+        Assert.AreEqual(36, Unsafe.SizeOf<PictureCommand>());
+
+        static long Array<T>(int length) => 24 + (((long)length * Unsafe.SizeOf<T>() + 7) & ~7);
+    }
+
+    private static void Record(PictureRecorder recorder, Picture picture)
+    {
+        var stroke = new Stroke(2);
+        for (var i = 0; i < 50; i++)
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRoundedRect(new(s_rect, i), Colors.Red, Matrix3x2F64.CreateTranslation(i, i));
+            recorder.Fill(s_triangle, Colors.Red);
+            recorder.Stroke(s_triangle, stroke, Colors.Red);
+            using (recorder.Clip(new RoundedRectF64(s_rect, 1, 2, 3, 4)))
+            {
+                recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, i));
+            }
+        }
+    }
+
+    private static Picture CreatePicture(RectF64 rect)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(rect, Colors.Red);
+        return recorder.Finish();
+    }
+}
