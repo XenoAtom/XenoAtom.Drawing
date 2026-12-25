@@ -59,6 +59,7 @@ internal sealed class TileBatch
     private long _costOfChunk;
     private long _maxEdges;
     private long _edgeCount;
+    private Rect32? _keptPixels;
     private Exception? _exception;
 
     // The chunks that nobody has taken yet. Below 0, there is nothing to do, and no other field is safe to read.
@@ -75,12 +76,13 @@ internal sealed class TileBatch
     /// <param name="maxEdgesPerTile">A tile with more edges gets the coverage of its pixels in place of them.</param>
     /// <param name="helperCount">How many threads can help the one that calls <see cref="Run"/>.</param>
     /// <param name="costPerHelper">How much work there must be for each of them.</param>
-    public TileBatch(int maxEdgesPerTile, int helperCount, int costPerHelper)
+    /// <param name="hasSharedGrid">Whether the tiles of all shapes lie on one grid, as <see cref="PathTiler"/> says.</param>
+    public TileBatch(int maxEdgesPerTile, int helperCount, int costPerHelper, bool hasSharedGrid = false)
     {
         _workers = new Worker[helperCount + 1];
         for (var i = 0; i < _workers.Length; i++)
         {
-            _workers[i] = new(this, i, maxEdgesPerTile);
+            _workers[i] = new(this, i, maxEdgesPerTile, hasSharedGrid);
         }
         _costPerHelper = costPerHelper;
     }
@@ -144,13 +146,19 @@ internal sealed class TileBatch
 
     /// <summary>Makes the tiles of all shapes, and returns when they are done.</summary>
     /// <param name="maxEdges">How many edges there can be. The shapes after them are left out.</param>
-    public void Run(long maxEdges = long.MaxValue)
+    /// <param name="keptPixels">
+    /// If this is not null, only the tiles that touch these pixels are kept. If the pixels are some columns of several rows, tiles beside them can
+    /// stay too, and their edges count. All of them are the same ones as without it, up to the last bit, because the lines are cut and rounded for
+    /// the whole view. All shapes must have one grid.
+    /// </param>
+    public void Run(long maxEdges = long.MaxValue, Rect32? keptPixels = null)
     {
         if (_jobs.Count == 0)
         {
             return;
         }
         _maxEdges = maxEdges;
+        _keptPixels = keptPixels;
         _edgeCount = 0;
         _finishedChunks = 0;
 
@@ -203,7 +211,7 @@ internal sealed class TileBatch
             Tiles = tiles.Tiles.AsSpan().Slice(job.FirstTile, job.TileCount),
             Spans = tiles.Spans.AsSpan().Slice(job.FirstSpan, job.SpanCount),
             Edges = tiles.Edges.AsSpan().Slice(job.FirstEdge, job.EdgeCount),
-            FirstEdge = job.FirstEdge,
+            FirstEdge = job.FirstEdgeOfTiles,
             Origin = job.Origin,
         };
     }
@@ -246,6 +254,10 @@ internal sealed class TileBatch
         public int SpanCount;
         public int FirstEdge;
         public int EdgeCount;
+
+        /// <summary>The number that the tiles have for the first edge. It is another one if edges before it were not kept.</summary>
+        public int FirstEdgeOfTiles;
+
         public Point32 Origin;
         public bool IsLeftOut;
     }
@@ -258,9 +270,9 @@ internal sealed class TileBatch
     }
 
     /// <summary>What a thread needs for itself.</summary>
-    private sealed class Worker(TileBatch batch, int index, int maxEdgesPerTile) : IThreadPoolWorkItem
+    private sealed class Worker(TileBatch batch, int index, int maxEdgesPerTile, bool hasSharedGrid) : IThreadPoolWorkItem
     {
-        private readonly PathTiler _tiler = new(maxEdgesPerTile);
+        private readonly PathTiler _tiler = new(maxEdgesPerTile, hasSharedGrid);
         private readonly PathBuilder _path = new();
         private readonly PathBuilder _fittedPath = new();
         private int _isStarted;
@@ -336,11 +348,58 @@ internal sealed class TileBatch
             }
 
             (job.FirstTile, job.FirstSpan, job.FirstEdge) = (Tiles.Tiles.Count, Tiles.Spans.Count, Tiles.Edges.Count);
+            job.FirstEdgeOfTiles = job.FirstEdge;
             if (MakeTiles(job, out job.Origin))
             {
+                if (batch._keptPixels is { } pixels)
+                {
+                    Keep(pixels, ref job);
+                }
                 (job.TileCount, job.SpanCount, job.EdgeCount) = (Tiles.Tiles.Count - job.FirstTile, Tiles.Spans.Count - job.FirstSpan, Tiles.Edges.Count - job.FirstEdge);
                 Interlocked.Add(ref batch._edgeCount, job.EdgeCount);
             }
+        }
+
+        // Removes tiles of a shape that do not touch some pixels, from its start and from its end. All tiles are in the order of their rows, and so are
+        // their edges, so the rest stays in one piece. If the pixels are some columns of several rows, it can have tiles beside them.
+        private void Keep(Rect32 pixels, ref Job job)
+        {
+            const int shift = 4, last = TileBuilder.TileSize - 1;
+            var origin = job.Origin;
+            long left = ((long)pixels.Left - origin.X) >> shift, right = ((long)pixels.Right - origin.X + last) >> shift;
+            long top = ((long)pixels.Top - origin.Y) >> shift, bottom = ((long)pixels.Bottom - origin.Y + last) >> shift;
+
+            var tiles = Tiles.Tiles.AsSpan()[job.FirstTile..];
+            int first = 0, end = tiles.Length;
+            while (first < end && (tiles[first].Row < top || (tiles[first].Row == top && tiles[first].Column < left)))
+            {
+                first++;
+            }
+            while (end > first && (tiles[end - 1].Row >= bottom || (tiles[end - 1].Row == bottom - 1 && tiles[end - 1].Column >= right)))
+            {
+                end--;
+            }
+            var edgeCount = Tiles.Edges.Count;
+            var firstEdge = first < tiles.Length ? tiles[first].FirstEdge : edgeCount;
+            var endEdge = end < tiles.Length ? tiles[end].FirstEdge : edgeCount;
+            tiles[first..end].CopyTo(tiles);
+            Tiles.Tiles.UnsafeSetCount(job.FirstTile + end - first);
+            Tiles.Edges.AsSpan()[firstEdge..endEdge].CopyTo(Tiles.Edges.AsSpan()[job.FirstEdge..]);
+            Tiles.Edges.UnsafeSetCount(job.FirstEdge + endEdge - firstEdge);
+            job.FirstEdgeOfTiles = firstEdge;
+
+            var spans = Tiles.Spans.AsSpan()[job.FirstSpan..];
+            (first, end) = (0, spans.Length);
+            while (first < end && (spans[first].Row < top || (spans[first].Row == top && spans[first].Column + spans[first].Width <= left)))
+            {
+                first++;
+            }
+            while (end > first && (spans[end - 1].Row >= bottom || (spans[end - 1].Row == bottom - 1 && spans[end - 1].Column >= right)))
+            {
+                end--;
+            }
+            spans[first..end].CopyTo(spans);
+            Tiles.Spans.UnsafeSetCount(job.FirstSpan + end - first);
         }
 
         private bool MakeTiles(in Job job, out Point32 origin)

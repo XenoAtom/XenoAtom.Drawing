@@ -17,6 +17,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 //                                           --images <folder> writes the pictures of the docs instead
 // dotnet run -c Release -- pictures         draws each scene once with each renderer, and compares the pictures with ours. Names of scenes can follow,
 //                                           --debug for the validation layer of Vulkan, and --images <folder>
+// dotnet run -c Release -- pixels <scene> ours|encoded|skia   the time to draw a scene into memory without a GPU, on one thread: ours in linear
+//                                           light, ours with the numbers of sRGB as Skia, and Skia. A folder for the picture can follow
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
 // dotnet run -c Release -- areas            from which size on a transparent rectangle is worth a pipeline of its own
@@ -67,6 +69,12 @@ if (args is ["scenes", .. var sceneArguments])
 if (args is ["pictures", .. var pictureArguments])
 {
     PictureStudy.Run(pictureArguments);
+    return 0;
+}
+
+if (args is ["pixels", .. var pixelArguments])
+{
+    PixelStudy.Run(pixelArguments);
     return 0;
 }
 
