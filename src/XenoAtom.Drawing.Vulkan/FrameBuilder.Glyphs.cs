@@ -30,6 +30,7 @@ internal sealed partial class FrameBuilder
     private uint _textWeight;
     private GlyphLook _textLook;
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         if (RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(2), _clips[clip].Rect).IsEmpty)
