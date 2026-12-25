@@ -6,7 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>A shape that a shader computes from a few numbers, without tiles: a rounded rectangle, or its outline.</summary>
 /// <remarks>Rectangles, ellipses, circles and lines are rounded rectangles too.</remarks>

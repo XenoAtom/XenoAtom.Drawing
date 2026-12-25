@@ -2,9 +2,9 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
-/// <summary>How a <see cref="VulkanRenderer"/> draws a picture. The default value is a good choice.</summary>
+/// <summary>How a renderer draws a picture. The default value is a good choice. All renderers have the same options.</summary>
 public readonly struct RenderOptions
 {
     private readonly bool _hasTransform;
@@ -71,10 +71,10 @@ public readonly struct RenderOptions
     /// is <see cref="SubpixelOrder.None"/>, and text is gray at its edges.
     /// </summary>
     /// <remarks>
-    /// Only choose an order if everything below the text is opaque, and if the pixels of the framebuffer are the ones of the screen: not for a
-    /// texture that is drawn again at another size or place. The renderer cannot see this. Text is still gray if its baseline is not horizontal,
-    /// if it is slanted or larger than 64 pixels, or if the picture is first drawn into another target. A glyph without an image in the atlas or
-    /// cut by a clip in the middle of a pixel is gray too. The device needs <c>GraphicsFeatures.DualSourceBlend</c> for subpixels.
+    /// Only choose an order if everything below the text is opaque, and if the pixels of the target are the ones of the screen: not for an image
+    /// that is drawn again at another size or place. The renderer cannot see this. Text is still gray if its baseline is not horizontal, if it
+    /// is slanted or larger than 64 pixels, or if it is in a layer. A glyph that a clip cuts in the middle of a pixel is gray too. The renderer
+    /// for Vulkan has more such cases, which its documentation lists.
     /// </remarks>
     public SubpixelOrder SubpixelOrder
     {
@@ -83,10 +83,9 @@ public readonly struct RenderOptions
     }
 
     /// <summary>
-    /// Gets whether the picture is first drawn into a target of the renderer with 16-bit floats, if the framebuffer has none, and converted
-    /// once at its end. A target with 8 bits rounds after each draw, which can be seen when many shapes that are almost transparent lie on top
-    /// of each other. This way is precise, but it takes 12 bytes more for each pixel, and more time. By default, the renderer only takes it if
-    /// it has to.
+    /// Gets whether the colors are only rounded once, at the end of the picture. By default, the renderer for Vulkan blends directly into a target
+    /// with 8 bits if it can, and this rounds after each draw. It can be seen when many shapes that are almost transparent lie on top of each
+    /// other. The precise way goes through a target with 16-bit floats, which takes 12 bytes more for each pixel, and more time.
     /// </summary>
     public bool IsPrecise { get; init; }
 }
