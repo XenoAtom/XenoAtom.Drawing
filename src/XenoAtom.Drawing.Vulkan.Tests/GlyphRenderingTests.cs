@@ -181,6 +181,87 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    [DataRow(0, 1 << 29)]
+    [DataRow(3000, 0)]
+    public void DistantGlyphOrigin_DoesNotMoveOrHideVisibleInk(int bearing, int translation)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var bounds = new RectF64(bearing, 0, bearing + 8, 8);
+        var font = new WrongSource(bounds, new PathBuilder().AddRect(bounds).Build());
+        var run = new GlyphRun(font, 1, [0], [new(translation - bearing + 10.0625, 20.25)]);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10, 20, 18, 28), Colors.White);
+        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        recorder.Clear();
+        recorder.DrawGlyphs(run, Colors.White, Matrix3x2F64.CreateTranslation(-translation, 0));
+        for (var frame = 0; frame < 3; frame++)
+        {
+            CollectionAssert.AreEqual(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact)));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PathClip_CutsGlyphs(bool isFitted)
+    {
+        // A path with a rectangle, and with another one far away, or it would be a clip without tiles. Letters that it does not cut are images.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", isFitted ? 14 : 20);
+        var matrix = Matrix3x2F64.CreateTranslation(5, 16);
+        var clip = new RectF64(20.25, 2.5, 90.75, 60.25);
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new PathBuilder().AddRect(clip).AddRect(new(150, 120, 180, 140)).Build()))
+        {
+            recorder.DrawGlyphs(run, Colors.White, matrix);
+        }
+
+        var expected = DrawCutReference(run, matrix, clip, isFitted);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                // Where the sides of the clip meet the edges of letters, samples decide.
+                CheckPixel(expected[i], pixels[i], i % Width is 20 or 90 ? 0.15 : AreaError, $"Frame {frame}", i);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Clip_SeesTheRoundedPosition(bool nested)
+    {
+        // The square ends at 20.5, above the clip, but on the screen at 21.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        var run = new GlyphRun(font, 10, [1], [new(5, 20.5)]);
+        var recorder = new PictureRecorder();
+        if (nested)
+        {
+            recorder.DrawGlyphs(run, Colors.White);
+            var picture = recorder.Finish();
+            using (recorder.Clip(new RectF64(0, 20.75, Width, Height)))
+            {
+                recorder.Draw(picture);
+            }
+        }
+        else
+        {
+            using (recorder.Clip(new RectF64(0, 20.75, Width, Height)))
+            {
+                recorder.DrawGlyphs(run, Colors.White);
+            }
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        Assert.AreEqual(0.25f, pixels[20 * Width + 10].W, 1 / 255f);
+    }
+
+    [TestMethod]
     public void SourceThatIsWrong_DoesNoHarm()
     {
         using var target = new GpuTarget(Width, Height);
@@ -204,6 +285,18 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    public void SourceThatReportsFailure_DoesNotDrawAnUnfinishedOutline()
+    {
+        var bounds = new RectF64(0, 0, 1, 1);
+        var source = new WrongSource(bounds, new PathBuilder().AddRect(bounds).Build(), hasOutline: false);
+        var batch = new TileBatch();
+        var job = batch.Add(source, 0, Matrix3x2F64.CreateScale(20), s_view);
+        batch.Run();
+        var result = batch.GetResult(job);
+        Assert.IsTrue(result.Tiles.IsEmpty && result.Spans.IsEmpty);
+    }
+
+    [TestMethod]
     public void SourceThatThrows_LeavesTheRendererAsItWas()
     {
         using var target = new GpuTarget(Width, Height);
@@ -216,6 +309,42 @@ public sealed class GlyphRenderingTests
         Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, s_exact));
         target.Commands.End();
         Check(target, renderer, [(run, Colors.White, Matrix3x2F64.Identity)], "After");
+    }
+
+    [TestMethod]
+    public void SourceThatThrowsDuringSetup_DoesNotKeepOtherFonts()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var source = Draw(target, renderer);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Assert.IsFalse(source.IsAlive);
+        GC.KeepAlive(renderer);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Draw(GpuTarget target, VulkanRenderer renderer)
+        {
+            var source = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(new(source, 12, [1], [new(10, 30)]), Colors.White);
+            recorder.DrawGlyphs(new(new WrongHeight(), 12, [1], [new(30, 30)]), Colors.White);
+            target.Commands.Begin();
+            Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, s_fitted));
+            target.Commands.End();
+            return new(source);
+        }
+    }
+
+    private sealed class WrongHeight : GlyphSource
+    {
+        public override double XHeight => throw new NotSupportedException();
+
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -1, 1, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => false;
     }
 
     [TestMethod]
@@ -352,7 +481,7 @@ public sealed class GlyphRenderingTests
     }
 
     /// <summary>A source that says something else than it draws, or throws.</summary>
-    private sealed class WrongSource(RectF64 bounds, GeometryPath? outline) : GlyphSource
+    private sealed class WrongSource(RectF64 bounds, GeometryPath? outline, bool hasOutline = true) : GlyphSource
     {
         public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
 
@@ -361,7 +490,7 @@ public sealed class GlyphRenderingTests
         public override bool TryGetOutline(uint glyph, PathBuilder builder)
         {
             builder.AddPath(outline ?? throw new NotSupportedException());
-            return true;
+            return hasOutline;
         }
     }
 }

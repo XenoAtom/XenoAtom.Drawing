@@ -19,7 +19,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Nothing throws because of what is drawn. A shape draws nothing if a point, its paint, its matrix or the width of its stroke has a number
-/// that is infinite or <c>NaN</c>, and nothing can be seen through such a clip.
+/// that is infinite or <c>NaN</c>. Such a clip counts as empty: nothing can be seen through <c>Clip</c>, and <c>ClipOut</c> hides nothing.
 /// </para>
 /// </remarks>
 /// <example>
@@ -34,7 +34,7 @@ namespace XenoAtom.Drawing;
 /// Picture picture = recorder.Finish();
 /// </code>
 /// </example>
-public sealed class PictureRecorder : ITextTarget
+public sealed partial class PictureRecorder : ITextTarget
 {
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
@@ -45,6 +45,9 @@ public sealed class PictureRecorder : ITextTarget
     private UnsafeList<Stroke> _strokes = new();
     private UnsafeList<object> _objects = new();
     private RectF64 _bounds;
+
+    // Around the glyphs, with room for what a renderer changes.
+    private RectF64 _glyphBounds;
     private int _depth;
     private int _clip;
 
@@ -308,7 +311,12 @@ public sealed class PictureRecorder : ITextTarget
     public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
-        if (!glyphs.Bounds.IsEmpty && TryAddBounds(glyphs.Bounds, paint, transform))
+
+        // Nobody knows the size of a pixel here. But a renderer changes less than two pixels, and text that can be read is larger than that.
+        // The size of the run says nothing about a source with another square, such as icons of 24 units. There, the bounds do.
+        var bounds = glyphs.Bounds;
+        var room = Math.Max(glyphs.Size, Math.Min(bounds.Width, bounds.Height));
+        if (!bounds.IsEmpty && paint.IsVisible && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(room))))
         {
             Add(PictureCommandKind.Glyphs, AddObject(glyphs), 0, paint, transform);
         }
@@ -385,49 +393,19 @@ public sealed class PictureRecorder : ITextTarget
     public void Draw(Picture picture, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        if (picture.Depth is > 0 and < Picture.MaxDepth && TryAddBounds(transform.TransformBounds(picture.Bounds)))
+        if (picture.Depth is > 0 and < Picture.MaxDepth
+            && TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)))
         {
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);
         }
     }
 
-    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle.</summary>
-    /// <param name="rect">The rectangle.</param>
-    /// <returns>What ends the clip when it is disposed.</returns>
-    public RecordingScope Clip(RectF64 rect) => Clip(rect, Matrix3x2F64.Identity);
-
-    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle.</summary>
-    /// <param name="rect">The rectangle. A clip in another one shows what is in both.</param>
-    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture. It does not change what is drawn.</param>
-    /// <returns>What ends the clip when it is disposed.</returns>
-    public RecordingScope Clip(RectF64 rect, in Matrix3x2F64 transform)
-        => rect.IsEmpty ? AddClip(PictureCommandKind.Rect, 0, default, transform) : AddClip(PictureCommandKind.Rect, AddNumbers(rect), rect, transform);
-
-    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle with round corners.</summary>
-    /// <param name="rect">The rectangle and its corners.</param>
-    /// <returns>What ends the clip when it is disposed.</returns>
-    public RecordingScope Clip(in RoundedRectF64 rect) => Clip(rect, Matrix3x2F64.Identity);
-
-    /// <summary>Starts a clip: what is drawn next can only be seen in a rectangle with round corners.</summary>
-    /// <param name="rect">The rectangle and its corners. A clip in another one shows what is in both.</param>
-    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture. It does not change what is drawn.</param>
-    /// <returns>What ends the clip when it is disposed.</returns>
-    public RecordingScope Clip(in RoundedRectF64 rect, in Matrix3x2F64 transform)
-    {
-        if (rect.IsEmpty)
-        {
-            return Clip(default(RectF64), transform);
-        }
-        var kind = AddRoundedRect(rect, out var shape);
-        return AddClip(kind, shape, rect.Rect, transform);
-    }
-
     /// <summary>Makes a picture of everything recorded, and starts again with nothing.</summary>
     /// <returns>The picture. A clip that is still open ends with it.</returns>
     public Picture Finish()
     {
-        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, Math.Max(_depth, 1));
+        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, RectF64.Union(_bounds, _glyphBounds), Math.Max(_depth, 1));
         Clear();
         return picture;
     }
@@ -442,28 +420,11 @@ public sealed class PictureRecorder : ITextTarget
         _strokes.Clear();
         _objects.Clear();
         _bounds = default;
+        _glyphBounds = default;
         _depth = 0;
         _clip = 0;
         _source = -1;
         _recording++;
-    }
-
-    internal void EndClip(long recording, int clip)
-    {
-        if (recording != _recording)
-        {
-            return;
-        }
-
-        // Only if the clip is still open. The ones in it end with it.
-        for (var open = _clip; open != 0; open = _clips[open - 1].Parent)
-        {
-            if (open == clip)
-            {
-                _clip = _clips[open - 1].Parent;
-                return;
-            }
-        }
     }
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
@@ -487,6 +448,24 @@ public sealed class PictureRecorder : ITextTarget
         return true;
     }
 
+    // The same for something with glyphs, which can also be seen a little outside of its bounds.
+    private bool TryAddGlyphBounds(RectF64 bounds, RectF64 outerBounds)
+    {
+        if (!outerBounds.IsFinite)
+        {
+            return false;
+        }
+        var clip = _clip == 0 ? s_everything : _clips[_clip - 1].Bounds;
+        outerBounds = RectF64.Intersect(outerBounds, clip);
+        if (outerBounds.IsEmpty)
+        {
+            return false;
+        }
+        _bounds = RectF64.Union(_bounds, RectF64.Intersect(bounds, clip));
+        _glyphBounds = RectF64.Union(_glyphBounds, outerBounds);
+        return true;
+    }
+
     private void Add(PictureCommandKind kind, int shape, int stroke, in Paint paint, in Matrix3x2F64 transform, FillRule fillRule = FillRule.NonZero)
     {
         _depth = Math.Max(_depth, 1);
@@ -499,15 +478,6 @@ public sealed class PictureRecorder : ITextTarget
         {
             _commands.Add(new(kind, fillRule, shape, stroke, matrix, _clip, AddSource(paint.Source), paint.Color.A));
         }
-    }
-
-    private RecordingScope AddClip(PictureCommandKind kind, int shape, RectF64 rect, in Matrix3x2F64 transform)
-    {
-        var bounds = rect.IsEmpty ? default : transform.TransformBounds(rect);
-        bounds = !bounds.IsFinite ? default : _clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[_clip - 1].Bounds);
-        _clips.Add(new(kind, shape, bounds.IsEmpty ? 0 : AddTransform(transform), _clip, bounds));
-        _clip = _clips.Count;
-        return new(this, _recording, _clip);
     }
 
     private PictureCommandKind AddRoundedRect(in RoundedRectF64 rect, out int shape)

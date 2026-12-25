@@ -366,6 +366,24 @@ public sealed class GlyphTests
         Assert.IsTrue(icons.TryGetOutline(1, new PathBuilder()));
     }
 
+    [TestMethod]
+    public void AddGlyphs_PutsOutlinesAtTheirPlaces()
+    {
+        // The place of the glyphs 0 and 5 has no outline, and one position is not finite.
+        var run = new GlyphRun(s_icons, 8, [1, 0, 1, 5, 1], [new(10, 20), new(5, 5), new(double.NaN, 0), new(1, 1), new(30, 20)]);
+        var builder = new PathBuilder().AddRect(new(0, 0, 1, 1)).MoveTo(new(7, 7)).AddGlyphs(run);
+        var expected = new PathBuilder().AddRect(new(0, 0, 1, 1)).AddRect(new(11, 16, 16, 20)).AddRect(new(31, 16, 36, 20));
+        Assert.AreEqual(expected.CurrentPoint, builder.CurrentPoint);
+        var (path, expectedPath) = (builder.Build(), expected.Build());
+        CollectionAssert.AreEqual(expectedPath.Points.ToArray(), path.Points.ToArray());
+        CollectionAssert.AreEqual(expectedPath.Verbs.ToArray(), path.Verbs.ToArray());
+
+        // Without an outline, a contour that was started goes on.
+        builder.Clear().MoveTo(new(7, 7)).AddGlyphs(new(s_icons, 8, [0, 5], [new(1, 1), new(2, 2)])).LineTo(new(8, 8));
+        CollectionAssert.AreEqual(new PointF64[] { new(7, 7), new(8, 8) }, builder.Build().Points.ToArray());
+        Assert.ThrowsExactly<ArgumentNullException>(() => builder.AddGlyphs(null!));
+    }
+
     private sealed class IconFont(params GeometryPath[] icons) : GlyphSource
     {
         public override GlyphKind GetKind(uint glyph) => glyph < icons.Length ? GlyphKind.Outline : GlyphKind.Empty;

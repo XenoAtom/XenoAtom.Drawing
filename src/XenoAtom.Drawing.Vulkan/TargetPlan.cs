@@ -21,6 +21,11 @@ internal enum ColorConversion
 /// <param name="IsClipped">Whether the final target only has numbers from 0 to 1.</param>
 internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConversion Conversion, bool IsEncoded, bool IsClipped)
 {
+    /// <summary>
+    /// How many bits the final target has for a number, if a slow gradient would have bands there: 8 or 10. For all others it is 0.
+    /// </summary>
+    public int DitheredBits { get; private init; }
+
     private enum Kind
     {
         /// <summary>Numbers of sRGB, but the GPU reads and writes linear light.</summary>
@@ -42,16 +47,23 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             return false;
         }
 
+        var bits = format switch
+        {
+            PixelFormat.R10_G10_B10_A2_UNorm => 10,
+            PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm => 0,
+            _ => kind == Kind.Float ? 0 : 8,
+        };
+
         // Each kind of target mixes the numbers that it has, and an sRGB format mixes light.
         var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
         var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
         if (isDirect && (!options.IsPrecise || kind == Kind.Float))
         {
-            plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float);
+            plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
         }
         else
         {
-            plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float);
+            plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
         }
         return true;
     }

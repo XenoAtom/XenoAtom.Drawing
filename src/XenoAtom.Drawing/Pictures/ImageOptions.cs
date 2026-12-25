@@ -21,8 +21,8 @@ public readonly struct ImageOptions
     private readonly double? _scale;
 
     /// <summary>
-    /// Gets the part of the image to draw, in its pixels. By default, this is the whole image. The pixels around the part are never mixed into
-    /// it. Outside of the image, its border goes on.
+    /// Gets the part of the image to draw, in its pixels. By default, this is the whole image. The filter reads only pixels that touch the part,
+    /// in the copy that the renderer draws. Outside of the image, its border goes on.
     /// </summary>
     public RectF64? Source { get; init; }
 
@@ -40,8 +40,8 @@ public readonly struct ImageOptions
 
     /// <summary>
     /// Gets how many pixels of the image are in one unit of the destination, in the corners that <see cref="Center"/> leaves. The default is 1.
-    /// An image that was made for a display with a scale of 2 has twice the pixels, and needs 2. If it is not above 0, nothing is drawn. It does
-    /// nothing without <see cref="Center"/>.
+    /// An image that was made for a display with a scale of 2 has twice the pixels, and needs 2. If it is not finite or not above 0, nothing is
+    /// drawn. It does not change the size without <see cref="Center"/>.
     /// </summary>
     public double Scale
     {

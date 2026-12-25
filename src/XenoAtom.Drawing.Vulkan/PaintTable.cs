@@ -51,13 +51,15 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <summary>Starts a frame.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
-    public void Begin(bool isEncoded, bool isClipped)
+    /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
+    public void Begin(bool isEncoded, bool isClipped, int bits)
     {
         Paints.Clear();
         Stops.Clear();
         _firstStops.Clear();
         _hasNoPlace = false;
-        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0);
+        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
+            | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
 
     /// <summary>Adds a paint.</summary>

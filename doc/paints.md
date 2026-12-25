@@ -23,6 +23,8 @@ recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
 | `RadialGradient` | From the center of a circle to its edge, or from one circle to another, as SVG and the canvas of HTML have it |
 | `SweepGradient` | Around a point, as the `conic-gradient` of CSS |
 
+![A linear gradient, a radial one, one between two circles, and a sweep](img/gradients.png)
+
 ```csharp
 var ball = new RadialGradient(new(40, 40), 0, new(50, 50), 50, Colors.White, Colors.SteelBlue);
 recorder.FillEllipse(new RectF64(0, 0, 100, 100), ball);
@@ -49,11 +51,12 @@ Two stops at the same offset are a hard change from the first color to the secon
 var fromTop = new SweepGradient(center, -0.5 * Math.PI, 1.5 * Math.PI, stops) { Spread = GradientSpread.Repeat };
 ```
 
-
 ```csharp
 var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect };
 recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
 ```
+
+![Pad, Repeat and Reflect](img/spreads.png)
 
 ## Images
 
@@ -67,15 +70,27 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new Image
 
 `Interpolation` says which numbers are mixed between two colors of a gradient:
 
-| Value | What it mixes | When |
-| :--- | :--- | :--- |
-| `Oklab`, the default | Numbers that were made so that equal steps look equal | For most gradients |
-| `Srgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing |
-| `Linear` | The light | To go on with what blending does. The dark colors take little of the way |
+| Value | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
+| :--- | :--- | :--- | :--- |
+| `Oklab`, the default | Numbers that were made so that equal steps look equal | For most gradients | ![Mixed in Oklab](img/interpolation-oklab.png) |
+| `Srgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-srgb.png) |
+| `Linear` | The light | To go on with what blending does | ![Mixed in linear light](img/interpolation-linear.png) |
+
+The pictures show why `Oklab` is the default:
+
+- The numbers of sRGB go through gray from blue to yellow, and through a dark brown from red to lime.
+- Linear light gets bright too fast from black to white, and is almost white for half of the way from white to blue.
+- Oklab has neither fault: each part of the way changes about as much as the others, and the colors between two strong ones stay strong.
 
 This has nothing to do with the [blending](vulkan.md#colors-and-formats) of the finished color with what is below it.
 
 Colors are multiplied by their alpha before they are mixed. So a color that goes over into a transparent one only fades, and `Colors.Transparent` leaves no gray in it.
+
+## No bands
+
+A target with 8 bits has 256 steps for each number. In a gradient that changes slowly, such as a shadow that fades out, each step would be a band that the eye sees. So a gradient gets a fine pattern there: 8 × 8 pixels that differ by at most one step, with the right color as their mean. A target with 10 bits gets it with its smaller steps, and one with 16 bits or floats needs none.
+
+Only pixels between two different colors have the pattern. Before the start and after the end of a gradient, and in a shape with one color, each pixel has the same color.
 
 ## Special cases
 

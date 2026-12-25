@@ -56,9 +56,9 @@ public readonly struct RenderOptions
     /// by 0.6 pixels at most, and what is between them with them. The widths and the places of the letters stay as they are.
     /// </summary>
     /// <remarks>
-    /// This is for upright text of less than 20 pixels: up to 14 pixels, the heights are whole, and then the change gets smaller. Glyphs that do
-    /// not have the height of an x or an H do not change, such as Chinese or Arabic ones, nor do the glyphs of a <see cref="GlyphSource"/> that
-    /// does not know these heights.
+    /// This is for upright text of 4 to 20 pixels: from 8 to 14 pixels, the heights are whole, and toward both ends the change gets smaller.
+    /// Glyphs that do not have the height of an x or an H do not change, such as Chinese or Arabic ones, nor do the glyphs of a
+    /// <see cref="GlyphSource"/> that does not know these heights.
     /// </remarks>
     public bool IsSmallTextFitted
     {
@@ -72,9 +72,9 @@ public readonly struct RenderOptions
     /// </summary>
     /// <remarks>
     /// Only choose an order if everything below the text is opaque, and if the pixels of the framebuffer are the ones of the screen: not for a
-    /// texture that is drawn again at another size or place. The renderer cannot see this. Text is still gray if it is turned or larger than 64
-    /// pixels, where a clip cuts a letter in the middle of a pixel, if the picture is first drawn into another target, and on a device without
-    /// <c>GraphicsFeatures.DualSourceBlend</c>.
+    /// texture that is drawn again at another size or place. The renderer cannot see this. Text is still gray if its baseline is not horizontal,
+    /// if it is slanted or larger than 64 pixels, or if the picture is first drawn into another target. A glyph without an image in the atlas or
+    /// cut by a clip in the middle of a pixel is gray too. The device needs <c>GraphicsFeatures.DualSourceBlend</c> for subpixels.
     /// </remarks>
     public SubpixelOrder SubpixelOrder
     {

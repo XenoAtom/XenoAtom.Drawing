@@ -96,6 +96,7 @@ public sealed class SubpixelTextTests
         var large = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ham", 65);
         var place = Matrix3x2F64.CreateTranslation(40, 30);
         Assert.IsTrue(HasColors(run, place, default));
+        Assert.IsTrue(HasColors(run, place, new() { IsPrecise = true }), "The float target needs no conversion");
         Assert.IsTrue(HasColors(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ham", 63), place, default));
         Assert.IsFalse(HasColors(large, place, default), "A large text");
         Assert.IsFalse(HasColors(run, new Matrix3x2F64(0, 1, -1, 0, 40, 30), default), "Turned by a quarter");
@@ -130,6 +131,51 @@ public sealed class SubpixelTextTests
             Assert.IsTrue(pixels.Any(pixel => pixel.R < 100), "Nothing is drawn");
             return pixels.Any(pixel => pixel.R != pixel.B);
         }
+    }
+
+    [TestMethod]
+    public void KeptRun_AndLateRecording_SurviveAtlasReplacement()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device, 1024, AtlasStore.Columns); // One row of 16 pixels
+        var font = new InventedFont();
+        var square = new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build();
+        for (uint i = 0; i < 10; i++)
+        {
+            font.Add(i, square);
+        }
+        var text = Record(new GlyphRun(font, 12, [0], [new(10, 12)]), Colors.White);
+        var options = Exact(SubpixelOrder.Rgb);
+        var expected = Draw(target, renderer, text, options, RgbaFloat.Black);
+        Assert.IsTrue(expected.Any(pixel => pixel.X != pixel.Z));
+        using var late = GpuTarget.Device.CreateCommandBuffer();
+        target.Record(late, commands => renderer.Render(commands, target.Framebuffer, text, options), RgbaFloat.Black);
+
+        // These glyphs need more than the first atlas, so they start with tiles and get their colors after it grows.
+        var large = Record(new GlyphRun(font, 64, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], new PointF64[10]), Colors.White);
+        var first = Draw(target, renderer, large, options, RgbaFloat.Black);
+        Assert.IsTrue(first.Any(pixel => pixel.X == 1));
+        Assert.IsTrue(first.All(pixel => pixel.X == pixel.Z));
+        Draw(target, renderer, large, options, RgbaFloat.Black);
+        Assert.IsTrue(Draw(target, renderer, large, options, RgbaFloat.Black).Any(pixel => pixel.X != pixel.Z));
+
+        CollectionAssert.AreEqual(expected, Draw(target, renderer, text, options, RgbaFloat.Black));
+        CollectionAssert.AreEqual(expected, target.Submit<Vector4>(late));
+    }
+
+    [TestMethod]
+    public void PictureAtTheEdge_IncludesTheLastSubpixel()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        var recorder = Record(new GlyphRun(font, 10, [1], [new(-10, 20)]), Colors.White, Matrix3x2F64.Identity);
+        var expected = Draw(target, renderer, recorder, Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        var picture = recorder.Finish();
+        recorder.Draw(picture);
+        var actual = Draw(target, renderer, recorder, Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        Assert.IsGreaterThan(0.3f, expected[Width * 15].X);
+        CollectionAssert.AreEqual(expected, actual);
     }
 
     [TestMethod]

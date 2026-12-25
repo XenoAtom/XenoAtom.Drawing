@@ -113,8 +113,10 @@ internal readonly struct StrokeCurve
     public StrokeCurve GetPart(double start, double end)
     {
         var step = end - start;
-        return new StrokeCurve(start == 0 ? Start : GetPoint(start), GetSpeed(start) * step, GetBend(start) * (0.5 * step * step), X3 * (step * step * step),
-            end == 1 ? End : GetPoint(end), (end == 1 ? EndSpeed : GetSpeed(end)) * step, GetTangent(start, false), GetTangent(end, true), IsOneBend);
+        SizeF64 startSpeed = GetSpeed(start), startBend = GetBend(start), endSpeed = end == 1 ? EndSpeed : GetSpeed(end);
+        return new StrokeCurve(start == 0 ? Start : GetPoint(start), startSpeed * step, startBend * (0.5 * step * step), X3 * (step * step * step),
+            end == 1 ? End : GetPoint(end), endSpeed * step,
+            start == 0 ? StartTangent : GetTangent(startSpeed, startBend, false), end == 1 ? EndTangent : GetTangent(endSpeed, GetBend(end), true), IsOneBend);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -141,12 +143,14 @@ internal readonly struct StrokeCurve
         {
             return EndTangent;
         }
-        SizeF64 speed = GetSpeed(t), bend = GetBend(t);
-        if (IsStop(speed.LengthSquared, bend))
-        {
-            return StrokeSpace.Normalize(isArriving ? -bend : bend);
-        }
-        return StrokeSpace.Normalize(speed == default ? X3 : speed);
+        return GetTangent(GetSpeed(t), GetBend(t), isArriving);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private SizeF64 GetTangent(SizeF64 speed, SizeF64 bend, bool isArriving)
+    {
+        var direction = IsStop(speed.LengthSquared, bend) ? (isArriving ? -bend : bend) : speed == default ? X3 : speed;
+        return StrokeSpace.Normalize(direction);
     }
 
     /// <summary>Returns whether the curve stops at a point and goes back: a cusp, except for rounding errors.</summary>
@@ -199,6 +203,7 @@ internal readonly struct StrokeCurve
     }
 
     /// <summary>Finds the parameter at a distance from the start of a part.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double GetParameter(double start, double end, double length, double distance, double accuracy)
     {
         // Newton, inside of limits that come nearer with each step.
@@ -231,6 +236,7 @@ internal readonly struct StrokeCurve
     /// <summary>Gets the length between two parameters that are in the same part.</summary>
     // Gauss-Legendre with 8 places, which come in pairs around the middle.
     [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double GetLength(double start, double end)
     {
         var half = (end - start) * 0.5;

@@ -9,6 +9,9 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- coverage         the study of the ways to get coverage on the GPU
 // dotnet run -c Release -- images           the study of the ways to bring images to the GPU
 // dotnet run -c Release -- scenes           all scenes, with our renderer and with Skia. Names of scenes can follow, and --images <folder>
+// dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
+// dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
+// dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
 // dotnet run -c Release -- --filter *Rect*  benchmarks
 if (args is ["layouts", .. var rest])
 {
@@ -31,6 +34,12 @@ if (args is ["images"])
 if (args is ["scenes", .. var sceneArguments])
 {
     SceneStudy.Run(sceneArguments);
+    return;
+}
+
+if (args is ["paints", .. var paintArguments])
+{
+    PaintStudy.Run(paintArguments);
     return;
 }
 

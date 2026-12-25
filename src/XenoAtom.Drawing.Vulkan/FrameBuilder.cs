@@ -29,12 +29,6 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // The middle of a formula, and the four parts around it.
     private const int MaxInstancesPerFormula = 5;
 
-    // The left corners of a clip and the right ones can need a formula each.
-    private const int MaxPartsPerClip = 2;
-
-    /// <summary>How many shapes that are not rectangles can cut the same pixels. What is in more clips is hidden.</summary>
-    internal const int MaxShapesPerClip = 64;
-
     private readonly TileCache _cache = cache;
     private readonly ImageCache _images = images ?? new(4096);
     private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
@@ -42,13 +36,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private readonly int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
     private readonly int _maxShapes = GetMaxCount<GpuShape>(maxBufferSize);
     private readonly int _maxNewEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
-    private UnsafeList<ClipState> _clips = new();
-    private UnsafeList<int> _clipIndices = new();
     private UnsafeList<WaitingTiles> _waiting = new();
     private UnsafeList<GpuInstance> _otherInstances = new();
     private int _laterInstances;
     private int _commandsLeft;
-    private int _clipsLeft;
     private bool _hasDepth;
     private bool _isEncoded;
     private bool _isClipped;
@@ -75,25 +66,24 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="hasDepth">Whether the target has a depth.</param>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How glyphs are drawn.</param>
-    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, TextOptions text = default)
+    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default)
     {
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
         Clips.Clear();
         Shapes.Clear();
-        _clips.Clear();
-        _clipIndices.Clear();
         _waiting.Clear();
         _laterInstances = 0;
-        (_commandsLeft, _clipsLeft) = (_maxDraws, _maxClips);
+        _commandsLeft = _maxDraws;
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues) = (default, default);
-        Paints.Begin(isEncoded, isClipped);
+        Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
-        AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
+        BeginClips(view);
         if (matrix.IsFinite)
         {
             Add(content, matrix, 0);
@@ -105,19 +95,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    // A frame can have 10,000 shapes, so their way through this loop is inlined, and what is rarer or larger is called. The attributes say so,
+    // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with.
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
-        // The clips of the picture follow each other, so the ones around a clip are already there.
-        var firstClip = _clipIndices.Count;
-        foreach (ref readonly var clip in content.Clips)
+        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
         {
-            // A clip that hides nothing takes no place, but each copy of a picture has to look at it again.
-            if (_clipsLeft == 0 || _clips.Count > _maxClips - MaxPartsPerClip || Shapes.Count > _maxShapes - MaxPartsPerClip)
-            {
-                return;
-            }
-            _clipsLeft--;
-            _clipIndices.Add(AddClip(content, clip, matrix, clip.Parent == 0 ? outerClip : _clipIndices[firstClip + clip.Parent - 1]));
+            return;
         }
 
         var hasFailedImages = _images.HasFailedImages;
@@ -129,10 +113,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
             }
             _commandsLeft--;
-            var clip = command.Clip == 0 ? outerClip : _clipIndices[firstClip + command.Clip - 1];
+            var clip = GetClip(command.Clip, firstClip, outerClip);
             if (_clips[clip].Pixels.IsEmpty)
             {
                 continue;
+            }
+            if (!TryReserveInnerDraw(clip))
+            {
+                break;
             }
             if (Shapes.Count >= _maxShapes || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
             {
@@ -150,11 +138,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                     AddPath((GeometryPath)content.Objects[command.Shape], content, command, transform, clip);
                     break;
                 case PictureCommandKind.Picture:
-                    var picture = (Picture)content.Objects[command.Shape];
-                    if (!RectF64.Intersect(transform.TransformBounds(picture.Bounds), _clips[clip].Rect).IsEmpty)
-                    {
-                        Add(picture.Content, transform, clip);
-                    }
+                    AddPicture((Picture)content.Objects[command.Shape], transform, clip);
                     break;
                 case PictureCommandKind.Glyphs:
                     AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
@@ -170,6 +154,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _clipIndices.UnsafeSetCount(firstClip);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
+    {
+        if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        {
+            Add(picture.Content, transform, clip);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ShapeFormula formula;
@@ -202,9 +196,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddPath(GeometryPath path, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        if (_clips[clip].TileClip != 0 && stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
+        {
+            return;
+        }
         var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
@@ -212,6 +211,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddShapeAsPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var (from, to) = content.GetLine(command.Shape);
@@ -225,6 +225,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // A rectangle whose sides are horizontal and vertical, of any size.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var visible = _clips[clip].Rect;
@@ -249,8 +250,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
+        clip = LeaveClipOfSameShape(formula.Shape, clip);
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
         var pixels = Rect32.Intersect(formula.Bounds.RoundOut(), clipState.Pixels);
         if (pixels.IsEmpty)
@@ -266,6 +269,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var inner = Rect32.Intersect(RoundIn(formula.Inner), pixels);
         if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
+            if (clipState.TileClip == 0)
+            {
+                Instances.Add(GpuInstance.CreateShape(0, 0, pixels.Width, pixels.Height, shape, isTurned, draw)); // Most shapes: they skip the checks of a part
+                return;
+            }
             AddPart(pixels);
             return;
         }
@@ -280,10 +288,17 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
         void AddPart(Rect32 part)
         {
-            if (!part.IsEmpty)
+            if (part.IsEmpty)
             {
-                Instances.Add(GpuInstance.CreateShape(part.Left - pixels.Left, part.Top - pixels.Top, part.Width, part.Height, shape, isTurned, draw));
+                return;
             }
+            part = part.Offset(new(-pixels.Left, -pixels.Top));
+            if (_clips.UnsafeGetRefAt(clip).TileClip != 0)
+            {
+                AddInTileClips(new() { Origin = pixels.TopLeft, Draw = draw, Clip = clip, IsFormula = true, IsTurned = isTurned, Shape = shape }, part);
+                return;
+            }
+            Instances.Add(GpuInstance.CreateShape(part.Left, part.Top, part.Width, part.Height, shape, isTurned, draw));
         }
     }
 
@@ -314,8 +329,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         foreach (ref readonly var tiles in _waiting.AsSpan())
         {
             AddReady(tiles.InstanceCount);
-            ref var draw = ref Draws.UnsafeGetRefAt(tiles.Draw);
-            draw = draw.WithOrigin(_cache[tiles.Index].Origin + tiles.Place);
+            SetOrigin(tiles.Draw, _cache[tiles.Index].Origin + tiles.Place, tiles.Clip);
             AddTiles(tiles);
         }
         AddReady(_otherInstances.Count);
@@ -347,6 +361,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, isOpaque, clip);
         }
 
+        if (_clips[clip].TileClip != 0)
+        {
+            AddTilesInTileClips(ref tiles, item, origin);
+            return;
+        }
+
         // The atlas only has whole pixels.
         var visible = _clips[clip].Pixels;
         var region = tiles.Region.Offset(item.Place);
@@ -365,33 +385,38 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // The paint comes as the command that has it, with its picture and matrix. A struct for the three, or for the color, made a frame 4 % slower.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int AddDraw(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Point32 origin, int clip)
+        => AddDraw(command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color), origin, clip);
+
+    private int AddDraw(in Vector4 color, Point32 origin, int clip, uint weight = 0)
     {
-        Draws.Add(new(command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color), origin, clip));
-        return Draws.Count - 1;
+        Draws.Add(new(color, origin, clip, weight));
+        return _clips.UnsafeGetRefAt(clip).TileClip == 0 ? Draws.Count - 1 : AddInnerDraw(clip);
     }
 
     // What a draw has instead of a color.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int glyphsLeft = 0)
     {
         var index = command.IsImage ? AddImage(content, command, transform)
             : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
             : Paints.Add(content.GetSource(command), transform);
         if (Paints.IsFull)
         {
-            _commandsLeft = 0; // This was the last one that has a place
+            // Finish this draw, including its glyphs, but never exceed the command budget.
+            _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
         }
         return new(index, 0, 0, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.
-    private Vector4 GetValues(Color color)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector4 GetValues(Color color) => _isEncoded || _isClipped ? GetConvertedValues(color) : color.ToPremultiplied();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Vector4 GetConvertedValues(Color color)
     {
-        if (!_isEncoded && !_isClipped)
-        {
-            return color.ToPremultiplied();
-        }
         if (color != _lastColor)
         {
             _lastColor = color;
@@ -412,8 +437,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // Whole pixels, from the origin of their draw.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddSolid(Rect32 rect, Point32 origin, int draw, bool isOpaque, int clip)
     {
+        if (_clips.UnsafeGetRefAt(clip).TileClip != 0)
+        {
+            AddInTileClips(new() { Origin = origin, Draw = draw, Clip = clip, IsOpaque = isOpaque }, rect);
+            return;
+        }
+
         var instance = GpuInstance.CreateSolid(rect.Left, rect.Top, rect.Width, rect.Height, draw);
         if (_hasDepth && isOpaque)
         {
@@ -427,80 +459,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         Instances.Add(instance);
     }
 
-    private int AddClip(in PictureContent content, in PictureClip clip, in Matrix3x2F64 matrix, int parent)
-        => clip.Bounds.IsEmpty ? AddClipThatHidesAll() : AddClip(content.GetRoundedRect(clip.Kind, clip.Shape), content.GetTransform(clip.Transform) * matrix, parent);
-
-    private int AddClip(in RoundedRectF64 shape, in Matrix3x2F64 transform, int parent)
-    {
-        if (shape.IsRect && transform.IsAxisAligned)
-        {
-            var rect = transform.TransformBounds(shape.Rect);
-            return AddClip(rect, RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
-        }
-        if (ShapeFormula.TryCreate(shape, transform, out var formula))
-        {
-            return AddClip(formula.Bounds, RoundIn(formula.Inner), ref formula.Shape, parent);
-        }
-        if (!transform.TryInvert(out _))
-        {
-            return AddClipThatHidesAll();
-        }
-
-        var hasLeftCorner = shape.TopLeftRadius != default || shape.BottomLeftRadius != default;
-        if (hasLeftCorner && (shape.TopRightRadius != default || shape.BottomRightRadius != default))
-        {
-            // Corners that reach beside each other have no formula together, but the ones of a side do.
-            var left = AddClip(new RoundedRectF64(shape.Rect, shape.TopLeftRadius, default, default, shape.BottomLeftRadius), transform, parent);
-            return AddClip(new RoundedRectF64(shape.Rect, default, shape.TopRightRadius, shape.BottomRightRadius, default), transform, left);
-        }
-
-        // Too large, or almost a line: its bounds are the best that there is.
-        return AddClip(transform.TransformBounds(shape.Rect), default, ref Unsafe.NullRef<GpuShape>(), parent);
-    }
-
-    // Adds what is visible through a clip and the one around it: the bounds of its shape, the pixels in which it hides nothing, and the formula
-    // of the shape if it is not a rectangle.
-    private int AddClip(RectF64 rect, Rect32 solid, ref GpuShape shape, int parent)
-    {
-        var outer = _clips[parent];
-        if (outer.Pixels.IsEmpty || solid.Contains(outer.Pixels))
-        {
-            return parent; // It changes nothing
-        }
-
-        rect = RectF64.Intersect(rect, outer.Rect);
-        var clip = new ClipState { Rect = rect, Pixels = rect.RoundOut(), Solid = Rect32.Intersect(solid, outer.Solid), Shape = GpuShape.None };
-        if (!outer.Solid.Contains(clip.Pixels))
-        {
-            (clip.Shape, clip.ShapeCount) = (outer.Shape, outer.ShapeCount);
-        }
-        if (!Unsafe.IsNullRef(ref shape))
-        {
-            // The shader looks at all of them for each pixel.
-            if (clip.ShapeCount == MaxShapesPerClip)
-            {
-                return AddClipThatHidesAll();
-            }
-            shape.Next = clip.Shape;
-            Shapes.Add(shape);
-            (clip.Shape, clip.ShapeCount) = ((uint)Shapes.Count - 1, clip.ShapeCount + 1);
-        }
-        return AddClip(clip);
-    }
-
-    private int AddClipThatHidesAll() => AddClip(new ClipState { Shape = GpuShape.None });
-
-    private int AddClip(in ClipState clip)
-    {
-        _clips.Add(clip);
-        Clips.Add(new(clip.Rect, clip.Solid, clip.Shape));
-        return _clips.Count - 1;
-    }
-
     // WriteTransient first takes a span of bytes, even on a device with larger buffers.
     internal static int GetMaxCount<T>(uint bufferSize) where T : unmanaged => (int)Math.Min(bufferSize, int.MaxValue) / Unsafe.SizeOf<T>();
 
     // The pixels that are completely in a rectangle.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();
 
     private struct WaitingTiles
@@ -517,23 +480,5 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
         /// <summary>How many of the instances that were ready are below them.</summary>
         public int InstanceCount;
-    }
-
-    private struct ClipState
-    {
-        /// <summary>Nothing outside is visible.</summary>
-        public RectF64 Rect;
-
-        /// <summary>The pixels that <see cref="Rect"/> touches.</summary>
-        public Rect32 Pixels;
-
-        /// <summary>The pixels in which the clip hides nothing.</summary>
-        public Rect32 Solid;
-
-        /// <summary>The first shape that hides something too.</summary>
-        public uint Shape;
-
-        /// <summary>How many shapes there are from this one on.</summary>
-        public int ShapeCount;
     }
 }

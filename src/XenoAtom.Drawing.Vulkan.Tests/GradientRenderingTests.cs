@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
@@ -257,36 +258,148 @@ public sealed class GradientRenderingTests
     [TestMethod]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
-    public void TargetsWith8Bits_AreRoundedOnce(PixelFormat format)
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    public void TargetsWithFewBits_HaveAPatternAgainstBands(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
 
-        // Near the middle of two numbers, both are right. A step of the working target with 16 bits is up to 0.13 of these. The GPU that encodes
-        // by itself is not exact either: on an Apple M4 Pro, a dark plain color is up to 0.84 away.
-        var limit = format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? 0.9f : 0.7f;
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        // The pattern moves a pixel by less than half a step, and the rounding by half a step at most. A block of the whole pattern has the right mean:
+        // without the pattern, it is up to 0.5 away. What is left comes from colors that are not black and have less than one step to take away. For
+        // 10 bits, a step of the working target is up to 0.5.
+        var (pixelLimit, blockLimit, max) = format switch
         {
-            // Two colors of sRGB, and two that it does not have. Then each number is clipped.
-            foreach (var (from, to) in new[] { (Colors.Orange, Colors.DarkBlue), (Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f)) })
+            PixelFormat.R8_G8_B8_A8_UNorm => (1.3f, 0.3f, 255),
+            PixelFormat.R8_G8_B8_A8_UNorm_SRgb => (1.5f, 0.4f, 255),
+            _ => (1.5f, 0.4f, 1023),
+        };
+
+        // A gray that the target has: 128 of 255 is 513.5 of 1023, and 170 is 682.
+        var gray = max == 255 ? Color.FromSrgb(128, 128, 128) : Color.FromSrgb(170, 170, 170);
+        var results = new List<(string Name, bool IsSlow, BlendSpace BlendSpace, float Pixel, float Block, float PlainPixel, float PlainBlock)>();
+        var colors = new Vector4[Width * Height];
+        foreach (var (name, isSlow, from, to, background) in new[]
+                 {
+                     ("dark", true, Color.FromSrgb(60, 61, 62), Color.FromSrgb(63, 65, 61), Colors.Black),
+                     ("bright", true, Color.FromSrgb(200, 190, 215), Color.FromSrgb(203, 195, 214), Colors.Black),
+                     ("fast", false, Colors.Orange, Colors.DarkBlue, Colors.Black),
+                     ("clipped", false, Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f), Colors.Black),
+                     ("shadow on white", false, Colors.Black.WithAlpha(0.03f), Colors.Transparent, Colors.White),
+                     ("shadow on gray", false, Colors.Black.WithAlpha(0.05f), Colors.Transparent, gray),
+                     ("light on black", false, Colors.White.WithAlpha(0.02f), Colors.Transparent, Colors.Black),
+                     ("light on gray", false, Colors.White.WithAlpha(0.03f), Colors.Transparent, gray),
+                     ("red on white", false, Colors.Red.WithAlpha(0.03f), Colors.Transparent, Colors.White),
+                     ("half blue on gray", false, Colors.Blue.WithAlpha(0.5f), Colors.Navy.WithAlpha(0.48f), gray),
+                 })
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
-                var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, to) { Interpolation = interpolation };
-                var recorder = new PictureRecorder();
-                recorder.FillRect(s_all, gradient);
-                foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+                var (worst, worstPlain) = ((Pixel: 0f, Block: 0f), (Pixel: 0f, Block: 0f));
+                foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
                 {
-                    var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                    var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, to) { Interpolation = interpolation };
                     var reference = GetReference(gradient, Matrix3x2F64.Identity);
-                    for (var i = 0; i < pixels.Length; i++)
+                    var (recorder, plain) = (new PictureRecorder(), new PictureRecorder());
+                    recorder.FillRect(s_all, background);
+                    recorder.FillRect(s_all, gradient);
+
+                    // The same picture without the pattern: each pixel is a rectangle with a plain color.
+                    plain.FillRect(s_all, background);
+                    for (var i = 0; i < colors.Length; i++)
                     {
-                        var (red, green, blue) = Color.FromLinear(Vector4.Clamp(reference(i % Width, i / Width), Vector4.Zero, Vector4.One)).ToSrgbF32();
-                        var expected = new Vector3(red, green, blue) * 255;
-                        var difference = Vector3.Abs(expected - new Vector3(pixels[i].R, pixels[i].G, pixels[i].B));
-                        Assert.IsLessThan(limit, Math.Max(difference.X, Math.Max(difference.Y, difference.Z)), $"{interpolation}, {blendSpace}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {expected}");
+                        int x = i % Width, y = i / Width;
+                        var color = colors[i] = reference(x, y);
+                        plain.FillRect(new RectF64(x, y, x + 1, y + 1), Color.FromPremultiplied(color));
+                    }
+                    AddErrors(recorder, ref worst);
+                    AddErrors(plain, ref worstPlain);
+                }
+                results.Add((name, isSlow, blendSpace, worst.Pixel, worst.Block, worstPlain.Pixel, worstPlain.Block));
+
+                void AddErrors(PictureRecorder recorder, ref (float Pixel, float Block) errors)
+                {
+                    var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                    for (var top = 0; top < Height; top += 8)
+                    {
+                        for (var left = 0; left < Width; left += 8)
+                        {
+                            var sum = Vector3.Zero;
+                            for (var i = 0; i < 64; i++)
+                            {
+                                var index = (top + i / 8) * Width + left + i % 8;
+                                var pixel = pixels[index];
+                                var numbers = max == 255 ? new Vector3(pixel & 0xFF, (pixel >> 8) & 0xFF, (pixel >> 16) & 0xFF) : new(pixel & 0x3FF, (pixel >> 10) & 0x3FF, (pixel >> 20) & 0x3FF);
+                                var difference = numbers - GetNumbers(colors[index], background, blendSpace) * max;
+                                errors.Pixel = Math.Max(errors.Pixel, GetLargest(difference));
+                                sum += difference;
+                            }
+                            errors.Block = Math.Max(errors.Block, GetLargest(sum / 64));
+                        }
                     }
                 }
             }
         }
+
+        // A target has errors of its own, which the pattern cannot repair: it may encode with an approximation (on an Apple M4 Pro, a dark plain color is
+        // up to 0.84 away), and Lavapipe cuts numbers off for 10 bits and rounds a color to 8 bits before it mixes it. Plain colors show how large they
+        // are: what is more than the half step of the rounding.
+        var ownErrors = results.GroupBy(result => result.BlendSpace).ToDictionary(group => group.Key, group => Math.Max(0, group.Max(result => result.PlainPixel) - 0.5f));
+        var wrong = 0;
+        var lines = results.Select(result =>
+        {
+            // In a slow gradient, the pattern must be better than plain colors on every GPU.
+            var ownError = ownErrors[result.BlendSpace];
+            var isRight = result.Pixel < pixelLimit + ownError && result.Block < blockLimit + ownError && (!result.IsSlow || result.Block < result.PlainBlock - 0.25f);
+            wrong += isRight ? 0 : 1;
+            return string.Create(CultureInfo.InvariantCulture, $"{(isRight ? "     " : "WRONG")} {result.Name}, {result.BlendSpace}: pixel {result.Pixel:0.000}, block {result.Block:0.000}; plain colors: pixel {result.PlainPixel:0.000}, block {result.PlainBlock:0.000}");
+        }).ToArray();
+        Assert.AreEqual(0, wrong, string.Create(CultureInfo.InvariantCulture, $"Limits: pixel {pixelLimit}, block {blockLimit}, and the error of the target itself. Steps of {max}:\n{string.Join('\n', lines)}"));
+
+        static float GetLargest(Vector3 value) => Math.Max(Math.Abs(value.X), Math.Max(Math.Abs(value.Y), Math.Abs(value.Z)));
+
+        // The numbers of sRGB that the target should have for a color over the background
+        static Vector3 GetNumbers(Vector4 premultiplied, Color background, BlendSpace blendSpace)
+        {
+            var alpha = premultiplied.W;
+            var light = Vector3.Clamp(premultiplied.AsVector3() / alpha, Vector3.Zero, Vector3.One);
+            var below = background.ToPremultiplied().AsVector3();
+            return alpha == 0 ? Encode(below) : blendSpace == BlendSpace.EncodedSrgb ? Encode(light) * alpha + Encode(below) * (1 - alpha) : Encode(light * alpha + below * (1 - alpha));
+        }
+
+        static Vector3 Encode(Vector3 light)
+        {
+            var (red, green, blue) = Color.FromLinear(light.X, light.Y, light.Z).ToSrgbF32();
+            return new(red, green, blue);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void ThePatternAgainstBands_KeepsColorsOfTheTarget(PixelFormat format)
+    {
+        // Beside a gradient that is over, its last color goes on. It must look like the plain color.
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var wrong = new List<string>();
+        for (var i = 0; i < 256; i += 3)
+        {
+            var color = new ColorRgba8((byte)i, (byte)(255 - i), (byte)(i * 7), 255);
+            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            {
+                foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+                {
+                    var recorder = new PictureRecorder();
+                    recorder.FillRect(s_all, new LinearGradient(new(-20, 0), new(-10, 0), Colors.Gray, color) { Interpolation = interpolation });
+                    var others = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })).Count(pixel => pixel != color);
+                    if (others > 0)
+                    {
+                        wrong.Add($"{color}, {interpolation}, {blendSpace}: {others} pixels");
+                    }
+                }
+            }
+        }
+        Assert.IsEmpty(wrong, $"{wrong.Count}: {string.Join("; ", wrong.Take(12))}");
     }
 
     [TestMethod]

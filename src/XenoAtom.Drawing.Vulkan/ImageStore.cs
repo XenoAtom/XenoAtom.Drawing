@@ -158,20 +158,23 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             return;
         }
         var bitmap = (WritableBitmap)source;
-        if (page.Texture?.Revision == bitmap.Revision)
-        {
-            return;
-        }
 
-        // The one with the newest pixels needs the smallest area.
-        ImageTexture? next = null;
-        foreach (var texture in page.Textures)
+        // As long as the pixels are the same, nobody waits for a thread that writes the next ones.
+        var isNew = page.Texture?.Revision != bitmap.Revision;
+        var next = isNew ? null : page.Texture;
+        if (next is null)
         {
-            if ((next is null || texture.Revision > next.Revision) && !texture.Readers.HasAny())
+            // The one with the newest pixels needs the smallest area.
+            foreach (var texture in page.Textures)
             {
-                next = texture;
+                if ((next is null || texture.Revision > next.Revision) && !texture.Readers.HasAny())
+                {
+                    next = texture;
+                }
             }
         }
+
+        // Also when a video has stopped, the recordings that needed so many textures are over at some time.
         for (var i = page.Textures.Count - 1; i >= 0 && page.Textures.Count > MaxTextures; i--)
         {
             if (page.Textures[i] != next && !page.Textures[i].Readers.HasAny())
@@ -179,6 +182,10 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
                 page.Textures[i].Dispose();
                 page.Textures.RemoveAt(i);
             }
+        }
+        if (!isNew)
+        {
+            return;
         }
         if (next is null && !TryCreateTexture(page, out next))
         {

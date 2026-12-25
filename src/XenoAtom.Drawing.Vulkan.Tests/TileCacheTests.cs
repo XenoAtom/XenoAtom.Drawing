@@ -307,6 +307,46 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void Subpixels_FitTogetherOrNotAtAll()
+    {
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(100, 100, 200, 200)).Build());
+        var look = new GlyphLook(SubpixelOrder.Rgb, false);
+        _cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        _cache.BeginFrame();
+        var strike = _cache.GetStrike(font, s_small, look);
+        ref readonly var image = ref _cache.GetImage(strike, font, 1, 0, s_small, look);
+        _cache.MakeTiles(4); // One color fits, but not all three
+        Assert.AreEqual(GlyphImage.NoPlace, image.Place);
+        Assert.AreEqual(3, _cache.NewAtlasTiles.Length);
+        foreach (var tile in _cache.NewAtlasTiles)
+        {
+            Assert.AreEqual(0u, (tile.Data >> 16) & 255, "An incomplete glyph must not leave a colored edge.");
+        }
+    }
+
+    [TestMethod]
+    public void MissingGlyphs_CannotGrowTheCacheForever()
+    {
+        // A run can have any glyph numbers between its visible ones. Each frame has the same strike and no more pixels.
+        var font = new InventedFont();
+        _cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        for (var frame = 0; frame < 100; frame++)
+        {
+            _cache.BeginFrame();
+            if (_cache.IsAtlasCounted && _cache.IsAtlasOld(0.75))
+            {
+                return;
+            }
+            var strike = _cache.GetStrike(font, s_small);
+            for (var i = 0; i < 4096; i++)
+            {
+                _cache.GetImage(strike, font, (uint)(frame * 4096 + i), 0, s_small);
+            }
+        }
+        Assert.Fail("All the missing glyphs are still in the cache.");
+    }
+
+    [TestMethod]
     public void AtlasFullOfGlyphs_StartsAgain()
     {
         // A size of its own for each frame, as in an animation.

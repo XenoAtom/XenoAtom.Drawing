@@ -250,7 +250,7 @@ internal partial struct StrokeOutline
             var leastBend = double.MaxNative(0, double.MinNative(bend0, double.MinNative(bend1, bend2)));
             var largestSpeed = Math.Sqrt(double.MaxNative(middle.LengthSquared, double.MaxNative(from.Speed.LengthSquared, to.Speed.LengthSquared)));
             var largestSpeed3 = largestSpeed * largestSpeed * largestSpeed;
-            if (!(_radius * leastBend > largestSpeed3 && AreEdgesNear(from, to, -chord, turnWay, step).IsOuterNear))
+            if (!(_radius * leastBend > largestSpeed3 && IsBackwardEdgeNear(from, to, -chord, turnWay, step)))
             {
                 // The edge turns around, or it is so short that it has no direction. Then its length is a limit: that of the curve, times the
                 // difference between 1 and the radius of the stroke divided by that of the bend.
@@ -293,6 +293,7 @@ internal partial struct StrokeOutline
     // Proves that both ends of the rib stay near to the line between their first and their last place, which is the chord plus the way of the
     // turn on the outer side, and minus that way on the inner side. An end moves with the curve, which is at most as far from its own line as
     // its bend says, and it turns, at most as far as the directions at both ends say. The rest is the angle between both lines.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly (bool IsOuterNear, bool IsInnerNear) AreEdgesNear(in Rib from, in Rib to, SizeF64 chord, SizeF64 turnWay, double step)
     {
         var edgeX = Vector128.Create(chord.Width) + Vector128.Create(turnWay.Width, -turnWay.Width);
@@ -307,6 +308,11 @@ internal partial struct StrokeOutline
                      & Vector128.LessThanOrEqual(step * step * across + _radius * (length - direction) + lean, _tolerance * length);
         return (isNear.AsUInt64().ToScalar() != 0, isNear.AsUInt64().GetElement(1) != 0);
     }
+
+    // The same for an edge that goes backward all the time. That is rare, so it stays a call.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly bool IsBackwardEdgeNear(in Rib from, in Rib to, SizeF64 chord, SizeF64 turnWay, double step)
+        => AreEdgesNear(from, to, chord, turnWay, step).IsOuterNear;
 
     // How many pieces a part of the curve needs: the integral of the root of |d1 × d2| / |d1| × (1 + radius / radius of the bend) / (8 × tolerance).
     // Samples in float are enough, because each piece is checked. Returns the sum.

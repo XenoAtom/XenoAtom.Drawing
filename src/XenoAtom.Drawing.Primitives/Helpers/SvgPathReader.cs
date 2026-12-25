@@ -238,6 +238,7 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
         return _text[Position] is '+' or '-' or '.' or (>= '0' and <= '9');
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryReadPoint(out PointF64 point)
     {
         point = default;
@@ -249,6 +250,7 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryReadCoordinate(double current, out double value)
     {
         var position = Position;
@@ -366,6 +368,7 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
     }
 
     // Spaces, and at most one comma between them. It always returns true, so that it fits between two numbers.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool SkipSeparator()
     {
         SkipSpaces();
@@ -377,7 +380,17 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void SkipSpaces()
+    {
+        // Most calls find none, because all places between two numbers ask.
+        if ((uint)Position < (uint)_text.Length && _text[Position] <= ' ')
+        {
+            SkipManySpaces();
+        }
+    }
+
+    private void SkipManySpaces()
     {
         var i = Position;
         while ((uint)i < (uint)_text.Length && _text[i] is ' ' or '\t' or '\n' or '\f' or '\r')

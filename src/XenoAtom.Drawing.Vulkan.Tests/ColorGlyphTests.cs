@@ -1,0 +1,282 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
+using static XenoAtom.Drawing.Testing.InventedFont;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Draws glyphs that have colors of their own, such as emoji.</summary>
+[TestClass]
+public sealed class ColorGlyphTests
+{
+    private const int Width = 160;
+    private const int Height = 120;
+
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+    private static readonly RenderOptions s_exact = new() { TextWeightCorrection = 0, IsSmallTextFitted = false };
+
+    private static readonly byte[] s_pixels = CreatePixels(8, 8);
+
+    [TestMethod]
+    public void Layers_AreExact()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = CreateFont();
+        var random = new RandomNumbers(5);
+        for (var i = 0; i < 24; i++)
+        {
+            // Small and large ones, and some that are turned.
+            var size = i % 3 == 0 ? random.Next(65, 100) : random.Next(10, 64);
+            var matrix = (i % 4 == 0 ? Matrix3x2F64.CreateRotation(random.Next(-3, 3)) : Matrix3x2F64.Identity)
+                         * Matrix3x2F64.CreateTranslation(random.Next(30, Width - 30), random.Next(40, Height - 20));
+            var run = new GlyphRun(font, size, [1, 10, 10], [new(-size * 0.4, 0), new(0, 0), new(size * 0.7, 3.3)]);
+            var color = Color.FromLinear(0.1f, 0.6f, 0.9f);
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(run, color, matrix);
+            var expected = DrawReference(run, color, matrix);
+            for (var frame = 0; frame < 2; frame++)
+            {
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                CheckPixels(expected, pixels, 0.012, $"Run {i}, frame {frame}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1f)]
+    [DataRow(0.25f)]
+    public void Bitmaps_AreImages(float alpha)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = CreateFont();
+        var recorder = new PictureRecorder();
+
+        // On the screen, the glyph starts at 20.25 and stands on 40.
+        recorder.DrawGlyphs(new(font, 30, [11], [new(20.3, 40.4)]), Colors.Red.WithAlpha(alpha));
+        var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+
+        recorder.Clear();
+        var bitmap = new Bitmap(new(8, 8), BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied, s_pixels);
+        recorder.DrawImage(bitmap, new(20.25, 40 - 0.9 * 30, 20.25 + 30, 40 + 0.1 * 30), new() { Opacity = alpha });
+        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        Assert.IsGreaterThan(alpha / 4, expected.Max(static pixel => pixel.Y));
+        CheckPixels(expected, actual, 1 / 255.0, $"Alpha {alpha}");
+    }
+
+    [TestMethod]
+    public void TransparentText_IsTransparentEverywhere()
+    {
+        // The two parts of the glyph do not touch. One has the color of the text, and the other one its own.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new InventedFont(Colors.Red).Add(1, new PathBuilder().AddRect(new(0, 0, 400, 1000)).Build()).Add(2, new PathBuilder().AddRect(new(600, 0, 1000, 1000)).Build())
+            .Add(10, new Layers(new Shape(1, new Solid(0, 1)), new Shape(2, new Solid(TextColor, 0.5f))));
+        var run = new GlyphRun(font, 50, [10], [new(20, 80)]);
+        Paint[] paints = [Color.FromLinear(0, 0, 1, 0.5f), new Paint(new LinearGradient(new(0, 0), new(1, 0), Color.FromLinear(0, 0, 1), Colors.White)).MultiplyOpacity(0.5f)];
+        foreach (var paint in paints)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(run, paint);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+            var (own, text) = (pixels[60 * Width + 30], pixels[60 * Width + 60]);
+            Assert.IsLessThan(0.003f, Vector4.Distance(new(0.5f, 0, 0, 0.5f), own), $"{own}");
+            Assert.IsLessThan(0.003f, Vector4.Distance(new(0, 0, 0.25f, 0.25f), text), $"{text}");
+        }
+    }
+
+    [TestMethod]
+    public void WhatCannotBeRecorded_IsAnOutline()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var outline = new PathBuilder().AddEllipse(new(0, 0, 1000, 700)).Build();
+        var painted = new InventedFont(Colors.Red, Colors.Blue).Add(1, outline)
+            .Add(1, new Composite(new Solid(0, 1), BlendMode.SourceIn, new Solid(1, 1)));
+        var plain = new InventedFont().Add(1, outline);
+        var actual = Draw(painted);
+        Assert.AreEqual(1, actual[50 * Width + 40].W);
+        CheckPixels(Draw(plain), actual, 0.001, "Outline"); // The bounds differ, and so do the tiles
+
+        Vector4[] Draw(InventedFont font)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(new(font, 40, [1], [new(20, 65)]), Colors.Green);
+            recorder.DrawGlyphs(new(font, 80, [1], [new(70, 100)]), Colors.Green);
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        }
+    }
+
+    [TestMethod]
+    public void Renderer_DoesNotKeepTheFont()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var source = Draw(target, renderer);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.IsFalse(source.IsAlive);
+        GC.KeepAlive(renderer);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Draw(GpuTarget target, VulkanRenderer renderer)
+        {
+            var font = CreateFont();
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(new(font, 20, [10, 11], [new(50, 50), new(80, 50)]), Colors.White);
+            for (var frame = 0; frame < 3; frame++)
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+            }
+            return new(font);
+        }
+    }
+
+    [TestMethod]
+    public void Paintings_AreRecordedOnce_AndForgottenWhenTheyAreOld()
+    {
+        var font = CreateFont();
+        var paintings = new GlyphPaintings(maxSize: 1000);
+        paintings.BeginFrame();
+        Assert.IsNull(paintings.Get(font, 1, Colors.Red), "An outline");
+        Assert.IsNull(paintings.Get(font, 99, Colors.Red), "Nothing");
+        var layers = paintings.Get(font, 10, Colors.Red);
+        var bitmap = paintings.Get(font, 11, Colors.Red);
+        Assert.IsNotNull(layers);
+        Assert.IsNotNull(bitmap);
+        Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
+        Assert.AreNotSame(layers, paintings.Get(font, 10, Colors.Blue), "A part has the color of the text.");
+        Assert.AreSame(bitmap, paintings.Get(font, 11, Colors.Blue));
+        Assert.AreNotSame(bitmap, paintings.Get(font, 11, Colors.Blue.WithAlpha(0.5f)));
+        Assert.IsGreaterThan(1000, paintings.Size);
+
+        // All were drawn in the last frame, so they stay.
+        paintings.BeginFrame();
+        Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
+        for (var i = 1; i <= 20; i++)
+        {
+            Assert.IsNotNull(paintings.Get(font, 11, Colors.Blue.WithAlpha(i / 32f)));
+        }
+
+        // Now the text in blue is old.
+        paintings.BeginFrame();
+        var size = paintings.Size;
+        Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
+        paintings.BeginFrame();
+        Assert.IsLessThan(size, paintings.Size);
+        Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
+        Assert.AreNotSame(bitmap, paintings.Get(font, 11, Colors.Red));
+    }
+
+    [TestMethod]
+    public void Bitmaps_WithoutAPlaceForTheirPaint_AreLeftOut()
+    {
+        // The text takes the last of the 16 paints, so only its outline is drawn.
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(10, 0), Colors.Red, Colors.Blue);
+        for (var i = 0; i < 15; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), gradient);
+        }
+        recorder.DrawGlyphs(new(CreateFont(), 20, [11, 1, 11], [new(10, 50), new(40, 50), new(70, 50)]), gradient);
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var builder = new FrameBuilder(cache, 1024);
+        cache.BeginFrame();
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(16, builder.Paints.Paints.Count);
+        Assert.AreEqual(16, builder.Instances.Count);
+    }
+
+    [TestMethod]
+    public void UnchangedFrames_AllocateNothing()
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new(CreateFont(), 20, [1, 10, 11, 1], [new(10, 50), new(30, 50), new(60, 50), new(90, 50)]), Colors.White);
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var builder = new FrameBuilder(cache);
+        for (var frame = 0; frame < 5; frame++)
+        {
+            Build();
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 50; frame++)
+        {
+            Build();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreNotEqual(0, builder.Instances.Count);
+
+        void Build()
+        {
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            cache.OnUploaded();
+            cache.OnAtlasWritten();
+        }
+    }
+
+    // Glyph 1 to 3 are outlines, 10 is made of them, and 11 is a bitmap. They have no curves, because the renderer draws those as lines.
+    private static InventedFont CreateFont()
+        => new InventedFont(Colors.Red, Color.FromLinear(1, 0.8f, 0), Colors.Black)
+            .Add(1, new PathBuilder().AddPolygon(new(250, 0), new(650, 0), new(900, 250), new(900, 650), new(650, 900), new(250, 900), new(0, 650), new(0, 250)).Build())
+            .Add(2, new PathBuilder().AddPolygon(new(275, 500), new(350, 600), new(275, 700), new(200, 600)).AddPolygon(new(625, 500), new(700, 600), new(625, 700), new(550, 600)).Build())
+            .Add(3, new PathBuilder().MoveTo(new(200, 350)).LineTo(new(700, 350)).LineTo(new(450, 100)).Close().Build())
+            .Add(10, new Layers(new Shape(1, new Solid(1, 1)), new Shape(2, new Solid(TextColor, 0.75f)), new Shape(3, new Solid(0, 0.5f))))
+            .Add(11, s_pixels, new(8, 8), new(0, -100, 1000, 900));
+
+    private static byte[] CreatePixels(int width, int height)
+    {
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            pixels[i * 4 + 1] = (byte)(i % 2 == 0 ? 255 : 80);
+            pixels[i * 4 + 2] = (byte)(i * 3);
+            pixels[i * 4 + 3] = 255;
+        }
+        return pixels;
+    }
+
+    // One glyph over the other, each as the reference paints it.
+    private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix)
+    {
+        var pixels = new Vector4[Width * Height];
+        for (var i = 0; i < run.Count; i++)
+        {
+            var position = matrix.Transform(run.Positions[i]);
+            if (matrix.IsAxisAligned && run.Size <= 64)
+            {
+                position = new(Math.Floor(position.X * 4 + 0.5) / 4, Math.Floor(position.Y + 0.5));
+            }
+            var toPixels = Matrix3x2F64.CreateScale(run.Size) * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
+            var painter = new ReferenceGlyphPainter(s_view, toPixels, color);
+            if (!run.Source.TryPaint(run.Glyphs[i], painter))
+            {
+                var builder = new PathBuilder();
+                run.Source.TryGetOutline(run.Glyphs[i], builder);
+                painter.PushClip(builder.Build());
+                painter.Fill(new GlyphColor(color));
+                painter.PopClip();
+            }
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                var source = painter[j % Width, j / Width].ToPremultiplied();
+                pixels[j] = source + pixels[j] * (1 - source.W);
+            }
+        }
+        return pixels;
+    }
+
+    private static void CheckPixels(Vector4[] expected, Vector4[] actual, double error, string message)
+    {
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var difference = Vector4.Abs(expected[i] - actual[i]);
+            Assert.IsLessThanOrEqualTo(error, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)),
+                $"{message}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+        }
+    }
+}

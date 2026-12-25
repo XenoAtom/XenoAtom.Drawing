@@ -12,6 +12,9 @@ const uint KindShape = 4;       // A formula, in a rectangle of whole pixels
 const uint KindTurnedShape = 5; // A formula whose sides are not horizontal and vertical
 const uint KindGlyph = 6;       // A small glyph: a rectangle of whole pixels whose coverage is in the atlas
 
+// What a rectangle becomes on the way to its pixels if no clip cuts it. No instance has this kind.
+const uint KindWhole = 7;
+
 // How many tiles the atlas has in a row.
 const uint AtlasColumns = 256;
 
@@ -50,7 +53,13 @@ struct Clip
     uint Reserved2;
 };
 
-// A rounded rectangle around the origin of its own space, without a smaller one in it.
+// What a clip shows of a tile.
+const uint CellHidden = 0;
+const uint CellInside = 1;
+const uint CellEdges = 2;
+const uint CellCoverage = 3;
+
+// A rounded rectangle around the origin of its own space, without a smaller one in it. Or a clip whose tiles have a grid.
 struct Shape
 {
     vec4 Matrix;       // From pixels to the space of the shape: the two columns
@@ -60,7 +69,7 @@ struct Shape
     vec4 RadiusY;
     vec2 Split;        // Where the four corners meet: the middle, unless one reaches beyond it
     vec2 Inset;        // How much smaller the inner one is, or the half size if there is none
-    ivec2 Origin;      // The pixel from which the matrix counts
+    ivec2 Origin;      // The pixel from which the matrix counts, or the first one of the grid
     uint Next;         // For a clip, the shape around it that hides something too
-    uint Reserved;
+    uint Tiles;        // For a clip with a grid, its place between the edges, and 1 in the lowest bit if it hides what is inside. Otherwise None
 };

@@ -57,7 +57,17 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <summary>Gets how long the GPU worked on the last frame, in milliseconds.</summary>
     public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
 
-    public override unsafe void Save(string file)
+    public override double MeasureGpuTime(object picture)
+    {
+        Submit(picture, Matrix3x2F64.Identity);
+        Wait();
+        return GetGpuTime();
+    }
+
+    public override void Save(string file) => SkiaSceneRenderer.Save(file, ReadPixels());
+
+    /// <summary>Gets what was drawn last, with 4 bytes for each pixel.</summary>
+    public unsafe byte[] ReadPixels()
     {
         using var staging = _device.CreateTexture(TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, _texture.Format, TextureUsage.Staging));
         _commands.Begin();
@@ -72,7 +82,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
             new ReadOnlySpan<byte>((byte*)mapped.Data + y * mapped.RowPitch, Scene.Width * 4).CopyTo(pixels.AsSpan(y * Scene.Width * 4));
         }
         _device.Unmap(staging);
-        SkiaSceneRenderer.Save(file, pixels);
+        return pixels;
     }
 
     public override void Dispose()

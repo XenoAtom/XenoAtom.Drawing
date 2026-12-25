@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -40,6 +41,7 @@ internal struct ShapeFormula
     /// <param name="matrix">Moves it to pixels.</param>
     /// <param name="result">The formula.</param>
     /// <returns><c>false</c> if it must be drawn as a path.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryCreate(in RoundedRectF64 rect, in Matrix3x2F64 matrix, out ShapeFormula result)
     {
         result = default;
@@ -135,7 +137,7 @@ internal struct ShapeFormula
             (float)((Math.Max(top - halfSize.Height, 0) + Math.Min(halfSize.Height - bottom, 0)) * scaleY));
         double insetX = inset * scaleX, insetY = inset * scaleY;
         Shape.Inset = inset > 0 ? new((float)insetX, (float)insetY) : Shape.HalfSize;
-        Shape.Next = GpuShape.None;
+        (Shape.Next, Shape.Tiles) = (GpuShape.None, GpuShape.None);
 
         // The box around a turned shape.
         double reachX = Math.Abs(matrix.M11) * halfSize.Width + Math.Abs(matrix.M21) * halfSize.Height;
@@ -156,6 +158,7 @@ internal struct ShapeFormula
 
         // The largest of three rectangles: from the left to the right between the corners, from the top to the bottom between them, and the one
         // that touches the corners in the middle of their curves.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static RectF64 GetInner(PointF64 center, double reachX, double reachY, double radiusX, double radiusY)
         {
             const double cut = 0.293; // A little more than 1 - sqrt(0.5)
@@ -189,6 +192,7 @@ internal struct ShapeFormula
 
         public Radii(double radius) => TopX = TopY = BottomX = BottomY = Vector128.Create(radius);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Radii(in RoundedRectF64 rect)
         {
             SizeF64 topLeft = rect.TopLeftRadius, topRight = rect.TopRightRadius, bottomRight = rect.BottomRightRadius, bottomLeft = rect.BottomLeftRadius;

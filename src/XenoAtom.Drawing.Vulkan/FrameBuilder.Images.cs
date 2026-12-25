@@ -9,8 +9,7 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-// The images of a frame. Each one is among the paints, and has a place in the array of textures. The loop over the commands calls the methods here
-// without inlining: the JIT only inlines so much into a method, and with images in it, a frame of 10,000 other shapes took 25 % longer.
+// The images of a frame. Each one is among the paints, and has a place in the array of textures.
 internal sealed partial class FrameBuilder
 {
     // A matrix that cannot be inverted belongs to a shape without an inside. Whatever is in it, it gets one color.
@@ -39,10 +38,10 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // Whether there was no memory for the image of a command when the frame was built before.
+    // When rebuilding after an upload failure, only use images that were prepared in this frame.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool HasFailed(in PictureContent content, in PictureCommand command)
-        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { } image && _images.HasFailed(GetDrawable(image));
+        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { } image && !_images.IsPrepared(GetDrawable(image));
 
     // An image is a rectangle with a paint.
     [MethodImpl(MethodImplOptions.NoInlining)]

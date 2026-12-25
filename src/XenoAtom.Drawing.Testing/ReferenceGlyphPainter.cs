@@ -227,55 +227,9 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         {
             if (clip[i] > 0)
             {
-                layer.Colors[i] = Vector4.Lerp(layer.Colors[i], Blend(getSource(i), layer.Colors[i], mode), (float)clip[i]);
+                layer.Colors[i] = Vector4.Lerp(layer.Colors[i], ReferenceBlender.Blend(getSource(i), layer.Colors[i], mode), (float)clip[i]);
             }
         }
-    }
-
-    private static Vector4 Blend(Vector4 source, Vector4 destination, BlendMode mode)
-    {
-        float s = source.W, d = destination.W;
-        var (sourcePart, destinationPart) = mode switch
-        {
-            BlendMode.Clear => (0f, 0f),
-            BlendMode.Source => (1, 0),
-            BlendMode.Destination => (0, 1),
-            BlendMode.SourceOver => (1, 1 - s),
-            BlendMode.DestinationOver => (1 - d, 1),
-            BlendMode.SourceIn => (d, 0),
-            BlendMode.DestinationIn => (0, s),
-            BlendMode.SourceOut => (1 - d, 0),
-            BlendMode.DestinationOut => (0, 1 - s),
-            BlendMode.SourceAtop => (d, 1 - s),
-            BlendMode.DestinationAtop => (1 - d, s),
-            BlendMode.Xor => (1 - d, 1 - s),
-            BlendMode.Plus => (1, 1),
-            BlendMode.Multiply or BlendMode.SoftLight => (1 - d, 1 - s),
-            _ => throw new NotSupportedException($"This painter has no {mode}."),
-        };
-        var result = source * sourcePart + destination * destinationPart;
-        if (mode == BlendMode.Multiply)
-        {
-            result += source * destination;
-        }
-        else if (mode == BlendMode.SoftLight && s > 0 && d > 0)
-        {
-            // The formula has the colors without their alpha. What both cover gets the mixed color.
-            Vector4 a = source / s, b = destination / d;
-            result += s * d * new Vector4(MixSoftLight(a.X, b.X), MixSoftLight(a.Y, b.Y), MixSoftLight(a.Z, b.Z), 1);
-        }
-        return Vector4.Min(result, new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, 1));
-    }
-
-    // As the W3C has it in Compositing and Blending Level 1, but in linear light.
-    private static float MixSoftLight(float source, float destination)
-    {
-        if (source <= 0.5f)
-        {
-            return destination - (1 - 2 * source) * destination * (1 - destination);
-        }
-        var light = destination <= 0.25f ? ((16 * destination - 12) * destination + 4) * destination : MathF.Sqrt(destination);
-        return destination + (2 * source - 1) * (light - destination);
     }
 
     private PointF64 GetCenter(int index) => new(pixels.Left + index % pixels.Width + 0.5, pixels.Top + index / pixels.Width + 0.5);
