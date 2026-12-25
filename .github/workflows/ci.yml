@@ -43,6 +43,15 @@ jobs:
           global-json-file: src/global.json
       - name: Test
         run: dotnet test -c Release XenoAtom.Drawing.Primitives.Tests
+      # The results must be the same without vectors, and without the wider ones. The machine code is another one then.
+      - name: Test without SIMD
+        run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
+        env:
+          DOTNET_EnableHWIntrinsic: 0
+      - name: Test without AVX2
+        run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
+        env:
+          DOTNET_EnableAVX2: 0
       - name: Study of the layouts
         run: |
           dotnet build -c Release XenoAtom.Drawing.Benchmarks
