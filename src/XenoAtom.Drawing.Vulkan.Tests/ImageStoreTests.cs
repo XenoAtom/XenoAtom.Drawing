@@ -190,6 +190,38 @@ public sealed class ImageStoreTests
     }
 
     [TestMethod]
+    [DataRow(BitmapFormat.Rgba8Srgb)]
+    [DataRow(BitmapFormat.RgbaF16Linear)]
+    public void PlacesWithoutAnImage_AreEmpty(BitmapFormat format)
+    {
+        // The driver can give the memory of the first page to the second one, with all its pixels.
+        for (var i = 0; i < 2; i++)
+        {
+            using var images = new Images(4096);
+            var small = Create(new(10, 10));
+            images.Draw(i == 0 ? [Create(new(250, 250)), Create(new(250, 250))] : [small]);
+            if (i == 1)
+            {
+                var (commands, staging) = images.RecordCopy(small);
+                using (commands)
+                using (staging)
+                {
+                    commands.End();
+                    Device.Submit(commands).Wait();
+                    for (var level = 0; level < staging.MipLevels; level++)
+                    {
+                        var pixels = Images.Read(staging, level, new(100 >> level, 0), new((int)(staging.Width >> level) - (100 >> level), (int)staging.Height >> level), ImageTexture.NeedsFloat(format));
+                        Assert.IsTrue(pixels.All(static pixel => pixel == default), $"Level {level}");
+                    }
+                }
+            }
+            Device.WaitForIdle();
+        }
+
+        Bitmap Create(Size32 size) => TestImages.CreateRandom(new Random(7), size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque).ConvertTo(format);
+    }
+
+    [TestMethod]
     public void OldPages_LoseTheirTextures()
     {
         using var images = new Images(4096, maxBytes: 1);

@@ -123,6 +123,9 @@ public sealed class VulkanRenderer : IDisposable
     /// <summary>Gets the number of draw calls that the last frame needed for its images, for each of the two kinds of instances.</summary>
     internal int BatchCount => _frame.Images.Batches.Length;
 
+    /// <summary>Gets the textures with the images.</summary>
+    internal ImageStore ImageStore => _imageStore;
+
     /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
     /// <remarks>
     /// <para>

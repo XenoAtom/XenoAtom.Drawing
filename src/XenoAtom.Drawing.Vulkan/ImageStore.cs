@@ -29,6 +29,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     private readonly ImageWriter _writer = new(device, maxLength);
 
     /// <summary>
+    /// Gets or sets what is called with each new texture before an image is written. A test fills it with numbers that no draw may read.
+    /// </summary>
+    internal Action<ImageTexture>? TextureCreated { get; set; }
+
+    /// <summary>
     /// Brings the images of a frame to the GPU, before all commands that are submitted later. If there is no memory for one, the cache has
     /// <see cref="ImageCache.HasFailedImages"/>. After an exception, the cache has to forget everything.
     /// </summary>
@@ -209,6 +214,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         {
             texture = new(_device, page.Size, page.Levels, page.IsFloat);
             page.Textures.Add(texture);
+            if (page.IsShared)
+            {
+                _writer.Clear(texture); // No image has the places between them. A texture with one image gets all its pixels
+            }
+            TextureCreated?.Invoke(texture);
             return true;
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
