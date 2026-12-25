@@ -20,21 +20,35 @@ internal static class PathWinding
     /// <summary>
     /// Returns the winding number of a path whose numbers are finite. All contours count as closed. A turn from +x to +y is positive.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetWinding(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
     {
-        PointF64 start = default, last = default;
-        var winding = 0;
+        // Polylines are at the start of a path, or it has none. To look for them between all verbs makes text slower, also in the same method.
+        return X86Base.IsSupported && VerbHelper.HasManyLines(verbs, 1) ? GetWindingOfPolylines(verbs, points, point) : GetWindingOfContours(verbs, points, point);
+    }
 
-        // Polylines are at the start of a path, or it has none. To look for them in the loop would make text slower.
-        while (X86Base.IsSupported && VerbHelper.HasManyLines(verbs, 1) && verbs[0] == PathVerb.Move)
+    private static int GetWindingOfPolylines(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
+    {
+        var winding = 0;
+        do
         {
             var count = 1 + VerbHelper.CountLines(verbs, 1);
-            winding += GetLine(last, start, point) + GetLines(points[..count], point);
-            (start, last) = (points[0], points[count - 1]);
+            if (count < verbs.Length && verbs[count] is PathVerb.Quadratic or PathVerb.Cubic)
+            {
+                break;
+            }
+            winding += GetLines(points[..count], point) + GetLine(points[count - 1], points[0], point);
             points = points[count..];
             verbs = verbs[(count < verbs.Length && verbs[count] == PathVerb.Close ? count + 1 : count)..];
         }
+        while (VerbHelper.HasManyLines(verbs, 1));
+        return winding + GetWindingOfContours(verbs, points, point);
+    }
 
+    private static int GetWindingOfContours(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, PointF64 point)
+    {
+        PointF64 start = default, last = default;
+        var winding = 0;
         var index = 0;
         foreach (var verb in verbs)
         {

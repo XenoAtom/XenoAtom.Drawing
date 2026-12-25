@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace XenoAtom.Drawing.Benchmarks;
 
 /// <summary>What the program measures. Each case returns a number that depends on its work.</summary>
@@ -85,13 +83,6 @@ internal static class Cases
             }
             yield return ($"Bounds {count}", () => GetBounds(points));
         }
-
-        var colors8 = new ColorRgba8[1000];
-        var colors = new Color[1000];
-        new Random(1).NextBytes(MemoryMarshal.AsBytes(colors8.AsSpan()));
-        Color.FromSrgb(colors8, colors);
-        yield return ("Colors from sRGB", () => FromSrgb(colors8, colors));
-        yield return ("Colors to sRGB", () => ToSrgb(colors, colors8));
     }
 
     private static double Flatten(GeometryPath path)
@@ -173,19 +164,6 @@ internal static class Cases
             sum += RectF64.FromPoints(points).Left;
         }
         return sum;
-    }
-
-    private static double FromSrgb(ColorRgba8[] colors, Color[] result)
-    {
-        Color.FromSrgb(colors, result);
-        return result[0].R;
-    }
-
-    // The colors stay the same: the way there and back is exact.
-    private static double ToSrgb(Color[] colors, ColorRgba8[] result)
-    {
-        Color.ToSrgb(colors, result);
-        return result[0].R;
     }
 
     private static PointF64[] CreatePoints(int count, RectF64 bounds)
