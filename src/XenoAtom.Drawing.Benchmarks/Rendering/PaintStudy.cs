@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using SkiaSharp;
@@ -14,6 +15,11 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// </summary>
 internal static class PaintStudy
 {
+    /// <summary>The name in the results for a shader that only writes a color, which no renderer can beat. It is measured with <see cref="OneColor"/>.</summary>
+    public const string LeastRenderer = "The least";
+
+    private const string OneColor = "one color";
+
     public static void Run(string[] arguments)
     {
         if (arguments is ["--images", var folder])
@@ -25,7 +31,19 @@ internal static class PaintStudy
         {
             CompareColors();
         }
-        MeasureTime();
+
+        using var manager = GraphicsManager.Create();
+        using var device = manager.GetBestAdapter().CreateDevice();
+        var renderers = SceneRenderer.CreateAll(device, [0, 4], Console.Error.WriteLine);
+        Console.WriteLine($"{device.Adapter.DeviceName}, {Scene.Width} x {Scene.Height}, time of the GPU in ns per pixel: the first layer / each further one");
+        string[] names = [LeastRenderer, .. renderers.Select(renderer => renderer.Name)];
+        Console.WriteLine($"| Layer | {string.Join(" | ", names)} |");
+        Console.WriteLine($"|---|{string.Concat(names.Select(_ => "--:|"))}");
+        MeasureTime(device, renderers, isQuick: false, times => Console.WriteLine(LayerTime.FormatRow(times, names)), _ => { });
+        foreach (var renderer in renderers)
+        {
+            renderer.Dispose();
+        }
     }
 
     // The pictures of doc/paints.md, drawn by our renderer.
@@ -178,115 +196,147 @@ internal static class PaintStudy
 
     private static SKPoint ToSkia(PointF64 point) => new((float)point.X, (float)point.Y);
 
-    // The whole target many times. What does not grow with the number of layers is not part of the result.
-    // Layers over the whole target. The first one also pays for what the GPU does once in each frame. The others show the time of a pixel, but
-    // opaque ones only if the GPU cannot tell that they are hidden.
-    private static void MeasureTime()
+    /// <summary>
+    /// Measures layers over the whole target. The first one also pays for what the GPU does once in each frame. The others show the time of a pixel,
+    /// but opaque ones only if the GPU cannot tell that they are hidden.
+    /// </summary>
+    /// <param name="device">The device of the renderers.</param>
+    /// <param name="renderers">What to measure, in turns, because the GPU can change its clock.</param>
+    /// <param name="isQuick">Whether each layer is drawn only once, to see that everything runs.</param>
+    /// <param name="report">Gets the times of all renderers for each kind of layer, and once also the time of <see cref="LeastRenderer"/>.</param>
+    /// <param name="reportPictures">Gets how far the pictures with an image are from ours. The colors of gradients differ because each library mixes them in its own way.</param>
+    public static void MeasureTime(GraphicsDevice device, SceneRenderer[] renderers, bool isQuick, Action<LayerTime[]> report, Action<List<PictureDifference>> reportPictures)
     {
-        const int many = 20, rounds = 40;
-        using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
-        using var ours = new VulkanSceneRenderer(device, hasDepth: true);
-        using var oursWithoutDepth = new VulkanSceneRenderer(device, hasDepth: false);
-        SceneRenderer[] skia = SkiaSceneRenderer.IsSupported ? [new SkiaSceneRenderer(0), new SkiaSceneRenderer(4)] : [];
-        SceneRenderer[] renderers = [ours, oursWithoutDepth, .. skia];
-        Console.WriteLine($"{device.Adapter.DeviceName}, {Scene.Width} x {Scene.Height}, time of the GPU in ns per pixel: the first layer / each further one");
-        Console.WriteLine($"| Paint | {string.Join(" | ", renderers.Select(renderer => renderer.Name))} |");
-        Console.WriteLine($"|---|{string.Concat(renderers.Select(_ => "--:|"))}");
+        const int many = 20;
         PointF64 center = new(Scene.Width * 0.5, Scene.Height * 0.5);
+        RectF64 target = new(0, 0, Scene.Width, Scene.Height);
 
-        using (var floor = new LayerFloor(device, Colors.Red.WithAlpha(0.5f), many))
+        using var least = new LayerFloor(device, Colors.Red.WithAlpha(0.5f), many);
+        for (var i = 0; i < (isQuick ? 1 : 300); i++)
         {
-            for (var i = 0; i < 300; i++)
-            {
-                floor.MeasureGpuTime(many); // Until the GPU has its highest clock
-            }
-            var times = CreateTimes();
-            for (var round = 0; round < rounds; round++)
-            {
-                times[0].Add(floor.MeasureGpuTime(0));
-                times[1].Add(floor.MeasureGpuTime(1));
-                times[2].Add(floor.MeasureGpuTime(many));
-            }
-            Console.WriteLine($"| Alpha 0.5: only a color, without code for shapes | {Format(times)} |{string.Concat(renderers.Skip(1).Select(_ => " |"))}");
+            least.MeasureGpuTime(many); // Until the GPU has its highest clock
         }
 
+        var images = new[] { ("with its own size", 1.0), ("enlarged 3 times", 1 / 3.0), ("reduced to 2/3", 1.5) }.Select(image =>
+            (Name: $"image, {image.Item1}", Bitmap: BenchmarkImages.CreatePhoto(new((int)(Scene.Width * image.Item2), (int)(Scene.Height * image.Item2))))).ToArray();
         foreach (var alpha in new[] { 0.5f, 1 })
         {
-            Measure("one color", Colors.Red.WithAlpha(alpha));
+            MeasurePaint(OneColor, Colors.Red.WithAlpha(alpha));
             foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
             {
-                Measure($"linear, 2 colors, {interpolation}", new LinearGradient(default, center, Colors.Red.WithAlpha(alpha), Colors.Blue.WithAlpha(alpha)) { Interpolation = interpolation });
+                MeasurePaint($"linear, 2 colors, {interpolation}", new LinearGradient(default, center, Colors.Red.WithAlpha(alpha), Colors.Blue.WithAlpha(alpha)) { Interpolation = interpolation });
             }
             foreach (var count in new[] { 2, 8, 256 })
             {
                 // Two stops at other places than the ends need the search too.
                 var stops = Enumerable.Range(0, count).Select(i => new GradientStop((i + 0.5) / count, Color.FromLinear(i % 3 * 0.5f, i % 5 * 0.25f, i % 2, alpha))).ToArray();
-                Measure($"linear, {count} stops", new LinearGradient(default, center, stops));
+                MeasurePaint($"linear, {count} stops", new LinearGradient(default, center, stops));
                 if (count == 8)
                 {
-                    Measure($"radial, {count} stops", new RadialGradient(center, Scene.Width * 0.5, stops));
-                    Measure($"two circles, {count} stops", new RadialGradient(center, 10, default, 300, stops));
-                    Measure($"sweep, {count} stops", new SweepGradient(center, stops));
+                    MeasurePaint($"radial, {count} stops", new RadialGradient(center, Scene.Width * 0.5, stops));
+                    MeasurePaint($"two circles, {count} stops", new RadialGradient(center, 10, default, 300, stops));
+                    MeasurePaint($"sweep, {count} stops", new SweepGradient(center, stops));
                 }
             }
-
-            void Measure(string name, Paint paint)
+            foreach (var (name, bitmap) in images)
             {
-                // In turns, because the GPU can change its clock.
-                var pictures = renderers.Select(renderer => new[] { 0, 1, many }.Select(layers => CreatePicture(renderer, paint, layers)).ToArray()).ToArray();
-                var times = renderers.Select(_ => CreateTimes()).ToArray();
-                for (var round = 0; round < rounds; round++)
+                Measure(name, recorder => recorder.DrawImage(bitmap, target, new ImageOptions { Opacity = alpha }), renderer =>
                 {
-                    for (var i = 0; i < renderers.Length; i++)
-                    {
-                        for (var layers = 0; layers < 3; layers++)
-                        {
-                            times[i][layers].Add(renderers[i].MeasureGpuTime(pictures[i][layers]));
-                        }
-                    }
-                }
-                Console.WriteLine($"| {(alpha < 1 ? "Alpha 0.5" : "Opaque")}: {name} | {string.Join(" | ", times.Select(Format))} |");
+                    var (image, paint) = (renderer.CreateImage(bitmap), new SKPaint { Color = SKColors.Black.WithAlpha((byte)Math.Round(alpha * 255)) });
+                    return canvas => canvas.DrawImage(image, new SKRect(0, 0, Scene.Width, Scene.Height), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+                });
             }
-        }
-        foreach (var renderer in skia)
-        {
-            renderer.Dispose();
-        }
 
-        // Without layers, with one, and with many
-        static List<double>[] CreateTimes() => [[], [], []];
-
-        static string Format(List<double>[] times)
-        {
-            var (none, one, all) = (GetTime(times[0]), GetTime(times[1]), GetTime(times[2]));
-            return string.Create(CultureInfo.InvariantCulture, $"{one - none:F4} / {(all - one) / (many - 1):F4}");
-        }
-
-        static double GetTime(List<double> times) => times.Order().ElementAt(times.Count / 4) * 1e6 / (Scene.Width * Scene.Height);
-
-        static object CreatePicture(SceneRenderer renderer, Paint paint, int layers) => renderer.Canvas.CreatePicture(canvas =>
-        {
-            using var skiaPaint = new SKPaint();
-            if (paint.Source is Gradient gradient)
+            void MeasurePaint(string name, Paint paint) => Measure(name, recorder => recorder.FillRect(target, paint), _ =>
             {
-                skiaPaint.Shader = CreateShader(gradient);
-            }
-            else
-            {
-                skiaPaint.ColorF = new(paint.Color.R, paint.Color.G, paint.Color.B, paint.Color.A);
-            }
-            for (var i = 0; i < layers; i++)
-            {
-                if (canvas is RecorderCanvas recorder)
+                var skiaPaint = new SKPaint();
+                if (paint.Source is Gradient gradient)
                 {
-                    recorder.Recorder.FillRect(new(0, 0, Scene.Width, Scene.Height), paint);
+                    skiaPaint.Shader = CreateShader(gradient);
                 }
                 else
                 {
-                    ((SkiaCanvas)canvas).Canvas.DrawRect(0, 0, Scene.Width, Scene.Height, skiaPaint);
+                    skiaPaint.ColorF = new(paint.Color.R, paint.Color.G, paint.Color.B, paint.Color.A);
+                }
+                return canvas => canvas.DrawRect(0, 0, Scene.Width, Scene.Height, skiaPaint);
+            });
+
+            void Measure(string name, Action<PictureRecorder> drawOurs, Func<SkiaSceneRenderer, Action<SKCanvas>> createSkia)
+            {
+                var pictures = renderers.Select(renderer =>
+                {
+                    var drawSkia = renderer is SkiaSceneRenderer skia ? createSkia(skia) : null;
+                    return new[] { 0, 1, many }.ToDictionary(layers => layers, layers => renderer.Canvas.CreatePicture(canvas =>
+                    {
+                        for (var i = 0; i < layers; i++)
+                        {
+                            if (canvas is RecorderCanvas recorder)
+                            {
+                                drawOurs(recorder.Recorder);
+                            }
+                            else
+                            {
+                                drawSkia!(((SkiaCanvas)canvas).Canvas);
+                            }
+                        }
+                    }));
+                }).ToArray();
+                var items = renderers.Select((renderer, i) => (renderer.Name, Measure: (Func<int, double>)(layers => renderer.MeasureGpuTime(pictures[i][layers]))));
+                if (name == OneColor && alpha < 1)
+                {
+                    items = items.Prepend((LeastRenderer, least.MeasureGpuTime));
+                }
+                name = alpha < 1 ? $"Alpha 0.5: {name}" : $"Opaque: {name}";
+                report(MeasureInTurns(name, [.. items]));
+                if (name.Contains("image"))
+                {
+                    reportPictures(PictureStudy.Compare(name, [.. renderers.Select((renderer, i) => (renderer, pictures[i][1]))]));
                 }
             }
-        });
+        }
+
+        // A slow GPU gets fewer rounds, so that the study takes about the same time everywhere.
+        LayerTime[] MeasureInTurns(string name, (string Renderer, Func<int, double> Measure)[] items)
+        {
+            const double maxSeconds = 0.6;
+            var (blocks, maxRounds, minRounds) = isQuick ? (1, 1, 1) : (5, 8, 3);
+            var first = items.Select(_ => new List<double>()).ToArray();
+            var further = items.Select(_ => new List<double>()).ToArray();
+            for (var block = 0; block < blocks; block++)
+            {
+                var times = items.Select(_ => new List<double>[] { [], [], [] }).ToArray();
+                var start = Stopwatch.GetTimestamp();
+                for (var round = 0; round < maxRounds && (round < minRounds || Stopwatch.GetElapsedTime(start).TotalSeconds < maxSeconds); round++)
+                {
+                    for (var i = 0; i < items.Length; i++)
+                    {
+                        times[i][0].Add(items[i].Measure(0));
+                        times[i][1].Add(items[i].Measure(1));
+                        times[i][2].Add(items[i].Measure(many));
+                    }
+                }
+                for (var i = 0; i < items.Length; i++)
+                {
+                    var (none, one, all) = (GetTime(times[i][0]), GetTime(times[i][1]), GetTime(times[i][2]));
+                    first[i].Add(one - none);
+                    further[i].Add((all - one) / (many - 1));
+                }
+            }
+            return [.. items.Select((item, i) => new LayerTime(name, item.Renderer, Spread.Of(first[i]), Spread.Of(further[i])))];
+        }
+
+        static double GetTime(List<double> times) => times.Order().ElementAt(times.Count / 4) * 1e6 / (Scene.Width * Scene.Height);
     }
+}
+
+/// <summary>How long the GPU needs for a pixel of a layer over the whole target, in ns.</summary>
+/// <param name="Layer">What was drawn.</param>
+/// <param name="Renderer">Who drew it.</param>
+/// <param name="First">The time of the first layer.</param>
+/// <param name="Further">The time of each layer above it.</param>
+internal sealed record LayerTime(string Layer, string Renderer, Spread First, Spread Further)
+{
+    /// <summary>Gets the row of a table with a column for each renderer.</summary>
+    public static string FormatRow(IReadOnlyList<LayerTime> times, IEnumerable<string> renderers)
+        => $"| {times[0].Layer} | {string.Join(" | ", renderers.Select(name => times.FirstOrDefault(time => time.Renderer == name) is { } time ? $"{time.First.ToString("F4")} / {time.Further.ToString("F4")}" : ""))} |";
 }

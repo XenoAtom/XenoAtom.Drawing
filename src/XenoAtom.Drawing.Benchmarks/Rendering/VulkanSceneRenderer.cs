@@ -17,6 +17,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     private readonly Framebuffer _framebuffer;
     private readonly CommandBuffer _commands;
     private readonly TimestampQueryPool _queries;
+    private readonly VulkanGpuClock _clock;
     private SubmissionToken _token;
 
     public VulkanSceneRenderer(GraphicsDevice device, bool hasDepth)
@@ -30,11 +31,14 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, _texture));
         _commands = device.CreateCommandBuffer();
         _queries = device.CreateTimestampQueryPool(2);
+        _clock = new(device);
     }
 
     public override string Name => _hasDepth ? "XenoAtom" : "XenoAtom, no depth";
 
     public override SceneCanvas Canvas => _canvas;
+
+    protected override GpuClock Clock => _clock;
 
     public override void Submit(Scene scene, SceneFrame frame)
     {
@@ -59,20 +63,10 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <summary>Gets how many times the last frame changed its target, with the first one.</summary>
     public int PassCount => _renderer.Layers.Passes.Length;
 
-    /// <summary>Gets how long the GPU worked on the last frame, in milliseconds.</summary>
+    /// <summary>Gets how long the GPU worked on the commands of the last frame, in milliseconds. The copies to its buffers do not count.</summary>
     public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
 
-    public override double MeasureGpuTime(object picture)
-    {
-        Submit(picture, Matrix3x2F64.Identity);
-        Wait();
-        return GetGpuTime();
-    }
-
-    public override void Save(string file) => SkiaSceneRenderer.Save(file, ReadPixels());
-
-    /// <summary>Gets what was drawn last, with 4 bytes for each pixel.</summary>
-    public unsafe byte[] ReadPixels()
+    public override unsafe byte[] ReadPixels()
     {
         using var staging = _device.CreateTexture(TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, _texture.Format, TextureUsage.Staging));
         _commands.Begin();
@@ -95,6 +89,7 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         _device.WaitForIdle();
         _commands.Dispose();
         _queries.Dispose();
+        _clock.Dispose();
         _renderer.Dispose();
         _framebuffer.Dispose();
         _depth?.Dispose();

@@ -23,7 +23,7 @@ internal sealed class LayerFloor : IDisposable
     private readonly DeviceBuffer _clips;
     private readonly DeviceBuffer _nothing;
     private readonly CommandBuffer _commands;
-    private readonly TimestampQueryPool _queries;
+    private readonly VulkanGpuClock _clock;
 
     public LayerFloor(GraphicsDevice device, Color color, int maxLayers)
     {
@@ -64,7 +64,7 @@ internal sealed class LayerFloor : IDisposable
         _clips = CreateBuffer(frame.Clips.AsSpan());
         _nothing = CreateBuffer<GpuShape>([default]);
         _commands = device.CreateCommandBuffer();
-        _queries = device.CreateTimestampQueryPool(2);
+        _clock = new(device);
 
         DeviceBuffer CreateBuffer<T>(ReadOnlySpan<T> values) where T : unmanaged
         {
@@ -75,10 +75,11 @@ internal sealed class LayerFloor : IDisposable
     }
 
     /// <summary>Draws layers over the whole target, and gets how long the GPU worked, in milliseconds.</summary>
-    public double MeasureGpuTime(int layers)
+    public double MeasureGpuTime(int layers) => _clock.Measure(() => Submit(layers));
+
+    private void Submit(int layers)
     {
         _commands.Begin(CommandBufferBeginFlags.OneTime);
-        _commands.WriteTimestamp(_queries, 0, GraphicsPipelineStage.TopOfPipe);
         _commands.SetFramebuffer(_framebuffer);
         _commands.SetFullViewports();
         _commands.SetFullScissorRects();
@@ -90,17 +91,15 @@ internal sealed class LayerFloor : IDisposable
             _commands.SetGraphicsResources(0, _instances, _draws, _clips, _nothing, _nothing, _noAtlas, _nothing, _nothing);
             _commands.Draw(4, (uint)layers, 0, 0);
         }
-        _commands.WriteTimestamp(_queries, 1, GraphicsPipelineStage.BottomOfPipe);
         _commands.End();
-        _device.Submit(_commands).Wait();
-        return _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
+        _device.Submit(_commands);
     }
 
     public void Dispose()
     {
         _device.WaitForIdle();
         _commands.Dispose();
-        _queries.Dispose();
+        _clock.Dispose();
         _instances.Dispose();
         _draws.Dispose();
         _clips.Dispose();
