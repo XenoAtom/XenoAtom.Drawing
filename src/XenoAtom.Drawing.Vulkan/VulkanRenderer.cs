@@ -245,7 +245,7 @@ public sealed class VulkanRenderer : IDisposable
 
         // Three coverages for a pixel need something opaque below, and a target of the renderer is transparent at first.
         var hasSubpixels = options.SubpixelOrder != SubpixelOrder.None && workingTarget is null && _subpixelShaders.Length > 0;
-        var text = new TextOptions(options.TextWeightCorrection, hasSubpixels ? options.SubpixelOrder : SubpixelOrder.None);
+        var text = new TextOptions(options.TextWeightCorrection, new(hasSubpixels ? options.SubpixelOrder : SubpixelOrder.None, options.IsSmallTextFitted));
 
         // After an exception, nobody knows what is on the GPU.
         var hasFailed = _hasFailed;

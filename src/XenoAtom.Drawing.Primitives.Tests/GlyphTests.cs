@@ -51,6 +51,13 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Source_DoesNotHaveToKnowItsHeights()
+    {
+        Assert.AreEqual(0, s_icons.XHeight);
+        Assert.AreEqual(0, s_icons.CapHeight);
+    }
+
+    [TestMethod]
     public void Run_HasBounds()
     {
         // The size scales the glyph, and not its position.

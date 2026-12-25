@@ -89,7 +89,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         (_commandsLeft, _clipsLeft) = (_maxDraws, _maxClips);
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
-        (_textWeight, _subpixelOrder) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Order);
+        (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped);
         Images.Begin();

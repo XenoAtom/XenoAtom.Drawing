@@ -127,6 +127,40 @@ public sealed class TileBatchTests
     }
 
     [TestMethod]
+    public void FittedGlyphs_HaveTheTilesOfTheirNewOutlines()
+    {
+        var font = new InventedFont { Heights = (536, 714) };
+        font.Add(1, new PathBuilder().AddRect(new(100, 0, 300, 536)).Build());
+        font.Add(2, new PathBuilder().AddRect(new(100, 200, 300, 300)).Build()); // A dash stays where it is
+        var matrix = Matrix3x2F64.CreateScale(12) * Matrix3x2F64.CreateTranslation(3.25, 20);
+        var batch = new TileBatch();
+        foreach (var (glyph, isFitted) in new[] { (1u, true), (1u, false), (2u, true) })
+        {
+            batch.Add(font, glyph, matrix, s_view, isFitted);
+        }
+        batch.Run();
+
+        // An x of 6.4 pixels gets 7.
+        ReadOnlySpan<RectF64> places = [new(4.45, 13, 6.85, 20), new(4.45, 20 - 6.432, 6.85, 20), new(4.45, 20 - 3.6, 6.85, 20 - 2.4)];
+        for (var i = 0; i < places.Length; i++)
+        {
+            var expected = new TileList();
+            Assert.IsTrue(new PathTiler().TryAdd(new PathBuilder().AddRect(places[i]).Build(), FillRule.NonZero, Matrix3x2F64.Identity, s_view, expected, out _));
+            Assert.AreEqual(GetTop(expected.Edges.AsSpan()), GetTop(batch.GetResult(i).Edges), $"Glyph {i}");
+        }
+
+        static int GetTop(ReadOnlySpan<TileEdge> edges)
+        {
+            var top = int.MaxValue;
+            foreach (ref readonly var edge in edges)
+            {
+                top = Math.Min(top, Math.Min((int)edge.Y0, (int)edge.Y1));
+            }
+            return top;
+        }
+    }
+
+    [TestMethod]
     public void ShapesAfterTheLimit_AreLeftOut()
     {
         var path = CreatePath(new(1));

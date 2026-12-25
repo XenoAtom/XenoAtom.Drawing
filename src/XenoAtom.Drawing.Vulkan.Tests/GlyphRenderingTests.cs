@@ -18,7 +18,8 @@ public sealed class GlyphRenderingTests
     private static readonly Rect32 s_view = new(0, 0, Width, Height);
 
     // TextWeightTests has the correction.
-    private static readonly RenderOptions s_exact = new() { TextWeightCorrection = 0 };
+    private static readonly RenderOptions s_exact = new() { TextWeightCorrection = 0, IsSmallTextFitted = false };
+    private static readonly RenderOptions s_fitted = new() { TextWeightCorrection = 0 };
 
     private static readonly (string Font, string Text)[] s_texts =
     [
@@ -29,7 +30,9 @@ public sealed class GlyphRenderingTests
     ];
 
     [TestMethod]
-    public void Text_IsExact()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Text_IsExact(bool isFitted)
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
@@ -48,7 +51,7 @@ public sealed class GlyphRenderingTests
             };
             var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 2)) * turn
                          * Matrix3x2F64.CreateTranslation(random.Next(0, Width / 2), random.Next(0, Height / 2));
-            textsWithOverlaps += Check(target, renderer, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}") ? 1 : 0;
+            textsWithOverlaps += Check(target, renderer, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}", isFitted) ? 1 : 0;
         }
         Assert.IsInRange(1, 30, textsWithOverlaps);
     }
@@ -132,12 +135,37 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void Clip_CutsGlyphs()
+    public void SmallLetters_HaveSharpTops()
+    {
+        // A u of 6.432 pixels, whose first two rows are the same: only its stems.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(CreateRun(TestFonts.NotoSans, "u", 12), Colors.White, Matrix3x2F64.CreateTranslation(5, 20));
+        Assert.IsTrue(default(RenderOptions).IsSmallTextFitted);
+        for (var frame = 0; frame < 6; frame++)
+        {
+            // The run is the same, and the option is another one in each frame.
+            var isFitted = frame % 2 == 0;
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            var rows = Enumerable.Range(0, Height).Select(y => pixels.AsSpan(y * Width, Width).ToArray().Sum(pixel => pixel.X)).ToArray();
+            var top = Array.FindIndex(rows, row => row > 0);
+
+            // Without the option, its curve also goes a little below the baseline.
+            Assert.AreEqual(isFitted ? 7 : 8, Array.FindLastIndex(rows, row => row > 0) - top + 1);
+            Assert.AreEqual(isFitted ? 1 : 0.432, rows[top] / rows[top + 1], 0.01);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Clip_CutsGlyphs(bool isFitted)
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", 20);
-        var matrix = Matrix3x2F64.CreateTranslation(5, 10);
+        var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", isFitted ? 14 : 20);
+        var matrix = Matrix3x2F64.CreateTranslation(5, isFitted ? 14 : 10);
         var clip = new RectF64(20.25, 22.5, 90.75, 30.25);
         var recorder = new PictureRecorder();
         using (recorder.Clip(clip))
@@ -147,8 +175,8 @@ public sealed class GlyphRenderingTests
 
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
-            CheckPixels(DrawCutReference(run, matrix, clip), pixels, $"Frame {frame}");
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            CheckPixels(DrawCutReference(run, matrix, clip, isFitted), pixels, $"Frame {frame}");
         }
     }
 
@@ -227,29 +255,29 @@ public sealed class GlyphRenderingTests
     }
 
     // Returns whether contours of a glyph overlap. There, 16 samples decide.
-    private static bool Check(GpuTarget target, VulkanRenderer renderer, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message)
+    private static bool Check(GpuTarget target, VulkanRenderer renderer, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message, bool isFitted = false)
     {
         var recorder = new PictureRecorder();
         foreach (var (run, color, matrix) in runs)
         {
             recorder.DrawGlyphs(run, color, matrix);
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
-        var expected = DrawReference(runs);
-        var hasOverlaps = !expected.SequenceEqual(DrawReference(runs, FillRule.EvenOdd));
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+        var expected = DrawReference(runs, FillRule.NonZero, isFitted);
+        var hasOverlaps = !expected.SequenceEqual(DrawReference(runs, FillRule.EvenOdd, isFitted));
         CheckPixels(expected, pixels, message, hasOverlaps);
         return hasOverlaps;
     }
 
     // One glyph over the other, each with its exact coverage.
-    private static Vector4[] DrawReference((GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, FillRule fillRule = FillRule.NonZero)
+    private static Vector4[] DrawReference((GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, FillRule fillRule = FillRule.NonZero, bool isFitted = false)
     {
         var pixels = new Vector4[Width * Height];
         foreach (var (run, color, matrix) in runs)
         {
             for (var i = 0; i < run.Count; i++)
             {
-                var coverage = Flatten(run, i, matrix).ToRasterizer().Rasterize(s_view, fillRule);
+                var coverage = Flatten(run, i, matrix, isFitted: isFitted).ToRasterizer().Rasterize(s_view, fillRule);
                 for (var j = 0; j < pixels.Length; j++)
                 {
                     var source = color.ToPremultiplied() * (float)coverage[j % Width, j / Width];
@@ -261,13 +289,13 @@ public sealed class GlyphRenderingTests
     }
 
     // The sides of the clip are at quarters of a pixel. So each pixel has 16 parts that are completely visible or not at all.
-    private static Vector4[] DrawCutReference(GlyphRun run, in Matrix3x2F64 matrix, RectF64 clip)
+    private static Vector4[] DrawCutReference(GlyphRun run, in Matrix3x2F64 matrix, RectF64 clip, bool isFitted)
     {
         const int parts = 4;
         var pixels = new Vector4[Width * Height];
         for (var i = 0; i < run.Count; i++)
         {
-            var coverage = Flatten(run, i, matrix, parts).ToRasterizer().Rasterize(new(0, 0, Width * parts, Height * parts), FillRule.NonZero);
+            var coverage = Flatten(run, i, matrix, parts, isFitted: isFitted).ToRasterizer().Rasterize(new(0, 0, Width * parts, Height * parts), FillRule.NonZero);
             var sums = new double[pixels.Length];
             for (var y = (int)(clip.Top * parts); y < clip.Bottom * parts; y++)
             {
@@ -285,10 +313,15 @@ public sealed class GlyphRenderingTests
     }
 
     // The renderer rounds the position of a small glyph that is not turned. The outline can be moved after that, by parts of a pixel.
-    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0)
+    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0, bool isFitted = false)
     {
         var builder = new PathBuilder();
         run.Source.TryGetOutline(run.Glyphs[index], builder);
+        var fitted = new PathBuilder();
+        if (isFitted && matrix is { M12: 0, M21: 0 } && new GlyphFit(run.Source, run.Size * matrix.M22).TryFit(builder, fitted))
+        {
+            builder = fitted;
+        }
         var position = matrix.Transform(run.Positions[index]);
         if (matrix.IsAxisAligned && run.Size * Math.Max(Math.Abs(matrix.M11), Math.Abs(matrix.M12)) <= 64)
         {

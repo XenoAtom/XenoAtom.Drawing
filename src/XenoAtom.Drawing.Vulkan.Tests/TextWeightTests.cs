@@ -103,10 +103,12 @@ public sealed class TextWeightTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var glyphs = CreateRun("Hamburg", 16);
         var black = Color.FromLinear(0, 0, 0);
-        var expected = Draw(target, renderer, glyphs, black, s_noCorrection);
+
+        // A path is not fitted to pixels either.
+        var expected = Draw(target, renderer, glyphs, black, s_noCorrection with { IsSmallTextFitted = false });
 
         // With encoded blending. The target has linear light, so the picture is converted, with 16 bits.
-        var encoded = Draw(target, renderer, glyphs, black, new() { BlendSpace = BlendSpace.EncodedSrgb });
+        var encoded = Draw(target, renderer, glyphs, black, new() { BlendSpace = BlendSpace.EncodedSrgb, IsSmallTextFitted = false });
 
         // A path with the shape of the text
         var path = new PathBuilder();

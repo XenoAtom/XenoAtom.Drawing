@@ -22,6 +22,15 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     private readonly Dictionary<uint, Paint> _paints = [];
     private readonly Dictionary<uint, (byte[] Pixels, Size32 Size, RectF64 Bounds)> _bitmaps = [];
 
+    /// <summary>Gets the heights of x and H in the units of the font. By default, it does not know them.</summary>
+    public (double X, double H) Heights { get; init; }
+
+    /// <inheritdoc />
+    public override double XHeight => Heights.X / UnitsPerEm;
+
+    /// <inheritdoc />
+    public override double CapHeight => Heights.H / UnitsPerEm;
+
     /// <summary>Adds a glyph with an outline in the units of the font.</summary>
     public InventedFont Add(uint glyph, GeometryPath outline)
     {

@@ -121,9 +121,10 @@ internal sealed class TileBatch
     /// <param name="glyph">The number of the glyph.</param>
     /// <param name="matrix">Moves the outline to pixels.</param>
     /// <param name="view">The pixels that get tiles.</param>
+    /// <param name="isFitted">Whether <see cref="GlyphFit"/> changes the outline. The matrix has the size of the font, and turns nothing.</param>
     /// <returns>The index of its result.</returns>
-    public int Add(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, Rect32 view)
-        => Add(new() { Glyphs = source, Glyph = glyph, Matrix = matrix, View = view }, 40);
+    public int Add(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, Rect32 view, bool isFitted = false)
+        => Add(new() { Glyphs = source, Glyph = glyph, IsFitted = isFitted, Matrix = matrix, View = view }, 40);
 
     private int Add(in Job job, int pointCount)
     {
@@ -231,6 +232,7 @@ internal sealed class TileBatch
         public GlyphSource? Glyphs;
 
         public uint Glyph;
+        public bool IsFitted;
         public int Shape;
         public FillRule FillRule;
         public Stroke? Stroke;
@@ -260,6 +262,7 @@ internal sealed class TileBatch
     {
         private readonly PathTiler _tiler = new(maxEdgesPerTile);
         private readonly PathBuilder _path = new();
+        private readonly PathBuilder _fittedPath = new();
         private int _isStarted;
 
         public readonly TileList Tiles = new();
@@ -353,7 +356,8 @@ internal sealed class TileBatch
             if (job.Glyphs is { } glyphs)
             {
                 glyphs.TryGetOutline(job.Glyph, _path);
-                return _tiler.TryAdd(_path, job.Matrix, job.View, Tiles, out origin);
+                var isFitted = job.IsFitted && new GlyphFit(glyphs, job.Matrix.M22).TryFit(_path, _fittedPath);
+                return _tiler.TryAdd(isFitted ? _fittedPath : _path, job.Matrix, job.View, Tiles, out origin);
             }
 
             ref readonly var shape = ref batch._shapes.UnsafeGetRefAt(job.Shape);

@@ -91,6 +91,25 @@ public sealed class FontInstanceTests
     }
 
     [TestMethod]
+    public void Heights_AreThoseOfTheLetters()
+    {
+        foreach (var name in TestFonts.All)
+        {
+            var font = new Font(ShapingCase.GetFace(name), 16);
+            Assert.AreEqual(GetHeight(font, "x"), font.Instance.XHeight, 1e-9, name);
+            Assert.AreEqual(GetHeight(font, "H"), font.Instance.CapHeight, 1e-9, name);
+        }
+
+        // From the table of the font: 536 and 714 of 1000.
+        var source = new Font(ShapingCase.GetFace(TestFonts.NotoSans), 16).Instance;
+        Assert.AreEqual(0.536, source.XHeight, 1e-9);
+        Assert.AreEqual(0.714, source.CapHeight, 1e-9);
+
+        static double GetHeight(Font font, string letter)
+            => font.Face.HasCharacter(letter[0]) && font.Instance.GetKind(GetGlyph(font, letter)) == GlyphKind.Outline ? -font.Instance.GetBounds(GetGlyph(font, letter)).Top : 0;
+    }
+
+    [TestMethod]
     public void Threads_CanAskAtTheSameTime()
     {
         var expected = Read(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)));

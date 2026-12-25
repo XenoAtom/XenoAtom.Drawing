@@ -39,6 +39,8 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 
 **Sources.** A source never changes. Other axes or another palette are another source. Another size is not, except when the font has the axis `opsz` for it.
 
+**Heights.** A source can say how high its x and its H are, with `XHeight` and `CapHeight` as parts of the size. A renderer can then make small text sharp, by moving these heights to whole pixels. The default is 0: unknown, and nothing is moved. The icons above need nothing else.
+
 **Threads.** Several threads can use a source and a run at the same time.
 
 **Memory.** A source adds an outline to the `PathBuilder` of the caller, who can use one for many glyphs. To give an outline again, a source allocates nothing.

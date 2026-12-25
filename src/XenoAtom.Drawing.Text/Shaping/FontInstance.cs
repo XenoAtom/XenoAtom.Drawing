@@ -20,6 +20,7 @@ internal sealed unsafe class FontInstance : GlyphSource
 
     private readonly hb_font_t _font;
     private Metrics? _metrics;
+    private LetterHeights? _letterHeights;
 
     private readonly bool _hasColor;
 
@@ -61,12 +62,26 @@ internal sealed unsafe class FontInstance : GlyphSource
     /// <summary>Gets the measures of the font for a size of 1.</summary>
     public ref readonly FontMetrics UnitMetrics => ref (_metrics ??= new Metrics(ReadMetrics())).Value;
 
-    public bool HasCharacter(int codePoint)
+    /// <inheritdoc />
+    public override double XHeight => Heights.X;
+
+    /// <inheritdoc />
+    public override double CapHeight => Heights.H;
+
+    // Those of the letters. The numbers in the tables of a font can be other ones.
+    private LetterHeights Heights => _letterHeights ??= new(GetHeight('x'), GetHeight('H'));
+
+    public bool HasCharacter(int codePoint) => TryGetGlyph(codePoint, out _);
+
+    private bool TryGetGlyph(int codePoint, out uint glyph)
     {
-        var hasGlyph = hb_font_get_nominal_glyph(_font, (uint)codePoint, out var glyph) != 0 && glyph < (uint)Face.GlyphCount;
+        var hasGlyph = hb_font_get_nominal_glyph(_font, (uint)codePoint, out glyph) != 0 && glyph < (uint)Face.GlyphCount;
         GC.KeepAlive(this);
         return hasGlyph;
     }
+
+    // 0 if the font does not have the character.
+    private double GetHeight(char character) => TryGetGlyph(character, out var glyph) && GetInfo(glyph) is { Kind: GlyphKind.Outline } info ? Math.Max(-info.Bounds.Top, 0) : 0;
 
     /// <inheritdoc />
     public override GlyphKind GetKind(uint glyph) => GetInfo(glyph).Kind;
@@ -218,5 +233,12 @@ internal sealed unsafe class FontInstance : GlyphSource
     private sealed class Metrics(FontMetrics value)
     {
         public readonly FontMetrics Value = value;
+    }
+
+    /// <inheritdoc cref="Metrics" />
+    private sealed class LetterHeights(double x, double h)
+    {
+        public readonly double X = x;
+        public readonly double H = h;
     }
 }

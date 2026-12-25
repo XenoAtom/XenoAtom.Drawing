@@ -51,7 +51,7 @@ public sealed class SubpixelTextTests
         var coverage = Draw(target, renderer, Record(run, Colors.White), Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
         foreach (var color in (Color[])[Colors.Black, Colors.White, Color.FromSrgb(0, 60, 160), Color.FromLinear(0.7f, 0.1f, 0, 0.5f)])
         {
-            var pixels = Draw(target, renderer, Record(run, color), new() { SubpixelOrder = SubpixelOrder.Rgb });
+            var pixels = Draw(target, renderer, Record(run, color), new() { SubpixelOrder = SubpixelOrder.Rgb, IsSmallTextFitted = false });
             for (var i = 0; i < pixels.Length; i++)
             {
                 for (var j = 0; j < 3; j++)
@@ -174,7 +174,7 @@ public sealed class SubpixelTextTests
         return new(Width, Height, hasDepth);
     }
 
-    private static RenderOptions Exact(SubpixelOrder order) => new() { SubpixelOrder = order, TextWeightCorrection = 0 };
+    private static RenderOptions Exact(SubpixelOrder order) => new() { SubpixelOrder = order, TextWeightCorrection = 0, IsSmallTextFitted = false };
 
     private static Vector4 GetGround() => new(s_ground.R, s_ground.G, s_ground.B, 1);
 

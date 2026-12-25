@@ -10,6 +10,7 @@ public readonly struct RenderOptions
     private readonly bool _hasTransform;
     private readonly Matrix3x2F64 _transform;
     private readonly double _missingTextWeight;
+    private readonly bool _isSmallTextExact;
 
     /// <summary>Gets the options without a change.</summary>
     public static RenderOptions Default => default;
@@ -48,6 +49,21 @@ public readonly struct RenderOptions
             }
             _missingTextWeight = 1 - value;
         }
+    }
+
+    /// <summary>
+    /// Gets whether small text gets sharp edges at the top of its letters. This is the default. The heights of x and H are moved to whole pixels,
+    /// by 0.6 pixels at most, and what is between them with them. The widths and the places of the letters stay as they are.
+    /// </summary>
+    /// <remarks>
+    /// This is for upright text of less than 20 pixels: up to 14 pixels, the heights are whole, and then the change gets smaller. Glyphs that do
+    /// not have the height of an x or an H do not change, such as Chinese or Arabic ones, nor do the glyphs of a <see cref="GlyphSource"/> that
+    /// does not know these heights.
+    /// </remarks>
+    public bool IsSmallTextFitted
+    {
+        get => !_isSmallTextExact;
+        init => _isSmallTextExact = !value;
     }
 
     /// <summary>

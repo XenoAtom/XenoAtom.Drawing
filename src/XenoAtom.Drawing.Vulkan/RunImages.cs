@@ -12,8 +12,8 @@ internal sealed class RunImages
     /// <summary>From the space of a glyph to pixels, without a translation.</summary>
     public Matrix3x2F64 Matrix;
 
-    /// <summary>The colors in a pixel of the screen, if each one has a coverage of its own.</summary>
-    public SubpixelOrder Order;
+    /// <summary>What else makes the images.</summary>
+    public GlyphLook Look;
 
     /// <summary>The place of the run within a pixel.</summary>
     public PointF64 Fraction;
