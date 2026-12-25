@@ -222,7 +222,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
                 }
             }
             uint clipMask = GetMaskOfClip(i, ivec2(pixel), box);
-            coverage = (Shapes[i].Tiles != None && (Shapes[i].Tiles & 1u) != 0)
+            coverage = HasTiles(Shapes[i]) && (Shapes[i].Tiles & 1u) != 0
                 ? coverage - GetIntersection(coverage, 1 - visible, mask, ~clipMask & 0xFFFFu)
                 : GetIntersection(coverage, visible, mask, clipMask);
             mask &= clipMask;

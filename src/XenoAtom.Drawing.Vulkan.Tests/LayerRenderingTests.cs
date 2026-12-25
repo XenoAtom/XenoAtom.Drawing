@@ -1,0 +1,574 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>What layers do to the pixels of a picture.</summary>
+[TestClass]
+public sealed class LayerRenderingTests
+{
+    private const int Width = 160;
+    private const int Height = 120;
+
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+    private static readonly RectF64 s_everything = new(-1000, -1000, 1000, 1000);
+    private static readonly GradientStop[] s_stops = [new(0, Colors.Red), new(0.4, Colors.Lime.WithAlpha(0.5f)), new(1, Colors.Blue)];
+
+    [TestMethod]
+    public void OverlappingShapes_FadeAsOne()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var pixels = Draw(target, renderer, recorder =>
+        {
+            using var layer = recorder.Layer(0.5f);
+            recorder.FillRect(new(10, 10, 60, 60), Color.FromLinear(1, 0, 0));
+            recorder.FillRect(new(40, 40, 90, 90), Color.FromLinear(0, 0, 1));
+        });
+        Assert.AreEqual(new Vector4(0.5f, 0, 0, 0.5f), pixels[20 * Width + 20]);
+        Assert.AreEqual(new Vector4(0, 0, 0.5f, 0.5f), pixels[50 * Width + 50]);
+        Assert.AreEqual(new Vector4(0, 0, 0.5f, 0.5f), pixels[80 * Width + 80]);
+        Assert.AreEqual(Vector4.Zero, pixels[80 * Width + 20]);
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, false, 4)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, true, 4)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, true, 1)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.EncodedSrgb, true, 4)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.EncodedSrgb, false, 1)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.Linear, true, 4)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.Linear, false, 1)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb, true, 1)]
+    public void RandomTrees_AreTheSameAsTheReference(PixelFormat format, BlendSpace blendSpace, bool hasDepth, int maxPages)
+    {
+        // The recorder and a reference with double get the same shapes. The ones of the reference are rectangles, whose coverage is exact.
+        using var target = new GpuTarget(Width, Height, hasDepth, format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        renderer.Layers.MaxPagesPerLevel = maxPages;
+        var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
+        var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
+        var random = new RandomNumbers(maxPages);
+        var (mostPasses, layerCount) = (0, 0);
+        for (var i = 0; i < 40; i++)
+        {
+            var recorder = new PictureRecorder();
+            var expected = new Vector4D[Width * Height];
+            Fill(recorder, expected, s_everything, s_everything, Color.FromLinear(0.2f, 0.7f, 0.4f));
+            var left = 40;
+            AddNodes(recorder, expected, s_everything, 0);
+
+            RenderOptions options = new() { BlendSpace = blendSpace };
+            Vector4[] pixels = isFloat ? target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options))
+                : Array.ConvertAll(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)), pixel => new Vector4(pixel & 255, pixel >> 8 & 255, pixel >> 16 & 255, pixel >> 24) / 255);
+            mostPasses = Math.Max(mostPasses, renderer.Layers.Passes.Length);
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                // In the numbers of sRGB, so that an error is as large as it looks.
+                var (want, have) = (expected[j], new Vector4D(pixels[j].X, pixels[j].Y, pixels[j].Z, pixels[j].W));
+                want = isEncoded ? want : Encode(want);
+                have = isFloat ? Encode(have) : have;
+                var error = Math.Max(Math.Max(Math.Abs(want.X - have.X), Math.Abs(want.Y - have.Y)), Math.Max(Math.Abs(want.Z - have.Z), Math.Abs(want.W - have.W))) * 255;
+
+                // A target with 8 bits rounds after each draw.
+                Assert.IsLessThanOrEqualTo(isFloat ? 0.6 : isEncoded ? 3 : 1.1, error, $"Tree {i}, pixel {j % Width}, {j / Width}: {have} instead of {want}");
+            }
+
+            void AddNodes(PictureRecorder recorder, Vector4D[] pixels, RectF64 clip, int depth)
+            {
+                for (var count = 1 + random.NextInt(5); count > 0 && left > 0; count--)
+                {
+                    left--;
+                    var rect = CreateRect();
+                    switch (random.NextInt(5))
+                    {
+                        case 0 when depth < 5:
+                            using (recorder.Clip(rect))
+                            {
+                                AddNodes(recorder, pixels, RectF64.Intersect(clip, rect), depth + 1);
+                            }
+                            break;
+                        case 1 or 2 when depth < 5:
+                            layerCount++;
+                            var opacity = (float)random.Next(0.1, 1);
+                            var layer = new Vector4D[pixels.Length];
+                            using (recorder.Layer(opacity))
+                            {
+                                AddNodes(recorder, layer, s_everything, depth + 1);
+                            }
+                            for (var j = 0; j < pixels.Length; j++)
+                            {
+                                Blend(ref pixels[j], layer[j] * (opacity * GetCoverage(clip, j)));
+                            }
+                            break;
+                        default:
+                            Fill(recorder, pixels, rect, clip, Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(2) == 0 ? 1 : (float)random.Next(0, 1)));
+                            break;
+                    }
+                }
+            }
+        }
+        Assert.IsGreaterThan(100, layerCount);
+        Assert.IsGreaterThan(maxPages == 1 ? 7 : 4, mostPasses);
+
+        RectF64 CreateRect()
+        {
+            var rect = RectF64.FromPoints(new(random.Next(-20, Width + 20), random.Next(-20, Height + 20)), new(random.Next(-20, Width + 20), random.Next(-20, Height + 20)));
+            return random.NextInt(3) == 0 ? rect.RoundOut() : rect;
+        }
+
+        void Fill(PictureRecorder recorder, Vector4D[] pixels, RectF64 rect, RectF64 clip, Color color)
+        {
+            recorder.FillRect(rect, color);
+            var (red, green, blue) = color.ToSrgbF32();
+            var linear = color.ToLinear();
+            var source = isEncoded ? new Vector4D(red, green, blue, 1) * color.A : new Vector4D(linear.X, linear.Y, linear.Z, 1) * color.A;
+            var visible = RectF64.Intersect(rect, clip);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                Blend(ref pixels[i], source * GetCoverage(visible, i));
+            }
+        }
+
+        static void Blend(ref Vector4D pixel, Vector4D source) => pixel = source + pixel * (1 - source.W);
+
+        static double GetCoverage(RectF64 rect, int pixel)
+        {
+            var (x, y) = (pixel % Width, pixel / Width);
+            return Math.Max(0, Math.Min(rect.Right, x + 1) - Math.Max(rect.Left, x)) * Math.Max(0, Math.Min(rect.Bottom, y + 1) - Math.Max(rect.Top, y));
+        }
+
+        static Vector4D Encode(Vector4D color) => new(ExactImage.Encode(color.X), ExactImage.Encode(color.Y), ExactImage.Encode(color.Z), color.W);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnyContent_IsTheSameInALayer(bool hasDepth)
+    {
+        // An opacity of almost 1 changes nothing that a target of 16 bits could show. The layer has another place in its page than on the target.
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var content = CreateContent();
+        foreach (var matrix in new[] { Matrix3x2F64.Identity, Matrix3x2F64.CreateScale(0.8) * Matrix3x2F64.CreateTranslation(20.3, -5.6), Matrix3x2F64.CreateRotation(0.4, new(80, 60)) })
+        {
+            // The first two frames put the coverage into the atlas.
+            Vector4[] expected = null!;
+            for (var i = 0; i < 3; i++)
+            {
+                expected = Draw(target, renderer, recorder => recorder.Draw(content, matrix));
+            }
+            foreach (var clip in new[] { s_everything, new RectF64(33, 21, 140, 97), new RectF64(-10, 50, 70, 200) })
+            {
+                var actual = Draw(target, renderer, recorder =>
+                {
+                    // These are beside the layer in its page, and hidden on the target.
+                    AddSmallLayers(recorder);
+                    recorder.FillRect(s_view, Colors.White);
+                    using var layerClip = recorder.Clip(clip);
+                    using var layer = recorder.Layer(MathF.BitDecrement(1));
+                    recorder.Draw(content, matrix);
+                });
+                Assert.IsGreaterThan(1, renderer.Layers.Passes.Length);
+                for (var i = 0; i < actual.Length; i++)
+                {
+                    var isVisible = clip.Contains(new PointF64(i % Width + 0.5, i / Width + 0.5));
+                    var over = isVisible ? expected[i] + new Vector4(1 - expected[i].W) : Vector4.One;
+                    CheckPixel(over, actual[i], 0.004, $"Pixel {i % Width}, {i / Width}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ALayerWithOneShape_LooksTheSameAsItsPage()
+    {
+        // A second shape that nobody sees keeps the layer.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), s_stops);
+        var image = CreateImage();
+        foreach (var draw in (ReadOnlySpan<Action<PictureRecorder>>)[
+            recorder => recorder.FillEllipse(new(10, 10, 90, 80), Colors.Red.WithAlpha(0.7f)),
+            recorder => recorder.Fill(CreatePath(), gradient),
+            recorder => recorder.StrokeRect(new(10.3, 10, 90, 80.7), new Stroke(5), gradient),
+            recorder => recorder.DrawImage(image, new RectF64(10.5, 10, 100, 100)),
+        ])
+        {
+            var simple = Draw(target, renderer, recorder =>
+            {
+                using var layer = recorder.Layer(0.4f);
+                draw(recorder);
+            });
+            Assert.IsFalse(renderer.Layers.HasLayers);
+            var complete = Draw(target, renderer, recorder =>
+            {
+                using var layer = recorder.Layer(0.4f);
+                draw(recorder);
+                recorder.FillRect(new(Width - 2, Height - 2, Width, Height), Colors.Black.WithAlpha(1e-6f));
+            });
+            Assert.IsTrue(renderer.Layers.HasLayers);
+            Compare(simple, complete, 0.6 / 255);
+        }
+    }
+
+    [TestMethod]
+    public void ManyImagesAndLayers_NeedSeveralBatches()
+    {
+        // Each draw call can have three textures, and each image and page has its own.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures: 3);
+        using var other = new VulkanRenderer(GpuTarget.Device);
+        renderer.Layers.MaxPagesPerLevel = 2;
+        var images = Enumerable.Range(0, 10).Select(i => Bitmap.Create(new(300 + i, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, i, static (pixels, i) => pixels.Fill((byte)(i * 20 + 40)))).ToArray();
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 30; i++)
+        {
+            using var layer = i % 3 == 0 ? recorder.Layer(0.5f) : default;
+            for (var j = 0; j < 4; j++)
+            {
+                recorder.DrawImage(images[(i * 3 + j) % images.Length], new RectF64(i * 3, j * 25, i * 3 + 80, j * 25 + 40));
+            }
+        }
+        var expected = target.Draw(commands => other.Render(commands, target.Framebuffer, recorder, default));
+        Compare(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), 1e-6);
+        Assert.IsGreaterThan(renderer.Layers.Passes.Length, renderer.BatchCount);
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    public void GradientsInLayers_HaveTheirPatternOnce(PixelFormat format)
+    {
+        // The layer hides the one below, so the target gets the slow gradient itself. A mean over 8 x 8 pixels is closer to it than one step.
+        using var target = new GpuTarget(Width, Height, hasDepth: true, format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        const float opacity = 0.75f;
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(104, 104, 104)) { Interpolation = ColorInterpolation.Srgb };
+        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
+        var pixels = DrawBytes(recorder =>
+        {
+            recorder.FillRect(s_view, Color.FromSrgb(100, 100, 100));
+            using var outer = recorder.Layer(opacity);
+            recorder.FillRect(s_view, Colors.Red);
+            using var inner = recorder.Layer(MathF.BitDecrement(1));
+            recorder.FillRect(s_view, Colors.Red);
+            recorder.FillRect(s_view, gradient);
+        });
+        Assert.HasCount(3, renderer.Layers.Passes.ToArray());
+        for (var block = 0; block < Width / 8; block++)
+        {
+            var sum = 0;
+            for (var i = 0; i < 64; i++)
+            {
+                var (x, value) = (block * 8 + i % 8, (int)pixels[(i / 8 + 40) * Width + block * 8 + i % 8]);
+                var exact = 100 + 4 * opacity * (x + 0.5) / Width;
+                Assert.IsLessThanOrEqualTo(1.6, Math.Abs(value - exact), $"Pixel {x}");
+                sum += value;
+            }
+            Assert.IsLessThanOrEqualTo(0.45, Math.Abs(sum / 64.0 - (100 + 4 * opacity * (block * 8 + 4.0) / Width)), $"Block {block}");
+        }
+
+        // Without a gradient, there is no pattern: one color stays one color.
+        pixels = DrawBytes(recorder =>
+        {
+            recorder.FillRect(s_view, gradient);
+            recorder.FillRect(s_view, Color.FromSrgb(100, 100, 100));
+            using var layer = recorder.Layer(0.3f);
+            recorder.FillRect(s_view, Colors.Red);
+            recorder.FillRect(s_view, Color.FromSrgb(101, 101, 101));
+        });
+        Assert.IsTrue(pixels.All(pixel => pixel == pixels[0]));
+
+        byte[] DrawBytes(Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            return Array.ConvertAll(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)), pixel => (byte)pixel);
+        }
+    }
+
+    [TestMethod]
+    public void TextInALayer_HasNoSubpixels()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var glyphs = CreateGlyphs();
+        var options = new RenderOptions { SubpixelOrder = SubpixelOrder.Rgb };
+        Assert.AreEqual((GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) != 0, HasColors(1), "Without a layer");
+        Assert.IsFalse(HasColors(MathF.BitDecrement(1)), "In a layer");
+
+        bool HasColors(float opacity)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_view, Colors.White);
+            using (recorder.Layer(opacity))
+            {
+                recorder.FillRect(s_view, Colors.White);
+                recorder.DrawGlyphs(glyphs, Colors.Black);
+            }
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options)).Any(pixel => Math.Abs(pixel.X - pixel.Z) > 0.01);
+        }
+    }
+
+    [TestMethod]
+    public void LayersOfTheNextFrames_UseTheSameTextures()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        for (var i = 0; i < 20; i++)
+        {
+            // Two layers in each other, whose size changes a little.
+            Draw(target, renderer, recorder =>
+            {
+                using var outer = recorder.Layer(0.5f);
+                AddTwo(recorder, 60 + i % 5);
+                using var inner = recorder.Layer(0.5f);
+                AddTwo(recorder, 50 + i % 5);
+            });
+            Assert.IsLessThanOrEqualTo(4, renderer.LayerTargetCount);
+        }
+
+        // Without layers, they leave after some time.
+        for (var i = 0; i <= WorkingTargets.MaxAge; i++)
+        {
+            Draw(target, renderer, recorder => recorder.FillRect(new(0, 0, 10, 10), Colors.Red));
+        }
+        Assert.AreEqual(0, renderer.LayerTargetCount);
+
+        static void AddTwo(PictureRecorder recorder, double size)
+        {
+            recorder.FillRect(new(0, 0, size, size), Colors.Red);
+            recorder.FillRect(new(10, 10, size, size), Colors.Blue);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void LayersWithoutMemory_AreNotDrawn(bool hasClip)
+    {
+        // One layer with another one in it, and one over both, which gets the textures of the inner one: two colors and two depths.
+        var textures = new List<Texture>();
+        Predicate<int> isFailing = static _ => false;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (resource is Texture { Format: PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R32_Float } texture)
+                {
+                    textures.Add(texture);
+                    if (isFailing(textures.Count - 1))
+                    {
+                        throw new GraphicsException("There is no memory.");
+                    }
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
+        using var otherRenderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        Record(hasInner: true, hasOuter: true, hasLast: true);
+        var all = Draw(otherRenderer);
+        Assert.HasCount(4, textures);
+        for (var i = 0; i <= 4; i++)
+        {
+            // The first two are for the inner layer. At last, there is no memory at all.
+            Record(hasInner: i / 2 != 0, hasOuter: i / 2 == 0, hasLast: i < 4);
+            var expected = Draw(otherRenderer);
+            CollectionAssert.AreNotEqual(all, expected);
+
+            using var renderer = new VulkanRenderer(device);
+            Record(hasInner: true, hasOuter: true, hasLast: true);
+            isFailing = index => index == i || i == 4;
+            CollectionAssert.AreEqual(expected, Draw(renderer), $"Texture {i}");
+            Assert.IsTrue(textures.Skip(i % 4 / 2 * 2).Take(i == 4 ? 4 : i % 2 + 1).All(static texture => texture.IsDisposed));
+
+            isFailing = static _ => false;
+            CollectionAssert.AreEqual(all, Draw(renderer), $"After texture {i}");
+        }
+
+        Vector4[] Draw(VulkanRenderer renderer)
+        {
+            textures.Clear();
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+
+        void Record(bool hasInner, bool hasOuter, bool hasLast)
+        {
+            recorder.Clear();
+            recorder.FillRect(s_view, Colors.White);
+            var clip = new PathBuilder().MoveTo(new(5, 5)).LineTo(new(Width - 5, 20)).LineTo(new(40, Height - 5)).Close().Build();
+            using var scope = hasClip ? recorder.Clip(clip) : default;
+            if (hasOuter)
+            {
+                using var outer = recorder.Layer(0.5f);
+                AddTwo(Colors.Red, 0);
+                if (hasInner)
+                {
+                    using var inner = recorder.Layer(0.5f);
+                    AddTwo(Colors.Lime, 20);
+                }
+                recorder.FillRect(new(70, 50, 80, 60), Colors.Black);
+            }
+            if (hasLast)
+            {
+                using var last = recorder.Layer(0.5f);
+                AddTwo(Colors.Blue, 40);
+            }
+            recorder.FillRect(new(90, 30, 110, 60), Colors.Gray);
+        }
+
+        void AddTwo(Color color, double top)
+        {
+            recorder.FillRect(new(0, top, Width, top + 60), color);
+            recorder.FillRect(new(0, 0, 60, Height), color);
+        }
+    }
+
+    [TestMethod]
+    public void ALostDevice_IsNoLackOfMemory()
+    {
+        var isLost = false;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (isLost && resource is Texture)
+                {
+                    throw new GraphicsDeviceLostException();
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(s_view, Colors.Red);
+            recorder.FillRect(s_view, Colors.Blue);
+        }
+        isLost = true;
+        target.Commands.Begin();
+        Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        target.Commands.Reset();
+        isLost = false;
+    }
+
+    [TestMethod]
+    public void CopiesOfAPictureWithLayers_HaveALimit()
+    {
+        // 4^12 copies of two layers. The frame ends, and what was drawn before the limit is right.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 2; i++)
+        {
+            using var layer = recorder.Layer(0.9f);
+            recorder.FillRect(s_view, Color.FromLinear(1, 0, 0));
+            recorder.FillRect(s_view, Color.FromLinear(0, 1, 0));
+        }
+        var picture = recorder.Finish();
+        for (var i = 0; i < 12; i++)
+        {
+            for (var j = 0; j < 4; j++)
+            {
+                recorder.Draw(picture);
+            }
+            picture = recorder.Finish();
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+        CheckPixel(new(0, 1, 0, 1), pixels[Width * 50 + 50], 0.001, "Middle");
+    }
+
+    [TestMethod]
+    public void LayersWithoutPixels_KeepTheTarget()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new RectF64(0, 0, 20, 20)))
+        using (recorder.Layer(0.5f))
+        {
+            // Their bounds are there, but no pixel is.
+            recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(200, 0), new(200, 100)).Build(), Colors.Red, Matrix3x2F64.CreateTranslation(-30, -70));
+            recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(200, 0), new(200, 100)).Build(), Colors.Red, Matrix3x2F64.CreateTranslation(-31, -72));
+        }
+        var background = new RgbaFloat(0.1f, 0.2f, 0.3f, 1);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), background);
+        Compare([.. Enumerable.Repeat(new Vector4(0.1f, 0.2f, 0.3f, 1), pixels.Length)], pixels, 1e-6);
+    }
+
+    private static void AddSmallLayers(PictureRecorder recorder)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            using var layer = recorder.Layer(0.5f);
+            recorder.FillRect(new(0, 0, 13 + i, 7 + i * 2), Colors.Red);
+            recorder.FillEllipse(new(0, 0, 13 + i, 7 + i * 2), Colors.Red);
+        }
+    }
+
+    // Everything that the renderer draws in a way of its own.
+    private static Picture CreateContent()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(20, 20, 100, 80), Colors.Teal);
+        recorder.FillRect(new(25.5, 25.3, 60, 70), new LinearGradient(new(20, 0), new(100, 0), s_stops));
+        recorder.FillRect(new(90, 5, 150, 60), new RadialGradient(new(120, 30), 30, s_stops));
+        recorder.Fill(CreatePath(), Colors.Orange.WithAlpha(0.6f));
+        recorder.Stroke(CreatePath(), new Stroke(3) { Dashes = [8, 4] }, Colors.Black);
+        recorder.StrokeRoundedRect(new(new(30, 30, 130, 110), 12), new Stroke(2.5), Colors.Purple);
+        recorder.StrokeLine(new(5, 110), new(150, 90), new Stroke(1.5), Colors.Red);
+        recorder.DrawImage(CreateImage(), new RectF64(100, 70, 140, 100));
+        recorder.DrawImage(CreateImage(), new RectF64(10.4, 70.2, 60, 115));
+        recorder.FillEllipse(new(70, 60, 110, 110), new ImagePattern(CreateImage()) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror });
+        recorder.DrawGlyphs(CreateGlyphs(), Colors.Black);
+        using (recorder.Clip(new RoundedRectF64(new(15, 10, 145, 100), 30)))
+        using (recorder.ClipOut(CreatePath(), Matrix3x2F64.CreateTranslation(20, 0)))
+        {
+            recorder.FillRect(new(0, 0, 160, 50), Colors.Yellow.WithAlpha(0.5f));
+            recorder.Fill(CreatePath(), Colors.Blue.WithAlpha(0.5f), Matrix3x2F64.CreateTranslation(0, 30));
+        }
+        return recorder.Finish();
+    }
+
+    private static GeometryPath CreatePath() => new PathBuilder().MoveTo(new(20, 90)).QuadraticTo(new(60, -40), new(90, 60)).CubicTo(new(140, 100), new(60, 130), new(130, 20)).Close().Build();
+
+    private static Bitmap CreateImage() => Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
+    {
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = (byte)(i % 4 == 3 ? 255 - i / 40 : i * 7 / 4 * (i % 4 + 1));
+        }
+    });
+
+    private static GlyphRun CreateGlyphs()
+    {
+        var font = new InventedFont().Add(1, new PathBuilder().AddEllipse(new(50, 0, 550, 700)).Build()).Add(2, new PathBuilder().AddPolygon(new(0, 0), new(600, 0), new(300, 700)).Build());
+        return new(font, 14, [.. Enumerable.Range(0, 14).Select(i => (uint)(1 + i % 2))], [.. Enumerable.Range(0, 14).Select(i => new PointF64(10 + i * 9.7, 40))]);
+    }
+
+    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw)
+    {
+        var recorder = new PictureRecorder();
+        draw(recorder);
+        return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+    }
+
+    private static void Compare(Vector4[] expected, Vector4[] actual, double error)
+    {
+        for (var i = 0; i < expected.Length; i++)
+        {
+            CheckPixel(expected[i], actual[i], error, $"Pixel {i % Width}, {i / Width}");
+        }
+    }
+
+    private static void CheckPixel(Vector4 expected, Vector4 actual, double error, string message)
+    {
+        var difference = Vector4.Abs(actual - expected);
+        var largest = Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
+        Assert.IsLessThanOrEqualTo(error, largest, $"{message}: {actual} instead of {expected}");
+    }
+}

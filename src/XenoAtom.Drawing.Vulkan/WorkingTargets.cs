@@ -92,8 +92,17 @@ internal sealed class WorkingTarget : IDisposable
     {
         var description = TextureDescription.Texture2D(width, height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled);
         Texture = device.CreateTexture(description);
-        _depth = device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil });
-        Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, Texture));
+        try
+        {
+            _depth = device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil });
+            Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, Texture));
+        }
+        catch
+        {
+            _depth?.Dispose();
+            Texture.Dispose();
+            throw;
+        }
     }
 
     public Texture Texture { get; }

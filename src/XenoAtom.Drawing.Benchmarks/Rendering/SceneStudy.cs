@@ -41,6 +41,12 @@ internal static class SceneStudy
             return;
         }
 
+        if (arguments is ["--glyphs", .. var glyphArguments])
+        {
+            GlyphStudy.Run(glyphArguments);
+            return;
+        }
+
         if (arguments is ["--cpu"])
         {
             MeasureTiles();
@@ -61,23 +67,19 @@ internal static class SceneStudy
         Console.WriteLine($"| Scene | Renderer | {string.Join(" | ", Enum.GetNames<FrameKind>())} |");
         Console.WriteLine($"|---|---|{string.Concat(Enum.GetNames<FrameKind>().Select(_ => "---|"))}");
 
-        // Until all methods have their final code.
+        // Until all methods have their final code. The JIT makes it for what it has seen, so a scene that is measured alone never sees the others.
+        var scenes = Scene.CreateAll().Where(scene => arguments.Length == 0 || arguments.Contains(scene.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
         using (var renderer = new VulkanSceneRenderer(device, hasDepth: true))
         {
-            foreach (var scene in Scene.CreateAll())
+            foreach (var scene in scenes)
             {
                 Measure([(scene, renderer)], FrameKind.Same);
                 Measure([(scene, renderer)], FrameKind.Changed);
             }
         }
 
-        foreach (var name in Scene.CreateAll().Select(scene => scene.Name))
+        foreach (var name in scenes.Select(scene => scene.Name))
         {
-            if (arguments.Length > 0 && !arguments.Contains(name, StringComparer.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             // Each renderer has a scene of its own.
             var items = CreateRenderers(device).Select(renderer => (Scene: Scene.CreateAll().First(scene => scene.Name == name), Renderer: renderer)).ToArray();
             var results = Enum.GetValues<FrameKind>().Select(kind => Measure(items, kind)).ToArray();
@@ -119,9 +121,13 @@ internal static class SceneStudy
                     times.Add(renderer.GetGpuTime());
                 }
                 times.Sort();
-                return times[times.Count / 10];
-            });
-            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(time => time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+                return (Time: times[times.Count / 10], renderer.PassCount);
+            }).ToArray();
+            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(result => result.Time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+            if (hasDepth && !isChanged)
+            {
+                Console.WriteLine($"| Passes | {string.Join(" | ", results.Select(result => result.PassCount))} |");
+            }
         }
     }
 
@@ -174,6 +180,10 @@ internal static class SceneStudy
                     else if (command.Kind == PictureCommandKind.Picture)
                     {
                         AddPaths(((Picture)content.Objects[command.Shape]).Content, transform);
+                    }
+                    else if (command.Kind == PictureCommandKind.Layer)
+                    {
+                        AddPaths(content.GetContent(content.GetLayer(command)), matrix);
                     }
                 }
             }
@@ -232,6 +242,10 @@ internal static class SceneStudy
             frame.Build(canvas.Recorder.Content, Matrix3x2F64.Identity, new(0, 0, Scene.Width, Scene.Height), hasDepth: false);
             var instances = frame.Instances.AsSpan().ToArray();
             var tiles = instances.Where(instance => instance.Draw >> 24 == (uint)GpuInstanceKind.Edges).ToArray();
+            if (tiles.Length == 0)
+            {
+                continue;
+            }
             var counts = tiles.Select(tile => (int)(tile.Data >> 16) & 0xFF).Order().ToArray();
             double Share(long pixels) => pixels / (double)(Scene.Width * Scene.Height);
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {instances.Count(instance => instance.Draw >> 24 == 0)} | {instances.Count(instance => instance.Draw >> 24 >= (uint)GpuInstanceKind.Shape)} | {tiles.Length} | {tiles.Count(tile => (tile.Data >> 24 & 1) != 0) * 100.0 / tiles.Length:F0} % | {counts.Average():F1} | {counts[counts.Length * 9 / 10]} | {Share(tiles.Length * 256L):F2} | {Share(counts.Sum() * 256L):F1} |"));

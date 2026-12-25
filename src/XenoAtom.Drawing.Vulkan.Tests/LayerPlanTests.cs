@@ -1,0 +1,253 @@
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Tests the passes of a frame with layers. No GPU is needed.</summary>
+[TestClass]
+public sealed class LayerPlanTests
+{
+    private static readonly Size32 s_target = new(200, 100);
+
+    [TestMethod]
+    public void WithoutLayers_ThereIsOnePass()
+    {
+        var plan = new LayerPlan();
+        for (var i = 0; i < 2; i++)
+        {
+            plan.Begin(s_target);
+            plan.Complete(7);
+            Assert.IsFalse(plan.HasLayers);
+            Assert.AreEqual(1, plan.Passes.Length);
+            Assert.IsNull(plan.Passes[0].Page);
+            Assert.AreEqual(new DrawRange(0, 7), plan.GetRanges(plan.Passes[0])[0]);
+        }
+    }
+
+    [TestMethod]
+    public void ManyLayers_NeedOnePassForEachDepth()
+    {
+        // 20 small layers with two in each: one page for each depth, whatever the order is.
+        var plan = new LayerPlan();
+        plan.Begin(s_target);
+        var draw = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            draw++;
+            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, out _, out _));
+            for (var j = 0; j < 2; j++)
+            {
+                Assert.IsTrue(plan.TryBeginLayer(new(5, 5), draw, out _, out _));
+                draw++;
+                plan.EndLayer(draw);
+                draw++;
+            }
+            plan.EndLayer(draw);
+            draw++;
+        }
+        plan.Complete(draw);
+        Assert.AreEqual(3, plan.Passes.Length);
+        Assert.AreEqual(40, plan.GetRanges(plan.Passes[0]).Length);
+        Assert.IsNull(plan.Passes[2].Page);
+    }
+
+    [TestMethod]
+    public void LayersThatAreTooDeepOrTooMany_HaveNoPlace()
+    {
+        var plan = new LayerPlan();
+        plan.Begin(s_target);
+        for (var i = 0; i < LayerPlan.MaxDepth; i++)
+        {
+            Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, out _, out _));
+        }
+        Assert.IsFalse(plan.TryBeginLayer(new(1, 1), 100, out _, out _));
+        for (var i = 0; i < LayerPlan.MaxDepth; i++)
+        {
+            plan.EndLayer(101 + i);
+        }
+        plan.Complete(200);
+        Assert.AreEqual(LayerPlan.MaxDepth + 1, plan.Passes.Length);
+
+        plan.Begin(s_target);
+        var count = 0;
+        for (; count < 1000 && plan.TryBeginLayer(s_target, count, out _, out _); count++)
+        {
+            plan.EndLayer(count + 1);
+        }
+        Assert.AreEqual(64, count);
+        plan.Complete(count + 1);
+
+        // The next frame starts again.
+        plan.Begin(s_target);
+        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, out _, out _));
+        plan.EndLayer(1);
+        plan.Complete(2);
+        Assert.AreEqual(2, plan.Passes.Length);
+    }
+
+    [TestMethod]
+    [DataRow(-60, 0, false)]
+    [DataRow(200, 0, false)]
+    [DataRow(0, -60, false)]
+    [DataRow(0, 100, false)]
+    [DataRow(-49, 0, true)]
+    [DataRow(199, 0, true)]
+    [DataRow(0, -49, true)]
+    [DataRow(0, 99, true)]
+    public void OnlyLayersInTheWindow_HaveAPlace(double x, double y, bool isVisible)
+    {
+        // Alone, in a picture, and in another layer that is visible.
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(new(0, 0, 50, 50), Colors.Red);
+            recorder.FillRect(new(0, 0, 50, 50), Colors.Blue);
+        }
+        var picture = recorder.Finish();
+        var builder = new FrameBuilder(new TileCache(new()));
+        Assert.AreEqual(isVisible, Build(picture.Content, Matrix3x2F64.CreateTranslation(x, y)).HasLayers);
+
+        recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x, y));
+        Assert.AreEqual(isVisible, Build(recorder.Content, Matrix3x2F64.Identity).HasLayers);
+
+        recorder.Clear();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(new(0, 0, 200, 100), Colors.Red);
+            recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x, y));
+        }
+        var plan = Build(recorder.Content, Matrix3x2F64.Identity);
+        Assert.AreEqual(isVisible ? 3 : 2, plan.Passes.Length);
+        Assert.AreEqual(isVisible ? new Size32(x == 0 ? 50 : 1, y == 0 ? 50 : 1) : s_target, plan.Passes[0].Page!.Size);
+
+        LayerPlan Build(PictureContent content, Matrix3x2F64 matrix)
+        {
+            builder.Build(content, matrix, new(0, 0, s_target.Width, s_target.Height), hasDepth: true);
+            builder.Layers.Complete(builder.Draws.Count);
+            return builder.Layers;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(4)]
+    public void RandomLayers_AreCompleteWhenTheyAreRead(int maxPages)
+    {
+        // Runs the passes as a GPU would, and looks at each place when it is read: it must have all draws of its layer, and nothing else.
+        var random = new RandomNumbers(maxPages);
+        var plan = new LayerPlan { MaxPagesPerLevel = maxPages };
+        var mostPasses = 0;
+        for (var i = 0; i < 1000; i++)
+        {
+            plan.Begin(s_target);
+            var layers = new List<Layer> { new() };
+            var readers = new Dictionary<int, Layer>();
+            var isLarge = random.NextInt(2) == 0;
+            var (draw, left) = (0, random.NextInt(80));
+            AddLayers(layers[0], 0);
+            plan.Complete(draw);
+            CheckPasses(plan, layers, readers, draw, maxPages, $"Frame {i}");
+            mostPasses = Math.Max(mostPasses, plan.Passes.Length);
+
+            void AddLayers(Layer layer, int depth)
+            {
+                for (var count = random.NextInt(8); count > 0 && left > 0; count--)
+                {
+                    left--;
+                    if (depth == 6 || random.NextInt(3) == 0)
+                    {
+                        layer.Draws.Add(draw++);
+                        continue;
+                    }
+                    var size = isLarge ? new Size32(100 + random.NextInt(101), 50 + random.NextInt(51)) : new(1 + random.NextInt(60), 1 + random.NextInt(40));
+                    Assert.IsTrue(plan.TryBeginLayer(size, draw, out var page, out var place));
+                    var inner = new Layer { Page = page, Place = Rect32.FromSize(place.X, place.Y, size.Width, size.Height) };
+                    AddLayers(inner, depth + 1);
+                    plan.EndLayer(draw);
+                    layers.Add(inner);
+                    if (inner.Draws.Count > 0 && random.NextInt(10) > 0)
+                    {
+                        readers.Add(draw, inner);
+                        layer.Draws.Add(draw++);
+                    }
+                }
+            }
+        }
+        Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
+    }
+
+    private static void CheckPasses(LayerPlan plan, List<Layer> layers, Dictionary<int, Layer> readers, int drawCount, int maxPages, string message)
+    {
+        var done = new int[drawCount];
+        Array.Fill(done, -1);
+        var isNew = new HashSet<LayerPage>();
+        var alive = new HashSet<LayerPage>();
+        var passes = plan.Passes;
+        for (var i = 0; i < passes.Length; i++)
+        {
+            var page = passes[i].Page;
+            Assert.AreEqual(i == passes.Length - 1, page is null && i == passes.Length - 1, message);
+            if (page is not null)
+            {
+                Assert.AreEqual(isNew.Add(page), page.FirstPass == i, message);
+                alive.Add(page);
+            }
+            var last = -1;
+            foreach (var range in plan.GetRanges(passes[i]))
+            {
+                Assert.IsTrue(range.First > last && range.First < range.End || range == new DrawRange(0, 0), message);
+                last = range.End;
+                for (var draw = range.First; draw < range.End; draw++)
+                {
+                    Assert.AreEqual(-1, done[draw], message);
+                    done[draw] = i;
+                    if (readers.TryGetValue(draw, out var layer))
+                    {
+                        Assert.AreNotSame(page, layer.Page, message);
+                        Assert.IsTrue(alive.Contains(layer.Page!), message);
+                        Assert.IsTrue(layer.Draws.TrueForAll(inner => done[inner] >= 0), message);
+                    }
+                }
+            }
+            for (var old = passes[i].LastPages; old is not null; old = old.NextLastPage)
+            {
+                Assert.AreEqual(i, old.LastPass, message);
+                Assert.IsTrue(alive.Remove(old), message);
+            }
+        }
+        Assert.IsEmpty(alive, message);
+
+        // Each draw is in the target of its layer, in the right order, and no two layers have the same pixels.
+        foreach (var layer in layers)
+        {
+            var last = -1;
+            foreach (var draw in layer.Draws)
+            {
+                Assert.AreSame(layer.Page, passes[done[draw]].Page, message);
+                Assert.IsGreaterThanOrEqualTo(last, done[draw], message);
+                last = done[draw];
+            }
+        }
+        foreach (var page in layers.Skip(1).GroupBy(layer => layer.Page))
+        {
+            var places = page.Select(layer => layer.Place).ToArray();
+            for (var i = 0; i < places.Length; i++)
+            {
+                Assert.IsTrue(places[i].Right <= page.Key!.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= s_target.Width && places[i].Bottom <= s_target.Height, message);
+                for (var j = 0; j < i; j++)
+                {
+                    Assert.IsTrue(Rect32.Intersect(places[i], places[j]).IsEmpty, message);
+                }
+            }
+        }
+    }
+
+    private sealed class Layer
+    {
+        public LayerPage? Page { get; init; }
+
+        public Rect32 Place { get; init; }
+
+        public List<int> Draws { get; } = [];
+    }
+}

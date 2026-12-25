@@ -1,0 +1,192 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+// The layers. While one is open, its commands and its clips are at the end of the lists, after a place for the command that draws it. At its end
+// they leave, so what goes over the commands of a picture never sees the ones of a layer.
+public sealed partial class PictureRecorder
+{
+    private readonly PictureLayers _layers = new();
+    private UnsafeList<OpenLayer> _openLayers = new();
+    private int _layerCount;
+
+    // The number of the innermost open layer, or 0. No number comes twice in a recording.
+    private int _layer;
+    private int _lastLayer;
+
+    // Where the clips of this layer begin. All indices of clips count from there.
+    private int _firstClip;
+
+    /// <summary>Starts a layer: what is drawn next becomes one picture, and this is then drawn with an opacity.</summary>
+    /// <param name="opacity">What its alpha is multiplied with, from 0 to 1. With 0 or <c>NaN</c>, nothing of the layer is drawn.</param>
+    /// <returns>What ends the layer when it is disposed.</returns>
+    /// <example>
+    /// Two shapes fade out as one. Without the layer, the circle would shine through the rectangle:
+    /// <code>
+    /// using (recorder.Layer(0.5f))
+    /// {
+    ///     recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
+    ///     recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);
+    /// }
+    /// </code>
+    /// </example>
+    public RecordingScope Layer(float opacity) => Layer(new LayerOptions { Opacity = opacity });
+
+    /// <summary>Starts a layer: what is drawn next becomes one picture, which is then drawn as a whole.</summary>
+    /// <remarks>
+    /// <para>
+    /// A clip around the layer cuts the finished picture, and not each shape in it. A renderer needs memory and time for the pixels of a layer, so
+    /// put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, and neither does one with a single
+    /// shape or image: this gets the opacity itself.
+    /// </para>
+    /// <para>For shapes that do not lie on top of each other, it is faster to give the opacity to their paints.</para>
+    /// </remarks>
+    /// <param name="options">How it is drawn.</param>
+    /// <returns>What ends the layer when it is disposed.</returns>
+    public RecordingScope Layer(in LayerOptions options)
+    {
+        if (options.Opacity >= 1)
+        {
+            // Its shapes give the same picture without it. A clip that hides nothing has the scope.
+            return AddClip(PictureClipKind.None, default, 0, FillRule.NonZero, 0, GetClipBounds());
+        }
+
+        _openLayers.Add(new() { Layer = _layer, Opacity = options.Opacity, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
+        _commands.Add(default);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds) = (++_lastLayer, _clips.Count, 0, default, default);
+        return new(this, _recording, _layer, 0);
+    }
+
+    // Ends a clip, or the layer itself without one. The scopes in it end with it.
+    internal void End(long recording, int layer, int clip)
+    {
+        if (recording != _recording)
+        {
+            return;
+        }
+
+        // How many layers are around the scope, if it is still open.
+        var count = _openLayers.Count;
+        var (openLayer, first, openClip) = (_layer, _firstClip, _clip);
+        while (openLayer != layer)
+        {
+            if (count == 0)
+            {
+                return;
+            }
+            ref readonly var open = ref _openLayers.UnsafeGetRefAt(--count);
+            (openLayer, first, openClip) = (open.Layer, open.FirstClip, open.Clip);
+        }
+        if (clip == 0)
+        {
+            count--;
+        }
+        while (openClip != clip && clip != 0)
+        {
+            if (openClip == 0)
+            {
+                return;
+            }
+            openClip = _clips[first + openClip - 1].Parent;
+        }
+
+        EndLayers(count);
+        if (clip != 0)
+        {
+            _clip = _clips[first + clip - 1].Parent;
+        }
+    }
+
+    private void EndLayers(int count)
+    {
+        while (_openLayers.Count > count)
+        {
+            EndLayer();
+        }
+    }
+
+    private void EndLayer()
+    {
+        var open = _openLayers.RemoveLast();
+        var commands = _commands.AsSpan()[(open.Command + 1)..];
+        var clips = _clips.AsSpan()[_firstClip..];
+        var (firstClip, bounds, outerBounds) = (_firstClip, _bounds, OuterBounds);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds);
+        _commands.UnsafeSetCount(open.Command);
+        _layers.RemoveFrom(_layerCount);
+        if (open.Opacity >= Paint.MinAlpha && !commands.IsEmpty && TryAddGlyphBounds(bounds, outerBounds))
+        {
+            if (commands is [var command] && command.CanHaveOpacityOfLayer && !IsClipped(command, clips))
+            {
+                if (command.Opacity * open.Opacity >= Paint.MinAlpha)
+                {
+                    _commands.Add(command.MultiplyOpacity(open.Opacity, _clip));
+                }
+            }
+            else
+            {
+                _commands.Add(new(_layers.Add(outerBounds, commands, clips), open.Opacity, _clip));
+                _layerCount++;
+            }
+        }
+        _clips.UnsafeSetCount(firstClip);
+
+        static bool IsClipped(in PictureCommand command, ReadOnlySpan<PictureClip> clips)
+        {
+            var clip = command.Clip;
+            while (clip != 0 && clips[clip - 1].Kind == PictureClipKind.None)
+            {
+                clip = clips[clip - 1].Parent;
+            }
+            return clip != 0;
+        }
+    }
+
+    // What was recorded if all layers ended here. They stay open: their commands are copied, until the next layer ends.
+    private PictureContent GetContentWithOpenLayers()
+    {
+        _layers.RemoveFrom(_layerCount);
+        var (commandCount, clipCount, firstClip, bounds) = (_commands.Count, _clips.Count, _firstClip, OuterBounds);
+        for (var i = _openLayers.Count - 1; i >= 0; i--)
+        {
+            ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
+            var layer = _layers.Add(open.Opacity >= Paint.MinAlpha ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount]);
+            _commands[open.Command] = new(layer, open.Opacity, open.Clip);
+            (commandCount, clipCount, firstClip, bounds) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(bounds, RectF64.Union(open.Bounds, open.GlyphBounds)));
+        }
+        return GetContent(commandCount, clipCount);
+    }
+
+    // The bounds with the ones of all open layers.
+    private RectF64 GetBoundsWithOpenLayers()
+    {
+        var bounds = _bounds;
+        for (var i = _openLayers.Count - 1; i >= 0; i--)
+        {
+            ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
+            bounds = RectF64.Union(open.Bounds, open.Clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[open.FirstClip + open.Clip - 1].Bounds));
+        }
+        return bounds;
+    }
+
+    private struct OpenLayer
+    {
+        public float Opacity;
+
+        /// <summary>The place of its own command. The ones in it follow.</summary>
+        public int Command;
+
+        /// <summary>The layer around it, where its clips begin, and the clip around this one there.</summary>
+        public int Layer;
+        public int FirstClip;
+        public int Clip;
+
+        /// <summary>The bounds of what was recorded around it.</summary>
+        public RectF64 Bounds;
+        public RectF64 GlyphBounds;
+    }
+}

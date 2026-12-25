@@ -57,22 +57,35 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         return _builder.End(fillRule, isConvex, result);
     }
 
-    /// <summary>Makes the tiles of an outline that is still in its builder, and of which nobody knows the bounds.</summary>
+    /// <summary>Makes the tiles of the outline of a glyph, which is still in its builder, and of which nobody knows the bounds.</summary>
     /// <param name="outline">The outline, which is filled with the rule <see cref="FillRule.NonZero"/>.</param>
-    /// <param name="matrix">Moves its points to pixels.</param>
+    /// <param name="matrix">Moves its points to pixels. The size of the font is 1 before it.</param>
     /// <param name="view">The pixels that get tiles, as far as the limit of a <see cref="TileBuilder"/> goes.</param>
     /// <param name="result">What gets the tiles.</param>
     /// <param name="origin">The upper left corner of the view.</param>
     /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
-    public bool TryAdd(PathBuilder outline, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    public bool TryAddGlyph(PathBuilder outline, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
     {
         if (!TryBegin(view, view, out origin, out var toUnits, out var unitView, out var isTooLarge, isOutsidePossible: true))
         {
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
-        PathFlattener.Flatten(outline, matrix * toUnits, Tolerance, unitView, ref sink);
+        PathFlattener.Flatten(outline, matrix * toUnits, GetGlyphTolerance(matrix) * TileBuilder.UnitsPerPixel, unitView, ref sink);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
+    }
+
+    /// <summary>Gets how far the lines of a glyph can be from its curves, in pixels.</summary>
+    /// <param name="matrix">Moves the points of its outline to pixels. The size of the font is 1 before it.</param>
+    /// <returns>
+    /// A twentieth of a pixel up to a size of 64 pixels, because the curves of small letters are what a reader sees. From there it grows with
+    /// the size, to the tolerance of paths at 256 pixels. It never jumps, so nobody sees a step in a text that grows.
+    /// </returns>
+    public static double GetGlyphTolerance(in Matrix3x2F64 matrix)
+    {
+        const double fineTolerance = 0.05, maxFineSize = 64;
+        var size = Math.Sqrt(Math.Max(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12, matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22));
+        return size > maxFineSize ? Math.Min(fineTolerance / maxFineSize * size, PathFlattener.DefaultTolerance) : fineTolerance;
     }
 
     /// <summary>Makes the tiles of a stroke.</summary>

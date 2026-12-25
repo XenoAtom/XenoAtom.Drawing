@@ -35,6 +35,7 @@ public sealed class Picture
     private readonly PictureClip[] _clips;
     private readonly Stroke[] _strokes;
     private readonly object[] _objects;
+    private readonly PictureLayers? _layers;
 
     internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, int depth)
     {
@@ -44,6 +45,7 @@ public sealed class Picture
         _clips = content.Clips.ToArray();
         _strokes = content.Strokes.ToArray();
         _objects = content.Objects.ToArray();
+        _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
@@ -80,5 +82,6 @@ public sealed class Picture
         Clips = _clips,
         Strokes = _strokes,
         Objects = _objects,
+        Layers = _layers,
     };
 }

@@ -49,7 +49,31 @@ jobs:
         run: dotnet build -c Release
       # The tests of the machine code expect the vectors
       - name: Test
-        run: dotnet test -c Release --no-build ${{ matrix.simd != 'all vectors' && '--filter "FullyQualifiedName!~MachineCodeTests"' || '' }}
+        run: |
+          filters=()
+          if [ "${{ matrix.simd }}" != 'all vectors' ]; then filters+=('FullyQualifiedName!~MachineCodeTests'); fi
+          if [ "$RUNNER_OS" = 'Linux' ]; then filters+=('FullyQualifiedName!~.Vulkan.Tests.'); fi # The next step runs them
+          dotnet test -c Release --no-build ${filters:+--filter "$(IFS='&'; echo "${filters[*]}")"}
+        env:
+          DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
+          DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
+      # Each new renderer compiles its shaders, on a single core. So four processes share the tests, and the last one takes all that the others
+      # do not name.
+      - name: Test the renderer
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          frames='FullyQualifiedName~.Reuse'
+          images='FullyQualifiedName~.Vulkan.Tests.Image|FullyQualifiedName~.TextureImage'
+          paints='FullyQualifiedName~.Gradient|FullyQualifiedName~.PathClip|FullyQualifiedName~.Subpixel'
+          others="$(echo "$frames|$images|$paints" | sed 's/~/!~/g; s/|/\&/g')"
+          processes=()
+          for filter in "$frames" "$images" "$paints" "$others"; do
+            dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --no-build --filter "$filter" &
+            processes+=($!)
+          done
+          result=0
+          for process in "${processes[@]}"; do wait "$process" || result=1; done
+          exit $result
         env:
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
           DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}

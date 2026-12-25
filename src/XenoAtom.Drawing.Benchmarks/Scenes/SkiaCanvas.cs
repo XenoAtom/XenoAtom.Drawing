@@ -12,6 +12,7 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
     private readonly SKPaint _fill = new() { IsAntialias = true };
     private readonly SKPaint _stroke = new() { IsAntialias = true, IsStroke = true };
     private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
+    private readonly SKPaint _layer = new();
     private SKMatrix _root = SKMatrix.Identity;
     private SceneFont? _font;
 
@@ -119,6 +120,14 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
     }
 
     public override void EndClip() => Canvas.Restore();
+
+    public override void BeginLayer(float opacity)
+    {
+        _layer.Color = SKColors.Black.WithAlpha((byte)Math.Round(opacity * 255));
+        Canvas.SaveLayer(_layer);
+    }
+
+    public override void EndLayer() => Canvas.Restore();
 
     public override object CreatePicture(Action<SceneCanvas> draw)
     {

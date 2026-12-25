@@ -45,14 +45,19 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         End();
     }
 
-    public override void Submit(object picture, in Matrix3x2F64 matrix)
+    public override void Submit(object picture, in Matrix3x2F64 matrix) => Submit((Picture)picture, new RenderOptions { Transform = matrix });
+
+    public void Submit(Picture picture, in RenderOptions options)
     {
         Begin();
-        _renderer.Render(_commands, _framebuffer, (Picture)picture, new RenderOptions { Transform = matrix });
+        _renderer.Render(_commands, _framebuffer, picture, options);
         End();
     }
 
     public override void Wait() => _token.Wait();
+
+    /// <summary>Gets how many times the last frame changed its target, with the first one.</summary>
+    public int PassCount => _renderer.Layers.Passes.Length;
 
     /// <summary>Gets how long the GPU worked on the last frame, in milliseconds.</summary>
     public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;

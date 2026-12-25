@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
@@ -90,6 +91,86 @@ public sealed class FrameBuilderTests
             Assert.IsTrue(ShapeFormula.TryCreate(circle, Matrix3x2F64.CreateScale(scale), out _));
             Assert.IsTrue(ShapeFormula.TryCreate(circle, new Stroke(random.Next(0.1, 10)), Matrix3x2F64.CreateScale(scale), out _));
         }
+    }
+
+    [TestMethod]
+    public void PathsThatCanBeSeen_AreNeverLeftOut()
+    {
+        var random = new RandomNumbers(12);
+        var cache = new TileCache(new());
+        var builder = new FrameBuilder(cache);
+        var tiler = new PathTiler();
+        var tiles = new TileList();
+        var (seen, unseen) = (0, 0);
+        for (var i = 0; i < 4000; i++)
+        {
+            // Thin triangles around the edges of the view, whose corners can be far away from their points.
+            var path = new PathBuilder().AddPolygon(Next(40), Next(40), Next(40)).Build();
+            var stroke = new Stroke(random.Next(0, 12)) { Join = (LineJoin)random.NextInt(3), Cap = (LineCap)random.NextInt(3), MiterLimit = random.Next(1, 12) };
+            var matrix = Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateScale(random.Next(0.2, 3), random.Next(-3, 3))
+                * Matrix3x2F64.CreateTranslation(random.NextInt(2) * s_view.Width + random.Next(-80, 80), random.NextInt(2) * s_view.Height + random.Next(-80, 80));
+            var isFilled = i % 4 == 0;
+            var recorder = new PictureRecorder();
+            tiles.Clear();
+            if (isFilled)
+            {
+                recorder.Fill(path, Colors.White, matrix);
+                Assert.IsTrue(tiler.TryAdd(path, FillRule.NonZero, matrix, s_view, tiles, out _));
+            }
+            else
+            {
+                recorder.Stroke(path, stroke, Colors.White, matrix);
+                Assert.IsTrue(tiler.TryAdd(path, stroke, matrix, s_view, tiles, out _));
+            }
+            Build(builder, cache, recorder.Finish(), hasDepth: false);
+            cache.OnUploaded();
+            if (builder.Draws.Count == 0)
+            {
+                Assert.AreEqual(0, tiles.Tiles.Count + tiles.Spans.Count, $"Path {i}, {matrix}, {(isFilled ? "filled" : stroke)}");
+                unseen++;
+            }
+            else
+            {
+                seen++;
+            }
+        }
+        Assert.IsGreaterThan(500, seen);
+        Assert.IsGreaterThan(500, unseen);
+
+        PointF64 Next(double size) => new(random.Next(-size, size), random.Next(-size, size));
+    }
+
+    [TestMethod]
+    public void Colors_AreClippedBeforeTheirAlpha()
+    {
+        float[] numbers = [0, -0f, float.Epsilon, 0.25f, 0.9f, 1, MathF.BitIncrement(1), 7, -0.5f, float.PositiveInfinity, float.NegativeInfinity, float.NaN];
+        float[] alphas = [0.25f, 1, 3];
+        var random = new RandomNumbers(11);
+        var builder = new FrameBuilder(new TileCache(new()));
+        for (var i = 0; i < 2000; i++)
+        {
+            var color = Color.FromLinear(Next(numbers), Next(numbers), Next(numbers), Next(alphas));
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, 10, 10), color);
+            recorder.FillRect(new(20, 0, 30, 10), Colors.Teal);
+            recorder.FillRect(new(40, 0, 50, 10), color);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false, isClipped: true);
+
+            var values = color.ToLinear();
+            var alpha = Math.Min(values.W, 1);
+            var expected = new Vector4(Math.Clamp(values.X, 0, 1) * alpha, Math.Clamp(values.Y, 0, 1) * alpha, Math.Clamp(values.Z, 0, 1) * alpha, alpha);
+            if (!color.IsFinite)
+            {
+                Assert.AreEqual(1, builder.Draws.Count, $"{color}"); // It draws nothing
+                continue;
+            }
+            Assert.AreEqual(3, builder.Draws.Count);
+            Assert.AreEqual(expected, builder.Draws[0].Color, $"{color}");
+            Assert.AreEqual(Colors.Teal.ToPremultiplied(), builder.Draws[1].Color);
+            Assert.AreEqual(expected, builder.Draws[2].Color, $"{color}");
+        }
+
+        float Next(float[] values) => values[random.NextInt(values.Length)];
     }
 
     [TestMethod]
@@ -318,6 +399,62 @@ public sealed class FrameBuilderTests
         recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(1, builder.Draws.Count);
+    }
+
+    [TestMethod]
+    public void KeptRun_RetriesAnImageThatDidNotFitInTheEdgeBuffer()
+    {
+        // The bars alone take more than the 24 edges of the frame. The square is drawn twice, so its run is kept.
+        var bars = new PathBuilder();
+        for (var x = 0; x < 1000; x += 50)
+        {
+            bars.AddRect(new(x, 0, x + 25, 1000));
+        }
+        var font = new InventedFont().Add(1, bars.Build()).Add(2, new PathBuilder().AddRect(new(0, 0, 500, 500)).Build());
+        var run = new GlyphRun(font, 20, [2], [new(10, 30)]);
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new(font, 20, [1], [new(50, 30)]), Colors.Red);
+        recorder.DrawGlyphs(run, Colors.Red);
+        recorder.DrawGlyphs(run, Colors.Blue);
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var builder = new FrameBuilder(cache, 192);
+        cache.BeginFrame();
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.IsTrue(cache.NewEdges.IsEmpty);
+        cache.OnAtlasWritten();
+
+        recorder.Clear();
+        recorder.DrawGlyphs(run, Colors.Red);
+        cache.BeginFrame();
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.IsFalse(cache.NewEdges.IsEmpty, "The square needs its edges, not the empty image of the last frame.");
+        Assert.AreNotEqual(0, builder.Instances.Count);
+    }
+
+    [TestMethod]
+    public void Glyphs_WithTheLastPaint_AreStillDrawn()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(10, 0), Colors.Red, Colors.Blue);
+        for (var i = 0; i < 15; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), gradient);
+        }
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 500)).Build());
+        recorder.DrawGlyphs(new(font, 20, [1, 1], [new(10, 30), new(30, 30)]), gradient);
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Red);
+
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var builder = new FrameBuilder(cache, 1024);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(16, builder.Draws.Count);
+            Assert.AreEqual(17, builder.Instances.Count);
+        }
     }
 
     [TestMethod]
