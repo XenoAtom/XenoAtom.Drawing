@@ -147,11 +147,14 @@ public static class CurveVerifier
             }
         }
 
+        // Only a few rows can be reached from the last column, so the others are not looked at.
+        var (firstRow, lastRow) = (0, rows - 1);
         for (var column = 0; column < columns; column++)
         {
             var below = bottom[column];
-            var any = false;
-            for (var row = 0; row < rows; row++)
+            var (row, previousLastRow) = (below.From <= below.To ? 0 : firstRow, lastRow);
+            (firstRow, lastRow) = (rows, -1);
+            for (; row < rows && (row <= previousLastRow || below.From <= below.To); row++)
             {
                 var beside = left[row];
                 bool isBelow = below.From <= below.To, isBeside = beside.From <= beside.To;
@@ -159,14 +162,14 @@ public static class CurveVerifier
                 {
                     continue;
                 }
-                any = true;
+                (firstRow, lastRow) = (Math.Min(firstRow, row), row);
 
                 var right = GetNearPart(first1[column + 1], second1[row], second1[row + 1], distance);
                 var above = GetNearPart(second1[row + 1], first1[column], first1[column + 1], distance);
                 left[row] = isBelow ? right : (Math.Max(right.From, beside.From), right.To);
                 below = isBeside ? above : (Math.Max(above.From, below.From), above.To);
             }
-            if (!any)
+            if (lastRow < 0)
             {
                 return false;
             }

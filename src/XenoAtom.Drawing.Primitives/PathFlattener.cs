@@ -1,0 +1,344 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Replaces the curves of a path by lines.</summary>
+/// <remarks>
+/// <para>
+/// The tolerance is a promise: no point of a curve is farther from its lines, and no point of the lines is farther from the curve. The
+/// number of lines is close to the smallest one that is possible with points on the curve.
+/// </para>
+/// <para>
+/// Three things end the promise. The points are rounded, which matters when a coordinate is more than about 10¹³ times the tolerance. A
+/// curve gets at most <see cref="MaxLinesPerCurve"/> lines, which are enough for one with a size of a billion times the tolerance. And one
+/// that is 10¹⁵⁰ times larger than the tolerance becomes a single line.
+/// </para>
+/// <para>
+/// If a point of the path is infinite or <c>NaN</c>, or the matrix makes its bounds infinite, there are no lines at all.
+/// </para>
+/// </remarks>
+public static class PathFlattener
+{
+    /// <summary>
+    /// The tolerance for a path that is drawn at the scale of its matrix, in pixels. Curves are then a fifth of a pixel away from their lines
+    /// at most, which nobody sees.
+    /// </summary>
+    public const double DefaultTolerance = 0.2;
+
+    /// <summary>The largest number of lines that a curve becomes.</summary>
+    public const int MaxLinesPerCurve = 1 << 16;
+
+    // With more lines than this, a curve that is only partly in the view is divided, to find the pieces that are not.
+    private const int MaxLinesAcrossView = 16;
+
+    // Enough for the lines of most contours, so that a sink gets them in one call.
+    private const int BufferLength = CurveFlattener.MaxLineCount * 2;
+
+    private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+
+    /// <summary>Gives the lines of a path to a sink.</summary>
+    /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
+    /// <param name="path">The path.</param>
+    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="tolerance">
+    /// The largest distance between a curve and its lines, after the matrix. For a matrix that gives pixels, see <see cref="DefaultTolerance"/>.
+    /// </param>
+    /// <param name="sink">What takes the lines.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
+    public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Flatten(path, matrix, tolerance, s_everything, ref sink);
+
+    /// <summary>Gives the lines of a path to a sink, with less work for what is outside of a view.</summary>
+    /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
+    /// <param name="path">The path.</param>
+    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="tolerance">
+    /// The largest distance between a curve and its lines, after the matrix. For a matrix that gives pixels, see <see cref="DefaultTolerance"/>.
+    /// </param>
+    /// <param name="view">
+    /// The part that somebody sees, after the matrix. A piece of a curve that is completely above, below, at the left or at the right of it
+    /// becomes one line. That changes nothing in the view, neither the lines nor what is inside of the path.
+    /// </param>
+    /// <param name="sink">What takes the lines.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
+    public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        Flatten(path.Verbs, path.Points, matrix, tolerance, view, ref sink);
+    }
+
+    /// <summary>Gives the lines of a path that is still in its builder to a sink.</summary>
+    /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
+    /// <param name="builder">The builder of the path. It does not change.</param>
+    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="tolerance">The largest distance between a curve and its lines, after the matrix.</param>
+    /// <param name="sink">What takes the lines.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
+    public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Flatten(builder, matrix, tolerance, s_everything, ref sink);
+
+    /// <summary>Gives the lines of a path that is still in its builder to a sink, with less work for what is outside of a view.</summary>
+    /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
+    /// <param name="builder">The builder of the path. It does not change.</param>
+    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="tolerance">The largest distance between a curve and its lines, after the matrix.</param>
+    /// <param name="view">The part that somebody sees, after the matrix. Curves outside of it become one line.</param>
+    /// <param name="sink">What takes the lines.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
+    public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        Flatten(builder.Verbs, builder.Points, matrix, tolerance, view, ref sink);
+    }
+
+    internal static void CheckTolerance(double tolerance)
+    {
+        if (!(tolerance > 0 && tolerance <= double.MaxValue))
+        {
+            Throw(tolerance);
+        }
+
+        static void Throw(double tolerance) => throw new ArgumentOutOfRangeException(nameof(tolerance), tolerance, "The tolerance must be larger than 0, and finite.");
+    }
+
+    [SkipLocalsInit]
+    private static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    {
+        CheckTolerance(tolerance);
+        var bounds = RectF64.FromPoints(points);
+        if (!bounds.IsFinite || !matrix.TransformBounds(bounds).IsFinite)
+        {
+            return;
+        }
+
+        Writer writer;
+        Unsafe.SkipInit(out writer);
+        writer.Initialize(tolerance, view);
+        var index = 0;
+        for (var i = 0; i < verbs.Length; i++)
+        {
+            switch (verbs[i])
+            {
+                case PathVerb.Move:
+                    writer.End(ref sink, false);
+                    writer.Begin(matrix.Transform(points[index++]));
+                    break;
+
+                case PathVerb.Line:
+                    var end = i + 1;
+                    while (end < verbs.Length && verbs[end] == PathVerb.Line)
+                    {
+                        end++;
+                    }
+                    writer.AddLines(ref sink, points.Slice(index, end - i), matrix);
+                    index += end - i;
+                    i = end - 1;
+                    break;
+
+                case PathVerb.Quadratic:
+                    writer.AddQuadratic(ref sink, matrix.Transform(points[index]), matrix.Transform(points[index + 1]));
+                    index += 2;
+                    break;
+
+                case PathVerb.Cubic:
+                    writer.AddCubic(ref sink, matrix.Transform(points[index]), matrix.Transform(points[index + 1]), matrix.Transform(points[index + 2]));
+                    index += 3;
+                    break;
+
+                case PathVerb.Close:
+                    writer.End(ref sink, true);
+                    break;
+            }
+        }
+        writer.End(ref sink, false);
+    }
+
+    // Collects the points, and gives them to the sink when the space is full or the contour ends.
+    private struct Writer
+    {
+        private RectF64 _view;
+        private double _tolerance;
+        private PointF64 _start;
+        private PointF64 _last;
+        private int _count;
+        private bool _hasBegun;
+        private Buffer _buffer;
+
+        // All but the buffer, which would take longer to clear than many paths take to flatten.
+        public void Initialize(double tolerance, RectF64 view)
+        {
+            _view = view;
+            _tolerance = tolerance;
+            _start = default;
+            _last = default;
+            _count = 0;
+            _hasBegun = false;
+        }
+
+        public void Begin(PointF64 start)
+        {
+            _start = start;
+            _last = start;
+        }
+
+        // A contour without lines never begins.
+        public void End<TSink>(ref TSink sink, bool isClosed) where TSink : ILineSink, allows ref struct
+        {
+            if (_count > 0)
+            {
+                Flush(ref sink);
+            }
+            if (_hasBegun)
+            {
+                sink.EndContour(isClosed);
+                _hasBegun = false;
+            }
+        }
+
+        public void AddLines<TSink>(ref TSink sink, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix) where TSink : ILineSink, allows ref struct
+        {
+            while (true)
+            {
+                var count = Math.Min(points.Length, BufferLength - _count);
+                matrix.Transform(points[..count], _buffer[_count..]);
+                _count += count;
+                if (count == points.Length)
+                {
+                    break;
+                }
+                Flush(ref sink);
+                points = points[count..];
+            }
+            _last = _buffer[_count - 1];
+        }
+
+        public void AddQuadratic<TSink>(ref TSink sink, PointF64 control, PointF64 end) where TSink : ILineSink, allows ref struct
+        {
+            var curve = new CurveFlattener(_last, control, end);
+            var steps = curve.GetStepCount(_tolerance);
+            if (steps <= 1 || (steps <= CurveFlattener.MaxLineCount && IsInside(_last, control, control, end)))
+            {
+                AddCurve(ref sink, curve, steps, _tolerance, end);
+            }
+            else
+            {
+                // The same curve as a cubic one.
+                AddLongCubic(ref sink, _last, PointF64.Lerp(_last, control, 2.0 / 3), PointF64.Lerp(end, control, 2.0 / 3), end, _tolerance, 0);
+            }
+        }
+
+        public void AddCubic<TSink>(ref TSink sink, PointF64 control1, PointF64 control2, PointF64 end) where TSink : ILineSink, allows ref struct
+        {
+            var curve = new CurveFlattener(_last, control1, control2, end);
+            var steps = curve.GetStepCount(_tolerance);
+            if (steps <= 1 || (steps <= CurveFlattener.MaxLineCount && IsInside(_last, control1, control2, end)))
+            {
+                AddCurve(ref sink, curve, steps, _tolerance, end);
+            }
+            else
+            {
+                AddLongCubic(ref sink, _last, control1, control2, end, _tolerance, 0);
+            }
+        }
+
+        private void AddCurve<TSink>(ref TSink sink, in CurveFlattener curve, double steps, double tolerance, PointF64 end) where TSink : ILineSink, allows ref struct
+        {
+            // A bend that is too large to compute has 0 steps, and becomes a line.
+            var stepCount = Math.Max(1, (int)Math.Ceiling(steps));
+            if (_count + stepCount > BufferLength)
+            {
+                Flush(ref sink);
+            }
+            _count += curve.Flatten(stepCount, tolerance, _buffer[_count..]);
+            _last = end;
+        }
+
+        // A curve that is not completely in the view, or one with too many lines for one step.
+        private void AddLongCubic<TSink>(ref TSink sink, PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, double tolerance, int depth) where TSink : ILineSink, allows ref struct
+        {
+            if (IsOutside(p0, p1, p2, p3))
+            {
+                if (_count == BufferLength)
+                {
+                    Flush(ref sink);
+                }
+                _buffer[_count++] = p3;
+                _last = p3;
+                return;
+            }
+
+            var curve = new CurveFlattener(p0, p1, p2, p3);
+            var steps = curve.GetStepCount(tolerance);
+            if (steps <= MaxLinesAcrossView || (steps <= CurveFlattener.MaxLineCount && IsInside(p0, p1, p2, p3)))
+            {
+                AddCurve(ref sink, curve, steps, tolerance, p3);
+                return;
+            }
+
+            // Of a curve that is much larger than the view, only some pieces need lines. After 64 halves, there is nothing left but rounding.
+            if (steps > MaxLinesPerCurve && (depth == 64 || !IsLargerThanView(p0, p1, p2, p3)))
+            {
+                // The number of steps shrinks with the root of the tolerance.
+                var factor = steps / MaxLinesPerCurve;
+                tolerance *= factor * factor * (1 + 1e-9);
+            }
+
+            PointF64 p01 = Middle(p0, p1), p12 = Middle(p1, p2), p23 = Middle(p2, p3), p012 = Middle(p01, p12), p123 = Middle(p12, p23), middle = Middle(p012, p123);
+            AddLongCubic(ref sink, p0, p01, p012, middle, tolerance, depth + 1);
+            AddLongCubic(ref sink, middle, p123, p23, p3, tolerance, depth + 1);
+
+            static PointF64 Middle(PointF64 left, PointF64 right) => new(left.X * 0.5 + right.X * 0.5, left.Y * 0.5 + right.Y * 0.5);
+        }
+
+        private void Flush<TSink>(ref TSink sink) where TSink : ILineSink, allows ref struct
+        {
+            if (!_hasBegun)
+            {
+                sink.BeginContour(_start);
+                _hasBegun = true;
+            }
+            sink.AddLines(_buffer[.._count]);
+            _count = 0;
+        }
+
+        // A line between two points on one side of the view stays on that side, as the curve does.
+        private readonly bool IsOutside(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
+        {
+            GetBounds(p0, p1, p2, p3, out var min, out var max);
+            return max.X <= _view.Left || max.Y <= _view.Top || min.X >= _view.Right || min.Y >= _view.Bottom;
+        }
+
+        private readonly bool IsInside(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
+        {
+            GetBounds(p0, p1, p2, p3, out var min, out var max);
+            return min.X >= _view.Left && min.Y >= _view.Top && max.X <= _view.Right && max.Y <= _view.Bottom;
+        }
+
+        private readonly bool IsLargerThanView(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
+        {
+            GetBounds(p0, p1, p2, p3, out var min, out var max);
+            return Math.Max(max.X - min.X, max.Y - min.Y) > Math.Max(_view.Width, _view.Height) * 2;
+        }
+
+        private static void GetBounds(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, out PointF64 min, out PointF64 max)
+        {
+            min = PointF64.Min(PointF64.Min(p0, p1), PointF64.Min(p2, p3));
+            max = PointF64.Max(PointF64.Max(p0, p1), PointF64.Max(p2, p3));
+        }
+    }
+
+    [InlineArray(BufferLength)]
+    private struct Buffer
+    {
+        private PointF64 _first;
+    }
+}

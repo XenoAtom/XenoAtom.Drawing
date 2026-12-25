@@ -44,7 +44,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - [x] The reference, in a shared test project `src/XenoAtom.Drawing.Testing/` (not packed), with tests against shapes whose area is known.
 - [x] `PathBuilder` and `GeometryPath`, with bounds (exact for curves) and the detection of simple shapes.
 - [x] The verifier of a curve: it divides the curve until the control points prove the distance to the lines, in both directions. Dense sampling proves nothing. `CurveVerifier` decides the Fréchet distance, which counts the order of the lines too.
-- [ ] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it.
+- [x] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it. Curves become lines directly, without quadratics between: the bend gives the steps, and each line is proven.
 - [ ] Strokes with joins and caps. Dashes.
 - [ ] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [ ] Hit testing and measure.

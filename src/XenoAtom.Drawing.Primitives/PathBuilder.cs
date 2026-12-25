@@ -14,14 +14,15 @@ namespace XenoAtom.Drawing;
 /// <see cref="Close"/> joins its end with its start. What continues after that starts at the same point again.
 /// </para>
 /// <para>
-/// A builder keeps its memory: <see cref="Clear"/> it and use it again.
+/// A builder keeps its memory: <see cref="Clear"/> it and use it again. A path that is needed only once can go from here directly to
+/// <see cref="PathFlattener"/>, without <see cref="Build"/> and without any allocation. As a sink, it makes a path of lines.
 /// </para>
 /// <para>
 /// All methods take any number. A path with one that is infinite or <c>NaN</c> has no inside and no outline: see
 /// <see cref="GeometryPath.IsFinite"/>. A builder must not be used by several threads at the same time.
 /// </para>
 /// </remarks>
-public sealed class PathBuilder
+public sealed class PathBuilder : ILineSink
 {
     private PathVerb[] _verbs = [];
     private PointF64[] _points = [];
@@ -287,6 +288,18 @@ public sealed class PathBuilder
         _verbCount += verbs.Length;
         _pointCount += path.Points.Length;
         return this;
+    }
+
+    void ILineSink.BeginContour(PointF64 start) => MoveTo(start);
+
+    void ILineSink.AddLines(scoped ReadOnlySpan<PointF64> points) => LinesTo(points);
+
+    void ILineSink.EndContour(bool isClosed)
+    {
+        if (isClosed)
+        {
+            Close();
+        }
     }
 
     // A line to the start of a corner, if there is a distance, and the corner itself, if it is round.
