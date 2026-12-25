@@ -191,6 +191,45 @@ public sealed class ColorGlyphTests
         CheckPixels(expected, actual, 1 / 255.0, $"Alpha {alpha}");
     }
 
+    // What an emoji draws can be in a pass of its own, or need the last place for a texture. The letters after it still have the image of the text.
+    [TestMethod]
+    [DataRow(30, 1f)]
+    [DataRow(30, 0.5f)]
+    [DataRow(80, 1f)]
+    [DataRow(80, 0.5f)]
+    public void LettersAfterAnEmoji_HaveTheImageOfTheText(double size, float alpha)
+    {
+        using var target = new GpuTarget(Width, Height);
+        var font = CreateFont();
+        var stripes = new byte[300 * 4];
+        for (var i = 0; i < stripes.Length; i++)
+        {
+            stripes[i] = (byte)(i % 4 == 3 || i / 40 % 3 == i % 4 ? 255 : 0);
+        }
+        var bitmap = new Bitmap(new(300, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, stripes);
+        var paint = new Paint(new ImagePattern(bitmap) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Filter = ImageFilter.Nearest }).MultiplyOpacity(alpha);
+        foreach (var maxTextures in new[] { 0, 1 })
+        {
+            using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures);
+            foreach (var glyphs in (uint[][])[[10, 1], [11, 1], [1, 10, 1], [1, 11, 1], [10, 11, 1, 1, 11, 10, 1]])
+            {
+                var positions = glyphs.Select((_, i) => new PointF64(5 + i * (Width - size) / glyphs.Length, 85)).ToArray();
+                var (recorder, single) = (new PictureRecorder(), new PictureRecorder());
+                recorder.DrawGlyphs(new(font, size, glyphs, positions), paint);
+                for (var i = 0; i < glyphs.Length; i++)
+                {
+                    single.DrawGlyphs(new(font, size, [glyphs[i]], [positions[i]]), paint);
+                }
+                var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, single, s_exact));
+                for (var frame = 0; frame < 3; frame++)
+                {
+                    var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                    CheckPixels(expected, actual, 1 / 255.0, $"{string.Join(", ", glyphs)}, {maxTextures} textures, frame {frame}");
+                }
+            }
+        }
+    }
+
     [TestMethod]
     public void TransparentText_IsTransparentEverywhere()
     {

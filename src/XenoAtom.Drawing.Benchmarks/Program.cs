@@ -18,6 +18,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 //                                           --debug for the validation layer of Vulkan, and --images <folder>
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
+// dotnet run -c Release -- areas            from which size on a transparent rectangle is worth a pipeline of its own
 // dotnet run -c Release -- pipelines        what the creation of the pipelines costs: the longest frame of an animation, and a renderer for one picture.
 //                                           --once image does it for one kind of content, once, as in a program that has just started
 // dotnet run -c Release -- --filter *Rect*  benchmarks
@@ -59,6 +60,12 @@ if (args is ["pictures", .. var pictureArguments])
 if (args is ["paints", .. var paintArguments])
 {
     PaintStudy.Run(paintArguments);
+    return 0;
+}
+
+if (args is ["areas"])
+{
+    AreaStudy.Run();
     return 0;
 }
 

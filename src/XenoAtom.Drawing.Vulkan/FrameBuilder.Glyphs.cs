@@ -64,7 +64,7 @@ internal sealed partial class FrameBuilder
         var positions = run.Positions;
         for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
         {
-            AddGlyphOrPainting(run.Source, glyphs[i], matrix, transform.Transform(positions[i]), content, command, color, isOpaque, clip);
+            AddGlyphOrPainting(run, i, matrix, transform.Transform(positions[i]), content, command, transform, ref color, isOpaque, clip);
         }
     }
 
@@ -80,7 +80,7 @@ internal sealed partial class FrameBuilder
     }
 
     private void AddImages(
-        GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, in Vector4 color, bool isOpaque, int clip)
+        GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
     {
         // The images only depend on where the run is within a pixel. This is rounded, so that another way to the same place gives the same.
         const double maxDistance = 1 << 29, fractionsPerPixel = 4096;
@@ -138,7 +138,7 @@ internal sealed partial class FrameBuilder
                 // line has many glyphs outside of the view.
                 if (hasFarInk && matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run.Source, glyphs[i], matrix, RoundPosition(position, matrix) + origin, content, command, color, isOpaque, clip, look.IsFitted);
+                    AddGlyphOrPainting(run, i, matrix, RoundPosition(position, matrix) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
                     draw = -1;
                 }
                 continue;
@@ -152,7 +152,7 @@ internal sealed partial class FrameBuilder
             var onScreen = new PointF64(position.X + origin.Width, position.Y + origin.Height);
             if (image.IsPainting)
             {
-                AddPainting(run.Source, glyphs[i], matrix, onScreen, content, command, clip);
+                AddPainting(run, i, matrix, onScreen, content, command, transform, ref color, clip);
                 draw = -1; // What follows is drawn over it
                 continue;
             }
@@ -281,23 +281,25 @@ internal sealed partial class FrameBuilder
 
     // One glyph of which nothing is known.
     private void AddGlyphOrPainting(
-        GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, in Vector4 color, bool isOpaque, int clip, bool isFitted = false)
+        GlyphRun run, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, ref Vector4 color,
+        bool isOpaque, int clip, bool isFitted = false)
     {
-        if (_cache.IsPainting(source, glyph))
+        if (_cache.IsPainting(run.Source, run.Glyphs[index]))
         {
-            AddPainting(source, glyph, matrix, position, content, command, clip);
+            AddPainting(run, index, matrix, position, content, command, transform, ref color, clip);
         }
         else
         {
-            AddGlyph(source, glyph, matrix, position, color, isOpaque, clip, isFitted);
+            AddGlyph(run.Source, run.Glyphs[index], matrix, position, color, isOpaque, clip, isFitted);
         }
     }
 
     // One glyph with colors of its own. Its bitmap needs a paint, and the one of the text can be the last that has a place.
-    private void AddPainting(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, int clip)
+    private void AddPainting(
+        GlyphRun run, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, in Matrix3x2F64 transform, ref Vector4 color, int clip)
     {
         var textColor = content.GetTextColor(text);
-        if (Paints.IsFull || _cache.Paintings.Get(source, glyph, textColor) is not { } picture)
+        if (Paints.IsFull || _cache.Paintings.Get(run.Source, run.Glyphs[index], textColor) is not { } picture)
         {
             return;
         }
@@ -317,6 +319,12 @@ internal sealed partial class FrameBuilder
         else
         {
             AddLayer(picture.Content, picture.OuterBounds, textColor.A, isSeamless: false, toPixels, clip);
+        }
+
+        // A texture belongs to the draws that follow its paint in the same pass and the same batch. What was drawn here can be in another one.
+        if (text.HasSource && content.GetSource(text) is ImagePattern && !Paints.IsFull)
+        {
+            color = AddPaint(content, text, transform, run.Count - index - 1);
         }
     }
 

@@ -1,11 +1,14 @@
 // The colors of paints that are not one color. Who includes this file includes Shared.glsl first.
 #include "Srgb.glsl"
+#include "Shadow.glsl"
 
 // The kind of a paint: the lowest 8 bits of its flags.
 const uint PaintLinearGradient = 0;
 const uint PaintLinearStops = 1;
 const uint PaintRadialStops = 2;
 const uint PaintSweepStops = 3;
+const uint PaintShadow = 4;
+const uint PaintInnerShadow = 5;
 
 // What is outside of a gradient: the next 4 bits.
 const uint SpreadPad = 0;
@@ -32,8 +35,8 @@ struct Paint
     vec2 Offset; // What the matrix adds
     uint Flags;
     uint FirstStop;
-    vec4 Start;  // The first color in its space, multiplied by its alpha. With stops, the numbers of the geometry
-    vec4 End;    // The last color. With stops, their number
+    vec4 Start;  // The first color in its space, multiplied by its alpha. With stops, the numbers of the geometry. For a shadow, what the target gets
+    vec4 End;    // The last color. With stops, their number. For a shadow, half of its size
 };
 
 struct GradientStop
@@ -185,12 +188,21 @@ vec4 GetColorOfStops(uint first, uint count, float place, out bool isChanging)
     return mix(from.Color, to.Color, (place - from.Offset) / (to.Offset - from.Offset));
 }
 
+// Whether a paint of the frame is a shadow. The code for it would make gradients and images slower.
+layout(constant_id = 3) const bool HasShadows = true;
+
 // The color of the pixel, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes. Only in a fragment shader.
 vec4 GetColorOfPaint(Paint paint, out bool isChanging)
 {
     isChanging = false;
     vec2 position = mat2(paint.Matrix.xy, paint.Matrix.zw) * gl_FragCoord.xy + paint.Offset;
     uint kind = paint.Flags & 0xFFu, spread = (paint.Flags >> 8) & 0xFu;
+    if (HasShadows && kind >= PaintShadow)
+    {
+        float share = GetShadow(position, paint.End.xy, Stops[paint.FirstStop].Color, Stops[paint.FirstStop + 1].Color);
+        isChanging = share > 0 && share < 1;
+        return paint.Start * (kind == PaintInnerShadow ? 1 - share : share);
+    }
     float place = position.x;
     if (kind == PaintLinearGradient)
     {

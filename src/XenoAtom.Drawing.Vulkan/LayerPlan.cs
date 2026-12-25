@@ -244,6 +244,17 @@ internal sealed class LayerPlan
         (cells.Run, cells.Draw) = (_runs.Count - 1, drawCount);
     }
 
+    /// <summary>
+    /// Gets whether something was drawn into the last layer that has begun, and not only into a layer in it that is not shown. Without it, its page
+    /// can have no texture, so it must not be shown.
+    /// </summary>
+    /// <param name="draw">The number of draws until now.</param>
+    public bool HasDraws(int draw)
+    {
+        ref readonly var segment = ref GetSegment(Level);
+        return segment.HasDraws || segment.HasDrawsBefore || _runs[_runs.Count - 1].FirstDraw < draw;
+    }
+
     /// <summary>Gets a number for the uses of a layer or of a shape: one that no other has, also if it is in this layer.</summary>
     public int AddGroup() => _groupCount++;
 
@@ -289,7 +300,6 @@ internal sealed class LayerPlan
     }
 
     /// <summary>Ends the last layer that has begun. What is drawn next goes into what is around it.</summary>
-    /// <remarks>Its page only has a texture if something was drawn into the layer itself. Otherwise it must not be shown.</remarks>
     /// <param name="draw">The number of draws until now.</param>
     public void EndLayer(int draw)
     {
@@ -298,7 +308,7 @@ internal sealed class LayerPlan
         _segments[segment].Reader = reader;
         End(segment);
         _segments[reader].Chain = Math.Max(_segments[reader].Chain, _segments[segment].Chain + 1);
-        _runs.Add(new() { FirstDraw = draw, Segment = reader });
+        AddRun(draw, reader);
     }
 
     /// <summary>Finds the passes, when all layers have ended.</summary>
@@ -315,11 +325,7 @@ internal sealed class LayerPlan
             return;
         }
         End(_open.RemoveLast());
-        for (var i = 0; i < _runs.Count; i++)
-        {
-            var range = GetRange(i, drawCount);
-            _segments[_runs[i].Segment].HasDraws |= range.First < range.End;
-        }
+        EndRun(drawCount);
         SetTimes();
         AddPasses();
         AddRanges(drawCount);
@@ -375,7 +381,22 @@ internal sealed class LayerPlan
     {
         _longestChain = Math.Max(_longestChain, chain + level);
         _segments.Add(new() { Page = page, HasSamples = hasSamples, Chain = chain, FirstRun = _runs.Count, Reader = -1, Pass = -1 });
-        _runs.Add(new() { FirstDraw = draw, Segment = _segments.Count - 1 });
+        AddRun(draw, _segments.Count - 1);
+    }
+
+    private void AddRun(int draw, int segment)
+    {
+        EndRun(draw);
+        _runs.Add(new() { FirstDraw = draw, Segment = segment });
+    }
+
+    // Only the last run can still get draws.
+    private void EndRun(int draw)
+    {
+        if (_runs.Count > 0 && _runs[_runs.Count - 1] is var run && run.FirstDraw < draw)
+        {
+            _segments[run.Segment].HasDraws = true;
+        }
     }
 
     private void End(int segment)
@@ -395,12 +416,13 @@ internal sealed class LayerPlan
         {
             _chainOfEndedPages = _endedChain;
         }
+        var last = _open[level];
         _open[level] = _segments.Count;
         AddSegment(segment.Page, draw, hasSamples, (endsPages ? _endedChain : segment.Chain) + 1, level);
+        GetSegment(level).HasDrawsBefore = _segments[last].HasDraws || _segments[last].HasDrawsBefore;
         if (level < Level)
         {
-            // The layers in it go on
-            _runs.Add(new() { FirstDraw = draw, Segment = _open[Level] });
+            AddRun(draw, _open[Level]); // The layers in it go on
         }
     }
 
@@ -560,6 +582,9 @@ internal sealed class LayerPlan
         public bool EndsPages;
 
         public bool HasDraws;
+
+        /// <summary>Whether an earlier segment of the same layer has draws.</summary>
+        public bool HasDrawsBefore;
 
         /// <summary>How many times there are after it.</summary>
         public int Time;

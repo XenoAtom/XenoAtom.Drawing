@@ -147,7 +147,7 @@ internal sealed class SeamlessMapScene : Scene
 
     public override string Name => "Seamless map";
 
-    public override string MissingInSkia => "Skia draws this without joined edges";
+    public override string MissingInSkia => "Skia draws this with seams";
 
     public override void Load(SceneCanvas canvas) => _map.Load(canvas);
 

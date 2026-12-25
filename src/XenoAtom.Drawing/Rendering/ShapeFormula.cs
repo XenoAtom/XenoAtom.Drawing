@@ -158,28 +158,35 @@ internal struct ShapeFormula
             Inner = GetInner(position, reachX - insetX, reachY - insetY, radiusX, radiusY);
         }
         return true;
+    }
 
+    /// <summary>Gets a large rectangle in a rounded one.</summary>
+    /// <param name="center">The middle of both.</param>
+    /// <param name="reachX">Half the width of the rounded one.</param>
+    /// <param name="reachY">Half its height.</param>
+    /// <param name="radiusX">The largest radius of its corners.</param>
+    /// <param name="radiusY"><inheritdoc cref="GetInner" path="/param[@name='radiusX']"/></param>
+    /// <returns>The rectangle, or an empty one if there is none.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static RectF64 GetInner(PointF64 center, double reachX, double reachY, double radiusX, double radiusY)
+    {
         // The largest of three rectangles: from the left to the right between the corners, from the top to the bottom between them, and the one
         // that touches the corners in the middle of their curves.
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static RectF64 GetInner(PointF64 center, double reachX, double reachY, double radiusX, double radiusY)
+        const double cut = 0.293; // A little more than 1 - sqrt(0.5)
+        double wide = reachX * (reachY - radiusY), high = (reachX - radiusX) * reachY, middle = (reachX - radiusX * cut) * (reachY - radiusY * cut);
+        if (middle > wide && middle > high)
         {
-            const double cut = 0.293; // A little more than 1 - sqrt(0.5)
-            double wide = reachX * (reachY - radiusY), high = (reachX - radiusX) * reachY, middle = (reachX - radiusX * cut) * (reachY - radiusY * cut);
-            if (middle > wide && middle > high)
-            {
-                (reachX, reachY) = (reachX - radiusX * cut, reachY - radiusY * cut);
-            }
-            else if (wide > high)
-            {
-                reachY -= radiusY;
-            }
-            else
-            {
-                reachX -= radiusX;
-            }
-            return reachX > 0 && reachY > 0 ? new(center.X - reachX, center.Y - reachY, center.X + reachX, center.Y + reachY) : default;
+            (reachX, reachY) = (reachX - radiusX * cut, reachY - radiusY * cut);
         }
+        else if (wide > high)
+        {
+            reachY -= radiusY;
+        }
+        else
+        {
+            reachX -= radiusX;
+        }
+        return reachX > 0 && reachY > 0 ? new(center.X - reachX, center.Y - reachY, center.X + reachX, center.Y + reachY) : default;
     }
 
     // The radii of the four corners, in the order of the shader.

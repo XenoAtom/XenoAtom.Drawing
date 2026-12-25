@@ -516,9 +516,9 @@ public sealed partial class PictureRecorder : ITextTarget
         AddSize(rect.BottomRightRadius);
         AddSize(rect.BottomLeftRadius);
         return PictureCommandKind.RoundedRect;
-
-        void AddSize(SizeF64 size) => AddNumbers([size.Width, size.Height]);
     }
+
+    private void AddSize(SizeF64 size) => AddNumbers([size.Width, size.Height]);
 
     private int AddNumbers(RectF64 rect) => AddNumbers([rect.Left, rect.Top, rect.Right, rect.Bottom]);
 
