@@ -47,7 +47,7 @@ Batch kernels, as overloads beside the methods for one value: `Matrix3x2F64.Tran
 
 ## The study of the layouts
 
-`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The CI runs it on Windows and Linux (summary of the job `values`).
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The numbers for x64 are from one run of the CI, on shared and noisy machines: there, the machine code is the proof. The CI no longer runs the study, only the tests of the machine code.
 
 Nanoseconds per operation, .NET 11, as ARM64 (M4 Pro) / x64 System V / x64 Windows (both on machines of GitHub):
 
@@ -79,7 +79,7 @@ What the machine code says:
 - **Two `double` stay in two registers** through every call on ARM64 and System V: `PointF64` has them. Two calls in a row cost 4.0 and 6.5 ns, with a vector 10.5 and 23.3 ns. Windows passes both by reference: 25.3 and 20.3 ns. Loops over arrays are faster with a vector, and the batch kernels are for them.
 - **`Vector2` for `PointF32`** instead of the two `float` of the first idea: two `float` share one register in System V, and the JIT takes them apart and puts them together through the stack. Only calls on ARM64 are slower.
 - **One `Vector256` for a rectangle** is the best in loops on x64, but reading an edge costs 12 ns on Linux instead of 3 ns, and ARM64 and x64 without AVX keep it in memory.
-- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (3.0 to 4.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API.
+- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (3.0 to 4.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API. A product that spreads the numbers with a shuffle takes 30 instead of 36 instructions with AVX, but up to 17 more over arrays without it, which is what NativeAOT gives by default. On ARM64 both take the same time, so the simple one stays.
 - `Math.Max` and `Vector128.Max` cost about nine instructions on x64 because of NaN. `MaxNative` costs one or two, but the platforms disagree about NaN: it is used only where NaN is excluded before.
 - A method that is not inlined and gets `this` by address keeps the value in memory in the whole method that calls it. So `ToString`, `Equals(object)` and similar ones are inlined shells that pass the value on.
 
@@ -116,6 +116,8 @@ Many points at once, nanoseconds for all of them, with a loop over the method fo
 | `Transform` to `float`, scale and translation | 3.5 | 203 | | |
 | `Transform` to `float`, rotation | 4.1 | 323 | 8.2 | 698 |
 | `RectF64.FromPoints` | 3.7 | 248 | 5.0 | 465 |
+
+The short way for a translation saves one multiplication: 15 to 17 % of the time to `float` in three runs with 1000 points, and nothing that repeats to `double`. The renderer needs `float`, so it stays.
 
 The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
 
