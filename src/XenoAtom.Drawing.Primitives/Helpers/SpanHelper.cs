@@ -20,15 +20,35 @@ internal static class SpanHelper
         {
             ThrowTooShort();
         }
-
-        // Spans of bytes would do it too, but they end at 2 GB: a large image with linear colors has more. A distance below zero is a huge one here.
-        var distance = (nuint)Unsafe.ByteOffset(ref Unsafe.As<TSource, byte>(ref MemoryMarshal.GetReference(source)), ref Unsafe.As<TResult, byte>(ref MemoryMarshal.GetReference(result)));
-        var isInSource = distance < (nuint)source.Length * (nuint)Unsafe.SizeOf<TSource>();
-        var isSourceInResult = (nuint)0 - distance < (nuint)result.Length * (nuint)Unsafe.SizeOf<TResult>();
-        if ((isInSource || isSourceInResult) && !source.IsEmpty)
+        if (Overlap(source, result, out _))
         {
             ThrowOverlap();
         }
+    }
+
+    /// <summary>Checks a result with values of the type of the source: it is long enough, and starts at the same byte or shares none with it.</summary>
+    /// <exception cref="ArgumentException">The result is too short, or overlaps with the source at another place.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void CheckSameOrOther<T>(ReadOnlySpan<T> source, Span<T> result) where T : unmanaged
+    {
+        if (result.Length < source.Length)
+        {
+            ThrowTooShort();
+        }
+        if (Overlap(source, result, out var distance) && distance != 0)
+        {
+            ThrowOverlap();
+        }
+    }
+
+    // Spans of bytes would do it too, but they end at 2 GB: a large image with linear colors has more. A distance below zero is a huge one here.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool Overlap<TSource, TResult>(ReadOnlySpan<TSource> source, Span<TResult> result, out nuint distance) where TSource : unmanaged where TResult : unmanaged
+    {
+        distance = (nuint)Unsafe.ByteOffset(ref Unsafe.As<TSource, byte>(ref MemoryMarshal.GetReference(source)), ref Unsafe.As<TResult, byte>(ref MemoryMarshal.GetReference(result)));
+        var isInSource = distance < (nuint)source.Length * (nuint)Unsafe.SizeOf<TSource>();
+        var isSourceInResult = (nuint)0 - distance < (nuint)result.Length * (nuint)Unsafe.SizeOf<TResult>();
+        return (isInSource || isSourceInResult) && !source.IsEmpty;
     }
 
     [DoesNotReturn]

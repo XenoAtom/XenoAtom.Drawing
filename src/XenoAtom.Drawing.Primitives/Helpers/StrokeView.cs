@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Helpers;
@@ -133,6 +134,7 @@ internal struct StrokeView
         Clip(start.Y, end.Y, _reached.Top, _reached.Bottom, ref first, ref last);
         return first < last ? (first, last) : (1, 1);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void Clip(double start, double end, double least, double largest, ref double first, ref double last)
         {
             var way = end - start;
@@ -150,6 +152,7 @@ internal struct StrokeView
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly bool IsHidden(Vector128<double> min, Vector128<double> max)
         => Vector128.LessThanAny(max, Vector128.Create(_reached.Left, _reached.Top)) || Vector128.GreaterThanAny(min, Vector128.Create(_reached.Right, _reached.Bottom));
 }
