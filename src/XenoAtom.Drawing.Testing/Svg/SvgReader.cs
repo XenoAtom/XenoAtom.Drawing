@@ -12,7 +12,7 @@ internal sealed class SvgReader
     public static readonly XNamespace Namespace = "http://www.w3.org/2000/svg";
     private static readonly XNamespace s_link = "http://www.w3.org/1999/xlink";
     private static readonly HashSet<string> s_shapes = ["rect", "circle", "ellipse", "line", "polyline", "polygon", "path"];
-    private static readonly HashSet<string> s_graphics = [.. s_shapes, "a", "g", "image", "svg", "switch", "text", "use"];
+    private static readonly HashSet<string> s_graphics = [.. s_shapes, "a", "foreignObject", "g", "image", "svg", "switch", "text", "use"];
 
     private readonly XElement _root;
     private readonly SvgStyleSheet _sheet;
@@ -96,6 +96,11 @@ internal sealed class SvgReader
         var origin = style.Get("transform-origin", initialOrigin, (string text, SvgStyle style, out SizeF64 origin) =>
         {
             var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0)
+            {
+                origin = default;
+                return false;
+            }
             var isTurned = words is ["top" or "bottom", ..] or [_, "left" or "right"];
             var (isX, x) = Get(isTurned ? words.Length > 1 ? words[1] : "center" : words[0], viewport.Width);
             var (isY, y) = Get(isTurned ? words[0] : words.Length > 1 ? words[1] : "center", viewport.Height);
@@ -158,7 +163,7 @@ internal sealed class SvgReader
                 case "image":
                     image = ReadImage(element, style, viewport, out imageRect, out imageTransform);
                     break;
-                case "text":
+                case "foreignObject" or "text":
                     throw new SvgNotSupportedException(name);
                 default:
                     path = ReadShape(element, style, viewport);
@@ -350,5 +355,5 @@ internal sealed class SvgReader
     /// <summary>Gets whether an element is for a program without extensions, whose user reads British and American English.</summary>
     private static bool Passes(XElement element)
         => element.Attribute("requiredExtensions") is null
-           && ((string?)element.Attribute("systemLanguage") is not { } languages || languages.Split(',').Any(language => language.Trim() == "en" || language.Trim().StartsWith("en-")));
+           && ((string?)element.Attribute("systemLanguage") is not { } languages || languages.Split(',').Any(language => (language.Trim() + "-").StartsWith("en-", StringComparison.OrdinalIgnoreCase)));
 }

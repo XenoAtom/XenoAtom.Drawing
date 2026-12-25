@@ -1,8 +1,11 @@
 # The files whose pictures are not the ones of resvg, and why. One line per file: name, how much differs (one pixel, mean square, mean: see SvgComparison), what differs,
 # and which side the specification supports.
-paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.823 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: `none` is a value, so nothing is taken from there.
+paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.823 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
+paint-servers/linearGradient/invalid-coordinates-via-href: 0.99 0.823 0.000: resvg takes the end of the other gradient. SVG 2 supports us: the attributes are there, with wrong values, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.903 0.854: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/linearGradient/invalid-gradientTransform-via-href: 0.99 0.823 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
 paint-servers/pattern/invalid-patternTransform: 0.99 0.841 0.691: resvg ignores a matrix without an inverse, we paint nothing. SVG 2 does not say.
+paint-servers/pattern/invalid-patternTransform-via-href: 0.99 0.862 0.001: resvg takes the matrix of the other pattern. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
 paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent: 0.58 0.221 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
 paint-servers/pattern/with-x-and-y: 0.63 0.215 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
 paint-servers/radialGradient/fr=0.5: 0.99 0.947 0.885: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.

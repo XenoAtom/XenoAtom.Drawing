@@ -120,7 +120,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         bool TryParseLength(string text, SvgStyle style, out double value) => SvgText.TryParseLength(text, style.FontSize, whole, out value);
         var dashes = style.Get("stroke-dasharray", [], (string text, SvgStyle style, out double[] values) =>
         {
-            var parts = text.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            var parts = text.Trim() == "none" ? [] : text.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             values = new double[parts.Length];
             for (var i = 0; i < parts.Length; i++)
             {
@@ -150,7 +150,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
                 "miter" => LineJoin.Miter,
                 var other => throw new SvgNotSupportedException($"the join '{other}'"),
             },
-            MiterLimit = style.Get("stroke-miterlimit", 4.0, (string text, SvgStyle style, out double value) => SvgText.TryParseNumber(text, style, out value) && value >= 1),
+            MiterLimit = style.Get("stroke-miterlimit", 4.0, (string text, SvgStyle style, out double value) => SvgText.TryParseNumber(text, style, out value) && value >= 0),
             Dashes = dashes,
             DashOffset = offset,
         };

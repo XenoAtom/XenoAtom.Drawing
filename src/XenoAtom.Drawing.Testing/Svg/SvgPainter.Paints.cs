@@ -37,6 +37,10 @@ internal sealed partial class SvgPainter
                 value.Link = id;
                 text = rest == "" ? "none" : rest;
             }
+            else if (text.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SvgNotSupportedException("a paint in another file");
+            }
             if (text == "none")
             {
                 return true;
@@ -128,7 +132,7 @@ internal sealed partial class SvgPainter
         return [.. result];
     }
 
-    /// <summary>Gets an attribute from the first element that has a valid one.</summary>
+    /// <summary>Gets an attribute from the first element that has it. A wrong value is as none, but the other elements do not count then.</summary>
     private static T? GetFirst<T>(IReadOnlyList<XElement> chain, string name, Func<string, T?> parse)
-        => chain.Select(element => element.Attribute(name)).OfType<XAttribute>().Select(attribute => parse(attribute.Value)).FirstOrDefault(value => value is not null);
+        => chain.Select(element => element.Attribute(name)).OfType<XAttribute>().FirstOrDefault() is { } attribute ? parse(attribute.Value) : default;
 }
