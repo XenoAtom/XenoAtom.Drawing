@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>The space in which the outline of a stroke is made.</summary>
@@ -90,14 +92,18 @@ internal struct StrokeSpace
     }
 
     /// <summary>Gives a direction the length 1, also a tiny one whose square is 0.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF64 Normalize(SizeF64 direction)
     {
         var length2 = direction.LengthSquared;
-        if (length2 < 1e-300)
-        {
-            direction /= Math.Max(Math.Abs(direction.Width), Math.Abs(direction.Height));
-            length2 = direction.LengthSquared;
-        }
-        return direction * (1 / Math.Sqrt(length2));
+        return length2 < 1e-300 ? NormalizeTiny(direction) : direction * (1 / Math.Sqrt(length2));
+    }
+
+    // The longer side becomes 1 first, so that the square is not 0.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static SizeF64 NormalizeTiny(SizeF64 direction)
+    {
+        direction /= Math.Max(Math.Abs(direction.Width), Math.Abs(direction.Height));
+        return direction * (1 / Math.Sqrt(direction.LengthSquared));
     }
 }

@@ -10,6 +10,10 @@ using System.Runtime.Intrinsics.Arm;
 namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>Loops over many points. Vectors of all sizes, and no vectors at all, give the same numbers. Only the sign of a zero in the bounds can differ.</summary>
+/// <remarks>
+/// The loops are always inlined into the method of the matrix. Most calls have a few points, and take as long for each call on the way. A
+/// profile tells the JIT so, but NativeAOT has none.
+/// </remarks>
 internal static class PointKernels
 {
     /// <summary>What a loop does with each point. It is a struct, so that the JIT makes a loop of its own for each one.</summary>
@@ -61,6 +65,7 @@ internal static class PointKernels
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transform(in Matrix3x2F64 matrix, ReadOnlySpan<PointF64> points, Span<PointF64> result)
     {
         ref var source = ref Unsafe.As<PointF64, double>(ref MemoryMarshal.GetReference(points));
@@ -80,6 +85,7 @@ internal static class PointKernels
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transform(in Matrix3x2F64 matrix, ReadOnlySpan<PointF64> points, Span<PointF32> result)
     {
         ref var source = ref Unsafe.As<PointF64, double>(ref MemoryMarshal.GetReference(points));
@@ -99,6 +105,7 @@ internal static class PointKernels
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Transform<T>(T transform, ref double source, ref double destination, nuint length) where T : struct, ITransform
     {
         nuint i = 0;
@@ -133,6 +140,7 @@ internal static class PointKernels
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Transform<T>(T transform, ref double source, ref float destination, nuint length) where T : struct, ITransform
     {
         nuint i = 0;

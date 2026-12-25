@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>Finds places on a segment by their distance from its start. A place is a parameter from 0 to 1.</summary>
@@ -75,6 +77,7 @@ internal ref struct StrokeRuler
     }
 
     /// <summary>Gets a length, also in units that are so large or so small that a square has no place in a double.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double LengthOf(SizeF64 way)
     {
         var length2 = way.LengthSquared;

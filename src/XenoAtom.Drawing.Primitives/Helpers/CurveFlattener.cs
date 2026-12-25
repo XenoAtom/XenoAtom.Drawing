@@ -22,6 +22,10 @@ namespace XenoAtom.Drawing.Helpers;
 /// 2. Its part across the line is small enough, and along the line the curve never goes back. This needs fewer lines, because the part along
 /// the line does no harm. The steps follow the density of the bend, and each line is checked. One that fails is divided.
 /// </para>
+/// <para>
+/// All that a short curve needs is always inlined, because NativeAOT has no profile that tells it. With four calls for each curve, text took
+/// twice as long. What only long curves or extreme sizes need stays a call.
+/// </para>
 /// </remarks>
 internal readonly struct CurveFlattener
 {
@@ -39,6 +43,7 @@ internal readonly struct CurveFlattener
     private readonly PointF64 _end;
 
     // The polynomial of a cubic curve. That of a quadratic one has no third power.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CurveFlattener(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
     {
         SizeF64 bend0 = (p0 - p1) + (p2 - p1), bend1 = (p1 - p2) + (p3 - p2);
@@ -49,6 +54,7 @@ internal readonly struct CurveFlattener
         _end = p3;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CurveFlattener(PointF64 p0, PointF64 p1, PointF64 p2)
     {
         (_x0, _y0) = p0;
@@ -59,25 +65,33 @@ internal readonly struct CurveFlattener
 
     /// <summary>Gets how many equal steps are always enough, as a number with digits after the point.</summary>
     /// <returns>The number. It is 0 for a curve whose bend is too large to compute.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double GetStepCount(double tolerance)
     {
         // The second derivative at both ends.
         double ax = 2 * _x2, ay = 2 * _y2, bx = ax + 6 * _x3, by = ay + 6 * _y3;
         if (tolerance is < 1e-60 or > 1e60)
         {
-            // The square of such a length can be infinite, or 0.
-            var magnitude = Math.Max(double.Hypot(ax, ay), double.Hypot(bx, by));
-            if (tolerance > 1e290 && !(double.IsFinite(magnitude) && double.IsFinite(_x1) && double.IsFinite(_y1)))
-            {
-                // Even the numbers of the curve are infinite. Its halves have smaller ones.
-                return MaxLineCount + 1;
-            }
-            var ratio = magnitude / tolerance;
-            return ratio <= 1e150 ? Math.Max(1, Math.Sqrt(ratio / 8)) : 0;
+            return GetStepCountOfExtremeSize(tolerance);
         }
         var bend = Math.Max(ax * ax + ay * ay, bx * bx + by * by);
         var steps = bend / (64 * tolerance * tolerance);
         return steps <= 1 ? 1 : steps <= double.MaxValue ? Math.Sqrt(Math.Sqrt(steps)) : 0;
+    }
+
+    // The square of such a length can be infinite, or 0.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private double GetStepCountOfExtremeSize(double tolerance)
+    {
+        double ax = 2 * _x2, ay = 2 * _y2, bx = ax + 6 * _x3, by = ay + 6 * _y3;
+        var magnitude = Math.Max(double.Hypot(ax, ay), double.Hypot(bx, by));
+        if (tolerance > 1e290 && !(double.IsFinite(magnitude) && double.IsFinite(_x1) && double.IsFinite(_y1)))
+        {
+            // Even the numbers of the curve are infinite. Its halves have smaller ones.
+            return MaxLineCount + 1;
+        }
+        var ratio = magnitude / tolerance;
+        return ratio <= 1e150 ? Math.Max(1, Math.Sqrt(ratio / 8)) : 0;
     }
 
     /// <summary>Writes the ends of the lines.</summary>
@@ -85,7 +99,7 @@ internal readonly struct CurveFlattener
     /// <param name="tolerance">The largest distance between the curve and its lines.</param>
     /// <param name="result">Where to write the points. It needs space for <paramref name="stepCount"/>.</param>
     /// <returns>The number of points. The last one is the end of the curve.</returns>
-    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int Flatten(int stepCount, double tolerance, Span<PointF64> result)
     {
         // To look at the bend takes fourth powers of lengths. Where these have no place in a double, equal steps are proven too.
@@ -114,6 +128,7 @@ internal readonly struct CurveFlattener
         return stepCount;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsLine(double tolerance)
     {
         double ax = 2 * _x2, ay = 2 * _y2;

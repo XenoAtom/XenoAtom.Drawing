@@ -101,6 +101,7 @@ public static class PathFlattener
         Flatten(builder.Verbs, builder.Points, matrix, tolerance, view, ref sink);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void CheckTolerance(double tolerance)
     {
         if (!(tolerance > 0 && tolerance <= double.MaxValue))
@@ -224,6 +225,7 @@ public static class PathFlattener
             _last = _buffer[_count - 1];
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddQuadratic<TSink>(ref TSink sink, PointF64 control, PointF64 end) where TSink : ILineSink, allows ref struct
         {
             var curve = new CurveFlattener(_last, control, end);
@@ -242,6 +244,7 @@ public static class PathFlattener
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddCubic<TSink>(ref TSink sink, PointF64 control1, PointF64 control2, PointF64 end) where TSink : ILineSink, allows ref struct
         {
             var curve = new CurveFlattener(_last, control1, control2, end);
@@ -256,6 +259,7 @@ public static class PathFlattener
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void AddCurve<TSink>(ref TSink sink, in CurveFlattener curve, double steps, double tolerance, PointF64 end) where TSink : ILineSink, allows ref struct
         {
             // A bend that is too large to compute has 0 steps, and becomes a line.

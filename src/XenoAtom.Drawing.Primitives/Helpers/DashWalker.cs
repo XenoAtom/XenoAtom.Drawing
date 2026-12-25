@@ -180,6 +180,7 @@ internal struct DashWalker
     private readonly ReadOnlySpan<double> Ends => _lists.DashEnds.AsSpan();
 
     // The end of a pattern is the start of the next one, to the last bit. Otherwise, a dash without a length between them would get one.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly double GetEnd(double pattern, int index)
     {
         var end = Ends[index];
@@ -211,6 +212,7 @@ internal struct DashWalker
         return least;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Advance()
     {
         if (++_index == Ends.Length)
