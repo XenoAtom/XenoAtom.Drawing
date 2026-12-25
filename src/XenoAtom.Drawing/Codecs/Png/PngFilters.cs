@@ -1,0 +1,451 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+namespace XenoAtom.Drawing.Codecs.Png;
+
+/// <summary>
+/// The five filters of PNG. A filter replaces each byte by its difference to what its neighbors suggest: the same byte of the pixel at the
+/// left, above, or both. Reading adds it again.
+/// </summary>
+internal static class PngFilters
+{
+    public const int None = 0;
+    public const int Sub = 1;
+    public const int Up = 2;
+    public const int Average = 3;
+    public const int Paeth = 4;
+    public const int Count = 5;
+
+    /// <summary>Gets the bytes of a row back.</summary>
+    /// <param name="filter">The number of the filter.</param>
+    /// <param name="row">The filtered bytes, which are replaced.</param>
+    /// <param name="above">The row above, already without its filter. All 0 for the first one.</param>
+    /// <param name="bytesPerPixel">The distance to the byte at the left: 1, 2, 3, 4, 6 or 8.</param>
+    /// <returns><c>false</c> if there is no such filter.</returns>
+    public static bool TryRemove(int filter, Span<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel)
+    {
+        // The methods below do not check it again.
+        above = above[..row.Length];
+        Debug.Assert(row.Length % bytesPerPixel == 0 && row.Length > 0);
+        switch (filter)
+        {
+            case None:
+                return true;
+            case Sub:
+                RemoveSub(row, bytesPerPixel);
+                return true;
+            case Up:
+                RemoveUp(row, above);
+                return true;
+            case Average:
+                RemoveAverage(row, above, bytesPerPixel);
+                return true;
+            case Paeth:
+                RemovePaeth(row, above, bytesPerPixel);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    internal static void RemoveUp(Span<byte> row, ReadOnlySpan<byte> above)
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        ref var b = ref MemoryMarshal.GetReference(above);
+        nuint i = 0, length = (nuint)row.Length;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            for (; i + 16 <= length; i += 16)
+            {
+                (Vector128.LoadUnsafe(ref x, i) + Vector128.LoadUnsafe(ref b, i)).StoreUnsafe(ref x, i);
+            }
+        }
+        for (; i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += Unsafe.Add(ref b, i);
+        }
+    }
+
+    internal static void RemoveSub(Span<byte> row, int bytesPerPixel)
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        nuint i = 0, length = (nuint)row.Length;
+        if (Vector128.IsHardwareAccelerated && bytesPerPixel is 1 or 2 or 4 or 8)
+        {
+            // Each byte is the sum of all before it. Within a vector, it takes one step for each doubling of the distance.
+            var last = Vector128<byte>.Zero;
+            var repeatLast = bytesPerPixel switch
+            {
+                1 => Vector128.Create((byte)15),
+                2 => Vector128.Create((ushort)(BitConverter.IsLittleEndian ? 0x0F0E : 0x0E0F)).AsByte(),
+                4 => Vector128.Create((byte)12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15),
+                _ => Vector128.Create((byte)8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15),
+            };
+            for (; i + 16 <= length; i += 16)
+            {
+                var value = Vector128.LoadUnsafe(ref x, i);
+                if (bytesPerPixel == 1)
+                {
+                    value += Vector128.Shuffle(value, Vector128.Create((byte)255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14));
+                }
+                if (bytesPerPixel <= 2)
+                {
+                    value += Vector128.Shuffle(value, Vector128.Create((byte)255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13));
+                }
+                if (bytesPerPixel <= 4)
+                {
+                    value += Vector128.Shuffle(value, Vector128.Create((byte)255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11));
+                }
+                value += Vector128.Shuffle(value, Vector128.Create((byte)255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7));
+                value += last;
+                value.StoreUnsafe(ref x, i);
+                last = Vector128.Shuffle(value, repeatLast);
+            }
+        }
+
+        var distance = (nuint)bytesPerPixel;
+        for (i = Math.Max(i, distance); i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += Unsafe.Add(ref x, i - distance);
+        }
+    }
+
+    internal static void RemoveAverage(Span<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel)
+    {
+        switch (bytesPerPixel)
+        {
+            case 1:
+                RemoveAverage<Bytes1>(row, above);
+                break;
+            case 2:
+                RemoveAverage<Bytes2>(row, above);
+                break;
+            case 3:
+                RemoveAverage<Bytes3>(row, above);
+                break;
+            case 4:
+                RemoveAverage<Bytes4>(row, above);
+                break;
+            case 6:
+                RemoveAverage<Bytes6>(row, above);
+                break;
+            default:
+                RemoveAverage<Bytes8>(row, above);
+                break;
+        }
+    }
+
+    internal static void RemovePaeth(Span<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel)
+    {
+        switch (bytesPerPixel)
+        {
+            case 1:
+                RemovePaeth<Bytes1>(row, above);
+                break;
+            case 2:
+                RemovePaeth<Bytes2>(row, above);
+                break;
+            case 3:
+                RemovePaeth<Bytes3>(row, above);
+                break;
+            case 4:
+                RemovePaeth<Bytes4>(row, above);
+                break;
+            case 6:
+                RemovePaeth<Bytes6>(row, above);
+                break;
+            default:
+                RemovePaeth<Bytes8>(row, above);
+                break;
+        }
+    }
+
+    // Each pixel needs the one at its left, so a vector holds one pixel.
+    private static void RemoveAverage<TPixel>(Span<byte> row, ReadOnlySpan<byte> above) where TPixel : struct, IPixelBytes
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        ref var b = ref MemoryMarshal.GetReference(above);
+        nuint i = 0, length = (nuint)row.Length;
+        var distance = (nuint)TPixel.Count;
+        if (Vector128.IsHardwareAccelerated && TPixel.Count > 2)
+        {
+            var left = Vector128<byte>.Zero;
+            for (; i + (nuint)TPixel.LoadCount <= length; i += distance)
+            {
+                var up = TPixel.Load(ref Unsafe.Add(ref b, i));
+
+                // The half of the sum, rounded down, without a ninth bit.
+                var average = (left & up) + ((left ^ up) >>> 1);
+                left = TPixel.Load(ref Unsafe.Add(ref x, i)) + average;
+                TPixel.Store(left, ref Unsafe.Add(ref x, i));
+            }
+        }
+
+        for (; i < distance && i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += (byte)(Unsafe.Add(ref b, i) >> 1);
+        }
+        for (; i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += (byte)((Unsafe.Add(ref x, i - distance) + Unsafe.Add(ref b, i)) >> 1);
+        }
+    }
+
+    private static void RemovePaeth<TPixel>(Span<byte> row, ReadOnlySpan<byte> above) where TPixel : struct, IPixelBytes
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        ref var b = ref MemoryMarshal.GetReference(above);
+        nuint i = 0, length = (nuint)row.Length;
+        var distance = (nuint)TPixel.Count;
+        if (Vector128.IsHardwareAccelerated && TPixel.Count > 2)
+        {
+            Vector128<short> left = default, upLeft = default;
+            for (; i + (nuint)TPixel.LoadCount <= length; i += distance)
+            {
+                var up = Vector128.WidenLower(TPixel.Load(ref Unsafe.Add(ref b, i))).AsInt16();
+
+                var nearest = GetPaeth(left, up, upLeft);
+                var value = TPixel.Load(ref Unsafe.Add(ref x, i)) + Vector128.Narrow(nearest.AsUInt16(), nearest.AsUInt16());
+                TPixel.Store(value, ref Unsafe.Add(ref x, i));
+                left = Vector128.WidenLower(value).AsInt16();
+                upLeft = up;
+            }
+        }
+
+        for (; i < distance && i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += Unsafe.Add(ref b, i);
+        }
+        for (; i < length; i++)
+        {
+            Unsafe.Add(ref x, i) += GetPaeth(Unsafe.Add(ref x, i - distance), Unsafe.Add(ref b, i), Unsafe.Add(ref b, i - distance));
+        }
+    }
+
+    /// <summary>Gets the one of three neighbors that is the nearest to left + up - upLeft.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static byte GetPaeth(int left, int up, int upLeft)
+    {
+        var distanceLeft = Math.Abs(up - upLeft);
+        var distanceUp = Math.Abs(left - upLeft);
+        var distanceUpLeft = Math.Abs(left + up - 2 * upLeft);
+        return (byte)(distanceLeft <= distanceUp && distanceLeft <= distanceUpLeft ? left : distanceUp <= distanceUpLeft ? up : upLeft);
+    }
+
+    /// <summary>Filters a row, and tells how well it will compress.</summary>
+    /// <param name="filter">The number of the filter.</param>
+    /// <param name="row">The bytes of the row.</param>
+    /// <param name="above">The bytes of the row above. All 0 for the first one.</param>
+    /// <param name="bytesPerPixel">The distance to the byte at the left.</param>
+    /// <param name="result">The filtered bytes, as many as the row has.</param>
+    /// <returns>The sum of the distances of all results from 0. The row with the smallest one usually compresses the best.</returns>
+    public static long Apply(int filter, ReadOnlySpan<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel, Span<byte> result)
+    {
+        above = above[..row.Length];
+        result = result[..row.Length];
+        return filter switch
+        {
+            None => Apply<NoGuess>(row, above, bytesPerPixel, result),
+            Sub => Apply<GuessLeft>(row, above, bytesPerPixel, result),
+            Up => Apply<GuessUp>(row, above, bytesPerPixel, result),
+            Average => Apply<GuessAverage>(row, above, bytesPerPixel, result),
+            _ => Apply<GuessPaeth>(row, above, bytesPerPixel, result),
+        };
+    }
+
+    private static long Apply<TGuess>(ReadOnlySpan<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel, Span<byte> result) where TGuess : struct, IGuess
+    {
+        var sum = 0L;
+        var i = 0;
+
+        // The first pixel has only 0 at its left.
+        for (; i < bytesPerPixel && i < row.Length; i++)
+        {
+            var value = (byte)(row[i] - TGuess.Get(0, above[i], 0));
+            result[i] = value;
+            sum += Math.Abs((int)(sbyte)value);
+        }
+
+        if (Vector128.IsHardwareAccelerated)
+        {
+            ref var x = ref MemoryMarshal.GetReference(row);
+            ref var b = ref MemoryMarshal.GetReference(above);
+            ref var to = ref MemoryMarshal.GetReference(result);
+            while (i + 16 <= row.Length)
+            {
+                // Two bytes of up to 128 are added each time, so 16 bits are enough for 255 times.
+                var sums = Vector128<ushort>.Zero;
+                for (var count = 0; count < 255 && i + 16 <= row.Length; count++, i += 16)
+                {
+                    var left = Vector128.LoadUnsafe(ref x, (nuint)(i - bytesPerPixel));
+                    var up = Vector128.LoadUnsafe(ref b, (nuint)i);
+                    var upLeft = Vector128.LoadUnsafe(ref b, (nuint)(i - bytesPerPixel));
+                    var value = Vector128.LoadUnsafe(ref x, (nuint)i) - TGuess.Get(left, up, upLeft);
+                    value.StoreUnsafe(ref to, (nuint)i);
+                    var distance = Vector128.Abs(value.AsSByte()).AsByte();
+                    sums += Vector128.WidenLower(distance) + Vector128.WidenUpper(distance);
+                }
+                sum += Vector128.Sum(Vector128.WidenLower(sums) + Vector128.WidenUpper(sums));
+            }
+        }
+
+        for (; i < row.Length; i++)
+        {
+            var value = (byte)(row[i] - TGuess.Get(row[i - bytesPerPixel], above[i], above[i - bytesPerPixel]));
+            result[i] = value;
+            sum += Math.Abs((int)(sbyte)value);
+        }
+        return sum;
+    }
+
+    /// <summary>What a filter subtracts.</summary>
+    private interface IGuess
+    {
+        static abstract byte Get(int left, int up, int upLeft);
+
+        static abstract Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft);
+    }
+
+    private readonly struct NoGuess : IGuess
+    {
+        public static byte Get(int left, int up, int upLeft) => 0;
+        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft) => Vector128<byte>.Zero;
+    }
+
+    private readonly struct GuessLeft : IGuess
+    {
+        public static byte Get(int left, int up, int upLeft) => (byte)left;
+        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft) => left;
+    }
+
+    private readonly struct GuessUp : IGuess
+    {
+        public static byte Get(int left, int up, int upLeft) => (byte)up;
+        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft) => up;
+    }
+
+    private readonly struct GuessAverage : IGuess
+    {
+        public static byte Get(int left, int up, int upLeft) => (byte)((left + up) >> 1);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft) => (left & up) + ((left ^ up) >>> 1);
+    }
+
+    private readonly struct GuessPaeth : IGuess
+    {
+        public static byte Get(int left, int up, int upLeft) => GetPaeth(left, up, upLeft);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft)
+            => Vector128.Narrow(
+                GetPaeth(Vector128.WidenLower(left).AsInt16(), Vector128.WidenLower(up).AsInt16(), Vector128.WidenLower(upLeft).AsInt16()).AsUInt16(),
+                GetPaeth(Vector128.WidenUpper(left).AsInt16(), Vector128.WidenUpper(up).AsInt16(), Vector128.WidenUpper(upLeft).AsInt16()).AsUInt16());
+    }
+
+    // left + up - upLeft is the guess. Takes the neighbor that is the nearest to it: left before up before upLeft.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> GetPaeth(Vector128<short> left, Vector128<short> up, Vector128<short> upLeft)
+    {
+        var distanceLeft = up - upLeft;
+        var distanceUp = left - upLeft;
+        var distanceUpLeft = Vector128.Abs(distanceLeft + distanceUp);
+        distanceLeft = Vector128.Abs(distanceLeft);
+        distanceUp = Vector128.Abs(distanceUp);
+        var smallest = Vector128.Min(distanceLeft, Vector128.Min(distanceUp, distanceUpLeft));
+        return Vector128.ConditionalSelect(Vector128.Equals(smallest, distanceLeft), left,
+            Vector128.ConditionalSelect(Vector128.Equals(smallest, distanceUp), up, upLeft));
+    }
+
+    /// <summary>The number of bytes of a pixel, as a constant for the JIT.</summary>
+    private interface IPixelBytes
+    {
+        static abstract int Count { get; }
+
+        /// <summary>Gets how many bytes <see cref="Load"/> reads. It can be more than the pixel has.</summary>
+        static abstract int LoadCount { get; }
+
+        static abstract Vector128<byte> Load(ref byte source);
+
+        /// <summary>Writes the bytes of the pixel, and no other ones: the next pixel is already there.</summary>
+        static abstract void Store(Vector128<byte> pixel, ref byte destination);
+    }
+
+    private readonly struct Bytes1 : IPixelBytes
+    {
+        public static int Count => 1;
+        public static int LoadCount => 1;
+        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalar(source);
+        public static void Store(Vector128<byte> pixel, ref byte destination) => destination = pixel.ToScalar();
+    }
+
+    private readonly struct Bytes2 : IPixelBytes
+    {
+        public static int Count => 2;
+        public static int LoadCount => 2;
+        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalar(Unsafe.ReadUnaligned<ushort>(ref source)).AsByte();
+        public static void Store(Vector128<byte> pixel, ref byte destination) => Unsafe.WriteUnaligned(ref destination, pixel.AsUInt16().ToScalar());
+    }
+
+    private readonly struct Bytes3 : IPixelBytes
+    {
+        public static int Count => 3;
+        public static int LoadCount => 4;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<uint>(ref source)).AsByte();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Store(Vector128<byte> pixel, ref byte destination)
+        {
+            Unsafe.WriteUnaligned(ref destination, pixel.AsUInt16().ToScalar());
+            Unsafe.Add(ref destination, 2) = pixel.GetElement(2);
+        }
+    }
+
+    private readonly struct Bytes4 : IPixelBytes
+    {
+        public static int Count => 4;
+        public static int LoadCount => 4;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<uint>(ref source)).AsByte();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Store(Vector128<byte> pixel, ref byte destination) => Unsafe.WriteUnaligned(ref destination, pixel.AsUInt32().ToScalar());
+    }
+
+    private readonly struct Bytes6 : IPixelBytes
+    {
+        public static int Count => 6;
+        public static int LoadCount => 8;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref source)).AsByte();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Store(Vector128<byte> pixel, ref byte destination)
+        {
+            Unsafe.WriteUnaligned(ref destination, pixel.AsUInt32().ToScalar());
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref destination, 4), pixel.AsUInt16().GetElement(2));
+        }
+    }
+
+    private readonly struct Bytes8 : IPixelBytes
+    {
+        public static int Count => 8;
+        public static int LoadCount => 8;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector128<byte> Load(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref source)).AsByte();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Store(Vector128<byte> pixel, ref byte destination) => Unsafe.WriteUnaligned(ref destination, pixel.AsUInt64().ToScalar());
+    }
+}

@@ -1,0 +1,231 @@
+using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using XenoAtom.Drawing.Tests.Codecs;
+
+namespace XenoAtom.Drawing.Tests.Bitmaps;
+
+[TestClass]
+public sealed class BitmapFileTests
+{
+    private static readonly Bitmap s_bitmap = TestImages.CreateSmooth(new Random(1), new(120, 80), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public async Task Files_KeepThePixels()
+    {
+        var folder = Directory.CreateTempSubdirectory("XenoAtom.Drawing.Tests").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "image.PNG");
+            s_bitmap.Save(path);
+            TestImages.AssertEqual(s_bitmap, Bitmap.Load(path));
+            Assert.AreEqual(s_bitmap.Size, BitmapInfo.Read(path).Size);
+
+            // The name does not matter for loading, nor for saving with options.
+            var other = Path.Combine(folder, "image.txt");
+            s_bitmap.Save(other, new PngEncodeOptions { CompressionLevel = 1 });
+            TestImages.AssertEqual(s_bitmap, await Bitmap.LoadAsync(other, TestContext.CancellationToken));
+            await s_bitmap.SaveAsync(path, TestContext.CancellationToken);
+            TestImages.AssertEqual(s_bitmap, await Bitmap.LoadAsync(path, new BitmapDecodeOptions(), TestContext.CancellationToken));
+            await s_bitmap.SaveAsync(other, PngEncodeOptions.Default, TestContext.CancellationToken);
+            TestImages.AssertEqual(s_bitmap, Bitmap.Load(other, new BitmapDecodeOptions()));
+
+            // When the format cannot be written, an existing file stays.
+            var before = File.ReadAllBytes(other);
+            Assert.ThrowsExactly<NotSupportedException>(() => s_bitmap.Save(other));
+            await Assert.ThrowsExactlyAsync<NotSupportedException>(() => s_bitmap.SaveAsync(other, TestContext.CancellationToken));
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(other));
+
+            Assert.ThrowsExactly<FileNotFoundException>(() => Bitmap.Load(Path.Combine(folder, "missing.png")));
+            await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => Bitmap.LoadAsync(Path.Combine(folder, "missing.png"), TestContext.CancellationToken));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Streams_StartAtTheirPosition()
+    {
+        var stream = new MemoryStream();
+        stream.WriteByte(42);
+        s_bitmap.Save(stream, PngEncodeOptions.Default);
+        stream.Position = 1;
+        TestImages.AssertEqual(s_bitmap, Bitmap.Load(stream));
+        Assert.AreEqual(stream.Length, stream.Position);
+        stream.Position = 1;
+        Assert.AreEqual(s_bitmap.Size, BitmapInfo.Read(stream).Size);
+
+        // One without a length, that gives a few bytes at a time.
+        var data = stream.ToArray()[1..];
+        TestImages.AssertEqual(s_bitmap, Bitmap.Load(new SlowStream(data, 7)));
+        TestImages.AssertEqual(s_bitmap, await Bitmap.LoadAsync(new SlowStream(data, 1000), TestContext.CancellationToken));
+        Assert.AreEqual(s_bitmap.Size, BitmapInfo.Read(new SlowStream(data, 5)).Size);
+
+        var copy = new MemoryStream();
+        await s_bitmap.SaveAsync(copy, PngEncodeOptions.Default, TestContext.CancellationToken);
+        CollectionAssert.AreEqual(data, copy.ToArray());
+        CollectionAssert.AreEqual(data, s_bitmap.Encode(PngEncodeOptions.Default));
+    }
+
+    [TestMethod]
+    public void Info_NeedsOnlyTheStart()
+    {
+        // A large chunk before the pixels, such as a profile, is read. What comes after it is not.
+        var file = PngTests.InsertChunk(s_bitmap.Encode(PngEncodeOptions.Default), "teSt"u8, new byte[100_000]);
+        var stream = new MemoryStream([.. file, .. new byte[1_000_000]]);
+        Assert.AreEqual(s_bitmap.Size, BitmapInfo.Read(stream).Size);
+        Assert.IsLessThan(400_000, stream.Position);
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => BitmapInfo.Read(new MemoryStream(file, 0, 90_000))).Error);
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => BitmapInfo.Read(file.AsSpan(0, 90_000))).Error);
+    }
+
+    [TestMethod]
+    public void UnknownFiles_AreRefused()
+    {
+        foreach (var data in new byte[][] { [], [1], [.. "Hello, this is no image."u8] })
+        {
+            Assert.AreEqual(BitmapDecodeError.UnknownFormat, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data)).Error);
+            Assert.AreEqual(BitmapDecodeError.UnknownFormat, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new MemoryStream(data))).Error);
+            Assert.AreEqual(BitmapDecodeError.UnknownFormat, Assert.ThrowsExactly<BitmapDecodeException>(() => BitmapInfo.Read(data)).Error);
+        }
+    }
+
+    [TestMethod]
+    public void Limits_RefuseBeforeMemoryIsAllocated()
+    {
+        var file = s_bitmap.Encode(PngEncodeOptions.Default);
+        TestImages.AssertEqual(s_bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = 120, MaxHeight = 80, MaxMemory = 120 * 80 * 4 }));
+        foreach (var options in new BitmapDecodeOptions[] { new() { MaxWidth = 119 }, new() { MaxHeight = 79 }, new() { MaxMemory = 120 * 80 * 4 - 1 } })
+        {
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, options)).Error);
+        }
+
+        // The size of the file counts too. An endless stream ends there.
+        var endless = new SlowStream(null, 5000);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(endless, new BitmapDecodeOptions { MaxMemory = 100_000 })).Error);
+        Assert.IsLessThan(120_000, endless.Count);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new MemoryStream(file), new BitmapDecodeOptions { MaxMemory = file.Length - 1 })).Error);
+        Assert.AreEqual(BitmapDecodeError.UnknownFormat, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new SlowStream(new byte[1000], 1000), new BitmapDecodeOptions { MaxMemory = 1000 })).Error);
+
+        // A small file that says it has many pixels.
+        var bomb = file.ToArray();
+        bomb[16] = 0;
+        bomb[17] = 0;
+        bomb[18] = 0x40;
+        bomb[22] = 0x40;
+        PngTests.InsertChunk(bomb.AsSpan(0, 33), "IHDR"u8, bomb.AsSpan(16, 13)).AsSpan(33, 25).CopyTo(bomb.AsSpan(8));
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(bomb, new BitmapDecodeOptions { MaxMemory = long.MaxValue }));
+        Assert.AreEqual(BitmapDecodeError.Damaged, exception.Error, exception.Message);
+        Assert.IsLessThan(1_000_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
+    }
+
+    [TestMethod]
+    public void Options_RefuseWrongValues()
+    {
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { Format = (BitmapFormat)99 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxWidth = 0 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxHeight = -1 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxMemory = 0 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MinimumSize = new(-1, 1) });
+        Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Decode([], null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Load((string)null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Load((Stream)null!));
+    }
+
+    [TestMethod]
+    public async Task Cancellation_StopsTheWork()
+    {
+        var file = s_bitmap.Encode(PngEncodeOptions.Default);
+        var canceled = new CancellationToken(canceled: true);
+        Assert.ThrowsExactly<OperationCanceledException>(() => Bitmap.Decode(file, BitmapDecodeOptions.Default, canceled));
+        Assert.ThrowsExactly<OperationCanceledException>(() => s_bitmap.Encode(PngEncodeOptions.Default, canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Bitmap.LoadAsync(new MemoryStream(file), canceled));
+
+        // The codecs look at it themselves while they work.
+        Assert.ThrowsExactly<OperationCanceledException>(() => BitmapCodecs.Png.Decode(file, BitmapDecodeOptions.Default, canceled));
+        Assert.ThrowsExactly<OperationCanceledException>(() => BitmapCodecs.Png.Encode(s_bitmap, null, new ArrayBufferWriter<byte>(), canceled));
+    }
+
+    [TestMethod]
+    public void Codecs_CanBeAdded()
+    {
+        byte[] file = [.. "TEST"u8, 3, 1, 10, 20, 30];
+        Assert.IsNull(BitmapCodecs.Find(file));
+        var codec = new TestCodec();
+        BitmapCodecs.Register(codec);
+        BitmapCodecs.Register(codec);
+        Assert.AreEqual(1, BitmapCodecs.All.Count(other => other == codec));
+        Assert.AreSame(codec, BitmapCodecs.All[0]);
+        Assert.AreSame(codec, BitmapCodecs.Find(file));
+        Assert.AreEqual(new Size32(3, 1), BitmapInfo.Read(file).Size);
+        CollectionAssert.AreEqual(new byte[] { 10, 20, 30 }, Bitmap.Decode(file, new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb }).Pixels.ToArray());
+
+        // It cannot write, and says so.
+        Assert.IsNull(BitmapCodecs.FindEncoder("image.test"));
+        Assert.AreSame(BitmapCodecs.Png, BitmapCodecs.FindEncoder("folder.test/image.Png"));
+        Assert.IsNull(BitmapCodecs.FindEncoder("png"));
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IBitmapCodec)codec).Encode(s_bitmap, null, new ArrayBufferWriter<byte>(), default));
+        Assert.ThrowsExactly<ArgumentNullException>(() => BitmapCodecs.Register(null!));
+    }
+
+    /// <summary>A format with a width, a height and gray pixels.</summary>
+    private sealed class TestCodec : IBitmapCodec
+    {
+        public string Name => "Test";
+
+        public IReadOnlyList<string> FileExtensions => [".test"];
+
+        public bool CanDecode(ReadOnlySpan<byte> header) => header.StartsWith("TEST"u8);
+
+        public bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
+        {
+            info = data.Length < 6 ? null : new() { Codec = this, StoredSize = new(data[4], data[5]) };
+            return info is not null;
+        }
+
+        public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
+            => new(new(data[4], data[5]), options.Format, BitmapAlpha.Opaque, data[6..]);
+    }
+
+    /// <summary>A stream that gives few bytes at a time, and does not know its length. Without data, it never ends.</summary>
+    private sealed class SlowStream(byte[]? data, int step) : Stream
+    {
+        public int Count { get; private set; }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            count = Math.Min(Math.Min(count, step), data is null ? int.MaxValue : data.Length - Count);
+            data?.AsSpan(Count, count).CopyTo(buffer.AsSpan(offset));
+            Count += count;
+            return count;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}
