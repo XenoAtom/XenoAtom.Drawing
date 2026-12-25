@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -8,6 +9,9 @@ public sealed class CellShapeTests
 {
     private const int CellSize = TileBuilder.TileSize;
 
+    // Without vectors, a cell takes about 20 times as long.
+    private static int GetCount(int count) => Vector128.IsHardwareAccelerated ? count : count / 10;
+
     [TestMethod]
     public void Coverage_DoesNotDependOnTheBox()
     {
@@ -15,7 +19,8 @@ public sealed class CellShapeTests
         var random = new RandomNumbers(1);
         float[] all = new float[CellSize * CellSize], part = new float[CellSize * CellSize];
         var edgeCount = 0;
-        for (var i = 0; i < 2000; i++)
+        var shapeCount = GetCount(4000);
+        for (var i = 0; i < shapeCount; i++)
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
@@ -44,7 +49,7 @@ public sealed class CellShapeTests
                 }
             }
         }
-        Assert.IsGreaterThan(50_000, edgeCount);
+        Assert.IsGreaterThan(shapeCount * 20, edgeCount);
     }
 
     [TestMethod]
@@ -53,7 +58,8 @@ public sealed class CellShapeTests
         var random = new RandomNumbers(2);
         var coverage = new float[CellSize * CellSize];
         var counts = new int[3];
-        for (var i = 0; i < 20_000; i++)
+        var shapeCount = GetCount(20_000);
+        for (var i = 0; i < shapeCount; i++)
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
@@ -80,7 +86,7 @@ public sealed class CellShapeTests
         }
         foreach (var count in counts)
         {
-            Assert.IsGreaterThan(1000, count);
+            Assert.IsGreaterThan(shapeCount / 5, count);
         }
     }
 

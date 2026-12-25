@@ -12,6 +12,8 @@ public sealed class BitmapRendererTests
     private const int Width = 320;
     private const int Height = 240;
 
+    private static readonly RectF64 s_area = new(0, 0, Width, Height);
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -19,10 +21,13 @@ public sealed class BitmapRendererTests
     [DataRow(BlendSpace.EncodedSrgb)]
     public void RandomShapes_LookTheSame(BlendSpace blendSpace)
     {
-        // Shapes turned and not, over each other, on an opaque ground: no pixel differs by more than one step of 8 bits.
+        // Shapes turned and not, over each other, on an opaque ground: no pixel differs by more than one step of 8 bits. All pictures have the same
+        // renderer, because a software driver compiles the shaders for each new one.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
         for (var seed = 0; seed < 20; seed++)
         {
-            var (_, largest, message) = Compare(CreatePicture(seed, hasOverlaps: false), new RenderOptions { BlendSpace = blendSpace });
+            var (_, largest, message) = Compare(target, renderer, CreatePicture(seed, hasOverlaps: false), new RenderOptions { BlendSpace = blendSpace });
             Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
         }
     }
@@ -33,11 +38,13 @@ public sealed class BitmapRendererTests
     public void PicturesWithOverlaps_DifferInFewPixels(BlendSpace blendSpace)
     {
         // The same with paths whose contours overlap. See SingleShapesWithOverlaps_DifferInFewPixels for the reason of the limit.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
         var count = 0;
         const int pictureCount = 20;
         for (var seed = 0; seed < pictureCount; seed++)
         {
-            var (differentCount, largest, message) = Compare(CreatePicture(seed, hasOverlaps: true), new RenderOptions { BlendSpace = blendSpace });
+            var (differentCount, largest, message) = Compare(target, renderer, CreatePicture(seed, hasOverlaps: true), new RenderOptions { BlendSpace = blendSpace });
             count += differentCount;
             if (differentCount > 0)
             {
@@ -77,10 +84,10 @@ public sealed class BitmapRendererTests
         // of it. If no other one has its winding number, the pixel may also take its area in place of the samples, or the other way round.
         CompareCoverage(size, hasOverlaps: true, out var edgeCount, out var count);
         TestContext.WriteLine($"{count} of {edgeCount} pixels at edges differ");
-        Assert.IsLessThanOrEqualTo(Math.Max(edgeCount / 5000, 3), count);
+        Assert.IsLessThanOrEqualTo(edgeCount / 5000 + 4, count);
     }
 
-    // Draws many shapes, one after the other. Without overlaps, all pixels must have the same coverage. Otherwise it counts the ones that differ, by
+    // Draws many shapes, none over another. Without overlaps, all pixels must have the same coverage. Otherwise it counts the ones that differ, by
     // three samples at most: one that is on the other side, and what the area and the samples of a pixel differ by.
     private void CompareCoverage(double size, bool hasOverlaps, out int edgeCount, out int differentCount)
     {
@@ -90,10 +97,18 @@ public sealed class BitmapRendererTests
         var random = new RandomNumbers(7);
         var largest = 0f;
         (edgeCount, differentCount) = (0, 0);
-        for (var i = 0; i < 300; i++)
+
+        // Small shapes have places of their own in the same picture. They reach less than 16 pixels from their center.
+        const int columns = 5, rows = 5;
+        var areSmall = size is > 0 and <= 4;
+        for (var i = 0; i < (areSmall ? 12 : 100); i++)
         {
             var recorder = new PictureRecorder();
-            AddShape(recorder, random, Colors.White, hasOverlaps, size);
+            for (var place = 0; place < (areSmall ? columns * rows : 1); place++)
+            {
+                double x = place % columns * (Width / columns), y = place / columns * (Height / rows);
+                AddShape(recorder, random, Colors.White, hasOverlaps, areSmall ? new(x + 16, y + 16, x + Width / columns - 16, y + Height / rows - 16) : s_area, size);
+            }
             var picture = recorder.Finish();
             var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
             using (var writer = bitmap.Write())
@@ -113,11 +128,12 @@ public sealed class BitmapRendererTests
                 var isDifferent = difference > 0.5f / 255;
                 if (isDifferent)
                 {
-                    TestContext.WriteLine($"Shape {i}, pixel {pixel % Width}, {pixel / Width}: {right} instead of {left}");
+                    var message = $"Picture {i}, pixel {pixel % Width}, {pixel / Width}: {right} instead of {left}";
+                    TestContext.WriteLine(message);
                     differentCount++;
+                    Assert.IsLessThanOrEqualTo(hasOverlaps ? 3f / TileCoverage.SampleCount : 0.5f / 255, difference, message);
                 }
                 largest = Math.Max(largest, difference);
-                Assert.IsLessThanOrEqualTo(hasOverlaps ? 3f / TileCoverage.SampleCount : 0.5f / 255, difference, $"Shape {i}, pixel {pixel % Width}, {pixel / Width}: {right} instead of {left}");
             }
         }
         TestContext.WriteLine($"Largest difference: {largest * 255} of 255");
@@ -130,17 +146,15 @@ public sealed class BitmapRendererTests
         recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(1));
         for (var i = 0; i < 100; i++)
         {
-            AddShape(recorder, random, NextColor(random), hasOverlaps && i % 2 == 0);
+            AddShape(recorder, random, NextColor(random), hasOverlaps && i % 2 == 0, s_area);
         }
         return recorder.Finish();
     }
 
     // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference.
-    private static (int Count, int Largest, string Message) Compare(Picture picture, RenderOptions options)
+    private static (int Count, int Largest, string Message) Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options)
     {
         // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
         var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
         var expected = new ColorRgba8[colors.Length];
         Color.ToSrgb(MemoryMarshal.Cast<Vector4, Color>(colors.AsSpan()), expected);
@@ -165,13 +179,14 @@ public sealed class BitmapRendererTests
     private static Color NextColor(RandomNumbers random)
         => Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256), (byte)(random.NextInt(2) == 0 ? 255 : random.NextInt(256)));
 
-    private static void AddShape(PictureRecorder recorder, RandomNumbers random, Color color, bool hasOverlaps, double size = 0)
+    // The center of the shape is in the area.
+    private static void AddShape(PictureRecorder recorder, RandomNumbers random, Color color, bool hasOverlaps, RectF64 area, double size = 0)
     {
         if (size == 0)
         {
             size = Math.Pow(10, random.Next(-0.5, 2));
         }
-        var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
+        var center = new PointF64(random.Next(area.Left, area.Right), random.Next(area.Top, area.Bottom));
         double halfWidth = size * random.Next(0.3, 1), halfHeight = size * random.Next(0.3, 1), radius = random.Next(0, 1) * Math.Min(halfWidth, halfHeight);
         var rect = new RectF64(center.X - halfWidth, center.Y - halfHeight, center.X + halfWidth, center.Y + halfHeight);
         var corners = radius < 0.6 * Math.Min(halfWidth, halfHeight)

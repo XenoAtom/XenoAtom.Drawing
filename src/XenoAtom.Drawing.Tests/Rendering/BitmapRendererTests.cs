@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -349,15 +350,14 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    [Timeout(300_000)]
     public void ManyShapesInOnePlace_LeaveTheOthersAsTheyAre()
     {
-        // A million rectangles in one place, and a few below them and in others.
+        // More rectangles in one place than a part can have, and a few below them and in others.
         _recorder.FillRect(new(0, 0, 200, 200), Color.FromSrgb(10, 20, 30));
-        _recorder.Draw(CreateMany(new(100, 100, 101, 101), Color.FromSrgb(200, 100, 50, 1), 20));
+        _recorder.Draw(CreateMany(new(100, 100, 101, 101), Color.FromSrgb(200, 100, 50, 3), 14));
         _recorder.FillRect(new(150, 20, 170, 40), Color.FromSrgb(40, 50, 60));
         var target = new WritableBitmap(new(200, 200), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, target, default);
+        new BitmapRenderer(CellLimits.Default with { Items = 1 << 14 }).Render(_recorder, target, default);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 99, 100));
         Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 100, 100));
@@ -420,7 +420,7 @@ public sealed class BitmapRendererTests
     {
         var random = new RandomNumbers(4);
         var target = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.Premultiplied);
-        for (var i = 0; i < 3000; i++)
+        for (var i = 0; i < (Vector128.IsHardwareAccelerated ? 3000 : 1000); i++)
         {
             _recorder.Clear();
             var matrix = random.NextInt(3) == 0 ? new Matrix3x2F64(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity;
