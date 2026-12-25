@@ -125,6 +125,7 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [x] Seamless groups.
 - [x] Blend modes and masks, each with half-covered edges.
+- [x] Fewer pipelines in the background, because each kind of content and each format of a page adds some.
 - [ ] The paintings of glyphs with these modes, through layers: `GlyphPainter` still gives such a glyph up, and it is drawn as its outline. It knows the mode only at the end of a group, so it needs an internal way to give it to the open layer. These paintings always blend in linear light.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
@@ -326,6 +327,34 @@ These are 2.1 ns for each pixel, 18 times as much as without a depth. It is no w
 | Board | 5,268,053 → 5,382,165 → 5,278,802 | 4,807,243 → 4,857,168 → 4,817,410 |
 
 **`Blended cards`**, a scene with many small modes that read what is below them, 3072 × 2048 pixels, in ms until the GPU is done, for a frame in which nothing changes: 3.86, against 13.11 with Skia Ganesh and 11.16 with Skia Graphite and 4 samples. The frame has 73 passes.
+
+### Pipelines
+
+A renderer had started to create the pipelines for all kinds of content after its first frame, all at once, and `Dispose` waited for them. Now `PipelineSet` creates one in the background: the last one, which can draw everything. A frame whose own pipelines are missing takes these, and gets its own ones, which are faster, some frames later. So nothing is created that no frame needs, except for the last one. A failure in the background no longer makes a frame fail.
+
+`dotnet run -c Release -- pipelines` in the benchmark project measures it, as the median of 12 rounds with a new device each, in ms, before → after:
+
+| New content 100 ms after the first frame | The frame with it | The longest frame after the first one |
+| :--- | --: | --: |
+| nothing new | 0.6 → 0.6 | 0.9 → 1.2 |
+| a gradient | 0.6 → 0.9 | 0.8 → 0.9 |
+| an image | 1.1 → 1.1 | 1.1 → 1.1 |
+| a clip by a path | 0.7 → 0.7 | 0.8 → 0.9 |
+| all three | 1.2 → 1.2 | 1.2 → 1.2 |
+
+In a new process, where the code for it also has to be compiled, the frame with a gradient takes 3.2 → 3.7, with an image 11.8 → 11.7 and with a clip by a path 16.5 → 16.6, as the median of 5 processes.
+
+| One small picture on a new device | Until it is drawn | From the new renderer to the end of its `Dispose` |
+| :--- | --: | --: |
+| only colors | 36 → 37 | 104 → 51 |
+| a gradient | 42 → 43 | 109 → 57 |
+| an image | 67 → 68 | 137 → 84 |
+| a clip by a path | 77 → 76 | 135 → 76 |
+| all three | 74 → 73 | 137 → 73 |
+
+- **The first version** created all pipelines in the background, one after the other. The first clip by a path then stopped an animation for 57 ms, because its pipelines were the last ones.
+- **The first layer and the first use of a blend mode** create their pipelines in their frame, as before.
+- **The next renderer on the same device** takes 0.7 ms for its picture, from the cache of the driver, before and after.
 
 ## Not in this plan
 

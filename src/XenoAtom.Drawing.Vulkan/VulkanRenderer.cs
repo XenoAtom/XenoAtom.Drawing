@@ -62,7 +62,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _limitShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), Task<Pipelines>[]> _pipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), PipelineSet<Pipelines>> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private Pipeline? _averagePipeline;
     private readonly WorkingTargets _targets;
@@ -72,7 +72,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private int _lastNewEdges;
     private int _framesOfAtlas;
     private bool _hasFailed;
-    private bool _isDisposed;
+    private volatile bool _isDisposed;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device.</param>
@@ -144,6 +144,9 @@ public sealed partial class VulkanRenderer : IDisposable
 
     /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
     internal int TargetChanges { get; private set; }
+
+    /// <summary>Gets or sets what the pipelines of each frame can draw at least, as a number of <c>FrameContent</c>. Tests compare them.</summary>
+    internal int MinContent { get; set; }
 
     /// <summary>Gets the number of textures for layers.</summary>
     internal int LayerTargetCount => _layerTargets.Count;
@@ -219,7 +222,11 @@ public sealed partial class VulkanRenderer : IDisposable
         _isDisposed = true;
         foreach (var pipelines in _pipelines.Values)
         {
-            Dispose(pipelines);
+            pipelines.Stop(); // All of them, before one waits
+        }
+        foreach (var pipelines in _pipelines.Values)
+        {
+            pipelines.Dispose();
         }
         _pipelines.Clear();
         foreach (var pipeline in _convertPipelines.Values)
@@ -509,7 +516,7 @@ public sealed partial class VulkanRenderer : IDisposable
         void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew, int firstSample = -1)
         {
             TargetChanges++;
-            var (pipelines, content) = GetPipelinesOfPass(pass, target, hasSubpixels);
+            var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
             commands.SetFramebuffer(target);
             if (isNew)
             {
@@ -575,7 +582,7 @@ public sealed partial class VulkanRenderer : IDisposable
                 {
                     if (first < end)
                     {
-                        SetPipeline(pipeline!, content >= FrameContent.Images, batch);
+                        SetPipeline(pipeline!, pipelines.HasImages, batch);
                         if (firstSample >= 0)
                         {
                             commands.PushConstant(ShaderStages.Fragment, firstSample, (uint)Unsafe.SizeOf<GpuConstants>());
@@ -679,45 +686,23 @@ public sealed partial class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    private (Pipelines Pipelines, FrameContent Content) GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+    // Those for what the pass has, or others that can draw more until these are ready.
+    private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
     {
         var content = _frame.HasTileClips ? FrameContent.TileClips : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
             : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
-        return (GetPipelines((target.OutputDescription, hasSubpixels), content), content);
+        var key = (target.OutputDescription, hasSubpixels);
+        if (!_pipelines.TryGetValue(key, out var pipelines))
+        {
+            pipelines = CreatePipelines(target.OutputDescription, hasSubpixels);
+            _pipelines.Add(key, pipelines);
+        }
+        return pipelines.Get(Math.Max((int)content, MinContent));
     }
 
-    private Pipelines GetPipelines((OutputDescription Output, bool HasSubpixels) target, FrameContent content)
+    private PipelineSet<Pipelines> CreatePipelines(OutputDescription output, bool hasSubpixels)
     {
-        if (!_pipelines.TryGetValue(target, out var pipelines))
-        {
-            pipelines = CreatePipelines(target.Output, target.HasSubpixels, content);
-            _pipelines.Add(target, pipelines);
-        }
-        try
-        {
-            return pipelines[(int)content].GetAwaiter().GetResult();
-        }
-        catch
-        {
-            // The next frame tries it again.
-            _pipelines.Remove(target);
-            Dispose(pipelines);
-            throw;
-        }
-    }
-
-    // Each one takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
-    // gradient or image would stop an animation.
-    private Task<Pipelines>[] CreatePipelines(OutputDescription output, bool hasSubpixels, FrameContent first)
-    {
-        var pipelines = new Task<Pipelines>[(int)FrameContent.TileClips + 1];
-        pipelines[(int)first] = Task.FromResult(Create(first));
-        for (var i = 0; i < pipelines.Length; i++)
-        {
-            var content = (FrameContent)i;
-            pipelines[i] ??= Task.Run(() => Create(content));
-        }
-        return pipelines;
+        return new(content => Create((FrameContent)content), (int)FrameContent.TileClips + 1);
 
         Pipelines Create(FrameContent content)
         {
@@ -735,7 +720,8 @@ public sealed partial class VulkanRenderer : IDisposable
                 var (blend, shaders, shadersWithImages) = hasSubpixels ? (s_subpixelBlend, _subpixelShaders, _subpixelShadersWithImages)
                     : hasSamples ? (BlendStateDescription.SinglePremultipliedAlphaBlend, _shadersWithSamples, _shadersWithSamplesAndImages)
                     : (BlendStateDescription.SinglePremultipliedAlphaBlend, _shapeShaders, _shapeShadersWithImages);
-                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages));
+                ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
+                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages), hasImages);
             }
             catch
             {
@@ -752,23 +738,9 @@ public sealed partial class VulkanRenderer : IDisposable
         });
     }
 
-    private static void Dispose(Task<Pipelines>[] pipelines)
-    {
-        foreach (var item in pipelines)
-        {
-            try
-            {
-                item.GetAwaiter().GetResult().Dispose();
-            }
-            catch
-            {
-                // These could not be created. A frame that needs them gets the exception.
-            }
-        }
-    }
-
-    // What a frame has, with what is before it. Each one has pipelines of its own: with gradients in its shader, a pixel of a color takes 1 to 5 %
-    // longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to 10 % longer.
+    // What a frame has. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
+    // of a color takes 1 to 5 % longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to
+    // 10 % longer.
     private enum FrameContent
     {
         Colors,
@@ -777,7 +749,7 @@ public sealed partial class VulkanRenderer : IDisposable
         TileClips,
     }
 
-    private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape) : IDisposable
+    private sealed record Pipelines(Pipeline? Solid, Pipeline Shape, bool HasImages) : IDisposable
     {
         public void Dispose()
         {
