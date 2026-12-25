@@ -78,6 +78,9 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Gets the face at the places of its axes.</summary>
     internal FontInstance Instance { get; }
 
+    /// <summary>Gets <see cref="Features"/>. Nobody changes the array.</summary>
+    internal FontFeature[] FeatureArray => _features;
+
     /// <summary>Returns this font with another size.</summary>
     /// <param name="size">The size, usually in logical pixels.</param>
     /// <returns>A font with the same face, places on the axes and features.</returns>

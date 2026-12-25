@@ -20,3 +20,4 @@ eng/fonts/subset.sh # needs curl, shasum and hb-subset; the fonts here come from
 
 - The sources are <https://github.com/google/fonts> and <https://github.com/googlefonts/noto-emoji>, at the commits in the script, which checks their SHA-256.
 - All are under the [SIL Open Font License 1.1](../../src/XenoAtom.Drawing.Testing/Fonts/OFL.txt), which allows modified versions under the same license. The reserved name `Source` of `NotoSansJP` is not used.
+- `shape.cs` writes the expected results of the shaping tests with the tool `hb-shape`, for the texts in `shaping-cases.txt`: `dotnet run eng/fonts/shape.cs`. Run it after `subset.sh`, because other characters change the numbers of the glyphs.
