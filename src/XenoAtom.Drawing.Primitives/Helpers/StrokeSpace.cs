@@ -46,21 +46,23 @@ internal struct StrokeSpace
         }
 
         // The matrix is the sum of one that turns and scales, and of one that also mirrors. Its scales are the sum and the difference of both.
-        var turned = new SizeF64((matrix.M11 + matrix.M22) * 0.5, (matrix.M12 - matrix.M21) * 0.5).Length;
-        var mirrored = new SizeF64((matrix.M11 - matrix.M22) * 0.5, (matrix.M12 + matrix.M21) * 0.5).Length;
+        var turned = double.Hypot(matrix.M11 * 0.5 + matrix.M22 * 0.5, matrix.M12 * 0.5 - matrix.M21 * 0.5);
+        var mirrored = double.Hypot(matrix.M11 * 0.5 - matrix.M22 * 0.5, matrix.M12 * 0.5 + matrix.M21 * 0.5);
         var scale = turned + mirrored;
         var other = Math.Min(turned, mirrored);
         if (other <= scale * 1e-12)
         {
             space.Before = matrix;
-            space.Across = matrix.Transform(new SizeF64(1 / scale, 0));
+            // Without 1 / scale, which is infinite for a tiny scale.
+            space.Across = new SizeF64(matrix.M11 / scale, matrix.M12 / scale);
         }
         else
         {
             // An outline has the same direction after any matrix, also after one that mirrors.
             var isMirrored = mirrored > turned;
-            space.Before = Matrix3x2F64.CreateScale(isMirrored ? -scale : scale, scale);
-            space.After = Matrix3x2F64.CreateScale((isMirrored ? -1 : 1) / scale, 1 / scale) * matrix;
+            var horizontal = isMirrored ? -scale : scale;
+            space.Before = Matrix3x2F64.CreateScale(horizontal, scale);
+            space.After = new(matrix.M11 / horizontal, matrix.M12 / horizontal, matrix.M21 / scale, matrix.M22 / scale, matrix.M31, matrix.M32);
             space.HasAfter = true;
             space.Across = new SizeF64(1, 0);
         }
@@ -77,5 +79,17 @@ internal struct StrokeSpace
         var size = space.Radius + Math.Max(Math.Max(Math.Abs(bounds.Left), Math.Abs(bounds.Right)), Math.Max(Math.Abs(bounds.Top), Math.Abs(bounds.Bottom)));
         space.Tolerance = Math.Max(tolerance, size * 1e-15);
         return space.Radius > SmallestSize && size <= LargestSize && (!space.HasAfter || space.After.IsFinite);
+    }
+
+    /// <summary>Gives a direction the length 1, also a tiny one whose square is 0.</summary>
+    public static SizeF64 Normalize(SizeF64 direction)
+    {
+        var length2 = direction.LengthSquared;
+        if (length2 < 1e-300)
+        {
+            direction /= Math.Max(Math.Abs(direction.Width), Math.Abs(direction.Height));
+            length2 = direction.LengthSquared;
+        }
+        return direction * (1 / Math.Sqrt(length2));
     }
 }

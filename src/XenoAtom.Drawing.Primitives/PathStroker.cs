@@ -21,12 +21,13 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// A contour without a length, such as a line from a point to itself, is a dot with <see cref="LineCap.Round"/>, a square with
 /// <see cref="LineCap.Square"/>, and nothing with <see cref="LineCap.Butt"/>. A contour that is only a move draws nothing. Where a curve
-/// turns back on the spot, the line turns there as with a round join.
+/// turns back on the spot, the line turns there as with a round join. A line shorter than 1/1024 of the tolerance makes no corner, because
+/// its direction can be a rounding error.
 /// </para>
 /// <para>
 /// Some limits keep the time and the memory small. A curve has enough lines for the tolerance up to a size, or a width, of about a hundred
-/// million times the tolerance. A contour that would have more than 262,144 dashes and gaps is solid. There is no outline if a number is not
-/// finite, or if the path is larger than 10⁷⁰.
+/// million times the tolerance. A contour that would have more than 262,144 dashes and gaps is solid. There is no outline if a point, the
+/// width or the matrix is not finite, if a coordinate is larger than 10⁷⁰, or if the width is smaller than 10⁻⁶⁰, both after the matrix.
 /// </para>
 /// </remarks>
 public static class PathStroker
@@ -88,50 +89,56 @@ public static class PathStroker
         }
 
         var outline = new StrokeOutline(space, stroke);
-        var hasDashes = DashWalker.TryCreate(stroke, space, out var walker);
-        var pointIndex = 0;
-        for (var i = 0; i < verbs.Length;)
+        try
         {
-            // The contour: a move, the segments, and perhaps its end.
-            int first = i++, firstPoint = pointIndex++;
-            var isClosed = false;
-            while (!isClosed && i < verbs.Length && verbs[i] != PathVerb.Move)
+            var hasDashes = DashWalker.TryCreate(stroke, space, out var walker);
+            var pointIndex = 0;
+            for (var i = 0; i < verbs.Length;)
             {
-                isClosed = verbs[i] == PathVerb.Close;
-                pointIndex += verbs[i++] switch { PathVerb.Line => 1, PathVerb.Quadratic => 2, PathVerb.Cubic => 3, _ => 0 };
-            }
-
-            // A move alone draws nothing.
-            var contour = verbs[first..i];
-            var contourPoints = points[firstPoint..pointIndex];
-            if (contour.Length == 1 || (hasDashes && walker.TryAddContour(contour, contourPoints, ref outline, ref sink)))
-            {
-                continue;
-            }
-
-            var segments = new StrokeSegments(contour, contourPoints, space.Before, outline.Shortest2);
-            outline.Begin(segments.Current.Start);
-            while (segments.MoveNext())
-            {
-                if (segments.Current.IsCurve)
+                // The contour: a move, the segments, and perhaps its end.
+                int first = i++, firstPoint = pointIndex++;
+                var isClosed = false;
+                while (!isClosed && i < verbs.Length && verbs[i] != PathVerb.Move)
                 {
-                    outline.AddCurve(segments.Current.Curve);
+                    isClosed = verbs[i] == PathVerb.Close;
+                    pointIndex += verbs[i++] switch { PathVerb.Line => 1, PathVerb.Quadratic => 2, PathVerb.Cubic => 3, _ => 0 };
+                }
+
+                // A move alone draws nothing.
+                var contour = verbs[first..i];
+                var contourPoints = points[firstPoint..pointIndex];
+                if (contour.Length == 1 || (hasDashes && walker.TryAddContour(contour, contourPoints, ref outline, ref sink)))
+                {
+                    continue;
+                }
+
+                var segments = new StrokeSegments(contour, contourPoints, space.Before, outline.Shortest2);
+                outline.Begin(segments.Current.Start);
+                while (segments.MoveNext())
+                {
+                    if (segments.Current.IsCurve)
+                    {
+                        outline.AddCurve(segments.Current.Curve);
+                    }
+                    else
+                    {
+                        outline.AddLine(segments.Current.End, false);
+                    }
+                }
+                if (isClosed)
+                {
+                    outline.EndClosed(space.Across);
                 }
                 else
                 {
-                    outline.AddLine(segments.Current.End);
+                    outline.EndOpen(space.Across);
                 }
+                outline.Write(space, ref sink);
             }
-            if (isClosed)
-            {
-                outline.EndClosed(space.Across);
-            }
-            else
-            {
-                outline.EndOpen(space.Across);
-            }
-            outline.Write(space, ref sink);
         }
-        outline.Free();
+        finally
+        {
+            outline.Free();
+        }
     }
 }

@@ -17,6 +17,7 @@ internal sealed class StrokeLists
     private const int LargeCount = 1 << 14;
     private const int MaxUnusedCount = 1000;
 
+    private StrokeLists? _next;
     private int _largestCount;
     private int _unusedCount;
 
@@ -30,7 +31,8 @@ internal sealed class StrokeLists
     public static StrokeLists Rent()
     {
         var lists = t_lists ?? new StrokeLists();
-        t_lists = null;
+        t_lists = lists._next;
+        lists._next = null;
         return lists;
     }
 
@@ -51,6 +53,8 @@ internal sealed class StrokeLists
         _unusedCount = isUnused ? _unusedCount + 1 : 0;
         if (_unusedCount < MaxUnusedCount)
         {
+            // There can be others already, if the sink made a stroke too.
+            _next = t_lists;
             t_lists = this;
         }
     }

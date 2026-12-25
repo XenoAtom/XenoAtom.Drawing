@@ -31,8 +31,8 @@ internal readonly struct StrokeCurve
     {
         Start = start;
         End = end;
-        StartTangent = Normalize(startDirection);
-        EndTangent = Normalize(endDirection);
+        StartTangent = StrokeSpace.Normalize(startDirection);
+        EndTangent = StrokeSpace.Normalize(endDirection);
         X1 = x1;
         X2 = x2;
         X3 = x3;
@@ -123,17 +123,15 @@ internal readonly struct StrokeCurve
         SizeF64 speed = GetSpeed(t), bend = GetBend(t);
         if (IsStop(speed.LengthSquared, bend))
         {
-            return Normalize(isArriving ? -bend : bend);
+            return StrokeSpace.Normalize(isArriving ? -bend : bend);
         }
-        return Normalize(speed == default ? X3 : speed);
+        return StrokeSpace.Normalize(speed == default ? X3 : speed);
     }
 
     /// <summary>Returns whether the curve stops at a point and goes back: a cusp, except for rounding errors.</summary>
     /// <param name="speed2">The square of the first derivative.</param>
     /// <param name="bend">The second derivative.</param>
-    public static bool IsStop(double speed2, SizeF64 bend) => speed2 < 1e-14 * bend.LengthSquared;
-
-    private static SizeF64 Normalize(SizeF64 direction) => direction * (1 / direction.Length);
+    public static bool IsStop(double speed2, SizeF64 bend) => speed2 < 1e-28 * bend.LengthSquared;
 
     /// <summary>Divides the curve into parts whose length is known.</summary>
     /// <param name="accuracy">How wrong the length of a part can be.</param>

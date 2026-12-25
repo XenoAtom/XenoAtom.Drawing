@@ -126,7 +126,7 @@ internal partial struct StrokeOutline
 
         var speed2 = speed.LengthSquared;
         isStop = StrokeCurve.IsStop(speed2, bend);
-        var tangent = isStop || speed2 == 0 ? curve.GetTangent(t, true) : speed * (1 / Math.Sqrt(speed2));
+        var tangent = isStop || speed2 < 1e-300 ? curve.GetTangent(t, true) : speed * (1 / Math.Sqrt(speed2));
         return new Rib { Point = curve.GetPoint(t), Tangent = tangent, Speed = speed, Bend = bend };
     }
 
@@ -196,7 +196,7 @@ internal partial struct StrokeOutline
                 // difference between 1 and the radius of the stroke divided by that of the bend.
                 double least = 1 - _radius * largestBend / leastSpeed3, largest = 1 - _radius * leastBend / largestSpeed3;
                 var way = step * largestSpeed;
-                var edge = double.MinNative(way * double.MaxNative(Math.Abs(least), Math.Abs(largest)), way + 1.2 * turnWay.Length);
+                var edge = double.MinNative(way * double.MaxNative(Math.Abs(least), Math.Abs(largest)), way + GetTurnLengthBound(turnWay));
                 if (!(edge <= 2 * _tolerance))
                 {
                     return false;
@@ -210,11 +210,24 @@ internal partial struct StrokeOutline
         if (distance0 < reach || SizeF64.Dot(chord, from.Tangent) < reach)
         {
             var toCrossing = GetNormal(from.Tangent) * (-side * distance0 / reach);
-            var second0 = SizeF64.Dot(toCrossing, third) - 3 * SizeF64.Dot(from.Speed, from.Bend);
-            var second1 = SizeF64.Dot(toCrossing - chord, third) - 3 * SizeF64.Dot(to.Speed, to.Bend);
-            return step * step * 0.125 * double.MaxNative(Math.Abs(second0), Math.Abs(second1)) <= _tolerance * leastSpeed;
+            var second0 = GetCrossingBendBound(toCrossing, from.Speed, from.Bend, third, step);
+            var second1 = GetCrossingBendBound(toCrossing - chord, to.Speed, to.Bend, third, -step);
+            return step * step * 0.125 * double.MaxNative(second0, second1) <= _tolerance * leastSpeed;
         }
         return true;
+    }
+
+    // The longest way of the end of a rib that turns with a radius of 1, by the way between its first and last place. The turn goes one way,
+    // and is at most half of a circle.
+    internal static double GetTurnLengthBound(SizeF64 turnWay) => (Math.PI / 2) * turnWay.Length;
+
+    // How far the ribs are from the crossing X depends on (X - p) · p', which is 0 at both ends. Its second derivative is a cubic curve, which
+    // stays below the largest of its four control values. This gives the one at an end, and the one beside it.
+    internal static double GetCrossingBendBound(SizeF64 offset, SizeF64 speed, SizeF64 bend, SizeF64 third, double step)
+    {
+        var second = SizeF64.Dot(offset, third) - 3 * SizeF64.Dot(speed, bend);
+        var derivative = -4 * SizeF64.Dot(speed, third) - 3 * bend.LengthSquared;
+        return double.MaxNative(Math.Abs(second), Math.Abs(second + step / 3 * derivative));
     }
 
     // Proves that both ends of the rib stay near to the line between their first and their last place, which is the chord plus the way of the
@@ -275,7 +288,10 @@ internal partial struct StrokeOutline
         double a = SizeF64.Cross(x1, x2), b = 3 * SizeF64.Cross(x1, x3), c = 3 * SizeF64.Cross(x2, x3);
         var discriminant = b * b - 4 * a * c;
         double first, second;
-        if (Math.Abs(discriminant) <= 1e-12 * b * b)
+
+        // One place, whose discriminant is a little below 0 by rounding. Two places stay two, however near they are: the curve can turn much
+        // between them.
+        if (discriminant <= 0 && -discriminant <= 1e-12 * b * b)
         {
             first = second = -0.5 * b / c;
         }
@@ -293,14 +309,13 @@ internal partial struct StrokeOutline
             return 0;
         }
 
-        // Not at the ends, where a tiny piece would have no use.
-        const double Least = 1e-6;
+        // Also next to the ends of the curve, where a tiny piece can turn a wide rib.
         var count = 0;
-        if (first > Least && first < 1 - Least)
+        if (first > 0 && first < 1)
         {
             result[count++] = first;
         }
-        if (second > first && second > Least && second < 1 - Least)
+        if (second > first && second > 0 && second < 1)
         {
             result[count++] = second;
         }

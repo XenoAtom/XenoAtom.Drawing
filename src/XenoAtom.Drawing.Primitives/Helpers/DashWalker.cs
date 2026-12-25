@@ -57,6 +57,11 @@ internal struct DashWalker
             return false;
         }
 
+        // A line that is shorter than the pattern can still have nearly all of it, for example many dots before one long gap.
+        if (dashes.Length + (long)(dashes.Length & 1) * dashes.Length > MaxDashesPerContour)
+        {
+            return false;
+        }
         var sum = 0.0;
         foreach (var dash in dashes)
         {
@@ -91,13 +96,14 @@ internal struct DashWalker
     {
         // The way through the control points is not shorter than the curves.
         var isClosed = verbs[^1] == PathVerb.Close;
-        var longest = isClosed ? (points[0] - points[^1]).Length : 0;
+        var longest = isClosed ? LengthOf(points[0] - points[^1]) : 0;
         for (var i = 1; i < points.Length; i++)
         {
-            longest += (points[i] - points[i - 1]).Length;
+            longest += LengthOf(points[i] - points[i - 1]);
         }
         var cost = Math.Max(1, outline.CircleLineCount / SmallCircleLineCount);
-        if (!(longest > 0 && longest / _sum * _count * cost <= MaxDashesPerContour))
+        // The pattern at the end counts as a whole one.
+        if (!(longest > 0 && Math.Ceiling(longest / _sum) * _count * cost <= MaxDashesPerContour))
         {
             return false;
         }
@@ -142,6 +148,13 @@ internal struct DashWalker
         return true;
     }
 
+    // The units of the path can be so large or so small that a square has no place in a double.
+    private static double LengthOf(SizeF64 way)
+    {
+        var length2 = way.LengthSquared;
+        return length2 is > 1e-280 and < double.PositiveInfinity ? Math.Sqrt(length2) : double.Hypot(way.Width, way.Height);
+    }
+
     private readonly bool IsDash => (_index & 1) == 0;
 
     // An odd number of lengths is used twice, so that a dash always has an even index.
@@ -165,7 +178,7 @@ internal struct DashWalker
         Span<(double End, double Length)> parts = stackalloc (double, double)[StrokeCurve.MaxPartCount];
         PointF64 start = segment.Start, end = segment.End;
         var way = end - start;
-        var length = way.Length;
+        var length = LengthOf(way);
         if (segment.IsCurve)
         {
             var partCount = segment.Curve.Measure(_accuracy, parts);
@@ -190,7 +203,7 @@ internal struct DashWalker
             if (IsDash && !_isDrawing && !_isWaiting)
             {
                 outline.Begin(segment.IsCurve ? segment.Curve.GetPoint(t0) : start + way * t0);
-                _tangent = segment.IsCurve ? segment.Curve.GetTangent(t0, false) : way * (1 / length);
+                _tangent = segment.IsCurve ? segment.Curve.GetTangent(t0, false) : StrokeSpace.Normalize(way);
                 _isDrawing = true;
             }
 
@@ -224,7 +237,7 @@ internal struct DashWalker
                 }
                 else
                 {
-                    outline.AddLine(t1 == 1 ? end : start + way * t1);
+                    outline.AddLine(t1 == 1 ? end : start + way * t1, t0 > 0 || t1 < 1);
                 }
             }
             if (!isInside)

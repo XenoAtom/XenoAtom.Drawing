@@ -40,6 +40,7 @@ internal partial struct StrokeOutline
     private readonly double _tolerance;
     private readonly double _smallTolerance;
     private readonly double _shortest2;
+    private readonly double _shortestLine2;
     private readonly double _arcCos;
     private readonly double _arcSin;
     private readonly double _arcEnd;
@@ -86,9 +87,14 @@ internal partial struct StrokeOutline
         _join = stroke.Join;
         _cap = stroke.Cap;
         _smallTolerance = tolerance * SmallPart;
-        _tolerance = tolerance - 2 * _smallTolerance;
-        var shortest = _smallTolerance / 1024;
-        _shortest2 = shortest * shortest;
+
+        // The direction of a shorter line can be a rounding error. It would turn the corner of a closed contour into a long miter, if the end
+        // misses the start by the last bit. Control points and the ends of dashes are seldom wrong, and a tiny shape with a wide stroke needs
+        // the directions of its curves. So for these, only a much shorter way counts as nothing.
+        var shortest = tolerance / 1024;
+        _shortestLine2 = shortest * shortest;
+        _shortest2 = _shortestLine2 / 1024;
+        _tolerance = tolerance - 2 * _smallTolerance - shortest;
 
         // A miter is 1 / cos(half of the turn) long. A limit without a value makes none.
         var limit = stroke.MiterLimit;
@@ -110,7 +116,7 @@ internal partial struct StrokeOutline
     /// <summary>Gets how many lines a circle has.</summary>
     public readonly double CircleLineCount => 2 * Math.PI / Math.Acos(_arcCos);
 
-    /// <summary>Gets the square of a distance that counts as nothing.</summary>
+    /// <summary>Gets the square of a distance from a control point to an end that counts as nothing.</summary>
     public readonly double Shortest2 => _shortest2;
 
     public void Free()
@@ -273,11 +279,13 @@ internal partial struct StrokeOutline
     }
 
     /// <summary>Adds a line, except if it is too short to have a direction.</summary>
-    public void AddLine(PointF64 end)
+    /// <param name="end">Where it ends.</param>
+    /// <param name="isPart">Whether it is a part of a longer line, whose direction is known.</param>
+    public void AddLine(PointF64 end, bool isPart)
     {
         var chord = end - _end;
         var length2 = chord.LengthSquared;
-        if (length2 <= _shortest2)
+        if (length2 <= (isPart ? _shortest2 : _shortestLine2))
         {
             return;
         }
