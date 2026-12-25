@@ -251,14 +251,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <exception cref="ArgumentException"><paramref name="result"/> is too short, or overlaps with <paramref name="points"/> but does not start with it.</exception>
     public void Transform(ReadOnlySpan<PointF64> points, Span<PointF64> result)
     {
-        if (result.Length < points.Length)
-        {
-            SpanHelper.ThrowTooShort();
-        }
-        if (points.Overlaps(result, out var offset) && offset != 0)
-        {
-            SpanHelper.ThrowOverlap();
-        }
+        SpanHelper.CheckSameOrOther(points, result);
         PointKernels.Transform(this, points, result);
     }
 
