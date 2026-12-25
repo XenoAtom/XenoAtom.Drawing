@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\src\Directory.Build.props" />
+
+  <PropertyGroup>
+    <!-- Writes the tables of XenoAtom.Drawing.Text. It is not a package. See readme.md. -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>XenoAtom.Drawing.UnicodeGenerator</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The library and the generator must agree on every bit, so they compile the same definition. -->
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\CharacterProperties.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\BidiClass.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\GraphemeBreakClass.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\IndicConjunctBreak.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\LineBreakClass.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\WordBreakClass.cs" />
+  </ItemGroup>
+</Project>
