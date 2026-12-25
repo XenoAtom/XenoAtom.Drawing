@@ -60,17 +60,23 @@ internal sealed class ImageArray : IDisposable
     /// <param name="batch">The batch.</param>
     public void Set(CommandBuffer commands, uint slot, ImageBatches images, in ImageBatch batch)
     {
-        _resources.Add(_sampler);
-        foreach (var page in CollectionsMarshal.AsSpan(images.Pages).Slice(batch.FirstPage, batch.PageCount))
+        try
         {
-            _resources.Add(page.Resource);
+            _resources.Add(_sampler);
+            foreach (var page in CollectionsMarshal.AsSpan(images.Pages).Slice(batch.FirstPage, batch.PageCount))
+            {
+                _resources.Add(page.Resource);
+            }
+            if (batch.PageCount == 0)
+            {
+                _resources.Add(_noTexture);
+            }
+            commands.SetGraphicsResources(slot, CollectionsMarshal.AsSpan(_resources));
         }
-        if (batch.PageCount == 0)
+        finally
         {
-            _resources.Add(_noTexture);
+            _resources.Clear(); // A failed binding must not leave textures for the next frame.
         }
-        commands.SetGraphicsResources(slot, CollectionsMarshal.AsSpan(_resources));
-        _resources.Clear(); // It must not keep textures alive
     }
 
     /// <inheritdoc />

@@ -99,7 +99,7 @@ The image is stretched to the destination, so give both the same proportions. Th
 
 | `ImageOptions` | Meaning | Default |
 | :--- | :--- | :--- |
-| `Source` | The part to draw, in pixels of the image. The pixels around it are never mixed into it. Outside of the image, its border goes on | The whole image |
+| `Source` | The part to draw, in pixels of the image. The filter reads only pixels that touch it, in the [copy that is drawn](vulkan.md#limits). Outside of the image, its border goes on | The whole image |
 | `Center` | The middle of an image in [nine parts](#nine-parts) | Not split |
 | `Scale` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
 | `Filter` | How pixels are mixed | `LinearMipmap` |
@@ -162,14 +162,14 @@ A pixel of the image is one unit of the shape, and the image begins at the origi
 
 A `Picture` never changes, but the pixels of a `WritableBitmap` in it can. They are the ones that the bitmap has when a renderer draws the picture, so the same picture shows a new frame of a video without being recorded again. A frame that is on its way to the screen keeps its pixels.
 
-A renderer reads the bitmap in `Render`. It waits while another thread writes. If the thread that calls it still reads or writes the bitmap itself, it throws an `InvalidOperationException`.
+`Render` reads the bitmap when its pixels have changed since the last frame. Then it waits while another thread writes, and throws an `InvalidOperationException` if the thread that calls it still reads or writes the bitmap itself. If nothing has changed, it draws the pixels that it has and never waits.
 
 Pixels that the GPU makes, such as a 3D view, need no bitmap: see [Textures of the application](vulkan.md#textures-of-the-application).
 
 ### What draws nothing
 
 - A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
-- A `Scale` that is not above 0, and an `Opacity` of 0 or `NaN`.
+- A `Scale` or `Opacity` that is not finite or not above 0. This also applies to `Scale` without a center.
 - An `ImagePattern` or a call with a matrix that is not finite.
 
 Huge numbers draw something finite: an image that is much smaller than a pixel is one color. An `ImageFilter` or an `ImageTile` that does not exist counts as the default.

@@ -483,6 +483,60 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    public void FailedUpload_DoesNotIntroduceUnpreparedImagesOnRebuild()
+    {
+        // Only the first command fits. Without it there is room for the second, but the upload has already ended.
+        var cache = new ImageCache(4096);
+        var builder = new FrameBuilder(new(new()), maxBufferSize: 640, images: cache);
+        var first = CreateImage(1, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var next = CreateImage(2, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(first, s_all, new() { Center = new(1, 1, 2, 2) });
+        recorder.DrawImage(next, s_all);
+        var picture = recorder.Finish();
+        recorder.Draw(picture);
+
+        cache.BeginFrame();
+        Build();
+        cache.EndFrame();
+        Assert.AreEqual(10, builder.Paints.Paints.Count);
+        cache.Fail(cache.Pages.Single());
+        cache.OnUploaded();
+        Build();
+        Assert.IsTrue(cache.NewImages.IsEmpty);
+        Assert.IsTrue(builder.Images.Uses.IsEmpty);
+
+        void Build() => builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+    }
+
+    [TestMethod]
+    [DataRow(ImageTile.Repeat, (double)(1L << 56))]
+    [DataRow(ImageTile.Mirror, (double)(1L << 56))]
+    [DataRow(ImageTile.Repeat, 1e100)]
+    [DataRow(ImageTile.Clamp, 1e100)]
+    [DataRow(ImageTile.None, 1e100)]
+    public void APatternFarFromItsOrigin_KeepsItsPhase(ImageTile tile, double distance)
+    {
+        using var target = new GpuTarget(6, 1);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var image = Bitmap.Create(new(3, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels[0] = 0;
+            pixels[1] = 128;
+            pixels[2] = 255;
+        });
+        var near = tile is ImageTile.Repeat or ImageTile.Mirror ? distance % 6 : 6;
+        CollectionAssert.AreEqual(Draw(near), Draw(distance));
+
+        Vector4[] Draw(double x)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, new ImagePattern(image) { TileX = tile, Transform = Matrix3x2F64.CreateTranslation(x, 0) });
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
     public void AfterAFrameThatFailed_TheNextOnesAreRight()
     {
         using var target = new GpuTarget(Width, Height);
@@ -526,6 +580,52 @@ public sealed class ImageRenderingTests
             recorder.DrawImage(bitmap, new(0, 0, Width, 40));
             return recorder.Finish();
         }
+    }
+
+    [TestMethod]
+    public void FailedBackgroundPipelines_AreReleasedAndRetried()
+    {
+        var pipelines = new List<Pipeline>();
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (resource is Pipeline { IsComputePipeline: false } pipeline)
+                {
+                    lock (pipelines)
+                    {
+                        pipelines.Add(pipeline);
+                        // Let the first two (solid and shape) through, then fail both background tasks.
+                        if (pipelines.Count is 3 or 4)
+                        {
+                            throw new GraphicsException("Cannot create the pipeline.");
+                        }
+                    }
+                }
+            },
+        });
+        using var target = new GpuTarget(1, 1, hasDepth: true, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, Colors.Red);
+        target.Draw(Render);
+
+        recorder.Clear();
+        recorder.DrawImage(Bitmap.Create(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255)), s_all);
+        target.Commands.Begin();
+        Assert.ThrowsExactly<GraphicsException>(() => Render(target.Commands));
+        target.Commands.Reset();
+        Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
+
+        // The retry creates the image pipelines first. Dispose while the others can still be in work.
+        target.Record(target.Commands, Render);
+        renderer.Dispose();
+        Assert.AreEqual(10, pipelines.Count);
+        Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
+        Assert.AreEqual(Vector4.One, target.Submit<Vector4>(target.Commands)[0]);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => Render(target.Commands));
+
+        void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
     }
 
     [TestMethod]

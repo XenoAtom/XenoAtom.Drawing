@@ -99,6 +99,19 @@ public sealed class ImageCacheTests
     }
 
     [TestMethod]
+    [DataRow(65536, 1)]
+    [DataRow(1, 65536)]
+    public void TheLargestImage_FitsThePairsOfTheShaders(int width, int height)
+    {
+        var cache = new ImageCache(65536);
+        cache.BeginFrame();
+        var bitmap = CreateBitmap(new(width, height));
+        var size = cache[cache.GetImage(bitmap, false, false)].Size;
+        var packed = GpuImageJob.Pack(size.Width, size.Height);
+        Assert.AreEqual(size, new Size32((int)(packed & 0xFFFF), (int)(packed >> 16)));
+    }
+
+    [TestMethod]
     public void TooManyBytes_OldestPagesLeave()
     {
         // Three images fit, with their levels.

@@ -91,7 +91,7 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
 - **The alpha** is `Opaque`, or `Premultiplied` in linear light. This is what a renderer draws into a texture that was cleared to transparent.
-- **Smaller copies** for `LinearMipmap` are the levels of the texture. Call `CommandBuffer.GenerateMipmaps` after each change, or it looks as with `Linear`.
+- **Smaller copies** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
 - **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive. The `TextureImage` itself needs no disposal.
 - **A lost device** takes the texture with it. Create the texture and the `TextureImage` again on the new device, and record the pictures again.
 
@@ -140,13 +140,13 @@ Two shapes that share an edge are blended one after the other, as in every rende
 
 ## Limits
 
-Shapes and numbers never make `Render` throw. Only an image that is not there does: a [texture of the application](#textures-of-the-application), or a `WritableBitmap` that the same thread is writing. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
+Shapes and numbers never make `Render` throw. Only an image that is not there does: a [texture of the application](#textures-of-the-application), or a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) with new pixels that the same thread still reads or writes. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips with round corners, or with a transform that turns them, is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely between the corners of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A frame has at most as many gradients and images as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
-- An image that is larger than a texture of the device can be is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384.
+- A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.
 - An image is not drawn if the GPU has no memory for it. The next frame tries again.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 

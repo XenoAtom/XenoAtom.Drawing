@@ -244,6 +244,49 @@ public sealed class TextureImageTests
     }
 
     [TestMethod]
+    public void Cubic_UsesTheRangeOfTheImageThatIsDrawn()
+    {
+        // The cubic goes beyond black and white. An unused fallback with a wider range must not change its colors.
+        using var target = new GpuTarget(8, 1);
+        using var renderer = new VulkanRenderer(Device);
+        var blackAndWhite = Bitmap.Create(new(2, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels[4..].Fill(255));
+        using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm, blackAndWhite.Size, blackAndWhite);
+        var image = new TextureImage(texture, BitmapAlpha.Opaque);
+        var fallback = blackAndWhite.ConvertTo(BitmapFormat.RgbaF16Linear);
+        CollectionAssert.AreEqual(Draw(image), Draw(new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = fallback }));
+
+        using var other = CreateTexture(PixelFormat.R16_G16_B16_A16_Float);
+        other.Dispose();
+        CollectionAssert.AreEqual(Draw(blackAndWhite), Draw(new TextureImage(other, BitmapAlpha.Opaque) { Fallback = blackAndWhite }));
+
+        Vector4[] Draw(ImageSource source)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(source, new(0, 0, 8, 1), new() { Filter = ImageFilter.Cubic });
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(44, 30, true)]
+    [DataRow(50, 14, false)]
+    public void Fallback_AnExactSourceEdgeExcludesItsNeighbor(int width, int fallbackWidth, bool rightHalf)
+    {
+        // The middle of both images is a whole pixel. Rounding the scale first can put it a little to either side.
+        using var target = new GpuTarget(Width, 1);
+        using var renderer = new VulkanRenderer(Device);
+        using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm, new(width, 1));
+        texture.Dispose();
+        var fallback = Bitmap.Create(new(fallbackWidth, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, rightHalf,
+            static (pixels, right) => (right ? pixels[(pixels.Length / 2)..] : pixels[..(pixels.Length / 2)]).Fill(255));
+        var source = RectF64.FromSize(rightHalf ? width / 2 : 0, 0, width / 2, 1);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = fallback }, new(0, 0, Width, 1), new() { Source = source });
+        var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.IsTrue(colors.All(static color => Vector4.Distance(color, Vector4.One) < 0.001f));
+    }
+
+    [TestMethod]
     public void WithoutTheTexture_TheFallbackIsDrawn()
     {
         var fallback = TestImages.CreateRandom(new Random(1), new(30, 20), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
@@ -276,6 +319,31 @@ public sealed class TextureImageTests
             recorder.DrawImage(image, s_all, new() { Source = source });
             return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
         }
+    }
+
+    [TestMethod]
+    public void AFailedBinding_DoesNotKeepTheTexturesForTheNextFrame()
+    {
+        using var target = new GpuTarget(1, 1);
+        using var renderer = new VulkanRenderer(Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures: 1);
+        using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm);
+        var white = Bitmap.Create(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255));
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new TextureImage(texture, BitmapAlpha.Opaque), s_all);
+        recorder.DrawImage(white, s_all);
+
+        // Dispose the application texture after the frame is built, before its resources are bound.
+        renderer.ImageStore.TextureCreated = _ => texture.Dispose();
+        target.Commands.Begin();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => Render(target.Commands));
+        target.Commands.Reset();
+        renderer.ImageStore.TextureCreated = null;
+
+        recorder.Clear();
+        recorder.DrawImage(white, s_all);
+        Assert.AreEqual(Vector4.One, target.Draw(Render)[0]);
+
+        void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
     }
 
     [TestMethod]

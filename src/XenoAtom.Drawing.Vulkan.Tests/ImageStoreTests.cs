@@ -93,6 +93,23 @@ public sealed class ImageStoreTests
     }
 
     [TestMethod]
+    public void ShrinkingHalfFloats_CleansEachPixelBeforeMultiplyingItsAlpha()
+    {
+        var bitmap = Bitmap.Create(new(2, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight, 0, static (pixels, _) =>
+        {
+            Span<Half> values = MemoryMarshal.Cast<byte, Half>(pixels);
+            values[0] = Half.PositiveInfinity;
+            values[1] = Half.NegativeInfinity;
+            values[2] = Half.NaN;
+            values[3] = (Half)0.5;
+            values[4..].Fill((Half)2);
+        });
+        var small = ImageShrinker.Shrink(bitmap.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, new(1, 1));
+        var expected = Reduce(ReadExact(bitmap), bitmap.Size);
+        AssertNear(expected[0], ReadExact(small)[0], 0.26, "Half floats");
+    }
+
+    [TestMethod]
     [DataRow(75)]
     [DataRow(76)]
     public void WritableBitmap_HasItsNewPixels(int width)
@@ -182,9 +199,32 @@ public sealed class ImageStoreTests
 
         // Nobody needs so many textures any more.
         Assert.IsGreaterThan(3, images.Get(bitmap).Page!.Textures.Count);
+        images.Draw(bitmap); // Even when the last frame of the video stays on screen
+        Assert.HasCount(3, images.Get(bitmap).Page!.Textures);
         bitmap.Write().Dispose();
         images.Draw(bitmap);
         Assert.HasCount(3, images.Get(bitmap).Page!.Textures);
+        images.Check(bitmap, bitmap.ToBitmap());
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void WritableBitmap_IsOnlyReadWhenItHasChanged()
+    {
+        using var images = new Images(4096);
+        var bitmap = new WritableBitmap(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        images.Draw(bitmap);
+        var before = bitmap.ToBitmap();
+
+        // Reading it would throw here, and would wait if another thread was writing.
+        using (var writer = bitmap.Write())
+        {
+            writer.GetRow(3).Fill(255);
+            images.Draw(bitmap);
+            images.Check(bitmap, before);
+        }
+
+        images.Draw(bitmap);
         images.Check(bitmap, bitmap.ToBitmap());
         GpuDevice.CheckMessages();
     }
@@ -219,6 +259,31 @@ public sealed class ImageStoreTests
         }
 
         Bitmap Create(Size32 size) => TestImages.CreateRandom(new Random(7), size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque).ConvertTo(format);
+    }
+
+    [TestMethod]
+    public void Recording_KeepsItsSharedPageAfterGrowthAndEviction()
+    {
+        using var images = new Images(4096, maxBytes: 1);
+        var white = Bitmap.Create(new(256, 256), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255));
+        images.Draw(white);
+        var page = images.Get(white).Page!;
+        var (commands, staging) = images.RecordCopy(white);
+        using (commands)
+        using (staging)
+        {
+            commands.End();
+            var others = Enumerable.Range(0, 4).Select(_ => Bitmap.Create(white.Size, white.Format, white.Alpha, 0, static (_, _) => { })).ToArray();
+            images.Draw(others);
+            Assert.HasCount(2, images.Cache.Pages);
+            images.Draw(others[^1]);
+            Assert.IsNull(page.Texture);
+
+            Device.Submit(commands).Wait();
+            var pixels = Images.Read(staging, 0, Point32.Zero, white.Size, isFloat: false);
+            Assert.IsTrue(pixels.All(static pixel => pixel == new Vector4D(1, 1, 1, 1)));
+        }
+        GpuDevice.CheckMessages();
     }
 
     [TestMethod]

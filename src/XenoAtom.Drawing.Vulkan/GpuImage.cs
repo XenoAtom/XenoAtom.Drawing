@@ -105,13 +105,18 @@ internal struct GpuImage
     /// <param name="target">What the target gets.</param>
     public static GpuImage Create(in CachedImage image, ImageSource source, RectF64 part, in Matrix3x2F64 matrix, ImageFilter filter, ImageTile columns, ImageTile rows, GpuPaintTarget target)
     {
-        var (scaleX, scaleY) = ((double)image.Size.Width / source.Size.Width, (double)image.Size.Height / source.Size.Height);
-        part = new(part.Left * scaleX, part.Top * scaleY, part.Right * scaleX, part.Bottom * scaleY);
-        var toPixels = matrix * Matrix3x2F64.CreateScale(scaleX, scaleY);
-        var scale = Math.Max(Math.Sqrt(toPixels.M11 * toPixels.M11 + toPixels.M12 * toPixels.M12), Math.Sqrt(toPixels.M21 * toPixels.M21 + toPixels.M22 * toPixels.M22));
-        if (!PaintTable.IsSmall(toPixels))
+        var size = source.Size;
+        var toPixels = matrix;
+        if (image.Size != size)
         {
-            // The whole image is in much less than a pixel.
+            part = new(ScaleEdge(part.Left, size.Width, image.Size.Width), ScaleEdge(part.Top, size.Height, image.Size.Height),
+                ScaleEdge(part.Right, size.Width, image.Size.Width), ScaleEdge(part.Bottom, size.Height, image.Size.Height));
+            toPixels *= Matrix3x2F64.CreateScale((double)image.Size.Width / size.Width, (double)image.Size.Height / size.Height);
+        }
+        var scale = Math.Max(Math.Sqrt(toPixels.M11 * toPixels.M11 + toPixels.M12 * toPixels.M12), Math.Sqrt(toPixels.M21 * toPixels.M21 + toPixels.M22 * toPixels.M22));
+        if (!toPixels.IsFinite || scale >= 1e30)
+        {
+            // The whole image is in much less than a pixel. A large translation alone does not change its size.
             toPixels = new(0, 0, 0, 0, part.Center.X, part.Center.Y);
             scale = double.PositiveInfinity;
         }
@@ -128,7 +133,7 @@ internal struct GpuImage
             _ when isCopy => GpuImageFilter.Nearest,
             _ => GpuImageFilter.Linear,
         };
-        if (!source.HasExtendedRange)
+        if (!image.HasExtendedRange)
         {
             target &= ~GpuPaintTarget.Clipped; // It is already
         }
@@ -136,7 +141,7 @@ internal struct GpuImage
         {
             Matrix = new((float)toPixels.M11, (float)toPixels.M12, (float)toPixels.M21, (float)toPixels.M22),
             Offset = new((float)Reduce(toPixels.M31, image.Size.Width, columns), (float)Reduce(toPixels.M32, image.Size.Height, rows)),
-            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (source.HasExtendedRange ? 1u << 28 : 0),
+            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (image.HasExtendedRange ? 1u << 28 : 0),
             First = Pack(levels.Pixels.TopLeft),
             End = Pack(levels.Pixels.BottomRight),
             NextFirst = Pack(levels.NextPixels.TopLeft),
@@ -160,10 +165,13 @@ internal struct GpuImage
             return true;
         }
 
+        // Divide last so that a whole pixel stays whole when ImageLevels rounds out. Outside, avoid overflow for very large edges.
+        static double ScaleEdge(double edge, int from, int to) => edge >= 0 && edge <= from ? edge * to / from : edge * ((double)to / from);
+
         static uint Pack(Point32 pair) => GpuImageJob.Pack(pair.X, pair.Y);
 
-        // A float has too few digits for a pattern that is far away from its first image.
+        // Take the remainder before rounding to float. For a distant pattern even a double can lose the last period in a subtraction.
         static double Reduce(double offset, int size, ImageTile tile)
-            => tile is ImageTile.Repeat or ImageTile.Mirror ? offset - 2.0 * size * Math.Round(offset / (2.0 * size)) : offset;
+            => tile is ImageTile.Repeat or ImageTile.Mirror ? offset % (2.0 * size) : Math.Clamp(offset, -float.MaxValue, float.MaxValue);
     }
 }
