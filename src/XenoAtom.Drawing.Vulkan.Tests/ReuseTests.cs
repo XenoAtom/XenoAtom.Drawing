@@ -228,6 +228,7 @@ public sealed class ReuseTests
         var gradient = new LinearGradient(new(0, 0), new(100, 50), Colors.Red, Colors.Blue);
         GradientStop[] stops = [new(0, Colors.Red), new(0.2, Colors.Lime), new(1, Colors.Blue)];
         Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops)];
+        BlendMode[] modes = [BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay, BlendMode.DestinationIn, BlendMode.Luminosity]; // Each way to mix, and one that removes
         var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
         var commands = target.Commands;
 
@@ -280,6 +281,18 @@ public sealed class ReuseTests
                 {
                     recorder.Fill(s_paths[3], gradient, matrix);
                     recorder.FillEllipse(new(10, 10, 50, 50), Colors.Teal, matrix);
+                }
+                foreach (var mode in modes)
+                {
+                    using (recorder.Layer(new LayerOptions { BlendMode = mode }))
+                    {
+                        recorder.Fill(s_paths[4], gradient, matrix);
+                    }
+                    using (recorder.Layer(new LayerOptions { BlendMode = mode }))
+                    {
+                        recorder.Fill(s_paths[5], Colors.Teal, matrix);
+                        recorder.FillEllipse(new(10, 10, 50, 50), gradient, matrix);
+                    }
                 }
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);
@@ -348,7 +361,7 @@ public sealed class ReuseTests
         using (recorder.Layer(0.5f))
         {
             AddTwo();
-            using var layer = recorder.Layer(0.5f);
+            using var layer = recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = frame % 2 == 0 ? BlendMode.SourceOver : BlendMode.Darken });
             AddTwo();
         }
         return recorder.Finish();

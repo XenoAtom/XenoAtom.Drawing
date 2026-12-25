@@ -72,16 +72,17 @@ internal sealed class ImageBatches(int maxTextures)
     public void Add(int draw, TexturePage page, int paint, int paintCount) => _uses.Add(new() { Draw = draw, Page = page, Paint = paint, PaintCount = paintCount });
 
     /// <summary>Removes the layers whose page has no texture.</summary>
-    /// <returns>Their paints. Each one has a paint of its own.</returns>
-    public HashSet<int> RemoveLayersWithoutTarget()
+    /// <param name="paints">Gets their paints. Each one has a paint of its own.</param>
+    /// <param name="draws">Gets their draws, in this order.</param>
+    public void RemoveLayersWithoutTarget(HashSet<int> paints, List<int> draws)
     {
-        var paints = new HashSet<int>();
         var count = 0;
         foreach (ref readonly var use in _uses.AsSpan())
         {
             if (use.Page is LayerPage { Target: null })
             {
                 paints.Add(use.Paint);
+                draws.Add(use.Draw);
             }
             else
             {
@@ -89,7 +90,6 @@ internal sealed class ImageBatches(int maxTextures)
             }
         }
         _uses.UnsafeSetCount(count);
-        return paints;
     }
 
     /// <summary>Finds the batches of a pass, and the place of each of its textures. A pass has no texture that is only for another one.</summary>

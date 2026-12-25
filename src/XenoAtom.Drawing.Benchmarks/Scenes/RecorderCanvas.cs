@@ -33,7 +33,7 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void EndClip() => _scopes.Pop().Dispose();
 
-    public override void BeginLayer(float opacity) => _scopes.Push(Recorder.Layer(opacity));
+    public override void BeginLayer(float opacity, BlendMode mode) => _scopes.Push(Recorder.Layer(new LayerOptions { Opacity = opacity, BlendMode = mode }));
 
     public override void BeginSeamlessLayer() => _scopes.Push(Recorder.Layer(new LayerOptions { IsSeamless = true }));
 

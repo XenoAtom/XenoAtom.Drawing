@@ -137,6 +137,40 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    public void ALayerThatIsLeftOut_DoesNotTakeTheOneAroundIt()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Screen }))
+        {
+            recorder.FillRect(new(0, 0, 50, 50), Colors.Red);
+            using var inner = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Xor });
+            recorder.FillRect(new(10, 10, 50, 50), Colors.Red);
+            recorder.FillRect(new(10, 10, 50, 50), Colors.Blue);
+        }
+        var builder = new FrameBuilder(new TileCache(new()));
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, s_target.Width, s_target.Height), hasDepth: true);
+        builder.Layers.Complete(builder.Draws.Count);
+        builder.Layers.LeaveOut([Find(BlendMode.Xor).FirstDraw]);
+        Assert.IsTrue(Find(BlendMode.Xor).IsLeftOut);
+        Assert.IsFalse(Find(BlendMode.Screen).IsLeftOut);
+
+        BlendUse Find(BlendMode mode)
+        {
+            foreach (ref readonly var pass in builder.Layers.Passes)
+            {
+                foreach (ref readonly var use in builder.Layers.GetUses(pass))
+                {
+                    if (use.Mode == mode)
+                    {
+                        return use;
+                    }
+                }
+            }
+            throw new AssertFailedException($"There is no {mode}.");
+        }
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
     [DataRow(4)]

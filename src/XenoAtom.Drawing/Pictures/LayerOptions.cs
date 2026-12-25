@@ -19,6 +19,23 @@ public readonly struct LayerOptions
         init => _opacity = value;
     }
 
+    /// <summary>
+    /// Gets how the finished layer is mixed with what the picture has drawn below it. The default is <see cref="BlendMode.SourceOver"/>, and a value
+    /// that does not exist counts as this one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// It mixes the numbers that the frame mixes: linear light, unless the renderer is told to mix the numbers of sRGB. What was in the target
+    /// before the picture is not below it.
+    /// </para>
+    /// <para>
+    /// <see cref="BlendMode.Clear"/>, <see cref="BlendMode.Source"/>, <see cref="BlendMode.SourceIn"/>, <see cref="BlendMode.SourceOut"/>,
+    /// <see cref="BlendMode.DestinationIn"/> and <see cref="BlendMode.DestinationAtop"/> also change the pixels where the layer is empty: all that the
+    /// clip around it shows.
+    /// </para>
+    /// </remarks>
+    public BlendMode BlendMode { get; init; }
+
     /// <summary>Gets whether shapes that share an edge leave no seam between them, as the areas of a map or the parts of a chart.</summary>
     /// <remarks>
     /// Without it, each shape is blended with the share of a pixel that it covers. Where two of them cover one half each, a quarter of the

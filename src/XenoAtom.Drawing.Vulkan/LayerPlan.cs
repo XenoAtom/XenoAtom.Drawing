@@ -15,6 +15,9 @@ internal struct LayerPass
     /// <summary>The page, or null for the target of the frame.</summary>
     public LayerPage? Page;
 
+    /// <summary>Whether it is drawn into <see cref="LayerTargets.Samples"/> first.</summary>
+    public bool HasSamples;
+
     /// <summary>The first of its ranges in <see cref="LayerPlan.GetRanges"/>.</summary>
     public int FirstRange;
 
@@ -24,6 +27,11 @@ internal struct LayerPass
     public int FirstBatch;
 
     public int BatchCount;
+
+    /// <summary>The first of its uses in <see cref="LayerPlan.GetUses"/>.</summary>
+    public int FirstUse;
+
+    public int UseCount;
 
     /// <summary>The first of the pages that no later pass needs.</summary>
     public LayerPage? LastPages;
@@ -37,6 +45,10 @@ internal struct LayerPass
 /// What goes into the target of the frame or into a layer is a segment, or several ones if something interrupts it. A segment needs that others
 /// are finished: the layers that it shows, and the segment before it. The time of each one is counted back from the end of the frame, and is as
 /// late as possible. All segments with the same time and the same page are one pass, however many layers there are.
+/// </para>
+/// <para>
+/// A blend mode whose shader reads what is below it ends the segment, because a copy is only made between two passes. In a layer with joined
+/// edges, each mode does so and has a segment of its own without samples: it mixes the colors of whole pixels.
 /// </para>
 /// <para>
 /// A page is only for layers that are equally deep in each other. So no pass reads the page that it draws into. No place in it is used twice, and
@@ -74,6 +86,13 @@ internal sealed class LayerPlan
     private Size32 _pageSizeWithSamples;
     private long _pixelsLeft;
     private int _pageCount;
+    private int _interruptsLeft;
+    private int _firstPassOfFrame;
+
+    // What is mixed with another mode, in the order of the draws, and then in the order of the passes.
+    private UnsafeList<BlendUse> _uses = new();
+    private int _groupCount;
+    private UnsafeList<BlendUse> _usesOfPasses = new();
 
     /// <summary>Gets or sets how many pages there can be for layers of a depth, before the layers around them are interrupted. Tests have less.</summary>
     public int MaxPagesPerLevel { get; set; } = 4;
@@ -81,14 +100,30 @@ internal sealed class LayerPlan
     /// <summary>Gets or sets how large a seamless layer can be. The target with its samples needs 32 bytes for each pixel. Tests have less.</summary>
     public Size32 MaxSizeWithSamples { get; set; } = new(2048, 1024);
 
-    /// <summary>Gets whether a layer was drawn.</summary>
+    /// <summary>
+    /// Gets or sets how often a frame can begin a target again because of a blend mode. Each time costs as much as to copy the whole target, and
+    /// copies of a picture could need it again and again. Tests have less.
+    /// </summary>
+    public int MaxInterrupts { get; set; } = 256;
+
+    /// <summary>Gets whether there is more than one segment: a layer, or a blend mode that ended the first one.</summary>
     public bool HasLayers => _segments.Count > 1;
+
+    /// <summary>Gets how many layers are around what is drawn next.</summary>
+    public int Level => _open.Count - 1;
 
     /// <summary>Gets the passes after <see cref="Complete"/>, in their order. The last one has the target of the frame.</summary>
     public Span<LayerPass> Passes => _passes.AsSpan();
 
+    /// <summary>Gets whether a pass is the first one that draws into its target.</summary>
+    /// <param name="pass">The index of the pass.</param>
+    public bool IsFirst(int pass) => _passes[pass].Page is { } page ? page.FirstPass == pass : pass == _firstPassOfFrame;
+
     /// <summary>Gets the draws of a pass, in their order.</summary>
     public ReadOnlySpan<DrawRange> GetRanges(in LayerPass pass) => _ranges.AsSpan().Slice(pass.FirstRange, pass.RangeCount);
+
+    /// <summary>Gets what a pass mixes with another mode, in the order of the draws.</summary>
+    public Span<BlendUse> GetUses(in LayerPass pass) => _usesOfPasses.AsSpan().Slice(pass.FirstUse, pass.UseCount);
 
     /// <summary>Starts a frame.</summary>
     /// <param name="target">The size of its target. No layer is larger.</param>
@@ -100,6 +135,10 @@ internal sealed class LayerPlan
         _ranges.Clear();
         _open.Clear();
         _ended.Clear();
+        _uses.Clear();
+        _groupCount = 0;
+        _usesOfPasses.Clear();
+        _interruptsLeft = MaxInterrupts;
         Array.Clear(_levels);
         for (; _pageCount > 0; _pageCount--)
         {
@@ -108,7 +147,7 @@ internal sealed class LayerPlan
         _pageSize = target;
         _pageSizeWithSamples = new(Math.Min(target.Width, MaxSizeWithSamples.Width), Math.Min(target.Height, MaxSizeWithSamples.Height));
         _pixelsLeft = (long)target.Width * target.Height * MaxTargetsPerFrame;
-        Open(null, 0);
+        Open(null, 0, hasSamples: false);
     }
 
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
@@ -135,15 +174,107 @@ internal sealed class LayerPlan
             if (pages.Count == (hasSamples ? GetMaxPagesWithSamples() : MaxPagesPerLevel))
             {
                 // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones.
-                Interrupt(level - 1, draw);
+                Interrupt(level - 1, draw, GetSegment(level - 1).HasSamples, endsPages: true);
                 Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
             }
             page = AddPage(pages.Last, hasSamples);
             pages = new() { Last = page, Count = pages.Count + 1 };
             page.TryAdd(size, maxSize, out place);
         }
-        Open(page, draw);
+        Open(page, draw, hasSamples);
         return true;
+    }
+
+    /// <summary>Gets whether what is drawn at a level goes into samples.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    public bool HasSamples(int level) => GetSegment(level).HasSamples;
+
+    /// <summary>Ends the segment of a level, so that the next one can read what is there, or draw without samples.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    /// <param name="draw">The number of draws until now.</param>
+    /// <returns>Whether the frame could do so once more.</returns>
+    public bool TryInterrupt(int level, int draw)
+    {
+        if (_interruptsLeft == 0)
+        {
+            return false;
+        }
+        _interruptsLeft--;
+        Interrupt(level, draw, hasSamples: false, endsPages: false);
+        return true;
+    }
+
+    /// <summary>Draws into samples again, after a segment without them.</summary>
+    /// <param name="draw">The number of draws until now.</param>
+    public void ContinueWithSamples(int draw) => Interrupt(Level, draw, hasSamples: true, endsPages: false);
+
+    /// <summary>Gets what the segment of a level has drawn.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    /// <param name="cells">What has the cells of this segment, or of another one that is over.</param>
+    /// <param name="drawCount">The number of draws until now.</param>
+    /// <param name="ranges">The draws without cells are added here. They count as drawn from now on.</param>
+    public void GetNewDraws(int level, DrawnCells cells, int drawCount, ref UnsafeList<DrawRange> ranges)
+    {
+        var segment = _open[level];
+        if (cells.Segment != segment)
+        {
+            cells.Clear(_pageSize);
+            (cells.Segment, cells.Run, cells.Draw) = (segment, _segments[segment].FirstRun, 0);
+        }
+        for (var i = cells.Run; i < _runs.Count; i++)
+        {
+            var range = GetRange(i, drawCount);
+            range = range with { First = Math.Max(range.First, cells.Draw) };
+            if (_runs[i].Segment == segment && range.First < range.End)
+            {
+                ranges.Add(range);
+            }
+        }
+        (cells.Run, cells.Draw) = (_runs.Count - 1, drawCount);
+    }
+
+    /// <summary>Gets a number for the uses of a layer or of a shape: one that no other has, also if it is in this layer.</summary>
+    public int AddGroup() => _groupCount++;
+
+    /// <summary>Adds the last draws, which are mixed with another mode. They are in the last segment.</summary>
+    public void AddUse(BlendUse use)
+    {
+        use.Segment = _open[Level];
+        _uses.Add(use);
+    }
+
+    /// <summary>Leaves out the layers that have some draws and are mixed with another mode, after <see cref="Complete"/>.</summary>
+    /// <param name="draws">The draws, in their order.</param>
+    public void LeaveOut(List<int> draws)
+    {
+        var groups = new HashSet<int>();
+        foreach (ref readonly var use in _usesOfPasses.AsSpan())
+        {
+            var index = draws.BinarySearch(use.FirstDraw);
+            index = index < 0 ? ~index : index;
+            if (index < draws.Count && draws[index] < use.EndDraw)
+            {
+                groups.Add(use.Group);
+            }
+        }
+        LeaveOut(groups);
+    }
+
+    /// <summary>Leaves out all layers and shapes that need a copy of what is below them, after <see cref="Complete"/>.</summary>
+    public void LeaveOutCopies()
+    {
+        var groups = new HashSet<int>();
+        for (var i = 0; i < _passes.Count; i++)
+        {
+            foreach (ref readonly var use in GetUses(_passes[i]))
+            {
+                if (use.Way == BlendWay.Copy && !IsFirst(i))
+                {
+                    groups.Add(use.Group);
+                }
+            }
+        }
+        LeaveOut(groups);
     }
 
     /// <summary>Ends the last layer that has begun. What is drawn next goes into what is around it.</summary>
@@ -166,6 +297,9 @@ internal sealed class LayerPlan
         {
             _passes.Add(new() { RangeCount = 1 });
             _ranges.Add(new(0, drawCount));
+            _segments[0].Pass = 0;
+            _firstPassOfFrame = 0;
+            AddUses();
             return;
         }
         _ended.Add(_open.RemoveLast());
@@ -177,6 +311,15 @@ internal sealed class LayerPlan
         SetTimes();
         AddPasses();
         AddRanges(drawCount);
+        AddUses();
+    }
+
+    private void LeaveOut(HashSet<int> groups)
+    {
+        foreach (ref var use in _usesOfPasses.AsSpan())
+        {
+            use.IsLeftOut |= groups.Contains(use.Group);
+        }
     }
 
     // These pages are smaller, so there can be more of them for the same number of pixels.
@@ -208,27 +351,34 @@ internal sealed class LayerPlan
         return page;
     }
 
-    private void Open(LayerPage? page, int draw)
+    private ref Segment GetSegment(int level) => ref _segments[_open[level]];
+
+    private void Open(LayerPage? page, int draw, bool hasSamples)
     {
         _open.Add(_segments.Count);
-        AddSegment(page, draw);
+        AddSegment(page, draw, hasSamples);
     }
 
-    private void AddSegment(LayerPage? page, int draw)
+    private void AddSegment(LayerPage? page, int draw, bool hasSamples)
     {
-        _runs.Add(new() { FirstDraw = draw, Segment = _segments.Count });
-        _segments.Add(new() { Page = page, Reader = -1, Pass = -1 });
+        _segments.Add(new() { Page = page, HasSamples = hasSamples, FirstRun = _runs.Count, Reader = -1, Pass = -1 });
+        _runs.Add(new() { FirstDraw = draw, Segment = _segments.Count - 1 });
     }
 
     // Ends the segment of a level. What comes next in the same target goes into another one, and is drawn over it.
-    private void Interrupt(int level, int draw)
+    private void Interrupt(int level, int draw, bool hasSamples, bool endsPages)
     {
-        ref var segment = ref _segments[_open[level]];
+        ref var segment = ref GetSegment(level);
         segment.Reader = _segments.Count;
-        segment.EndsPages = true;
+        segment.EndsPages = endsPages;
         _ended.Add(_open[level]);
         _open[level] = _segments.Count;
-        AddSegment(segment.Page, draw);
+        AddSegment(segment.Page, draw, hasSamples);
+        if (level < Level)
+        {
+            // The layers in it go on
+            _runs.Add(new() { FirstDraw = draw, Segment = _open[Level] });
+        }
     }
 
     // Each segment has one that needs it, which ended later. Its time is at least one more.
@@ -256,7 +406,7 @@ internal sealed class LayerPlan
             ref readonly var segment = ref _segments.UnsafeGetRefAt(i);
             if (segment.HasDraws || segment.Reader < 0)
             {
-                _order.Add((((long)-segment.Time << 32) | (uint)(segment.Page?.Index + 1 ?? 0), i));
+                _order.Add((((long)-segment.Time << 32) | ((uint)(segment.Page?.Index + 1 ?? 0) << 1) | (segment.HasSamples ? 1u : 0), i));
             }
         }
         _order.AsSpan().Sort(static (left, right) => left.Key.CompareTo(right.Key));
@@ -268,9 +418,14 @@ internal sealed class LayerPlan
             if (item.Key != key)
             {
                 key = item.Key;
-                _passes.Add(new() { Page = segment.Page });
+                _passes.Add(new() { Page = segment.Page, HasSamples = segment.HasSamples });
             }
             segment.Pass = _passes.Count - 1;
+        }
+        _firstPassOfFrame = 0;
+        while (_passes[_firstPassOfFrame].Page is not null)
+        {
+            _firstPassOfFrame++;
         }
         foreach (var item in _order.AsSpan())
         {
@@ -332,6 +487,27 @@ internal sealed class LayerPlan
         }
     }
 
+    // Each pass gets its uses, in their order.
+    private void AddUses()
+    {
+        var passes = _passes.AsSpan();
+        foreach (ref readonly var use in _uses.AsSpan())
+        {
+            passes[_segments[use.Segment].Pass].UseCount++;
+        }
+        var count = 0;
+        foreach (ref var pass in passes)
+        {
+            (pass.FirstUse, count, pass.UseCount) = (count, count + pass.UseCount, 0);
+        }
+        _usesOfPasses.UnsafeSetCount(count);
+        foreach (ref readonly var use in _uses.AsSpan())
+        {
+            ref var pass = ref passes[_segments[use.Segment].Pass];
+            _usesOfPasses[pass.FirstUse + pass.UseCount++] = use;
+        }
+    }
+
     private DrawRange GetRange(int run, int drawCount) => new(_runs[run].FirstDraw, run + 1 < _runs.Count ? _runs[run + 1].FirstDraw : drawCount);
 
     /// <summary>Draws from one on, until the next run begins.</summary>
@@ -345,6 +521,11 @@ internal sealed class LayerPlan
     {
         /// <summary>Where it is drawn, or null for the target of the frame.</summary>
         public LayerPage? Page;
+
+        public bool HasSamples;
+
+        /// <summary>The index of its first run.</summary>
+        public int FirstRun;
 
         /// <summary>The segment that needs it, or -1 for the last one of the frame.</summary>
         public int Reader;

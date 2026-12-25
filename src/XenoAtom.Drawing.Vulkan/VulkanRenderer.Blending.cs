@@ -1,0 +1,122 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan;
+
+// The pipelines of the blend modes, and the copies of what is below them.
+public sealed partial class VulkanRenderer
+{
+    // More copies than this for a pass become one of all pixels around them.
+    private const int MaxCopiesPerPass = 16;
+
+    private readonly Dictionary<(OutputDescription Output, BlendWay Way, BlendMode Mode), Pipeline> _blendPipelines = [];
+    private readonly Dictionary<OutputDescription, Pipeline> _limitPipelines = [];
+
+    /// <summary>Gets or sets whether the GPU mixes some modes with two colors of a shader. Tests set it to false.</summary>
+    internal bool HasSecondColor
+    {
+        get => _frame.HasSecondColor;
+        set => _frame.HasSecondColor = value && _blendedShaders.Length > 0;
+    }
+
+    private Pipeline GetBlendPipeline(in BlendUse use, OutputDescription output)
+    {
+        var key = (output, use.Way, use.Way == BlendWay.Copy ? default : use.Mode);
+        if (!_blendPipelines.TryGetValue(key, out var pipeline))
+        {
+            // With a copy, the shader has the final color.
+            pipeline = use.Way switch
+            {
+                BlendWay.Factors => CreateBlendPipeline(output, GetFactors(use.Mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0),
+                BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(use.Mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>()),
+                _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>()),
+            };
+            _blendPipelines.Add(key, pipeline);
+        }
+        return pipeline;
+    }
+
+    // Keeps the numbers of a sum at what a pixel can have.
+    private Pipeline GetLimitPipeline(OutputDescription output)
+    {
+        if (!_limitPipelines.TryGetValue(output, out var pipeline))
+        {
+            pipeline = CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.One, BlendFunction.Minimum), _limitShaders, [_layout], sizeof(float));
+            _limitPipelines.Add(output, pipeline);
+        }
+        return pipeline;
+    }
+
+    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize)
+        => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            blend is { } value ? new BlendStateDescription(RgbaFloat.Black, value) : BlendStateDescription.SingleOverrideBlend,
+            output.DepthAttachment is null ? DepthStencilStateDescription.Disabled : new(true, false, ComparisonKind.Greater),
+            RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), layouts, output)
+        {
+            PushConstantRanges = constantsSize == 0 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
+                : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), constantsSize)],
+        });
+
+    // The source is multiplied by the coverage. So each mode is right for a pixel that is partly covered if the factor of what is below goes to 1 with
+    // the source to 0. For the others, the second color of the shader is this factor.
+    private static BlendAttachmentDescription GetFactors(BlendMode mode) => mode switch
+    {
+        BlendMode.DestinationOver => Create(BlendFactor.InverseDestinationAlpha, BlendFactor.One),
+        BlendMode.DestinationOut => Create(BlendFactor.Zero, BlendFactor.InverseSourceAlpha),
+        BlendMode.SourceAtop => Create(BlendFactor.DestinationAlpha, BlendFactor.InverseSourceAlpha),
+        BlendMode.Xor => Create(BlendFactor.InverseDestinationAlpha, BlendFactor.InverseSourceAlpha),
+        BlendMode.Plus => Create(BlendFactor.One, BlendFactor.One),
+        BlendMode.Screen => new(true, BlendFactor.One, BlendFactor.InverseSourceColor, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSourceAlpha, BlendFunction.Add),
+        BlendMode.Exclusion => new(true, BlendFactor.InverseDestinationColor, BlendFactor.InverseSourceColor, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSourceAlpha, BlendFunction.Add),
+        BlendMode.Source => CreateWithSecondColor(BlendFactor.One),
+        BlendMode.SourceIn => CreateWithSecondColor(BlendFactor.DestinationAlpha),
+        BlendMode.SourceOut or BlendMode.DestinationAtop => CreateWithSecondColor(BlendFactor.InverseDestinationAlpha),
+        BlendMode.Multiply => new(true, BlendFactor.InverseDestinationAlpha, BlendFactor.Source1Color, BlendFunction.Add, BlendFactor.InverseDestinationAlpha, BlendFactor.Source1Alpha, BlendFunction.Add),
+        _ => CreateWithSecondColor(BlendFactor.Zero), // Clear, DestinationIn
+    };
+
+    private static BlendAttachmentDescription Create(BlendFactor source, BlendFactor destination, BlendFunction function = BlendFunction.Add)
+        => new(true, source, destination, function, source, destination, function);
+
+    private static BlendAttachmentDescription CreateWithSecondColor(BlendFactor source)
+        => new(true, source, BlendFactor.Source1Color, BlendFunction.Add, source, BlendFactor.Source1Alpha, BlendFunction.Add);
+
+    // Before a pass, for the shaders that read what is below them.
+    private void CopyPixels(CommandBuffer commands, Texture source, ReadOnlySpan<BlendUse> uses)
+    {
+        if (_layerTargets.Copy is not { } copy)
+        {
+            return;
+        }
+        var (count, all) = (0, default(Rect32));
+        foreach (ref readonly var use in uses)
+        {
+            if (use.Way == BlendWay.Copy && !use.IsLeftOut)
+            {
+                (count, all) = (count + 1, Rect32.Union(all, use.Pixels));
+            }
+        }
+        if (count > MaxCopiesPerPass)
+        {
+            Copy(all);
+            return;
+        }
+        foreach (ref readonly var use in uses)
+        {
+            if (use.Way == BlendWay.Copy && !use.IsLeftOut)
+            {
+                Copy(use.Pixels);
+            }
+        }
+
+        void Copy(Rect32 pixels)
+        {
+            var (x, y) = ((uint)pixels.Left, (uint)pixels.Top);
+            commands.CopyTexture(source, x, y, 0, 0, 0, copy.Texture, x, y, 0, 0, 0, (uint)pixels.Width, (uint)pixels.Height, 1, 1);
+        }
+    }
+}

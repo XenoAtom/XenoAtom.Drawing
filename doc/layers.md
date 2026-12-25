@@ -16,9 +16,66 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 - **A clip around a layer cuts the finished picture**, a clip in it only the shapes that it is around. The scopes can be mixed: the end of a scope ends the ones in it.
 - **A layer has no size.** It is as large as what is in it.
 - With an opacity of 0 or `NaN`, nothing of the layer is drawn.
-- **Text in a layer is gray**, also if the rest of the picture has [LCD text](vulkan.md#colors-and-formats): a pixel of a layer has only one alpha for its three colors. With an opacity of 1, a layer changes nothing, this neither.
+- **Text in a layer is gray**, also if the rest of the picture has [LCD text](vulkan.md#colors-and-formats): a pixel of a layer has only one alpha for its three colors.
+- **With an opacity of 1 and no other option, there is no layer:** text keeps its colors for LCDs, and a clip around it cuts each shape for itself.
 
 `recorder.Draw(picture)` is no layer. It gives the same pixels as the commands of the picture at this place. To fade a picture, put a layer around it.
+
+## Blend modes
+
+`BlendMode` says how the finished layer is mixed with what the picture has drawn below it. A shadow in the color of its surroundings multiplies them:
+
+```csharp
+recorder.FillRect(new RectF64(0, 0, 200, 100), Colors.Gold);
+using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+{
+    recorder.FillEllipse(new RectF64(20, 20, 120, 80), Colors.LightSkyBlue);
+}
+```
+
+The modes are the ones of SVG and CSS. The source is the layer, and the destination is what is below it:
+
+| Mode | What remains | Changes pixels where the layer is empty |
+| :--- | :--- | :--- |
+| `SourceOver` | the source over the destination, as without a mode | no |
+| `DestinationOver` | the destination over the source | no |
+| `SourceAtop` | the source, only where the destination is, over the destination | no |
+| `DestinationOut` | the destination, where the source is not | no |
+| `Xor` | each one where the other is not | no |
+| `Destination` | the destination: the layer is not drawn | no |
+| `Clear` | nothing | **yes** |
+| `Source` | the source | **yes** |
+| `SourceIn`, `SourceOut` | the source, where the destination is or is not | **yes** |
+| `DestinationIn` | the destination, where the source is: a [mask](#masks) | **yes** |
+| `DestinationAtop` | the destination, only where the source is, over the source | **yes** |
+| `Plus` | the sum of both: light on light | no |
+| `Multiply`, `Screen`, `Overlay`, `Darken`, `Lighten`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Difference`, `Exclusion` | both, and a mix of each of red, green and blue where both are | no |
+| `Hue`, `Saturation`, `Color`, `Luminosity` | both, and a mix of the whole colors where both are | no |
+
+- **A clip around the layer says how far a mode reaches.** `Clear` without a clip removes everything that the picture has drawn. Where the edge of the clip or of a shape covers a half of a pixel, a half of the change is made.
+- **A layer is a group.** A mode in it sees only what this layer has drawn before, and never what is below the layer. So `recorder.Layer(1)` around some shapes with modes keeps them to themselves. `recorder.Draw(picture)` is no group.
+- **What was in the target before the picture is not below it.** The picture is finished first, and then drawn over the target. A program that wants to blend with a 3D scene draws the scene as a [`TextureImage`](images.md) at the start of the picture.
+- **The numbers are the ones that the frame mixes:** linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A browser mixes the numbers of sRGB, so take this one for the look of the web. In linear light, `Overlay` and the others that compare with a half see less light than expected: a middle gray of sRGB is 0.21 there.
+- **`Plus` is limited after the sum**, to what the target can have. Two halves of a pixel that add up to more than white are white.
+- **For numbers above 1**, which a target with floats can have, the modes that need 1 as a limit take 1: `Overlay`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Hue`, `Saturation`, `Color` and `Luminosity`.
+
+### Masks
+
+A mask is a layer with `DestinationIn`, the last one in the layer that it cuts. Only its alpha counts. This list fades out at its lower end:
+
+```csharp
+using (recorder.Clip(new RectF64(0, 0, 200, 300)))
+using (recorder.Layer(1))
+{
+    recorder.Draw(list);
+    using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn }))
+    {
+        recorder.FillRect(new RectF64(0, 0, 200, 300), new LinearGradient(new(0, 250), new(0, 300), Colors.Black, Colors.Transparent));
+    }
+}
+```
+
+The layer around both keeps the mask away from what was drawn before the list. A mask that is one rectangle or one image over all that the clip shows, as here, needs no memory. A mask can also have any other content, such as a text or several shapes. For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
 
 ## Shapes that share an edge
 
@@ -43,7 +100,7 @@ In such a layer, a pixel has 16 samples. A shape gives its color to the samples 
 
 A renderer needs memory for the pixels of a layer, and draws them twice. So use a layer where shapes overlap, and give the opacity to the paints where they do not. These cost nothing:
 
-- a layer with an opacity of 1 and no other option,
-- a layer with one shape or one image: this gets the opacity itself, and there is nothing to have a seam with.
+- one with an opacity of 1 and no other option. Only a blend mode in it needs it as its group, and then it is a layer,
+- a layer with one shape or one image: this gets the opacity itself, and there is nothing to have a seam with. It is also drawn directly with a blend mode, unless this changes the pixels around the shape.
 
 If only a part of a large layer can be seen, such as a page that scrolls, put a clip around it. Pixels outside of it are not drawn. [Drawing with the GPU](vulkan.md#layers) says how that renderer keeps layers.

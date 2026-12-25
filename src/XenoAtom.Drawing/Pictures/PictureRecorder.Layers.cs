@@ -43,21 +43,25 @@ public sealed partial class PictureRecorder
     /// put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, and neither does one with a single
     /// shape or image: this gets the opacity itself, and has nothing to have a seam with.
     /// </para>
+    /// <para>
+    /// A layer is a group: the <see cref="LayerOptions.BlendMode"/> of a layer in it only sees what this one has drawn before. A picture that is drawn
+    /// with <see cref="Draw(Picture)"/> is none: it gives the same pixels as its shapes at this place.
+    /// </para>
     /// <para>For shapes that do not lie on top of each other, it is faster to give the opacity to their paints.</para>
     /// </remarks>
     /// <param name="options">How it is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
     public RecordingScope Layer(in LayerOptions options)
     {
-        if (options is { Opacity: >= 1, IsSeamless: false })
+        var style = new PictureLayerStyle(options.IsSeamless, options.BlendMode is > BlendMode.SourceOver and <= BlendMode.Luminosity ? options.BlendMode : BlendMode.SourceOver, _effects);
+        var opacity = Math.Min(options.Opacity, 1);
+        if (style.BlendMode == BlendMode.Destination)
         {
-            // Its shapes give the same picture without it. A clip that hides nothing has the scope.
-            return AddClip(PictureClipKind.None, default, 0, FillRule.NonZero, 0, GetClipBounds());
+            (style, opacity) = (style with { BlendMode = BlendMode.SourceOver }, 0); // Only what is below it stays
         }
-
-        _openLayers.Add(new() { Layer = _layer, Opacity = Math.Min(options.Opacity, 1), IsSeamless = options.IsSeamless, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
+        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
         _commands.Add(default);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds) = (++_lastLayer, _clips.Count, 0, default, default);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
         return new(this, _recording, _layer, 0);
     }
 
@@ -112,53 +116,72 @@ public sealed partial class PictureRecorder
     private void EndLayer()
     {
         var open = _openLayers.RemoveLast();
-        var commands = _commands.AsSpan()[(open.Command + 1)..];
-        var clips = _clips.AsSpan()[_firstClip..];
-        var (firstClip, bounds, outerBounds) = (_firstClip, _bounds, OuterBounds);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds);
-        _commands.UnsafeSetCount(open.Command);
+        var (firstClip, bounds, outerBounds, style) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects });
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
         _layers.RemoveFrom(_layerCount);
-        if (open.Opacity >= Paint.MinAlpha && !commands.IsEmpty && TryAddGlyphBounds(bounds, outerBounds))
+        var hasContent = open.Opacity >= Paint.MinAlpha && _commands.Count > open.Command + 1 && style.BlendMode != BlendMode.Clear && TryAddGlyphBounds(bounds, outerBounds);
+        if (hasContent && open.Opacity >= 1 && style == default)
         {
-            if (commands is [var command] && command.CanHaveOpacityOfLayer && !IsClipped(command, clips))
+            // Its shapes give the same picture without it.
+            RemoveLayer(open.Command, firstClip);
+            return;
+        }
+
+        var commands = hasContent ? _commands.AsSpan()[(open.Command + 1)..] : [];
+        var clips = hasContent ? _clips.AsSpan()[firstClip..] : [];
+        _commands.UnsafeSetCount(open.Command);
+        if (style.BlendMode == BlendMode.SourceOver && commands is [var command] && command.CanHaveOpacityOfLayer && !PictureClip.CanHide(command.Clip, clips))
+        {
+            if (command.Opacity * open.Opacity >= Paint.MinAlpha)
             {
-                if (command.Opacity * open.Opacity >= Paint.MinAlpha)
-                {
-                    _commands.Add(command.MultiplyOpacity(open.Opacity, _clip));
-                }
+                _commands.Add(command.MultiplyOpacity(open.Opacity, _clip));
             }
-            else
-            {
-                _commands.Add(new(_layers.Add(outerBounds, commands, clips, open.IsSeamless), open.Opacity, _clip));
-                _layerCount++;
-            }
+        }
+        else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), Matrix3x2F64.Identity))
+        {
+            _commands.Add(new(_layers.Add(hasContent ? outerBounds : default, commands, clips, style), hasContent ? open.Opacity : 1, _clip));
+            _layerCount++;
+            _depth = Math.Max(_depth, 1);
+            _effects |= style.BlendMode.GetEffects();
         }
         _clips.UnsafeSetCount(firstClip);
-
-        static bool IsClipped(in PictureCommand command, ReadOnlySpan<PictureClip> clips)
-        {
-            var clip = command.Clip;
-            while (clip != 0 && clips[clip - 1].Kind == PictureClipKind.None)
-            {
-                clip = clips[clip - 1].Parent;
-            }
-            return clip != 0;
-        }
     }
+
+    // Moves the commands and the clips of the last layer to what is around it.
+    private void RemoveLayer(int layer, int firstClip)
+    {
+        var (added, outerBounds) = (firstClip - _firstClip, GetClipBounds());
+        foreach (ref var clip in _clips.AsSpan()[firstClip..])
+        {
+            clip = clip.WithParent(GetClip(clip.Parent, _clip), RectF64.Intersect(clip.Bounds, outerBounds));
+        }
+        var commands = _commands.AsSpan()[layer..];
+        for (var i = 1; i < commands.Length; i++)
+        {
+            commands[i - 1] = commands[i].WithClip(GetClip(commands[i].Clip, _clip));
+        }
+        _commands.UnsafeSetCount(_commands.Count - 1);
+
+        int GetClip(int clip, int outerClip) => clip == 0 ? outerClip : clip + added;
+    }
+
+    // Whether something without bounds can change a pixel.
+    private bool CanReachOut(PictureEffects effects, in Matrix3x2F64 transform) => (effects & PictureEffects.ReachesOut) != 0 && transform.IsFinite && !GetClipBounds().IsEmpty;
 
     // What was recorded if all layers ended here. They stay open: their commands are copied, until the next layer ends.
     private PictureContent GetContentWithOpenLayers()
     {
         _layers.RemoveFrom(_layerCount);
-        var (commandCount, clipCount, firstClip, bounds) = (_commands.Count, _clips.Count, _firstClip, OuterBounds);
+        var (commandCount, clipCount, firstClip, bounds, effects) = (_commands.Count, _clips.Count, _firstClip, OuterBounds, _effects);
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            var layer = _layers.Add(open.Opacity >= Paint.MinAlpha ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.IsSeamless);
-            _commands[open.Command] = new(layer, open.Opacity, open.Clip);
-            (commandCount, clipCount, firstClip, bounds) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(bounds, RectF64.Union(open.Bounds, open.GlyphBounds)));
+            var hasContent = open.Opacity >= Paint.MinAlpha && open.Style.BlendMode != BlendMode.Clear;
+            var layer = _layers.Add(hasContent ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.Style with { Effects = effects });
+            _commands[open.Command] = new(layer, hasContent ? open.Opacity : 1, open.Clip);
+            (commandCount, clipCount, firstClip, bounds, effects) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(bounds, RectF64.Union(open.Bounds, open.GlyphBounds)), open.Style.Effects | open.Style.BlendMode.GetEffects());
         }
-        return GetContent(commandCount, clipCount);
+        return GetContent(commandCount, clipCount, effects);
     }
 
     // The bounds with the ones of all open layers.
@@ -176,7 +199,9 @@ public sealed partial class PictureRecorder
     private struct OpenLayer
     {
         public float Opacity;
-        public bool IsSeamless;
+
+        /// <summary>How it is drawn. The effects are the ones of what was recorded around it until now.</summary>
+        public PictureLayerStyle Style;
 
         /// <summary>The place of its own command. The ones in it follow.</summary>
         public int Command;

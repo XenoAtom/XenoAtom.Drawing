@@ -25,6 +25,16 @@ internal readonly struct GpuConstants(float pixelToClipX, float pixelToClipY, fl
     public readonly int LastInstance = lastInstance;
 }
 
+/// <summary>The push constants of the shaders that mix colors, after <see cref="GpuConstants"/>.</summary>
+/// <param name="mode">A <see cref="BlendMode"/>.</param>
+/// <param name="isFirst">1 if nothing is below yet, else 0.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuBlendConstants(int mode, int isFirst)
+{
+    public readonly int Mode = mode;
+    public readonly int IsFirst = isFirst;
+}
+
 /// <summary>What an instance draws. The shaders have the same numbers.</summary>
 internal enum GpuInstanceKind : uint
 {
@@ -113,6 +123,17 @@ internal readonly struct GpuInstance
 
     /// <summary>Gets the draw without the kind.</summary>
     public int DrawIndex => (int)(Draw & (MaxDraws - 1));
+
+    /// <summary>Gets a rectangle around its pixels, from the origin of the draw.</summary>
+    public Rect32 Bounds
+    {
+        get
+        {
+            var hasSize = (GpuInstanceKind)(Draw >> 24) is GpuInstanceKind.Solid or GpuInstanceKind.Shape or GpuInstanceKind.TurnedShape or GpuInstanceKind.Glyph;
+            var size = hasSize ? Data : TileBuilder.TileSize * 0x10001u;
+            return Rect32.FromSize((int)(Place & 0xFFFF), (int)(Place >> 16), (int)(size & 0xFFFF), (int)(size >> 16));
+        }
+    }
 
     private GpuInstance(uint place, uint data, uint first, uint draw)
     {

@@ -86,13 +86,14 @@ Only when the result is the same. The first version has one case: the layer has 
 
 | Modes | How |
 | :--- | :--- |
-| `SourceOver`, `SourceAtop`, `Xor`, `DestinationOver`, `DestinationOut`, `Plus`, `Screen` | The GPU blends, and the coverage multiplies the source. |
-| `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` | The GPU blends with two sources: the second one is $1 - c + c\,F_b$ for the coverage $c$ and the factor $F_b$ of the pixels below. A device without this reads the pixels below. |
-| The others | The shader reads a copy of the pixels below and computes $\alpha_s (1 - \alpha_b)\,C_s + \alpha_s \alpha_b\,B(C_b, C_s)$. This is blended like `SourceOver`, so the coverage and the clips work as always. |
+| `SourceOver`, `SourceAtop`, `Xor`, `DestinationOver`, `DestinationOut`, `Plus`, `Screen`, `Exclusion` | The GPU blends, and the coverage multiplies the source. |
+| `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`, `Multiply` | The GPU blends with two sources: the second one is $1 - c + c\,F_b$ for the coverage $c$ and the factor $F_b$ of the pixels below. For `Multiply`, $F_b = 1 - \alpha_s + S$ for each color. A device without this reads the pixels below. |
+| The others | The shader reads a copy of the pixels below and computes the complete result $(1-c)\,D + c\,B(S,D)$. Nothing is blended after it. |
 
-- **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. So twenty cards of frosted glass beside each other need one end and not twenty.
+- **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. A grid with cells of 32 × 32 pixels remembers where something was drawn, and is only filled when a mode asks for it. So twenty cards of frosted glass beside each other need one end and not twenty.
 - **A frame with a mode at its root** is drawn into a working target. This is known before the first command is recorded, so a swapchain image that cannot be copied is no problem.
-- **`Plus` in a target with floats** can go above 1. It is clipped when the layer is read. Only what is drawn over such pixels in the same layer sees the difference. The coverage multiplies the source before the sum, and the sum is clipped after it, as in Skia.
+- **`Plus` in a target with floats** can go above 1. A second draw with the smaller of two numbers limits the sum at once, so what is drawn later in the same layer sees the limited colors. The coverage multiplies the source before the sum, and the sum is clipped after it, as in Skia. If the last target has floats, only the alpha is limited.
+- **A frame has a limit of 256 ends**, because copies of a picture could need any number. Each one costs a copy, and a target that begins again.
 
 ### Large transparent areas
 
@@ -123,7 +124,8 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Clips by a path, with the case of the shared edge first as a test.
 - [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [x] Seamless groups.
-- [ ] Blend modes and masks, each with half-covered edges.
+- [x] Blend modes and masks, each with half-covered edges.
+- [ ] The paintings of glyphs with these modes, through layers: `GlyphPainter` draws groups with a mode as if they had none. It knows the mode only at the end of a group, so it needs an internal way to give it to the open layer. These paintings always blend in linear light.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.

@@ -121,9 +121,17 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
 
     public override void EndClip() => Canvas.Restore();
 
-    public override void BeginLayer(float opacity)
+    public override void BeginLayer(float opacity, BlendMode mode)
     {
         _layer.Color = SKColors.Black.WithAlpha((byte)Math.Round(opacity * 255));
+        _layer.BlendMode = mode switch
+        {
+            BlendMode.SourceOver => SKBlendMode.SrcOver,
+            BlendMode.DestinationIn => SKBlendMode.DstIn,
+            BlendMode.Multiply => SKBlendMode.Multiply,
+            BlendMode.Overlay => SKBlendMode.Overlay,
+            _ => throw new NotSupportedException($"No scene has used {mode} yet"),
+        };
         Canvas.SaveLayer(_layer);
     }
 

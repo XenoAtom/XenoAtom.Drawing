@@ -14,6 +14,9 @@ layout(location = 4) flat in uint InClipShape;
 #ifdef HAS_SUBPIXELS
 layout(location = 0, index = 0) out vec4 OutColor;
 layout(location = 0, index = 1) out vec4 OutCoverage; // How much of the target each color of the pixel hides
+#elif defined(HAS_SECOND_COLOR)
+layout(location = 0, index = 0) out vec4 OutColor;
+layout(location = 0, index = 1) out vec4 OutRest; // How much of the target stays
 #else
 layout(location = 0) out vec4 OutColor;
 #endif
@@ -124,6 +127,10 @@ uint GetMaskOfShape(Shape shape, Box box)
 }
 
 #include "ClipCoverage.glsl"
+
+#ifdef HAS_BLEND_MODES
+#include "Blend.glsl"
+#endif
 
 #ifdef HAS_SAMPLES
 #include "SampledShape.glsl"
@@ -258,6 +265,11 @@ void main()
     float largest = max(coverageOfColors.r, max(coverageOfColors.g, coverageOfColors.b));
     OutColor = vec4(color.rgb * coverageOfColors, color.a * largest);
     OutCoverage = color.a * vec4(coverageOfColors, largest);
+#elif defined(HAS_SECOND_COLOR)
+    OutColor = color * coverage;
+    OutRest = GetRest(color, coverage);
+#elif defined(HAS_BLEND_MODES)
+    OutColor = Blend(color, coverage);
 #else
     OutColor = color * coverage;
 #endif

@@ -85,6 +85,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
         Layers.Begin(new(view.Width, view.Height));
+        foreach (var cells in _drawnCells)
+        {
+            cells?.Segment = -1;
+        }
         BeginClips(view);
         if (matrix.IsFinite)
         {
@@ -174,10 +178,22 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    // Whether it also changes pixels outside of its bounds.
+    private static bool ReachesOut(in PictureContent content, in PictureCommand command) => command.Kind switch
+    {
+        PictureCommandKind.Picture => (((Picture)content.Objects[command.Shape]).Effects & PictureEffects.ReachesOut) != 0,
+        PictureCommandKind.Layer => content.GetLayer(command).Style.BlendMode.ReachesOut(),
+        _ => false,
+    };
+
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
-        if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        if (picture.Effects != PictureEffects.None)
+        {
+            AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
+        }
+        else if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
         {
             Add(picture.Content, transform, clip);
         }
@@ -186,7 +202,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (IsOutside(transform.TransformBounds(GetBounds(content, command)), clip))
+        if (IsOutside(transform.TransformBounds(GetBounds(content, command)), clip) && !ReachesOut(content, command))
         {
             return;
         }

@@ -42,7 +42,7 @@ internal abstract class SceneCanvas
     public abstract void BeginClip(RectF64 rect, double radius);
     public abstract void EndClip();
 
-    public abstract void BeginLayer(float opacity);
+    public abstract void BeginLayer(float opacity, BlendMode mode = BlendMode.SourceOver);
     public abstract void EndLayer();
 
     /// <summary>Starts a layer in which shapes that share an edge leave no seam between them.</summary>

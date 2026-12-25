@@ -79,6 +79,13 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 - A [seamless layer](layers.md#shapes-that-share-an-edge) is drawn in parts of at most 2048 × 1024 pixels into a texture with 4 samples for each pixel, one part after the other. All of them share this texture, which needs up to 64 MB. Each part is drawn 4 times with other samples, because some devices have no more than 4 for a pixel, and changes the target 8 times.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
 
+**[Blend modes](layers.md#blend-modes)** have a price that depends on the mode:
+
+- **A picture that has one outside of any layer** is drawn into a texture of the size of the target first, with 16-bit floats, and has no LCD text. Put a layer with an opacity of 1 around the part that needs the mode, and the rest of the picture is drawn as before.
+- **The modes up to `Screen`, and `Exclusion`, are mixed by the GPU itself**, and cost as much as a layer without a mode. If the device cannot mix with two colors of a shader, `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` and `Multiply` belong to the others.
+- **The others read what is below them.** The GPU cannot do this while it draws, so the target is interrupted, and the pixels of the layer are copied. Layers beside each other share one interruption, and layers on top of each other need one each. If nothing was drawn below them yet, they need none.
+- In a seamless layer, each mode interrupts it.
+
 ## Recordings
 
 `Render` records the picture and does not submit it. Only the tiles and the images that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
@@ -172,9 +179,10 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 - What is in more than 64 clips that are not straight rectangles is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely inside of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A clip by a path needs 8 bytes for each square of 16 × 16 pixels in its bounds, also for the empty ones. If all new ones of a frame need more than 32 MB, what is in the last ones is not drawn in this frame.
 - Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. The pixels of a seamless layer count four times. What is deeper or beyond that is not drawn.
+- Blend modes can interrupt the targets of a frame 256 times. What needs one more is not drawn.
 - A frame has at most as many gradients, images and layers as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
 - A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.
-- An image is not drawn if the GPU has no memory for it, and neither is a layer. The rest of the frame is there, and the next frame tries again.
+- An image is not drawn if the GPU has no memory for it, and neither is a layer or what needs a copy of the pixels below it. The rest of the frame is there, and the next frame tries again.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 
 A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.
