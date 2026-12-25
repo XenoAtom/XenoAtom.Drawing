@@ -120,16 +120,18 @@ internal readonly struct StrokeCurve
         {
             return EndTangent;
         }
-        if (IsStop(t))
+        SizeF64 speed = GetSpeed(t), bend = GetBend(t);
+        if (IsStop(speed.LengthSquared, bend))
         {
-            return Normalize(isArriving ? -GetBend(t) : GetBend(t));
+            return Normalize(isArriving ? -bend : bend);
         }
-        var speed = GetSpeed(t);
         return Normalize(speed == default ? X3 : speed);
     }
 
     /// <summary>Returns whether the curve stops at a point and goes back: a cusp, except for rounding errors.</summary>
-    public bool IsStop(double t) => t > 0 && t < 1 && GetSpeed(t).LengthSquared < 1e-14 * GetBend(t).LengthSquared;
+    /// <param name="speed2">The square of the first derivative.</param>
+    /// <param name="bend">The second derivative.</param>
+    public static bool IsStop(double speed2, SizeF64 bend) => speed2 < 1e-14 * bend.LengthSquared;
 
     private static SizeF64 Normalize(SizeF64 direction) => direction * (1 / direction.Length);
 
