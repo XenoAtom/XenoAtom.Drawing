@@ -45,89 +45,111 @@ Each type: `readonly`, equality, hash code, `ToString` and parsing with the inva
 
 Batch kernels, as overloads beside the methods for one value: `Matrix3x2F64.Transform` of a span of points, `double` to `double` and `double` to `float`, with short ways for translation and scale; `RectF64.FromPoints` of a span; color conversions of spans between linear and sRGB 8 bits.
 
-**The kernels for colors** use tables and are exact in both directions. 256 numbers give the linear light. The way back finds a value and a threshold by the upper bits of the number, and compares once. All $2^{32}$ values of `float` were compared with the exact curve, in a run of 3 seconds that is not part of the tests: no color and no alpha differs. The tests check both sides of all 255 borders. Rec. 2020 has the power 2.4 of a reference display, as CSS Color 4 now says, and not the curve of a camera.
+**The kernels for colors** use tables and are exact in both directions. 256 numbers give the linear light. The way back finds one number by the upper bits of the linear light, which has the value and the threshold in it, so that one addition compares and rounds. With AVX2 and AVX-512, a formula gives two or four colors at once: the root of the power of 2 from a small table, times a polynomial for the mantissa. It can miss by 0.0004 of a step, so where a number is nearer than that to the middle of two values, the tables decide. All $2^{32}$ values of `float` were compared with the exact curve, in a run of 3 seconds that is not part of the tests: no color and no alpha differs. The tests check both sides of all 255 borders, and compare the formula with the tables for all numbers that are not clipped. Rec. 2020 has the power 2.4 of a reference display, as CSS Color 4 now says, and not the curve of a camera.
 
 ## The study of the layouts
 
-`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The numbers for x64 are from one run of the CI, on shared and noisy machines: there, the machine code is the proof. The CI no longer runs the study, only the tests of the machine code.
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The CI does not run the study, only the tests of the machine code.
 
-Nanoseconds per operation, .NET 11, as ARM64 (M4 Pro) / x64 System V / x64 Windows (both on machines of GitHub):
+Nanoseconds per operation, .NET 11, as ARM64 (Apple M4 Pro) / x64 System V (Linux) / x64 Windows, both on an AMD Ryzen 9 9950X:
 
 - **Call**: a method that is not inlined gets two values and returns one. The table has the time of one such call, `Leaf` in the study.
 - **Array**: a loop over arrays reads two values and writes one.
 
 | Value | Layout | Call | Array |
 | :--- | :--- | ---: | ---: |
-| Point, `double` | **two `double`** | 1.70 / 2.76 / 11.96 | 0.49 / 1.25 / 1.26 |
-| | two `double`, operators through a vector | 6.56 / 12.76 / 10.86 | 0.31 / 0.81 / 0.79 |
-| | one `Vector128<double>` | 2.30 / 8.29 / 8.33 | 0.31 / 0.82 / 0.80 |
-| Point, `float` | two `float` | 1.70 / 16.41 / 8.42 | 0.49 / 1.25 / 1.25 |
-| | two `float`, operators through a vector | 6.30 / 9.26 / 7.37 | 0.27 / 0.64 / 0.63 |
-| | **one `Vector2`** | 8.13 / 5.50 / 4.90 | 0.27 / 0.78 / 0.63 |
-| | one `long`, as the prototype | 10.02 / 9.20 / 9.21 | 0.63 / 1.56 / 1.56 |
-| Rectangle | four `double` | 3.10 / 13.10 / 13.89 | 0.51 / 3.11 / 3.12 |
-| | four `double`, position and size | 4.16 / 14.55 / 15.95 | 0.78 / 3.99 / 3.92 |
-| | **two `Vector128<double>`, the corners** | 0.87 / 7.45 / 11.70 | 0.39 / 1.91 / 1.92 |
-| | one `Vector256<double>` | 3.27 / 11.43 / 8.07 | 0.38 / 1.08 / 1.12 |
-| Matrix, `double` | six `double` | 1.52 / 3.80 / 8.29 | 1.11 / 2.57 / 2.54 |
-| | **three `Vector128<double>`, the rows** | 1.05 / 3.76 / 7.75 | 0.89 / 2.49 / 2.43 |
-| Color | four `float` | 4.22 / 14.50 / 12.69 | 0.69 / 1.87 / 1.88 |
-| | one `Vector4` | 9.26 / 15.48 / 8.33 | 0.29 / 0.73 / 0.67 |
-| | **one `Vector128<float>`** | 3.07 / 8.29 / 8.33 | 0.27 / 0.70 / 0.73 |
+| Point, `double` | **two `double`** | 1.70 / 1.40 / 5.94 | 0.49 / 0.71 / 0.54 |
+| | two `double`, operators through a vector | 6.56 / 6.64 / 5.43 | 0.31 / 0.36 / 0.36 |
+| | one `Vector128<double>` | 2.30 / 4.67 / 4.66 | 0.31 / 0.36 / 0.36 |
+| Point, `float` | two `float` | 1.70 / 8.05 / 4.83 | 0.49 / 0.71 / 0.54 |
+| | two `float`, operators through a vector | 6.30 / 3.48 / 4.24 | 0.27 / 0.36 / 0.36 |
+| | **one `Vector2`** | 8.13 / 3.10 / 2.79 | 0.27 / 0.36 / 0.36 |
+| | one `long`, as the prototype | 10.02 / 4.94 / 4.86 | 0.63 / 0.76 / 0.76 |
+| Rectangle | four `double` | 3.10 / 5.39 / 5.61 | 0.51 / 0.98 / 0.98 |
+| | four `double`, position and size | 4.16 / 6.44 / 6.89 | 0.78 / 1.24 / 1.24 |
+| | **two `Vector128<double>`, the corners** | 0.87 / 3.84 / 5.25 | 0.39 / 0.57 / 0.62 |
+| | one `Vector256<double>` | 3.27 / 4.99 / 3.99 | 0.38 / 0.46 / 0.46 |
+| Matrix, `double` | six `double` | 1.52 / 1.91 / 3.98 | 1.11 / 1.29 / 1.30 |
+| | **three `Vector128<double>`, the rows** | 1.05 / 1.61 / 3.87 | 0.89 / 1.04 / 1.05 |
+| Color | four `float` | 4.22 / 7.56 / 6.58 | 0.69 / 0.89 / 0.89 |
+| | one `Vector4` | 9.26 / 7.85 / 4.66 | 0.29 / 0.36 / 0.36 |
+| | **one `Vector128<float>`** | 3.07 / 4.67 / 4.66 | 0.27 / 0.36 / 0.36 |
 
 What the machine code says:
 
 - **A struct of two fields that becomes a vector and back (`Unsafe.BitCast`) goes through the stack** at each step, also inside of a loop. An operator uses the fields as they are, or the field is the vector.
-- **Two `double` stay in two registers** through every call on ARM64 and System V: `PointF64` has them. Two calls in a row cost 4.0 and 6.5 ns, with a vector 10.5 and 23.3 ns. Windows passes both by reference: 25.3 and 20.3 ns. Loops over arrays are faster with a vector, and the batch kernels are for them.
+- **Two `double` stay in two registers** through every call on ARM64 and System V: `PointF64` has them. Two calls in a row cost 4.0 and 3.2 ns, with a vector 10.5 and 13.2 ns. Windows passes both by reference: 14.0 and 11.5 ns. Loops over arrays are faster with a vector, and the batch kernels are for them.
 - **`Vector2` for `PointF32`** instead of the two `float` of the first idea: two `float` share one register in System V, and the JIT takes them apart and puts them together through the stack. Only calls on ARM64 are slower.
-- **One `Vector256` for a rectangle** is the best in loops on x64, but reading an edge costs 12 ns on Linux instead of 3 ns, and ARM64 and x64 without AVX keep it in memory.
-- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (3.0 to 4.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API. A product that spreads the numbers with a shuffle takes 30 instead of 36 instructions with AVX, but up to 17 more over arrays without it, which is what NativeAOT gives by default. On ARM64 both take the same time, so the simple one stays.
+- **One `Vector256` for a rectangle** is the best in loops on x64, but reading an edge costs 5.8 ns on Linux instead of 1.3 ns, and ARM64 and x64 without AVX keep it in memory.
+- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (1.6 to 2.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API. A product that spreads the numbers with a shuffle takes 30 instead of 36 instructions with AVX, but up to 17 more over arrays without it, which is what NativeAOT gives by default. On ARM64 both take the same time, so the simple one stays. With AVX only, the shuffle was tried on the Ryzen too: 0.96 instead of 1.04 ns for many matrices with one parent, and the same for pairs. But a call that is not inlined takes 1.95 instead of 1.40 ns, because Windows saves six registers for it.
 - `Math.Max` and `Vector128.Max` cost about nine instructions on x64 because of NaN. `MaxNative` costs one or two, but the platforms disagree about NaN: it is used only where NaN is excluded before.
+- **Whether a comparison is true in all lanes** is one question for the signs of the lanes on x64 (`ExtractMostSignificantBits`), instead of up to six instructions with AVX-512. The JIT of .NET 11 has a fault there: where a comparison is negated, `knotb` also sets the bits above those of the lanes. A color was then not equal to itself, in optimized code only. `VectorHelper.IsAllTrue` cuts these bits off, and `EqualityTests` runs optimized code.
 - A method that is not inlined and gets `this` by address keeps the value in memory in the whole method that calls it. So `ToString`, `Equals(object)` and similar ones are inlined shells that pass the value on.
 
 Chosen for the types that were not measured: `Point32` and `Size32` have two `int`, `RectF32` and `Rect32` one `Vector128` as the color, `InsetsF64` two `Vector128<double>` as the rectangle, and `Matrix3x2F32` six `float`, because the GPU gets it with 24 bytes. Rectangles are passed by value, matrices with `in`.
 
 ## Numbers of the types
 
-`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes less than two minutes. Nanoseconds for one value in a loop over arrays of 1000, on an M4 Pro. Two runs of the final types gave the same within 5 %, except where other work of the machine disturbed one of them:
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- --filter '*'` takes less than two minutes. Nanoseconds for one value in a loop over arrays of 1000, on an Apple M4 Pro (ARM64) and on an AMD Ryzen 9 9950X (x64, Windows, AVX-512). On the M4, two runs gave the same within 5 %, except where other work of the machine disturbed one of them. On the Ryzen, the same code of a loop this short has one of two speeds, 0.39 or 0.71 ns for example, depending on where it is in memory:
 
-| Operation | Time | For comparison |
-| :--- | ---: | :--- |
-| `PointF64.Lerp` | 0.56 | |
-| `PointF32.Lerp` | 0.33 | `Vector2.Lerp`: 0.35, misses by a rounding error for one in twenty pairs of equal values |
-| `PointF64.Distance` | 0.73 | |
-| `RectF64.Intersect` | 0.73 | |
-| `RectF64.IntersectsWith` | 0.62 | |
-| `RectF64.Contains` of a point | 0.48 | |
-| `RectF64.Union` | 0.73 | |
-| `RectF64.RoundOut` | 0.94 | |
-| `RoundedRectF64` with one radius | 1.89 | |
-| `Matrix3x2F64` product | 1.06 | `Matrix3x2` with `float`: 0.98 |
-| `Matrix3x2F64.TryInvert`, rotation | 4.16 | `Matrix3x2.Invert` with `float`: 2.09, compares the determinant with `float.Epsilon` |
-| `Matrix3x2F64.Transform` of a point | 0.49 | |
-| `Matrix3x2F64.TransformBounds` | 1.70 | |
+| Operation | ARM64 | x64 | For comparison |
+| :--- | ---: | ---: | :--- |
+| `PointF64.Lerp` | 0.56 | 0.56 | |
+| `PointF32.Lerp` | 0.33 | 0.37 | `Vector2.Lerp`: 0.35 and 0.38, misses by a rounding error for one in twenty pairs of equal values |
+| `PointF64.Distance` | 0.73 | 1.52 | |
+| `RectF64.Intersect` | 0.73 | 0.58 | |
+| `RectF64.IntersectsWith` | 0.62 | 0.72 | 0.39 on x64 without AVX-512 |
+| `RectF64.Contains` of a point | 0.48 | 0.60 | |
+| `RectF64.Union` | 0.73 | 0.56 | |
+| `RectF64.RoundOut` | 0.94 | 0.88 | |
+| `RoundedRectF64` with one radius | 1.89 | 2.10 | |
+| `Matrix3x2F64` product | 1.06 | 0.98 | `Matrix3x2` with `float`: 0.98 and 0.93 |
+| `Matrix3x2F64.TryInvert`, rotation | 4.16 | 5.54 | `Matrix3x2.Invert` with `float`: 2.09 and 1.54, compares the determinant with `float.Epsilon` |
+| `Matrix3x2F64.Transform` of a point | 0.49 | 0.45 to 0.72 | |
+| `Matrix3x2F64.TransformBounds` | 1.70 | 1.28 | |
 
-Many points at once, nanoseconds for all of them, with a loop over the method for one point as comparison:
+Many points at once, nanoseconds for all of them on ARM64 / x64, with a loop over the method for one point as comparison:
 
 | Operation | 12 points | 1000 points | Loop, 12 | Loop, 1000 |
 | :--- | ---: | ---: | ---: | ---: |
-| `Transform` to `double`, translation | 3.9 | 190 to 270 | | |
-| `Transform` to `double`, scale and translation | 3.8 | 190 to 260 | | |
-| `Transform` to `double`, rotation | 4.1 | 255 to 290 | 7.5 | 500 |
-| `Transform` to `float`, translation | 3.1 | 171 | | |
-| `Transform` to `float`, scale and translation | 3.5 | 203 | | |
-| `Transform` to `float`, rotation | 4.1 | 323 | 8.2 | 698 |
-| `RectF64.FromPoints` | 3.7 | 248 | 5.0 | 465 |
+| `Transform` to `double`, translation | 3.9 / 2.5 | 190 to 270 / 81 | | |
+| `Transform` to `double`, scale and translation | 3.8 / 3.6 | 190 to 260 / 89 | | |
+| `Transform` to `double`, rotation | 4.1 / 4.0 | 255 to 290 / 161 | 7.5 / 7.1 | 500 / 442 |
+| `Transform` to `float`, translation | 3.1 / 2.9 | 171 / 125 | | |
+| `Transform` to `float`, scale and translation | 3.5 / 3.7 | 203 / 129 | | |
+| `Transform` to `float`, rotation | 4.1 / 4.9 | 323 / 236 | 8.2 / 7.3 | 698 / 562 |
+| `RectF64.FromPoints` | 3.7 / 2.4 | 248 / 118 | 5.0 / 10.0 | 465 / 874 |
 
-Colors, nanoseconds for one of 1000, the same within 2 % in three runs:
+Colors, nanoseconds for one of 1000 on ARM64 / x64. On ARM64, three runs gave the same within 2 %:
 
 | Operation | Many | Loop over one | For comparison |
 | :--- | ---: | ---: | :--- |
-| `Color.FromSrgb`, 8 bits to linear light | 0.51 | 0.72 | |
-| `Color.ToSrgb`, linear light to 8 bits | 1.28 | 1.39 | `MathF.Pow`: 11.2, and not exact |
-| `Color.Lerp` in linear light | | 0.97 | |
-| `Color.Lerp` in Oklab | | 18.2 | |
-| `Color.Lerp` in encoded sRGB | | 68.2 | |
+| `Color.FromSrgb`, 8 bits to linear light | 0.51 / 0.49 | 0.72 / 0.54 to 0.71 | |
+| `Color.ToSrgb`, linear light to 8 bits | 1.28 / 0.57 | 1.39 / 1.73 | `MathF.Pow`: 11.2 / 18.0, and not exact |
+| `Color.Lerp` in linear light | | 0.97 / 1.01 | |
+| `Color.Lerp` in Oklab | | 18.2 / 61 | |
+| `Color.Lerp` in encoded sRGB | | 68.2 / 94 | |
+
+What the work on x64 changed, in nanoseconds before → after. The three columns are the JIT, the JIT without AVX-512, and NativeAOT, which has no AVX2 by default:
+
+| Case | AVX-512 | AVX2 | NativeAOT |
+| :--- | ---: | ---: | ---: |
+| `Color.ToSrgb` of 1000 colors | 2033 → 546 | 2022 → 1204 | 2194 → 1609 |
+| `Color` to `ColorRgba8`, 1000 times | 2096 → 1723 | 2091 → 1707 | 2099 → 1698 |
+| `RectF64.FromPoints` of 1000 points | 139 → 116 | 139 → 116 | 274 → 229 |
+| `RectF64.FromPoints` of 12 points | 2.1 → 1.9 | 2.1 → 1.8 | 4.1 → 3.6 |
+| `RectF64.IntersectsWith` | 1.10 → 0.72 | 0.50 → 0.39 | |
+| `Matrix3x2F64.TryInvert` | 6.3 → 5.5 | | |
+
+The values with one vector and the kernels that transform points were as good as they get before. Nothing here is slower on ARM64 as far as its machine code tells: it is the same, or shorter for colors.
+
+**Tried in vain on x64:**
+
+- **512 bits for the kernels of points.** From `double` to `double`, the memory is the limit: 0.92 to 1.13 of the time for 1000 points, and up to 13 % more for 12. The bounds take 0.73 of the time for 1000 points, but 1.16 for 12 and 1.87 for 4. Only 1000 points to `float` gain, 0.63 to 0.79, and nothing here transforms so many at once.
+- **Four colors at once to sRGB with AVX2.** There are not enough registers, so two at once are faster.
+- **One test instead of two in `RectF64.Contains`:** nothing beyond the noise.
+
+`Color.Lerp` in another space stays a call without a profile, and Oklab needs six cube roots. No hot path uses them.
 
 The kernels to `double` with 1000 points have one speed in a process and another one in the next, without a change of the code. The place of the arrays in memory is the likely reason.
 
@@ -150,7 +172,9 @@ Instructions of a method that does only this operation, with loads, stores and r
 | `Color.Lerp` in linear light | 36 | 38 | 46 |
 | `Color.ToPremultiplied` | 5 | 6 | 8 |
 | `ColorRgba8` to `Color` | 21 | 18 | 18 |
-| `Color` to `ColorRgba8` | 46 | 59 | 56 |
+| `Color` to `ColorRgba8` | 44 | 41 | 41 |
+
+The last row was counted later, with `ilc` for all three. The code of before had 48, 58 and 59 in the same count.
 
 ARM64 is tested on Linux in the CI, and on macOS on the computer of the developer. The cross compiler gives the same stack accesses, calls and numbers of instructions for both, for all 144 methods.
 
