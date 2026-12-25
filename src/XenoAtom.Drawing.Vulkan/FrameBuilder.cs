@@ -118,6 +118,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             _clipIndices.Add(AddClip(content, clip, matrix, clip.Parent == 0 ? outerClip : _clipIndices[firstClip + clip.Parent - 1]));
         }
 
+        var hasFailedImages = _images.HasFailedImages;
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
@@ -135,7 +136,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             {
                 break;
             }
-            if (_images.HasFailedImages && command.HasSource && HasFailed(content, command))
+            if (hasFailedImages && command.HasSource && HasFailed(content, command))
             {
                 continue;
             }
@@ -153,8 +154,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                         Add(picture.Content, transform, clip);
                     }
                     break;
-                case PictureCommandKind.ImageInParts when !Paints.HasPlaceForParts:
-                    _commandsLeft = 0;
+                case PictureCommandKind.Image or PictureCommandKind.ImageInParts:
+                    AddImageShape(content, command, transform, clip);
                     break;
                 default:
                     AddShape(content, command, transform, clip);
@@ -173,7 +174,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             var (from, to) = content.GetLine(command.Shape);
             isFormula = ShapeFormula.TryCreate(from, to, content.GetStroke(command.Stroke), transform, out formula);
         }
-        else if ((command is { Kind: PictureCommandKind.Rect, Stroke: 0 } || command.IsImage) && transform.IsAxisAligned)
+        else if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
         {
             AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
             return;

@@ -9,7 +9,8 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-// The images of a frame. Each one is among the paints, and has a place in the array of textures.
+// The images of a frame. Each one is among the paints, and has a place in the array of textures. The loop over the commands calls the methods here
+// without inlining: the JIT only inlines so much into a method, and with images in it, a frame of 10,000 other shapes took 25 % longer.
 internal sealed partial class FrameBuilder
 {
     // A matrix that cannot be inverted belongs to a shape without an inside. Whatever is in it, it gets one color.
@@ -39,8 +40,27 @@ internal sealed partial class FrameBuilder
     }
 
     // Whether there was no memory for the image of a command when the frame was built before.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool HasFailed(in PictureContent content, in PictureCommand command)
         => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { } image && _images.HasFailed(GetDrawable(image));
+
+    // An image is a rectangle with a paint.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        if (command.Kind == PictureCommandKind.ImageInParts && !Paints.HasPlaceForParts)
+        {
+            _commandsLeft = 0;
+        }
+        else if (transform.IsAxisAligned)
+        {
+            AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
+        }
+        else
+        {
+            AddShape(content, command, transform, clip);
+        }
+    }
 
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
