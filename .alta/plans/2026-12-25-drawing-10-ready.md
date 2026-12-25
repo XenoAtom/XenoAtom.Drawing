@@ -1,6 +1,6 @@
 ---
 title: "Drawing 10: ready to use"
-status: approved
+status: in-progress
 created: 2026-12-25
 summary: Partial redraws, a last comparison with Skia, a sample gallery, NativeAOT, complete documentation, and a public API that has been read once as a whole.
 ---
