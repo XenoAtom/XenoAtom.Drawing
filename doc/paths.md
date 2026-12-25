@@ -66,13 +66,13 @@ struct LineCounter : ILineSink
 
 - The width is in the space of the path. A matrix that scales the path makes its line wider too, and an uneven scale makes it wider in one direction only. A width of 0, a negative one, an infinite one and `NaN` draw nothing. There is no width that means "one pixel".
 - A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG.
-- `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps, and a square with square caps. The line is solid if a length is negative, if all are 0, or if a number is not finite.
+- `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps, and a square with square caps. A gap of `double.MaxValue` never ends. The line is solid if a length is negative, if all are 0, or if a number is not finite.
 - Where a curve turns back on the spot, at a cusp, the stroke is round with any join.
 - A line shorter than 1/1024 of the tolerance has no direction: it makes no corner. So a contour whose end misses its start by a rounding error has no spike there.
 - A contour without a length is a dot with round caps, a square with square caps, and nothing without caps.
 - The tolerance is the same promise for each edge of the outline. Where two edges cross, the corner between them can be farther from its place, because both can be wrong.
 - Fill the outline with `FillRule.NonZero`. It overlaps itself, for example where a stroke crosses itself, but never turns its direction.
-- With a `view`, the stroker leaves out dashes, lines and parts of curves whose stroke does not reach it. In the view, the outline stays the same: its edges are on the same lines, except for rounding errors, and each point has the same winding. Outside of it, the outline is closed in any way. The place of a dash is computed, so a dash that starts a million dashes before the view costs nothing.
+- With a `view`, the stroker leaves out dashes, lines and parts of curves whose stroke does not reach it. In the view, the outline stays the same, except for rounding errors: its edges are on the same lines, and each point has the same winding. Outside of it, the outline is closed in any way. The place of a dash is computed, so a dash that starts a million dashes before the view costs nothing.
 
 ## Points and lengths
 
@@ -89,7 +89,7 @@ GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 - `StrokeContains` tells whether a point is on the line, with its joins, caps and dashes. It makes only the part of the outline that is near the point. To find a thin line near a pointer, ask for a wider one.
 - All of them work in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.
 - The distance of a `PathMeasure` goes through all contours, one after the other. The way between two contours does not count, and the line that closes one does.
-- At a corner, the direction is the one after it. Lengths are right up to about a billionth.
+- At a corner, the direction is the one after it. Lengths are right up to about a billionth. A length that is too large for a `double` is infinite.
 - `GetPart` keeps curves as curves. With a growing end, it draws a line little by little.
 
 ## The syntax of SVG
@@ -119,7 +119,7 @@ They keep the time and the memory small for any input. Nothing hangs or throws b
 | Lines on each side of the stroke of a curve | Enough up to a size, or a width, of a hundred million times the tolerance |
 | Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid. With a view, only those near it count, and the whole contour can have $10^{12}$ times the pattern |
 | Limit of a miter | About 1.4 million times the width |
-| Path with a stroke | Coordinates up to $10^{70}$ and a width above $10^{-60}$, after the matrix. Otherwise there is no outline |
+| Path with a stroke | Coordinates with half of the width up to $10^{70}$, and a width above $10^{-60}$, after the matrix. Of an uneven scale, the larger one counts. Otherwise there is no outline |
 
 A `double` has about 16 digits. So a coordinate above $10^{13}$ times the tolerance has a rounding error that counts.
 

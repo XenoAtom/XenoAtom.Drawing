@@ -7,6 +7,83 @@ namespace XenoAtom.Drawing.Tests;
 public sealed class PathMeasureTests
 {
     [TestMethod]
+    public void AParabolaThatTurnsNearItsStart_KeepsItsLength()
+    {
+        // x = t², y = 2at. The speed near 0 changes over a distance of about a².
+        const double a = 3e-5;
+        var path = new PathBuilder().MoveTo(default).QuadraticTo(new(0, a), new(1, 2 * a)).Build();
+        var expected = Math.Sqrt(1 + a * a) + a * a * Math.Asinh(1 / a);
+        Assert.AreEqual(expected, new PathMeasure(path).Length, 1e-9);
+    }
+
+    [TestMethod]
+    public void ShortTurns_CountInTheLength()
+    {
+        // The quadratic goes back to -0.005. The cubic turns at 0.495 and 0.505.
+        var quadratic = GeometryPath.Parse("M0 0Q-1 0 198 0");
+        var cubic = GeometryPath.Parse("M0 0C9999 0 -2 0 9997 0");
+        Assert.AreEqual(198.01, new PathMeasure(quadratic).Length, 1e-8);
+        Assert.AreEqual(9997.04, new PathMeasure(cubic).Length, 1e-6);
+    }
+
+    [TestMethod]
+    [DataRow("M0 0H10M0 0V1e-20")]
+    [DataRow("M0 0H10M0 0V1e-200")]
+    public void TheLastPoint_CountsEvenWhenTheLastLengthRoundsAway(string text)
+    {
+        var path = GeometryPath.Parse(text);
+        var measure = new PathMeasure(path);
+        Assert.IsTrue(measure.TryGetPoint(measure.Length, out var end, out var direction));
+        Assert.AreEqual(path.Points[^1], end);
+        Assert.AreEqual(new SizeF64(0, 1), direction);
+    }
+
+    [TestMethod]
+    public void TheSmallestLine_HasALength()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(double.Epsilon, 0)).Build();
+        var measure = new PathMeasure(path);
+        Assert.AreEqual(double.Epsilon, measure.Length);
+        Assert.IsTrue(measure.TryGetPoint(measure.Length, out var end, out var direction));
+        Assert.AreEqual(path.Points[1], end);
+        Assert.AreEqual(new SizeF64(1, 0), direction);
+    }
+
+    [TestMethod]
+    public void TheSpaceBetweenContours_DoesNotSetTheScale()
+    {
+        var path = GeometryPath.Parse("M-1e308 0v3M1e308 0v4");
+        var measure = new PathMeasure(path);
+        Assert.AreEqual(7, measure.Length);
+        Assert.IsTrue(measure.TryGetPoint(5, out var point, out var direction));
+        Assert.AreEqual(new PointF64(1e308, 2), point);
+        Assert.AreEqual(new SizeF64(0, 1), direction);
+    }
+
+    [TestMethod]
+    public void OppositeEnds_CanBeFartherApartThanTheLargestNumber()
+    {
+        foreach (var text in new[] { "M-1e308 0L1e308 0", "M-1e308 0Q1e308 0 1e308 10", "M-1e308 0C1e308 0 1e308 10 1e308 20" })
+        {
+            var measure = new PathMeasure(GeometryPath.Parse(text));
+            Assert.IsTrue(measure.TryGetPoint(1e308, out var middle, out _));
+            Assert.AreEqual(0, middle.X / 1e308, 1e-10, text);
+            Assert.IsTrue(measure.GetPart(0, 1e308).IsFinite, text);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("M0 0Q0 0 4 0C4 0 4 0 8 0")]
+    [DataRow("M0 0Q4 0 4 0C8 0 8 0 8 0")]
+    public void ACurveAlongALine_StaysACurve(string text)
+    {
+        var measure = new PathMeasure(GeometryPath.Parse(text));
+        var part = measure.GetPart(1, 7);
+        CollectionAssert.AreEqual(new[] { PathVerb.Move, PathVerb.Quadratic, PathVerb.Cubic }, part.Verbs.ToArray());
+        Assert.AreEqual(6, new PathMeasure(part).Length, 1e-10);
+    }
+
+    [TestMethod]
     public void Lines_HaveExactPlaces()
     {
         // 4 + 6 + 4 + 6, where the last line is made by Close. Then an open contour with 5.

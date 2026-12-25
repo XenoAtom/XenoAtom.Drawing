@@ -74,9 +74,24 @@ internal static class PathWinding
         SizeF64 way = bottom - top, toPoint = point - top;
         double left = toPoint.Width * way.Height, right = toPoint.Height * way.Width;
         var size = Math.Abs(left) + Math.Abs(right);
-        return size > 1e-280 && double.IsFinite(size)
-            ? left >= right
-            : toPoint.Width >= way.Width * (toPoint.Height / way.Height);
+        if (size > 1e-280 && double.IsFinite(size))
+        {
+            return left >= right;
+        }
+
+        // The products are too large or too small. The ends of the line can even be farther apart than the largest number.
+        double x = way.Width, y = way.Height, px = toPoint.Width, py = toPoint.Height;
+        if (!double.IsFinite(x))
+        {
+            x = bottom.X * 0.5 - top.X * 0.5;
+            px = point.X * 0.5 - top.X * 0.5;
+        }
+        if (!double.IsFinite(y))
+        {
+            y = bottom.Y * 0.5 - top.Y * 0.5;
+            py = point.Y * 0.5 - top.Y * 0.5;
+        }
+        return x == 0 ? px >= 0 : x > 0 ? px / x >= py / y : px / x <= py / y;
     }
 
     private static int GetQuadratic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 point, int depth)

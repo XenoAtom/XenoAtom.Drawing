@@ -7,6 +7,31 @@ namespace XenoAtom.Drawing.Tests;
 public sealed class HitTestTests
 {
     [TestMethod]
+    public void HugeTriangles_HaveTheirDiagonalInTheRightPlace()
+    {
+        var triangle = GeometryPath.Parse("M-1e308 -1e308L1e308 1e308H-1e308Z");
+        Assert.IsTrue(triangle.Contains(new(-1e307, 0), FillRule.NonZero));
+        Assert.IsFalse(triangle.Contains(new(1e307, 0), FillRule.NonZero));
+    }
+
+    [TestMethod]
+    public void Neighbors_AgreeAtTheExtremumOfACurve()
+    {
+        var left = GeometryPath.Parse("M0 0H1Q8 50 2 100H0Z");
+        var right = GeometryPath.Parse("M25 100H2Q8 50 1 0H25Z");
+        var point = new PointF64(62.0 / 13, 700.0 / 13);
+        Assert.AreNotEqual(left.Contains(point, FillRule.NonZero), right.Contains(point, FillRule.NonZero));
+    }
+
+    [TestMethod]
+    public void ATinyTriangle_KeepsItsLeftEdge()
+    {
+        const double unit = double.Epsilon;
+        var path = new PathBuilder().AddPolygon(default, new(unit, 4 * unit), new(0, 4 * unit)).Build();
+        Assert.IsTrue(path.Contains(new(0, unit), FillRule.NonZero));
+    }
+
+    [TestMethod]
     public void Shapes_ContainTheirLeftAndTopEdges()
     {
         var rect = new RectF64(1, 2, 4, 6);

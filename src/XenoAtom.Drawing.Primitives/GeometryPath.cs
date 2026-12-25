@@ -26,6 +26,9 @@ public sealed class GeometryPath
     private readonly PathVerb[] _verbs;
     private readonly PointF64[] _points;
 
+    // Around all points, also the control points.
+    private readonly RectF64 _controlBounds;
+
     // Found when somebody asks. Two threads may both do the work, but they find the same. 0 is unknown.
     private volatile int _shape;
     private volatile int _convexity;
@@ -36,7 +39,7 @@ public sealed class GeometryPath
     {
         _verbs = verbs;
         _points = points;
-        IsFinite = PathData.TryGetBounds(verbs, points, out var bounds);
+        IsFinite = PathData.TryGetBounds(verbs, points, out var bounds, out _controlBounds);
         Bounds = bounds;
     }
 
@@ -195,7 +198,8 @@ public sealed class GeometryPath
     /// </remarks>
     public bool Contains(PointF64 point, FillRule fillRule)
     {
-        if (!Bounds.Contains(point))
+        // Not Bounds: where a curve turns back, they can round to the other side of an edge that two shapes share.
+        if (!_controlBounds.Contains(point))
         {
             return false;
         }
