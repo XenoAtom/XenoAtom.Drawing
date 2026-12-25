@@ -174,7 +174,9 @@ public sealed class BitmapRendererTests
         var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
         double halfWidth = size * random.Next(0.3, 1), halfHeight = size * random.Next(0.3, 1), radius = random.Next(0, 1) * Math.Min(halfWidth, halfHeight);
         var rect = new RectF64(center.X - halfWidth, center.Y - halfHeight, center.X + halfWidth, center.Y + halfHeight);
-        var corners = new RoundedRectF64(rect, radius, 0, radius * 0.5, Math.Min(halfWidth, halfHeight));
+        var corners = radius < 0.6 * Math.Min(halfWidth, halfHeight)
+            ? new RoundedRectF64(rect, radius, 0, radius * 0.5, Math.Min(halfWidth, halfHeight))
+            : new RoundedRectF64(rect, 0, radius * 2, radius * 0.3, 0); // One of them reaches beyond the middle
         var matrix = random.NextInt(3) switch
         {
             0 => Matrix3x2F64.CreateRotation(random.Next(0, 6), center),
@@ -218,7 +220,7 @@ public sealed class BitmapRendererTests
                 recorder.StrokeRect(rect, stroke with { Join = LineJoin.Round }, color, matrix);
                 break;
             case 4:
-                recorder.StrokeRoundedRect(new(rect, radius), stroke with { Join = LineJoin.Round }, color, matrix);
+                recorder.StrokeRoundedRect(radius < 0.6 * Math.Min(halfWidth, halfHeight) ? new(rect, radius) : corners, stroke with { Join = LineJoin.Round }, color, matrix);
                 break;
             case 5:
                 recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke, color, matrix);

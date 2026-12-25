@@ -103,11 +103,13 @@ internal readonly struct CellShape
         var split = _shape.Split;
         if (Math.Abs(x - split.X) >= reachX && Math.Abs(y - split.Y) >= reachY)
         {
-            // The whole cell belongs to one corner.
-            var radius = Vector2.Max(GetRadius(x >= split.X, y >= split.Y) - inset, Vector2.Zero);
+            // The whole cell belongs to one corner. This one can reach beyond the middle of the shape, so the cell can be at the other side of it.
+            bool isRight = x >= split.X, isBottom = y >= split.Y;
+            var radius = Vector2.Max(GetRadius(isRight, isBottom) - inset, Vector2.Zero);
             if (radius.X > 0 && radius.Y > 0)
             {
-                float unitX = Math.Max(leastX - (halfSize.X - radius.X), 0) / radius.X, unitY = Math.Max(leastY - (halfSize.Y - radius.Y), 0) / radius.Y;
+                float unitX = Math.Max((isRight ? x : -x) - reachX - (halfSize.X - radius.X), 0) / radius.X;
+                float unitY = Math.Max((isBottom ? y : -y) - reachY - (halfSize.Y - radius.Y), 0) / radius.Y;
                 if (unitX * unitX + unitY * unitY > 1)
                 {
                     return CellPart.None;
@@ -132,13 +134,13 @@ internal readonly struct CellShape
 
     private bool IsInside(float x, float y, Vector2 halfSize, Vector2 inset)
     {
-        var radius = Vector2.Max(GetRadius(x >= _shape.Split.X, y >= _shape.Split.Y) - inset, Vector2.Zero);
-        (x, y) = (Math.Abs(x), Math.Abs(y));
-        if (!(x <= halfSize.X && y <= halfSize.Y))
+        if (!(Math.Abs(x) <= halfSize.X && Math.Abs(y) <= halfSize.Y))
         {
             return false;
         }
-        float cornerX = x - (halfSize.X - radius.X), cornerY = y - (halfSize.Y - radius.Y);
+        bool isRight = x >= _shape.Split.X, isBottom = y >= _shape.Split.Y;
+        var radius = Vector2.Max(GetRadius(isRight, isBottom) - inset, Vector2.Zero);
+        float cornerX = (isRight ? x : -x) - (halfSize.X - radius.X), cornerY = (isBottom ? y : -y) - (halfSize.Y - radius.Y);
         if (!(cornerX > 0 && cornerY > 0))
         {
             return true;
