@@ -22,6 +22,16 @@ internal enum GpuPaintKind
     /// <summary>A gradient around a point, with stops.</summary>
     SweepStops = 3,
 
+    /// <summary>
+    /// The shadow of a rounded rectangle. A place is in standard deviations from the middle of the rectangle. <see cref="GpuPaint.Start"/> has the
+    /// color of the target, <see cref="GpuPaint.End"/> half of the size, and two stops have the radii of the corners in the order of
+    /// <see cref="GpuShape.RadiusX"/>: the widths, then the heights.
+    /// </summary>
+    Shadow = 4,
+
+    /// <summary>What <see cref="Shadow"/> leaves of the color.</summary>
+    InnerShadow = 5,
+
     /// <summary>A <see cref="GpuImage"/>.</summary>
     Image = 128,
 

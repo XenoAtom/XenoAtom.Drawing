@@ -94,8 +94,13 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
+        AddAround(inner, area, AddDraw(Vector4.Zero, area.TopLeft, clip), clip);
+    }
+
+    // The pixels of an area that are not in a rectangle of it. The area begins at the origin of the draw.
+    private void AddAround(Rect32 inner, Rect32 area, int draw, int clip)
+    {
         var (origin, width, height) = (area.TopLeft, area.Width, area.Height);
-        var draw = AddDraw(Vector4.Zero, origin, clip);
         inner = inner.Offset(new(-origin.X, -origin.Y));
         AddPart(new(0, 0, width, inner.Top));
         AddPart(new(0, inner.Top, inner.Left, inner.Bottom));

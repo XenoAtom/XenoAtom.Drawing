@@ -275,6 +275,7 @@ public sealed class BlendModeRenderingTests
                          ("Path", false, recorder => recorder.Fill(path, gradient)),
                          ("Ellipse", false, recorder => recorder.FillEllipse(new(20.5, 10, 70, 50), Colors.Orange.WithAlpha(0.7f))),
                          ("Stroke", false, recorder => recorder.StrokeRect(new(20.5, 10, 70, 50), new Stroke(5), gradient)),
+                         ("Shadow", false, recorder => recorder.DrawShadow(new(new RectF64(20.5, 10, 70, 50), 9), new Shadow { Color = Colors.Orange, Blur = 9 })),
                          ("Turned", false, recorder => recorder.FillRect(new(-30, -30, 60, 41), Colors.Orange, Matrix3x2F64.CreateRotation(0.3))), // Its corner is not near the edge of a pixel, or the formula reaches beyond the bounds
                      })
             {

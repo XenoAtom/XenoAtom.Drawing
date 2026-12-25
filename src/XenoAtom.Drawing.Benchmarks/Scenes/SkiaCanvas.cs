@@ -13,6 +13,7 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
     private readonly SKPaint _stroke = new() { IsAntialias = true, IsStroke = true };
     private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
     private readonly SKPaint _layer = new();
+    private readonly Dictionary<double, SKPaint> _blurs = [];
     private SKMatrix _root = SKMatrix.Identity;
     private SceneFont? _font;
 
@@ -37,6 +38,18 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         SetMatrix(matrix);
         _fill.Color = color.Skia;
         Canvas.DrawRoundRect(ToSkia(rect), (float)radius, (float)radius, _fill);
+    }
+
+    public override void DrawShadow(RectF64 rect, double radius, double deviation, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        if (!_blurs.TryGetValue(deviation, out var blur))
+        {
+            blur = new() { IsAntialias = true, MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, (float)deviation) };
+            _blurs.Add(deviation, blur);
+        }
+        blur.Color = color.Skia;
+        Canvas.DrawRoundRect(ToSkia(rect), (float)radius, (float)radius, blur);
     }
 
     public override void StrokeRoundedRect(RectF64 rect, double radius, double width, in SceneColor color, in Matrix3x2F64 matrix)

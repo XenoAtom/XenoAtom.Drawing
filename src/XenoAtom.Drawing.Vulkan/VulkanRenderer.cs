@@ -734,8 +734,11 @@ public sealed partial class VulkanRenderer : IDisposable
         return WaitsForAreas ? areas.Get(content) : areas.TryGet(content);
     }
 
-    private FrameContent GetContent(in LayerPass pass) => _frame.HasTileClips ? FrameContent.TileClips : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
-        : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
+    private FrameContent GetContent(in LayerPass pass) => _frame.HasTileClips ? FrameContent.TileClips
+        : _frame.Paints.HasShadows ? FrameContent.Shadows
+        : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
+        : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients
+        : FrameContent.Colors;
 
     private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(Framebuffer target, bool hasSubpixels)
     {
@@ -761,13 +764,12 @@ public sealed partial class VulkanRenderer : IDisposable
         Pipelines Create(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            SpecializationConstant[] constants = GetConstants(content);
-            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), constants, hasImages) : null;
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content, hasShadows: false), hasImages) : null;
             try
             {
                 var (shaders, shadersWithImages) = hasSubpixels ? (_subpixelShaders, _subpixelShadersWithImages) : hasSamples ? (_shadersWithSamples, _shadersWithSamplesAndImages) : (_shapeShaders, _shapeShadersWithImages);
                 ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
-                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, constants, hasImages), hasImages);
+                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content, content >= FrameContent.Shadows), hasImages), hasImages);
             }
             catch
             {
@@ -779,12 +781,14 @@ public sealed partial class VulkanRenderer : IDisposable
         Pipelines CreateArea(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            return new(null, CreatePipeline(blend, test, GetSolidShaders(hasImages), GetConstants(content), hasImages), hasImages);
+            return new(null, CreatePipeline(blend, test, GetSolidShaders(hasImages), GetConstants(content, hasShadows: false), hasImages), hasImages);
         }
 
         Shader[] GetSolidShaders(bool hasImages) => hasImages ? _solidShadersWithImages : _solidShaders;
 
-        SpecializationConstant[] GetConstants(FrameContent content) => [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, hasSamples)];
+        // An opaque or a large area is never a shadow.
+        SpecializationConstant[] GetConstants(FrameContent content, bool hasShadows)
+            => [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, hasSamples), new(3, hasShadows)];
 
         Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
@@ -802,6 +806,7 @@ public sealed partial class VulkanRenderer : IDisposable
         Colors,
         Gradients,
         Images,
+        Shadows,
         TileClips,
     }
 

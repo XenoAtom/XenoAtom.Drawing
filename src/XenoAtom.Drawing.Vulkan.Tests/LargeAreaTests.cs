@@ -64,7 +64,7 @@ public sealed class LargeAreaTests
                 {
                     left--;
                     var rect = CreateRect();
-                    switch (random.NextInt(9))
+                    switch (random.NextInt(10))
                     {
                         case 0 when depth < 4:
                             using (recorder.Clip(rect))
@@ -92,6 +92,9 @@ public sealed class LargeAreaTests
                             break;
                         case 6 when hasImages:
                             recorder.DrawImage(image, rect, new() { Opacity = random.NextInt(2) == 0 ? 1 : 0.4f });
+                            break;
+                        case 7:
+                            recorder.DrawShadow(new(rect, 7), new Shadow { Color = Colors.Navy.WithAlpha(0.6f), Blur = 6, IsInner = random.NextInt(2) == 0 });
                             break;
                         default:
                             others++;

@@ -59,12 +59,12 @@ using (recorder.Clip(new RectF64(0, 40, 300, 600)))
 }
 ```
 
-`ClipOut` is the opposite: it hides what is inside. So a shadow does not lie below a card that is transparent:
+`ClipOut` is the opposite: it hides what is inside. So a [shadow](effects.md) does not lie below a card that is transparent:
 
 ```csharp
 using (recorder.ClipOut(card))
 {
-    recorder.FillRoundedRect(shadow, Colors.Black.WithAlpha(0.2f));
+    recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.2f), Blur = 12 });
 }
 recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
 ```

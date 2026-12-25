@@ -219,6 +219,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Layer:
                 AddLayer(content, command, transform, clip);
                 break;
+            case PictureCommandKind.Shadow:
+                AddShadow(content, command, transform, clip);
+                break;
             default:
                 AddImageShape(content, command, transform, clip);
                 break;

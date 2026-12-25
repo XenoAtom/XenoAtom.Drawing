@@ -209,7 +209,7 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [x] The paintings of glyphs with these modes, through layers, as a part of plan 6. `GlyphPainter` knows the mode only at the end of a group, so `PictureRecorder.ChangeLayer` gives it to the open layer.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [x] Large transparent areas with a pipeline of their own.
-- [ ] Shadows by a formula.
+- [x] Shadows by a formula.
 - [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
 - [ ] Blur and color matrix of a layer.
 - [ ] The backdrop.
@@ -480,6 +480,25 @@ If nothing changes, the times are too noisy for this table, so `List` and `Icons
 | Map | 4,652,388 → 4,654,702 | 4,286,271 → 4,288,905 |
 | Moving shapes | 9,301,413 → 9,332,240 | 8,621,345 → 8,643,174 |
 | Board | 5,386,992 → 5,405,636 | 4,857,166 → 4,876,395 |
+
+### Shadows
+
+- **A shadow is a paint** on a rectangle of whole pixels, so clips, blend modes, layers and the pattern against bands need nothing new for it. Its middle, where the color no longer changes, is a rectangle of one color, which uses the depth or the pipeline for large areas.
+- **The formula:** the rows of the rectangle are parts of a normal distribution, and a sum of Gauss and Legendre with 7 nodes goes over the rows with corners. Beside a flat corner it goes over the columns. A pixel shows the average of its area, which is one more small blur.
+- **A shadow reaches 3 standard deviations.** What is left there, 0.2 %, is taken from the whole curve, so that no edge can be seen.
+- **An inner shadow** is what the shadow leaves of the color, in a clip with the shape.
+- **The code is only in the pipelines for frames with shadows** (`HasShadows`, a constant).
+
+**Frames without shadows do not pay on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 765,380 → 765,399 | 709,861 → 709,778 |
+| List | 811,258 → 811,303 | 729,087 → 729,177 |
+| Icons | 4,798,159 → 4,800,467 | 4,186,073 → 4,171,836 |
+| Map | 4,654,587 → 4,655,427 | 4,293,349 → 4,319,884 |
+| Moving shapes | 9,330,959 → 9,324,817 | 8,610,273 → 8,644,108 |
+| Board | 5,298,653 → 5,302,472 | 4,838,169 → 4,839,410 |
 
 ## Not in this plan
 
