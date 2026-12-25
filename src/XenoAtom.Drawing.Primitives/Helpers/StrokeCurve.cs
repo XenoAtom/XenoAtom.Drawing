@@ -39,6 +39,7 @@ internal readonly struct StrokeCurve
     /// </summary>
     public readonly bool IsOneBend;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private StrokeCurve(PointF64 start, SizeF64 x1, SizeF64 x2, SizeF64 x3, PointF64 end, SizeF64 endSpeed, SizeF64 startDirection, SizeF64 endDirection, bool isOneBend)
     {
         Start = start;
