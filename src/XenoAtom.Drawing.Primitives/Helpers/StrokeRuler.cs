@@ -21,33 +21,31 @@ internal ref struct StrokeRuler
     /// <param name="segment">The segment.</param>
     /// <param name="accuracy">How wrong the length of a part of a curve can be.</param>
     /// <param name="parts">A place for <see cref="StrokeCurve.MaxPartCount"/> parts of a curve.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // A line needs nearly nothing
     public StrokeRuler(ref readonly StrokeSegment segment, double accuracy, Span<(double End, double Length)> parts)
     {
         _segment = ref segment;
         _accuracy = accuracy;
-        if (!segment.IsCurve)
+        if (segment.IsCurve)
+        {
+            _parts = Measure(segment.Curve, accuracy, parts, out var length);
+            Length = length;
+        }
+        else
         {
             Length = LengthOf(segment.End - segment.Start);
-            return;
         }
-        parts = parts[..segment.Curve.Measure(accuracy, parts)];
-        foreach (var part in parts)
-        {
-            Length += part.Length;
-        }
-        _parts = parts;
     }
 
     /// <summary>Gets the length of the segment.</summary>
     public double Length { get; }
 
     /// <summary>Gets the place at a distance, which is not smaller than the last one.</summary>
-    public double GetParameter(double distance)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public double GetParameter(double distance) => _segment.IsCurve ? GetCurveParameter(distance) : distance / Length;
+
+    private double GetCurveParameter(double distance)
     {
-        if (!_segment.IsCurve)
-        {
-            return distance / Length;
-        }
         while (_index < _parts.Length - 1 && distance > _partDistance + _parts[_index].Length)
         {
             _partDistance += _parts[_index].Length;
@@ -57,12 +55,22 @@ internal ref struct StrokeRuler
     }
 
     /// <summary>Gets the distance of a place.</summary>
-    public readonly double GetDistance(double t)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly double GetDistance(double t) => _segment.IsCurve ? GetCurveDistance(t) : Length * t;
+
+    private static ReadOnlySpan<(double End, double Length)> Measure(in StrokeCurve curve, double accuracy, Span<(double End, double Length)> parts, out double length)
     {
-        if (!_segment.IsCurve)
+        parts = parts[..curve.Measure(accuracy, parts)];
+        length = 0;
+        foreach (var part in parts)
         {
-            return Length * t;
+            length += part.Length;
         }
+        return parts;
+    }
+
+    private readonly double GetCurveDistance(double t)
+    {
         double distance = 0, start = 0;
         foreach (var part in _parts)
         {

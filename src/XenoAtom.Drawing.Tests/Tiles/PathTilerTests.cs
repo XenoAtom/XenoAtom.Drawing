@@ -336,6 +336,88 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
+    public void SharedGrid_BeginsAtMultiplesOfATile(FillRule fillRule)
+    {
+        // The same coverage, wherever the shape and the view begin, also at the left of the first pixel and above it.
+        var tiler = new PathTiler(hasSharedGrid: true);
+        var random = new RandomNumbers(13);
+        for (var i = 0; i < 200; i++)
+        {
+            int left = random.NextInt(60) - 40, top = random.NextInt(60) - 40;
+            var view = new Rect32(left, top, left + 1 + random.NextInt(120), top + 1 + random.NextInt(120));
+            var path = i % 2 == 0
+                ? CreateEllipse(new(random.Next(-30, 120), random.Next(-30, 120)), random.Next(1, 60), random.Next(1, 60))
+                : new PathBuilder().AddPolygon(new(random.Next(-60, 40), random.Next(-60, 40)), new(random.Next(40, 160), random.Next(-60, 40)), new(random.Next(-60, 160), random.Next(40, 160))).Build();
+            _tiles.Clear();
+            Assert.IsTrue(tiler.TryAdd(path, fillRule, Matrix3x2F64.Identity, view, _tiles, out var origin));
+            Assert.AreEqual(new Point32(0, 0), new Point32(origin.X & 15, origin.Y & 15));
+            if (_tiles.Tiles.Count + _tiles.Spans.Count > 0)
+            {
+                Assert.IsTrue(origin.X > left - 16 && origin.Y > top - 16, $"{origin} for {view}");
+                CheckTiles(view, origin);
+            }
+            Check(TileShader.Draw(_tiles, fillRule, origin, view), DrawReference(path, fillRule, Matrix3x2F64.Identity, view), $"Shape {i} in {view}", AreaError);
+        }
+    }
+
+    [TestMethod]
+    public void SharedGrid_GivesACurveTheSameLines()
+    {
+        // The lines of a curve that is only partly in the view depend on what the flattener sees. They have to be the ones of a renderer that keeps
+        // its tiles.
+        var tiler = new PathTiler(hasSharedGrid: true);
+        var random = new RandomNumbers(17);
+        for (var i = 0; i < 300; i++)
+        {
+            var size = Math.Pow(10, random.Next(1, 3.5));
+            var path = CreateEllipse(new(random.Next(-size, size), random.Next(-size, size)), size * random.Next(0.2, 1), size * random.Next(0.2, 1));
+            Stroke? stroke = i % 2 == 0 ? null : new Stroke(random.Next(0.5, 20));
+            var pixels = (stroke is null ? path.Bounds : PathTiler.GetStrokeBounds(path.Bounds, stroke.Value, Matrix3x2F64.Identity)).RoundOut();
+            var visible = Rect32.Intersect(pixels, s_view);
+            if (!visible.IsEmpty)
+            {
+                Check(Draw(tiler, s_view), Draw(_tiler, PathTiler.GetRegion(pixels, visible)), $"Shape {i}", AreaError);
+            }
+
+            CoverageMap Draw(PathTiler tiler, Rect32 view)
+            {
+                _tiles.Clear();
+                Point32 origin;
+                Assert.IsTrue(stroke is null
+                    ? tiler.TryAdd(path, FillRule.NonZero, Matrix3x2F64.Identity, view, _tiles, out origin)
+                    : tiler.TryAdd(path, stroke.Value, Matrix3x2F64.Identity, view, _tiles, out origin));
+                return TileShader.Draw(_tiles, FillRule.NonZero, origin, s_view);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void SharedGrid_TakesTheLargestViews()
+    {
+        // One column more than the view has can be too many. At both ends, there are the last pixels that a shape can have.
+        var tiler = new PathTiler(hasSharedGrid: true);
+        var path = new PathBuilder().AddRect(new(int.MinValue, int.MinValue, int.MaxValue, int.MaxValue)).Build();
+        foreach (var (view, isPossible) in new[]
+        {
+            (Rect32.FromSize(-(1 << 30), -(1 << 30), 20, 20), true),
+            (Rect32.FromSize((1 << 30) - 21, (1 << 30) - 21, 20, 20), true),
+            (Rect32.FromSize(0, 0, TileBuilder.MaxColumns * 16, 1), true),
+            (Rect32.FromSize(1, 0, TileBuilder.MaxColumns * 16, 1), false),
+        })
+        {
+            _tiles.Clear();
+            Assert.AreEqual(isPossible, tiler.TryAdd(path, FillRule.NonZero, Matrix3x2F64.Identity, view, _tiles, out var origin), $"{view}");
+            if (isPossible)
+            {
+                Assert.AreEqual(view.TopLeft, new Point32(origin.X + (view.Left & 15), origin.Y + (view.Top & 15)));
+                Assert.AreNotEqual(0, _tiles.Spans.Count + _tiles.Tiles.Count);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Strokes_AreExact()
     {
         var random = new RandomNumbers(6);

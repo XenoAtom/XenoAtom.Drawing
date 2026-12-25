@@ -268,6 +268,16 @@ public sealed class WritableBitmap : ImageSource
             return _bitmap._pixels.AsSpan((_area.Top + y) * _bitmap.Stride + _area.Left * bytesPerPixel, _area.Width * bytesPerPixel);
         }
 
+        /// <summary>Gets all pixels of the bitmap, for a renderer that only changes the ones in the area.</summary>
+        internal readonly BitmapSpan Target
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_bitmap is null || _bitmap._accessId != _accessId, typeof(Writer));
+                return new(_bitmap._pixels, _bitmap._size, _bitmap.Stride, _bitmap.Format, _bitmap.Alpha);
+            }
+        }
+
         /// <summary>Ends the change, and lets other threads read and write. Do not use the rows any more.</summary>
         public void Dispose()
         {
