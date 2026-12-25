@@ -42,9 +42,16 @@ internal static class VectorHelper
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsAllTrue<T>(Vector128<T> comparison)
-        => X86Base.IsSupported
-            ? comparison.ExtractMostSignificantBits() == (1u << Vector128<T>.Count) - 1
-            : Vector128.EqualsAll(comparison.AsInt64(), Vector128<long>.AllBitsSet);
+    {
+        if (!X86Base.IsSupported)
+        {
+            return Vector128.EqualsAll(comparison.AsInt64(), Vector128<long>.AllBitsSet);
+        }
+
+        // The mask is needed: where a comparison is negated, the JIT of .NET 11 also sets bits above those of the lanes with AVX-512.
+        var lanes = (1u << Vector128<T>.Count) - 1;
+        return (comparison.ExtractMostSignificantBits() & lanes) == lanes;
+    }
 
     /// <summary>Compares as <see cref="double.Equals(double)"/> does: NaN equals NaN.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
