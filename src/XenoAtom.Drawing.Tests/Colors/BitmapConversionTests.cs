@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests.Colors;
 
@@ -76,6 +77,31 @@ public sealed class BitmapConversionTests
 
         // They are still there in the same format.
         CollectionAssert.AreEqual(values[..2], MemoryMarshal.Cast<byte, Half>(source.ConvertTo(BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque).Pixels)[..2].ToArray());
+    }
+
+    [TestMethod]
+    public void Encode10_RoundsAtTheMiddles()
+    {
+        for (var i = 1u; i < 1024; i++)
+        {
+            // The neighbors of the middle between two numbers, and the number itself.
+            var middle = ColorReference.Decode((i - 0.5) / 1023);
+            Assert.AreEqual(i - 1, ColorKernels.Encode10((float)(middle * (1 - 1e-6))), $"below {i}");
+            Assert.AreEqual(i, ColorKernels.Encode10((float)(middle * (1 + 1e-6))), $"above {i}");
+            Assert.AreEqual(i, ColorKernels.Encode10((float)ColorReference.Decode(i / 1023.0)), $"at {i}");
+        }
+
+        // It never goes down, also not from one group to the next.
+        var last = 0u;
+        for (var bits = BitConverter.SingleToInt32Bits(1e-6f); bits < BitConverter.SingleToInt32Bits(1.1f); bits += 61)
+        {
+            var value = ColorKernels.Encode10(BitConverter.Int32BitsToSingle(bits));
+            Assert.IsTrue(value == last || value == last + 1, $"{BitConverter.Int32BitsToSingle(bits)}: {value} after {last}");
+            last = value;
+        }
+        Assert.AreEqual(1023u, last);
+        CollectionAssert.AreEqual((uint[])[0, 0, 0, 0, 0, 0, 1023, 1023, 1023],
+            new[] { float.NaN, float.NegativeInfinity, -1, -0.0f, 0, float.Epsilon, 1, 2, float.PositiveInfinity }.Select(ColorKernels.Encode10).ToArray());
     }
 
     [TestMethod]

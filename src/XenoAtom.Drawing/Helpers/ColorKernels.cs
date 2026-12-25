@@ -13,9 +13,18 @@ namespace XenoAtom.Drawing.Helpers;
 /// <summary>Conversions between rows of pixels in any format and colors in linear light.</summary>
 internal static class ColorKernels
 {
-    // The linear light of all numbers with 10 bits, and the smallest linear light that is rounded to each of them.
+    // The smallest linear light that is looked up, and its bits. All below it is rounded to 0 with 10 bits.
+    private const float Smallest10 = 1 / 32768f;
+    private const int Smallest10Bits = (127 - 15) << 23;
+
+    // Numbers with the same exponent and the same first 9 bits after it are together. They differ by less than one step of the 10 bits.
+    private const int GroupShift10 = 23 - 9;
+
+    // The linear light of all numbers with 10 bits, the smallest linear light that is rounded to each of them, and to what the first number of
+    // each group is rounded.
     private static readonly float[] s_linear10 = CreateLinear10();
     private static readonly float[] s_thresholds10 = CreateThresholds10();
+    private static readonly ushort[] s_groups10 = CreateGroups10();
 
     /// <summary>Reads pixels. The colors do not depend on the alpha afterwards.</summary>
     /// <param name="row">The pixels.</param>
@@ -53,10 +62,17 @@ internal static class ColorKernels
                 }
                 break;
             default:
-                var halves = MemoryMarshal.Cast<byte, ulong>(row);
-                for (var i = 0; i < result.Length; i++)
+                // Two pixels at a time, because a vector that is loaded as a whole does not wait for the old value of its register.
+                var pairs = MemoryMarshal.Cast<byte, Vector128<ushort>>(row);
+                for (var i = 0; i < pairs.Length; i++)
                 {
-                    result[i] = HalfKernels.ToSingle(Vector128.WidenLower(Vector128.CreateScalarUnsafe(halves[i]).AsUInt16()));
+                    var target = result.Slice(i * 2, 2);
+                    target[0] = HalfKernels.ToSingle(Vector128.WidenLower(pairs[i]));
+                    target[1] = HalfKernels.ToSingle(Vector128.WidenUpper(pairs[i]));
+                }
+                if ((result.Length & 1) != 0)
+                {
+                    result[^1] = HalfKernels.ToSingle(Vector128.WidenLower(Vector128.CreateScalar(MemoryMarshal.Read<ulong>(row[^8..])).AsUInt16()));
                 }
                 break;
         }
@@ -115,11 +131,16 @@ internal static class ColorKernels
                 }
                 break;
             default:
-                var halves = MemoryMarshal.Cast<byte, ulong>(row);
-                for (var i = 0; i < source.Length; i++)
+                var pairs = MemoryMarshal.Cast<byte, Vector128<ushort>>(row);
+                for (var i = 0; i < pairs.Length; i++)
                 {
-                    var bits = HalfKernels.ToHalf(source[i]);
-                    halves[i] = Vector128.Narrow(bits, bits).AsUInt64().ToScalar();
+                    var pair = source.Slice(i * 2, 2);
+                    pairs[i] = Vector128.Narrow(HalfKernels.ToHalf(pair[0]), HalfKernels.ToHalf(pair[1]));
+                }
+                if ((source.Length & 1) != 0)
+                {
+                    var bits = HalfKernels.ToHalf(source[^1]);
+                    MemoryMarshal.Write(row[^8..], Vector128.Narrow(bits, bits).AsUInt64().ToScalar());
                 }
                 break;
         }
@@ -147,23 +168,22 @@ internal static class ColorKernels
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float GetLuminance(Vector128<float> color) => Vector128.Dot(color, Vector128.Create(0.21263901f, 0.71516868f, 0.07219232f, 0));
 
-    // The number of thresholds that the value reaches, minus 1.
-    private static uint Encode10(float value)
+    /// <summary>Encodes linear light for sRGB and rounds it to 10 bits. <c>NaN</c> becomes 0.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static uint Encode10(float value)
     {
-        var (from, to) = (0, 1024);
-        while (to - from > 1)
+        if (!(value >= Smallest10))
         {
-            var middle = (from + to) >> 1;
-            if (value >= s_thresholds10[middle])
-            {
-                from = middle;
-            }
-            else
-            {
-                to = middle;
-            }
+            return 0;
         }
-        return (uint)from;
+        if (value >= 1)
+        {
+            return 1023;
+        }
+
+        // A group has one threshold at most.
+        var first = s_groups10[(BitConverter.SingleToInt32Bits(value) - Smallest10Bits) >> GroupShift10];
+        return value >= s_thresholds10[first + 1] ? first + 1u : first;
     }
 
     private static float[] CreateLinear10()
@@ -178,10 +198,28 @@ internal static class ColorKernels
 
     private static float[] CreateThresholds10()
     {
-        var result = new float[1024];
-        for (var i = 1; i < result.Length; i++)
+        // The last one is never reached.
+        var result = new float[1025];
+        for (var i = 1; i < 1024; i++)
         {
             result[i] = (float)ToneCurve.DecodeSrgb((i - 0.5) / 1023);
+        }
+        result[1024] = float.PositiveInfinity;
+        return result;
+    }
+
+    private static ushort[] CreateGroups10()
+    {
+        var result = new ushort[15 << (23 - GroupShift10)];
+        var value = 0;
+        for (var i = 0; i < result.Length; i++)
+        {
+            var first = BitConverter.Int32BitsToSingle(Smallest10Bits + (i << GroupShift10));
+            while (first >= s_thresholds10[value + 1])
+            {
+                value++;
+            }
+            result[i] = (ushort)value;
         }
         return result;
     }
