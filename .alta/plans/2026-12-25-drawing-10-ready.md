@@ -43,7 +43,7 @@ The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with
 
 - **The shader for gradients and images is slow on each GPU**, and not only through the translation to Metal. So it can be arranged anew with the numbers of any of them.
 - **One color says little on the RTX 4070.** There, the least itself takes 0.0117 ns for each pixel, and one color of Skia 0.0059. The likely reason is the target: ours converts to sRGB, and the one of Skia does not. This can hide what our shader costs.
-- **`Seamless map` cannot be compared**, because Skia draws it without joined edges.
+- **`Seamless map` cannot be compared**, because Skia draws it with seams.
 - **Light scenes were not measured well**, because the clock of the GPU was not steady: the RTX 4070 went from 795 to 2790 MHz during `Moving shapes`. `Icons`, `Map`, `Editor` and `Page` have wide ranges there too. The layers over the whole target have narrow ranges, and count.
 
 **A GPU lowers its clock when it has little to do.** The command now lets it work right before each measured frame, and checks whether this was enough. `scenes --gpu` and `scenes --glyphs` do the same. Do not compare new numbers of light scenes with older ones of these commands: on the Mac, `Icons` took 0.30 to 1.03 ms before, and 0.25 ms now.
