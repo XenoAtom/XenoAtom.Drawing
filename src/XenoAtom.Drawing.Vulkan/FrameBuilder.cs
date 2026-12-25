@@ -268,12 +268,15 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
     }
 
-    // The tiles that are not ready get their draw, which is their place in the order, and everything else later.
+    // The tiles that are not ready get their draw, which is their place in the order, and everything else later, also the origin of the draw.
     private void AddTiles(int index, in TilePlacement placement, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        var draw = AddDraw(content, command, transform, default, clip);
-        var tiles = new WaitingTiles { Index = index, Place = new(placement.X, placement.Y), IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
-        if (_cache[index].Job < 0)
+        ref readonly var cached = ref _cache[index];
+        var isReady = cached.Job < 0;
+        var place = new Size32(placement.X, placement.Y);
+        var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
+        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        if (isReady)
         {
             AddTiles(tiles);
         }
@@ -292,6 +295,8 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         foreach (ref readonly var tiles in _waiting.AsSpan())
         {
             AddReady(tiles.InstanceCount);
+            ref var draw = ref Draws.UnsafeGetRefAt(tiles.Draw);
+            draw = draw.WithOrigin(_cache[tiles.Index].Origin + tiles.Place);
             AddTiles(tiles);
         }
         AddReady(_otherInstances.Count);
@@ -317,8 +322,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
 
         var (isOpaque, clip, draw) = (item.IsOpaque, item.Clip, item.Draw);
-        var origin = new Point32(tiles.Origin.X + item.Place.X, tiles.Origin.Y + item.Place.Y);
-        Draws.UnsafeGetRefAt(draw) = Draws.UnsafeGetRefAt(draw).WithOrigin(origin);
+        var origin = tiles.Origin + item.Place;
         foreach (ref readonly var instance in _cache.GetSolids(tiles))
         {
             AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, isOpaque, clip);
@@ -326,7 +330,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
         // The atlas only has whole pixels.
         var visible = _clips[clip].Pixels;
-        var region = tiles.Region.Offset(new(item.Place.X, item.Place.Y));
+        var region = tiles.Region.Offset(item.Place);
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
@@ -484,7 +488,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         public int Index;
 
         /// <summary>By how many pixels they are moved.</summary>
-        public Point32 Place;
+        public Size32 Place;
 
         public bool IsOpaque;
         public int Clip;
