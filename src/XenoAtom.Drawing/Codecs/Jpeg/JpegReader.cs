@@ -3,7 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers.Binary;
-using System.Runtime.InteropServices;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
@@ -29,8 +29,11 @@ internal sealed class JpegReader
     private bool _isJfif;
     private int _adobeTransform = -1;
 
-    // The parts of the ICC profile: their numbers from 1 on, and where they are in the file.
-    private readonly List<(byte Index, byte Count, int Start, int Length)> _profileParts = [];
+    // The number of a part has one byte and starts at 1.
+    private const int MaxProfilePartCount = 255;
+
+    // The parts of the ICC profile: their numbers, and where they are in the file.
+    private UnsafeList<(byte Index, byte Count, int Start, int Length)> _profileParts = new();
 
     /// <summary>Gets the first bytes of each file: the mark of the start, and the first byte of another mark.</summary>
     public static ReadOnlySpan<byte> Signature => [0xFF, 0xD8, 0xFF];
@@ -114,18 +117,26 @@ internal sealed class JpegReader
         }
 
         // Each part tells how many there are. If one is missing, the rest is of no use.
-        _profileParts.Sort();
-        var profile = new List<byte>();
-        for (var i = 0; i < _profileParts.Count; i++)
+        var parts = _profileParts.AsSpan();
+        parts.Sort(static (a, b) => a.Index - b.Index);
+        var profileLength = 0;
+        for (var i = 0; i < parts.Length; i++)
         {
-            var (index, count, start, length) = _profileParts[i];
-            if (index != i + 1 || count != _profileParts.Count)
+            if (parts[i].Index != i + 1 || parts[i].Count != parts.Length)
             {
                 return ColorProfile.FromIcc(default);
             }
-            profile.AddRange(data.Slice(start, length));
+            profileLength += parts[i].Length;
         }
-        return ColorProfile.FromIcc(CollectionsMarshal.AsSpan(profile)).ForImage(Colors == JpegColors.Gray);
+
+        var profile = new byte[profileLength];
+        var end = 0;
+        foreach (var part in parts)
+        {
+            data.Slice(part.Start, part.Length).CopyTo(profile.AsSpan(end));
+            end += part.Length;
+        }
+        return ColorProfile.FromIcc(profile).ForImage(Colors == JpegColors.Gray);
     }
 
     public static BitmapDecodeException Damaged(string message) => new(BitmapDecodeError.Damaged, $"The JPEG file is damaged. {message}");
@@ -232,7 +243,8 @@ internal sealed class JpegReader
                     }
                     break;
                 case 0xE2:
-                    if (content.StartsWith("ICC_PROFILE\0"u8) && content.Length > 14)
+                    // One part too many is enough to know that they do not fit together.
+                    if (content.StartsWith("ICC_PROFILE\0"u8) && content.Length > 14 && _profileParts.Count <= MaxProfilePartCount)
                     {
                         _profileParts.Add((content[12], content[13], _position - content.Length + 14, content.Length - 14));
                     }

@@ -13,6 +13,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="XenoAtom.Collections" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
   </ItemGroup>
 </Project>
