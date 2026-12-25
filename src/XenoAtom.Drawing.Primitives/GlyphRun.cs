@@ -1,0 +1,94 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Glyphs of one font at their places: what remains of a text when it is drawn. It never changes, and all threads can use it.</summary>
+/// <remarks>
+/// The glyphs are drawn in their order. A run has no colors and knows nothing of the text that it was made from. Writing from the right to
+/// the left, marks over letters and vertical lines are only a matter of the positions.
+/// </remarks>
+public sealed class GlyphRun
+{
+    private readonly uint[] _glyphs;
+    private readonly PointF64[] _positions;
+    private readonly int _start;
+
+    // Found when somebody asks. Two threads may both do the work, but they find the same.
+    private volatile object? _bounds;
+
+    /// <summary>Creates a run.</summary>
+    /// <param name="source">What gives the shapes of the glyphs.</param>
+    /// <param name="glyphs">The numbers of the glyphs in the font. The run keeps a copy.</param>
+    /// <param name="positions">
+    /// Where the origin of each glyph is, with y pointing down. A glyph with a position that is infinite or <c>NaN</c> is not drawn. The run
+    /// keeps a copy.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="ArgumentException">There are more or fewer positions than glyphs.</exception>
+    public GlyphRun(GlyphSource source, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (glyphs.Length != positions.Length)
+        {
+            throw new ArgumentException($"There are {glyphs.Length} glyphs, but {positions.Length} positions.", nameof(positions));
+        }
+        Source = source;
+        Count = glyphs.Length;
+        _glyphs = glyphs.ToArray();
+        _positions = positions.ToArray();
+    }
+
+    private GlyphRun(GlyphRun run, int start, int count)
+    {
+        Source = run.Source;
+        Count = count;
+        _glyphs = run._glyphs;
+        _positions = run._positions;
+        _start = run._start + start;
+    }
+
+    /// <summary>Gets what gives the shapes of the glyphs.</summary>
+    public GlyphSource Source { get; }
+
+    /// <summary>Gets the number of glyphs.</summary>
+    public int Count { get; }
+
+    /// <summary>Gets the numbers of the glyphs in the font.</summary>
+    public ReadOnlySpan<uint> Glyphs => _glyphs.AsSpan(_start, Count);
+
+    /// <summary>Gets where the origin of each glyph is.</summary>
+    public ReadOnlySpan<PointF64> Positions => _positions.AsSpan(_start, Count);
+
+    /// <summary>
+    /// Gets a rectangle around everything that the glyphs draw. This is not the size of a line of text, and it is empty if there is nothing to
+    /// see. The source is asked for each glyph the first time.
+    /// </summary>
+    public RectF64 Bounds => (RectF64)(_bounds ??= FindBounds());
+
+    /// <summary>Returns a part of the run, such as one of its lines. It shares the memory, and its positions stay the same.</summary>
+    /// <param name="start">The index of the first glyph.</param>
+    /// <param name="count">The number of glyphs.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The part is not inside of the run.</exception>
+    public GlyphRun Slice(int start, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)start, (uint)Count, nameof(start));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)count, (uint)(Count - start), nameof(count));
+        return count == Count ? this : new(this, start, count);
+    }
+
+    private object FindBounds()
+    {
+        var bounds = default(RectF64);
+        var positions = Positions;
+        for (var i = 0; i < positions.Length; i++)
+        {
+            if (positions[i].IsFinite)
+            {
+                bounds = RectF64.Union(bounds, Source.GetBounds(Glyphs[i]).Offset(positions[i] - default(PointF64)));
+            }
+        }
+        return bounds;
+    }
+}

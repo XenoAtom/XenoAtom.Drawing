@@ -48,7 +48,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - [x] Strokes with joins and caps. Dashes. `StrokeReference` in the test helpers builds them from their definition.
 - [ ] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [ ] Hit testing and measure.
-- [ ] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
+- [x] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
 - [x] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in `doc/paths.md`.
 - [ ] `doc/paths.md`, and the review.
 
@@ -66,6 +66,8 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Lists.** `PathBuilder` has two `UnsafeList<T>` of `XenoAtom.Collections`: as fast as arrays of its own. `PathStroker` has no object, so each thread keeps its lists (`StrokeLists`). With arrays of the shared pool, a stroke of one line took 82 ns, with kept lists 64 ns; from four lines on there is no difference. Lists with more than 16,384 points are given up after 1000 strokes that did not need them. `PathFlattener` has no list: it writes into 256 points on the stack and gives them to the sink when they are full.
 - **What the tests of strokes cannot decide.** Random strokes are compared with `StrokeReference` point by point. In 144,000 rounds with new seeds, one failed: a corner where two edges of one wide stroke cross. Each edge is within the tolerance there, but the corner is 1.5 times as far. The docs say it.
 - **Machine code.** Speed is measured on ARM64 only. This Mac cannot run x64, so its code is only read, as the compiler of NativeAOT gives it without AVX. `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
+- **Glyphs.** A `GlyphSource` is a font with its size, axes and palette, and the object itself is the key of a cache. A painting is a visitor, `IGlyphPainter`. Its linear gradient has two points: the third one of `COLR` only turns the line, and the source does that. `ReferenceGlyphPainter` in the test helpers judges the painters of both renderers.
+- **For plan 8.** `BlendMode` and `GradientSpread` are in the primitives, because paintings need them. The paints should use the same types. `COLR` asks for gradients and blending in linear light, whatever the default of a paint is.
 
 ## Tests
 
