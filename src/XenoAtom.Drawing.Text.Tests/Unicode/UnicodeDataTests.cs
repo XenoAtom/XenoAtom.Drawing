@@ -1,0 +1,219 @@
+using System.Globalization;
+using XenoAtom.Drawing.Text.Unicode;
+
+namespace XenoAtom.Drawing.Text.Tests.Unicode;
+
+/// <summary>Compares the tables with the files of Unicode, for all code points. Nothing here is shared with the generator.</summary>
+/// <remarks>Where Unicode has a property in two files, the generator reads one and these tests the other.</remarks>
+[TestClass]
+public sealed class UnicodeDataTests
+{
+    private const int CodePointCount = 0x110000;
+
+    [TestMethod]
+    public void BidiClass_IsThatOfTheFile() =>
+        Check("DerivedBidiClass.txt", "bc", properties => properties.BidiClass.ToString());
+
+    [TestMethod]
+    public void GraphemeBreak_IsThatOfTheFile() =>
+        Check("GraphemeBreakProperty.txt", null, properties => properties.GraphemeBreak.ToString());
+
+    [TestMethod]
+    public void WordBreak_IsThatOfTheFile() =>
+        Check("WordBreakProperty.txt", null, properties => properties.WordBreak.ToString());
+
+    [TestMethod]
+    public void Script_IsThatOfTheFile() =>
+        Check("Scripts.txt", null, properties => properties.Script.ToString());
+
+    [TestMethod]
+    public void EastAsianWidth_IsThatOfTheFile()
+    {
+        var expected = ReadValues("DerivedEastAsianWidth.txt", "ea");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            Assert.AreEqual(expected[codePoint] is "F" or "W" or "H", UnicodeData.GetProperties(codePoint).IsEastAsian, $"U+{codePoint:X4}");
+        }
+    }
+
+    [TestMethod]
+    public void LineBreak_IsThatOfTheFileAfterRule1()
+    {
+        var classes = ReadValues("DerivedLineBreak.txt", "lb");
+        var categories = ReadValues("DerivedGeneralCategory.txt", "gc");
+        var emoji = ReadSet("emoji-data.txt", "Extended_Pictographic");
+        var prevowels = ReadSet("PropList.txt", "Logical_Order_Exception");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var isMark = categories[codePoint] is "Mn" or "Mc";
+            var isFutureEmoji = categories[codePoint] == "Cn" && emoji[codePoint];
+            var expected = classes[codePoint];
+            if (expected == "SA")
+            {
+                expected = isMark ? "CM" : prevowels[codePoint] ? "SAPrevowel" : "SA";
+            }
+            else if (expected is "AI" or "SG" or "XX" or "AL")
+            {
+                expected = codePoint == 0x25CC ? "DottedCircle" : isFutureEmoji ? "ALPictographic" : "AL";
+            }
+            else if (expected == "CJ")
+            {
+                expected = "NS";
+            }
+            else if (expected == "QU")
+            {
+                expected += categories[codePoint] == "Pi" ? "Initial" : categories[codePoint] == "Pf" ? "Final" : "";
+            }
+            else if (isFutureEmoji)
+            {
+                Assert.IsTrue(expected is "ID" or "EB", $"U+{codePoint:X4}: rule LB30b needs a class of its own for {expected}");
+                expected = "EB";
+            }
+            Assert.AreEqual(expected, UnicodeData.GetProperties(codePoint).LineBreak.ToString(), $"U+{codePoint:X4}");
+        }
+    }
+
+    [TestMethod]
+    public void PropertiesOfRule9cAnd11_AreThoseOfTheFiles()
+    {
+        var conjunctBreaks = Enumerable.Repeat("None", CodePointCount).ToArray();
+        foreach (var fields in ReadFields("DerivedCoreProperties.txt").Where(fields => fields[1] == "InCB"))
+        {
+            Fill(conjunctBreaks, fields[0], fields[2]);
+        }
+        var emoji = ReadSet("emoji-data.txt", "Extended_Pictographic");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var properties = UnicodeData.GetProperties(codePoint);
+            Assert.AreEqual(conjunctBreaks[codePoint], properties.IndicConjunctBreak.ToString(), $"U+{codePoint:X4}");
+            Assert.AreEqual(emoji[codePoint], properties.IsExtendedPictographic, $"U+{codePoint:X4}");
+        }
+    }
+
+    [TestMethod]
+    public void Brackets_AreThoseOfTheFile()
+    {
+        var brackets = ReadFields("BidiBrackets.txt").ToDictionary(fields => ParseCodePoint(fields[0]), fields => (Partner: ParseCodePoint(fields[1]), Type: fields[2]));
+        Assert.IsNotEmpty(brackets);
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var properties = UnicodeData.GetProperties(codePoint);
+            if (brackets.TryGetValue(codePoint, out var bracket))
+            {
+                Assert.IsLessThan(0x10000, codePoint, "The code reads brackets from one UTF-16 unit.");
+                Assert.AreEqual(bracket.Partner, codePoint + properties.BracketOffset, $"U+{codePoint:X4}");
+                Assert.AreEqual(bracket.Type == "o", properties.IsOpeningBracket, $"U+{codePoint:X4}");
+            }
+            else
+            {
+                Assert.AreEqual(0, properties.BracketOffset, $"U+{codePoint:X4}");
+                Assert.IsFalse(properties.IsOpeningBracket, $"U+{codePoint:X4}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ScriptExtensions_AreThoseOfTheFile()
+    {
+        var codes = ReadFields("PropertyValueAliases.txt").Where(fields => fields[0] == "sc").ToDictionary(fields => fields[2].Replace("_", ""), fields => fields[1]);
+        var expected = new string[CodePointCount];
+        foreach (var fields in ReadFields("ScriptExtensions.txt"))
+        {
+            Fill(expected, fields[0], string.Join(' ', fields[1].Split(' ').Order(StringComparer.Ordinal)));
+        }
+        var sets = new Dictionary<int, string>();
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var set = UnicodeData.GetProperties(codePoint).ScriptExtensions;
+            if (!sets.TryGetValue(set, out var actual))
+            {
+                actual = string.Join(' ', UnicodeData.GetScriptExtensions(set).ToArray().Select(script => codes[script.ToString()]).Order(StringComparer.Ordinal));
+                sets.Add(set, actual);
+            }
+            Assert.AreEqual(expected[codePoint] ?? "", actual, $"U+{codePoint:X4}");
+        }
+
+        foreach (var script in Enum.GetValues<UnicodeScript>())
+        {
+            var tag = UnicodeData.GetScriptTag(script);
+            Assert.AreEqual(codes[script.ToString()], $"{(char)(tag >> 24)}{(char)(tag >> 16 & 0xFF)}{(char)(tag >> 8 & 0xFF)}{(char)(tag & 0xFF)}");
+        }
+    }
+
+    [TestMethod]
+    public void GetProperties_OfText_HasOneValueForEachUnit()
+    {
+        const string Text = "a\U0001F600\uD83D\uDE00\uDE00\uD83Db\uD83D";
+        var properties = UnicodeTestFile.GetProperties(Text);
+        int[] expected = ['a', 0x1F600, -1, 0x1F600, -1, 0xDE00, 0xD83D, 'b', 0xD83D];
+        for (var i = 0; i < Text.Length; i++)
+        {
+            Assert.AreEqual(expected[i] < 0, properties[i].IsTrailingUnit, $"{i}");
+            if (expected[i] >= 0)
+            {
+                Assert.AreEqual(UnicodeData.GetProperties(expected[i]).Bits, properties[i].Bits, $"{i}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(CodePointCount)]
+    [DataRow(int.MinValue)]
+    [DataRow(int.MaxValue)]
+    public void GetProperties_RefusesWhatIsNoCodePoint(int codePoint) =>
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => UnicodeData.GetProperties(codePoint));
+
+    private static void Check(string file, string? property, Func<CharacterProperties, string> getValue)
+    {
+        var expected = ReadValues(file, property);
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            Assert.AreEqual(expected[codePoint], getValue(UnicodeData.GetProperties(codePoint)), $"U+{codePoint:X4}");
+        }
+    }
+
+    // The lines "@missing" have the long names of the values, and the others mostly the short ones.
+    private static string[] ReadValues(string file, string? property)
+    {
+        var aliases = property is null
+            ? []
+            : ReadFields("PropertyValueAliases.txt").Where(fields => fields[0] == property).ToDictionary(fields => fields[2], fields => fields[1]);
+        var values = new string[CodePointCount];
+        const string Missing = "# @missing:";
+        foreach (var line in UnicodeTestFile.ReadAllLines(file).Where(line => line.StartsWith(Missing, StringComparison.Ordinal)))
+        {
+            Apply(line[Missing.Length..].Split(';', StringSplitOptions.TrimEntries));
+        }
+        foreach (var fields in ReadFields(file))
+        {
+            Apply(fields);
+        }
+        return values;
+
+        void Apply(string[] fields) => Fill(values, fields[0], aliases.GetValueOrDefault(fields[1], fields[1]).Replace("_", ""));
+    }
+
+    private static bool[] ReadSet(string file, string property)
+    {
+        var set = new bool[CodePointCount];
+        foreach (var fields in ReadFields(file).Where(fields => fields[1] == property))
+        {
+            Fill(set, fields[0], true);
+        }
+        return set;
+    }
+
+    private static IEnumerable<string[]> ReadFields(string file) =>
+        UnicodeTestFile.ReadLines(file).Select(line => line.Split(';', StringSplitOptions.TrimEntries));
+
+    private static void Fill<T>(T[] values, string range, T value)
+    {
+        var separator = range.IndexOf("..", StringComparison.Ordinal);
+        var first = ParseCodePoint(separator < 0 ? range : range[..separator]);
+        var last = separator < 0 ? first : ParseCodePoint(range[(separator + 2)..]);
+        values.AsSpan(first..(last + 1)).Fill(value);
+    }
+
+    private static int ParseCodePoint(string value) => int.Parse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+}

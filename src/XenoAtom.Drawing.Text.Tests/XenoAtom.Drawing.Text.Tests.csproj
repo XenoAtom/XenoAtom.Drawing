@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>XenoAtom.Drawing.Text.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The files of Unicode, which the generator of the tables reads too -->
+    <None Include="..\..\eng\unicode\data\*.br" LinkBase="Unicode\Data" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
+  </ItemGroup>
+</Project>

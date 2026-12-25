@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <Description>Fonts, shaping and paragraphs for .NET: from a string to glyphs with their places, with line breaking and mixed directions. It measures text without a renderer.</Description>
+    <PackageTags>text;font;opentype;layout;shaping;bidi;unicode;harfbuzz</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Text.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Benchmarks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="third-party-notices.txt" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

@@ -2,3 +2,5 @@
 * text=auto
 *.sh text eol=lf
 *.verified.txt text eol=lf working-tree-encoding=UTF-8
+# Compressed files, which must not be taken for text
+*.br binary
