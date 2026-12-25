@@ -195,6 +195,67 @@ public sealed class ImageCacheTests
     }
 
     [TestMethod]
+    public void WithoutMemory_AnImageHasNoPage_UntilTheNextFrame()
+    {
+        var cache = new ImageCache(MaxTextureSize);
+        var (small, large, live) = (CreateBitmap(new(8, 8)), CreateBitmap(new(300, 300)), new WritableBitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque));
+        cache.BeginFrame();
+        cache.GetImage(small, false, false);
+        cache.Fail(cache[cache.GetImage(large, false, false)].Page!);
+        cache.Fail(cache[cache.GetImage(live, false, true)].Page!);
+        cache.OnUploaded();
+        Assert.IsTrue(cache.HasFailedImages);
+        Assert.HasCount(2, cache.OldPages);
+
+        // The frame is built again, without them.
+        Assert.IsNotNull(cache[cache.GetImage(small, false, false)].Page);
+        Assert.IsNull(cache[cache.GetImage(large, false, false)].Page);
+        Assert.IsNull(cache[cache.GetImage(live, false, true)].Page);
+        Assert.IsTrue(cache.NewImages.IsEmpty);
+        cache.EndFrame();
+
+        cache.BeginFrame();
+        Assert.IsFalse(cache.HasFailedImages);
+        Assert.AreEqual(1, cache.Count);
+        Assert.IsNotNull(cache[cache.GetImage(large, false, false)].Page);
+        Assert.IsNotNull(cache[cache.GetImage(live, false, true)].Page);
+        Assert.AreEqual(1, cache.NewImages.Length);
+        Assert.AreEqual(1, cache.LiveImages.Length);
+    }
+
+    [TestMethod]
+    public void AfterAFrameThatFailed_ClearForgetsTheNewImages()
+    {
+        // The upload has thrown, and nobody has the images any more.
+        var cache = new ImageCache(MaxTextureSize);
+        cache.BeginFrame();
+        AddLost(cache);
+        cache.EndFrame();
+        cache.Clear();
+        Assert.HasCount(2, cache.OldPages);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        var kept = CreateBitmap(new(64, 64));
+        for (var i = 0; i < 200; i++)
+        {
+            cache.BeginFrame();
+            cache.GetImage(kept, false, false);
+            cache.EndFrame();
+            Assert.AreEqual(1, cache.NewImages.Length);
+            Assert.IsNotNull(cache[cache.NewImages[0]].Page);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void AddLost(ImageCache cache)
+        {
+            cache.GetImage(CreateBitmap(new(64, 64)), false, false);
+            cache.GetImage(CreateBitmap(new(300, 300)), false, false);
+        }
+    }
+
+    [TestMethod]
     public void SameImages_AllocateNothing()
     {
         var bitmaps = Enumerable.Range(1, 300).Select(i => CreateBitmap(new(i, 20))).ToArray();

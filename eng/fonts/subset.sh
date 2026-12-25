@@ -30,6 +30,11 @@ subset NotoSans "$google/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf" \
   bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d \
   "$common,20-7E,A1-FF,131,15E,15F,162,163,218-21B,300-304,306-308,30A,30C,323,327,391-393,3B1-3B3,410-413,430-433,2010-2014,2018-201E,2026,20AC,2212,FB00-FB04,FFFD"
 
+# All letters have the same width. Without its axes, for the text of an editor
+subset NotoSansMono "$google/notosansmono/NotoSansMono%5Bwdth%2Cwght%5D.ttf" \
+  2cb2adb378a8f574213e23df697050b83c54c27df465a2015552740b2769a081 \
+  '20-7E,2026,2192' --variations=wdth=100,wght=400
+
 # An axis for the optical size, and features that depend on the letters around
 subset Inter "$google/inter/Inter%5Bopsz%2Cwght%5D.ttf" \
   29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031 \

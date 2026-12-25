@@ -218,6 +218,23 @@ vec4 GetColorOfPaint(Paint paint, out bool isChanging)
 // Whether a paint of the frame is not one color. Without this constant, all other pixels would take 1 to 5 % longer.
 layout(constant_id = 0) const bool HasPaints = true;
 
+#ifdef HAS_IMAGES
+#include "Image.glsl"
+
+vec4 GetColorOfImage(uint index)
+{
+    if ((Paints[index].Flags & 0xFFu) == PaintImageInParts)
+    {
+        // The part in which the middle of the pixel is.
+        Paint parts = Paints[index];
+        vec2 position = mat2(parts.Matrix.xy, parts.Matrix.zw) * gl_FragCoord.xy + parts.Offset;
+        uvec2 part = uvec2(greaterThanEqual(position, parts.Start.xy)) + uvec2(greaterThanEqual(position, parts.Start.zw));
+        index = parts.FirstStop + part.x + part.y * 3;
+    }
+    return ToTarget(ReadImage(Images[index]), Images[index].Flags);
+}
+#endif
+
 // The color of a draw, or the one of its paint.
 vec4 GetColor(vec4 color)
 {
@@ -225,7 +242,14 @@ vec4 GetColor(vec4 color)
     {
         return color;
     }
-    Paint paint = Paints[uint(color.x)];
+    uint index = uint(color.x);
+#ifdef HAS_IMAGES
+    if ((Paints[index].Flags & 0xFFu) >= PaintImage)
+    {
+        return GetColorOfImage(index) * -color.a;
+    }
+#endif
+    Paint paint = Paints[index];
     uint target = paint.Flags >> 16;
     bool isChanging;
     vec4 result = GetColorOfPaint(paint, isChanging) * -color.a;

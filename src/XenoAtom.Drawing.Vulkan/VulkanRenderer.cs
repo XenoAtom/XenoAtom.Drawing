@@ -11,9 +11,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>Draws pictures with a <see cref="GraphicsDevice"/>.</summary>
 /// <remarks>
 /// <para>
-/// Keep one renderer for all frames, and the <see cref="GeometryPath"/> and <see cref="Picture"/> objects too: what a frame draws again is still
-/// on the GPU, also at another place if it moved by whole pixels. One thread at a time can use a renderer. For many new paths, it takes
-/// threads of the thread pool to help.
+/// Keep one renderer for all frames, and the <see cref="GeometryPath"/>, <see cref="Bitmap"/> and <see cref="Picture"/> objects too: what a
+/// frame draws again is still on the GPU. A path can also be at another place if it moved by whole pixels. One thread at a time can use a
+/// renderer. For many new paths, it takes threads of the thread pool to help.
 /// </para>
 /// <para>
 /// Give the framebuffer a depth target. It is not needed for a right picture, but with it the GPU skips what opaque shapes hide, which can
@@ -40,12 +40,17 @@ public sealed class VulkanRenderer : IDisposable
     private readonly EdgeStore _edges;
     private readonly AtlasStore? _atlas;
     private readonly Texture _noAtlas;
+    private readonly ImageCache _images;
+    private readonly ImageStore _imageStore;
+    private readonly ImageArray _imageArray;
     private readonly Shader[] _shapeShaders;
     private readonly Shader[] _solidShaders;
+    private readonly Shader[] _shapeShadersWithImages;
+    private readonly Shader[] _solidShadersWithImages;
     private readonly Shader[] _convertShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<OutputDescription, (Pipelines Colors, Pipelines Paints)> _pipelines = [];
+    private readonly Dictionary<OutputDescription, Task<Pipelines>[]> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private readonly WorkingTargets _targets;
     private readonly int _maxEdges;
@@ -62,21 +67,26 @@ public sealed class VulkanRenderer : IDisposable
     {
     }
 
-    /// <summary>Creates a renderer for a test, with little place for edges and for tiles.</summary>
-    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity)
+    /// <summary>Creates a renderer for a test, with little place for edges and for tiles, or few textures in a draw call.</summary>
+    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
         var maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
         _maxEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
-        _frame = new(_cache, maxBufferSize);
         _edges = new(device, minEdgeCapacity);
         _minAtlasCapacity = minAtlasCapacity;
         _atlas = AtlasStore.IsSupported(device) ? new(device, minAtlasCapacity) : null;
         _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
         _noAtlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled));
+        _images = new((int)device.Adapter.Limits.MaxTextureSize);
+        _imageStore = new(device);
+        _imageArray = new(device, _noAtlas, maxTextures);
+        _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures, device);
         _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
         _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
+        _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
+        _solidShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SolidWithImages_frag : CompiledShaders.Shaders.SolidWithImage_frag)];
         _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
         _targets = new(device);
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
@@ -96,11 +106,17 @@ public sealed class VulkanRenderer : IDisposable
     /// <summary>Gets the number of tiles in the atlas.</summary>
     internal int AtlasCount => _cache.AtlasCount;
 
+    /// <summary>Gets the number of draw calls that the last frame needed for its images, for each of the two kinds of instances.</summary>
+    internal int BatchCount => _frame.Images.Batches.Length;
+
     /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
     /// <remarks>
     /// <para>
     /// The command buffer can be submitted later, more than once, or never, also after the renderer is disposed. Only what the renderer
-    /// prepares for its tiles is submitted at once, with commands of its own.
+    /// prepares for its tiles and images is submitted at once, with commands of its own.
+    /// </para>
+    /// <para>
+    /// The pixels of a <see cref="WritableBitmap"/> are the ones that it has now. If another thread writes to it, this call waits.
     /// </para>
     /// <para>
     /// If the picture draws something, the command buffer has the framebuffer afterwards, with the viewport and the scissor of all its pixels,
@@ -113,10 +129,15 @@ public sealed class VulkanRenderer : IDisposable
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
+    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
+    /// <see cref="TextureImage"/> with this target.
     /// </exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
-    /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
+    /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The renderer or an argument is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
+    /// </exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -131,10 +152,15 @@ public sealed class VulkanRenderer : IDisposable
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
+    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
+    /// <see cref="TextureImage"/> with this target.
     /// </exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
-    /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
+    /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The renderer or an argument is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
+    /// </exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
@@ -149,10 +175,9 @@ public sealed class VulkanRenderer : IDisposable
             return;
         }
         _isDisposed = true;
-        foreach (var (colors, paints) in _pipelines.Values)
+        foreach (var pipelines in _pipelines.Values)
         {
-            colors.Dispose();
-            paints.Dispose();
+            Dispose(pipelines);
         }
         _pipelines.Clear();
         foreach (var pipeline in _convertPipelines.Values)
@@ -163,10 +188,14 @@ public sealed class VulkanRenderer : IDisposable
         _targets.Dispose();
         _edges.Dispose();
         _atlas?.Dispose();
+        _images.Clear();
+        ImageStore.DisposeOldPages(_images);
+        _imageStore.Dispose();
+        _imageArray.Dispose();
         _noAtlas.Dispose();
         _layout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, .. _convertShaders])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _convertShaders])
         {
             shader.Dispose();
         }
@@ -206,7 +235,9 @@ public sealed class VulkanRenderer : IDisposable
         if (hasFailed)
         {
             ForgetTiles();
+            _images.Clear();
         }
+        _images.BeginFrame();
         MakeRoomForEdges();
         MakeRoomInAtlas();
         Build(content, options.Transform, hasDepth: maxDraws > 0);
@@ -222,11 +253,21 @@ public sealed class VulkanRenderer : IDisposable
             ForgetTiles();
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
+        _images.EndFrame();
+        _imageStore.Upload(_images);
+        if (_images.HasFailedImages)
+        {
+            // There is no memory for some, so the frame is drawn without them.
+            Build(content, options.Transform, hasDepth: depthScale > 0);
+        }
+        _frame.CompleteImages();
+        ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
         if (_frame.Draws.Count > 0)
         {
             _edges.AddReader(commands.CurrentRecording);
             _atlas?.AddReader(commands.CurrentRecording);
+            _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
                 Draw(commands, framebuffer, depthScale);
@@ -242,6 +283,17 @@ public sealed class VulkanRenderer : IDisposable
         _hasFailed = false;
 
         void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits);
+    }
+
+    private void ThrowIfTargetIsAnImage(Framebuffer framebuffer)
+    {
+        foreach (var page in _frame.Images.Pages)
+        {
+            if (page.ApplicationTexture is { } texture && texture == framebuffer.ColorTargets[0].Target)
+            {
+                throw new ArgumentException("The picture shows the texture into which it is drawn.", nameof(framebuffer));
+            }
+        }
     }
 
     // Before a frame, while no instance of it has the place of an edge.
@@ -303,8 +355,8 @@ public sealed class VulkanRenderer : IDisposable
     private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale)
     {
         var output = framebuffer.OutputDescription;
-        var (colorPipelines, paintPipelines) = GetPipelines(output);
-        var pipelines = _frame.Paints.Paints.Count == 0 ? colorPipelines : paintPipelines;
+        var hasImages = !_frame.Images.Uses.IsEmpty;
+        var pipelines = GetPipelines(output, hasImages ? PaintKinds.Images : _frame.Paints.Paints.Count > 0 ? PaintKinds.Gradients : PaintKinds.Colors);
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
@@ -315,19 +367,35 @@ public sealed class VulkanRenderer : IDisposable
         }
         if (_frame.Solids.Count > 0)
         {
-            DrawInstances(pipelines.Solid!, _frame.Solids.AsSpan());
+            DrawInstances(pipelines.Solid!, _frame.Solids.AsSpan(), isSolid: true);
         }
         if (_frame.Instances.Count > 0)
         {
-            DrawInstances(pipelines.Shape, _frame.Instances.AsSpan());
+            DrawInstances(pipelines.Shape, _frame.Instances.AsSpan(), isSolid: false);
         }
 
-        void DrawInstances(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances)
+        void DrawInstances(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances, bool isSolid)
         {
             commands.SetPipeline(pipeline);
-            commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, instances.Length - 1));
             commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
-            commands.Draw(4, (uint)instances.Length, 0, 0);
+
+            // There is one batch, unless there are more images than a draw call can have. Opaque ones are drawn from the last to the first.
+            var batches = _frame.Images.Batches;
+            for (var i = 0; i < batches.Length; i++)
+            {
+                var batch = isSolid ? batches.Length - 1 - i : i;
+                var (first, end) = _frame.Images.GetInstances(batch, instances);
+                if (first == end)
+                {
+                    continue;
+                }
+                if (hasImages)
+                {
+                    _imageArray.Set(commands, 1, _frame.Images, batches[batch]);
+                }
+                commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, first + end - 1));
+                commands.Draw(4, (uint)(end - first), 0, (uint)first);
+            }
         }
 
         // A buffer cannot be empty.
@@ -356,35 +424,51 @@ public sealed class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    // Those for frames with colors only, and those for all frames. Both are created at once, or the first gradient would stop an animation.
-    private (Pipelines Colors, Pipelines Paints) GetPipelines(OutputDescription output)
+    private Pipelines GetPipelines(OutputDescription output, PaintKinds kinds)
     {
         if (!_pipelines.TryGetValue(output, out var pipelines))
         {
-            var colors = Create(hasPaints: false);
-            try
-            {
-                pipelines = (colors, Create(hasPaints: true));
-            }
-            catch
-            {
-                colors.Dispose();
-                throw;
-            }
+            pipelines = CreatePipelines(output, kinds);
             _pipelines.Add(output, pipelines);
+        }
+        try
+        {
+            return pipelines[(int)kinds].GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // The next frame tries it again.
+            _pipelines.Remove(output);
+            Dispose(pipelines);
+            throw;
+        }
+    }
+
+    // Each kind takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
+    // gradient or image would stop an animation.
+    private Task<Pipelines>[] CreatePipelines(OutputDescription output, PaintKinds firstKinds)
+    {
+        var pipelines = new Task<Pipelines>[(int)PaintKinds.Images + 1];
+        pipelines[(int)firstKinds] = Task.FromResult(Create(firstKinds));
+        for (var i = 0; i < pipelines.Length; i++)
+        {
+            var kinds = (PaintKinds)i;
+            pipelines[i] ??= Task.Run(() => Create(kinds));
         }
         return pipelines;
 
-        Pipelines Create(bool hasPaints)
+        Pipelines Create(PaintKinds kinds)
         {
+            var (hasPaints, hasImages) = (kinds != PaintKinds.Colors, kinds == PaintKinds.Images);
+
             // What comes later has a larger depth. A shape does not blend its edges over its own inside.
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
             var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
             var hasDepth = output.DepthAttachment is not null;
-            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders, hasPaints) : null;
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasImages ? _solidShadersWithImages : _solidShaders, hasPaints, hasImages) : null;
             try
             {
-                return new(solid, CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders, hasPaints));
+                return new(solid, CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? _shapeShadersWithImages : _shapeShaders, hasPaints, hasImages));
             }
             catch
             {
@@ -393,11 +477,35 @@ public sealed class VulkanRenderer : IDisposable
             }
         }
 
-        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, bool hasPaints) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, [new(0, hasPaints)]), _layout, output)
+        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, bool hasPaints, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, [new(0, hasPaints)]), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
         {
             PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
+    }
+
+    private static void Dispose(Task<Pipelines>[] pipelines)
+    {
+        foreach (var item in pipelines)
+        {
+            try
+            {
+                item.GetAwaiter().GetResult().Dispose();
+            }
+            catch
+            {
+                // These could not be created. A frame that needs them gets the exception.
+            }
+        }
+    }
+
+    // What a frame has, with what is before it. Each one has pipelines of its own: with gradients in its shader, a pixel of a color takes 1 to 5 %
+    // longer, and with images, one of a gradient takes 3 to 10 % longer.
+    private enum PaintKinds
+    {
+        Colors,
+        Gradients,
+        Images,
     }
 
     private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape) : IDisposable

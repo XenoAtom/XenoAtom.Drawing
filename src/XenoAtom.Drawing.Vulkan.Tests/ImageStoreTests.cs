@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
+using static XenoAtom.Drawing.Vulkan.Tests.ExactImage;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -233,62 +234,6 @@ public sealed class ImageStoreTests
         }
     }
 
-    // Colors in linear light that are multiplied by their alpha, straight from the definitions.
-    private static Vector4D[] ReadExact(Bitmap bitmap)
-    {
-        var result = new Vector4D[bitmap.Width * bitmap.Height];
-        for (var i = 0; i < result.Length; i++)
-        {
-            var pixel = bitmap.Pixels.Slice(i * bitmap.Format.BytesPerPixel, bitmap.Format.BytesPerPixel);
-            var color = bitmap.Format switch
-            {
-                BitmapFormat.Rgba8Srgb => new Vector4D(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0),
-                BitmapFormat.Bgra8Srgb => new(Decode(pixel[2] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[0] / 255.0), pixel[3] / 255.0),
-                BitmapFormat.Gray8Srgb => new(Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), 1),
-                BitmapFormat.Rgb10Srgb => ReadRgb10(MemoryMarshal.Read<uint>(pixel)),
-                _ => ReadF16(MemoryMarshal.Cast<byte, Half>(pixel)),
-            };
-            var alpha = bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color.W;
-            var scale = bitmap.Alpha == BitmapAlpha.Straight ? alpha : 1;
-            result[i] = new(color.X * scale, color.Y * scale, color.Z * scale, alpha);
-        }
-        return result;
-
-        static Vector4D ReadRgb10(uint bits) => new(Decode((bits & 1023) / 1023.0), Decode((bits >> 10 & 1023) / 1023.0), Decode((bits >> 20 & 1023) / 1023.0), 1);
-
-        static Vector4D ReadF16(ReadOnlySpan<Half> values) => new(Clean(values[0]), Clean(values[1]), Clean(values[2]), Math.Clamp(Clean(values[3]), 0, 1));
-
-        static double Clean(Half value) => Half.IsNaN(value) ? 0 : Math.Clamp((double)value, -65504, 65504);
-    }
-
-    // The mean of the area that each pixel covers.
-    private static Vector4D[] Reduce(Vector4D[] pixels, Size32 size)
-    {
-        var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-        var result = new Vector4D[next.Width * next.Height];
-        var (scaleX, scaleY) = ((double)size.Width / next.Width, (double)size.Height / next.Height);
-        for (var i = 0; i < result.Length; i++)
-        {
-            var (top, left) = (i / next.Width * scaleY, i % next.Width * scaleX);
-            var sum = default(Vector4D);
-            for (var y = (int)top; y < Math.Min(size.Height, top + scaleY); y++)
-            {
-                for (var x = (int)left; x < Math.Min(size.Width, left + scaleX); x++)
-                {
-                    var share = (Math.Min(x + 1, left + scaleX) - Math.Max(x, left)) * (Math.Min(y + 1, top + scaleY) - Math.Max(y, top)) / (scaleX * scaleY);
-                    var pixel = pixels[y * size.Width + x];
-                    sum = new(sum.X + pixel.X * share, sum.Y + pixel.Y * share, sum.Z + pixel.Z * share, sum.W + pixel.W * share);
-                }
-            }
-            result[i] = sum;
-        }
-        return result;
-    }
-
-    private static double Decode(double value) => value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
-
-    private static double Encode(double value) => value <= 0.0031308 ? value * 12.92 : 1.055 * Math.Pow(value, 1 / 2.4) - 0.055;
-
     // The tolerance is in steps of 255 of the encoded numbers. Larger numbers than 1 have a relative one.
     private static void AssertNear(Vector4D expected, Vector4D actual, double tolerance, string message)
     {
@@ -299,8 +244,6 @@ public sealed class ImageStoreTests
 
         static double GetSteps(double value) => Math.Abs(value) > 1 ? value : Math.CopySign(Encode(Math.Abs(value)), value);
     }
-
-    private readonly record struct Vector4D(double X, double Y, double Z, double W);
 
     /// <summary>A cache and a store that work together as in the renderer.</summary>
     private sealed class Images(int maxTextureSize, int maxLength = ImageWriter.DefaultMaxLength, long maxBytes = ImageCache.DefaultMaxBytes) : IDisposable

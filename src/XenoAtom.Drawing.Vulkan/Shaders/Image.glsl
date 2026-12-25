@@ -1,0 +1,166 @@
+// The colors of images. Paint.glsl includes this file in the shaders that can have images. The structure is the one of GpuImage.cs.
+
+// The kinds of a paint that are images.
+const uint PaintImage = 128;
+const uint PaintImageInParts = 129;
+
+// How an image is read: 4 bits of the flags, from bit 20 on.
+const uint FilterLinear = 0;
+const uint FilterNearest = 1;
+const uint FilterCubic = 2;
+
+// What is outside of an image: 4 bits from bit 8 on for the columns, and from bit 24 on for the rows.
+const uint TileClamp = 0;
+const uint TileRepeat = 1;
+const uint TileMirror = 2;
+const uint TileNone = 3;
+const uint TileMask = 0x0F000F00u;
+
+// The numbers can be negative, or larger than their alpha.
+const uint FlagExtendedRange = 1u << 28;
+
+struct Image
+{
+    vec4 Matrix;     // From pixels to the ones of the largest level: the two columns
+    vec2 Offset;     // What the matrix adds
+    uint Flags;
+    uint Texture;    // The place in the array
+    uint First;      // The first pixel to read in the larger of two levels: x, and y in the upper 16 bits. All pairs are like this
+    uint End;        // The end of the pixels to read there
+    uint NextFirst;  // The same for the next level
+    uint NextEnd;
+    uint Place;      // Where the largest level begins in the texture
+    uint Size;       // Its size
+    uint Level;      // The larger of the two levels
+    float NextShare; // The share of the next one
+};
+
+// The images are among the paints: this is the same buffer.
+layout(set = 0, binding = 6, std430) readonly buffer ImageBuffer { Image Images[]; };
+
+layout(set = 1, binding = 0) uniform sampler ImageSampler;
+#ifdef HAS_TEXTURE_ARRAY
+layout(set = 1, binding = 1) uniform texture2D Textures[];
+#define TEXTURE(index) nonuniformEXT(sampler2D(Textures[nonuniformEXT(index)], ImageSampler))
+#else
+layout(set = 1, binding = 1) uniform texture2D Textures;
+#define TEXTURE(index) sampler2D(Textures, ImageSampler)
+#endif
+
+// One of the two levels.
+struct ImageLevel
+{
+    int Number;
+    ivec2 Place; // In the texture
+    ivec2 Size;
+    ivec2 First; // The pixels to read
+    ivec2 End;
+};
+
+ivec2 UnpackPair(uint pair)
+{
+    return ivec2(pair & 0xFFFFu, pair >> 16);
+}
+
+ImageLevel GetImageLevel(Image image, bool isNext)
+{
+    int number = int(image.Level) + (isNext ? 1 : 0);
+    return ImageLevel(number, UnpackPair(image.Place) >> number, max(UnpackPair(image.Size) >> number, 1),
+        UnpackPair(isNext ? image.NextFirst : image.First), UnpackPair(isNext ? image.NextEnd : image.End));
+}
+
+int Wrap(int index, int size)
+{
+    return index >= 0 ? index % size : size - 1 - (-1 - index) % size;
+}
+
+// The pixel of the image that is shown at a place in a row or a column, or -1 for none.
+int GetTiledPixel(int index, int first, int end, int size, uint tile)
+{
+    if (tile == TileRepeat)
+    {
+        return Wrap(index, size);
+    }
+    if (tile == TileMirror)
+    {
+        int wrapped = Wrap(index, size * 2);
+        return min(wrapped, size * 2 - 1 - wrapped);
+    }
+    return tile == TileNone && (index < 0 || index >= size) ? -1 : clamp(index, first, end - 1);
+}
+
+vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
+{
+    pixel = ivec2(
+        GetTiledPixel(pixel.x, level.First.x, level.End.x, level.Size.x, (image.Flags >> 8) & 0xFu),
+        GetTiledPixel(pixel.y, level.First.y, level.End.y, level.Size.y, (image.Flags >> 24) & 0xFu));
+    return min(pixel.x, pixel.y) < 0 ? vec4(0) : texelFetch(TEXTURE(image.Texture), level.Place + pixel, level.Number);
+}
+
+vec4 ReadLinear(Image image, bool isNext, vec2 place)
+{
+    ImageLevel level = GetImageLevel(image, isNext);
+    place *= vec2(level.Size) / vec2(UnpackPair(image.Size));
+    if ((image.Flags & TileMask) == 0)
+    {
+        place = level.Place + clamp(place, level.First + 0.5, level.End - 0.5);
+        return textureLod(TEXTURE(image.Texture), place / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
+    }
+    place -= 0.5;
+    vec2 share = fract(place);
+    ivec2 pixel = ivec2(floor(place));
+    return mix(
+        mix(ReadPixel(image, level, pixel), ReadPixel(image, level, pixel + ivec2(1, 0)), share.x),
+        mix(ReadPixel(image, level, pixel + ivec2(0, 1)), ReadPixel(image, level, pixel + 1), share.x), share.y);
+}
+
+// The shares of the four pixels around a place, on the curve of Catmull and Rom.
+vec4 GetCubicShares(float place)
+{
+    return vec4(
+        place * (-0.5 + place * (1 - 0.5 * place)),
+        1 + place * place * (-2.5 + 1.5 * place),
+        place * (0.5 + place * (2 - 1.5 * place)),
+        place * place * (-0.5 + 0.5 * place));
+}
+
+vec4 ReadCubic(Image image, vec2 place)
+{
+    ImageLevel level = GetImageLevel(image, false);
+    place -= 0.5;
+    ivec2 pixel = ivec2(floor(place)) - 1;
+    vec4 columns = GetCubicShares(fract(place.x)), rows = GetCubicShares(fract(place.y));
+    vec4 color = vec4(0);
+    for (int y = 0; y < 4; y++)
+    {
+        vec4 row = vec4(0);
+        for (int x = 0; x < 4; x++)
+        {
+            row += columns[x] * ReadPixel(image, level, pixel + ivec2(x, y));
+        }
+        color += rows[y] * row;
+    }
+
+    // The curve goes beyond the pixels at an edge.
+    color.a = clamp(color.a, 0, 1);
+    return (image.Flags & FlagExtendedRange) != 0 ? color : vec4(clamp(color.rgb, 0, color.a), color.a);
+}
+
+// The color of the pixel in linear light, multiplied by its alpha. Only in a fragment shader.
+vec4 ReadImage(Image image)
+{
+    vec2 place = mat2(image.Matrix.xy, image.Matrix.zw) * gl_FragCoord.xy + image.Offset;
+    uint filterKind = (image.Flags >> 20) & 0xFu;
+    place = clamp(place, -1e9, 1e9); // It becomes an integer
+    if (filterKind == FilterNearest)
+    {
+        // A place between two pixels belongs to the second one, also if the matrix is not exact.
+        return ReadPixel(image, GetImageLevel(image, false), ivec2(floor(place + 1.0 / 1024)));
+    }
+    if (filterKind == FilterCubic)
+    {
+        return ReadCubic(image, place);
+    }
+    vec4 color = ReadLinear(image, false, place);
+    return image.NextShare > 0 ? mix(color, ReadLinear(image, true, place), image.NextShare) : color;
+}

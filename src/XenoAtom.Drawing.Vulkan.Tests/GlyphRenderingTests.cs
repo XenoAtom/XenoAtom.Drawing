@@ -1,0 +1,288 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Text;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Compares the glyphs that the GPU draws with the exact coverage of their outlines.</summary>
+[TestClass]
+public sealed class GlyphRenderingTests
+{
+    private const int Width = 200;
+    private const int Height = 150;
+
+    // One step of a color with 8 bits.
+    private const double AreaError = 1 / 255.0;
+
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+
+    private static readonly (string Font, string Text)[] s_texts =
+    [
+        (TestFonts.NotoSans, "Hamburgefonstiv 0123456789 (@&%)"),
+        (TestFonts.Arabic, "مرحبا بالعالم"),
+        (TestFonts.Devanagari, "नमस्ते क्षत्रिय"),
+        (TestFonts.Japanese, "日本語の文字"),
+    ];
+
+    [TestMethod]
+    public void Text_IsExact()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(1);
+        var textsWithOverlaps = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            var (font, text) = s_texts[i % s_texts.Length];
+            var run = CreateRun(font, text, random.Next(6, 40));
+            var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 2)) * Matrix3x2F64.CreateRotation(i % 3 == 0 ? random.Next(-3, 3) : 0)
+                         * Matrix3x2F64.CreateTranslation(random.Next(0, Width / 2), random.Next(0, Height / 2));
+            textsWithOverlaps += Check(target, renderer, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}") ? 1 : 0;
+        }
+        Assert.IsInRange(1, 30, textsWithOverlaps);
+    }
+
+    [TestMethod]
+    public void TextThatComesBack_IsTheSame()
+    {
+        // The second frame has the tiles, and the third one also has their coverage.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "The same text again", 18);
+        for (var frame = 0; frame < 5; frame++)
+        {
+            Check(target, renderer, [(run, Colors.White, Matrix3x2F64.CreateTranslation(5.25 + frame * 3, 20.5 + frame * 7))], $"Frame {frame}");
+        }
+        Assert.AreNotEqual(0, renderer.AtlasCount);
+    }
+
+    [TestMethod]
+    public void GlyphsOnTopOfEachOther_AreDrawnInTheirOrder()
+    {
+        // Large ones, with pixels that are completely inside, also in another run below them.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 140);
+        var glyph = CreateRun(font, "H").Glyphs[0];
+        var run = new GlyphRun(CreateRun(font, "H").Source, 140, [glyph, glyph, glyph], [new(0.5, 120), new(30, 125.25), new(60, 110)]);
+        var other = CreateRun(font, "O");
+        foreach (var alpha in (float[])[1, 0.5f])
+        {
+            Check(target, renderer, [(other, Color.FromLinear(0, 1, 0, alpha), Matrix3x2F64.Identity), (run, Color.FromLinear(1, 0, 0, alpha), Matrix3x2F64.Identity),
+                (other, Color.FromLinear(0, 0, 1, alpha), Matrix3x2F64.CreateTranslation(50, 0))], $"Alpha {alpha}");
+        }
+    }
+
+    [TestMethod]
+    public void Gradient_GoesOverTheWholeRun()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "MMMMMMM", 20);
+        var matrix = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(3, 4);
+        var gradient = new LinearGradient(new(0, 0), new(120, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(run, gradient, matrix);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var expected = DrawReference([(run, Colors.White, matrix)]);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var place = (float)Math.Clamp((i % Width + 0.5 - 3) / 1.5 / 120, 0, 1);
+            CheckPixel(new Vector4(1 - place, 0, place, 1) * expected[i].W, pixels[i], 0.005, "Gradient", i);
+        }
+    }
+
+    [TestMethod]
+    public void Clip_CutsGlyphs()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", 20);
+        var matrix = Matrix3x2F64.CreateTranslation(5, 10);
+        var clip = new RectF64(20.25, 22.5, 90.75, 30.25);
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(clip))
+        {
+            recorder.DrawGlyphs(run, Colors.White, matrix);
+        }
+
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            CheckPixels(DrawCutReference(run, matrix, clip), pixels, $"Frame {frame}");
+        }
+    }
+
+    [TestMethod]
+    public void SourceThatIsWrong_DoesNoHarm()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var square = new PathBuilder().AddRect(new(-100, -100, 100, 100)).Build();
+        var random = new RandomNumbers(5);
+        for (var i = 0; i < 200; i++)
+        {
+            // The outline is not where the bounds say, and both have numbers of all kinds.
+            var bounds = i % 4 == 0 ? new RectF64(0, 0, 1, 1) : new RectF64(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
+            var outline = i % 2 == 0 ? square : new PathBuilder().AddPolygon(Next(), Next(), Next(), Next()).Build();
+            var run = new GlyphRun(new WrongSource(bounds, outline), i % 3 == 0 ? 20 : Math.Abs(random.NextFinite()) + 1e-9, [0, 1, uint.MaxValue], [new(50, 50), Next(), new(double.NaN, 0)]);
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(run, Colors.White);
+            recorder.DrawGlyphs(run, Colors.White, new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.IsTrue(pixels.All(pixel => pixel.X is >= 0 and <= 1), $"Source {i}");
+        }
+
+        PointF64 Next() => new(random.NextAny(), random.NextAny());
+    }
+
+    [TestMethod]
+    public void SourceThatThrows_LeavesTheRendererAsItWas()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var run = CreateRun(TestFonts.NotoSans, "Before", 20);
+        Check(target, renderer, [(run, Colors.White, Matrix3x2F64.Identity)], "Before");
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new GlyphRun(new WrongSource(new(0, 0, 1, 1), null), 20, [0], [new(50, 50)]), Colors.White);
+        target.Commands.Begin();
+        Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        target.Commands.End();
+        Check(target, renderer, [(run, Colors.White, Matrix3x2F64.Identity)], "After");
+    }
+
+    [TestMethod]
+    public void Renderer_DoesNotKeepTheFont()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var source = Draw(target, renderer);
+        for (var i = 0; i < 10 && source.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.IsFalse(source.IsAlive);
+        GC.KeepAlive(renderer);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Draw(GpuTarget target, VulkanRenderer renderer)
+        {
+            var source = new WrongSource(new(0, 0, 1, 1), new PathBuilder().AddEllipse(new(0, 0, 1, 1)).Build());
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(new GlyphRun(source, 20, [0], [new(50, 50)]), Colors.White);
+            for (var frame = 0; frame < 3; frame++)
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            }
+            return new(source);
+        }
+    }
+
+    internal static GlyphRun CreateRun(string font, string text, double size) => CreateRun(new Font(FontFace.Load(TestFonts.GetPath(font)), size), text);
+
+    private static GlyphRun CreateRun(Font font, string text)
+    {
+        using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        return builder.Append(text, new TextStyle(font)).Build().Runs[0].Glyphs!;
+    }
+
+    // Returns whether contours of a glyph overlap. There, 16 samples decide.
+    private static bool Check(GpuTarget target, VulkanRenderer renderer, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message)
+    {
+        var recorder = new PictureRecorder();
+        foreach (var (run, color, matrix) in runs)
+        {
+            recorder.DrawGlyphs(run, color, matrix);
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var expected = DrawReference(runs);
+        var hasOverlaps = !expected.SequenceEqual(DrawReference(runs, FillRule.EvenOdd));
+        CheckPixels(expected, pixels, message, hasOverlaps);
+        return hasOverlaps;
+    }
+
+    // One glyph over the other, each with its exact coverage.
+    private static Vector4[] DrawReference((GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, FillRule fillRule = FillRule.NonZero)
+    {
+        var pixels = new Vector4[Width * Height];
+        foreach (var (run, color, matrix) in runs)
+        {
+            for (var i = 0; i < run.Count; i++)
+            {
+                var coverage = Flatten(run, i, matrix).ToRasterizer().Rasterize(s_view, fillRule);
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    var source = color.ToPremultiplied() * (float)coverage[j % Width, j / Width];
+                    pixels[j] = source + pixels[j] * (1 - source.W);
+                }
+            }
+        }
+        return pixels;
+    }
+
+    // The sides of the clip are at quarters of a pixel. So each pixel has 16 parts that are completely visible or not at all.
+    private static Vector4[] DrawCutReference(GlyphRun run, in Matrix3x2F64 matrix, RectF64 clip)
+    {
+        const int parts = 4;
+        var pixels = new Vector4[Width * Height];
+        for (var i = 0; i < run.Count; i++)
+        {
+            var coverage = Flatten(run, i, matrix * Matrix3x2F64.CreateScale(parts), PathFlattener.DefaultTolerance * parts).ToRasterizer().Rasterize(new(0, 0, Width * parts, Height * parts), FillRule.NonZero);
+            var sums = new double[pixels.Length];
+            for (var y = (int)(clip.Top * parts); y < clip.Bottom * parts; y++)
+            {
+                for (var x = (int)(clip.Left * parts); x < clip.Right * parts; x++)
+                {
+                    sums[y / parts * Width + x / parts] += coverage[x, y] / (parts * parts);
+                }
+            }
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                pixels[j] = new Vector4((float)sums[j]) + pixels[j] * (1 - (float)sums[j]);
+            }
+        }
+        return pixels;
+    }
+
+    private static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, double tolerance = PathFlattener.DefaultTolerance)
+    {
+        var builder = new PathBuilder();
+        run.Source.TryGetOutline(run.Glyphs[index], builder);
+        var lines = new LineRecorder();
+        PathFlattener.Flatten(builder, Matrix3x2F64.CreateScale(run.Size) * Matrix3x2F64.CreateTranslation(run.Positions[index].X, run.Positions[index].Y) * matrix, tolerance, ref lines);
+        return lines;
+    }
+
+    private static void CheckPixels(Vector4[] expected, Vector4[] actual, string message, bool hasOverlaps = false)
+    {
+        var differences = 0;
+        for (var i = 0; i < expected.Length; i++)
+        {
+            CheckPixel(expected[i], actual[i], hasOverlaps ? 0.17 : AreaError, message, i);
+            differences += Math.Abs(expected[i].W - actual[i].W) > AreaError ? 1 : 0;
+        }
+        Assert.IsLessThanOrEqualTo(expected.Length / 500, differences, message);
+    }
+
+    private static void CheckPixel(Vector4 expected, Vector4 actual, double error, string message, int index)
+    {
+        var difference = Vector4.Abs(expected - actual);
+        Assert.IsLessThanOrEqualTo(error, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"{message}, pixel {index % Width}, {index / Width}: {actual} instead of {expected}");
+    }
+
+    /// <summary>A source that says something else than it draws, or throws.</summary>
+    private sealed class WrongSource(RectF64 bounds, GeometryPath? outline) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
+
+        public override RectF64 GetBounds(uint glyph) => bounds;
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder)
+        {
+            builder.AddPath(outline ?? throw new NotSupportedException());
+            return true;
+        }
+    }
+}

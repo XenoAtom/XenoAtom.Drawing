@@ -1,0 +1,61 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+/// <summary>How <see cref="PictureRecorder"/> draws an image. The default value draws all of it, without a change.</summary>
+/// <remarks>If a rectangle is empty, or if a number is infinite or <c>NaN</c>, nothing is drawn.</remarks>
+/// <example>
+/// <code>
+/// // One picture of a sheet
+/// recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
+///
+/// // A button of any size, whose corners keep theirs. The image was made for a display with a scale of 2.
+/// recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { Center = new RectF64(16, 16, 48, 48), Scale = 2 });
+/// </code>
+/// </example>
+public readonly struct ImageOptions
+{
+    private readonly float? _opacity;
+    private readonly double? _scale;
+
+    /// <summary>
+    /// Gets the part of the image to draw, in its pixels. By default, this is the whole image. The pixels around the part are never mixed into
+    /// it. Outside of the image, its border goes on.
+    /// </summary>
+    public RectF64? Source { get; init; }
+
+    /// <summary>
+    /// Gets the middle of an image that is split in nine parts, in its pixels. By default, it is not split.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The four corners keep their size: a pixel is one unit of the destination, or less with <see cref="Scale"/>. The parts between them are
+    /// stretched along their side, and the middle in both directions. What is outside of <see cref="Source"/> does not count.
+    /// </para>
+    /// <para>If the destination is too small for the corners, all of them shrink by the same factor until they fit.</para>
+    /// </remarks>
+    public RectF64? Center { get; init; }
+
+    /// <summary>
+    /// Gets how many pixels of the image are in one unit of the destination, in the corners that <see cref="Center"/> leaves. The default is 1.
+    /// An image that was made for a display with a scale of 2 has twice the pixels, and needs 2. If it is not above 0, nothing is drawn. It does
+    /// nothing without <see cref="Center"/>.
+    /// </summary>
+    public double Scale
+    {
+        get => _scale ?? 1;
+        init => _scale = value;
+    }
+
+    /// <summary>Gets how the pixels are mixed. The default is <see cref="ImageFilter.LinearMipmap"/>.</summary>
+    public ImageFilter Filter { get; init; }
+
+    /// <summary>Gets what the alpha of the image is multiplied with, from 0 to 1. The default is 1, and more counts as 1.</summary>
+    public float Opacity
+    {
+        get => _opacity ?? 1;
+        init => _opacity = value;
+    }
+}

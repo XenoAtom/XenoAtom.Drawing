@@ -30,14 +30,10 @@ internal readonly struct ImageLevels
     /// <param name="scale">How many pixels of the image are in one pixel of the target.</param>
     public ImageLevels(Size32 size, int levels, RectF64 source, double scale)
     {
-        // An edge can be within a pixel, which then belongs to the source.
+        // An edge can be within a pixel, which then belongs to the source. Outside, the border of the image goes on.
         var outer = source.RoundOut();
-        Pixels = Rect32.Intersect(outer, new(Point32.Zero, size));
-        if (Pixels.IsEmpty)
-        {
-            // Outside, the border of the image goes on.
-            Pixels = Rect32.FromSize(Math.Clamp(outer.Left, 0, size.Width - 1), Math.Clamp(outer.Top, 0, size.Height - 1), 1, 1);
-        }
+        var (left, top) = (Math.Clamp(outer.Left, 0, size.Width - 1), Math.Clamp(outer.Top, 0, size.Height - 1));
+        Pixels = new(left, top, Math.Clamp(outer.Right, left + 1, size.Width), Math.Clamp(outer.Bottom, top + 1, size.Height));
 
         // NaN and what is not smaller than the image take the largest level.
         var wanted = scale > 1 ? Math.Min(Math.Log2(scale), levels - 1) : 0;

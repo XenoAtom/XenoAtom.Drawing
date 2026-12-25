@@ -13,7 +13,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="pixelToClipX">2 divided by the width of the target.</param>
 /// <param name="pixelToClipY">2 divided by the height of the target.</param>
 /// <param name="depthScale">The distance between the depths of two draws, or 0 if nothing is hidden by its depth.</param>
-/// <param name="lastInstance">The number of the last instance, because opaque ones are drawn from the last to the first one.</param>
+/// <param name="lastInstance">
+/// The sum of the first and the last instance of the draw call, because opaque ones are drawn from the last to the first one.
+/// </param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuConstants(float pixelToClipX, float pixelToClipY, float depthScale, int lastInstance)
 {
@@ -85,6 +87,9 @@ internal readonly struct GpuInstance
 
     /// <summary>The draw (24 bits) and the kind (8).</summary>
     public readonly uint Draw;
+
+    /// <summary>Gets the draw without the kind.</summary>
+    public int DrawIndex => (int)(Draw & (MaxDraws - 1));
 
     private GpuInstance(uint place, uint data, uint first, uint draw)
     {

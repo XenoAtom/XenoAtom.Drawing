@@ -1,4 +1,6 @@
 using SkiaSharp;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Benchmarks.Scenes;
 
@@ -9,6 +11,13 @@ internal readonly struct SceneColor(ColorRgba8 color)
     public readonly SKColor Skia = new(color.R, color.G, color.B, color.A);
 
     public static implicit operator SceneColor(ColorRgba8 color) => new(color);
+}
+
+/// <summary>A font for each library, from the same file.</summary>
+internal sealed class SceneFont(string name)
+{
+    public readonly FontFace Face = FontFace.Load(TestFonts.GetPath(name));
+    public readonly SKTypeface Skia = SKTypeface.FromFile(TestFonts.GetPath(name));
 }
 
 /// <summary>The calls that a scene makes, either to our recorder or to Skia.</summary>
@@ -23,6 +32,9 @@ internal abstract class SceneCanvas
 
     /// <summary>Draws a path with round joins and caps.</summary>
     public abstract void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix);
+
+    /// <summary>Draws glyphs of a font.</summary>
+    public abstract void DrawGlyphs(GlyphRun glyphs, SceneFont font, in SceneColor color, in Matrix3x2F64 matrix);
 
     /// <summary>Draws what <see cref="CreatePicture"/> gave.</summary>
     public abstract void Draw(object picture, in Matrix3x2F64 matrix);

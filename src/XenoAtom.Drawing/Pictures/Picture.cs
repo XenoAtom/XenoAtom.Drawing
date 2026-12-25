@@ -6,10 +6,14 @@ using System.Diagnostics;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>A drawing that was recorded: shapes, paths, clips and other pictures. It never changes, and all threads can use it.</summary>
+/// <summary>A drawing that was recorded: shapes, paths, images, clips and other pictures. It never changes, and all threads can use it.</summary>
 /// <remarks>
 /// <para>
-/// A <see cref="PictureRecorder"/> makes it. It has no size and no resolution: it is drawn sharp at any scale.
+/// A <see cref="PictureRecorder"/> makes it. It has no size and no resolution: except for its images, it is drawn sharp at any scale.
+/// </para>
+/// <para>
+/// One thing can change: the pixels of a <see cref="WritableBitmap"/>, or of another <see cref="ImageSource"/> that is not a
+/// <see cref="Bitmap"/>. They are the ones that it has when a renderer draws the picture.
 /// </para>
 /// <para>
 /// Make one picture of what stays the same and moves together, such as the rows of a list that scrolls, and draw it into the picture of the

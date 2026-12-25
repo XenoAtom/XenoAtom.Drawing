@@ -21,4 +21,10 @@ public abstract class ImageSource
 
     /// <summary>Gets whether all pixels are opaque, so that nothing below them can be seen.</summary>
     internal abstract bool IsOpaque { get; }
+
+    /// <summary>Gets whether a color can have numbers below 0 or above 1.</summary>
+    internal abstract bool HasExtendedRange { get; }
+
+    /// <summary>Gets what a renderer draws, stretched to <see cref="Size"/>, if it does not know this kind of image.</summary>
+    internal virtual Bitmap? FallbackBitmap => null;
 }

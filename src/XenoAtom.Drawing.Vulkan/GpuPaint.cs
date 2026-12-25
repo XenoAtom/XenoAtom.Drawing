@@ -21,6 +21,15 @@ internal enum GpuPaintKind
 
     /// <summary>A gradient around a point, with stops.</summary>
     SweepStops = 3,
+
+    /// <summary>A <see cref="GpuImage"/>.</summary>
+    Image = 128,
+
+    /// <summary>
+    /// An image in nine parts. The nine paints that follow are the images, row by row. <see cref="GpuPaint.Start"/> has the edges of the part in
+    /// the middle: left, top, right and bottom.
+    /// </summary>
+    ImageInParts = 129,
 }
 
 /// <summary>The space of the numbers of a paint. The shaders have the same numbers.</summary>
@@ -67,7 +76,10 @@ internal struct GpuPaint
     /// </summary>
     public uint Flags;
 
-    /// <summary>The index of the first <see cref="GpuGradientStop"/>, for a kind with stops.</summary>
+    /// <summary>
+    /// The index of the first <see cref="GpuGradientStop"/>, for a kind with stops. For an image in nine parts, the index of the first part among
+    /// the paints.
+    /// </summary>
     public uint FirstStop;
 
     /// <summary>The first color in its space, multiplied by its alpha. For a kind with stops, the numbers of its geometry.</summary>

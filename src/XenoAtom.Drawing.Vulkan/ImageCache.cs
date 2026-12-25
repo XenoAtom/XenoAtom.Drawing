@@ -5,20 +5,25 @@
 using System.Diagnostics;
 using System.Numerics;
 using XenoAtom.Collections;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>What a texture has: one image, or many small ones.</summary>
+/// <summary>What a texture has: one image, or many small ones. The texture can also be one of the application.</summary>
 /// <param name="order">A number that no other page has.</param>
 /// <param name="size">The size of the texture.</param>
 /// <param name="levels">The number of its levels.</param>
 /// <param name="isFloat">Whether a color has 16 bits for each number.</param>
 /// <param name="isShared">Whether it has many images.</param>
-internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloat, bool isShared)
+/// <param name="source">The texture of the application, which has all levels already, or null.</param>
+internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloat, bool isShared, TextureImage? source = null)
 {
     // Rows of images with a similar height, from the top to the bottom.
     private UnsafeList<Shelf> _shelves = new();
-    private readonly long _bytes = GetBytes(size, levels, isFloat);
+    private readonly long _bytes = source is null ? GetBytes(size, levels, isFloat) : 0; // The budget is for our own
+
+    // Not the image itself, or the cache would keep it alive.
+    private readonly BindableResource? _resource = source?.Resource;
     private int _bottom;
 
     public long Order { get; } = order;
@@ -40,10 +45,20 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>How many of these belong to images that are still there.</summary>
     public long LiveArea;
 
+    /// <summary>The last batch of <see cref="ImageBatches"/> that has the texture, and its place there.</summary>
+    public long Batch;
+    public int Slot;
+
     /// <summary>The texture that the next recording reads, or null if there is none yet. Only <c>ImageStore</c> sets it.</summary>
     public ImageTexture? Texture;
 
-    /// <summary>All textures. There are several only if the pixels change while recordings still need the old ones.</summary>
+    /// <summary>Gets what the shaders read, after the upload.</summary>
+    public BindableResource Resource => _resource ?? Texture!.View;
+
+    /// <summary>Gets the texture of the application, or null if it is one of ours.</summary>
+    public Texture? ApplicationTexture { get; } = source?.Texture;
+
+    /// <summary>All textures of ours. There are several only if the pixels change while recordings still need the old ones.</summary>
     public readonly List<ImageTexture> Textures = [];
 
     /// <summary>Gets how many bytes all textures have, with their levels.</summary>
@@ -109,7 +124,7 @@ internal struct CachedImage
     /// <summary>The <see cref="ImageSource.Id"/> of the image.</summary>
     public long Id;
 
-    /// <summary>Its page, or null if this is not an image any more.</summary>
+    /// <summary>Its page, or null if there was no memory for it, or if this is not an image any more.</summary>
     public ImagePage? Page;
 
     /// <summary>Where the largest level is.</summary>
@@ -171,6 +186,7 @@ internal sealed class ImageCache
     private UnsafeList<int> _freeIndices = new();
     private UnsafeList<int> _newImages = new();
     private UnsafeList<int> _liveImages = new();
+    private UnsafeList<int> _failedImages = new();
     private long _frame;
     private long _pageCount;
 
@@ -213,6 +229,12 @@ internal sealed class ImageCache
     /// <summary>Gets the images of this frame whose pixels can change.</summary>
     public ReadOnlySpan<int> LiveImages => _liveImages.AsSpan();
 
+    /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
+    public bool HasFailedImages => _failedImages.Count > 0;
+
+    /// <summary>Gets whether there was no memory for an image in this frame.</summary>
+    public bool HasFailed(ImageSource? source) => source is not null && _indices.TryGetValue(source.Id, out var index) && this[index].Page is null;
+
     /// <summary>Gets the pages that have left.</summary>
     public List<ImagePage> OldPages => _oldPages;
 
@@ -224,6 +246,11 @@ internal sealed class ImageCache
     {
         _frame++;
         _liveImages.Clear();
+        foreach (var index in _failedImages.AsSpan())
+        {
+            Remove(index); // The next draw tries again
+        }
+        _failedImages.Clear();
         if (_frame % SweepInterval == 0)
         {
             RemoveLostImages();
@@ -234,7 +261,7 @@ internal sealed class ImageCache
     /// <param name="source">The image.</param>
     /// <param name="isFloat">Whether its pixels need 16 bits for each number.</param>
     /// <param name="isLive">Whether its pixels can change.</param>
-    /// <returns>Its index, until the next frame begins.</returns>
+    /// <returns>Its index, until the next frame begins. It has no page if there was no memory for it in this frame.</returns>
     public int GetImage(ImageSource source, bool isFloat, bool isLive)
     {
         ref var index = ref _indices.GetValueRefOrAddDefault(source.Id, out var exists);
@@ -255,6 +282,24 @@ internal sealed class ImageCache
         return index;
     }
 
+    /// <summary>Gets an image that is a texture of the application. It needs no place and no pixels.</summary>
+    /// <param name="source">The image.</param>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetTexture(TextureImage source)
+    {
+        ref var index = ref _indices.GetValueRefOrAddDefault(source.Id, out var exists);
+        if (!exists)
+        {
+            var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
+            _pages.Add(page);
+            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, Area = (long)source.Size.Width * source.Size.Height });
+        }
+        ref var image = ref this[index];
+        image.LastFrame = _frame;
+        image.Page!.LastFrame = _frame;
+        return index;
+    }
+
     /// <summary>Lets pages leave until there are not too many bytes. The ones of this frame stay.</summary>
     public void EndFrame()
     {
@@ -267,7 +312,7 @@ internal sealed class ImageCache
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
-                if (page.LastFrame < _frame && (oldest is null || page.LastFrame < oldest.LastFrame))
+                if (page.LastFrame < _frame && page.Bytes > 0 && (oldest is null || page.LastFrame < oldest.LastFrame))
                 {
                     oldest = page;
                 }
@@ -284,8 +329,23 @@ internal sealed class ImageCache
     /// <summary>Says that the new images have their pixels.</summary>
     public void OnUploaded() => _newImages.Clear();
 
-    /// <summary>Forgets a page with all its images. The next frame that draws one of them tries again.</summary>
-    public void Leave(ImagePage page)
+    /// <summary>Says that there is no memory for a page. Its images have none until the next frame, which tries again.</summary>
+    public void Fail(ImagePage page)
+    {
+        for (var i = 0; i < _images.Count; i++)
+        {
+            if (this[i].Page == page)
+            {
+                this[i].Page = null;
+                _failedImages.Add(i);
+            }
+        }
+        _pages.Remove(page);
+        _oldPages.Add(page);
+    }
+
+    // Forgets a page with all its images.
+    private void Leave(ImagePage page)
     {
         for (var i = 0; i < _images.Count; i++)
         {
@@ -298,7 +358,9 @@ internal sealed class ImageCache
         _oldPages.Add(page);
     }
 
-    /// <summary>Forgets everything.</summary>
+    /// <summary>
+    /// Forgets everything. This is needed after a frame that ended with an exception, because nobody knows which images have their pixels.
+    /// </summary>
     public void Clear()
     {
         _oldPages.AddRange(_pages);
@@ -308,6 +370,7 @@ internal sealed class ImageCache
         _freeIndices.Clear();
         _newImages.Clear();
         _liveImages.Clear();
+        _failedImages.Clear();
     }
 
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
@@ -335,9 +398,18 @@ internal sealed class ImageCache
             _pages.Add(image.Page);
         }
         image.Size = size;
-        image.Page.UsedArea += image.Area;
-        image.Page.LiveArea += image.Area;
+        var index = AddImage(image);
+        if (!isLive)
+        {
+            _newImages.Add(index);
+        }
+        return index;
+    }
 
+    private int AddImage(in CachedImage image)
+    {
+        image.Page!.UsedArea += image.Area;
+        image.Page.LiveArea += image.Area;
         int index;
         if (_freeIndices.Count > 0)
         {
@@ -349,10 +421,6 @@ internal sealed class ImageCache
         {
             index = _images.Count;
             _images.Add(image);
-        }
-        if (!isLive)
-        {
-            _newImages.Add(index);
         }
         return index;
     }
@@ -386,7 +454,10 @@ internal sealed class ImageCache
     private void Remove(int index)
     {
         ref var image = ref this[index];
-        image.Page!.LiveArea -= image.Area;
+        if (image.Page is not null)
+        {
+            image.Page.LiveArea -= image.Area;
+        }
         _indices.Remove(image.Id);
         image = default;
         _freeIndices.Add(index);

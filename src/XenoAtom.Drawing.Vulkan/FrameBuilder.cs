@@ -6,13 +6,17 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Collections;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>Turns the commands of a picture into what the shaders read. It knows no object of the GPU.</summary>
+/// <summary>Turns the commands of a picture into what the shaders read. It creates no object of the GPU.</summary>
 /// <param name="cache">What makes the tiles and keeps them.</param>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer. What does not fit is not drawn.</param>
-internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize)
+/// <param name="images">What has the places of the images, or null for a frame builder without a renderer.</param>
+/// <param name="maxTextures">How many textures a shader can read.</param>
+/// <param name="device">Whose textures the application can draw, or null for none.</param>
+internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize, ImageCache? images = null, int maxTextures = 1, GraphicsDevice? device = null)
 {
     /// <summary>What every device offers at least for <c>maxBufferSize</c>.</summary>
     public const uint MinBufferSize = 1 << 27;
@@ -32,6 +36,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     internal const int MaxShapesPerClip = 64;
 
     private readonly TileCache _cache = cache;
+    private readonly ImageCache _images = images ?? new(4096);
     private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
     private readonly int _maxDraws = Math.Min(GetMaxCount<GpuDraw>(maxBufferSize), GpuInstance.MaxDraws);
     private readonly int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
@@ -86,6 +91,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped, bits);
+        Images.Begin();
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
         if (matrix.IsFinite)
         {
@@ -113,6 +119,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             _clipIndices.Add(AddClip(content, clip, matrix, clip.Parent == 0 ? outerClip : _clipIndices[firstClip + clip.Parent - 1]));
         }
 
+        var hasFailedImages = _images.HasFailedImages;
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
@@ -130,6 +137,10 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             {
                 break;
             }
+            if (hasFailedImages && command.HasSource && HasFailed(content, command))
+            {
+                continue;
+            }
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
             switch (command.Kind)
@@ -143,6 +154,12 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
                     {
                         Add(picture.Content, transform, clip);
                     }
+                    break;
+                case PictureCommandKind.Glyphs:
+                    AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
+                    break;
+                case PictureCommandKind.Image or PictureCommandKind.ImageInParts:
+                    AddImageShape(content, command, transform, clip);
                     break;
                 default:
                     AddShape(content, command, transform, clip);
@@ -276,7 +293,11 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
         var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
-        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        AddTilesOrWait(new() { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count }, isReady);
+    }
+
+    private void AddTilesOrWait(in WaitingTiles tiles, bool isReady)
+    {
         if (isReady)
         {
             AddTiles(tiles);
@@ -357,7 +378,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        var index = Paints.Add(content.GetSource(command), transform);
+        var index = command.IsImage ? AddImage(content, command, transform)
+            : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
+            : Paints.Add(content.GetSource(command), transform);
         if (Paints.IsFull)
         {
             _commandsLeft = 0; // This was the last one that has a place

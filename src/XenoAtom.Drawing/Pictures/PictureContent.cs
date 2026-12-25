@@ -29,12 +29,21 @@ internal enum PictureCommandKind
 
     /// <summary>Another <see cref="XenoAtom.Drawing.Picture"/>, which has neither a color nor a stroke.</summary>
     Picture,
+
+    /// <summary>A <see cref="GlyphRun"/>, which has no stroke.</summary>
+    Glyphs,
+
+    /// <summary>A part of an <see cref="ImageSource"/>: 8 numbers, where it goes and its pixels.</summary>
+    Image,
+
+    /// <summary>The same, split in nine parts: 5 numbers more, the pixels in the middle and the scale.</summary>
+    ImageInParts,
 }
 
 /// <summary>One call of a recorder.</summary>
 internal readonly struct PictureCommand
 {
-    // The kind in the lowest 4 bits, then the rule.
+    // The kind in the lowest 4 bits, then the rule or the filter.
     private readonly uint _kind;
 
     public readonly int Shape;
@@ -71,9 +80,23 @@ internal readonly struct PictureCommand
         : this(kind, fillRule, shape, stroke, transform, clip, default(Color))
         => _color = new(BitConverter.Int32BitsToSingle(source), 0, 0, -Math.Min(opacity, 1));
 
+    /// <summary>
+    /// Creates a command that draws an image: the index of this object, and the opacity, which is above 0. A filter that does not exist counts
+    /// as <see cref="ImageFilter.LinearMipmap"/>.
+    /// </summary>
+    public PictureCommand(PictureCommandKind kind, ImageFilter filter, int shape, int transform, int clip, int image, float opacity)
+        : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
+        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 4;
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
     public FillRule FillRule => (FillRule)(_kind >> 4);
+
+    /// <summary>Whether this draws an image. Then <see cref="Source"/> is an <see cref="ImageSource"/>, and there is no rule and no stroke.</summary>
+    public bool IsImage => Kind is PictureCommandKind.Image or PictureCommandKind.ImageInParts;
+
+    /// <summary>The filter of an image.</summary>
+    public ImageFilter Filter => (ImageFilter)(_kind >> 4);
 
     /// <summary>Whether the paint has a source. Then it has no color.</summary>
     public bool HasSource => _color.W < 0;
@@ -122,12 +145,22 @@ internal readonly ref struct PictureContent
     /// <summary>Gets what has the colors of a command, if its paint has a source.</summary>
     public PaintSource GetSource(in PictureCommand command) => (PaintSource)Objects[command.Source];
 
+    /// <summary>Gets the image that a command draws.</summary>
+    public ImageSource GetImage(in PictureCommand command) => (ImageSource)Objects[command.Source];
+
     /// <summary>Gets whether nothing can be seen through a pixel that the command covers.</summary>
-    public bool IsOpaque(in PictureCommand command) => command.Opacity >= 1 && (!command.HasSource || GetSource(command).IsOpaque);
+    public bool IsOpaque(in PictureCommand command)
+        => command.Opacity >= 1 && (!command.HasSource || (command.IsImage ? GetImage(command).IsOpaque : GetSource(command).IsOpaque));
 
     public RectF64 GetRect(int shape) => new(Numbers[shape], Numbers[shape + 1], Numbers[shape + 2], Numbers[shape + 3]);
 
     public (PointF64 From, PointF64 To) GetLine(int shape) => (new(Numbers[shape], Numbers[shape + 1]), new(Numbers[shape + 2], Numbers[shape + 3]));
+
+    /// <summary>Gets which pixels of an image go where. For one that is split, this is the outside.</summary>
+    public (RectF64 Source, RectF64 Destination) GetImageRects(int shape) => (GetRect(shape + 4), GetRect(shape));
+
+    /// <summary>Gets the nine parts of an image that is split.</summary>
+    public ImageParts GetImageParts(int shape) => new(GetRect(shape + 4), GetRect(shape + 8), Numbers[shape + 12], GetRect(shape));
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)

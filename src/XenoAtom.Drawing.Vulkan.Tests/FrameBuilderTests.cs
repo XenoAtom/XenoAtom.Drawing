@@ -12,6 +12,7 @@ public sealed class FrameBuilderTests
     private static readonly GradientStop[] s_stops = [new(0, Colors.Red), new(0.5, Colors.Lime), new(0.7, Colors.Teal), new(1, Colors.Blue)];
 
     private static readonly GeometryPath[] s_paths = [.. Enumerable.Range(0, 60).Select(CreatePath)];
+    private static readonly InventedFont s_font = s_paths.Index().Aggregate(new InventedFont(), (font, item) => font.Add((uint)item.Index, item.Item));
 
     [TestMethod]
     [DataRow(true)]
@@ -155,6 +156,35 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void Glyphs_CountAsCommands()
+    {
+        // Most of the glyphs are empty, but somebody has to look at them. The frame has room for 32 draws.
+        var glyphs = new uint[20];
+        glyphs.AsSpan(..^1).Fill(1000);
+        var recorder = new PictureRecorder();
+        var run = new GlyphRun(s_font, 1000, glyphs, new PointF64[20]);
+        recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
+        var picture = recorder.Finish();
+        for (var i = 0; i < 100; i++)
+        {
+            recorder.Draw(picture);
+        }
+        var builder = new FrameBuilder(new TileCache(new()), 1024);
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(1, builder.Draws.Count);
+
+        // Nobody has to look at the ones of a run that is outside.
+        recorder.Clear();
+        for (var i = 0; i < 5; i++)
+        {
+            recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateTranslation(100_000, 0));
+        }
+        recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(1, builder.Draws.Count);
+    }
+
+    [TestMethod]
     public void PaintsWithoutAPlace_EndTheFrame()
     {
         var recorder = new PictureRecorder();
@@ -174,6 +204,31 @@ public sealed class FrameBuilderTests
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             Assert.AreEqual((16, 16), (builder.Paints.Paints.Count, builder.Draws.Count));
+        }
+    }
+
+    [TestMethod]
+    public void ImagesWithoutAPlace_EndTheFrame()
+    {
+        // The frame has room for 16 paints. An image in nine parts needs 10 of them, and the copies of a picture count too.
+        var image = Bitmap.Create(new(30, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (_, _) => { });
+        var parts = new PictureRecorder();
+        parts.DrawImage(image, new(0, 0, 50, 50), new() { Center = new(10, 10, 20, 20) });
+        var picture = parts.Finish();
+        Check((11, 2), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.FillRect(new(0, 0, 5, 5), Colors.Red));
+        Check((10, 1), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)));
+        Check((16, 16), [.. Enumerable.Repeat<Action<PictureRecorder>>(recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), 20)]);
+
+        static void Check((int Paints, int Draws) expected, params Action<PictureRecorder>[] draws)
+        {
+            var recorder = new PictureRecorder();
+            foreach (var draw in draws)
+            {
+                draw(recorder);
+            }
+            var builder = new FrameBuilder(new TileCache(new()), 1024);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(expected, (builder.Paints.Paints.Count, builder.Draws.Count));
         }
     }
 
@@ -327,8 +382,11 @@ public sealed class FrameBuilderTests
                 1 => recorder.Clip(new RoundedRectF64(new RectF64(100, 50, 300.5, 250), 30)),
                 _ => default,
             };
-            switch (random.NextInt(5))
+            switch (random.NextInt(6))
             {
+                case 5:
+                    recorder.DrawGlyphs(new(s_font, 1000, [(uint)random.NextInt(s_paths.Length), 77, (uint)random.NextInt(s_paths.Length)], [new(0, 0), new(10, 0), new(40.5, 10)]), paint, matrix);
+                    break;
                 case 0:
                     recorder.FillRoundedRect(new(new RectF64(10, 10, 80, 60), 9), paint, matrix);
                     break;

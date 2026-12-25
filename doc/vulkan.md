@@ -34,7 +34,7 @@ A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](htt
 
 1. **A depth target.** The example asks the swapchain for one with `PixelFormat.R32_Float`. The picture is the same without it, but with it the GPU skips everything that lies below an opaque shape. That can halve its time or better. The renderer clears it and nobody else needs its content.
 2. **A color target with sRGB.** The example asks for it with `ColorSrgb`. See [the formats](#colors-and-formats) for what happens otherwise.
-3. **Objects that stay.** Keep the renderer, and keep each `GeometryPath` that you draw again. See below.
+3. **Objects that stay.** Keep the renderer, and keep each `GeometryPath` and each `Bitmap` that you draw again. See below.
 
 ## What stays on the GPU
 
@@ -45,17 +45,54 @@ The renderer cuts each path and each stroke into tiles of 16 × 16 pixels, and k
 
 Another scale, another rotation, another stroke, or another path object with the same points gives new tiles.
 
+Glyphs have tiles too, one set for each glyph of a font. They are found again by the `GlyphSource` object, the number of the glyph, its size on the screen and its place within a pixel. The renderer does not keep a font alive.
+
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
 The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 
+**Images.** The first frame with a `Bitmap` copies its pixels to the GPU, which converts them and makes the smaller copies for `LinearMipmap`. This takes 1.4 ms for 1,024 icons of 64 × 64 pixels, and about 10 ms for a photo of 4096 × 4096, on an Apple M4 Pro. Later frames find the image if the `Bitmap` object is the same, whatever else has changed. Of a `WritableBitmap`, only the area that has changed is copied.
+
+- Images with up to 256 pixels in each direction share textures, and larger ones have a texture each. One draw call can have many textures, so a frame with many different images still needs very few.
+- The textures have up to 256 MB. Beyond that, the images that nobody has drawn for the longest time leave, but never those of the frame.
+- The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
+
+**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. A thread of the thread pool creates the other pipelines meanwhile, so the first gradient or image does not stop an animation.
+
 ## Recordings
 
-`Render` records the picture and does not submit it. Only the tiles that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
+`Render` records the picture and does not submit it. Only the tiles and the images that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
 
 One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
+
+## Textures of the application
+
+A `TextureImage` is a texture of the application as an image, for a 3D view, a video, or a picture that was drawn into a texture. It works everywhere where a `Bitmap` does:
+
+```csharp
+var view = new TextureImage(sceneTexture, BitmapAlpha.Opaque);
+recorder.DrawImage(view, new RectF64(0, 0, 640, 360));
+recorder.FillEllipse(new RectF64(660, 0, 860, 200), new ImagePattern(view));
+
+// For each frame, with the same picture
+commands.Begin();
+DrawScene(commands, sceneFramebuffer);
+commands.SetFramebuffer(swapchain.Framebuffer);
+renderer.Render(commands, swapchain.Framebuffer, picture, options);
+```
+
+- **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
+- **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
+- **The alpha** is `Opaque`, or `Premultiplied` in linear light. This is what a renderer draws into a texture that was cleared to transparent.
+- **Smaller copies** for `LinearMipmap` are the levels of the texture. Call `CommandBuffer.GenerateMipmaps` after each change, or it looks as with `Linear`.
+- **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive. The `TextureImage` itself needs no disposal.
+- **A lost device** takes the texture with it. Create the texture and the `TextureImage` again on the new device, and record the pictures again.
+
+A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.
+
+The texture is 2D and has `TextureUsage.Sampled` and one sample per pixel. Its format has red, green and blue: 8 bits, `R10_G10_B10_A2_UNorm`, `R5_G6_B5_UNorm`, `R16_G16_B16_A16_Float`, `R11_G11_B10_Float`, or compressed with BC1, BC2, BC3 or BC7.
 
 ## Colors and formats
 
@@ -87,11 +124,14 @@ Two shapes that share an edge are blended one after the other, as in every rende
 
 ## Limits
 
-Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has four limits of its own:
+Shapes and numbers never make `Render` throw. Only an image that is not there does: a [texture of the application](#textures-of-the-application), or a `WritableBitmap` that the same thread is writing. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
-- A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. The ones that nobody sees count too.
+- A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips with round corners, or with a transform that turns them, is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely between the corners of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
+- A frame has at most as many gradients and images as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
+- An image that is larger than a texture of the device can be is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384.
+- An image is not drawn if the GPU has no memory for it. The next frame tries again.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 
 A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.

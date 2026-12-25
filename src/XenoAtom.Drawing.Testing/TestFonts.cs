@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Testing;
 public static class TestFonts
 {
     public const string NotoSans = "NotoSans.ttf";
+    public const string Mono = "NotoSansMono.ttf";
     public const string Inter = "Inter.ttf";
     public const string Arabic = "NotoNaskhArabic.ttf";
     public const string Hebrew = "NotoSansHebrew.ttf";
@@ -16,7 +17,7 @@ public static class TestFonts
     public const string EmojiBitmaps = "NotoColorEmoji-CBDT.ttf";
 
     public static IReadOnlyList<string> All { get; } =
-        [NotoSans, Inter, Arabic, Hebrew, Devanagari, Thai, Japanese, EmojiLayers, EmojiBitmaps];
+        [NotoSans, Mono, Inter, Arabic, Hebrew, Devanagari, Thai, Japanese, EmojiLayers, EmojiBitmaps];
 
     public static string Folder { get; } = Path.Combine(AppContext.BaseDirectory, "Fonts");
 

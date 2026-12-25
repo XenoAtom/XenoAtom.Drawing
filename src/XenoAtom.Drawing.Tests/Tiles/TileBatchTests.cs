@@ -83,6 +83,50 @@ public sealed class TileBatchTests
     }
 
     [TestMethod]
+    public void Glyphs_HaveTheTilesOfTheirOutlines()
+    {
+        var random = new RandomNumbers(4);
+        var font = new InventedFont();
+        var paths = new GeometryPath[50];
+        for (var i = 0; i < paths.Length; i++)
+        {
+            paths[i] = CreatePath(random);
+            font.Add((uint)i, paths[i]);
+        }
+
+        // The font has 1000 units and points up. In the view of the second half, a part of the glyph is outside.
+        var matrix = Matrix3x2F64.CreateScale(900, -900) * Matrix3x2F64.CreateTranslation(20.25, 30.5);
+        var pathMatrix = Matrix3x2F64.CreateScale(0.9) * Matrix3x2F64.CreateTranslation(20.25, 30.5);
+        var batch = new TileBatch();
+        for (var i = 0; i < 2 * paths.Length; i++)
+        {
+            batch.Add(font, (uint)(i % paths.Length), matrix, GetView(i));
+        }
+        batch.Add(font, 1000, matrix, s_view); // The font does not have it
+        batch.Run();
+        for (var i = 0; i < 2 * paths.Length; i++)
+        {
+            var expected = new TileList();
+            Assert.IsTrue(new PathTiler().TryAdd(paths[i % paths.Length], FillRule.NonZero, pathMatrix, GetView(i), expected, out var origin));
+            var result = batch.GetResult(i);
+            Assert.AreEqual(origin, result.Origin);
+            Assert.AreEqual(expected.Tiles.Count, result.Tiles.Length);
+            Assert.AreEqual(expected.Spans.Count, result.Spans.Length);
+            Assert.AreEqual(expected.Edges.Count, result.Edges.Length);
+            for (var j = 0; j < result.Edges.Length; j++)
+            {
+                // The two matrices round in another way.
+                var (edge, other) = (result.Edges[j], expected.Edges[j]);
+                Assert.IsLessThanOrEqualTo(1, Math.Max(Math.Abs(edge.X0 - other.X0), Math.Abs(edge.Y0 - other.Y0)));
+                Assert.IsLessThanOrEqualTo(1, Math.Max(Math.Abs(edge.X1 - other.X1), Math.Abs(edge.Y1 - other.Y1)));
+            }
+        }
+        Assert.AreEqual(0, batch.GetResult(2 * paths.Length).Tiles.Length);
+
+        Rect32 GetView(int i) => Rect32.Intersect(pathMatrix.TransformBounds(paths[i % paths.Length].Bounds).RoundOut(), i < paths.Length ? s_view : new(40, 50, 90, 80));
+    }
+
+    [TestMethod]
     public void ShapesAfterTheLimit_AreLeftOut()
     {
         var path = CreatePath(new(1));

@@ -12,6 +12,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
 internal sealed class PaintTable(uint maxBufferSize)
 {
+    /// <summary>An image in nine parts has a paint for each, and one that says where they are.</summary>
+    public const int PaintsOfParts = 10;
+
     // Larger numbers could overflow in the shader.
     private const double MaxValue = 1e30;
 
@@ -27,9 +30,11 @@ internal sealed class PaintTable(uint maxBufferSize)
     // The index is a float in a draw.
     private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
     private readonly int _maxStops = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
-    private GpuPaintTarget _target;
     private bool _hasNoPlace;
     private UnsafeDictionary<GradientKey, int> _firstStops = new();
+
+    /// <summary>Gets what the target of this frame gets.</summary>
+    public GpuPaintTarget Target { get; private set; }
 
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
@@ -37,8 +42,11 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <summary>The colors of the gradients that need more than two, or another place for them.</summary>
     public UnsafeList<GpuGradientStop> Stops = new();
 
-    /// <summary>Gets whether there is no place for another one.</summary>
+    /// <summary>Gets whether there is no place for another paint.</summary>
     public bool IsFull => _hasNoPlace || Paints.Count >= _maxCount;
+
+    /// <summary>Gets whether there is a place for an image in nine parts.</summary>
+    public bool HasPlaceForParts => Paints.Count <= _maxCount - PaintsOfParts;
 
     /// <summary>Starts a frame.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
@@ -50,7 +58,7 @@ internal sealed class PaintTable(uint maxBufferSize)
         Stops.Clear();
         _firstStops.Clear();
         _hasNoPlace = false;
-        _target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
+        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
 
@@ -163,15 +171,18 @@ internal sealed class PaintTable(uint maxBufferSize)
         {
             Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
             Offset = new((float)toPaint.M31, (float)toPaint.M32),
-            Flags = GpuPaint.CreateFlags(kind, spread, space, _target),
+            Flags = GpuPaint.CreateFlags(kind, spread, space, Target),
             Start = start,
             End = end,
         };
     }
 
-    private static bool TryInvert(in Matrix3x2F64 matrix, out Matrix3x2F64 result)
-        => matrix.TryInvert(out result) && Math.Abs(result.M11) < MaxValue && Math.Abs(result.M12) < MaxValue && Math.Abs(result.M21) < MaxValue
-           && Math.Abs(result.M22) < MaxValue && Math.Abs(result.M31) < MaxValue && Math.Abs(result.M32) < MaxValue;
+    /// <summary>Gets whether the shaders can compute with a matrix. The answer is no if it has a NaN.</summary>
+    public static bool IsSmall(in Matrix3x2F64 matrix)
+        => Math.Abs(matrix.M11) < MaxValue && Math.Abs(matrix.M12) < MaxValue && Math.Abs(matrix.M21) < MaxValue && Math.Abs(matrix.M22) < MaxValue
+           && Math.Abs(matrix.M31) < MaxValue && Math.Abs(matrix.M32) < MaxValue;
+
+    private static bool TryInvert(in Matrix3x2F64 matrix, out Matrix3x2F64 result) => matrix.TryInvert(out result) && IsSmall(result);
 
     private readonly struct GradientKey(Gradient gradient) : IEquatable<GradientKey>
     {
