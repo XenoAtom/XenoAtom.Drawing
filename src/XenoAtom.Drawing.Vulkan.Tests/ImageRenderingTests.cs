@@ -55,6 +55,106 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    public void AnImageOnWholePixels_IsReadWithoutAFilter()
+    {
+        var builder = new FrameBuilder(new(new()));
+        var image = CreateImage(1, new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var place = RectF64.FromSize(10, 12, 40, 30);
+        Check(0, 1, recorder => recorder.DrawImage(image, place, new() { Filter = ImageFilter.Cubic }));
+        foreach (var filter in new[] { ImageFilter.LinearMipmap, ImageFilter.Linear })
+        {
+            var options = new ImageOptions { Filter = filter };
+            Check(1, 1, recorder => recorder.DrawImage(image, place, options));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(5, 6, 20, 15), options, Matrix3x2F64.CreateScale(2)));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(2, 4, 40 / 1.5, 20), options, Matrix3x2F64.CreateScale(1.5)));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(0.1, 0.7, 4, 3), options, Matrix3x2F64.CreateScale(10)));
+            Check(1, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(-7, 3, 10, 9), options with { Source = new(20, 10, 30, 19) }));
+            Check(1, 1, recorder => recorder.FillEllipse(s_all, new ImagePattern(image) { Filter = filter, TileX = ImageTile.Repeat, TileY = ImageTile.Mirror, Transform = Matrix3x2F64.CreateTranslation(1e6, -7) }));
+
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateTranslation(0.5, 0)));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateTranslation(0, 0.001)));
+            Check(0, 1, recorder => recorder.DrawImage(image, RectF64.FromSize(10, 12, 40, 30.001), options));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options with { Source = new(0.5, 0, 40.5, 30) }));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateRotation(1e-6)));
+            Check(0, 1, recorder => recorder.DrawImage(image, place, options, Matrix3x2F64.CreateRotation(Math.PI, new(40, 40))));
+            Check(0, 1, recorder => recorder.FillEllipse(s_all, new ImagePattern(image) { Filter = filter, Transform = Matrix3x2F64.CreateTranslation(0.25, 0) }));
+
+            // Of nine parts, only the corners have their size.
+            Check(4, 9, recorder => recorder.DrawImage(image, RectF64.FromSize(10, 12, 100, 90), options with { Center = new(10, 10, 20, 20) }));
+        }
+
+        void Check(int count, int total, Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+            var images = builder.Paints.Paints.AsSpan().ToArray().Where(paint => (paint.Flags & 0xFF) == (uint)GpuPaintKind.Image).ToArray();
+            Assert.HasCount(total, images);
+            Assert.AreEqual(count, images.Count(paint => (GpuImageFilter)(paint.Flags >> 20 & 0xF) == GpuImageFilter.Nearest));
+        }
+    }
+
+    [TestMethod]
+    public void AnImageOnWholePixels_LooksAsWithItsFilter()
+    {
+        // A source that is moved so little is not at a whole pixel any more. A color then changes by the share of a neighbor, which the texture
+        // unit rounds to 1/256 in each direction. The edges of the destination stay where they are.
+        const double shift = 2e-5;
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = CreateRendererWithOldMemory();
+        var random = new RandomNumbers(6);
+        for (var i = 0; i < 96; i++)
+        {
+            var (format, alpha) = s_formats[i % s_formats.Length];
+            var bitmap = CreateImage(i, i % 5 == 0 ? new(300 + i, 200) : new(1 + random.NextInt(100), 1 + random.NextInt(80)), format, alpha);
+            var all = new Rect32(0, 0, bitmap.Width, bitmap.Height);
+            var source = i % 2 == 0 ? all : Rect32.FromSize(random.NextInt(bitmap.Width), random.NextInt(bitmap.Height), 1 + random.NextInt(bitmap.Width), 1 + random.NextInt(bitmap.Height));
+            var destination = RectF64.FromSize(random.NextInt(40), random.NextInt(30), source.Width, source.Height);
+            foreach (var filter in new[] { ImageFilter.LinearMipmap, ImageFilter.Linear })
+            {
+                var (pixels, filtered) = (Draw(0), Draw(shift));
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    var error = Vector4.Abs(pixels[j] - filtered[j]);
+                    Assert.IsLessThan(2.1f / 256, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Image {i}, {bitmap}, {filter}, {source}, pixel {j % Width}, {j / Width}: {pixels[j]} and {filtered[j]}");
+                }
+
+                Vector4[] Draw(double move)
+                {
+                    var recorder = new PictureRecorder();
+                    recorder.DrawImage(bitmap, destination, new() { Source = new(source.Left + move, source.Top + move, source.Right + move, source.Bottom + move), Filter = filter });
+                    return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(ImageFilter.LinearMipmap)]
+    [DataRow(ImageFilter.Linear)]
+    [DataRow(ImageFilter.Cubic)]
+    public void AnImageBetweenTwoPixels_IsFiltered(ImageFilter filter)
+    {
+        // Black and white columns become gray.
+        var bitmap = Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
+            }
+        });
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, RectF64.FromSize(10.5, 10, 40, 30), new() { Filter = filter });
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        for (var x = 13; x < 48; x++)
+        {
+            Assert.AreEqual(0.5f, pixels[20 * Width + x].X, 1.1f / 256, $"Pixel {x}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Images_HaveTheirColors(bool hasDepth)
@@ -383,6 +483,60 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    public void FailedUpload_DoesNotIntroduceUnpreparedImagesOnRebuild()
+    {
+        // Only the first command fits. Without it there is room for the second, but the upload has already ended.
+        var cache = new ImageCache(4096);
+        var builder = new FrameBuilder(new(new()), maxBufferSize: 640, images: cache);
+        var first = CreateImage(1, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var next = CreateImage(2, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(first, s_all, new() { Center = new(1, 1, 2, 2) });
+        recorder.DrawImage(next, s_all);
+        var picture = recorder.Finish();
+        recorder.Draw(picture);
+
+        cache.BeginFrame();
+        Build();
+        cache.EndFrame();
+        Assert.AreEqual(10, builder.Paints.Paints.Count);
+        cache.Fail(cache.Pages.Single());
+        cache.OnUploaded();
+        Build();
+        Assert.IsTrue(cache.NewImages.IsEmpty);
+        Assert.IsTrue(builder.Images.Uses.IsEmpty);
+
+        void Build() => builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+    }
+
+    [TestMethod]
+    [DataRow(ImageTile.Repeat, (double)(1L << 56))]
+    [DataRow(ImageTile.Mirror, (double)(1L << 56))]
+    [DataRow(ImageTile.Repeat, 1e100)]
+    [DataRow(ImageTile.Clamp, 1e100)]
+    [DataRow(ImageTile.None, 1e100)]
+    public void APatternFarFromItsOrigin_KeepsItsPhase(ImageTile tile, double distance)
+    {
+        using var target = new GpuTarget(6, 1);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var image = Bitmap.Create(new(3, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels[0] = 0;
+            pixels[1] = 128;
+            pixels[2] = 255;
+        });
+        var near = tile is ImageTile.Repeat or ImageTile.Mirror ? distance % 6 : 6;
+        CollectionAssert.AreEqual(Draw(near), Draw(distance));
+
+        Vector4[] Draw(double x)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, new ImagePattern(image) { TileX = tile, Transform = Matrix3x2F64.CreateTranslation(x, 0) });
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
     public void AfterAFrameThatFailed_TheNextOnesAreRight()
     {
         using var target = new GpuTarget(Width, Height);
@@ -426,6 +580,52 @@ public sealed class ImageRenderingTests
             recorder.DrawImage(bitmap, new(0, 0, Width, 40));
             return recorder.Finish();
         }
+    }
+
+    [TestMethod]
+    public void FailedBackgroundPipelines_AreReleasedAndRetried()
+    {
+        var pipelines = new List<Pipeline>();
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (resource is Pipeline { IsComputePipeline: false } pipeline)
+                {
+                    lock (pipelines)
+                    {
+                        pipelines.Add(pipeline);
+                        // Let the first two (solid and shape) through, then fail both background tasks.
+                        if (pipelines.Count is 3 or 4)
+                        {
+                            throw new GraphicsException("Cannot create the pipeline.");
+                        }
+                    }
+                }
+            },
+        });
+        using var target = new GpuTarget(1, 1, hasDepth: true, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, Colors.Red);
+        target.Draw(Render);
+
+        recorder.Clear();
+        recorder.DrawImage(Bitmap.Create(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255)), s_all);
+        target.Commands.Begin();
+        Assert.ThrowsExactly<GraphicsException>(() => Render(target.Commands));
+        target.Commands.Reset();
+        Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
+
+        // The retry creates the image pipelines first. Dispose while the others can still be in work.
+        target.Record(target.Commands, Render);
+        renderer.Dispose();
+        Assert.AreEqual(10, pipelines.Count);
+        Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
+        Assert.AreEqual(Vector4.One, target.Submit<Vector4>(target.Commands)[0]);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => Render(target.Commands));
+
+        void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
     }
 
     [TestMethod]

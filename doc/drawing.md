@@ -50,7 +50,7 @@ layout.Draw(recorder, new PointF64(20, 40));
 
 ## Clips
 
-What is recorded between `Clip` and the end of its scope is only visible inside of a rectangle or a rounded rectangle:
+What is recorded between `Clip` and the end of its scope is only visible inside of a rectangle, a rounded rectangle or any path:
 
 ```csharp
 using (recorder.Clip(new RectF64(0, 40, 300, 600)))
@@ -59,7 +59,20 @@ using (recorder.Clip(new RectF64(0, 40, 300, 600)))
 }
 ```
 
-Clips can be in each other, and then all of them count. A clip can have a matrix too. Its edges are as smooth as the ones of a shape.
+`ClipOut` is the opposite: it hides what is inside. So a shadow does not lie below a card that is transparent:
+
+```csharp
+using (recorder.ClipOut(card))
+{
+    recorder.FillRoundedRect(shadow, Colors.Black.WithAlpha(0.2f));
+}
+recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
+```
+
+- Clips can be in each other, and then all of them count. A clip can have a matrix too, and a path has a `FillRule`.
+- The edges of a clip are as smooth as the ones of a shape. A shape in a clip of the same shape stays as it is: the pixels at its edge are not cut twice.
+- What `Clip` shows of a shape and what `ClipOut` shows of it are together the whole shape.
+- A clip by a text is a clip by the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`. Keep the path if the text stays, as every path.
 
 ## Pictures in pictures
 
@@ -81,7 +94,7 @@ Nothing throws because of what is drawn, so that a wrong number in a file or in 
 
 - A shape with a number that is infinite or `NaN` in its points, its paint, its matrix or the width of its stroke is not drawn. The other numbers of a stroke do not hide it: a line with such a dash is solid, and a corner whose `MiterLimit` is `NaN` is a bevel.
 - An empty rectangle, a stroke without a width and a paint without alpha are not drawn. A line without a length has its caps, if they are round or square.
-- Nothing is visible through a clip that is empty or not finite.
+- Nothing is visible through a `Clip` that is empty or not finite. Such a `ClipOut` hides nothing.
 - An [image](images.md#what-draws-nothing) has some more rules for its rectangles.
 - A `FillRule` that does not exist counts as `NonZero`.
 - A path or a stroke with more than 4 million edges in the view is not drawn. Its curves count as the short lines that they become, and a line counts again for each square of 16 × 16 pixels that it enters. A stroke with very short dashes along a very long path can get there.

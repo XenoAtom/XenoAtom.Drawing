@@ -161,6 +161,9 @@ internal readonly struct GpuInstance
         return count;
     }
 
+    /// <summary>Copies one instance of a cache into a frame, as <see cref="PlaceAll"/>.</summary>
+    public GpuInstance WithPlace(int firstEdge, int draw) => new(Place, Data, First + (uint)firstEdge, Draw + (uint)draw);
+
     public static GpuInstance CreateSolid(int x, int y, int width, int height, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), 0, (uint)draw);
 
@@ -225,6 +228,9 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip, uint w
 
     /// <summary>Creates the same draw at another place.</summary>
     public GpuDraw WithOrigin(Point32 origin) => new(Color, origin, (int)Clip, Weight);
+
+    /// <summary>Creates the same draw with another clip.</summary>
+    public GpuDraw WithClip(int clip) => new(Color, new(X, Y), clip, Weight);
 }
 
 /// <summary>A clip in pixels.</summary>
@@ -248,7 +254,7 @@ internal readonly struct GpuClip(RectF64 rect, Rect32 solid, uint shape)
     public readonly uint Reserved2;
 }
 
-/// <summary>A rounded rectangle around the origin of its own space, without a smaller one in it.</summary>
+/// <summary>A rounded rectangle around the origin of its own space, without a smaller one in it. Or a clip whose tiles have a grid.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuShape
 {
@@ -274,7 +280,7 @@ internal struct GpuShape
     /// <summary>How much smaller the half size and the radii of the inner one are. The half size if there is none.</summary>
     public Vector2 Inset;
 
-    /// <summary>The pixel from which the matrix counts.</summary>
+    /// <summary>The pixel from which the matrix counts, or the first one of the grid.</summary>
     public int X;
 
     /// <inheritdoc cref="X"/>
@@ -283,5 +289,14 @@ internal struct GpuShape
     /// <summary>For a clip, the shape around it that hides something too.</summary>
     public uint Next;
 
-    public uint Reserved;
+    /// <summary>
+    /// For a clip with a grid, the place of the grid between the edges, and 1 in the lowest bit if the clip hides what is inside. Otherwise
+    /// <see cref="None"/>.
+    /// </summary>
+    public uint Tiles;
+
+    /// <summary>Gets whether another shape has the same outline.</summary>
+    public readonly bool HasSameFormula(in GpuShape other)
+        => Tiles == None && other.Tiles == None && Matrix == other.Matrix && Offset == other.Offset && HalfSize == other.HalfSize && RadiusX == other.RadiusX
+           && RadiusY == other.RadiusY && Split == other.Split && Inset == other.Inset && X == other.X && Y == other.Y;
 }

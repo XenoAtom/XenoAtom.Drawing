@@ -137,7 +137,7 @@ internal struct ShapeFormula
             (float)((Math.Max(top - halfSize.Height, 0) + Math.Min(halfSize.Height - bottom, 0)) * scaleY));
         double insetX = inset * scaleX, insetY = inset * scaleY;
         Shape.Inset = inset > 0 ? new((float)insetX, (float)insetY) : Shape.HalfSize;
-        Shape.Next = GpuShape.None;
+        (Shape.Next, Shape.Tiles) = (GpuShape.None, GpuShape.None);
 
         // The box around a turned shape.
         double reachX = Math.Abs(matrix.M11) * halfSize.Width + Math.Abs(matrix.M21) * halfSize.Height;

@@ -57,6 +57,13 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <summary>Gets how long the GPU worked on the last frame, in milliseconds.</summary>
     public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
 
+    public override double MeasureGpuTime(object picture)
+    {
+        Submit(picture, Matrix3x2F64.Identity);
+        Wait();
+        return GetGpuTime();
+    }
+
     public override void Save(string file) => SkiaSceneRenderer.Save(file, ReadPixels());
 
     /// <summary>Gets what was drawn last, with 4 bytes for each pixel.</summary>

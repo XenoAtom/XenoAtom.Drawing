@@ -43,7 +43,7 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 
 **Threads.** Several threads can use a source and a run at the same time.
 
-**Memory.** A source adds an outline to the `PathBuilder` of the caller, who can use one for many glyphs. To give an outline again, a source allocates nothing.
+**Memory.** A source adds an outline to the `PathBuilder` of the caller, who can use one for many glyphs. To give an outline again, a source allocates nothing. `PathBuilder.AddGlyphs` adds the outlines of a whole run at their places, for a stroke or a clip.
 
 **Glyph 0** is a normal glyph: the box for a missing character. It is drawn.
 

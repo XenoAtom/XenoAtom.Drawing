@@ -36,9 +36,21 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty)
+        var visible = RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect);
+        if (visible.IsEmpty)
         {
             return;
+        }
+        if (_clips[clip].TileClip != 0)
+        {
+            switch (GetCell(visible.RoundOut(), _clips[clip].TileClip))
+            {
+                case ClipCell.Hidden:
+                    return;
+                case ClipCell.Inside:
+                    clip = _clips[clip].Inner;
+                    break;
+            }
         }
 
         var size = run.Size;
@@ -107,7 +119,10 @@ internal sealed partial class FrameBuilder
         }
 
         visible = visible.Offset(new(-origin.Width, -origin.Height));
-        var solid = clipState.Solid.Offset(new(-origin.Width, -origin.Height));
+
+        // In a clip with tiles, only a glyph that is completely inside of them has an image.
+        var inner = clipState.TileClip == 0 ? clip : clipState.Inner;
+        var solid = _clips[inner].Solid.Offset(new(-origin.Width, -origin.Height));
         var near = new RectF64(visible.Left, visible.Top, visible.Right, visible.Bottom).Inflate(RoomOfGlyphs);
         var reach = near.Inflate(ReachOfImages);
         var first = new Point32(visible.Left - byte.MaxValue, visible.Top - byte.MaxValue);
@@ -141,10 +156,15 @@ internal sealed partial class FrameBuilder
             {
                 continue;
             }
-            if (image.Place == GlyphImage.NoPlace || !solid.Contains(part))
+            var cell = clipState.TileClip == 0 ? ClipCell.Inside : GetCell(part.Offset(origin), clipState.TileClip);
+            if (cell == ClipCell.Hidden)
+            {
+                continue;
+            }
+            if (cell != ClipCell.Inside || image.Place == GlyphImage.NoPlace || !solid.Contains(part))
             {
                 // It is too large, the atlas has no room, or only a part of a pixel is visible. The tiles are at the same place.
-                AddGlyph(run.Source, glyphs[i], matrix, new(position.X + origin.Width, position.Y + origin.Height), color, isOpaque, clip, look.IsFitted);
+                AddGlyph(run.Source, glyphs[i], matrix, new(position.X + origin.Width, position.Y + origin.Height), color, isOpaque, cell == ClipCell.Inside ? inner : clip, look.IsFitted);
                 draw = -1; // What follows is drawn over it
                 continue;
             }
@@ -152,7 +172,7 @@ internal sealed partial class FrameBuilder
             if (draw < 0)
             {
                 draw = Draws.Count;
-                Draws.Add(new(color, first + origin, clip, weight));
+                Draws.Add(new(color, first + origin, inner, weight));
             }
             Instances.Add(GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, draw));
         }
@@ -257,7 +277,7 @@ internal sealed partial class FrameBuilder
     {
         var bounds = TileCache.GetBounds(source, glyph, matrix, isFitted);
         var placement = new TilePlacement(bounds, null, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), _clips[clip].Pixels);
-        if (placement.Visible.IsEmpty)
+        if (placement.Visible.IsEmpty || !TryReserveInnerDraw(clip))
         {
             return;
         }
@@ -266,8 +286,8 @@ internal sealed partial class FrameBuilder
         ref readonly var cached = ref _cache[index];
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
-        Draws.Add(new(color, isReady ? cached.Origin + place : default, clip, _textWeight));
-        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = isOpaque, Clip = clip, Draw = Draws.Count - 1, InstanceCount = Instances.Count };
+        var draw = AddDraw(color, isReady ? cached.Origin + place : default, clip, _textWeight);
+        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = isOpaque, Clip = clip, Draw = draw, InstanceCount = Instances.Count };
         if (isReady)
         {
             AddTiles(tiles);

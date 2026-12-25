@@ -149,7 +149,7 @@ public sealed class VulkanRenderer : IDisposable
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
     /// <see cref="TextureImage"/> with this target.
     /// </exception>
-    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
     /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
     /// <exception cref="ObjectDisposedException">
@@ -172,7 +172,7 @@ public sealed class VulkanRenderer : IDisposable
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
     /// <see cref="TextureImage"/> with this target.
     /// </exception>
-    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
     /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
     /// <exception cref="ObjectDisposedException">

@@ -259,6 +259,12 @@ public sealed class ReuseTests
                 }
                 recorder.DrawGlyphs(glyphs, Colors.Black, matrix);
                 recorder.DrawGlyphs(smallGlyphs, Colors.Black, matrix);
+                using (recorder.Clip(s_paths[0], matrix))
+                using (recorder.ClipOut(new RectF64(20, 20, 40, 40), matrix))
+                {
+                    recorder.FillRect(new(0, 0, 100, 100), Colors.Teal);
+                    recorder.Fill(s_paths[1], Colors.Teal, matrix);
+                }
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);
                 commands.End();
@@ -297,6 +303,7 @@ public sealed class ReuseTests
             var matrix = Matrix3x2F64.CreateScale(isAllNew ? 0.5 + frame * 0.001 : i % 4 == 0 ? 0.5 + frame * 0.02 : 0.5)
                          * Matrix3x2F64.CreateTranslation(Math.Floor(random.Next(-20, Width)) + (i % 2) * 0.25, Math.Floor(random.Next(-20, Height)));
             var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), i % 3 == 0 ? 1 : 0.5f);
+            using var clip = i is 2 or 6 ? recorder.Clip(s_paths[random.NextInt(s_paths.Length)], matrix) : default;
             if (i == 7)
             {
                 var glyph = (uint)random.NextInt(s_paths.Length);
