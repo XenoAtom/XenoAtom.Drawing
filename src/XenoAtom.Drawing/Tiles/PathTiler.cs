@@ -31,18 +31,30 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         {
             return !isTooLarge;
         }
-
         var sink = new Sink(_builder);
-        var pathToUnits = matrix * toUnits;
-        if (unitView.IsEmpty)
-        {
-            PathFlattener.Flatten(path, pathToUnits, Tolerance, ref sink);
-        }
-        else
-        {
-            PathFlattener.Flatten(path, pathToUnits, Tolerance, unitView, ref sink);
-        }
+        PathFlattener.Flatten(path, matrix * toUnits, Tolerance, unitView, ref sink);
         return _builder.End(fillRule, path.IsConvex, result);
+    }
+
+    /// <summary>Makes the tiles of the inside of a path that is still in its builder.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="bounds">A rectangle around it.</param>
+    /// <param name="isConvex">Whether it is known to be one contour without a dent.</param>
+    /// <param name="fillRule">What is inside.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <param name="view">The pixels that somebody sees.</param>
+    /// <param name="result">What gets the tiles.</param>
+    /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
+    /// <returns><c>false</c> if the path has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
+    public bool TryAdd(PathBuilder path, RectF64 bounds, bool isConvex, FillRule fillRule, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    {
+        if (!TryBegin(matrix.TransformBounds(bounds), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
+        {
+            return !isTooLarge;
+        }
+        var sink = new Sink(_builder);
+        PathFlattener.Flatten(path, matrix * toUnits, Tolerance, unitView, ref sink);
+        return _builder.End(fillRule, isConvex, result);
     }
 
     /// <summary>Makes the tiles of a stroke.</summary>
@@ -55,19 +67,46 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
     public bool TryAdd(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
     {
-        // The outline has a tolerance too.
-        var bounds = matrix.TransformBounds(path.Bounds.Inflate(stroke.GetReach(hasCorners: true))).Inflate(2 * PathFlattener.DefaultTolerance);
-        if (!TryBegin(bounds, view, out origin, out var toUnits, out _, out var isTooLarge))
+        if (!TryBegin(GetStrokeBounds(path.Bounds, stroke, matrix), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
         {
             return !isTooLarge;
         }
-
         var sink = new Sink(_builder);
-        PathStroker.Stroke(path, stroke, matrix * toUnits, Tolerance, ref sink);
+        PathStroker.Stroke(path, stroke, matrix * toUnits, Tolerance, unitView, ref sink);
+        return _builder.End(FillRule.NonZero, isConvex: false, result);
+    }
+
+    /// <summary>Makes the tiles of the stroke of a path that is still in its builder.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="bounds">A rectangle around the path, without the stroke.</param>
+    /// <param name="stroke">How to draw its outline.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <param name="view">The pixels that somebody sees.</param>
+    /// <param name="result">What gets the tiles.</param>
+    /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
+    /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
+    public bool TryAdd(PathBuilder path, RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    {
+        if (!TryBegin(GetStrokeBounds(bounds, stroke, matrix), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
+        {
+            return !isTooLarge;
+        }
+        var sink = new Sink(_builder);
+        PathStroker.Stroke(path, stroke, matrix * toUnits, Tolerance, unitView, ref sink);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
     }
 
     private const double Tolerance = PathFlattener.DefaultTolerance * TileBuilder.UnitsPerPixel;
+
+    private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+
+    /// <summary>Gets a rectangle around the pixels of a stroke.</summary>
+    /// <param name="bounds">A rectangle around its path.</param>
+    /// <param name="stroke">The stroke.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <returns>The rectangle, which can be a little too large, because the outline has a tolerance.</returns>
+    public static RectF64 GetStrokeBounds(RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix)
+        => matrix.TransformBounds(bounds.Inflate(stroke.GetReach(hasCorners: true))).Inflate(2 * PathFlattener.DefaultTolerance);
 
     private bool TryBegin(RectF64 bounds, Rect32 view, out Point32 origin, out Matrix3x2F64 toUnits, out RectF64 unitView, out bool isTooLarge)
     {
@@ -96,7 +135,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         var isClipped = !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
         const double scale = TileBuilder.UnitsPerPixel;
         toUnits = new(scale, 0, 0, scale, -scale * origin.X, -scale * origin.Y);
-        unitView = isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : default;
+        unitView = isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : s_everything;
         _builder.Begin((int)columns, (int)rows, isClipped);
         return true;
     }

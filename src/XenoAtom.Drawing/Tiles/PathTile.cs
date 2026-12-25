@@ -37,7 +37,7 @@ internal enum TileFlags : ushort
 
 /// <summary>A tile of 16 × 16 pixels that an outline touches.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-internal readonly struct PathTile(int column, int row, int winding, TileFlags flags, int firstEdge, int edgeCount)
+internal readonly struct PathTile(int column, int row, int winding, TileFlags flags, int firstEdge, int edgeCount, TileBox box)
 {
     /// <summary>The place, counted in tiles from the origin of the shape.</summary>
     public readonly ushort Column = (ushort)column;
@@ -53,7 +53,28 @@ internal readonly struct PathTile(int column, int row, int winding, TileFlags fl
     /// <summary>The index of the first edge. With <see cref="TileFlags.HasCoverage"/>, the bytes are in the place of 32 edges.</summary>
     public readonly int FirstEdge = firstEdge;
 
-    public readonly int EdgeCount = edgeCount;
+    public readonly ushort EdgeCount = (ushort)edgeCount;
+
+    /// <summary>Nothing outside of these pixels is inside of the shape.</summary>
+    public readonly TileBox Box = box;
+}
+
+/// <summary>Some rows and columns of the pixels of a tile, in 16 bits: the first column, the first row, the last column and the last row.</summary>
+internal readonly struct TileBox(int left, int top, int lastColumn, int lastRow)
+{
+    /// <summary>Four bits for each number, from the lowest one.</summary>
+    public readonly ushort Value = (ushort)(left | (top << 4) | (lastColumn << 8) | (lastRow << 12));
+
+    /// <summary>Gets all pixels of a tile.</summary>
+    public static TileBox All => new(0, 0, TileBuilder.TileSize - 1, TileBuilder.TileSize - 1);
+
+    public int Left => Value & 15;
+
+    public int Top => (Value >> 4) & 15;
+
+    public int LastColumn => (Value >> 8) & 15;
+
+    public int LastRow => Value >> 12;
 }
 
 /// <summary>Tiles beside each other that are completely inside of the shape.</summary>

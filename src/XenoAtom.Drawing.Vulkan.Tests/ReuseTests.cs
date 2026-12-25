@@ -1,0 +1,269 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Tests that the data that stays on the GPU is right, whatever happens to the recordings that read it.</summary>
+[TestClass]
+public sealed class ReuseTests
+{
+    private const int Width = 160;
+    private const int Height = 120;
+
+    // The buffer has so little place that it changes after a few frames.
+    private const int MinCapacity = 1 << 10;
+    private const int MinAtlasCapacity = 1 << 9;
+
+    private static readonly GeometryPath[] s_paths = [.. Enumerable.Range(0, 30).Select(CreatePath)];
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ManyFrames_AreTheSameAsWithANewRenderer(bool hasDepth)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        var random = new RandomNumbers(1);
+        for (var frame = 0; frame < 60; frame++)
+        {
+            var picture = CreatePicture(random, frame);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            CheckSame(DrawAlone(target, picture), pixels, $"Frame {frame}");
+        }
+        Assert.AreNotEqual(0, renderer.AtlasCount);
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    public void RecordingSubmittedLate_ReadsItsOwnData(int framesOfAPicture)
+    {
+        // No shape comes back later, so the buffers and the textures keep their sizes and take turns, but not the ones that a recording waits
+        // for. The coverage of a picture is in the atlas from its second frame on.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        var random = new RandomNumbers(2);
+        var waiting = new List<(CommandBuffer Commands, Picture Picture)>();
+        Picture picture = null!;
+        for (var frame = 0; frame < 200 * framesOfAPicture; frame++)
+        {
+            if (frame % framesOfAPicture == 0)
+            {
+                picture = CreatePicture(random, frame, isAllNew: true);
+            }
+            if (frame % 20 == 0)
+            {
+                var commands = GpuTarget.Device.CreateCommandBuffer();
+                target.Record(commands, commands => renderer.Render(commands, target.Framebuffer, picture, default));
+                waiting.Add((commands, picture));
+            }
+            else
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            }
+        }
+
+        Assert.AreEqual(framesOfAPicture > 1, renderer.AtlasCount > 0);
+
+        // In another order, and twice.
+        waiting.Reverse();
+        foreach (var (commands, latePicture) in (ReadOnlySpan<(CommandBuffer, Picture)>)[.. waiting, .. waiting])
+        {
+            CheckSame(DrawAlone(target, latePicture), target.Submit<Vector4>(commands), "Late");
+        }
+        waiting.ForEach(item => item.Commands.Dispose());
+    }
+
+    [TestMethod]
+    public void DroppedRecording_LeavesItsData()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var dropped = GpuTarget.Device.CreateCommandBuffer();
+        var random = new RandomNumbers(3);
+        for (var frame = 0; frame < 30; frame++)
+        {
+            var picture = CreatePicture(random, frame);
+            target.Record(dropped, commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            dropped.Reset();
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+            CheckSame(DrawAlone(target, picture), pixels, $"Frame {frame}");
+        }
+    }
+
+    [TestMethod]
+    public void RendererDisposedBeforeTheSubmission_DrawsItsPicture()
+    {
+        using var target = new GpuTarget(Width, Height);
+        var picture = CreatePicture(new(4), 0);
+        using (var renderer = new VulkanRenderer(GpuTarget.Device))
+        {
+            target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, picture, default));
+        }
+        CheckSame(target.Submit<Vector4>(target.Commands), DrawAlone(target, picture), "Picture");
+    }
+
+    [TestMethod]
+    public void TilesOfTheAtlas_HaveTheCoverageOfTheirEdges()
+    {
+        // The first frame computes the coverage, the second one keeps it, and the third one reads it.
+        using var target = new GpuTarget(Width, Height);
+        for (var i = 0; i < s_paths.Length; i++)
+        {
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            var recorder = new PictureRecorder();
+            var fillRule = i % 2 == 0 ? FillRule.NonZero : FillRule.EvenOdd;
+            recorder.Fill(s_paths[i], fillRule, Colors.White, Matrix3x2F64.CreateTranslation(i * 0.13, i * 0.07));
+            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(0, renderer.AtlasCount);
+            for (var frame = 0; frame < 2; frame++)
+            {
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                Assert.AreNotEqual(0, renderer.AtlasCount);
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    Assert.AreEqual(expected[j].X, pixels[j].X, 0.51 / 255, $"Path {i}, frame {frame}, pixel {j % Width}, {j / Width}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PartOfThePicture_IsCutByItsClip()
+    {
+        // The tiles are the same with and without the clip, which hides most of them.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var path = s_paths[0].Transform(Matrix3x2F64.CreateScale(1.5));
+        var recorder = new PictureRecorder();
+        recorder.Fill(path, Colors.White);
+        var all = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        recorder.Clear();
+        using (recorder.Clip(new RectF64(40, 30, 71, 50)))
+        {
+            recorder.Fill(path, Colors.White);
+        }
+        var part = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        for (var i = 0; i < all.Length; i++)
+        {
+            var isVisible = new Rect32(40, 30, 71, 50).Contains(new Point32(i % Width, i / Width));
+            Assert.AreEqual(isVisible ? all[i] : default, part[i], $"Pixel {i % Width}, {i / Width}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Frames_AllocateNothing(bool isMoving)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        var recorder = new PictureRecorder();
+        var commands = target.Commands;
+
+        // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
+        // depends on the thread pool. It does everything while the pool is busy, so its lists are never larger than after that.
+        using (new BusyThreadPool())
+        {
+            DrawFrames(200);
+        }
+        DrawFrames(100);
+        Assert.AreEqual(0, DrawFrames(100));
+        GpuDevice.CheckMessages();
+
+        long DrawFrames(int count)
+        {
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            for (var frame = 0; frame < count; frame++)
+            {
+                recorder.Clear();
+                var matrix = isMoving ? Matrix3x2F64.CreateScale(1 + frame % 50 * 0.01) : Matrix3x2F64.CreateTranslation(frame % 50, 0);
+                for (var i = 0; i < s_paths.Length; i++)
+                {
+                    recorder.Fill(s_paths[i], Colors.Teal, matrix);
+                    recorder.Stroke(s_paths[i], new Stroke(2), Colors.Black, matrix);
+                    recorder.StrokeLine(new(0, i), new(100, i * 3), new Stroke(3) { Join = LineJoin.Round, Cap = LineCap.Round }, Colors.Red, matrix);
+                    recorder.FillRect(new(i, i, i + 20, i + 20), Colors.White, matrix);
+                }
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                renderer.Render(commands, target.Framebuffer, recorder, default);
+                commands.End();
+                GpuTarget.Device.Submit(commands).Wait();
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    // Keeps all threads of the thread pool busy until it is disposed: the pool starts others too slowly to get through all of these.
+    private sealed class BusyThreadPool : IDisposable
+    {
+        private readonly ManualResetEvent _isFree = new(false);
+
+        public BusyThreadPool()
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                ThreadPool.UnsafeQueueUserWorkItem(static isFree => isFree.WaitOne(), _isFree, preferLocal: false);
+            }
+        }
+
+        public void Dispose() => _isFree.Set();
+    }
+
+    // Shapes that come back in other frames, at other places, and some with a scale of their own.
+    private static Picture CreatePicture(RandomNumbers random, int frame, bool isAllNew = false)
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 8; i++)
+        {
+            var path = s_paths[(int)random.Next(0, s_paths.Length)];
+            var matrix = Matrix3x2F64.CreateScale(isAllNew ? 0.5 + frame * 0.001 : i % 4 == 0 ? 0.5 + frame * 0.02 : 0.5)
+                         * Matrix3x2F64.CreateTranslation(Math.Floor(random.Next(-20, Width)) + (i % 2) * 0.25, Math.Floor(random.Next(-20, Height)));
+            var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), i % 3 == 0 ? 1 : 0.5f);
+            if (i % 3 == 1)
+            {
+                recorder.Stroke(path, new Stroke(3) { Dashes = i == 4 ? [10, 5] : [] }, color, matrix);
+            }
+            else if (i == 5)
+            {
+                recorder.StrokeRect(new(10, 10, 80, 60), new Stroke(3) { Dashes = [10, 5] }, color, matrix);
+            }
+            else
+            {
+                recorder.Fill(path, color, matrix);
+            }
+        }
+        return recorder.Finish();
+    }
+
+    private static Vector4[] DrawAlone(GpuTarget target, Picture picture)
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+    }
+
+    // The coverage of tiles that come back has 8 bits, and a pixel can have several of them.
+    private static void CheckSame(Vector4[] expected, Vector4[] actual, string message)
+    {
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var difference = Vector4.Abs(expected[i] - actual[i]);
+            var error = Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
+            Assert.IsLessThanOrEqualTo(1.5 / 255, error, $"{message}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+        }
+    }
+
+    private static GeometryPath CreatePath(int seed)
+    {
+        var random = new RandomNumbers(seed);
+        var builder = new PathBuilder().MoveTo(Next());
+        for (var i = 0; i < 5; i++)
+        {
+            builder.QuadraticTo(Next(), Next());
+        }
+        return builder.Close().Build();
+
+        PointF64 Next() => new(random.Next(0, 100), random.Next(0, 100));
+    }
+}

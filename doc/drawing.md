@@ -1,6 +1,6 @@
 # Drawing: pictures and their recorder
 
-A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. A renderer draws it. There is one for the GPU, in development.
+A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. A renderer draws it: see [Drawing with the GPU](vulkan.md).
 
 ```csharp
 var recorder = new PictureRecorder();
@@ -46,7 +46,9 @@ Clips can be in each other, and then all of them count. A clip can have a matrix
 
 ## Pictures in pictures
 
-`Draw` puts a picture into another one, with a matrix. This is also how a renderer knows what stays the same: it keeps the data of a picture on the GPU, and draws it at another place without computing or copying it again. So make a picture of each part that stays the same and moves as one, such as the content of a list, and draw it into the picture of the frame.
+`Draw` puts a picture into another one, with a matrix. So a part that stays the same and moves as one, such as the content of a list, needs to be recorded only once.
+
+What a renderer keeps on the GPU are the paths, not the pictures. It finds them again if the `GeometryPath` objects are the same and have moved by whole pixels, whether the frame is recorded again or not. A picture that stays keeps its paths, so this comes by itself.
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
 
@@ -63,5 +65,6 @@ Nothing throws because of what is drawn, so that a wrong number in a file or in 
 - A shape with a number that is infinite or `NaN`, in its points, its stroke, its color or its matrix, is not drawn.
 - An empty rectangle, a stroke without a width and a color without alpha are not drawn. A line without a length has its caps, if they are round or square.
 - Nothing is visible through a clip that is empty or not finite.
+- A path or a stroke with more than 4 million edges in the view is not drawn. Its curves count as the short lines that they become, and a line counts again for each square of 16 × 16 pixels that it enters. A stroke with very short dashes along a very long path can get there.
 
 A missing argument, such as a path that is `null`, throws an `ArgumentNullException`.

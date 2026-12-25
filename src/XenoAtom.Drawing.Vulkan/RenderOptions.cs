@@ -26,4 +26,14 @@ public readonly struct RenderOptions
             _hasTransform = true;
         }
     }
+
+    /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
+    public BlendSpace BlendSpace { get; init; }
+
+    /// <summary>
+    /// Gets whether the picture is first drawn into a target of the renderer with 16-bit floats, and converted once at its end. A target with 8
+    /// bits rounds after each draw, which can be seen when many shapes that are almost transparent lie on top of each other. This way is
+    /// precise, but it takes 12 bytes more for each pixel, and more time. By default, the renderer only takes it if it has to.
+    /// </summary>
+    public bool IsPrecise { get; init; }
 }

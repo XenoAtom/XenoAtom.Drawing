@@ -1,0 +1,95 @@
+# Drawing with the GPU
+
+`XenoAtom.Drawing.Vulkan` draws a `Picture` with Vulkan. [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) gives the device, the window and the command buffers, and a `VulkanRenderer` records the commands for the picture. See [Drawing](drawing.md) for how to make one.
+
+```csharp
+using var manager = GraphicsManager.Create();
+using var device = manager.GetBestAdapter().CreateDevice();
+using var swapchain = device.CreateSwapchain(new SwapchainDescription(source, 1280, 720, PixelFormat.R32_Float, true) { ColorSrgb = true });
+using var commands = device.CreateCommandBuffer();
+using var renderer = new VulkanRenderer(device);
+var recorder = new PictureRecorder();
+
+// For each frame
+if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+{
+    recorder.Clear();
+    DrawFrame(recorder);
+
+    commands.Begin();
+    commands.SetFramebuffer(swapchain.Framebuffer);
+    commands.ClearColorTarget(0, RgbaFloat.White);
+    renderer.Render(commands, swapchain.Framebuffer, recorder, new RenderOptions { Transform = Matrix3x2F64.CreateScale(scaleOfTheScreen) });
+    commands.End();
+    device.Submit(commands, swapchain);
+    swapchain.Present();
+}
+```
+
+`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. It draws over what the framebuffer has. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that.
+
+A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
+
+## Three things that make it fast
+
+1. **A depth target.** The example asks the swapchain for one with `PixelFormat.R32_Float`. The picture is the same without it, but with it the GPU skips everything that lies below an opaque shape. That can halve its time or better. The renderer clears it and nobody else needs its content.
+2. **A color target with sRGB.** The example asks for it with `ColorSrgb`. See [the formats](#colors-and-formats) for what happens otherwise.
+3. **Objects that stay.** Keep the renderer, and keep each `GeometryPath` that you draw again. See below.
+
+## What stays on the GPU
+
+The renderer cuts each path and each stroke into tiles of 16 × 16 pixels, and keeps them on the GPU. If a later frame draws the same `GeometryPath` object, it finds them, as long as only this has changed:
+
+- the color, the clip, and what is drawn before and after it,
+- the place, **by whole pixels**. A list that scrolls by 7 pixels needs nothing new. If it scrolls by 7.3 pixels, all its paths are cut again, so round the scroll position to pixels of the screen.
+
+Another scale, another rotation, another stroke, or another path object with the same points gives new tiles.
+
+It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
+
+The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
+
+If a frame has many new paths, threads of the thread pool help to cut them.
+
+## Recordings
+
+`Render` only records commands. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
+
+One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
+
+## Colors and formats
+
+Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, take `new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }`. Thin dark text and lines on a white ground look lighter in linear light, and bright ones on a dark ground stronger.
+
+| Format of the target | What it gets | Linear light | Numbers of sRGB |
+| :--- | :--- | :--- | :--- |
+| `R8_G8_B8_A8_UNorm_SRgb`, `B8_G8_R8_A8_UNorm_SRgb` | sRGB | **direct** | converted |
+| `R8_G8_B8_A8_UNorm`, `B8_G8_R8_A8_UNorm`, `R10_G10_B10_A2_UNorm`, `R16_G16_B16_A16_UNorm`, `R5_G6_B5_UNorm` | sRGB | converted | **direct** |
+| `R16_G16_B16_A16_Float`, `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted |
+
+*Converted* means that the GPU cannot mix like this in the target. Then the picture is drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. In a target without sRGB, the finished picture is then mixed with what was there before in the numbers of sRGB, so draw an opaque background as the first shape of the picture.
+
+A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
+
+**What 8 bits cost.** A target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `new RenderOptions { IsPrecise = true }` takes the way through 16-bit floats for every target, and gives 240 or 241.
+
+Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets get the nearest color that they have: each number is clipped to the range from 0 to 1 before it is mixed.
+
+## The quality of the edges
+
+An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the exact area of the shape in it, up to half a step of 8 bits, with these exceptions:
+
+- Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.
+- Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
+- Where the edge of a shape and the edge of a rounded or turned clip meet in one pixel, 16 samples decide. A clip that is a straight rectangle is exact.
+
+Two shapes that share an edge are blended one after the other, as in every renderer that does not keep samples: a little of the background shines through between them. Draw one shape a little below the other, or put both into one path.
+
+## Limits
+
+Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has two limits of its own:
+
+- What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
+- A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
+
+A framebuffer has one color target with one sample per pixel. Others throw an `ArgumentException`.

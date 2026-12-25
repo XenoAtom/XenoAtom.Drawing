@@ -3,9 +3,25 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Vulkan;
+
+/// <summary>The push constants of a draw call.</summary>
+/// <param name="pixelToClipX">2 divided by the width of the target.</param>
+/// <param name="pixelToClipY">2 divided by the height of the target.</param>
+/// <param name="depthScale">The distance between the depths of two draws, or 0 if nothing is hidden by its depth.</param>
+/// <param name="lastInstance">The number of the last instance, because opaque ones are drawn from the last to the first one.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuConstants(float pixelToClipX, float pixelToClipY, float depthScale, int lastInstance)
+{
+    public readonly float PixelToClipX = pixelToClipX;
+    public readonly float PixelToClipY = pixelToClipY;
+    public readonly float DepthScale = depthScale;
+    public readonly int LastInstance = lastInstance;
+}
 
 /// <summary>What an instance draws. The shaders have the same numbers.</summary>
 internal enum GpuInstanceKind : uint
@@ -18,22 +34,53 @@ internal enum GpuInstanceKind : uint
 
     /// <summary>A tile with the coverage of its pixels.</summary>
     Coverage = 2,
+
+    /// <summary>A tile whose coverage is in the atlas.</summary>
+    Atlas = 3,
+
+    /// <summary>A formula, in a rectangle of whole pixels.</summary>
+    Shape = 4,
+
+    /// <summary>A formula whose sides are not horizontal and vertical.</summary>
+    TurnedShape = 5,
+}
+
+/// <summary>A tile whose coverage the GPU computes and keeps in the atlas.</summary>
+/// <param name="data">The <see cref="GpuInstance.Data"/> of the tile.</param>
+/// <param name="first">Its first edge.</param>
+/// <param name="slot">Its place in the atlas.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuAtlasTile(uint data, uint first, uint slot)
+{
+    public readonly uint Data = data;
+    public readonly uint First = first;
+    public readonly uint Slot = slot;
+    public readonly uint Reserved;
 }
 
 /// <summary>A quad: a rectangle, a tile or a shape.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuInstance
 {
+    private const uint FlagEvenOdd = 2;
+    private const uint FlagBox = 4;
+
+    // The coverage of a single edge is as fast as a texture.
+    private const int MinAtlasEdges = 2;
+
     /// <summary>The largest number of draws in a frame.</summary>
     public const int MaxDraws = 1 << 24;
 
     /// <summary>The upper left corner in pixels from the origin of the draw: x, and y in the upper 16 bits.</summary>
     public readonly uint Place;
 
-    /// <summary>The size of a rectangle, or of a tile the winding number (16 bits), the number of edges (8) and the flags (8).</summary>
+    /// <summary>
+    /// The size of a rectangle. For a tile, its winding number, or its <see cref="TileBox"/> if that is 0 (16 bits), the number of edges (8) and the
+    /// flags (8). For a tile in the atlas, its box and its slot (16 bits each).
+    /// </summary>
     public readonly uint Data;
 
-    /// <summary>The first edge.</summary>
+    /// <summary>The first edge, or the shape.</summary>
     public readonly uint First;
 
     /// <summary>The draw (24 bits) and the kind (8).</summary>
@@ -47,18 +94,70 @@ internal readonly struct GpuInstance
         Draw = draw;
     }
 
+    /// <summary>Copies instances of a cache into a frame.</summary>
+    /// <param name="source">The instances.</param>
+    /// <param name="destination">Where they go. It has a place for each of them.</param>
+    /// <param name="firstEdge">What is added to their first edges.</param>
+    /// <param name="draw">Their draw.</param>
+    public static void PlaceAll(ReadOnlySpan<GpuInstance> source, Span<GpuInstance> destination, int firstEdge, int draw)
+    {
+        var from = MemoryMarshal.Cast<GpuInstance, Vector128<uint>>(source);
+        var to = MemoryMarshal.Cast<GpuInstance, Vector128<uint>>(destination)[..from.Length];
+        var added = Vector128.Create(0, 0, (uint)firstEdge, (uint)draw);
+        for (var i = 0; i < from.Length; i++)
+        {
+            to[i] = from[i] + added;
+        }
+    }
+
+    /// <summary>Copies the tiles of a cache that touch some pixels into a frame.</summary>
+    /// <returns>The number of tiles.</returns>
+    /// <param name="source">The tiles.</param>
+    /// <param name="destination">Where they go. It has a place for each of them.</param>
+    /// <param name="firstEdge">What is added to their first edges.</param>
+    /// <param name="draw">Their draw.</param>
+    /// <param name="visible">The pixels, counted from the origin of the draw.</param>
+    public static int PlaceVisible(ReadOnlySpan<GpuInstance> source, Span<GpuInstance> destination, int firstEdge, int draw, Rect32 visible)
+    {
+        destination = destination[..source.Length];
+        var added = Vector128.Create(0, 0, (uint)firstEdge, (uint)draw);
+        var count = 0;
+        foreach (ref readonly var instance in source)
+        {
+            int x = (int)(instance.Place & 0xFFFF), y = (int)(instance.Place >> 16);
+            if (x < visible.Right && y < visible.Bottom && x + TileBuilder.TileSize > visible.Left && y + TileBuilder.TileSize > visible.Top)
+            {
+                Unsafe.As<GpuInstance, Vector128<uint>>(ref destination[count++]) = Unsafe.As<GpuInstance, Vector128<uint>>(ref Unsafe.AsRef(in instance)) + added;
+            }
+        }
+        return count;
+    }
+
     public static GpuInstance CreateSolid(int x, int y, int width, int height, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), 0, (uint)draw);
+
+    public static GpuInstance CreateShape(int x, int y, int width, int height, int shape, bool isTurned, int draw)
+        => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
+
+    /// <summary>Gets whether this is a tile that takes the GPU so long that its coverage is worth a place in the atlas.</summary>
+    public bool IsWorthAtlas => Draw >> 24 == (uint)GpuInstanceKind.Edges && ((Data >> 24 & (uint)TileFlags.MayOverlap) != 0 || (Data >> 16 & 0xFF) >= MinAtlasEdges);
+
+    /// <summary>Creates the same tile, but with its coverage in the atlas.</summary>
+    public GpuInstance WithSlot(int slot)
+    {
+        var box = (Data >> 24 & FlagBox) != 0 ? Data & 0xFFFF : TileBox.All.Value;
+        return new(Place, box | ((uint)slot << 16), 0, (uint)GpuInstanceKind.Atlas << 24);
+    }
 
     public static GpuInstance CreateTile(in PathTile tile, FillRule fillRule, int firstEdge, int draw)
     {
         const int size = TileBuilder.TileSize;
         var hasCoverage = (tile.Flags & TileFlags.HasCoverage) != 0;
-        var flags = (uint)(tile.Flags & TileFlags.MayOverlap) | (fillRule == FillRule.EvenOdd ? 2u : 0);
+        var flags = (uint)(tile.Flags & TileFlags.MayOverlap) | (fillRule == FillRule.EvenOdd ? FlagEvenOdd : 0) | (tile.Winding == 0 ? FlagBox : 0);
         var kind = hasCoverage ? GpuInstanceKind.Coverage : GpuInstanceKind.Edges;
         return new(
             (uint)tile.Column * size | ((uint)tile.Row * size << 16),
-            (ushort)tile.Winding | ((uint)tile.EdgeCount << 16) | (flags << 24),
+            (tile.Winding == 0 ? tile.Box.Value : (ushort)tile.Winding) | ((uint)tile.EdgeCount << 16) | (flags << 24),
             (uint)(firstEdge + tile.FirstEdge),
             (uint)draw | ((uint)kind << 24));
     }
@@ -78,11 +177,60 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip)
 }
 
 /// <summary>A clip in pixels.</summary>
+/// <param name="rect">Nothing outside is visible.</param>
+/// <param name="solid">Whole pixels in which the clip hides nothing.</param>
+/// <param name="shape">The first <see cref="GpuShape"/> that hides something too, or <see cref="GpuShape.None"/>.</param>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly struct GpuClip(RectF64 rect)
+internal readonly struct GpuClip(RectF64 rect, Rect32 solid, uint shape)
 {
     public readonly float Left = (float)rect.Left;
     public readonly float Top = (float)rect.Top;
     public readonly float Right = (float)rect.Right;
     public readonly float Bottom = (float)rect.Bottom;
+    public readonly int SolidLeft = solid.Left;
+    public readonly int SolidTop = solid.Top;
+    public readonly int SolidRight = solid.Right;
+    public readonly int SolidBottom = solid.Bottom;
+    public readonly uint Shape = shape;
+    public readonly uint Reserved0;
+    public readonly uint Reserved1;
+    public readonly uint Reserved2;
+}
+
+/// <summary>A rounded rectangle around the origin of its own space, without a smaller one in it.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuShape
+{
+    public const uint None = uint.MaxValue;
+
+    /// <summary>From pixels to the space of the shape: the two columns.</summary>
+    public Vector4 Matrix;
+
+    /// <summary>What the matrix adds.</summary>
+    public Vector2 Offset;
+
+    public Vector2 HalfSize;
+
+    /// <summary>The radii of the corners: top left, top right, bottom right, bottom left.</summary>
+    public Vector4 RadiusX;
+
+    /// <inheritdoc cref="RadiusX"/>
+    public Vector4 RadiusY;
+
+    /// <summary>Not above 0 if there is no smaller one.</summary>
+    public Vector2 InnerHalfSize;
+
+    /// <summary>How much smaller the radii of the inner one are.</summary>
+    public Vector2 Inset;
+
+    /// <summary>The pixel from which the matrix counts.</summary>
+    public int X;
+
+    /// <inheritdoc cref="X"/>
+    public int Y;
+
+    /// <summary>For a clip, the shape around it that hides something too.</summary>
+    public uint Next;
+
+    public uint Reserved;
 }

@@ -8,3 +8,4 @@ This project is in development. Each library adds its page here.
 - [Images](images.md): bitmaps, PNG and JPEG, color profiles and other formats, in `XenoAtom.Drawing`.
 - [Text](text.md): paragraphs with styles, lines, carets and selections, and fonts, in `XenoAtom.Drawing.Text`.
 - [Drawing](drawing.md): pictures and their recorder, in `XenoAtom.Drawing`.
+- [Drawing with the GPU](vulkan.md): what draws a picture, what it keeps, colors and formats, in `XenoAtom.Drawing.Vulkan`.

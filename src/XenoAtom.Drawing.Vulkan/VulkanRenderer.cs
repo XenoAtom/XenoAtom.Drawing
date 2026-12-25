@@ -10,37 +10,103 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Vulkan;
 
 /// <summary>Draws pictures with a <see cref="GraphicsDevice"/>.</summary>
+/// <remarks>
+/// <para>
+/// Keep one renderer for all frames, and the <see cref="GeometryPath"/> and <see cref="Picture"/> objects too: what a frame draws again is still
+/// on the GPU, also at another place if it moved by whole pixels. One thread at a time can use a renderer. For many new paths, it takes
+/// threads of the thread pool to help.
+/// </para>
+/// <para>
+/// Give the framebuffer a depth target. It is not needed for a right picture, but with it the GPU skips what opaque shapes hide, which can
+/// halve its time. The renderer clears it.
+/// </para>
+/// <para>
+/// The color target has a format with sRGB, such as <see cref="PixelFormat.B8_G8_R8_A8_UNorm_SRgb"/>, or one with floats, which get linear
+/// light. Other formats with 8, 10 or 16 bits, such as <see cref="PixelFormat.B8_G8_R8_A8_UNorm"/>, get the numbers of sRGB. Because the GPU
+/// cannot blend these in linear light, the picture is first drawn into another target, unless <see cref="RenderOptions.BlendSpace"/> says
+/// that the numbers themselves are mixed.
+/// </para>
+/// </remarks>
 public sealed class VulkanRenderer : IDisposable
 {
+    // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
+    private const int MaxKeptEdges = 1 << 23;
+
+    // To fill an atlas again costs time, so it does not happen in each frame.
+    private const int MinFramesOfAtlas = 60;
+
     private readonly GraphicsDevice _device;
-    private readonly FrameBuilder _frame = new(new());
-    private readonly Shader _vertexShader;
-    private readonly Shader _fragmentShader;
+    private readonly TileCache _cache = new(new TileBatch());
+    private readonly FrameBuilder _frame;
+    private readonly EdgeStore _edges;
+    private readonly AtlasStore? _atlas;
+    private readonly Texture _noAtlas;
+    private readonly Shader[] _shapeShaders;
+    private readonly Shader[] _solidShaders;
+    private readonly Shader[] _convertShaders;
     private readonly ResourceLayout _layout;
-    private readonly Dictionary<OutputDescription, Pipeline> _pipelines = [];
+    private readonly ResourceLayout _convertLayout;
+    private readonly Dictionary<OutputDescription, Pipelines> _pipelines = [];
+    private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
+    private readonly WorkingTargets _targets;
+    private readonly int _maxEdges;
+    private readonly int _minAtlasCapacity;
+    private int _lastNewEdges;
+    private int _framesOfAtlas;
+    private bool _hasFailed;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device.</param>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
-    public VulkanRenderer(GraphicsDevice device)
+    public VulkanRenderer(GraphicsDevice device) : this(device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity)
+    {
+    }
+
+    /// <summary>Creates a renderer for a test, with little place for edges and for tiles.</summary>
+    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
-        _vertexShader = device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert));
-        _fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag));
+        var maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
+        _maxEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
+        _frame = new(_cache, maxBufferSize);
+        _edges = new(device, minEdgeCapacity);
+        _minAtlasCapacity = minAtlasCapacity;
+        _atlas = AtlasStore.IsSupported(device) ? new(device, minAtlasCapacity) : null;
+        _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
+        _noAtlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled));
+        _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
+        _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
+        _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
+        _targets = new(device);
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
+            new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+        _convertLayout = device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+
+        Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => device.CreateShader(new ShaderDescription(stage, code));
     }
 
+    /// <summary>Gets the number of tiles in the atlas.</summary>
+    internal int AtlasCount => _cache.AtlasCount;
+
     /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
+    /// <remarks>
+    /// The command buffer can be submitted later, more than once, or never. Afterwards it has the framebuffer, with the viewport and the
+    /// scissor of all its pixels, but another pipeline and other resources than before.
+    /// </remarks>
     /// <param name="commands">The command buffer, which is recording.</param>
     /// <param name="framebuffer">Where to draw.</param>
     /// <param name="picture">What to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
+    /// </exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -48,11 +114,15 @@ public sealed class VulkanRenderer : IDisposable
     }
 
     /// <summary>Records the commands that draw what is in a recorder, over what is in a framebuffer.</summary>
+    /// <inheritdoc cref="Render(CommandBuffer, Framebuffer, Picture, in RenderOptions)" path="/remarks" />
     /// <param name="commands">The command buffer, which is recording.</param>
     /// <param name="framebuffer">Where to draw.</param>
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
+    /// </exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
@@ -62,52 +132,230 @@ public sealed class VulkanRenderer : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        foreach (var pipeline in _pipelines.Values)
+        foreach (var pipelines in _pipelines.Values)
+        {
+            pipelines.Solid?.Dispose();
+            pipelines.Shape.Dispose();
+        }
+        _pipelines.Clear();
+        foreach (var pipeline in _convertPipelines.Values)
         {
             pipeline.Dispose();
         }
-        _pipelines.Clear();
+        _convertPipelines.Clear();
+        _targets.Dispose();
+        _edges.Dispose();
+        _atlas?.Dispose();
+        _noAtlas.Dispose();
         _layout.Dispose();
-        _fragmentShader.Dispose();
-        _vertexShader.Dispose();
+        _convertLayout.Dispose();
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, .. _convertShaders])
+        {
+            shader.Dispose();
+        }
     }
 
     private void Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
-        _frame.Build(content, options.Transform, new(0, 0, (int)framebuffer.Width, (int)framebuffer.Height));
-        if (_frame.Instances.Count == 0)
+        var target = framebuffer.OutputDescription;
+        if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
+        {
+            throw new ArgumentException("The framebuffer needs one color target with one sample for each pixel.", nameof(framebuffer));
+        }
+        if (!TargetPlan.TryCreate(target.ColorAttachments[0].Format, options, out var plan))
+        {
+            throw new ArgumentException($"The format {target.ColorAttachments[0].Format} of the color target is not supported.", nameof(framebuffer));
+        }
+
+        // The working target always has a depth, because it makes a frame faster.
+        var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
+        var output = workingTarget?.Framebuffer.OutputDescription ?? target;
+        var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
+        var (depthScale, maxDraws) = output.DepthAttachment switch
+        {
+            null => (0, 0),
+            { Format: PixelFormat.R16_UNorm } => (1f / ushort.MaxValue, ushort.MaxValue - 1),
+            _ => (1f / GpuInstance.MaxDraws, GpuInstance.MaxDraws / 2),
+        };
+
+        // After an exception, nobody knows what is on the GPU.
+        var hasFailed = _hasFailed;
+        _hasFailed = true;
+        if (hasFailed)
+        {
+            ForgetTiles();
+        }
+        MakeRoomForEdges();
+        MakeRoomInAtlas();
+        Build(content, options.Transform, hasDepth: maxDraws > 0);
+        if (_frame.Draws.Count > maxDraws && maxDraws > 0)
+        {
+            // Two draws would have the same depth.
+            depthScale = 0;
+            Build(content, options.Transform, hasDepth: false);
+        }
+        if (_cache.EdgeCount + (long)_cache.NewEdges.Length > _maxEdges)
+        {
+            // All others must leave.
+            ForgetTiles();
+            Build(content, options.Transform, hasDepth: depthScale > 0);
+        }
+        UploadEdges();
+        if (_frame.Draws.Count > 0)
+        {
+            _edges.AddReader(commands.CurrentRecording);
+            _atlas?.AddReader(commands.CurrentRecording);
+            if (workingTarget is null)
+            {
+                Draw(commands, framebuffer, depthScale);
+            }
+            else
+            {
+                commands.SetFramebuffer(workingTarget.Framebuffer);
+                commands.ClearColorTarget(0, default);
+                Draw(commands, workingTarget.Framebuffer, depthScale);
+                Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion);
+            }
+        }
+        _hasFailed = false;
+
+        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped);
+    }
+
+    // Before a frame, while no instance of it has the place of an edge.
+    private void MakeRoomForEdges()
+    {
+        if (_cache.BeginFrame() || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
+        {
+            var copies = _cache.Compact(MaxKeptEdges);
+            var count = (long)_cache.EdgeCount + _lastNewEdges;
+            _edges.Replace((int)Math.Min(Math.Max(count, Math.Min(count * 4, MaxKeptEdges)), _maxEdges), copies);
+        }
+    }
+
+    // Starts again with a free atlas when there were too few slots, if a larger one is possible, or if many of them belong to tiles that nobody
+    // draws any more.
+    private void MakeRoomInAtlas()
+    {
+        _framesOfAtlas++;
+        if (_atlas is null || !_cache.IsAtlasFull)
         {
             return;
         }
+        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, _minAtlasCapacity, AtlasStore.MaxCapacity);
+        var isMostlyOld = _cache.AtlasCount - _cache.AtlasInUse > _cache.AtlasCapacity / 4;
+        if (capacity > _cache.AtlasCapacity || (isMostlyOld && _framesOfAtlas >= MinFramesOfAtlas))
+        {
+            _atlas.Replace(capacity);
+            _cache.ResetAtlas(capacity);
+            _framesOfAtlas = 0;
+        }
+    }
 
+    private void ForgetTiles()
+    {
+        _cache.Clear();
+        _edges.Replace(_edges.Capacity, []);
+        _atlas?.Replace(_cache.AtlasCapacity);
+    }
+
+    private void UploadEdges()
+    {
+        var newEdges = _cache.NewEdges;
+        var count = _cache.EdgeCount + newEdges.Length;
+        if (count > _edges.Capacity)
+        {
+            // The instances of this frame have the places of the edges, so all of them stay where they are.
+            _edges.Replace(count, _cache.EdgeCount == 0 ? [] : [new(0, 0, _cache.EdgeCount)]);
+        }
+        _edges.Upload(_cache.EdgeCount, newEdges);
+        _lastNewEdges = newEdges.Length;
+        _cache.OnUploaded();
+        if (!_cache.NewAtlasTiles.IsEmpty)
+        {
+            _atlas!.Write(_cache.NewAtlasTiles, _edges);
+            _cache.OnAtlasWritten();
+        }
+    }
+
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale)
+    {
+        var output = framebuffer.OutputDescription;
+        var pipelines = GetPipelines(output);
+        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
         commands.SetFullScissorRects();
-        commands.SetPipeline(GetPipeline(framebuffer.OutputDescription));
-        commands.PushConstant(ShaderStages.Vertex, new Vector2(2f / framebuffer.Width, 2f / framebuffer.Height));
-        commands.SetGraphicsResources(0,
-            commands.WriteTransient(_frame.Instances.AsSpan()),
-            commands.WriteTransient(_frame.Draws.AsSpan()),
-            commands.WriteTransient(_frame.Clips.AsSpan()),
-            commands.WriteTransient(_frame.Edges.IsEmpty ? [default] : _frame.Edges));
-        commands.Draw(4, (uint)_frame.Instances.Count, 0, 0);
+        if (output.DepthAttachment is not null)
+        {
+            commands.ClearDepthStencil(0);
+        }
+        if (_frame.Solids.Count > 0)
+        {
+            DrawInstances(pipelines.Solid!, _frame.Solids.AsSpan());
+        }
+        if (_frame.Instances.Count > 0)
+        {
+            DrawInstances(pipelines.Shape, _frame.Instances.AsSpan());
+        }
+
+        void DrawInstances(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances)
+        {
+            commands.SetPipeline(pipeline);
+            commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, instances.Length - 1));
+            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas);
+            commands.Draw(4, (uint)instances.Length, 0, 0);
+        }
+
+        // A buffer cannot be empty.
+        TransientBufferRange Write<T>(ReadOnlySpan<T> values) where T : unmanaged => commands.WriteTransient(values.IsEmpty ? [default] : values);
     }
 
-    private Pipeline GetPipeline(OutputDescription output)
+    // Blends a whole picture over what is in its target.
+    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion)
     {
-        ref var pipeline = ref CollectionsMarshal.GetValueRefOrAddDefault(_pipelines, output, out _);
-        return pipeline ??= _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-            BlendStateDescription.SinglePremultipliedAlphaBlend,
-            DepthStencilStateDescription.Disabled,
-            RasterizerStateDescription.CullNone,
-            PrimitiveTopology.TriangleStrip,
-            new ShaderSetDescription([], [_vertexShader, _fragmentShader]),
-            _layout,
-            output)
+        ref var pipeline = ref CollectionsMarshal.GetValueRefOrAddDefault(_convertPipelines, framebuffer.OutputDescription, out var exists);
+        if (!exists)
         {
-            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<Vector2>())],
+            pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                new ShaderSetDescription([], _convertShaders), _convertLayout, framebuffer.OutputDescription)
+            {
+                PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
+            });
+        }
+        commands.SetFramebuffer(framebuffer);
+        commands.SetFullViewports();
+        commands.SetFullScissorRects();
+        commands.SetPipeline(pipeline!);
+        commands.PushConstant(ShaderStages.Fragment, (int)conversion);
+        commands.SetGraphicsResources(0, source);
+        commands.Draw(4, 1, 0, 0);
+    }
+
+    private Pipelines GetPipelines(OutputDescription output)
+    {
+        ref var pipelines = ref CollectionsMarshal.GetValueRefOrAddDefault(_pipelines, output, out var exists);
+        if (!exists)
+        {
+            // What comes later has a larger depth. A shape does not blend its edges over its own inside.
+            var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
+            var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
+            var hasDepth = output.DepthAttachment is not null;
+            pipelines = new(
+                hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders) : null,
+                CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders));
+        }
+        return pipelines;
+
+        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), _layout, output)
+        {
+            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
     }
+
+    private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape);
 }

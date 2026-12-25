@@ -1,0 +1,142 @@
+using System.Runtime.CompilerServices;
+using SkiaSharp;
+
+namespace XenoAtom.Drawing.Benchmarks.Scenes;
+
+/// <summary>Draws a scene with Skia. The paths are converted once, and then belong to Skia too.</summary>
+internal sealed class SkiaCanvas : SceneCanvas
+{
+    private readonly ConditionalWeakTable<GeometryPath, SKPath> _paths = [];
+    private readonly SKPaint _fill = new() { IsAntialias = true };
+    private readonly SKPaint _stroke = new() { IsAntialias = true, IsStroke = true };
+    private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
+    private SKMatrix _root = SKMatrix.Identity;
+
+    public SKCanvas Canvas { get; private set; } = null!;
+
+    /// <summary>Changes what the next calls draw to.</summary>
+    public void Begin(SKCanvas canvas, in Matrix3x2F64 matrix)
+    {
+        Canvas = canvas;
+        _root = ToSkia(matrix);
+    }
+
+    public override void FillRect(RectF64 rect, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _fill.Color = color.Skia;
+        Canvas.DrawRect(ToSkia(rect), _fill);
+    }
+
+    public override void FillRoundedRect(RectF64 rect, double radius, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _fill.Color = color.Skia;
+        Canvas.DrawRoundRect(ToSkia(rect), (float)radius, (float)radius, _fill);
+    }
+
+    public override void StrokeRoundedRect(RectF64 rect, double radius, double width, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _stroke.Color = color.Skia;
+        _stroke.StrokeWidth = (float)width;
+        Canvas.DrawRoundRect(ToSkia(rect), (float)radius, (float)radius, _stroke);
+    }
+
+    public override void FillEllipse(RectF64 bounds, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _fill.Color = color.Skia;
+        Canvas.DrawOval(ToSkia(bounds), _fill);
+    }
+
+    public override void StrokeLine(PointF64 from, PointF64 to, double width, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _stroke.Color = color.Skia;
+        _stroke.StrokeWidth = (float)width;
+        Canvas.DrawLine((float)from.X, (float)from.Y, (float)to.X, (float)to.Y, _stroke);
+    }
+
+    public override void Fill(GeometryPath path, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _fill.Color = color.Skia;
+        Canvas.DrawPath(GetPath(path), _fill);
+    }
+
+    public override void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        _roundStroke.Color = color.Skia;
+        _roundStroke.StrokeWidth = (float)width;
+        Canvas.DrawPath(GetPath(path), _roundStroke);
+    }
+
+    public override void Draw(object picture, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.DrawPicture((SKPicture)picture);
+    }
+
+    public override void BeginClip(RectF64 rect, double radius)
+    {
+        Canvas.Save();
+        Canvas.SetMatrix(_root);
+        using var roundRect = new SKRoundRect(ToSkia(rect), (float)radius);
+        Canvas.ClipRoundRect(roundRect, SKClipOperation.Intersect, true);
+    }
+
+    public override void EndClip() => Canvas.Restore();
+
+    public override object CreatePicture(Action<SceneCanvas> draw)
+    {
+        var (canvas, root) = (Canvas, _root);
+        using var recorder = new SKPictureRecorder();
+        Begin(recorder.BeginRecording(new SKRect(-1e6f, -1e6f, 1e6f, 1e6f)), Matrix3x2F64.Identity);
+        draw(this);
+        (Canvas, _root) = (canvas, root);
+        return recorder.EndRecording();
+    }
+
+    private void SetMatrix(in Matrix3x2F64 matrix) => Canvas.SetMatrix(SKMatrix.Concat(_root, ToSkia(matrix)));
+
+    private SKPath GetPath(GeometryPath path) => _paths.GetValue(path, static path =>
+    {
+        using var builder = new SKPathBuilder();
+        var points = path.Points;
+        foreach (var verb in path.Verbs)
+        {
+            switch (verb)
+            {
+                case PathVerb.Move:
+                    builder.MoveTo(ToSkia(points[0]));
+                    points = points[1..];
+                    break;
+                case PathVerb.Line:
+                    builder.LineTo(ToSkia(points[0]));
+                    points = points[1..];
+                    break;
+                case PathVerb.Quadratic:
+                    builder.QuadTo(ToSkia(points[0]), ToSkia(points[1]));
+                    points = points[2..];
+                    break;
+                case PathVerb.Cubic:
+                    builder.CubicTo(ToSkia(points[0]), ToSkia(points[1]), ToSkia(points[2]));
+                    points = points[3..];
+                    break;
+                default:
+                    builder.Close();
+                    break;
+            }
+        }
+        return builder.Detach();
+    });
+
+    private static SKPoint ToSkia(PointF64 point) => new((float)point.X, (float)point.Y);
+
+    private static SKRect ToSkia(RectF64 rect) => new((float)rect.Left, (float)rect.Top, (float)rect.Right, (float)rect.Bottom);
+
+    private static SKMatrix ToSkia(in Matrix3x2F64 matrix)
+        => new((float)matrix.M11, (float)matrix.M21, (float)matrix.M31, (float)matrix.M12, (float)matrix.M22, (float)matrix.M32, 0, 0, 1);
+}

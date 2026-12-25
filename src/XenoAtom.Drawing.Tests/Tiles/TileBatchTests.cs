@@ -1,0 +1,186 @@
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Tiles;
+
+/// <summary>Compares the tiles of a batch, which has several threads, with the ones that a tiler makes one after the other.</summary>
+[TestClass]
+public sealed class TileBatchTests
+{
+    private static readonly Rect32 s_view = new(0, 0, 400, 300);
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(7)]
+    public void ManyRuns_GiveTheTilesOfATiler(int helperCount)
+    {
+        var random = new RandomNumbers(1);
+        var paths = Enumerable.Range(0, 100).Select(_ => CreatePath(random)).ToArray();
+        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, helperCount, costPerHelper: 1);
+        var tiler = new PathTiler();
+        var expected = new TileList();
+        for (var run = 0; run < 300; run++)
+        {
+            // From one shape to hundreds, so that the threads are also late, or have nothing to do.
+            var items = new List<(GeometryPath Path, FillRule FillRule, Stroke? Stroke, Matrix3x2F64 Matrix)>();
+            for (var i = random.NextInt(run % 3 == 0 ? 300 : 5); i >= 0; i--)
+            {
+                Stroke? stroke = random.NextInt(3) == 0 ? new Stroke(random.Next(0.5, 10)) { Join = LineJoin.Round } : null;
+                items.Add((paths[random.NextInt(paths.Length)], (FillRule)random.NextInt(2), stroke, Matrix3x2F64.CreateScale(random.Next(0.1, 4))));
+                Assert.AreEqual(items.Count - 1, batch.Add(items[^1].Path, items[^1].FillRule, stroke, items[^1].Matrix, s_view));
+            }
+            batch.Run();
+            Assert.AreEqual(items.Count, batch.Count);
+            for (var i = 0; i < items.Count; i++)
+            {
+                expected.Clear();
+                var (path, fillRule, stroke, matrix) = items[i];
+                _ = stroke is null ? tiler.TryAdd(path, fillRule, matrix, s_view, expected, out var origin) : tiler.TryAdd(path, stroke.Value, matrix, s_view, expected, out origin);
+                Check(expected, origin, batch.GetResult(i));
+            }
+            batch.Clear();
+        }
+    }
+
+    [TestMethod]
+    public void Shapes_HaveTheTilesOfTheirPaths()
+    {
+        var recorder = new PictureRecorder();
+        var color = Color.FromLinear(0, 0, 0);
+        var dashes = new Stroke(3) { Dashes = [7, 4] };
+        recorder.StrokeLine(new(10, 20), new(200, 90), dashes, color);
+        recorder.FillRect(new(10, 20, 200, 90), color);
+        recorder.StrokeRect(new(10, 20, 200, 90), dashes, color);
+        recorder.FillEllipse(new(10, 20, 200, 90), color);
+        recorder.StrokeRoundedRect(new(new RectF64(10, 20, 200, 90), 12), dashes, color);
+        recorder.FillRoundedRect(new(new RectF64(10, 20, 200, 90), new SizeF64(3, 4), new SizeF64(5, 6), new SizeF64(7, 8), new SizeF64(9, 10)), color);
+        var ellipse = new RectF64(10, 20, 200, 90);
+        PathBuilder[] paths =
+        [
+            new PathBuilder().MoveTo(new(10, 20)).LineTo(new(200, 90)), new PathBuilder().AddRect(ellipse), new PathBuilder().AddRect(ellipse), new PathBuilder().AddEllipse(ellipse),
+            new PathBuilder().AddRoundedRect(new(ellipse, 12)), new PathBuilder().AddRoundedRect(new(ellipse, new SizeF64(3, 4), new SizeF64(5, 6), new SizeF64(7, 8), new SizeF64(9, 10))),
+        ];
+        var matrix = Matrix3x2F64.CreateRotation(0.1);
+        var batch = new TileBatch();
+        foreach (ref readonly var command in recorder.Content.Commands)
+        {
+            batch.Add(recorder.Content, command, matrix, s_view);
+        }
+
+        // The batch has all that it needs.
+        recorder.Clear();
+        batch.Run();
+        Assert.AreEqual(paths.Length, batch.Count);
+        for (var i = 0; i < paths.Length; i++)
+        {
+            var expected = new TileList();
+            var path = paths[i].Build();
+            _ = i is 0 or 2 or 4 ? new PathTiler().TryAdd(path, dashes, matrix, s_view, expected, out var origin) : new PathTiler().TryAdd(path, FillRule.NonZero, matrix, s_view, expected, out origin);
+            Assert.AreNotEqual(0, expected.Edges.Count);
+            Check(expected, origin, batch.GetResult(i));
+        }
+    }
+
+    [TestMethod]
+    public void ShapesAfterTheLimit_AreLeftOut()
+    {
+        var path = CreatePath(new(1));
+        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 0, 1);
+        Add();
+        batch.Run(maxEdges: 1000);
+        var count = 0;
+        while (count < batch.Count && !batch.GetResult(count).IsLeftOut)
+        {
+            count++;
+        }
+        var edges = batch.GetResult(0).Edges.Length;
+        Assert.AreEqual(1000 / edges + 1, count);
+        for (var i = count; i < batch.Count; i++)
+        {
+            Assert.IsTrue(batch.GetResult(i).IsLeftOut);
+            Assert.AreEqual(0, batch.GetResult(i).Tiles.Length);
+        }
+
+        // The next run has its own limit.
+        batch.Clear();
+        Add();
+        batch.Run();
+        Assert.IsFalse(batch.GetResult(batch.Count - 1).IsLeftOut);
+
+        void Add()
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void EmptyBatch_DoesNothing()
+    {
+        var batch = new TileBatch();
+        batch.Run();
+        Assert.AreEqual(0, batch.Count);
+    }
+
+    [TestMethod]
+    public void Runs_AllocateNothingInAnyThread()
+    {
+        var random = new RandomNumbers(1);
+        var paths = Enumerable.Range(0, 200).Select(_ => CreatePath(random)).ToArray();
+        var stroke = new Stroke(3);
+        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 3, 1);
+
+        // Which thread does what is different in each run, so the lists need some time until they are large enough. The rest of the process
+        // allocates a little about every 100 ms, so a round has to be much shorter, also without SIMD.
+        var least = long.MaxValue;
+        for (var round = 0; round < 500 && least > 0; round++)
+        {
+            var start = GC.GetTotalAllocatedBytes(precise: true);
+            for (var i = 0; i < 2; i++)
+            {
+                foreach (var path in paths)
+                {
+                    batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
+                    batch.Add(path, FillRule.NonZero, stroke, Matrix3x2F64.Identity, s_view);
+                }
+                batch.Run();
+                batch.Clear();
+            }
+            least = Math.Min(least, GC.GetTotalAllocatedBytes(precise: true) - start);
+        }
+        Assert.AreEqual(0, least);
+    }
+
+    private static void Check(TileList expected, Point32 origin, TileBatchResult result)
+    {
+        Assert.IsFalse(result.IsLeftOut);
+        Assert.AreEqual(expected.Tiles.Count, result.Tiles.Length);
+        if (expected.Tiles.Count + expected.Spans.Count > 0)
+        {
+            Assert.AreEqual(origin, result.Origin);
+        }
+        for (var i = 0; i < result.Tiles.Length; i++)
+        {
+            var (tile, other) = (result.Tiles[i], expected.Tiles[i]);
+            Assert.AreEqual((other.Column, other.Row, other.Winding, other.Flags, other.EdgeCount, other.Box.Value), (tile.Column, tile.Row, tile.Winding, tile.Flags, tile.EdgeCount, tile.Box.Value));
+            Assert.AreEqual(other.FirstEdge, tile.FirstEdge - result.FirstEdge);
+        }
+        Assert.IsTrue(MemoryMarshal.AsBytes(expected.Spans.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(result.Spans)));
+        Assert.IsTrue(MemoryMarshal.AsBytes(expected.Edges.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(result.Edges)));
+    }
+
+    private static GeometryPath CreatePath(RandomNumbers random)
+    {
+        var builder = new PathBuilder().MoveTo(Next());
+        for (var i = random.NextInt(12); i >= 0; i--)
+        {
+            builder.QuadraticTo(Next(), Next());
+        }
+        return builder.Close().Build();
+
+        PointF64 Next() => new(random.Next(0, 100), random.Next(0, 100));
+    }
+}

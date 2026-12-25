@@ -1,21 +1,30 @@
-// What the vertex and the fragment shader have in common. The structures are the ones of GpuStructures.cs, and a test compares them.
+// What the shaders have in common. The structures are the ones of GpuStructures.cs, and a test compares them.
 
 const uint TileSize = 16;
+const uint None = 0xFFFFFFFFu;
 
 // What an instance is: the upper 8 bits of its last number.
-const uint KindSolid = 0;    // A rectangle of whole pixels that is completely inside
-const uint KindEdges = 1;    // A tile with its edges
-const uint KindCoverage = 2; // A tile with 256 bytes
+const uint KindSolid = 0;       // A rectangle of whole pixels that is completely inside
+const uint KindEdges = 1;       // A tile with its edges
+const uint KindCoverage = 2;    // A tile with 256 bytes
+const uint KindAtlas = 3;       // A tile whose coverage is in the atlas
+const uint KindShape = 4;       // A formula, in a rectangle of whole pixels
+const uint KindTurnedShape = 5; // A formula whose sides are not horizontal and vertical
+
+// How many tiles the atlas has in a row.
+const uint AtlasColumns = 256;
 
 // The flags of a tile.
 const uint FlagMayOverlap = 1;
 const uint FlagEvenOdd = 2;
+const uint FlagBox = 4; // The winding number is 0, and in its place are the pixels that matter
 
 struct Instance
 {
     uint Place; // The upper left corner in pixels from the origin of the draw: x, and y in the upper 16 bits
-    uint Data;  // The size of a rectangle, or of a tile the winding number (16 bits), the number of edges (8) and the flags (8)
-    uint First; // The first edge
+    uint Data;  // The size of a rectangle, or of a tile the winding number or the box (16 bits), the number of edges (8) and the flags (8).
+                // In the atlas, the box and the slot (16 bits each)
+    uint First; // The first edge, or the shape
     uint Draw;  // The draw (24 bits) and the kind (8)
 };
 
@@ -29,5 +38,25 @@ struct Draw
 
 struct Clip
 {
-    vec4 Rect; // Left, top, right and bottom in pixels
+    vec4 Rect;   // Left, top, right and bottom in pixels
+    ivec4 Solid; // Whole pixels in which the clip hides nothing
+    uint Shape;  // The first formula that hides something too
+    uint Reserved0;
+    uint Reserved1;
+    uint Reserved2;
+};
+
+// A rounded rectangle around the origin of its own space, without a smaller one in it.
+struct Shape
+{
+    vec4 Matrix;       // From pixels to the space of the shape: the two columns
+    vec2 Offset;       // What the matrix adds
+    vec2 HalfSize;
+    vec4 RadiusX;      // Of the corners: top left, top right, bottom right, bottom left
+    vec4 RadiusY;
+    vec2 InnerHalfSize; // Not above 0 if there is no smaller one
+    vec2 Inset;        // How much smaller the inner radii are
+    ivec2 Origin;      // The pixel from which the matrix counts
+    uint Next;         // For a clip, the shape around it that hides something too
+    uint Reserved;
 };

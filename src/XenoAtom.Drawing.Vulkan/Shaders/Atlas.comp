@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "Shared.glsl"
+
+// Writes the coverage of tiles into the atlas: one tile for each group in x, with its upper and its lower half in y.
+layout(local_size_x = 16, local_size_y = 8) in;
+
+struct AtlasTile
+{
+    uint Data; // As the one of an instance
+    uint First;
+    uint Slot;
+    uint Reserved;
+};
+
+layout(set = 0, binding = 0, std430) readonly buffer TileBuffer { AtlasTile Tiles[]; };
+layout(set = 0, binding = 1, std430) readonly buffer EdgeBuffer { uvec2 Edges[]; };
+layout(set = 0, binding = 2, r8) writeonly uniform image2D Atlas;
+
+#include "TileCoverage.glsl"
+
+void main()
+{
+    AtlasTile tile = Tiles[gl_WorkGroupID.x];
+    ivec2 pixel = ivec2(gl_LocalInvocationID.x, gl_LocalInvocationID.y + gl_WorkGroupID.y * 8);
+    float coverage = GetCoverageOfEdges(tile.Data, tile.First, Box(vec2(pixel), vec2(1), vec2(1)));
+    imageStore(Atlas, ivec2(tile.Slot % AtlasColumns, tile.Slot / AtlasColumns) * int(TileSize) + pixel, vec4(coverage));
+}

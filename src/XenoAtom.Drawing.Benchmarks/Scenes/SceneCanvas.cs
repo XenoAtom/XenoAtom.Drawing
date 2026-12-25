@@ -1,0 +1,35 @@
+using SkiaSharp;
+
+namespace XenoAtom.Drawing.Benchmarks.Scenes;
+
+/// <summary>A color for each library, so that no frame has to convert it.</summary>
+internal readonly struct SceneColor(ColorRgba8 color)
+{
+    public readonly Color Color = color;
+    public readonly SKColor Skia = new(color.R, color.G, color.B, color.A);
+
+    public static implicit operator SceneColor(ColorRgba8 color) => new(color);
+}
+
+/// <summary>The calls that a scene makes, either to our recorder or to Skia.</summary>
+internal abstract class SceneCanvas
+{
+    public abstract void FillRect(RectF64 rect, in SceneColor color, in Matrix3x2F64 matrix);
+    public abstract void FillRoundedRect(RectF64 rect, double radius, in SceneColor color, in Matrix3x2F64 matrix);
+    public abstract void StrokeRoundedRect(RectF64 rect, double radius, double width, in SceneColor color, in Matrix3x2F64 matrix);
+    public abstract void FillEllipse(RectF64 bounds, in SceneColor color, in Matrix3x2F64 matrix);
+    public abstract void StrokeLine(PointF64 from, PointF64 to, double width, in SceneColor color, in Matrix3x2F64 matrix);
+    public abstract void Fill(GeometryPath path, in SceneColor color, in Matrix3x2F64 matrix);
+
+    /// <summary>Draws a path with round joins and caps.</summary>
+    public abstract void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix);
+
+    /// <summary>Draws what <see cref="CreatePicture"/> gave.</summary>
+    public abstract void Draw(object picture, in Matrix3x2F64 matrix);
+
+    public abstract void BeginClip(RectF64 rect, double radius);
+    public abstract void EndClip();
+
+    /// <summary>Records what a function draws.</summary>
+    public abstract object CreatePicture(Action<SceneCanvas> draw);
+}

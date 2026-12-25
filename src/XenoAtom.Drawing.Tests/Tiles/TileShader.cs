@@ -20,7 +20,17 @@ internal static class TileShader
         }
         foreach (var tile in tiles.Tiles.AsSpan())
         {
-            DrawPixels(tile.Column, tile.Row, 1, (x, y) => GetCoverage(tiles, tile, fillRule, x, y));
+            DrawPixels(tile.Column, tile.Row, 1, (x, y) =>
+            {
+                var coverage = GetCoverage(tiles, tile, fillRule, x, y);
+                if (x < tile.Box.Left || x > tile.Box.LastColumn || y < tile.Box.Top || y > tile.Box.LastRow)
+                {
+                    // The GPU does not draw it. What is left are the rounding errors of a sum that is 0.
+                    Assert.AreEqual(0, coverage, 1e-5f, "A pixel is outside of the box of its tile.");
+                    return 0;
+                }
+                return coverage;
+            });
         }
         return map;
 

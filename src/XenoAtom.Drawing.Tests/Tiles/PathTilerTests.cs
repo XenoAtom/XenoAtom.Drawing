@@ -43,6 +43,54 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    public void HorizontalStroke_NeedsOnlyItsRows()
+    {
+        // From the left to the right through all tiles: two lines, and one edge at the left side of the tile between them.
+        Draw(new PathBuilder().AddRect(new(-10, 20.5, 200, 23.25)).Build(), FillRule.NonZero, Matrix3x2F64.Identity, s_view);
+        Assert.AreEqual(10, _tiles.Tiles.Count);
+        foreach (var tile in _tiles.Tiles.AsSpan())
+        {
+            Assert.AreEqual(3, tile.EdgeCount);
+            Assert.AreEqual(new TileBox(0, 0, 15, 3).Value, tile.Box.Value);
+        }
+    }
+
+    [TestMethod]
+    public void VerticalStroke_NeedsOnlyItsColumns()
+    {
+        Draw(new PathBuilder().AddRect(new(20.5, -10, 23, 200)).Build(), FillRule.NonZero, Matrix3x2F64.Identity, s_view);
+        Assert.AreEqual(8, _tiles.Tiles.Count);
+        foreach (var tile in _tiles.Tiles.AsSpan())
+        {
+            Assert.AreEqual(2, tile.EdgeCount);
+            Assert.AreEqual(new TileBox(0, 0, 2, 15).Value, tile.Box.Value);
+        }
+    }
+
+    [TestMethod]
+    public void LineThatEntersAndLeavesATileAtItsLeft_HasOneClosingEdge()
+    {
+        // A spike with its point in the second tile, drawn as one curve, and as two that end at the border of the tile.
+        var spike = new PathBuilder().AddPolygon(new(2, 3), new(20, 6), new(2, 9)).Build();
+        CheckExact(spike, FillRule.NonZero, Matrix3x2F64.Identity, "Spike");
+        Assert.AreEqual(2, _tiles.Tiles.Count);
+        Assert.AreEqual(3, _tiles.Tiles[1].EdgeCount);
+
+        // Many of them below each other: one edge at the left for each, none of which goes down to the bottom.
+        var spikes = new PathBuilder();
+        for (var i = 0; i < 4; i++)
+        {
+            spikes.AddPolygon(new(2, i * 4 + 0.5), new(20, i * 4 + 2), new(2, i * 4 + 3.5));
+        }
+        CheckExact(spikes.Build(), FillRule.NonZero, Matrix3x2F64.Identity, "Spikes");
+        Assert.AreEqual(2, _tiles.Tiles.Count);
+        Assert.AreEqual(12, _tiles.Tiles[1].EdgeCount);
+
+        // The first tile begins with the first pixel, so the second one has two columns of the spikes.
+        Assert.AreEqual(1, _tiles.Tiles[1].Box.LastColumn);
+    }
+
+    [TestMethod]
     [DataRow(FillRule.NonZero)]
     [DataRow(FillRule.EvenOdd)]
     public void ConvexPaths_AreExact(FillRule fillRule)
@@ -185,6 +233,54 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    public void View_ChangesNothing_ForStrokes()
+    {
+        // With a view, the stroker leaves out what nobody sees, and closes the outline in any way there. A path that is still in its builder too.
+        var random = new RandomNumbers(13);
+        for (var i = 0; i < 300; i++)
+        {
+            var builder = new PathBuilder().MoveTo(Next());
+            for (var segment = random.NextInt(5); segment >= 0; segment--)
+            {
+                _ = random.NextInt(3) == 0 ? builder.CubicTo(Next(), Next(), Next()) : builder.LineTo(Next());
+            }
+            if (random.NextInt(3) == 0)
+            {
+                builder.Close();
+            }
+
+            // Every tenth one is wider than all views.
+            var stroke = new Stroke(i % 10 == 0 ? 400 : random.Next(0.5, 40))
+            {
+                Join = (LineJoin)random.NextInt(3),
+                Cap = (LineCap)random.NextInt(3),
+                Dashes = i % 3 == 0 ? [random.Next(1, 40), random.Next(1, 40)] : [],
+            };
+            var all = DrawStroke(new(-112, -112, 272, 272));
+            var view = Rect32.FromSize(-112 + 16 * random.NextInt(16), -112 + 16 * random.NextInt(16), 16 * (1 + random.NextInt(8)), 16 * (1 + random.NextInt(8)));
+            var part = DrawStroke(view);
+            for (var y = view.Top; y < view.Bottom; y++)
+            {
+                for (var x = view.Left; x < view.Right; x++)
+                {
+                    Assert.AreEqual(all[x, y], part[x, y], AreaError, $"Stroke {i} at {x}, {y}");
+                }
+            }
+
+            CoverageMap DrawStroke(Rect32 view)
+            {
+                _tiles.Clear();
+                Assert.IsTrue(i % 2 == 0
+                    ? _tiler.TryAdd(builder.Build(), stroke, Matrix3x2F64.Identity, view, _tiles, out var origin)
+                    : _tiler.TryAdd(builder, builder.Build().Bounds, stroke, Matrix3x2F64.Identity, view, _tiles, out origin));
+                return TileShader.Draw(_tiles, FillRule.NonZero, origin, view);
+            }
+        }
+
+        PointF64 Next() => new(random.Next(-400, 560), random.Next(-400, 560));
+    }
+
+    [TestMethod]
     public void Origin_FollowsThePath()
     {
         // Moved by whole pixels, the tiles are the same, so that a renderer can keep them.
@@ -269,7 +365,7 @@ public sealed class PathTilerTests
                 TileCoverage.Compute(edges, winding, fillRule, flags, coverage);
                 for (var pixel = 0; pixel < 256; pixel++)
                 {
-                    var expected = TileShader.GetCoverage(_tiles, new(0, 0, winding, flags, 0, edges.Length), fillRule, pixel % 16, pixel / 16);
+                    var expected = TileShader.GetCoverage(_tiles, new(0, 0, winding, flags, 0, edges.Length, TileBox.All), fillRule, pixel % 16, pixel / 16);
                     Assert.AreEqual(expected, coverage[pixel] / 255f, 0.0025f, $"Tile {i}, {flags}, pixel {pixel}");
                 }
             }

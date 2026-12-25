@@ -36,7 +36,7 @@ internal static class TileCoverage
 
     /// <summary>
     /// The column of the sample in each row of a pixel. Among the permutations of 16 numbers, a search found this one: for a straight edge at
-    /// any angle, it differs from the exact area by 3 % in the mean, and by 10 % at most.
+    /// any angle, it differs from the exact area by 3 % in the mean, and by 12 % at most.
     /// </summary>
     public static ReadOnlySpan<byte> SampleColumns => [13, 4, 9, 0, 5, 14, 10, 3, 7, 12, 1, 6, 15, 11, 2, 8];
 

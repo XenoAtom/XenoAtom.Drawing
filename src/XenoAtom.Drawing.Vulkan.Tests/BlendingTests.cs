@@ -1,0 +1,268 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Tests what is mixed, in each format that a target can have.</summary>
+[TestClass]
+public sealed class BlendingTests
+{
+    private const int Width = 96;
+    private const int Height = 64;
+
+    private static readonly RenderOptions s_encoded = new() { BlendSpace = BlendSpace.EncodedSrgb };
+    private static readonly RenderOptions s_precise = new() { IsPrecise = true };
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_Float)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
+    [DataRow(PixelFormat.R11_G11_B10_Float)]
+    [DataRow(PixelFormat.R5_G6_B5_UNorm)]
+    public void HalfOfWhiteOverBlack(PixelFormat format)
+    {
+        if (!GpuTarget.Device.GetPixelFormatSupport(format, TextureKind.Texture2D, TextureUsage.RenderTarget | TextureUsage.Sampled))
+        {
+            Assert.Inconclusive($"The device does not have {format}.");
+        }
+
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0));
+        recorder.FillRect(new(10, 10, 50.5, 50), Color.FromLinear(1, 1, 1, 0.5f));
+        recorder.FillRect(new(60, 10, 70, 50), Color.FromSrgb(200, 100, 50));
+        var step = format switch
+        {
+            PixelFormat.R5_G6_B5_UNorm => 0.03,
+            PixelFormat.R11_G11_B10_Float => 0.01,
+            _ => 0.004,
+        };
+        foreach (var isPrecise in (bool[])[false, true])
+        {
+            // A half of the light has the number 187.5, and the half of the number 255 is 127.5: a driver can round both up or down. In the
+            // column 50, it is a quarter.
+            Check(new() { IsPrecise = isPrecise }, 187.516, 137);
+            Check(new() { IsPrecise = isPrecise, BlendSpace = BlendSpace.EncodedSrgb }, 127.5, 63.75);
+        }
+
+        void Check(RenderOptions options, double half, double quarter)
+        {
+            var pixels = Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            AreNear(new(0, 0, 0), pixels[20 * Width + 5]);
+            AreNear(new((float)half / 255), pixels[20 * Width + 20]);
+            AreNear(new((float)quarter / 255), pixels[20 * Width + 50]);
+            AreNear(new Vector3(200, 100, 50) / 255, pixels[20 * Width + 65]);
+
+            void AreNear(Vector3 expected, Vector3 actual) => Assert.IsLessThan(step, GetLargest(Vector3.Abs(expected - actual)), $"{expected} and not {actual} with {options.BlendSpace}, precise: {options.IsPrecise}");
+        }
+    }
+
+    [TestMethod]
+    public void ManyLayersThatAreAlmostTransparent()
+    {
+        // The example of the docs: 32 black layers with an opacity of 1/255 over white.
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(1, 1, 1));
+        for (var i = 0; i < 32; i++)
+        {
+            recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0, 1f / 255));
+        }
+        Assert.AreEqual(255, Draw(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, default));
+        Assert.AreEqual(223, Draw(PixelFormat.R8_G8_B8_A8_UNorm, s_encoded));
+
+        // The exact numbers are 241.3 and 224.9, and a float with 16 bits rounds a little too.
+        Assert.IsInRange(240, 242, Draw(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, s_precise));
+        Assert.IsInRange(240, 242, Draw(PixelFormat.R8_G8_B8_A8_UNorm, default));
+        Assert.IsInRange(240, 242, Draw(PixelFormat.R16_G16_B16_A16_Float, default));
+        Assert.IsInRange(223, 226, Draw(PixelFormat.R8_G8_B8_A8_UNorm, s_encoded with { IsPrecise = true }));
+        Assert.AreEqual(241, Draw(PixelFormat.R32_G32_B32_A32_Float, default));
+
+        int Draw(PixelFormat format, RenderOptions options)
+        {
+            using var target = new GpuTarget(Width, Height, format: format);
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            return (int)Math.Round(BlendingTests.Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options))[0].X * 255);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, true)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, true)]
+    public void Pictures_AreTheSameAsInAFloatTarget(PixelFormat format, bool isPrecise)
+    {
+        using var target = new GpuTarget(Width, Height, format: format, hasDepth: true);
+        using var floatTarget = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var floatRenderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(1);
+        for (var i = 0; i < 10; i++)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height), Color.FromSrgb(240, 240, 240));
+            for (var shape = 0; shape < 12; shape++)
+            {
+                var color = Color.FromSrgbF32((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(2) == 0 ? 0.5f : 1);
+                recorder.Fill(new PathBuilder().AddPolygon(Next(), Next(), Next(), Next()).Build(), color);
+                recorder.FillEllipse(RectF64.FromPoints(Next(), Next()), color);
+            }
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            {
+                var options = new RenderOptions { BlendSpace = blendSpace, IsPrecise = isPrecise };
+                var expected = Draw(floatTarget, PixelFormat.R32_G32_B32_A32_Float, commands => floatRenderer.Render(commands, floatTarget.Framebuffer, recorder, options));
+                var pixels = Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+
+                // Without the working target, each layer rounds again, and dark light has large steps.
+                var isDirect = !isPrecise && (blendSpace == BlendSpace.EncodedSrgb) == (format == PixelFormat.R8_G8_B8_A8_UNorm);
+                var error = (isDirect ? 4 : 1.1) / 255;
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    var difference = Vector3.Abs(pixels[j] - expected[j]);
+                    Assert.IsLessThan(error, Math.Max(difference.X, Math.Max(difference.Y, difference.Z)), $"Picture {i}, {blendSpace}, pixel {j % Width}, {j / Width}: {pixels[j] * 255} and not {expected[j] * 255}");
+                }
+            }
+        }
+
+        PointF64 Next() => new(random.Next(-10, Width + 10), random.Next(-10, Height + 10));
+    }
+
+    [TestMethod]
+    public void WhatIsBelowThePicture_Stays()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10, 10, 20, 20), Colors.White);
+        recorder.FillRect(new(30, 10, 40, 20), Color.FromLinear(1, 1, 1, 0.5f));
+        foreach (var options in (RenderOptions[])[default, s_precise, s_encoded])
+        {
+            var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), new RgbaFloat(0, 0.2f, 0.4f, 1));
+            Assert.AreEqual(new ColorRgba8(0, 51, 102, 255), pixels[0]);
+            Assert.AreEqual(new ColorRgba8(255, 255, 255, 255), pixels[15 * Width + 15]);
+
+            // The picture as a whole is mixed with the numbers that the target has.
+            var mixed = pixels[15 * Width + 35];
+            Assert.IsInRange(127, 128, (int)mixed.R);
+            Assert.IsInRange(152, 153, (int)mixed.G); // 127.5 + 25.5, but some drivers round each of them
+            Assert.AreEqual(255, mixed.A);
+            Assert.IsInRange(178, 179, (int)mixed.B);
+        }
+    }
+
+    [TestMethod]
+    public void ColorsOutsideOfSrgb()
+    {
+        // Twice the light of red, and a green that sRGB does not have. Half of a pixel is covered.
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0));
+        recorder.FillRect(new(10, 10, 20.5, 20), Color.FromLinear(2, 0, 0));
+        recorder.FillRect(new(30, 10, 40, 20), Color.FromLinear(-0.2f, 1, 0));
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var floatTarget = new GpuTarget(Width, Height);
+        foreach (var options in (RenderOptions[])[default, s_encoded])
+        {
+            var values = floatTarget.Draw(commands => renderer.Render(commands, floatTarget.Framebuffer, recorder, options));
+            Assert.IsLessThan(0.003f, Vector4.Distance(new(2, 0, 0, 1), values[15 * Width + 15]));
+            Assert.IsLessThan(0.003f, Vector4.Distance(new(-0.2f, 1, 0, 1), values[15 * Width + 35]));
+        }
+
+        // A format with numbers up to 1 clips the color, and then takes the half.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.AreEqual(new ColorRgba8(255, 0, 0, 255), pixels[15 * Width + 15]);
+        var half = pixels[15 * Width + 20];
+        Assert.IsInRange(187, 188, (int)half.R); // 187.516
+        Assert.AreEqual((0, 0, 255), (half.G, half.B, half.A));
+        Assert.AreEqual(new ColorRgba8(0, 255, 0, 255), pixels[15 * Width + 35]);
+    }
+
+    [TestMethod]
+    public void RecordingsThatShareAWorkingTarget_DoNotMixTheirPictures()
+    {
+        // Recorded one after the other, submitted in another order, and twice.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recordings = new List<(CommandBuffer Commands, byte Red)>();
+        for (var i = 0; i < 6; i++)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height), Color.FromSrgb((byte)(i * 10), 0, 0));
+            var commands = GpuTarget.Device.CreateCommandBuffer();
+            target.Record(commands, commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            recordings.Add((commands, (byte)(i * 10)));
+        }
+
+        // Others throw the target away.
+        for (var i = 1; i < 10; i++)
+        {
+            using var other = new GpuTarget(Width + i, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+            other.Draw<ColorRgba8>(commands => renderer.Render(commands, other.Framebuffer, new PictureRecorder(), default));
+        }
+        recordings.Reverse();
+        foreach (var (commands, red) in (ReadOnlySpan<(CommandBuffer, byte)>)[.. recordings, .. recordings])
+        {
+            Assert.AreEqual(new ColorRgba8(red, 0, 0, 255), target.Submit<ColorRgba8>(commands)[10]);
+        }
+        recordings.ForEach(recording => recording.Commands.Dispose());
+    }
+
+    [TestMethod]
+    public void FramebufferThatIsNotSupported_Throws()
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var description = TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.RenderTarget);
+        using var texture = GpuTarget.Device.CreateTexture(description);
+        using var otherTexture = GpuTarget.Device.CreateTexture(description);
+        using var integers = GpuTarget.Device.CreateTexture(description with { Format = PixelFormat.R32_UInt });
+        using var twoTargets = GpuTarget.Device.CreateFramebuffer(new FramebufferDescription(null, texture, otherTexture));
+        using var integerTarget = GpuTarget.Device.CreateFramebuffer(new FramebufferDescription(null, integers));
+        using var commands = GpuTarget.Device.CreateCommandBuffer();
+        commands.Begin();
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, twoTargets, new PictureRecorder(), default));
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, integerTarget, new PictureRecorder(), default));
+        commands.End();
+    }
+
+    private static float GetLargest(Vector3 value) => Math.Max(Math.Max(value.X, value.Y), value.Z);
+
+    // The colors of all pixels, as numbers of sRGB from 0 to 1.
+    private static Vector3[] Draw(GpuTarget target, PixelFormat format, Action<CommandBuffer> record)
+    {
+        switch (format)
+        {
+            case PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.R8_G8_B8_A8_UNorm_SRgb:
+                return [.. target.Draw<ColorRgba8>(record).Select(pixel => new Vector3(pixel.R, pixel.G, pixel.B) / 255)];
+            case PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm_SRgb:
+                return [.. target.Draw<ColorRgba8>(record).Select(pixel => new Vector3(pixel.B, pixel.G, pixel.R) / 255)];
+            case PixelFormat.R10_G10_B10_A2_UNorm:
+                return [.. target.Draw<uint>(record).Select(pixel => new Vector3(pixel & 1023, (pixel >> 10) & 1023, (pixel >> 20) & 1023) / 1023)];
+            case PixelFormat.R16_G16_B16_A16_UNorm:
+                return [.. target.Draw<ulong>(record).Select(pixel => new Vector3(pixel & 65535, (pixel >> 16) & 65535, (pixel >> 32) & 65535) / 65535)];
+            case PixelFormat.R5_G6_B5_UNorm:
+                return [.. target.Draw<ushort>(record).Select(pixel => new Vector3((pixel >> 11) / 31f, ((pixel >> 5) & 63) / 63f, (pixel & 31) / 31f))];
+            case PixelFormat.R16_G16_B16_A16_Float:
+                return [.. target.Draw<(Half R, Half G, Half B, Half A)>(record).Select(pixel => ToSrgb((float)pixel.R, (float)pixel.G, (float)pixel.B))];
+            case PixelFormat.R11_G11_B10_Float:
+                return [.. target.Draw<uint>(record).Select(pixel => ToSrgb(ToSingle(pixel & 2047, 6), ToSingle((pixel >> 11) & 2047, 6), ToSingle(pixel >> 22, 5)))];
+            default:
+                return [.. target.Draw(record).Select(pixel => ToSrgb(pixel.X, pixel.Y, pixel.Z))];
+        }
+
+        static Vector3 ToSrgb(float r, float g, float b)
+        {
+            var (red, green, blue) = Color.FromLinear(r, g, b).ToSrgbF32();
+            return new(red, green, blue);
+        }
+
+        // A small float without a sign, and with 5 bits for the exponent.
+        static float ToSingle(uint bits, int fraction) => (float)BitConverter.UInt16BitsToHalf((ushort)(bits << (10 - fraction)));
+    }
+}
