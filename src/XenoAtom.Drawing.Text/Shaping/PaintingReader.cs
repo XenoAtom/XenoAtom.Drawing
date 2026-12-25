@@ -542,7 +542,7 @@ internal static unsafe class PaintingReader
         {
             var (center0, center1) = (new PointF64(x0, y0), new PointF64(x1, y1));
             var hasLength = center0.IsFinite && center1.IsFinite && radius0 >= 0 && radius1 >= 0 && float.IsFinite(radius0) && float.IsFinite(radius1)
-                && (center0 != center1 || radius0 != radius1);
+                && radius0 + radius1 > 0 && (center0 != center1 || radius0 != radius1);
             if (hasLength && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
             {
                 sink.Start();
@@ -566,11 +566,22 @@ internal static unsafe class PaintingReader
         try
         {
             var center = new PointF64(x, y);
-            var hasLength = center.IsFinite && float.IsFinite(startAngle) && float.IsFinite(endAngle) && startAngle != endAngle;
-            if (hasLength && TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            if (!center.IsFinite || !float.IsFinite(startAngle) || !float.IsFinite(endAngle)
+                || !TryGetColors(ref sink, line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            {
+                return;
+            }
+            if (startAngle != endAngle)
             {
                 sink.Start();
                 sink.Painter.FillSweep(center, startAngle, endAngle, colors);
+            }
+            else if (colors.Spread == GradientSpread.Pad)
+            {
+                // All colors are at one angle: the first one ends there and the last one starts. A painter needs two angles for that.
+                var offset = startAngle / Math.Tau;
+                sink.Start();
+                sink.Painter.FillSweep(center, 0, Math.Tau, new GlyphColorLine([new(offset, colors.Stops[0].Color), new(offset, colors.Stops[^1].Color)], GradientSpread.Pad));
             }
         }
         catch (Exception e)

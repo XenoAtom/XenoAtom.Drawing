@@ -202,7 +202,9 @@ public sealed class PaintingTests
             new Linear(new(5, 5), new(5, 5), new(9, 9), GradientSpread.Pad, stops),
             new Linear(new(0, 0), new(100, 0), new(50, 0), GradientSpread.Pad, stops),
             new Radial(new(5, 5), 10, new(5, 5), 10, GradientSpread.Pad, stops),
-            new Sweep(new(5, 5), 90, 90, GradientSpread.Pad, stops),
+            new Radial(new(5, 5), 0, new(50, 5), 0, GradientSpread.Pad, stops),
+            new Sweep(new(5, 5), 90, 90, GradientSpread.Repeat, (0, 0, 1), (1, 1, 1)),
+            new Sweep(new(5, 5), 90, 90, GradientSpread.Reflect, (0, 0, 1), (1, 1, 1)),
             new Sweep(new(5, 5), 0, 90, GradientSpread.Repeat, stops),
             new Linear(new(0, 0), new(100, 0), new(0, 50), GradientSpread.Pad),
             new Layers(),
@@ -215,6 +217,27 @@ public sealed class PaintingTests
             Assert.IsFalse(source.TryPaint(s_shapes[0], new Recorder()));
         }
         Assert.AreEqual(GlyphKind.Outline, CreateSource(ColorTables.CreateGraphs(null, ((int)s_shapes[0], new Solid(0, 1)))).GetKind(s_shapes[0]));
+    }
+
+    [TestMethod]
+    [DataRow(90, 1, 0, 0, 0)]
+    [DataRow(180, 1, 1, 0, 0)]
+    [DataRow(0, 0, 0, 0, 0)]
+    [DataRow(360, 1, 1, 1, 1)]
+    public void SweepWithOneAngle_ChangesItsColorThere(int degrees, int isFirst0, int isFirst1, int isFirst2, int isFirst3)
+    {
+        // The first color is before the angle and the last one after it, whatever is between them.
+        var paint = new Sweep(new(0, 0), degrees, degrees, GradientSpread.Pad, (0.25, 0, 1), (0.5, 2, 1), (0.75, 1, 1));
+        var picture = new ReferenceGlyphPainter(new(-2, -2, 2, 2), Matrix3x2F64.CreateScale(20), s_text);
+        Assert.IsTrue(CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, paint))).TryPaint(Painted, picture));
+
+        // One pixel in each quarter, against the clock, as the font counts the angles.
+        var pixels = new[] { picture[1, -2], picture[-2, -2], picture[-2, 1], picture[1, 1] };
+        var expected = new[] { isFirst0, isFirst1, isFirst2, isFirst3 }.Select(isFirst => (Color)s_palette[isFirst == 1 ? 0 : 1]);
+        foreach (var (pixel, color) in pixels.Zip(expected))
+        {
+            Assert.IsLessThan(1e-3f, (pixel.ToPremultiplied() - color.ToPremultiplied()).Length(), $"{pixel} and {color}");
+        }
     }
 
     [TestMethod]
