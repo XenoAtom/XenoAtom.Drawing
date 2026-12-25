@@ -92,6 +92,7 @@ internal readonly struct TilePlacement
     /// <param name="stroke">Its stroke, or null to fill it.</param>
     /// <param name="transform">Moves it to pixels.</param>
     /// <param name="view">The pixels that can be seen.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TilePlacement(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, Rect32 view)
     {
         this = default;
@@ -212,6 +213,7 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets the tiles of a shape.</summary>
     /// <param name="tiles">The tiles, which are ready.</param>
     /// <param name="canUseAtlas">Whether some of them can be tiles with a slot of the atlas. A clip cannot cut the pixels of these.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlySpan<GpuInstance> GetInstances(ref CachedTiles tiles, bool canUseAtlas)
     {
         var first = tiles.FirstInstance + tiles.SolidCount;
@@ -383,6 +385,7 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <param name="stroke">How to draw its outline, or null to fill it.</param>
     /// <param name="placement">Where it is.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int GetTiles(GeometryPath path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
     {
         var index = Find(ref _paths, new(path, stroke.HasValue ? FillRule.NonZero : fillRule, stroke, placement), placement, out var isNew);
@@ -426,6 +429,7 @@ internal sealed partial class TileCache(TileBatch batch)
         _batch.Clear();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find<TKey>(scoped ref UnsafeDictionary<TKey, int> indices, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, IEquatable<TKey>
     {
         if (placement.CanBeKept)
