@@ -6,7 +6,9 @@ using System.Numerics;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Colors that go over into each other. A <see cref="LinearGradient"/> is one.</summary>
+/// <summary>
+/// Colors that go over into each other: a <see cref="LinearGradient"/>, a <see cref="RadialGradient"/> or a <see cref="SweepGradient"/>.
+/// </summary>
 /// <remarks>
 /// <para>
 /// A gradient has no size: it fills everything, and the shape says what of it can be seen. The colors are multiplied by their alpha before they
@@ -21,16 +23,39 @@ public abstract class Gradient : PaintSource
     // More light than any target shows. With the largest float, a number becomes infinite on the way from Oklab to linear light.
     private const float MaxLight = 1e30f;
 
-    private protected Gradient(Color startColor, Color endColor)
+    private readonly GradientStop[] _stops;
+    private readonly Vector4[] _values;
+    private readonly bool _isVisible;
+    private readonly bool _isOpaque;
+
+    private protected Gradient(ReadOnlySpan<GradientStop> stops)
     {
-        (StartColor, EndColor) = (Clamp(startColor), Clamp(endColor));
-        AreColorsFinite = startColor.IsFinite && endColor.IsFinite;
+        _stops = new GradientStop[stops.Length];
+        _values = new Vector4[stops.Length];
+        var (offset, isFinite, maxAlpha, minAlpha) = (0.0, true, 0f, 1f);
+        for (var i = 0; i < stops.Length; i++)
+        {
+            var stop = stops[i];
+            isFinite &= double.IsFinite(stop.Offset) && stop.Color.IsFinite;
+            offset = Math.Max(offset, Math.Clamp(stop.Offset, 0, 1));
+            var color = Clamp(stop.Color);
+            (maxAlpha, minAlpha) = (Math.Max(maxAlpha, color.A), Math.Min(minAlpha, color.A));
+            _stops[i] = new(offset, color);
+        }
+        _isVisible = isFinite && maxAlpha >= Paint.MinAlpha;
+        _isOpaque = stops.Length > 0 && minAlpha >= 1;
         Interpolation = ColorInterpolation.Oklab;
 
         // An alpha above 1 is as opaque as 1.
         static Color Clamp(Color color)
             => Color.FromLinear(Vector4.Clamp(color.ToLinear(), new(-MaxLight, -MaxLight, -MaxLight, 0), new(MaxLight, MaxLight, MaxLight, 1)));
     }
+
+    /// <summary>
+    /// Gets the colors in their order. An offset is at least the one before it, and from 0 to 1. Two colors at the same place are a hard change
+    /// from the first one to the second.
+    /// </summary>
+    public ReadOnlySpan<GradientStop> Stops => _stops;
 
     /// <summary>
     /// Gets the numbers that are mixed between two colors. By default, it is <see cref="ColorInterpolation.Oklab"/>, whose steps look equal.
@@ -50,7 +75,8 @@ public abstract class Gradient : PaintSource
     }
 
     /// <summary>
-    /// Gets what is before the first color and after the last one. By default, these two go on, and so they do with a value that does not exist.
+    /// Gets what is before the start and after the end, which are the offsets 0 and 1. By default, the first and the last color go on, and so
+    /// they do with a value that does not exist.
     /// </summary>
     public GradientSpread Spread
     {
@@ -61,40 +87,28 @@ public abstract class Gradient : PaintSource
     /// <summary>Gets the matrix from the space of the gradient to the one of the shape. By default, both are the same.</summary>
     public Matrix3x2F64 Transform { get; init; } = Matrix3x2F64.Identity;
 
-    /// <summary>Gets the color at the start, with an alpha from 0 to 1.</summary>
-    internal Color StartColor { get; }
-
-    /// <summary>Gets the color at the end, with an alpha from 0 to 1.</summary>
-    internal Color EndColor { get; }
-
-    /// <summary>Gets the numbers that are mixed for the start: those of the <see cref="Interpolation"/>, multiplied by the alpha.</summary>
-    internal Vector4 StartValues { get; private set; }
-
-    /// <summary>Gets the numbers for the end.</summary>
-    internal Vector4 EndValues { get; private set; }
+    /// <summary>Gets the numbers that are mixed for each stop: those of the <see cref="Interpolation"/>, multiplied by the alpha.</summary>
+    internal ReadOnlySpan<Vector4> Values => _values;
 
     /// <inheritdoc />
-    internal override bool IsVisible => AreColorsFinite && Transform.IsFinite && Math.Max(StartColor.A, EndColor.A) >= Paint.MinAlpha;
+    internal override bool IsVisible => _isVisible && Transform.IsFinite;
 
     /// <inheritdoc />
-    internal override bool IsOpaque => StartColor.A >= 1 && EndColor.A >= 1;
-
-    private bool AreColorsFinite { get; }
+    internal override bool IsOpaque => _isOpaque;
 
     // Each frame needs them.
     private void SetValues()
     {
-        (StartValues, EndValues) = (GetValues(StartColor), GetValues(EndColor));
-
-        Vector4 GetValues(Color color)
+        for (var i = 0; i < _stops.Length; i++)
         {
+            var color = _stops[i].Color;
             var (x, y, z) = Interpolation switch
             {
                 ColorInterpolation.Srgb => color.ToSrgbF32(),
                 ColorInterpolation.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };
-            return new(new Vector3(x, y, z) * color.A, color.A);
+            _values[i] = new(new Vector3(x, y, z) * color.A, color.A);
         }
     }
 }

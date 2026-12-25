@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing;
 /// recorder.FillEllipse(new RectF64(50, 50, 150, 150), new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect });
 /// </code>
 /// </example>
-[DebuggerDisplay("{Start} {StartColor}, {End} {EndColor}")]
+[DebuggerDisplay("{Start}, {End}, {Stops.Length} stops")]
 public sealed class LinearGradient : Gradient
 {
     /// <summary>Creates a gradient between two colors.</summary>
@@ -24,12 +24,20 @@ public sealed class LinearGradient : Gradient
     /// <param name="end">Where the second color is.</param>
     /// <param name="startColor">The first color.</param>
     /// <param name="endColor">The second color.</param>
-    public LinearGradient(PointF64 start, PointF64 end, Color startColor, Color endColor) : base(startColor, endColor) => (Start, End) = (start, end);
+    public LinearGradient(PointF64 start, PointF64 end, Color startColor, Color endColor) : this(start, end, [new(0, startColor), new(1, endColor)])
+    {
+    }
 
-    /// <summary>Gets where the first color is.</summary>
+    /// <summary>Creates a gradient with any number of colors.</summary>
+    /// <param name="start">Where the offset 0 is, in the space of the shape that is filled.</param>
+    /// <param name="end">Where the offset 1 is.</param>
+    /// <param name="stops">The colors in their order. Without any, nothing is drawn.</param>
+    public LinearGradient(PointF64 start, PointF64 end, ReadOnlySpan<GradientStop> stops) : base(stops) => (Start, End) = (start, end);
+
+    /// <summary>Gets where the offset 0 is.</summary>
     public PointF64 Start { get; }
 
-    /// <summary>Gets where the last color is.</summary>
+    /// <summary>Gets where the offset 1 is.</summary>
     public PointF64 End { get; }
 
     /// <inheritdoc />

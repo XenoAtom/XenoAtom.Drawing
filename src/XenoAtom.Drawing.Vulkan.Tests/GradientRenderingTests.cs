@@ -43,6 +43,60 @@ public sealed class GradientRenderingTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public void AnyGradient_HasTheColorsOfTheReference(bool hasDepth)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(4);
+        const float error = 0.002f;
+        var (worst, wrong) = (0f, new List<string>());
+        for (var i = 0; i < 400; i++)
+        {
+            var gradient = CreateGradient(random, i);
+            var opacity = i % 5 == 0 ? 0.5f : 1;
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, new Paint(gradient).WithOpacity(opacity));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.IsTrue(gradient.Transform.TryInvert(out var toGradient));
+            var (count, first) = (0, "");
+            for (var pixel = 0; pixel < pixels.Length; pixel++)
+            {
+                // At a hard change, both sides are right, and also what is between two stops that are closer than a float can say where the pixel is.
+                var point = new PointF64(pixel % Width + 0.5, pixel / Width + 0.5);
+                var color = GradientReference.GetColor(gradient, toGradient.Transform(point)) * opacity;
+                var (min, max) = (color, color);
+                if (!(GetDistance(pixels[pixel], min, max) <= error))
+                {
+                    for (var j = 0; j < 9; j++)
+                    {
+                        var other = GradientReference.GetColor(gradient, toGradient.Transform(new PointF64(point.X + (j % 3 - 1) * 0.002, point.Y + (j / 3 - 1) * 0.002))) * opacity;
+                        (min, max) = (Vector4.Min(min, other), Vector4.Max(max, other));
+                    }
+                }
+                var distance = GetDistance(pixels[pixel], min, max);
+                worst = Math.Max(worst, distance);
+                if (!(distance <= error) && count++ == 0)
+                {
+                    first = $"pixel {pixel % Width}, {pixel / Width}: {pixels[pixel]} and not {color}";
+                }
+            }
+            if (count > 0)
+            {
+                wrong.Add($"{i}, {gradient.GetType().Name}, {gradient.Interpolation}, {gradient.Spread}, {gradient.Stops.Length} stops: {count} pixels, {first}");
+            }
+        }
+        Assert.IsEmpty(wrong, $"{wrong.Count} gradients, worst {worst}:\n{string.Join("\n", wrong.Take(15))}");
+
+        static float GetDistance(Vector4 color, Vector4 min, Vector4 max)
+        {
+            var distance = Vector4.Max(min - color, color - max);
+            return Math.Max(Math.Max(distance.X, distance.Y), Math.Max(distance.Z, distance.W));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public void EveryRoute_HasTheSameColors(bool hasDepth)
     {
         // Rectangles, formulas, and tiles with their edges, in the atlas and with an inside. Where a pixel is covered, it has the color.
@@ -163,13 +217,19 @@ public sealed class GradientRenderingTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         foreach (var spread in Enum.GetValues<GradientSpread>())
         {
-            foreach (var gradient in (LinearGradient[])
+            foreach (var gradient in (Gradient[])
                      [
-                         new(new(50, 50), new(50, 50), Colors.Red, Colors.Lime) { Spread = spread },
-                         new(new(50, 50), new(50, 50 + 1e-200), Colors.Red, Colors.Lime) { Spread = spread },
-                         new(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = Matrix3x2F64.CreateScale(0) },
-                         new(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = new(1, 1, 1, 1, 0, 0) },
-                         new(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = Matrix3x2F64.CreateScale(1e-60) },
+                         new LinearGradient(new(50, 50), new(50, 50), Colors.Red, Colors.Lime) { Spread = spread },
+                         new LinearGradient(new(50, 50), new(50, 50 + 1e-200), Colors.Red, Colors.Lime) { Spread = spread },
+                         new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = Matrix3x2F64.CreateScale(0) },
+                         new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = new(1, 1, 1, 1, 0, 0) },
+                         new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Lime) { Spread = spread, Transform = Matrix3x2F64.CreateScale(1e-60) },
+                         new RadialGradient(new(50, 50), 0, Colors.Red, Colors.Lime) { Spread = spread },
+                         new RadialGradient(new(50, 50), 20, new(50, 50), 20, Colors.Red, Colors.Lime) { Spread = spread },
+                         new RadialGradient(new(50, 50), 1e9, new(51, 50), 1e9, Colors.Red, Colors.Lime) { Spread = spread },
+                         new SweepGradient(new(50, 50), 1, 1, [new(0, Colors.Red), new(1, Colors.Lime)]) { Spread = spread },
+                         new SweepGradient(new(50, 50), 1, 1 + 1e-300, [new(0, Colors.Red), new(1, Colors.Lime)]) { Spread = spread },
+                         new SweepGradient(new(50, 50), [new(0.3, Colors.Lime)]) { Spread = spread },
                      ])
             {
                 var recorder = new PictureRecorder();
@@ -269,6 +329,9 @@ public sealed class GradientRenderingTests
                 {
                     var recorder = new PictureRecorder();
                     recorder.FillRect(s_all, new LinearGradient(new(-size, size * 0.3), new(size, size), Colors.Red, Colors.Blue) { Spread = spread, Transform = matrix });
+                    recorder.FillRect(s_all, new SweepGradient(new(size, 0), [new(0, Colors.Red), new(1, Colors.Blue)]) { Spread = spread, Transform = matrix });
+                    recorder.FillRect(s_all, new RadialGradient(new(size, 0), size, new(0, size), size * 0.5, Colors.Red, Colors.Blue) { Spread = spread, Transform = matrix });
+                    recorder.FillRect(s_all, new RadialGradient(new(0, 0), size, Colors.Red, Colors.Blue) { Spread = spread, Transform = matrix });
                     foreach (var pixel in target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)))
                     {
                         Assert.IsTrue(pixel is { X: >= -0.01f and <= 1.01f, Y: >= -0.01f and <= 1.01f, Z: >= -0.01f and <= 1.01f, W: >= 0.999f and <= 1.001f }, $"{pixel} for {size}, {spread}, {matrix}");
@@ -300,7 +363,7 @@ public sealed class GradientRenderingTests
                 GradientSpread.Reflect => Math.Floor(place) % 2 == 0 ? part : 1 - part,
                 _ => Math.Clamp(place, 0, 1),
             };
-            return Color.Lerp(gradient.StartColor, gradient.EndColor, (float)place, gradient.Interpolation).ToPremultiplied() * opacity;
+            return Color.Lerp(gradient.Stops[0].Color, gradient.Stops[1].Color, (float)place, gradient.Interpolation).ToPremultiplied() * opacity;
         };
     }
 
@@ -317,6 +380,32 @@ public sealed class GradientRenderingTests
                 Assert.Fail($"{message}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {color}");
             }
         }
+    }
+
+    private static Gradient CreateGradient(RandomNumbers random, int index)
+    {
+        // Some at the same place, some very close, some in the wrong order or outside.
+        var stops = new GradientStop[index % 7 == 0 ? 1 : random.NextInt(12) + 2];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            var last = i == 0 ? 0 : stops[i - 1].Offset;
+            stops[i] = new(random.NextInt(8) switch { 0 => last, 1 => last + 1e-5, 2 => random.Next(-0.2, 1.2), _ => (i + random.Next(0, 1)) / stops.Length }, CreateColor(random));
+        }
+        var (interpolation, spread) = ((ColorInterpolation)(index % 3), (GradientSpread)(index / 3 % 3));
+        var transform = index % 4 < 2 ? Matrix3x2F64.Identity : CreateMatrix(random);
+        PointF64 start = CreatePoint(random), end = CreatePoint(random);
+        double radius = random.Next(0, 60), length = (end - start).Length;
+        return random.NextInt(9) switch
+        {
+            0 or 1 => new LinearGradient(start, end, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            2 => new SweepGradient(start, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            3 => new SweepGradient(start, random.Next(-3, 7), random.Next(-3, 7), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            4 => new RadialGradient(start, radius + 1, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            5 => new RadialGradient(start, radius, end, radius + length * random.Next(1.05, 2), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            6 => new RadialGradient(start, radius + length * 1.5, end, radius, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            7 => new RadialGradient(start, radius + 1, end, radius + 1, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            _ => new RadialGradient(start, radius, end, random.Next(0, 60), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+        };
     }
 
     private static PointF64 CreatePoint(RandomNumbers random) => new(random.Next(-20, Width + 20), random.Next(-20, Height + 20));
