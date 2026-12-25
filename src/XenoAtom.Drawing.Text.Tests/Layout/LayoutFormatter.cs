@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text;
-using XenoAtom.Drawing.Text.Layout;
 
 namespace XenoAtom.Drawing.Text.Tests.Layout;
 
-/// <summary>Writes a layout as text that a person can read and a test can compare.</summary>
+/// <summary>Writes a layout as text that a person can read and a test can compare. The places of glyphs count from the left side of their run.</summary>
 internal static class LayoutFormatter
 {
     public static string Format(TextLayout layout)
@@ -18,21 +17,18 @@ internal static class LayoutFormatter
             result.Append(line.IsRightToLeft ? ", from right to left" : "").Append(line.HasEllipsis ? ", ellipsis" : "").Append('\n');
             foreach (var run in layout.RunArray.AsSpan(line.FirstRun, line.RunCount))
             {
-                var text = run.IsAdded ? "added" : $"\"{Escape(layout.Text[run.Start..run.End])}\"";
-                Append($"  {(run.IsRightToLeft ? '<' : '>')} {text} x {run.X:0.##}, width {run.Width:0.##}");
-                if (run.Kind != TextItemKind.Text)
+                var text = run.IsAdded ? "added" : $"\"{Escape(layout.Text[run.Range.Start..run.Range.End])}\"";
+                Append($"  {(run.IsRightToLeft ? '<' : '>')} {text} x {run.Left:0.##}, width {run.Width:0.##}");
+                if (run.Glyphs is { } glyphs)
                 {
-                    result.Append(", ").Append(run.Kind);
-                }
-                else if (run.GlyphCount > 0)
-                {
-                    Append($", {run.Font!.Face.FamilyName} {run.Font.Size:0.##}:");
-                    for (var i = run.GlyphStart; i < run.GlyphStart + run.GlyphCount; i++)
+                    Append($", {run.Font.Face.FamilyName} {glyphs.Size:0.##}:");
+                    for (var i = 0; i < glyphs.Count; i++)
                     {
-                        Append($" {layout.GlyphIdArray[i]}@{layout.GlyphPlaceArray[i].X:0.##}");
-                        if (Math.Abs(layout.GlyphPlaceArray[i].Y) >= 0.005)
+                        var place = glyphs.Positions[i] - new PointF64(run.Left, line.Baseline);
+                        Append($" {glyphs.Glyphs[i]}@{place.Width:0.##}");
+                        if (Math.Abs(place.Height) >= 0.005)
                         {
-                            Append($",{layout.GlyphPlaceArray[i].Y:0.##}");
+                            Append($",{place.Height:0.##}");
                         }
                     }
                 }

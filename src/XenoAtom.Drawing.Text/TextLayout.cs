@@ -43,6 +43,9 @@ public sealed class TextLayout
     /// <summary>Gets the lines, from top to bottom. There is always at least one.</summary>
     public ReadOnlySpan<TextLine> Lines => LineArray;
 
+    /// <summary>Gets what to draw: the runs of all lines, line by line and from left to right.</summary>
+    public ReadOnlySpan<TextRun> Runs => RunArray;
+
     /// <summary>Gets the inline boxes that are shown.</summary>
     public ReadOnlySpan<TextBox> Boxes => BoxArray;
 
@@ -55,13 +58,7 @@ public sealed class TextLayout
 
     internal TextDecorationLine[] DecorationArray { get; init; } = [];
 
-    internal LayoutRun[] RunArray { get; init; } = [];
-
-    /// <summary>The glyphs of all runs.</summary>
-    internal uint[] GlyphIdArray { get; init; } = [];
-
-    /// <summary>The places of all glyphs, from the left side of their run on the baseline.</summary>
-    internal PointF64[] GlyphPlaceArray { get; init; } = [];
+    internal TextRun[] RunArray { get; init; } = [];
 
     /// <summary>Finds what is at a point.</summary>
     /// <param name="point">The point. Outside of the text, the nearest line and the nearest character in it are taken.</param>
@@ -76,7 +73,7 @@ public sealed class TextLayout
             if (!RunArray[i].IsAdded)
             {
                 found = i;
-                if (point.X < RunArray[i].X + RunArray[i].Width)
+                if (point.X < RunArray[i].Left + RunArray[i].Width)
                 {
                     break;
                 }
@@ -88,14 +85,14 @@ public sealed class TextLayout
         }
 
         ref readonly var run = ref RunArray[found];
-        var start = run.Start;
+        var start = run.Range.Start;
         var offset = 0.0;
         while (true)
         {
-            var end = Math.Min(GetClusterEnd(start), run.End);
+            var end = Math.Min(GetClusterEnd(start), run.Range.End);
             var width = Sum(start, end);
-            var left = run.IsRightToLeft ? run.X + run.Width - offset - width : run.X + offset;
-            if (end == run.End || (run.IsRightToLeft ? point.X >= left : point.X < left + width))
+            var left = run.IsRightToLeft ? run.Left + run.Width - offset - width : run.Left + offset;
+            if (end == run.Range.End || (run.IsRightToLeft ? point.X >= left : point.X < left + width))
             {
                 var isFirstHalf = point.X < left + width / 2 != run.IsRightToLeft;
                 var position = isFirstHalf ? new TextPosition(start) : Normalize(new TextPosition(end, true));
@@ -154,17 +151,17 @@ public sealed class TextLayout
             var isOpen = false; // Whether the last rectangle can grow.
             foreach (ref readonly var run in RunArray.AsSpan(line.FirstRun, line.RunCount))
             {
-                var first = Math.Max(start, run.Start);
-                var last = Math.Min(end, run.End);
+                var first = Math.Max(start, run.Range.Start);
+                var last = Math.Min(end, run.Range.End);
                 if (first >= last)
                 {
                     isOpen = false;
                     continue;
                 }
 
-                var before = Sum(run.Start, first);
+                var before = Sum(run.Range.Start, first);
                 var width = Sum(first, last);
-                var left = run.IsRightToLeft ? run.X + run.Width - before - width : run.X + before;
+                var left = run.IsRightToLeft ? run.Left + run.Width - before - width : run.Left + before;
                 if (isOpen && IsSamePlace(result[result.Count - 1].Right, left))
                 {
                     ref var previous = ref result[result.Count - 1];
@@ -254,7 +251,7 @@ public sealed class TextLayout
             if (!HasAddedRun(runs))
             {
                 // The end of the line is where its paragraph ends.
-                return (lineIndex, runs.IsEmpty ? line.Left : line.IsRightToLeft ? runs[0].X : runs[^1].X + runs[^1].Width);
+                return (lineIndex, runs.IsEmpty ? line.Left : line.IsRightToLeft ? runs[0].Left : runs[^1].Left + runs[^1].Width);
             }
             (index, isAfterPrevious) = (line.ShownEnd, true); // Hidden text is before the ellipsis or the hyphen.
         }
@@ -262,16 +259,16 @@ public sealed class TextLayout
         var unit = isAfterPrevious ? index - 1 : index;
         foreach (ref readonly var run in runs)
         {
-            if (unit >= run.Start && unit < run.End)
+            if (unit >= run.Range.Start && unit < run.Range.End)
             {
-                var offset = Sum(run.Start, index);
-                return (lineIndex, run.IsRightToLeft ? run.X + run.Width - offset : run.X + offset);
+                var offset = Sum(run.Range.Start, index);
+                return (lineIndex, run.IsRightToLeft ? run.Left + run.Width - offset : run.Left + offset);
             }
         }
         return (lineIndex, line.IsRightToLeft ? line.Left + line.Width : line.Left); // The line shows nothing but an ellipsis.
     }
 
-    private static bool HasAddedRun(ReadOnlySpan<LayoutRun> runs)
+    private static bool HasAddedRun(ReadOnlySpan<TextRun> runs)
     {
         foreach (ref readonly var run in runs)
         {

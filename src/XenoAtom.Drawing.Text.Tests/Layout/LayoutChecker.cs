@@ -99,24 +99,33 @@ internal static class LayoutChecker
     {
         var runs = layout.RunArray.AsSpan(line.FirstRun, line.RunCount).ToArray();
         var place = line.Range.Start;
-        foreach (var run in runs.Where(run => !run.IsAdded).OrderBy(run => run.Start))
+        foreach (var run in runs.Where(run => !run.IsAdded).OrderBy(run => run.Range.Start))
         {
-            Assert.AreEqual(place, run.Start, message);
-            place = run.End;
+            Assert.AreEqual(place, run.Range.Start, message);
+            place = run.Range.End;
         }
         Assert.AreEqual(line.ShownEnd, place, message);
         Assert.IsLessThanOrEqualTo(1, runs.Count(run => run.IsAdded), message);
 
         for (var i = 1; i < runs.Length; i++)
         {
-            Assert.AreEqual(runs[i - 1].X + runs[i - 1].Width, runs[i].X, Tolerance, message);
+            Assert.AreEqual(runs[i - 1].Left + runs[i - 1].Width, runs[i].Left, Tolerance, message);
         }
         foreach (var run in runs)
         {
-            Assert.IsTrue(run.GlyphStart >= 0 && run.GlyphStart + run.GlyphCount <= layout.GlyphIdArray.Length, message);
-            if (run.Kind != TextItemKind.Text || run.Start >= line.ContentEnd && !run.IsAdded)
+            if (run.Glyphs is null)
             {
-                Assert.AreEqual(0, run.GlyphCount, message);
+                continue;
+            }
+            Assert.IsTrue(run.IsAdded || run.Range.Start < line.ContentEnd, message);
+            Assert.AreEqual(run.Font.Size, run.Glyphs.Size, message);
+            Assert.AreSame(run.Font.Instance, run.Glyphs.Source, message);
+            foreach (var position in run.Glyphs.Positions)
+            {
+                // Marks can stand outside of the run, but not far.
+                Assert.IsTrue(position.IsFinite, message);
+                Assert.IsLessThan(8 * run.Font.Size, Math.Abs(position.Y - line.Baseline), message);
+                Assert.IsTrue(position.X > run.Left - 8 * run.Font.Size && position.X < run.Left + run.Width + 8 * run.Font.Size, message);
             }
         }
     }
@@ -125,11 +134,11 @@ internal static class LayoutChecker
     private static void CheckPlace(TextLayout layout, TextLine line, TextLayoutOptions options, string message)
     {
         var runs = layout.RunArray.AsSpan(line.FirstRun, line.RunCount).ToArray();
-        var content = runs.Where(run => run.IsAdded || run.Start < line.ContentEnd).ToArray();
+        var content = runs.Where(run => run.IsAdded || run.Range.Start < line.ContentEnd).ToArray();
         if (content.Length > 0)
         {
-            Assert.AreEqual(line.Left, content.Min(run => run.X), Tolerance, message);
-            Assert.AreEqual(line.Left + line.Width, content.Max(run => run.X + run.Width), Tolerance, message);
+            Assert.AreEqual(line.Left, content.Min(run => run.Left), Tolerance, message);
+            Assert.AreEqual(line.Left + line.Width, content.Max(run => run.Left + run.Width), Tolerance, message);
         }
 
         var room = double.IsInfinity(options.MaxWidth) ? layout.Width : options.MaxWidth;

@@ -10,13 +10,19 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// A face at one place on its axes. All fonts with the same place share it, whatever their size: the numbers it gives are parts of
 /// a unit of the font. It is immutable, and several threads can use it.
 /// </summary>
-internal sealed unsafe class FontInstance
+internal sealed unsafe class FontInstance : GlyphSource
 {
     /// <summary>How many parts a unit of the font has. The advances of a variable font are not whole units.</summary>
     private const int PartsPerUnit = 64;
 
+    /// <summary>How many glyphs share an array of <see cref="GlyphInfo"/>.</summary>
+    private const int PageLength = 128;
+
     private readonly hb_font_t _font;
     private Metrics? _metrics;
+
+    // What is known of the glyphs, because somebody asked for them.
+    private readonly GlyphInfo[]?[] _pages;
 
     public FontInstance(FontFace face, hb_face_t nativeFace, FontInstanceKey key)
     {
@@ -34,6 +40,7 @@ internal sealed unsafe class FontInstance
             hb_font_set_ptem(_font, key.PointSize);
         }
         hb_font_make_immutable(_font);
+        _pages = new GlyphInfo[]?[(face.GlyphCount + PageLength - 1) / PageLength];
     }
 
     ~FontInstance() => hb_font_destroy(_font);
@@ -56,6 +63,52 @@ internal sealed unsafe class FontInstance
         var hasGlyph = hb_font_get_nominal_glyph(_font, (uint)codePoint, out var glyph) != 0 && glyph < (uint)Face.GlyphCount;
         GC.KeepAlive(this);
         return hasGlyph;
+    }
+
+    /// <inheritdoc />
+    public override GlyphKind GetKind(uint glyph) => GetInfo(glyph).Kind;
+
+    /// <inheritdoc />
+    public override RectF64 GetBounds(uint glyph)
+    {
+        var bounds = GetInfo(glyph).Bounds;
+        var scale = 1.0 / PartsPerEm;
+        return bounds.IsEmpty ? default : new RectF64(bounds.Left * scale, -bounds.Bottom * scale, bounds.Right * scale, -bounds.Top * scale);
+    }
+
+    /// <inheritdoc />
+    public override bool TryGetOutline(uint glyph, PathBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        if (GetInfo(glyph).Kind != GlyphKind.Outline)
+        {
+            return false;
+        }
+
+        OutlineReader.Read(_font, glyph, 1.0 / PartsPerEm, builder);
+        GC.KeepAlive(this);
+        return true;
+    }
+
+    private GlyphInfo GetInfo(uint glyph)
+    {
+        if (glyph >= (uint)Face.GlyphCount)
+        {
+            return default;
+        }
+
+        ref var page = ref _pages[glyph / PageLength];
+        var infos = Volatile.Read(ref page) ?? Interlocked.CompareExchange(ref page, new GlyphInfo[PageLength], null) ?? page;
+        ref var info = ref infos[glyph % PageLength];
+        if (!Volatile.Read(ref info.IsKnown))
+        {
+            // Several threads can do this at the same time, but they write the same.
+            info.Kind = OutlineReader.TryMeasure(_font, glyph, out var bounds) ? GlyphKind.Outline : GlyphKind.Empty;
+            info.Bounds = bounds;
+            GC.KeepAlive(this);
+            Volatile.Write(ref info.IsKnown, true);
+        }
+        return info;
     }
 
     public FontStyle ReadStyle()
@@ -95,6 +148,17 @@ internal sealed unsafe class FontInstance
             hb_ot_metrics_get_position_with_fallback(_font, tag, out var position);
             return (double)position / PartsPerEm;
         }
+    }
+
+    /// <summary>What a glyph shows.</summary>
+    private struct GlyphInfo
+    {
+        /// <summary>The place of its control points, in parts of a unit of the font, with y pointing up.</summary>
+        public RectF32 Bounds;
+        public GlyphKind Kind;
+
+        /// <summary>Whether the other fields are set. It is written last.</summary>
+        public bool IsKnown;
     }
 
     /// <summary>A class, so that another thread sees all values or none.</summary>

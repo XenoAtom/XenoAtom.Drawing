@@ -1,5 +1,5 @@
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
-using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Tests.Shaping;
 
 namespace XenoAtom.Drawing.Text.Tests.Layout;
@@ -92,7 +92,7 @@ public sealed class TextLayoutTests
         var whole = Build(word, s_arabic);
         var cut = Build(word, s_arabic, new TextLayoutOptions { MaxWidth = 0 });
         Assert.AreEqual(3, cut.Lines.Length);
-        CollectionAssert.AreEquivalent(whole.GlyphIdArray, cut.GlyphIdArray);
+        CollectionAssert.AreEquivalent(GetGlyphs(whole), GetGlyphs(cut));
         Assert.AreEqual(whole.Width, cut.Lines.ToArray().Sum(line => line.Width), Tolerance);
     }
 
@@ -157,10 +157,9 @@ public sealed class TextLayoutTests
         Assert.AreEqual(space + added, layout.GetSelection(new TextRange(5, 6))[0].Width, Tolerance);
 
         // The last glyph stands where the caret after it says.
-        var run = layout.RunArray[0];
-        Assert.AreEqual(100, run.X + run.Width, Tolerance);
-        Assert.AreEqual(
-            layout.GetCaret(new TextPosition(11)).Left, run.X + layout.GlyphPlaceArray[run.GlyphStart + run.GlyphCount - 1].X, Tolerance);
+        var run = layout.Runs[0];
+        Assert.AreEqual(100, run.Left + run.Width, Tolerance);
+        Assert.AreEqual(layout.GetCaret(new TextPosition(11)).Left, run.Glyphs!.Positions[^1].X, Tolerance);
 
         // Text before a tab stays in its column.
         layout = Build("a b\tc d office", s_latin, options with { TabWidth = 40, MaxWidth = 90 });
@@ -229,7 +228,7 @@ public sealed class TextLayoutTests
         var options = new TextLayoutOptions { Ellipsis = "...", MaxLines = 1 };
         var layout = Build($"{Shalom} {Shalom}\nabc", s_latin, options);
         Assert.IsTrue(layout.RunArray[0].IsAdded, "On the left side");
-        Assert.AreEqual(0, layout.RunArray[0].X);
+        Assert.AreEqual(0, layout.Runs[0].Left);
 
         // A line break hides the next line, and the text before it fits.
         layout = Build("abc\nd", s_latin, options);
@@ -263,7 +262,7 @@ public sealed class TextLayoutTests
     {
         // In memory: abc SHALOM def. On the screen: abc MOLAHS def.
         var layout = Build($"abc {Shalom} def", s_latin);
-        AssertTexts(["abc ", Shalom, " ", "def"], GetRuns(layout));
+        AssertTexts(["abc ", Shalom, " def"], GetRuns(layout));
 
         layout = Build($"abc {Shalom} def", s_latin, new TextLayoutOptions { Direction = TextDirection.RightToLeft });
         AssertTexts(["def", " ", Shalom, " ", "abc"], GetRuns(layout));
@@ -340,21 +339,21 @@ public sealed class TextLayoutTests
         Assert.AreEqual(plain + 5, Build("a b", s_latin with { WordSpacing = 5 }).Width, Tolerance);
 
         // No ligature, unless somebody asks for it.
-        Assert.AreEqual(3, Build("ffi", s_latin with { LetterSpacing = 1 }).GlyphIdArray.Length);
-        Assert.AreEqual(1, Build("ffi", s_latin).GlyphIdArray.Length);
+        Assert.AreEqual(3, GetGlyphs(Build("ffi", s_latin with { LetterSpacing = 1 })).Length);
+        Assert.AreEqual(1, GetGlyphs(Build("ffi", s_latin)).Length);
         var font = new Font(s_latin.Font.Face, 16, [], [new FontFeature("liga")]);
-        Assert.AreEqual(1, Build("ffi", new TextStyle(font) { LetterSpacing = 1 }).GlyphIdArray.Length);
+        Assert.AreEqual(1, GetGlyphs(Build("ffi", new TextStyle(font) { LetterSpacing = 1 })).Length);
 
         // From right to left, the space is on the left side of the letter, so the first letter stands at the right edge.
         var layout = Build(Shalom, s_latin with { LetterSpacing = 4 });
-        var last = layout.GlyphPlaceArray[^1];
-        Assert.AreEqual(Build(Shalom, s_latin).GlyphPlaceArray[^1].X + 4 * 4, last.X, Tolerance);
-        Assert.AreEqual(4, layout.GlyphPlaceArray[0].X - Build(Shalom, s_latin).GlyphPlaceArray[0].X, Tolerance);
+        var (places, plainPlaces) = (GetPlaces(layout), GetPlaces(Build(Shalom, s_latin)));
+        Assert.AreEqual(plainPlaces[^1].X + 4 * 4, places[^1].X, Tolerance);
+        Assert.AreEqual(plainPlaces[0].X + 4, places[0].X, Tolerance);
 
         // A character of several clusters of the font stays together.
         const string syllable = "\u0915\u094D\u200D\u0937";
         var devanagari = new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Devanagari), 16));
-        CollectionAssert.AreEqual(Build(syllable, devanagari).GlyphPlaceArray, Build(syllable, devanagari with { LetterSpacing = 9 }).GlyphPlaceArray);
+        CollectionAssert.AreEqual(GetPlaces(Build(syllable, devanagari)), GetPlaces(Build(syllable, devanagari with { LetterSpacing = 9 })));
     }
 
     [TestMethod]
@@ -363,11 +362,36 @@ public sealed class TextLayoutTests
         using var builder = new TextLayoutBuilder(s_fonts);
         var red = s_latin with { Color = Colors.Red };
         var layout = builder.Append("A", s_latin).Append("V", red).Append("e", s_latin).Append("\u0301", red).Build();
-        CollectionAssert.AreEqual(Build("AVe\u0301", s_latin).GlyphIdArray, layout.GlyphIdArray);
+        CollectionAssert.AreEqual(GetGlyphs(Build("AVe\u0301", s_latin)), GetGlyphs(layout));
         Assert.AreEqual(Build("AVe\u0301", s_latin).Width, layout.Width, Tolerance, "The kerning stays.");
         AssertTexts(["A", "V", "e\u0301"], GetRuns(layout));
-        Assert.AreEqual(Colors.Red, layout.RunArray[1].Style.Style.Color);
-        Assert.AreEqual(Colors.Black, layout.RunArray[2].Style.Style.Color, "An accent has the color of its letter.");
+        Assert.AreEqual(Colors.Red, layout.Runs[1].Style.Color);
+        Assert.AreEqual(Colors.Black, layout.Runs[2].Style.Color, "An accent has the color of its letter.");
+    }
+
+    [TestMethod]
+    public void Runs_WithTheSameFont_ShareTheirGlyphs()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var red = s_latin with { Color = Colors.Red };
+        var layout = builder.Append("one ", s_latin).Append("two\tthree\n", red).Append("four \u65E5 five", s_latin).Build();
+        AssertTexts(["one ", "two", "\t", "three", "four ", "\u65E5", " five"], GetRuns(layout));
+        var runs = layout.RunArray;
+        Assert.IsNull(runs[2].Glyphs);
+        Assert.AreSame(runs[0].Glyphs!.Source, runs[6].Glyphs!.Source);
+        Assert.AreNotSame(runs[0].Glyphs!.Source, runs[5].Glyphs!.Source);
+        foreach (var other in new[] { runs[1], runs[3], runs[4] })
+        {
+            var distance = Unsafe.ByteOffset(in runs[0].Glyphs!.Glyphs[0], in other.Glyphs!.Glyphs[0]) / sizeof(uint);
+            Assert.AreEqual(runs[1].Equals(other) ? 4 : runs[3].Equals(other) ? 7 : 12, distance);
+        }
+
+        // The glyphs stand where the text is.
+        Assert.AreEqual(new PointF64(0, layout.Lines[0].Baseline), runs[0].Glyphs!.Positions[0]);
+        Assert.AreEqual(new PointF64(0, layout.Lines[1].Baseline), runs[4].Glyphs!.Positions[0]);
+        Assert.AreEqual(layout.GetCaret(new TextPosition(9)).Left, runs[3].Glyphs!.Positions[1].X, Tolerance);
+        Assert.AreEqual(1, layout.Lines[0].RunCount - 3);
+        Assert.AreEqual(4, layout.Lines[1].FirstRun);
     }
 
     [TestMethod]
@@ -396,7 +420,7 @@ public sealed class TextLayoutTests
         var layout = Build("a\u65E5\u672Cb \U0001F468\u200D\U0001F469\u200D\U0001F467 1\uFE0F\u20E3 1", s_latin);
         AssertTexts(
             ["Noto Sans", "Noto Sans JP", "Noto Sans", "Noto Color Emoji", "Noto Sans", "Noto Color Emoji", "Noto Sans"],
-            layout.RunArray.Select(run => run.Font!.Face.FamilyName).ToArray());
+            [.. layout.RunArray.Select(run => run.Font.Face.FamilyName)]);
         Assert.AreEqual("\u65E5\u672C", GetRuns(layout)[1]);
 
         // One letter that is missing takes its word with it, because the letters join. The other word keeps the font.
@@ -404,8 +428,8 @@ public sealed class TextLayoutTests
             File.ReadAllBytes(TestFonts.GetPath(TestFonts.Arabic)), "cmap", FontBuilder.CreateCharacters((' ', 1), (0x628, GetGlyph(0x628)), (0x633, GetGlyph(0x633)))));
         layout = Build("\u0628\u0633 \u0628\u0645\u0628 \u0633", new TextStyle(new Font(persian, 16)));
         AssertTexts([" \u0633", "\u0628\u0645\u0628", "\u0628\u0633 "], GetRuns(layout));
-        Assert.AreSame(persian, layout.RunArray[0].Font!.Face);
-        Assert.AreNotSame(persian, layout.RunArray[1].Font!.Face);
+        Assert.AreSame(persian, layout.Runs[0].Font.Face);
+        Assert.AreNotSame(persian, layout.Runs[1].Font.Face);
 
         // The size and the look of the line stay the same with a height for the lines.
         var options = new TextLayoutOptions { LineHeight = 20 };
@@ -416,7 +440,7 @@ public sealed class TextLayoutTests
         static int GetGlyph(int character)
         {
             using var builder = new TextLayoutBuilder(FontCollection.Empty);
-            return (int)builder.Append(char.ConvertFromUtf32(character), s_arabic).Build().GlyphIdArray[0];
+            return (int)builder.Append(char.ConvertFromUtf32(character), s_arabic).Build().Runs[0].Glyphs!.Glyphs[0];
         }
     }
 
@@ -425,8 +449,8 @@ public sealed class TextLayoutTests
     {
         using var builder = new TextLayoutBuilder(FontCollection.Empty);
         var layout = builder.Append("a\u65E5b", s_latin).Build();
-        Assert.AreEqual(1, layout.GlyphIdArray.Count(id => id == 0));
-        AssertTexts(["a", "\u65E5", "b"], GetRuns(layout));
+        Assert.AreEqual(1, GetGlyphs(layout).Count(id => id == 0));
+        AssertTexts(["a\u65E5b"], GetRuns(layout));
     }
 
     [TestMethod]
@@ -441,7 +465,7 @@ public sealed class TextLayoutTests
         Assert.AreEqual("Noto Sans SC", GetFamily("\u6587\n\u304B", s_latin), "Another paragraph");
         Assert.AreEqual("Noto Sans TC", GetFamily("\u6587\u304B", s_latin with { Language = "zh-Hant" }));
 
-        string GetFamily(string text, TextStyle style) => builder.Clear().Append(text, style).Build().RunArray[0].Font!.Face.FamilyName;
+        string GetFamily(string text, TextStyle style) => builder.Clear().Append(text, style).Build().Runs[0].Font.Face.FamilyName;
     }
 
     [TestMethod]
@@ -563,5 +587,9 @@ public sealed class TextLayoutTests
 
     private static string[] GetLines(TextLayout layout) => [.. layout.Lines.ToArray().Select(line => layout.Text[line.Range.Start..line.Range.End])];
 
-    private static string[] GetRuns(TextLayout layout) => [.. layout.RunArray.Select(run => layout.Text[run.Start..run.End])];
+    private static uint[] GetGlyphs(TextLayout layout) => [.. layout.RunArray.SelectMany(run => run.Glyphs?.Glyphs.ToArray() ?? [])];
+
+    private static PointF64[] GetPlaces(TextLayout layout) => [.. layout.RunArray.SelectMany(run => run.Glyphs?.Positions.ToArray() ?? [])];
+
+    private static string[] GetRuns(TextLayout layout) => [.. layout.RunArray.Select(run => layout.Text[run.Range.Start..run.Range.End])];
 }

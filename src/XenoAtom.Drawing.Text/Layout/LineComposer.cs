@@ -106,6 +106,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
 
         var width = Align();
         AddBoxesAndDecorations();
+        var runs = CreateRuns();
         ref readonly var last = ref _lines[_lines.Count - 1];
         return new TextLayout(analysis.Text.ToString(), analysis.Boundaries.ToArray(), advances)
         {
@@ -113,9 +114,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
             Height = last.Top + last.Height,
             IsTruncated = isTruncated,
             LineArray = _lines.ToArray(),
-            RunArray = _runs.ToArray(),
-            GlyphIdArray = _glyphIds.ToArray(),
-            GlyphPlaceArray = _glyphPlaces.ToArray(),
+            RunArray = runs,
             BoxArray = _boxes.ToArray(),
             DecorationArray = _decorations.ToArray(),
         };
@@ -509,6 +508,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         foreach (var index in order)
         {
             x += AddRun(_pieces[index], start, x);
+            MergeLastRun(firstRun);
         }
 
         var (ascent, descent) = GetExtents(start);
@@ -661,11 +661,40 @@ internal sealed class LineComposer(TextAnalysis analysis)
             X = x,
             Width = width,
             Style = piece.Style,
-            Font = piece.Font,
+            Font = piece.Font ?? piece.Style.Style.Font,
             GlyphStart = glyphStart,
             GlyphCount = _glyphIds.Count - glyphStart,
         });
         return width;
+    }
+
+    /// <summary>
+    /// Puts the last run and the one before together when only the script is another one, such as for a space between words of two scripts.
+    /// </summary>
+    private void MergeLastRun(int firstRun)
+    {
+        if (_runs.Count - firstRun < 2)
+        {
+            return;
+        }
+
+        ref var run = ref _runs[_runs.Count - 2];
+        ref readonly var last = ref _runs[_runs.Count - 1];
+        if (run.GlyphCount == 0 || last.GlyphCount == 0 || run.IsAdded || last.IsAdded || !ReferenceEquals(run.Style, last.Style)
+            || run.IsRightToLeft != last.IsRightToLeft || (run.IsRightToLeft ? last.End != run.Start : run.End != last.Start)
+            || (!ReferenceEquals(run.Font, last.Font) && !run.Font.Equals(last.Font)))
+        {
+            return;
+        }
+
+        foreach (ref var place in _glyphPlaces.AsSpan().Slice(last.GlyphStart, last.GlyphCount))
+        {
+            place += new SizeF64(run.Width, 0);
+        }
+        (run.Start, run.End) = (Math.Min(run.Start, last.Start), Math.Max(run.End, last.End));
+        run.Width += last.Width;
+        run.GlyphCount += last.GlyphCount;
+        _runs.RemoveAt(_runs.Count - 1);
     }
 
     /// <summary>Adds the glyphs of a piece. The space of each unit says where a cluster is, because it has all that was added.</summary>
@@ -794,6 +823,60 @@ internal sealed class LineComposer(TextAnalysis analysis)
             }
         }
         return width;
+    }
+
+    /// <summary>Makes the runs that the layout gets, with the glyphs at their places in it.</summary>
+    private TextRun[] CreateRuns()
+    {
+        var runs = _runs.AsSpan();
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            foreach (ref readonly var run in runs.Slice(line.FirstRun, line.RunCount))
+            {
+                var origin = new PointF64(run.X, line.Baseline);
+                foreach (ref var place in _glyphPlaces.AsSpan().Slice(run.GlyphStart, run.GlyphCount))
+                {
+                    place += origin - default(PointF64);
+                }
+            }
+        }
+
+        var result = new TextRun[runs.Length];
+        var all = default(GlyphRun); // Of the runs from first to last, which have the same font.
+        for (int i = 0, last = -1, start = 0; i < runs.Length; i++)
+        {
+            ref readonly var run = ref runs[i];
+            if (run.GlyphCount > 0 && i > last)
+            {
+                start = run.GlyphStart;
+                var end = start;
+                for (var other = i; other < runs.Length; other++)
+                {
+                    if (runs[other].GlyphCount > 0)
+                    {
+                        if (runs[other].Font.Instance != run.Font.Instance || !runs[other].Font.Size.Equals(run.Font.Size))
+                        {
+                            break;
+                        }
+                        end = runs[other].GlyphStart + runs[other].GlyphCount;
+                        last = other;
+                    }
+                }
+                all = new GlyphRun(run.Font.Instance, run.Font.Size, _glyphIds.AsSpan()[start..end], _glyphPlaces.AsSpan()[start..end]);
+            }
+
+            result[i] = new TextRun
+            {
+                Range = new TextRange(run.Start, run.End),
+                Glyphs = run.GlyphCount > 0 ? all!.Slice(run.GlyphStart - start, run.GlyphCount) : null,
+                Style = run.Style.Style,
+                Font = run.Font,
+                Left = run.X,
+                Width = run.Width,
+                IsRightToLeft = run.IsRightToLeft,
+            };
+        }
+        return result;
     }
 
     private void AddBoxesAndDecorations()

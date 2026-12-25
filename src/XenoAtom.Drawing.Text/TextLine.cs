@@ -37,10 +37,11 @@ public readonly struct TextLine
     /// <summary>Gets the place of the line, without the spaces at its end.</summary>
     public RectF64 Bounds => RectF64.FromSize(Left, Top, Width, Height);
 
-    // The runs of the line, from left to right.
-    internal int FirstRun { get; init; }
+    /// <summary>Gets the index in <see cref="TextLayout.Runs"/> of the first run of the line.</summary>
+    public int FirstRun { get; internal init; }
 
-    internal int RunCount { get; init; }
+    /// <summary>Gets the number of runs in the line. An empty line has none.</summary>
+    public int RunCount { get; internal init; }
 
     /// <summary>The end of the text that has a place: with the spaces at the end, without the line break and what is hidden.</summary>
     internal int ShownEnd { get; init; }
