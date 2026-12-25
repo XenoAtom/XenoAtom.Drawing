@@ -26,7 +26,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan adds the
 | `PathMeasure` | Length, point and tangent at a length, a part of a path |
 | Hit testing | `Contains(point, fillRule)`, `StrokeContains(point, stroke)` on the path. They agree with what is drawn |
 | SVG syntax | `GeometryPath.Parse`, `TryParse`, `ToSvgString` for the `d` attribute, complete |
-| `GlyphRun` contract | What a renderer needs to draw glyphs, without a font library. Plan 6 fills it; write it with plan 6 in mind. Glyph ids have 32 bits (HarfBuzz 15 goes beyond 65,535). Positions are signed. The font is an immutable instance with an identity: face, size, axes, and what a cache needs as a key |
+| `GlyphRun` contract | What a renderer needs to draw glyphs, without a font library. Plan 6 fills it; write it with plan 6 in mind. Glyph ids have 32 bits (HarfBuzz 15 goes beyond 65,535). Positions are signed. The size is in the run. The font is an immutable instance without a size, and its reference is its identity |
 | Source of a glyph | Gives an outline, a bitmap with its format and place, or a **painting**. COLRv1 nests transforms, clips, gradients and blend modes, which "layers" cannot express, and `Picture` is in another package. So the primitives define a visitor that the source calls synchronously: push and pop of a transform, a clip and a group, fill with a color, a gradient or a bitmap, the palette and the color of the text. What a callback gets is only valid during the call |
 
 ## The hard parts
@@ -48,7 +48,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - [x] Strokes with joins and caps. Dashes. `StrokeReference` in the test helpers builds them from their definition.
 - [ ] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [ ] Hit testing and measure.
-- [ ] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
+- [x] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
 - [x] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in `doc/paths.md`.
 - [ ] `doc/paths.md`, and the review.
 
@@ -66,6 +66,8 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Lists.** `PathBuilder` has two `UnsafeList<T>` of `XenoAtom.Collections`: as fast as arrays of its own. `PathStroker` has no object, so each thread keeps its lists (`StrokeLists`). With arrays of the shared pool, a stroke of one line took 82 ns, with kept lists 64 ns; from four lines on there is no difference. Lists with more than 16,384 points are given up after 1000 strokes that did not need them. `PathFlattener` has no list: it writes into 256 points on the stack and gives them to the sink when they are full.
 - **What the tests of strokes cannot decide.** Random strokes are compared with `StrokeReference` point by point. In 144,000 rounds with new seeds, one failed: a corner where two edges of one wide stroke cross. Each edge is within the tolerance there, but the corner is 1.5 times as far. The docs say it.
 - **Machine code.** Speed is measured on ARM64 only. This Mac cannot run x64, so its code is only read, as the compiler of NativeAOT gives it without AVX. `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
+- **Glyphs.** A `GlyphSource` is a font with its axes and palette. The size is in the `GlyphRun`, so that 12 pixels with a scale of 2 and 24 pixels share what a renderer keeps, and an animated size makes no new sources. The reference is the identity of a source, and caches hold it weakly. A painting is a visitor, `IGlyphPainter`. Its linear gradient has two points: the third one of `COLR` only turns the line, and the source does that. `ReferenceGlyphPainter` in the test helpers judges the painters of both renderers.
+- **For plan 8.** `BlendMode` and `GradientSpread` are in the primitives, because paintings need them. The paints should use the same types. `COLR` asks for gradients and blending in linear light, whatever the default of a paint is.
 
 ## Tests
 
