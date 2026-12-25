@@ -232,18 +232,18 @@ What remains, most in `List`, comes from the better formula for two edges in one
 | With a depth, all changed | 0.482 → 0.474 | 0.307 → 0.308 | 0.609 → 0.609 | 0.935 → 0.936 | 0.502 → 0.502 | 0.172 → 0.171 | 0.270 → 0.265 |
 | Without a depth | 0.378 → 0.390 | 0.644 → 0.640 | 0.319 → 0.319 | 0.752 → 0.754 | 0.485 → 0.488 | 0.201 → 0.203 | 0.300 → 0.302 |
 
-**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, in a process of its own for each case, with the cycles as the better of 2 rounds:
+**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, without layers in the code → with layers and joined edges, in a process of its own for each case, as the better of 2 rounds:
 
 | | Instructions without a profile | Cycles | Instructions with a profile | Cycles |
 | :--- | --: | --: | --: | --: |
-| Dashboard | +0.5 % | +1.1 % | +0.5 % | +2.4 % |
-| List | +0.6 % | +0.6 % | +0.5 % | +6.2 % |
-| Icons | +0.7 % | −1.9 % | +0.6 % | +6.7 % |
-| Map | +0.7 % | −0.3 % | +1.0 % | +3.1 % |
-| Moving shapes | +0.4 % | +0.1 % | +2.7 % | +1.2 % |
-| Board | +1.0 % | +0.4 % | +2.9 % | +1.7 % |
+| Dashboard | +0.7 % | +0.4 % | +0.8 % | −0.6 % |
+| List | +0.8 % | −0.7 % | +0.9 % | −0.3 % |
+| Icons | +0.9 % | −2.9 % | −0.2 % | +1.8 % |
+| Map | +0.8 % | +1.3 % | +0.6 % | −0.3 % |
+| Moving shapes | +0.7 % | +4.1 % | +0.6 % | −0.8 % |
+| Board | +1.1 % | −0.2 % | +1.2 % | +0.7 % |
 
-The instructions are the same in both rounds, and the cycles are not: one version alone moves by up to 6 % with a profile. The loop over the shapes has changed since then, so this is measured again.
+Without a profile, the cycles of two rounds are within 1 %, with one within 2 %, except for one round of `Icons` that was 17 % slower. The 4 % of `Moving shapes` are 7 cycles for a shape. An earlier measurement of the same code had 0 and 3 % there.
 
 **The scenes with layers**, 3072 × 2048 pixels, the time of the GPU in ms with the number of passes:
 
