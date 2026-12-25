@@ -1,4 +1,5 @@
 using System.Globalization;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
@@ -316,6 +317,73 @@ public sealed class PathStrokerTests
         }
     }
 
+    [TestMethod]
+    public void Outline_CanBeAPath()
+    {
+        var path = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
+        var outline = PathStroker.Stroke(path, new Stroke(2), Matrix3x2F64.CreateScale(2, 3), Tolerance);
+        Assert.IsTrue(outline.TryGetRect(out var rect));
+        Assert.AreEqual(new RectF64(0, -3, 20, 3), rect);
+        Assert.AreSame(GeometryPath.Empty, PathStroker.Stroke(path, new Stroke(0), Matrix3x2F64.Identity, Tolerance));
+        Assert.ThrowsExactly<ArgumentNullException>(() => PathStroker.Stroke(null!, new Stroke(2), Matrix3x2F64.Identity, Tolerance));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PathStroker.Stroke(path, new Stroke(2), Matrix3x2F64.Identity, 0));
+    }
+
+    [TestMethod]
+    public void Sinks_CanStrokeOrThrow()
+    {
+        var path = new PathBuilder().AddEllipse(new(0, 0, 500, 300)).AddRect(new(0, 0, 40, 40)).Build();
+        var stroke = new Stroke(5);
+        var expected = GetOutline(path, stroke);
+
+        var nested = new NestedSink(path, stroke);
+        PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance, ref nested);
+        AssertSame(expected, nested.Outer);
+        AssertSame(expected, nested.Inner);
+
+        for (var count = 0; count < 4; count++)
+        {
+            var throwing = new ThrowingSink(count);
+            Assert.ThrowsExactly<InvalidOperationException>(() => PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance, ref throwing));
+            AssertSame(expected, GetOutline(path, stroke));
+        }
+
+        static void AssertSame(LineRecorder expected, LineRecorder actual)
+        {
+            Assert.AreEqual(expected.Contours.Count, actual.Contours.Count);
+            for (var i = 0; i < expected.Contours.Count; i++)
+            {
+                CollectionAssert.AreEqual(expected.Contours[i].Points, actual.Contours[i].Points);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Lists_GiveUpMemoryThatNobodyNeeds()
+    {
+        var lists = StrokeLists.Rent();
+        lists.Left.UnsafeSetCount(100_000);
+        lists.Return();
+        Assert.AreSame(lists, StrokeLists.Rent());
+
+        // Not while something needs it from time to time.
+        for (var i = 0; i < 5000; i++)
+        {
+            lists.Right.UnsafeSetCount(i % 500 == 0 ? 50_000 : 10);
+            lists.Return();
+            Assert.AreSame(lists, StrokeLists.Rent());
+        }
+
+        var uses = 0;
+        for (var next = lists; next == lists; next = StrokeLists.Rent())
+        {
+            lists.Left.UnsafeSetCount(10);
+            lists.Return();
+            uses++;
+        }
+        Assert.IsTrue(uses is > 500 and <= 1000, $"{uses}");
+    }
+
     private static Stroke NextStroke(RandomNumbers random, double size) => new(size * Math.ScaleB(1, 1 - random.NextInt(9)) * random.Next(0.5, 1))
     {
         Join = (LineJoin)random.NextInt(3),
@@ -405,6 +473,43 @@ public sealed class PathStrokerTests
             Assert.IsTrue(recorder.Contours[i].IsClosed);
             Assert.AreEqual(expected[i].Length, points.Length, actual);
             Assert.IsTrue(Enumerable.Range(0, points.Length).Any(start => expected[i].Select((point, j) => PointF64.Distance(point, points[(start + j) % points.Length])).All(distance => distance < 1e-9)), actual);
+        }
+    }
+
+    /// <summary>Makes a second outline while it gets the first one.</summary>
+    private sealed class NestedSink(GeometryPath path, Stroke stroke) : ILineSink
+    {
+        public LineRecorder Outer { get; } = new();
+
+        public LineRecorder Inner { get; private set; } = new();
+
+        public void BeginContour(PointF64 start)
+        {
+            Inner = GetOutline(path, stroke);
+            Outer.BeginContour(start);
+        }
+
+        public void AddLines(scoped ReadOnlySpan<PointF64> points) => Outer.AddLines(points);
+
+        public void EndContour(bool isClosed) => Outer.EndContour(isClosed);
+    }
+
+    private sealed class ThrowingSink(int count) : ILineSink
+    {
+        private int _count = count;
+
+        public void BeginContour(PointF64 start) => Count();
+
+        public void AddLines(scoped ReadOnlySpan<PointF64> points) => Count();
+
+        public void EndContour(bool isClosed) => Count();
+
+        private void Count()
+        {
+            if (_count-- == 0)
+            {
+                throw new InvalidOperationException();
+            }
         }
     }
 

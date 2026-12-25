@@ -45,12 +45,16 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - [x] `PathBuilder` and `GeometryPath`, with bounds (exact for curves) and the detection of simple shapes.
 - [x] The verifier of a curve: it divides the curve until the control points prove the distance to the lines, in both directions. Dense sampling proves nothing. `CurveVerifier` decides the Fréchet distance, which counts the order of the lines too.
 - [x] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it. Curves become lines directly, without quadratics between: the bend gives the steps, and each line is proven.
-- [ ] Strokes with joins and caps. Dashes.
+- [x] Strokes with joins and caps. Dashes. `StrokeReference` in the test helpers builds them from their definition.
 - [ ] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [ ] Hit testing and measure.
 - [ ] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
 - [ ] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in this plan.
 - [ ] `doc/paths.md`, and the review.
+
+## Decisions on the way
+
+- **Lists.** `PathBuilder` has two `UnsafeList<T>` of `XenoAtom.Collections`: as fast as arrays of its own. `PathStroker` has no object, so each thread keeps its lists (`StrokeLists`). With arrays of the shared pool, a stroke of one line took 82 ns, with kept lists 64 ns; from four lines on there is no difference. Lists with more than 16,384 points are given up after 1000 strokes that did not need them. `PathFlattener` has no list: it writes into 256 points on the stack and gives them to the sink when they are full.
 
 ## Tests
 

@@ -3,6 +3,8 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -24,30 +26,31 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 public sealed class PathBuilder : ILineSink
 {
-    private PathVerb[] _verbs = [];
-    private PointF64[] _points = [];
-    private int _verbCount;
-    private int _pointCount;
+    private UnsafeList<PathVerb> _verbs = new();
+    private UnsafeList<PointF64> _points = new();
 
     // The index of the first point of the last contour, and whether that contour can go on.
     private int _start;
     private bool _isOpen;
 
     /// <summary>Gets whether there is no contour yet.</summary>
-    public bool IsEmpty => _verbCount == 0;
+    public bool IsEmpty => _verbs.Count == 0;
 
     /// <summary>Gets the point where the next line or curve starts, or the origin if there is no contour yet.</summary>
-    public PointF64 CurrentPoint => _pointCount == 0 ? default : _points[_isOpen ? _pointCount - 1 : _start];
+    public PointF64 CurrentPoint => _points.Count == 0 ? default : _points[_isOpen ? _points.Count - 1 : _start];
 
-    internal ReadOnlySpan<PathVerb> Verbs => _verbs.AsSpan(0, _verbCount);
+    internal ReadOnlySpan<PathVerb> Verbs => _verbs.AsSpan();
 
-    internal ReadOnlySpan<PointF64> Points => _points.AsSpan(0, _pointCount);
+    internal ReadOnlySpan<PointF64> Points => _points.AsSpan();
+
+    // Whether the last contour has nothing but its start.
+    private bool EndsWithMove => _verbs.Count > 0 && _verbs.Peek() == PathVerb.Move;
 
     /// <summary>Removes everything, and keeps the memory for the next path.</summary>
     public PathBuilder Clear()
     {
-        _verbCount = 0;
-        _pointCount = 0;
+        _verbs.Clear();
+        _points.Clear();
         _start = 0;
         _isOpen = false;
         return this;
@@ -57,26 +60,27 @@ public sealed class PathBuilder : ILineSink
     /// <returns>The path. A contour at the end that has nothing but its start is left out.</returns>
     public GeometryPath Build()
     {
-        int verbCount = _verbCount, pointCount = _pointCount;
-        if (verbCount > 0 && _verbs[verbCount - 1] == PathVerb.Move)
+        ReadOnlySpan<PathVerb> verbs = Verbs;
+        ReadOnlySpan<PointF64> points = Points;
+        if (EndsWithMove)
         {
-            verbCount--;
-            pointCount--;
+            verbs = verbs[..^1];
+            points = points[..^1];
         }
-        return verbCount == 0 ? GeometryPath.Empty : new(_verbs.AsSpan(0, verbCount).ToArray(), _points.AsSpan(0, pointCount).ToArray());
+        return verbs.IsEmpty ? GeometryPath.Empty : new(verbs.ToArray(), points.ToArray());
     }
 
     /// <summary>Starts a contour. The one before stays open, except if it was closed.</summary>
     /// <param name="point">Its first point.</param>
     public PathBuilder MoveTo(PointF64 point)
     {
-        if (_verbCount > 0 && _verbs[_verbCount - 1] == PathVerb.Move)
+        if (EndsWithMove)
         {
             // Nothing came after the last one.
-            _points[_pointCount - 1] = point;
+            _points.Peek() = point;
             return this;
         }
-        _start = _pointCount;
+        _start = _points.Count;
         _isOpen = true;
         Add(PathVerb.Move, 1)[0] = point;
         return this;
@@ -275,18 +279,15 @@ public sealed class PathBuilder : ILineSink
             return this;
         }
 
-        if (_verbCount > 0 && _verbs[_verbCount - 1] == PathVerb.Move)
+        if (EndsWithMove)
         {
-            _verbCount--;
-            _pointCount--;
+            _verbs.RemoveLast();
+            _points.RemoveLast();
         }
-        EnsureCapacity(verbs.Length, path.Points.Length);
-        verbs.CopyTo(_verbs.AsSpan(_verbCount));
-        matrix.Transform(path.Points, _points.AsSpan(_pointCount, path.Points.Length));
-        _start = _pointCount + PathData.GetLastContourStart(verbs, path.Points.Length);
+        _start = _points.Count + PathData.GetLastContourStart(verbs, path.Points.Length);
         _isOpen = verbs[^1] != PathVerb.Close;
-        _verbCount += verbs.Length;
-        _pointCount += path.Points.Length;
+        matrix.Transform(path.Points, AddBatch(ref _points, path.Points.Length));
+        verbs.CopyTo(AddBatch(ref _verbs, verbs.Length));
         return this;
     }
 
@@ -342,7 +343,7 @@ public sealed class PathBuilder : ILineSink
     // After a contour was closed, the next one starts where that one did.
     private void StartAgain()
     {
-        if (_verbCount == 0)
+        if (_verbs.Count == 0)
         {
             throw new InvalidOperationException($"There is no contour to continue. Call {nameof(MoveTo)} first.");
         }
@@ -352,37 +353,18 @@ public sealed class PathBuilder : ILineSink
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Span<PointF64> Add(PathVerb verb, int pointCount)
     {
-        int verbIndex = _verbCount, pointIndex = _pointCount;
-        if (verbIndex >= _verbs.Length || pointIndex + pointCount > _points.Length)
-        {
-            EnsureCapacity(1, pointCount);
-        }
-        _verbs[verbIndex] = verb;
-        _verbCount = verbIndex + 1;
-        _pointCount = pointIndex + pointCount;
-        return _points.AsSpan(pointIndex, pointCount);
+        var points = AddBatch(ref _points, pointCount);
+        _verbs.Add(verb);
+        return points;
     }
 
     private Span<PointF64> Add(PathVerb verb, int pointCount, int verbCount)
     {
-        EnsureCapacity(verbCount, pointCount);
-        _verbs.AsSpan(_verbCount, verbCount).Fill(verb);
-        _verbCount += verbCount;
-        _pointCount += pointCount;
-        return _points.AsSpan(_pointCount - pointCount, pointCount);
+        var points = AddBatch(ref _points, pointCount);
+        AddBatch(ref _verbs, verbCount).Fill(verb);
+        return points;
     }
 
-    private void EnsureCapacity(int verbCount, int pointCount)
-    {
-        if (_verbs.Length - _verbCount < verbCount)
-        {
-            Array.Resize(ref _verbs, Grow(_verbs.Length, checked(_verbCount + verbCount)));
-        }
-        if (_points.Length - _pointCount < pointCount)
-        {
-            Array.Resize(ref _points, Grow(_points.Length, checked(_pointCount + pointCount)));
-        }
-
-        static int Grow(int length, int needed) => Math.Max(Math.Max(16, needed), (int)Math.Min(length * 2L, Array.MaxLength));
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Span<T> AddBatch<T>(ref UnsafeList<T> list, int count) => MemoryMarshal.CreateSpan(ref list.UnsafeGetBatch(count, 0), count);
 }

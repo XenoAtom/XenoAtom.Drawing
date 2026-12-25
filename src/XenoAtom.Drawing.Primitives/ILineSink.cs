@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Takes the lines that <see cref="PathFlattener"/> makes.</summary>
+/// <summary>Takes the lines that <see cref="PathFlattener"/> and <see cref="PathStroker"/> make.</summary>
 /// <remarks>
 /// <para>
 /// Each contour comes as one <see cref="BeginContour"/>, one or more <see cref="AddLines"/>, and one <see cref="EndContour"/>. All points
@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Write a sink as a struct, or as a <c>ref struct</c> that writes into a span: the compiler then makes code of its own for it, which calls
-/// its methods without an interface.
+/// its methods without an interface. A <see cref="PathBuilder"/> is a sink too, which makes a path of the lines.
 /// </para>
 /// </remarks>
 public interface ILineSink

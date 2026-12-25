@@ -4,6 +4,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -26,6 +27,9 @@ namespace XenoAtom.Drawing.Helpers;
 /// </remarks>
 internal partial struct StrokeOutline
 {
+    // The cosine of a 16th of a circle.
+    private const double LeastArcCos = 0.92387953251128674;
+
     // Everything that is not a curve gets this part of the tolerance: directions that are nearly equal, and cusps.
     private const double SmallPart = 1.0 / 32;
 
@@ -43,11 +47,9 @@ internal partial struct StrokeOutline
     private readonly LineJoin _join;
     private readonly LineCap _cap;
 
-    private PointList _left;
-    private PointList _right;
+    private readonly StrokeLists _lists;
 
     // The ends of the ribs that cross, and where their crossings start in the list of that side. The side is 1 for left, -1 for right.
-    private PointList _bend;
     private int _bendSide;
     private int _bendStart;
     private PointF64 _crossing;
@@ -94,7 +96,7 @@ internal partial struct StrokeOutline
 
         // The largest step of a round join whose middle is near enough. An eighth of a circle is the most, because a small circle with four
         // lines has not enough area. The smallest step has the same limit as curves.
-        var cosHalf = Math.Max(1 - (tolerance - _smallTolerance) / radius, Math.Cos(Math.PI / 8));
+        var cosHalf = Math.Max(1 - (tolerance - _smallTolerance) / radius, LeastArcCos);
         var versHalf = Math.Max(1 - cosHalf, 1.2e-9);
         cosHalf = 1 - versHalf;
         var vers = 2 * versHalf * (1 + cosHalf);
@@ -102,9 +104,7 @@ internal partial struct StrokeOutline
         _arcSin = Math.Sqrt(vers * (2 - vers));
         _arcEnd = 1 - vers * (1 + 1e-6);
 
-        _left = new PointList(256);
-        _right = new PointList(256);
-        _bend = new PointList(16);
+        _lists = StrokeLists.Rent();
     }
 
     /// <summary>Gets how many lines a circle has.</summary>
@@ -115,16 +115,13 @@ internal partial struct StrokeOutline
 
     public void Free()
     {
-        _left.Free();
-        _right.Free();
-        _bend.Free();
+        _lists.Return();
     }
 
     /// <summary>Starts a contour.</summary>
     public void Begin(PointF64 start)
     {
-        _left.Clear();
-        _right.Clear();
+        _lists.Clear();
         _bendSide = 0;
         _innerSide = 0;
         _crossedSide = 0;
@@ -147,44 +144,44 @@ internal partial struct StrokeOutline
         EndBend();
         var normal = GetNormal(_tangent);
         var firstNormal = GetNormal(_firstTangent);
-        PointF64 firstLeft = _left[0], firstRight = _right[0];
+        PointF64 firstLeft = _lists.Left[0], firstRight = _lists.Right[0];
         if (_cap == LineCap.Round)
         {
-            AddArc(ref _left, _point, normal, -normal, true);
+            AddArc(ref _lists.Left, _point, normal, -normal, true);
         }
         else if (_cap == LineCap.Square)
         {
             var length = _tangent * _radius;
             if (_isLine)
             {
-                _left.Last += length;
-                _right.Last += length;
+                _lists.Left.Peek() += length;
+                _lists.Right.Peek() += length;
             }
             else
             {
-                _left.Add(_left.Last + length);
-                _left.Add(_right.Last + length);
+                _lists.Left.Add(_lists.Left.Peek() + length);
+                _lists.Left.Add(_lists.Right.Peek() + length);
             }
 
             length = _firstTangent * _radius;
             if (_isFirstLine)
             {
-                _left[0] -= length;
-                _right[0] -= length;
+                _lists.Left[0] -= length;
+                _lists.Right[0] -= length;
             }
         }
 
-        _left.AddReversed(_right.Points);
-        _right.Clear();
+        _lists.Left.AddReversed(_lists.Right.AsSpan());
+        _lists.Right.Clear();
         if (_cap == LineCap.Round)
         {
-            AddArc(ref _left, firstRight + firstNormal, -firstNormal, firstNormal, true);
+            AddArc(ref _lists.Left, firstRight + firstNormal, -firstNormal, firstNormal, true);
         }
         else if (_cap == LineCap.Square && !_isFirstLine)
         {
             var length = _firstTangent * _radius;
-            _left.Add(firstRight - length);
-            _left.Add(firstLeft - length);
+            _lists.Left.Add(firstRight - length);
+            _lists.Left.Add(firstLeft - length);
         }
     }
 
@@ -207,7 +204,7 @@ internal partial struct StrokeOutline
             if (side.Count == 2)
             {
                 side.Clear();
-                side.AddReversed(_bend.Points);
+                side.AddReversed(_lists.Bend.AsSpan());
                 _bendSide = 0;
             }
         }
@@ -216,8 +213,8 @@ internal partial struct StrokeOutline
         {
             // The first point of each side is there already.
             EndBend();
-            _left.RemoveLast();
-            _right.RemoveLast();
+            _lists.Left.RemoveLast();
+            _lists.Right.RemoveLast();
         }
         else
         {
@@ -233,9 +230,9 @@ internal partial struct StrokeOutline
             }
 
             ref var inner = ref GetSide(_innerSide);
-            if (TryGetInnerCorner(inner, _firstTangent, _firstChord, _firstEndTangent, _firstCrossedSide, out var corner))
+            if (TryGetInnerCorner(ref inner, _firstTangent, _firstChord, _firstEndTangent, _firstCrossedSide, out var corner))
             {
-                inner.Last = corner;
+                inner.Peek() = corner;
                 RemoveFirst(ref inner);
             }
             else
@@ -243,12 +240,12 @@ internal partial struct StrokeOutline
                 inner.Add(_point);
             }
         }
-        _right.Points.Reverse();
+        _lists.Right.AsSpan().Reverse();
 
         // The last point takes the place of the first one, because the contour is closed.
-        static void RemoveFirst(ref PointList list)
+        static void RemoveFirst(ref UnsafeList<PointF64> list)
         {
-            list[0] = list.Last;
+            list[0] = list.Peek();
             list.RemoveLast();
         }
     }
@@ -256,8 +253,8 @@ internal partial struct StrokeOutline
     /// <summary>Gives the outline to a sink, after the end of a contour. A closed contour has two outlines.</summary>
     public readonly void Write<TSink>(in StrokeSpace space, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
-        Write(_left.Points, space, ref sink);
-        Write(_right.Points, space, ref sink);
+        Write(_lists.Left.AsSpan(), space, ref sink);
+        Write(_lists.Right.AsSpan(), space, ref sink);
     }
 
     private static void Write<TSink>(Span<PointF64> points, in StrokeSpace space, ref TSink sink) where TSink : ILineSink, allows ref struct
@@ -297,8 +294,8 @@ internal partial struct StrokeOutline
         if (!_hasRib)
         {
             var normal = GetNormal(tangent);
-            _left.Add(_point + normal);
-            _right.Add(_point - normal);
+            _lists.Left.Add(_point + normal);
+            _lists.Right.Add(_point - normal);
             _tangent = tangent;
             _firstTangent = tangent;
             _isFirstLine = isLine;
@@ -339,7 +336,7 @@ internal partial struct StrokeOutline
             var corner = _point + (from + to) * (1 / cos1);
             if (_isLine)
             {
-                outer.Last = corner;
+                outer.Peek() = corner;
             }
             else
             {
@@ -359,7 +356,7 @@ internal partial struct StrokeOutline
     }
 
     // The points between two ends of an arc. The angle is at most half of a circle.
-    private readonly void AddArc(ref PointList list, PointF64 center, SizeF64 from, SizeF64 to, bool isClockwise)
+    private readonly void AddArc(ref UnsafeList<PointF64> list, PointF64 center, SizeF64 from, SizeF64 to, bool isClockwise)
     {
         var sin = isClockwise ? _arcSin : -_arcSin;
         var end = _arcEnd * _radius * _radius;
@@ -400,9 +397,9 @@ internal partial struct StrokeOutline
         if (_innerSide != 0)
         {
             ref var inner = ref GetSide(_innerSide);
-            if (TryGetInnerCorner(inner, _tangent, chord, tangent, crossedSide, out var corner))
+            if (TryGetInnerCorner(ref inner, _tangent, chord, tangent, crossedSide, out var corner))
             {
-                inner.Last = corner;
+                inner.Peek() = corner;
             }
             else
             {
@@ -421,28 +418,28 @@ internal partial struct StrokeOutline
                 ref var side = ref GetSide(crossedSide);
                 _bendSide = crossedSide;
                 _bendStart = side.Count;
-                _bend.Clear();
-                _bend.Add(side.Last);
+                _lists.Bend.Clear();
+                _lists.Bend.Add(side.Peek());
             }
         }
 
         if (crossedSide != 1)
         {
-            _left.Add(end + normal);
+            _lists.Left.Add(end + normal);
         }
         if (crossedSide != -1)
         {
-            _right.Add(end - normal);
+            _lists.Right.Add(end - normal);
         }
         if (crossedSide != 0)
         {
             ref var side = ref GetSide(crossedSide);
-            if (side.Count == _bendStart || (side.Last - crossing).LengthSquared > _smallTolerance * _smallTolerance)
+            if (side.Count == _bendStart || (side.Peek() - crossing).LengthSquared > _smallTolerance * _smallTolerance)
             {
                 side.Add(crossing);
             }
             _crossing = crossing;
-            _bend.Add(end + normal * crossedSide);
+            _lists.Bend.Add(end + normal * crossedSide);
         }
 
         if (!_hasPiece)
@@ -467,21 +464,21 @@ internal partial struct StrokeOutline
             return;
         }
         ref var side = ref GetSide(_bendSide);
-        if (side.Last != _crossing)
+        if (side.Peek() != _crossing)
         {
             // Not all crossings are there, but the last rib has to go through its own.
             side.Add(_crossing);
         }
         var crossingCount = side.Count - _bendStart;
-        side.AddReversed(_bend.Points);
+        side.AddReversed(_lists.Bend.AsSpan());
         side.Repeat(_bendStart, crossingCount);
-        side.Add(_bend.Last);
+        side.Add(_lists.Bend.Peek());
         _bendSide = 0;
     }
 
     // Finds where the inner edges of two pieces meet. Going there directly, and not through the middle of the rib, takes away the part that
     // both pieces cover. It must not take away more, so each piece only gives the half that is nearer to the join.
-    private readonly bool TryGetInnerCorner(in PointList side, SizeF64 startTangent, SizeF64 nextChord, SizeF64 nextTangent, int nextCrossedSide, out PointF64 corner)
+    private readonly bool TryGetInnerCorner(ref UnsafeList<PointF64> side, SizeF64 startTangent, SizeF64 nextChord, SizeF64 nextTangent, int nextCrossedSide, out PointF64 corner)
     {
         corner = default;
         if (_crossedSide == _innerSide || nextCrossedSide == _innerSide)
@@ -490,7 +487,7 @@ internal partial struct StrokeOutline
         }
 
         // All relative to the point of the join. The edges go from a to b, and from c to d.
-        SizeF64 a = side[side.Count - 2] - _point, b = side.Last - _point;
+        SizeF64 a = side[side.Count - 2] - _point, b = side.Peek() - _point;
         SizeF64 c = GetNormal(startTangent) * _innerSide, d = nextChord + GetNormal(nextTangent) * _innerSide;
         SizeF64 first = b - a, second = d - c;
         var cross = SizeF64.Cross(first, second);
@@ -515,22 +512,21 @@ internal partial struct StrokeOutline
         SizeF64 along = tangent * _radius, normal = GetNormal(tangent);
         if (_cap == LineCap.Round)
         {
-            _left.Add(_point + normal);
-            AddArc(ref _left, _point, normal, -normal, true);
-            _left.Add(_point - normal);
-            AddArc(ref _left, _point, -normal, normal, true);
+            _lists.Left.Add(_point + normal);
+            AddArc(ref _lists.Left, _point, normal, -normal, true);
+            _lists.Left.Add(_point - normal);
+            AddArc(ref _lists.Left, _point, -normal, normal, true);
         }
         else if (_cap == LineCap.Square)
         {
-            _left.Add(_point + normal - along);
-            _left.Add(_point + normal + along);
-            _left.Add(_point - normal + along);
-            _left.Add(_point - normal - along);
+            _lists.Left.Add(_point + normal - along);
+            _lists.Left.Add(_point + normal + along);
+            _lists.Left.Add(_point - normal + along);
+            _lists.Left.Add(_point - normal - along);
         }
     }
 
     private readonly SizeF64 GetNormal(SizeF64 tangent) => new(tangent.Height * _radius, -tangent.Width * _radius);
 
-    [UnscopedRef]
-    private ref PointList GetSide(int side) => ref side > 0 ? ref _left : ref _right;
+    private readonly ref UnsafeList<PointF64> GetSide(int side) => ref side > 0 ? ref _lists.Left : ref _lists.Right;
 }
