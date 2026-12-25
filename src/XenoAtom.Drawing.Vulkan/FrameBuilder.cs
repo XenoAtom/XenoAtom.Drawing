@@ -79,7 +79,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _waiting.Clear();
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
-        (_hasDepth, _isEncoded, _isClipped, _isSeamless) = (hasDepth, isEncoded, isClipped, false);
+        (_hasDepth, _isEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped, bits);
@@ -322,7 +322,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (pixels == rect)
         {
             var draw = AddDraw(content, command, transform, pixels.TopLeft, clip);
-            AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, content.IsOpaque(command), clip);
+            var isOpaque = content.IsOpaque(command);
+            AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque, clip);
+            if (IsLarge(pixels))
+            {
+                AddLargeArea(pixels, isOpaque, clip);
+            }
         }
         else if (ShapeFormula.TryCreate(rect, Matrix3x2F64.Identity, out var formula))
         {
@@ -379,7 +384,20 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         AddFormulaPart(part, new(pixels.Left, inner.Bottom, pixels.Right, pixels.Bottom));
         if (!formula.IsHollow)
         {
-            AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, content.IsOpaque(command), clip);
+            var isOpaque = content.IsOpaque(command);
+            var isLarge = IsLarge(inner) && _commandsLeft > 0 && CanBeLargeArea(inner, isOpaque, clip);
+            if (isLarge)
+            {
+                // The edges need the other pipeline, so the inside has a draw of its own.
+                _commandsLeft--;
+                Draws.Add(Draws[draw]);
+                draw = Draws.Count - 1;
+            }
+            AddSolid(inner.Offset(new(-pixels.Left, -pixels.Top)), pixels.TopLeft, draw, isOpaque, clip);
+            if (isLarge)
+            {
+                AddLargeArea(inner, isOpaque, clip);
+            }
         }
     }
 

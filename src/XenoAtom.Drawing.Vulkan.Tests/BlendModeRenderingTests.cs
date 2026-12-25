@@ -31,7 +31,7 @@ public sealed class BlendModeRenderingTests
     {
         // The recorder and a reference with double get the same shapes. The ones of the reference are rectangles, whose coverage is exact.
         using var target = new GpuTarget(Width, Height, hasDepth, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor };
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor, MinAreaPixels = maxPages == 1 ? 1 : 1500, WaitsForAreas = true };
         renderer.Layers.MaxPagesPerLevel = maxPages;
         renderer.Layers.MaxSizeWithSamples = maxPages == 1 ? new(40, 25) : new(64, 64);
         var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
@@ -134,6 +134,7 @@ public sealed class BlendModeRenderingTests
         {
             Assert.IsTrue(uses.ContainsKey((mode, BlendUse.GetWay(mode, renderer.HasSecondColor))), $"{mode}");
         }
+        Assert.IsGreaterThan(50, uses[(BlendMode.SourceOver, BlendWay.Area)]);
         Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
         Assert.IsGreaterThan(0, direct);
 

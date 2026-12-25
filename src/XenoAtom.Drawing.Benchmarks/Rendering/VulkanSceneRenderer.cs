@@ -59,6 +59,9 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <summary>Gets how many times the last frame changed its target, with the first one.</summary>
     public int PassCount => _renderer.TargetChanges;
 
+    /// <summary>Sets how many pixels a transparent area has at least that gets a pipeline of its own.</summary>
+    public long MinAreaPixels { set => _renderer.MinAreaPixels = value; }
+
     /// <summary>Gets how long the GPU worked on the last frame, in milliseconds.</summary>
     public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
 

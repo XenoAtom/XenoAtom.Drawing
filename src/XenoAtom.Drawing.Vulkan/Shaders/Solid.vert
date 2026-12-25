@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "Shared.glsl"
 
-// Only what covers whole pixels with an opaque paint, from the last draw to the first one.
+// Only what covers whole pixels: opaque paints from the last draw to the first one, or a single large area that is blended.
 
 layout(set = 0, binding = 0, std430) readonly buffer InstanceBuffer { Instance Instances[]; };
 layout(set = 0, binding = 1, std430) readonly buffer DrawBuffer { Draw Draws[]; };
@@ -29,5 +29,5 @@ void main()
     vec2 position = clamp(corner + size * ivec2(gl_VertexIndex & 1, gl_VertexIndex >> 1), solid.xy, max(solid.xy, solid.zw));
 
     OutColor = draw.Color;
-    gl_Position = vec4(position * PixelToClip - 1, float(drawIndex + 1) * DepthScale, 1);
+    gl_Position = vec4(position * PixelToClip - 1, DepthScale > 0 ? float(drawIndex + 1) * DepthScale : 1, 1);
 }

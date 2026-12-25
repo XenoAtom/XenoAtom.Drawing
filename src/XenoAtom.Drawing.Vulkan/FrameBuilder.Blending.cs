@@ -70,9 +70,9 @@ internal sealed partial class FrameBuilder
             return;
         }
         var (firstDraw, hasDepth, isSeamless, target) = (Draws.Count, _hasDepth, _isSeamless, Paints.Target);
-        (_hasDepth, _isSeamless, Paints.Target) = (false, false, GetPaintTarget(mode));
+        (_hasDepth, _isSeamless, _isBlended, Paints.Target) = (false, false, true, GetPaintTarget(mode));
         Add(content, transform, clip);
-        (_hasDepth, _isSeamless, Paints.Target) = (hasDepth, isSeamless, target);
+        (_hasDepth, _isSeamless, _isBlended, Paints.Target) = (hasDepth, isSeamless, false, target);
         EndBlending(mode, pixels, Layers.AddGroup(), firstDraw);
     }
 

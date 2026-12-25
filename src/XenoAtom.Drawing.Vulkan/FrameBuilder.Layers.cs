@@ -179,7 +179,14 @@ internal sealed partial class FrameBuilder
         }
         var draw = AddDraw(color, pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
-        if (use.Mode != BlendMode.SourceOver)
+        if (use.Mode == BlendMode.SourceOver)
+        {
+            if (IsLarge(pixels))
+            {
+                AddLargeArea(pixels, isOpaque: false, clip);
+            }
+        }
+        else
         {
             AddTransparentAround(use.Pixels, use.Area, clip);
             EndBlending(use.Mode, use.Area, use.Group, firstDraw);

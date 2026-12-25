@@ -1,0 +1,243 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Large rectangles that are blended have another shader. Nobody may see which one it was.</summary>
+[TestClass]
+public sealed class LargeAreaTests
+{
+    private const int Width = 128;
+    private const int Height = 96;
+
+    [TestMethod]
+    [DataRow(false, SubpixelOrder.None)]
+    [DataRow(true, SubpixelOrder.None)]
+    [DataRow(true, SubpixelOrder.Rgb)]
+    public void RandomPictures_LookTheSameWithAndWithoutAreas(bool hasDepth, SubpixelOrder order)
+    {
+        // Areas above and below the limit are on top of each other, with everything that can be around them.
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        var random = new RandomNumbers(hasDepth ? 1 : 2);
+        var font = new InventedFont().Add(0, new PathBuilder().AddPolygon(new(5, 60), new(48, 3), new(90, 50)).Build());
+        var path = new PathBuilder().AddPolygon(new(-20, 90), new(60, -30), new(140, 70)).Build();
+        var image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i * 41 + 50);
+            }
+        });
+        var options = new RenderOptions { SubpixelOrder = order };
+        var (areas, others, inPages) = (0, 0, 0);
+        for (var i = 0; i < 150; i++)
+        {
+            var recorder = new PictureRecorder();
+            var (left, hasImages, hasPathClips) = (25, i % 3 == 0, i % 5 == 0);
+            recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+            AddNodes(0);
+            var picture = recorder.Finish();
+
+            // The second drawing takes the shapes from the atlas, whose 8 bits are not the numbers of the first one.
+            renderer.MinAreaPixels = long.MaxValue;
+            Draw();
+            var expected = Draw();
+            Assert.AreEqual(0, CountAreas(isInPage: null));
+            renderer.MinAreaPixels = i % 2 == 0 ? 2000 : 1;
+            var actual = Draw();
+            areas += CountAreas(isInPage: null);
+            inPages += CountAreas(isInPage: true);
+            for (var j = 0; j < expected.Length; j++)
+            {
+                // The last bit of a color can be one step of the 16-bit floats in the page of a layer.
+                var error = Vector4.Abs(expected[j] - actual[j]);
+                Assert.IsLessThanOrEqualTo(1e-3f, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Picture {i}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {expected[j]}");
+            }
+
+            Vector4[] Draw() => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options), RgbaFloat.White);
+
+            void AddNodes(int depth)
+            {
+                for (var count = 2 + random.NextInt(6); count > 0 && left > 0; count--)
+                {
+                    left--;
+                    var rect = CreateRect();
+                    switch (random.NextInt(9))
+                    {
+                        case 0 when depth < 4:
+                            using (recorder.Clip(rect))
+                            {
+                                AddNodes(depth + 1);
+                            }
+                            break;
+                        case 1 when depth < 4:
+                            using (hasPathClips ? recorder.Clip(path) : recorder.Clip(new RoundedRectF64(rect, 9)))
+                            {
+                                AddNodes(depth + 1);
+                            }
+                            break;
+                        case 2 or 3 when depth < 4:
+                            using (recorder.Layer(new LayerOptions { Opacity = (float)random.Next(0.2, 1), IsSeamless = random.NextInt(5) == 0, BlendMode = random.NextInt(3) == 0 ? BlendMode.Multiply : BlendMode.SourceOver }))
+                            {
+                                AddNodes(depth + 1);
+                            }
+                            break;
+                        case 4:
+                            recorder.FillRoundedRect(new(rect, 7), CreatePaint());
+                            break;
+                        case 5:
+                            recorder.DrawGlyphs(new(font, 300, [0, 0], [new(rect.Left, rect.Bottom), new(rect.Left + 30, rect.Bottom)]), Colors.Black);
+                            break;
+                        case 6 when hasImages:
+                            recorder.DrawImage(image, rect, new() { Opacity = random.NextInt(2) == 0 ? 1 : 0.4f });
+                            break;
+                        default:
+                            others++;
+                            recorder.FillRect(rect, CreatePaint());
+                            break;
+                    }
+                }
+            }
+        }
+        Assert.IsGreaterThan(300, areas);
+        Assert.IsGreaterThan(50, inPages);
+        Assert.IsGreaterThan(300, others);
+
+        int CountAreas(bool? isInPage)
+        {
+            var count = 0;
+            foreach (ref readonly var pass in renderer.Layers.Passes)
+            {
+                foreach (ref readonly var use in renderer.Layers.GetUses(pass))
+                {
+                    count += use.Way == BlendWay.Area && (isInPage is null || isInPage == pass.Page is not null) ? 1 : 0;
+                }
+            }
+            return count;
+        }
+
+        RectF64 CreateRect()
+        {
+            var rect = RectF64.FromPoints(new(random.Next(-40, Width + 40), random.Next(-40, Height + 40)), new(random.Next(-40, Width + 40), random.Next(-40, Height + 40)));
+            return random.NextInt(3) > 0 ? (RectF64)rect.RoundOut() : rect;
+        }
+
+        Paint CreatePaint()
+        {
+            var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(3) == 0 ? 1 : (float)random.Next(0, 1));
+            return random.NextInt(4) switch
+            {
+                0 => new LinearGradient(new(0, 0), new(Width, 30), color, Colors.Blue.WithAlpha(0.3f)),
+                1 => new RadialGradient(new(30, 30), 50, [new(0, color), new(0.4, Colors.Lime), new(1, Colors.Red)]),
+                _ => color,
+            };
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AreasOnTopOfEachOther_AreMixedInTheirOrder(bool hasDepth)
+    {
+        // A small one is between two large ones, and an opaque one hides what is below it.
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = 60 * 60, WaitsForAreas = true };
+        (Rect32 Rect, Color Color)[] shapes =
+        [
+            (new(0, 0, 100, 90), Color.FromLinear(1, 0, 0, 0.5f)),
+            (new(10, 10, 120, 80), Color.FromLinear(0, 1, 0, 0.5f)),
+            (new(20, 20, 50, 40), Color.FromLinear(0, 0, 1, 0.5f)),
+            (new(5, 5, 90, 70), Color.FromLinear(1, 1, 0, 0.25f)),
+            (new(30, 0, 60, 60), Color.FromLinear(0, 1, 1)),
+            (new(15, 25, 110, 96), Color.FromLinear(1, 0, 1, 0.75f)),
+            (new(40, 30, 128, 96), Color.FromLinear(0.5f, 0.5f, 0.5f)),
+            (new(0, 0, 128, 96), Color.FromLinear(0, 0, 0, 0.125f)),
+        ];
+        var recorder = new PictureRecorder();
+        foreach (var (rect, color) in shapes)
+        {
+            recorder.FillRect(rect, color);
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), RgbaFloat.White);
+        Assert.AreEqual(hasDepth ? 5 : 6, renderer.Layers.GetUses(renderer.Layers.Passes[0]).Length);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var expected = Vector4.One;
+            foreach (var (rect, color) in shapes)
+            {
+                if (rect.Contains(new Point32(i % Width, i / Width)))
+                {
+                    expected = color.ToPremultiplied() + expected * (1 - color.A);
+                }
+            }
+            Assert.IsLessThanOrEqualTo(1e-5, Vector4D.GetError(expected, pixels[i]), $"Pixel {i % Width}, {i / Width}: {pixels[i]} instead of {expected}");
+        }
+    }
+
+    [TestMethod]
+    public void OnlyLargeAreasOfWholePixels_HaveTheirOwnDrawCall()
+    {
+        var limit = FrameBuilder.DefaultMinAreaPixels;
+        var view = new Rect32(0, 0, 4096, 4096);
+        var large = new Rect32(100, 100, 100 + limit / 1024, 100 + 1024);
+        var half = Colors.Teal.WithAlpha(0.5f);
+        var path = new PathBuilder().AddPolygon(new(0, 0), new(4096, 0), new(0, 4096)).Build();
+
+        Check(1, recorder => recorder.FillRect(large, half));
+        Check(0, recorder => recorder.FillRect(large, Colors.Teal));
+        Check(1, recorder => recorder.FillRect(large, Colors.Teal), hasDepth: false);
+        Check(0, recorder => recorder.FillRect(new Rect32(large.Left, large.Top, large.Right, large.Bottom - 1), half));
+
+        // The edges have a draw of their own.
+        Check(0, recorder => recorder.FillRoundedRect(new((RectF64)large, 20), half));
+        Check(1, recorder => recorder.FillRoundedRect(new(new RectF64(0.5, 0.5, 2000.5, 1000.5), 20), half), draws: 2);
+
+        // What counts are the pixels that can be seen, and the clip may not cut them.
+        Check(0, recorder => recorder.FillRect(new Rect32(-10000, 0, 50, 10000), half));
+        Check(1, recorder => Clip(recorder, recorder.Clip(new RectF64(0, 0, 1000, 1000)), half));
+        Check(0, recorder => Clip(recorder, recorder.Clip(new RectF64(0.5, 0, 1000, 1000)), half));
+        Check(0, recorder => Clip(recorder, recorder.Clip(new RoundedRectF64(new(0, 0, 1000, 1000), 20)), half));
+        Check(0, recorder => Clip(recorder, recorder.Clip(path), half));
+
+        // A layer is one too, but not one with samples or another mode.
+        Check(1, recorder => AddLayer(recorder, new() { Opacity = 0.5f }));
+        Check(0, recorder => AddLayer(recorder, new() { Opacity = 0.5f, BlendMode = BlendMode.Xor }));
+
+        void Check(int expected, Action<PictureRecorder> draw, bool hasDepth = true, int? draws = null)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            var builder = new FrameBuilder(new TileCache(new()));
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth);
+            builder.Layers.Complete(builder.Draws.Count);
+            var count = 0;
+            foreach (ref readonly var pass in builder.Layers.Passes)
+            {
+                foreach (ref readonly var use in builder.Layers.GetUses(pass))
+                {
+                    count += use.Way == BlendWay.Area ? 1 : 0;
+                }
+            }
+            Assert.AreEqual(expected, count);
+            Assert.AreEqual(draws ?? builder.Draws.Count, builder.Draws.Count);
+        }
+
+        static void Clip(PictureRecorder recorder, RecordingScope clip, Color color)
+        {
+            using (clip)
+            {
+                recorder.FillRect(new(-5000, -5000, 5000, 5000), color);
+            }
+        }
+
+        void AddLayer(PictureRecorder recorder, LayerOptions options)
+        {
+            // Two shapes, whose bounds are large and the shapes are not.
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(new(0, 0, 10, 10), half);
+            recorder.FillRect(new(1000, 1000, 1010, 1010), half);
+        }
+    }
+}

@@ -97,7 +97,7 @@ Only when the result is the same. The first version has one case: the layer has 
 
 ### Large transparent areas
 
-A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pipeline without the code for shapes when its area is above a threshold. Finished layers are such rectangles. Each one splits the draw call of its pass. The threshold is where the saved 0.005 ns per pixel are more than this costs. I expect about 512 × 512 pixels, and measure it. A test draws areas above and below the threshold on top of each other, transparent and opaque, and compares them with the same frame without the threshold.
+A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pipeline without the code for shapes when its area is above a threshold. Finished layers are such rectangles. Each one splits the draw call of its pass. The threshold is 512 × 512 pixels: from there on, the GPU saves more time than the CPU needs for another draw call. A test draws areas above and below the threshold on top of each other, transparent and opaque, and compares them with the same frame without the threshold.
 
 ### Memory and limits
 
@@ -184,7 +184,7 @@ The last column is what can flicker when small bright points move.
 - [x] Fewer pipelines in the background, because each kind of content and each format of a page adds some.
 - [ ] The paintings of glyphs with these modes, through layers: `GlyphPainter` still gives such a glyph up, and it is drawn as its outline. It knows the mode only at the end of a group, so it needs an internal way to give it to the open layer. These paintings always blend in linear light.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
-- [ ] Large transparent areas with a pipeline of their own.
+- [x] Large transparent areas with a pipeline of their own.
 - [ ] Shadows by a formula.
 - [ ] Blur and color matrix of a layer.
 - [ ] The backdrop.
@@ -414,6 +414,37 @@ In a new process, where the code for it also has to be compiled, the frame with 
 - **The first version** created all pipelines in the background, one after the other. The first clip by a path then stopped an animation for 57 ms, because its pipelines were the last ones.
 - **The first layer and the first use of a blend mode** create their pipelines in their frame, as before.
 - **The next renderer on the same device** takes 0.7 ms for its picture, from the cache of the driver, before and after.
+
+### Large transparent areas
+
+A rectangle of whole pixels that is blended has a pipeline of its own from 512 × 512 pixels on. Its fragment shader is the one of opaque rectangles, which only has the paints. The inside of a rectangle with round or cut edges counts too, and so does a finished layer. The pipelines come from the background: until they are there, the ones for shapes draw the same pixels.
+
+**The threshold** comes from `dotnet run -c Release -- areas` in the benchmark project. It draws 100 transparent rectangles with a small one after each, so that each large one interrupts a draw call. The time for one of them in µs:
+
+| Size | The GPU saves, with a depth | without | The CPU pays, with a depth | without |
+| :--- | --: | --: | --: | --: |
+| 128 × 128 | 0.0 | −0.1 | 1.2 | 0.4 |
+| 256 × 256 | 0.8 | 0.1 | 0.4 | 0.4 |
+| 384 × 384 | 1.0 | 0.3 | 0.4 | 0.4 |
+| 512 × 512 | 1.0 | 0.7 | 0.4 | 0.4 |
+| 768 × 768 | 1.4 | 1.4 | 0.6 | 0.4 |
+| 1024 × 1024 | 2.5 | 2.5 | 0.6 | 0.6 |
+| 2048 × 2048 | 10.2 | 10.2 | 0.7 | 0.6 |
+
+The GPU then needs 22 % less time for the largest ones: 47.1 → 36.9.
+
+**`Nested layers`**, the four layers over the whole target, in ms of the GPU, before → after, as the fastest of 3 rounds: 1.043 → 0.960 if nothing changes, 1.011 → 0.937 if everything does, and 1.119 → 1.013 without a depth.
+
+**The CPU pays at most 0.4 % more instructions** in the scenes that have no such area, for the question how large each rectangle is. This is less than the noise of the time. The instructions of a frame, before → after, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 763,819 → 765,373 | 708,275 → 709,548 |
+| List | 808,001 → 811,260 | 726,545 → 728,882 |
+| Icons | 4,793,902 → 4,798,422 | 4,163,009 → 4,171,172 |
+| Map | 4,652,388 → 4,654,702 | 4,286,271 → 4,288,905 |
+| Moving shapes | 9,301,413 → 9,332,240 | 8,621,345 → 8,643,174 |
+| Board | 5,386,992 → 5,405,636 | 4,857,166 → 4,876,395 |
 
 ## Not in this plan
 

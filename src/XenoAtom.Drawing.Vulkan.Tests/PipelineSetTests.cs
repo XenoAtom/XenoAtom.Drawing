@@ -171,6 +171,25 @@ public class PipelineSetTests
     }
 
     [TestMethod]
+    public void TryGet_NeverWaits_AndRequestsTheItem()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        Assert.IsNull(set.TryGet(1));
+        factory.WaitForBegin(1);
+        Assert.IsNull(set.TryGet(1));
+        factory.LetThrough(1);
+        Assert.IsTrue(SpinWait.SpinUntil(() => set.TryGet(1) is not null, s_timeout));
+
+        // A later one is as good, until the item itself is there.
+        Assert.AreEqual(1, set.TryGet(0)!.Index);
+        factory.WaitForBegin(0);
+        factory.LetThrough(0);
+        WaitFor(set, 0, 0);
+        CollectionAssert.AreEqual(new[] { 1, 0 }, factory.Begun);
+    }
+
+    [TestMethod]
     public void FailedPipelines_AreReleasedAndRetried()
     {
         // The pipelines of the first frame are created, and all later ones fail until the end of the second frame.
@@ -286,6 +305,33 @@ public class PipelineSetTests
         Assert.AreEqual(8, pipelines.Count);
 
         void Draw() => Assert.AreEqual(Vector4.One, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]);
+    }
+
+    [TestMethod]
+    public void LargeArea_IsDrawnBeforeItsPipelineIsReady()
+    {
+        using var pipelines = new Pipelines();
+        using var goOn = new ManualResetEventSlim();
+        pipelines.IsFailing = index => index >= 2 && !goOn.Wait(s_timeout);
+        using var target = new GpuTarget(20, 20, hasDepth: true, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device) { MinAreaPixels = 1 };
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 20, 20), Colors.White.WithAlpha(0.5f));
+        Draw();
+        Assert.AreEqual(1, renderer.Layers.GetUses(renderer.Layers.Passes[0]).Length);
+        Draw();
+
+        // Two for frames with everything, and one for areas.
+        goOn.Set();
+        pipelines.WaitForCount(5);
+        for (var i = 0; i < 20; i++)
+        {
+            Draw();
+        }
+        renderer.Dispose();
+        Assert.AreEqual(5, pipelines.Count);
+
+        void Draw() => Assert.IsLessThanOrEqualTo(1e-6f, Vector4.Distance(new(0.5f), target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]));
     }
 
     [TestMethod]
