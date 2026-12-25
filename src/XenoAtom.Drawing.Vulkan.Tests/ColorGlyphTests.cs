@@ -120,9 +120,7 @@ public sealed class ColorGlyphTests
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(new(new FontWithoutGroups(BlendMode.SoftLight), size, new uint[count], positions), Colors.White);
         var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
-        var pages = renderer.Layers.Passes.ToArray().Select(pass => pass.Page).OfType<LayerPage>().ToArray();
-        Assert.IsLessThanOrEqualTo(2, pages.Distinct().Count());
-        Assert.HasCount(2 * pages.Distinct().Count(), pages); // What is below the mode, and the mode
+        Assert.AreEqual(4, renderer.Layers.Passes.Length); // The groups, what is below them in their glyphs, both mixed, and the frame
 
         // Both squares are in this pixel of a glyph.
         var expected = ReferenceBlender.Blend(new Vector4(0.5f), new Vector4(0.9f, 0.5f, 0.1f, 1), BlendMode.SoftLight);
