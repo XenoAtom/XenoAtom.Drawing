@@ -45,7 +45,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 ## Steps
 
-- [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePaint` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
+- [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
 - [ ] Gradients, with golden images of the reference and a comparison with Skia.
 - [ ] Dithering of gradients against bands on targets with 8 bits.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
@@ -62,7 +62,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 ### The base for paints that are not one color
 
-- **`Paint`** has 24 bytes: a color, and a reference to a `PaintSource` or `null`. With a source, the color is white and its alpha is the opacity (`Paint.WithOpacity`), which layers can use later. `Gradient` and `LinearGradient` are sources, and so will be the image paint of plan 7. A source has two answers for the recorder and the renderer: whether it leaves a mark, and whether it is opaque.
+- **`Paint`** has 24 bytes: a color, and a reference to a `PaintSource` or `null`. With a source, the color is white and its alpha is the opacity (`Paint.MultiplyOpacity`), which layers can use later. `Gradient` and `LinearGradient` are sources, and so will be the image paint of plan 7. A source has two answers for the recorder and the renderer: whether it leaves a mark, and whether it is opaque.
 - **A command** still has 36 bytes. The source is one of the objects of the picture, as a path is. Its index and the opacity are in the place of the color, and a negative alpha says so.
 - **The space** of a source is the one of the shape, so the matrix of a call moves both. A gradient has a matrix of its own before that.
 - **On the GPU**, a frame has a table of paints beside the one of draws (`PaintTable`, `GpuPaint`, 64 bytes): the matrix from pixels to the space of the paint, the flags, and two vectors that each kind uses as it likes. The code is in files of its own: a new kind needs a case in `PaintTable.Add` and one in `GetColorOfPaint` of `Paint.glsl`. `ToTarget` there brings a color from linear light, sRGB or Oklab to what the target gets, with its clipping.
@@ -83,6 +83,15 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 - `Icons` and `Map` on the CPU are from the last version. The other numbers are from the steps just before it: the CPU before the draws of paths were written only once, the GPU before the fixes for tiny opacities.
 - The numbers of the CPU are the mean of 2 to 4 processes, those of the GPU of 3. On the CPU, they differ by up to 5 % from one process to the next in the last two scenes, in both directions, so a smaller change cannot be seen there.
 - A struct with the color and the source of a command made a frame 4 % slower in `Dashboard` and `List`, because it went through memory. The command itself is passed now, with its picture and its matrix.
+
+### Gradients
+
+- **Stops are in a buffer of the frame**, and the shader finds the right two with a binary search. The plan had rows of one shared texture, and the stops themselves only where they are too close for it. The buffer is always exact, and needs no cache, no upload before the frame and no second way for close stops.
+- **What it costs** on an Apple M4 Pro, in ns per pixel (`scenes --paints`, one run): one color 0.023, two colors 0.048, 8 stops 0.065, 32 stops 0.073, 256 stops 0.086. With 8 stops, a radial gradient takes 0.074 and a sweep 0.076. So 8 stops on a whole target of 1920 × 1080 take 0.13 ms.
+- **Two circles** are one quadratic equation. In the space of the paint, the first center is the origin, the second one is on the axis of x, and the larger one of their distance and the difference of the radii is 1. The discriminant is $(gx + dr)^2 - (d^2 - g^2)\,y^2$ with the distance $d$, the difference $g$ and the first radius $r$: this form subtracts no large numbers from each other when the circles are in each other.
+- **A radial gradient is only opaque** if one circle is inside of the other, because otherwise there are points without a color.
+- **`Repeat` and `Reflect`** repeat from 0 to 1, as in SVG and CSS. The fonts repeat from the first to the last stop: the text of plan 6 moves the start and the end of the gradient there.
+- **Stops are one list and no `params`**, because `new(0, a), new(1, b)` could also be the two colors or the two angles of another constructor.
 
 ## Not in this plan
 

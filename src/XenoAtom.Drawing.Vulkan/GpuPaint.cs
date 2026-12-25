@@ -8,9 +8,19 @@ using System.Runtime.InteropServices;
 namespace XenoAtom.Drawing.Vulkan;
 
 /// <summary>What makes the colors of a paint. The shaders have the same numbers.</summary>
-internal enum GpuPaintKind : uint
+internal enum GpuPaintKind
 {
+    /// <summary>A linear gradient from <see cref="GpuPaint.Start"/> to <see cref="GpuPaint.End"/>.</summary>
     LinearGradient = 0,
+
+    /// <summary>A linear gradient with stops.</summary>
+    LinearStops = 1,
+
+    /// <summary>A gradient between two circles, with stops.</summary>
+    RadialStops = 2,
+
+    /// <summary>A gradient around a point, with stops.</summary>
+    SweepStops = 3,
 
     /// <summary>A <see cref="GpuImage"/>.</summary>
     Image = 128,
@@ -60,14 +70,31 @@ internal struct GpuPaint
     /// </summary>
     public uint Flags;
 
-    public uint Reserved;
+    /// <summary>
+    /// The index of the first <see cref="GpuGradientStop"/>, for a kind with stops. For an image in nine parts, the index of the first part among
+    /// the paints.
+    /// </summary>
+    public uint FirstStop;
 
-    /// <summary>The first color in its space, multiplied by its alpha.</summary>
+    /// <summary>The first color in its space, multiplied by its alpha. For a kind with stops, the numbers of its geometry.</summary>
     public Vector4 Start;
 
-    /// <summary>The last color.</summary>
+    /// <summary>The last color. For a kind with stops, their number, which is at least 1.</summary>
     public Vector4 End;
 
     public static uint CreateFlags(GpuPaintKind kind, GradientSpread spread, GpuPaintSpace space, GpuPaintTarget target)
         => (uint)kind | ((uint)spread << 8) | ((uint)space << 12) | ((uint)target << 16);
+}
+
+/// <summary>A color at a place of a gradient.</summary>
+/// <param name="color">The color in the space of its paint, multiplied by its alpha.</param>
+/// <param name="offset">The place.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuGradientStop(Vector4 color, float offset)
+{
+    public readonly Vector4 Color = color;
+    public readonly float Offset = offset;
+    public readonly float Reserved0;
+    public readonly float Reserved1;
+    public readonly float Reserved2;
 }

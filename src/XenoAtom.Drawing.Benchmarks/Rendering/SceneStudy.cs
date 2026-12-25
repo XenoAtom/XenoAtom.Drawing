@@ -41,6 +41,12 @@ internal static class SceneStudy
             return;
         }
 
+        if (arguments is ["--paints"])
+        {
+            MeasurePaints();
+            return;
+        }
+
         if (arguments is ["--cpu"])
         {
             MeasureTiles();
@@ -122,6 +128,50 @@ internal static class SceneStudy
                 return times[times.Count / 10];
             });
             Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(time => time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+        }
+    }
+
+    // The whole target with each kind of paint, ten times over each other: the time that a pixel needs.
+    private static void MeasurePaints()
+    {
+        const int layers = 10;
+        using var manager = GraphicsManager.Create();
+        using var device = manager.GetBestAdapter().CreateDevice();
+        using var renderer = new VulkanSceneRenderer(device, hasDepth: false);
+        PointF64 center = new(Scene.Width * 0.5, Scene.Height * 0.5);
+        var paints = new List<(string Name, Paint Paint)> { ("Color", Colors.Red.WithAlpha(0.5f)), ("Linear, 2 colors", new LinearGradient(default, center, Colors.Red.WithAlpha(0.5f), Colors.Blue)) };
+        foreach (var count in new[] { 2, 3, 8, 32, 256 })
+        {
+            // Two stops at other places than the ends need the search too.
+            var stops = Enumerable.Range(0, count).Select(i => new GradientStop((i + 0.5) / count, Color.FromLinear(i % 3 * 0.5f, i % 5 * 0.25f, i % 2, 0.5f))).ToArray();
+            paints.Add(($"Linear, {count} stops", new LinearGradient(default, center, stops)));
+            if (count is 2 or 8)
+            {
+                paints.Add(($"Radial, {count} stops", new RadialGradient(center, Scene.Width * 0.5, stops)));
+                paints.Add(($"Two circles, {count} stops", new RadialGradient(center, 10, default, 300, stops)));
+                paints.Add(($"Sweep, {count} stops", new SweepGradient(center, stops)));
+            }
+        }
+        Console.WriteLine("| Paint | ns per pixel |");
+        Console.WriteLine("|---|--:|");
+        foreach (var (name, paint) in paints)
+        {
+            var picture = renderer.Canvas.CreatePicture(canvas =>
+            {
+                for (var i = 0; i < layers; i++)
+                {
+                    ((RecorderCanvas)canvas).Recorder.FillRect(new(0, 0, Scene.Width, Scene.Height), paint);
+                }
+            });
+            var times = new List<double>();
+            for (var i = 0; i < 200; i++)
+            {
+                renderer.Submit(picture, Matrix3x2F64.Identity);
+                renderer.Wait();
+                times.Add(renderer.GetGpuTime());
+            }
+            times.Sort();
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {name} | {times[times.Count / 10] * 1e6 / (Scene.Width * Scene.Height * layers):F3} |"));
         }
     }
 

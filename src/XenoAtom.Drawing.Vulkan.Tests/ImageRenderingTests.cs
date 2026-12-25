@@ -158,7 +158,7 @@ public sealed class ImageRenderingTests
                 Filter = (ImageFilter)random.NextInt(4),
             };
             var matrix = CreateMatrix(random, i % 3);
-            var paint = i % 4 == 0 ? new Paint(image).WithOpacity(0.5f) : image;
+            var paint = i % 4 == 0 ? new Paint(image).MultiplyOpacity(0.5f) : image;
             Action<PictureRecorder, Paint> draw = (i % 5) switch
             {
                 0 => (recorder, paint) => recorder.FillRect(new(10, 10, 150, 110), paint, matrix),

@@ -18,9 +18,9 @@ public sealed class PaintTests
         Assert.IsNull(color.Source);
         Assert.AreEqual(new Paint(Colors.Teal), color);
         Assert.AreEqual(new Paint(Colors.Teal), (Paint)(ColorRgba8)Colors.Teal);
-        Assert.AreEqual(0.25f, color.WithOpacity(0.25f).Color.A);
-        Assert.AreEqual(Colors.Teal, color.WithOpacity(0.25f).Color.WithAlpha(1));
-        Assert.AreEqual(0.125f, color.WithOpacity(0.25f).WithOpacity(0.5f).Color.A);
+        Assert.AreEqual(0.25f, color.MultiplyOpacity(0.25f).Color.A);
+        Assert.AreEqual(Colors.Teal, color.MultiplyOpacity(0.25f).Color.WithAlpha(1));
+        Assert.AreEqual(0.125f, color.MultiplyOpacity(0.25f).MultiplyOpacity(0.5f).Color.A);
 
         var gradient = CreateGradient();
         Paint paint = gradient;
@@ -30,8 +30,8 @@ public sealed class PaintTests
         Assert.AreEqual(new Paint(gradient).GetHashCode(), paint.GetHashCode());
         Assert.AreNotEqual(CreateGradient(), paint);
         Assert.IsTrue(paint != Colors.White);
-        Assert.AreSame(gradient, paint.WithOpacity(0.5f).Source);
-        Assert.AreEqual(0.5f, paint.WithOpacity(0.5f).Color.A);
+        Assert.AreSame(gradient, paint.MultiplyOpacity(0.5f).Source);
+        Assert.AreEqual(0.5f, paint.MultiplyOpacity(0.5f).Color.A);
         Assert.ThrowsExactly<ArgumentNullException>(() => new Paint(null!));
 
         // It is passed by value.
@@ -44,14 +44,14 @@ public sealed class PaintTests
         var (first, second) = (CreateGradient(), CreateGradient());
         var recorder = new PictureRecorder();
         recorder.FillRect(s_rect, first);
-        recorder.Fill(s_triangle, FillRule.EvenOdd, new Paint(first).WithOpacity(0.5f));
+        recorder.Fill(s_triangle, FillRule.EvenOdd, new Paint(first).MultiplyOpacity(0.5f));
         recorder.Stroke(s_triangle, new Stroke(2), Colors.Red);
         recorder.Fill(s_triangle, first);
         recorder.FillEllipse(s_rect, second);
         var content = recorder.Finish().Content;
 
         Check(content, 0, PictureCommandKind.Rect, first);
-        Check(content, 1, PictureCommandKind.Path, new Paint(first).WithOpacity(0.5f));
+        Check(content, 1, PictureCommandKind.Path, new Paint(first).MultiplyOpacity(0.5f));
         Assert.AreEqual(FillRule.EvenOdd, content.Commands[1].FillRule);
         Assert.AreSame(s_triangle, content.Objects[content.Commands[1].Shape]);
         Check(content, 2, PictureCommandKind.Path, Colors.Red);
@@ -102,8 +102,8 @@ public sealed class PaintTests
             var transform = new Matrix3x2F64(i == 0 ? bad : 1, i == 1 ? bad : 0, i == 2 ? bad : 0, i == 3 ? bad : 1, i == 4 ? bad : 0, i == 5 ? bad : 0);
             recorder.FillRect(s_rect, new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Transform = transform });
         }
-        recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity((float)bad));
-        recorder.FillRect(s_rect, new Paint(Colors.Red).WithOpacity((float)bad));
+        recorder.FillRect(s_rect, new Paint(CreateGradient()).MultiplyOpacity((float)bad));
+        recorder.FillRect(s_rect, new Paint(Colors.Red).MultiplyOpacity((float)bad));
         Assert.IsTrue(recorder.IsEmpty);
     }
 
@@ -112,8 +112,8 @@ public sealed class PaintTests
     {
         var recorder = new PictureRecorder();
         recorder.FillRect(s_rect, new LinearGradient(new(0, 0), new(9, 9), Colors.Transparent, Colors.Red.WithAlpha(0)));
-        recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity(0));
-        recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity(-1));
+        recorder.FillRect(s_rect, new Paint(CreateGradient()).MultiplyOpacity(0));
+        recorder.FillRect(s_rect, new Paint(CreateGradient()).MultiplyOpacity(-1));
         Assert.IsTrue(recorder.IsEmpty);
 
         recorder.FillRect(s_rect, new LinearGradient(new(0, 0), new(9, 9), Colors.Transparent, Colors.Red));
@@ -127,13 +127,13 @@ public sealed class PaintTests
         var recorder = new PictureRecorder();
         foreach (var tiny in (float[])[1.17e-38f, 1e-40f, float.Epsilon])
         {
-            recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity(tiny));
+            recorder.FillRect(s_rect, new Paint(CreateGradient()).MultiplyOpacity(tiny));
             recorder.FillRect(s_rect, Colors.Red.WithAlpha(tiny));
             recorder.FillRect(s_rect, new LinearGradient(new(0, 0), new(9, 9), Colors.Red.WithAlpha(tiny), Colors.Blue.WithAlpha(tiny)));
         }
         Assert.IsTrue(recorder.IsEmpty);
 
-        recorder.FillRect(s_rect, new Paint(CreateGradient()).WithOpacity(1.18e-38f));
+        recorder.FillRect(s_rect, new Paint(CreateGradient()).MultiplyOpacity(1.18e-38f));
         Assert.IsFalse(recorder.IsEmpty);
     }
 
@@ -156,6 +156,45 @@ public sealed class PaintTests
     }
 
     [TestMethod]
+    public void Stops_AreInOrderAndInTheGradient()
+    {
+        var gradient = new LinearGradient(new(0, 0), new(9, 9), [new(-1, Colors.Red), new(0.5, Colors.Lime), new(0.2, Colors.Blue), new(7, Colors.White)]);
+        CollectionAssert.AreEqual((double[])[0, 0.5, 0.5, 1], gradient.Stops.ToArray().Select(stop => stop.Offset).ToArray());
+        Assert.AreEqual(Colors.Blue, gradient.Stops[2].Color);
+    }
+
+    [TestMethod]
+    public void GradientsWithoutColorsOrCircles_DrawNothing()
+    {
+        var recorder = new PictureRecorder();
+        PointF64 center = new(5, 5), other = new(9, 5);
+        Gradient[] gradients =
+        [
+            new LinearGradient(center, other, []), new RadialGradient(center, 5, []), new SweepGradient(center, []),
+            new LinearGradient(center, other, [new(double.NaN, Colors.Red)]),
+            new RadialGradient(center, -1, Colors.Red, Colors.Blue), new RadialGradient(center, double.NaN, Colors.Red, Colors.Blue),
+            new RadialGradient(center, 5, other, -1, Colors.Red, Colors.Blue), new RadialGradient(center, 5, new(double.PositiveInfinity, 0), 1, Colors.Red, Colors.Blue),
+            new RadialGradient(center, 0, other, 0, Colors.Red, Colors.Blue), // Two points
+            new SweepGradient(new(0, double.NaN), [new(0, Colors.Red)]), new SweepGradient(center, double.NegativeInfinity, 1, [new(0, Colors.Red)]),
+        ];
+        foreach (var gradient in gradients)
+        {
+            recorder.FillRect(s_rect, gradient);
+            Assert.IsTrue(recorder.IsEmpty, $"{Array.IndexOf(gradients, gradient)}");
+        }
+    }
+
+    [TestMethod]
+    public void ARadialGradient_IsOnlyOpaqueIfItIsEverywhere()
+    {
+        Assert.IsTrue(new RadialGradient(new(5, 5), 5, Colors.Red, Colors.Blue).IsOpaque);
+        Assert.IsTrue(new RadialGradient(new(5, 5), 9, new(7, 5), 1, Colors.Red, Colors.Blue).IsOpaque);
+        Assert.IsFalse(new RadialGradient(new(5, 5), 9, new(7, 5), 1, Colors.Red, Colors.Transparent).IsOpaque);
+        Assert.IsFalse(new RadialGradient(new(5, 5), 1, new(9, 5), 5, Colors.Red, Colors.Blue).IsOpaque); // They touch
+        Assert.IsFalse(new RadialGradient(new(5, 5), 1, new(50, 5), 5, Colors.Red, Colors.Blue).IsOpaque);
+    }
+
+    [TestMethod]
     public void AGradient_KnowsWhetherItIsOpaque()
     {
         Assert.IsTrue(CreateGradient().IsOpaque);
@@ -163,7 +202,7 @@ public sealed class PaintTests
 
         // An alpha outside of 0 to 1 is not mixed.
         var gradient = new LinearGradient(new(0, 0), new(9, 9), Color.FromLinear(1, 0, 0, 3), Color.FromLinear(1, 0, 0, -2));
-        Assert.AreEqual((1f, 0f), (gradient.StartColor.A, gradient.EndColor.A));
+        Assert.AreEqual((1f, 0f), (gradient.Stops[0].Color.A, gradient.Stops[1].Color.A));
     }
 
     [TestMethod]
@@ -179,9 +218,9 @@ public sealed class PaintTests
                 ColorInterpolation.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };
-            Assert.AreEqual(new(x / 2, y / 2, z / 2, 0.5f), gradient.StartValues);
+            Assert.AreEqual(new(x / 2, y / 2, z / 2, 0.5f), gradient.Values[0]);
         }
-        Assert.AreEqual(new LinearGradient(new(0, 0), new(9, 9), color, color) { Interpolation = ColorInterpolation.Oklab }.StartValues, new LinearGradient(new(0, 0), new(9, 9), color, color).StartValues);
+        Assert.AreEqual(new LinearGradient(new(0, 0), new(9, 9), color, color) { Interpolation = ColorInterpolation.Oklab }.Values[0], new LinearGradient(new(0, 0), new(9, 9), color, color).Values[0]);
     }
 
     [TestMethod]
@@ -200,7 +239,7 @@ public sealed class PaintTests
             for (var i = 0; i < 100; i++)
             {
                 recorder.FillRect(s_rect, paint);
-                recorder.Fill(s_triangle, paint.WithOpacity(0.5f));
+                recorder.Fill(s_triangle, paint.MultiplyOpacity(0.5f));
             }
         }
     }
@@ -215,7 +254,7 @@ public sealed class PaintTests
         recorder.FillRect(card, new LinearGradient(card.TopLeft, card.BottomLeft, Colors.White, Colors.SteelBlue));
 
         var gradient = CreateGradient();
-        recorder.FillEllipse(circle, new Paint(gradient).WithOpacity(0.5f));
+        recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
 
         var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect };
         recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
@@ -225,6 +264,21 @@ public sealed class PaintTests
         Assert.AreEqual(ColorInterpolation.Oklab, stripes.Interpolation);
         Assert.AreEqual(GradientSpread.Pad, gradient.Spread);
         Assert.AreSame(stripes, content.Objects[content.Commands[3].Source]);
+    }
+
+    [TestMethod]
+    public void ExamplesOfTheOtherGradients_Compile()
+    {
+        var recorder = new PictureRecorder();
+        var card = new RectF64(20, 20, 220, 120);
+        recorder.FillRect(card, new LinearGradient(card.TopLeft, card.TopRight, [new(0, Colors.Red), new(0.3, Colors.Gold), new(1, Colors.Teal)]));
+
+        var ball = new RadialGradient(new(40, 40), 0, new(50, 50), 50, Colors.White, Colors.SteelBlue);
+        recorder.FillEllipse(new RectF64(0, 0, 100, 100), ball);
+
+        var wheel = new SweepGradient(new(50, 50), [new(0, Colors.Red), new(1.0 / 3, Colors.Lime), new(2.0 / 3, Colors.Blue), new(1, Colors.Red)]);
+        recorder.FillEllipse(new RectF64(0, 0, 100, 100), wheel);
+        Assert.AreEqual(3, recorder.Content.Commands.Length);
     }
 
     private static LinearGradient CreateGradient() => new(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);

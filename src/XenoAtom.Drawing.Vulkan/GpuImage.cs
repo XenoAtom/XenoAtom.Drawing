@@ -25,9 +25,6 @@ internal enum GpuImageFilter : uint
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuImage
 {
-    // Larger numbers could overflow in the shader.
-    private const double MaxValue = 1e30;
-
     // A matrix that turns or moves an image is not exact. So little does not make it smaller.
     private const double MaxScaleError = 1e-6;
 
@@ -79,10 +76,10 @@ internal struct GpuImage
         var result = new GpuPaint
         {
             Flags = (uint)GpuPaintKind.ImageInParts,
-            Reserved = (uint)first,
+            FirstStop = (uint)first,
             Start = new(Clamp(middle.Left), Clamp(middle.Top), Clamp(middle.Right), Clamp(middle.Bottom)),
         };
-        if (IsSmall(matrix))
+        if (PaintTable.IsSmall(matrix))
         {
             result.Matrix = new((float)matrix.M11, (float)matrix.M12, (float)matrix.M21, (float)matrix.M22);
             result.Offset = new((float)matrix.M31, (float)matrix.M32);
@@ -108,7 +105,7 @@ internal struct GpuImage
         part = new(part.Left * scaleX, part.Top * scaleY, part.Right * scaleX, part.Bottom * scaleY);
         var toPixels = matrix * Matrix3x2F64.CreateScale(scaleX, scaleY);
         var scale = Math.Max(Math.Sqrt(toPixels.M11 * toPixels.M11 + toPixels.M12 * toPixels.M12), Math.Sqrt(toPixels.M21 * toPixels.M21 + toPixels.M22 * toPixels.M22));
-        if (!IsSmall(toPixels))
+        if (!PaintTable.IsSmall(toPixels))
         {
             // The whole image is in much less than a pixel.
             toPixels = new(0, 0, 0, 0, part.Center.X, part.Center.Y);
@@ -148,8 +145,4 @@ internal struct GpuImage
         static double Reduce(double offset, int size, ImageTile tile)
             => tile is ImageTile.Repeat or ImageTile.Mirror ? offset - 2.0 * size * Math.Round(offset / (2.0 * size)) : offset;
     }
-
-    private static bool IsSmall(in Matrix3x2F64 matrix)
-        => Math.Abs(matrix.M11) < MaxValue && Math.Abs(matrix.M12) < MaxValue && Math.Abs(matrix.M21) < MaxValue && Math.Abs(matrix.M22) < MaxValue
-           && Math.Abs(matrix.M31) < MaxValue && Math.Abs(matrix.M32) < MaxValue;
 }

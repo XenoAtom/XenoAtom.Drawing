@@ -202,6 +202,31 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void StopsWithoutAPlace_EndTheFrame()
+    {
+        var recorder = new PictureRecorder();
+        GradientStop[] stops = [new(0, Colors.Red), new(0.5, Colors.Lime), new(0.7, Colors.Teal), new(1, Colors.Blue)];
+        Gradient first = new LinearGradient(new(0, 0), new(10, 0), stops), second = new SweepGradient(new(0, 0), stops);
+        for (var i = 0; i < 3; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), first); // The second time in a row, its stops are there already
+            recorder.FillRect(new(0, 0, 5, 5), first);
+            recorder.FillRect(new(0, 0, 5, 5), second);
+        }
+
+        // The frame has room for 16 stops, which are 4 gradients. The next one is only its last color, and ends the frame.
+        const int size = 512;
+        Assert.AreEqual(size, 16 * Unsafe.SizeOf<GpuGradientStop>());
+        var builder = new FrameBuilder(new TileCache(new()), size);
+        for (var frame = 0; frame < 2; frame++)
+        {
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual((16, 7), (builder.Paints.Stops.Count, builder.Draws.Count));
+            Assert.AreEqual(builder.Paints.Paints[6].Start, builder.Paints.Paints[6].End);
+        }
+    }
+
+    [TestMethod]
     public void LargestBuffers_FitInTheByteSpanOfWriteTransient()
     {
         Check<GpuInstance>();

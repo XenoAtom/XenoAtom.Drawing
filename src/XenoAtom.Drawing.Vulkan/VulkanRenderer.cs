@@ -96,7 +96,8 @@ public sealed class VulkanRenderer : IDisposable
             new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
             new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
             new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
+            new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
         _convertLayout = device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
 
         Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => device.CreateShader(new ShaderDescription(stage, code));
@@ -358,7 +359,7 @@ public sealed class VulkanRenderer : IDisposable
         var (colorPipelines, paintPipelines) = GetPipelines(output);
         var hasPaints = _frame.Paints.Paints.Count > 0;
         var pipelines = hasPaints ? paintPipelines : colorPipelines;
-        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan());
+        BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
         commands.SetFullScissorRects();
@@ -378,7 +379,7 @@ public sealed class VulkanRenderer : IDisposable
         void DrawInstances(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances, bool isSolid)
         {
             commands.SetPipeline(pipeline);
-            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints);
+            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
 
             // There is one batch, unless there are more images than a draw call can have. Opaque ones are drawn from the last to the first.
             var batches = _frame.Images.Batches;
@@ -430,7 +431,16 @@ public sealed class VulkanRenderer : IDisposable
     {
         if (!_pipelines.TryGetValue(output, out var pipelines))
         {
-            pipelines = (Create(hasPaints: false), Create(hasPaints: true));
+            var colors = Create(hasPaints: false);
+            try
+            {
+                pipelines = (colors, Create(hasPaints: true));
+            }
+            catch
+            {
+                colors.Dispose();
+                throw;
+            }
             _pipelines.Add(output, pipelines);
         }
         return pipelines;
@@ -441,9 +451,16 @@ public sealed class VulkanRenderer : IDisposable
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
             var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
             var hasDepth = output.DepthAttachment is not null;
-            return new(
-                hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasPaints ? _solidShadersWithImages : _solidShaders, hasPaints) : null,
-                CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasPaints ? _shapeShadersWithImages : _shapeShaders, hasPaints));
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, hasPaints ? _solidShadersWithImages : _solidShaders, hasPaints) : null;
+            try
+            {
+                return new(solid, CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasPaints ? _shapeShadersWithImages : _shapeShaders, hasPaints));
+            }
+            catch
+            {
+                solid?.Dispose();
+                throw;
+            }
         }
 
         Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, bool hasPaints) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(

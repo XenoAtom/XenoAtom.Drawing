@@ -18,12 +18,14 @@ public sealed class ShaderStructureTests
         var fragment = ReadBuffers(CompiledShaders.Shaders.Shape_frag);
         Check<GpuShape>(fragment[3]);
         Check<GpuPaint>(fragment[6]);
+        Check<GpuGradientStop>(fragment[7]);
         Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Single().Stride);
         var solid = ReadBuffers(CompiledShaders.Shaders.Solid_vert);
         Check<GpuInstance>(solid[0]);
         Check<GpuDraw>(solid[1]);
         Check<GpuClip>(solid[2]);
         Check<GpuPaint>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[6]);
+        Check<GpuGradientStop>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[7]);
         foreach (var paints in new[]
                  {
                      ReadBuffers(CompiledShaders.Shaders.ShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.ShapeWithImages_frag),
@@ -34,6 +36,7 @@ public sealed class ShaderStructureTests
             Assert.AreEqual(2, paints[6].Count());
             Check<GpuPaint>(paints[6].MinBy(buffer => buffer.Offsets.Length));
             Check<GpuImage>(paints[6].MaxBy(buffer => buffer.Offsets.Length));
+            Check<GpuGradientStop>(paints[7]);
         }
         var atlas = ReadBuffers(CompiledShaders.Shaders.Atlas_comp);
         Check<GpuAtlasTile>(atlas[0]);

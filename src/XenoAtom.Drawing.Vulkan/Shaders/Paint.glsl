@@ -3,6 +3,9 @@
 
 // The kind of a paint: the lowest 8 bits of its flags.
 const uint PaintLinearGradient = 0;
+const uint PaintLinearStops = 1;
+const uint PaintRadialStops = 2;
+const uint PaintSweepStops = 3;
 
 // What is outside of a gradient: the next 4 bits.
 const uint SpreadPad = 0;
@@ -26,12 +29,19 @@ struct Paint
     vec4 Matrix; // From pixels to the space of the paint: the two columns
     vec2 Offset; // What the matrix adds
     uint Flags;
-    uint Reserved;
-    vec4 Start;  // The first color in its space, multiplied by its alpha
-    vec4 End;    // The last color
+    uint FirstStop;
+    vec4 Start;  // The first color in its space, multiplied by its alpha. With stops, the numbers of the geometry
+    vec4 End;    // The last color. With stops, their number
+};
+
+struct GradientStop
+{
+    vec4 Color; // As the colors of a paint
+    float Offset;
 };
 
 layout(set = 0, binding = 6, std430) readonly buffer PaintBuffer { Paint Paints[]; };
+layout(set = 0, binding = 7, std430) readonly buffer StopBuffer { GradientStop Stops[]; };
 
 vec3 FromOklab(vec3 color)
 {
@@ -85,12 +95,83 @@ float GetPlaceInGradient(float place, uint spread)
     return clamp(spread == SpreadReflect ? abs(place - 2 * round(place * 0.5)) : place, 0, 1);
 }
 
+// The place of a point between two circles: the largest one whose circle goes through the point. Returns whether there is one.
+// The first center is (0, 0), the second one (length, 0), and both radii differ by growth. The factor is length^2 - growth^2.
+bool GetPlaceBetweenCircles(vec2 point, vec4 circles, out float place)
+{
+    float way = circles.x, growth = circles.y, radius = circles.z, factor = circles.w;
+    point = clamp(point, -1e15, 1e15); // Its square is no infinity
+
+    // factor * place^2 - 2 * middle * place + rest = 0. This form of the discriminant loses no digits.
+    float middle = point.x * way + radius * growth, rest = dot(point, point) - radius * radius;
+    float discriminant = growth * point.x + way * radius;
+    discriminant = discriminant * discriminant - factor * point.y * point.y;
+    if (discriminant < 0)
+    {
+        return false;
+    }
+    float root = sqrt(discriminant), sum = middle < 0 ? middle - root : middle + root;
+    float second = sum != 0 ? rest / sum : 0, first = factor != 0 ? sum / factor : second;
+    float large = max(first, second), small = min(first, second);
+    if (factor < 0)
+    {
+        place = growth > 0 ? large : small; // One circle is in the other, so only one of both radii is positive
+        return true;
+    }
+    place = radius + growth * large >= 0 ? large : small;
+    return radius + growth * place >= 0;
+}
+
+// The color of a gradient with stops, at a place that already repeats.
+vec4 GetColorOfStops(uint first, uint count, float place)
+{
+    // The first stop behind the place
+    uint low = 0, high = count;
+    while (low < high)
+    {
+        uint middle = (low + high) >> 1;
+        if (Stops[first + middle].Offset > place)
+        {
+            high = middle;
+        }
+        else
+        {
+            low = middle + 1;
+        }
+    }
+    if (low == 0 || low == count)
+    {
+        return Stops[first + (low == 0 ? 0 : count - 1)].Color;
+    }
+    GradientStop from = Stops[first + low - 1], to = Stops[first + low];
+    return mix(from.Color, to.Color, (place - from.Offset) / (to.Offset - from.Offset));
+}
+
 // The color of the pixel, multiplied by its alpha. Only in a fragment shader.
 vec4 GetColorOfPaint(Paint paint)
 {
     vec2 position = mat2(paint.Matrix.xy, paint.Matrix.zw) * gl_FragCoord.xy + paint.Offset;
-    vec4 color = mix(paint.Start, paint.End, GetPlaceInGradient(position.x, (paint.Flags >> 8) & 0xFu));
-    return ToTarget(color, paint.Flags);
+    uint kind = paint.Flags & 0xFFu, spread = (paint.Flags >> 8) & 0xFu;
+    float place = position.x;
+    if (kind == PaintLinearGradient)
+    {
+        return ToTarget(mix(paint.Start, paint.End, GetPlaceInGradient(place, spread)), paint.Flags);
+    }
+    if (kind == PaintRadialStops)
+    {
+        if (!GetPlaceBetweenCircles(position, paint.Start, place))
+        {
+            return vec4(0);
+        }
+    }
+    else if (kind == PaintSweepStops)
+    {
+        float turns = position == vec2(0) ? 0 : atan(position.y, position.x) * 0.15915494;
+        place = (turns < 0 ? turns + 1 : turns) * paint.Start.x + paint.Start.y;
+    }
+    // Two stops at the start are a hard change there, which a place before it must not see.
+    place = spread == SpreadPad ? place : GetPlaceInGradient(place, spread);
+    return ToTarget(GetColorOfStops(paint.FirstStop, uint(paint.End.x), place), paint.Flags);
 }
 
 // Whether a paint of the frame is not one color. Without this constant, all other pixels would take 1 to 5 % longer.
@@ -107,7 +188,7 @@ vec4 GetColorOfImage(uint index)
         Paint parts = Paints[index];
         vec2 position = mat2(parts.Matrix.xy, parts.Matrix.zw) * gl_FragCoord.xy + parts.Offset;
         uvec2 part = uvec2(greaterThanEqual(position, parts.Start.xy)) + uvec2(greaterThanEqual(position, parts.Start.zw));
-        index = parts.Reserved + part.x + part.y * 3;
+        index = parts.FirstStop + part.x + part.y * 3;
     }
     return ToTarget(ReadImage(Images[index]), Images[index].Flags);
 }

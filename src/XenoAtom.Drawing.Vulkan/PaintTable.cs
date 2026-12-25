@@ -21,8 +21,18 @@ internal sealed class PaintTable(uint maxBufferSize)
     // From here on, a repeated gradient counts its place again from 0, because a float has too few digits. That moves nothing.
     private const double MaxPlace = 1024;
 
+    // Two circles whose radius is so much larger than their difference are the same one for a float.
+    private const double MaxRadius = 1e7;
+
+    // The stops of a frame, 32 MB. This also limits the time for pictures that draw the same gradients again and again.
+    private const int MaxStops = 1 << 20;
+
     // The index is a float in a draw.
     private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
+    private readonly int _maxStops = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
+    private bool _hasNoPlace;
+    private Gradient? _lastGradient;
+    private int _firstStop;
 
     /// <summary>Gets what the target of this frame gets.</summary>
     public GpuPaintTarget Target { get; private set; }
@@ -30,8 +40,11 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
 
+    /// <summary>The colors of the gradients that need more than two, or another place for them.</summary>
+    public UnsafeList<GpuGradientStop> Stops = new();
+
     /// <summary>Gets whether there is no place for another paint.</summary>
-    public bool IsFull => Paints.Count >= _maxCount;
+    public bool IsFull => _hasNoPlace || Paints.Count >= _maxCount;
 
     /// <summary>Gets whether there is a place for an image in nine parts.</summary>
     public bool HasPlaceForParts => Paints.Count <= _maxCount - PaintsOfParts;
@@ -42,11 +55,13 @@ internal sealed class PaintTable(uint maxBufferSize)
     public void Begin(bool isEncoded, bool isClipped)
     {
         Paints.Clear();
+        Stops.Clear();
+        (_hasNoPlace, _lastGradient) = (false, null);
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0);
     }
 
     /// <summary>Adds a paint.</summary>
-    /// <param name="source">What has the colors.</param>
+    /// <param name="source">What has the colors. It is visible.</param>
     /// <param name="matrix">Moves the space of the shape to pixels.</param>
     /// <returns>Its index.</returns>
     public int Add(PaintSource source, in Matrix3x2F64 matrix)
@@ -54,6 +69,8 @@ internal sealed class PaintTable(uint maxBufferSize)
         Paints.Add(source switch
         {
             LinearGradient gradient => Create(gradient, matrix),
+            RadialGradient gradient => Create(gradient, matrix),
+            SweepGradient gradient => Create(gradient, matrix),
             _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
         });
         return Paints.Count - 1;
@@ -64,10 +81,75 @@ internal sealed class PaintTable(uint maxBufferSize)
         // In the space of the paint, the gradient goes from (0, 0) to (1, 0).
         var way = gradient.End - gradient.Start;
         var toShape = new Matrix3x2F64(way.Width, way.Height, -way.Height, way.Width, gradient.Start.X, gradient.Start.Y);
-        return Create(GpuPaintKind.LinearGradient, gradient, toShape, matrix);
+        if (!TryInvert(toShape * gradient.Transform * matrix, out var toPaint))
+        {
+            return CreateLastColor(gradient);
+        }
+        if (gradient.Spread != GradientSpread.Pad && Math.Abs(toPaint.M31) > MaxPlace)
+        {
+            toPaint *= Matrix3x2F64.CreateTranslation(-2 * Math.Round(toPaint.M31 * 0.5), 0);
+        }
+        return gradient.Stops is [{ Offset: 0 }, { Offset: 1 }]
+            ? CreateTwoColors(gradient, gradient.Values[0], gradient.Values[1], gradient.Spread, toPaint)
+            : Create(GpuPaintKind.LinearStops, gradient, toPaint, default);
     }
 
-    private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toGradient, in Matrix3x2F64 matrix)
+    private GpuPaint Create(RadialGradient gradient, in Matrix3x2F64 matrix)
+    {
+        // In the space of the paint, the first center is (0, 0), the second one is on the axis of x, and the larger one of the way between the
+        // centers and the difference of the radii is 1.
+        var way = gradient.EndCenter - gradient.StartCenter;
+        var (length, growth) = (Math.Sqrt(way.LengthSquared), gradient.EndRadius - gradient.StartRadius);
+        var scale = Math.Max(length, Math.Abs(growth));
+        var (cos, sin) = length > 0 ? (way.Width / length, way.Height / length) : (1, 0);
+        var toShape = new Matrix3x2F64(cos * scale, sin * scale, -sin * scale, cos * scale, gradient.StartCenter.X, gradient.StartCenter.Y);
+        if (!(gradient.StartRadius < scale * MaxRadius) || !TryInvert(toShape * gradient.Transform * matrix, out var toPaint))
+        {
+            return CreateLastColor(gradient);
+        }
+        (length, growth) = (length / scale, growth / scale);
+        var factor = (length - growth) * (length + growth);
+        return Create(GpuPaintKind.RadialStops, gradient, toPaint,
+            new((float)length, (float)growth, (float)(gradient.StartRadius / scale), Math.Abs(factor) < 1e-7 ? 0 : (float)factor));
+    }
+
+    private GpuPaint Create(SweepGradient gradient, in Matrix3x2F64 matrix)
+    {
+        // The shader has the angle in turns.
+        var (scale, offset) = (Math.Tau / (gradient.EndAngle - gradient.StartAngle), -gradient.StartAngle / (gradient.EndAngle - gradient.StartAngle));
+        var toShape = Matrix3x2F64.CreateTranslation(gradient.Center.X, gradient.Center.Y);
+        if (!(Math.Abs(scale) < MaxValue && Math.Abs(offset) < MaxValue) || !TryInvert(toShape * gradient.Transform * matrix, out var toPaint))
+        {
+            return CreateLastColor(gradient);
+        }
+        return Create(GpuPaintKind.SweepStops, gradient, toPaint, new((float)scale, (float)offset, 0, 0));
+    }
+
+    private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry)
+    {
+        var stops = gradient.Stops;
+        if (!ReferenceEquals(gradient, _lastGradient))
+        {
+            if (stops.Length > _maxStops - Stops.Count)
+            {
+                _hasNoPlace = true;
+                return CreateLastColor(gradient);
+            }
+            (_lastGradient, _firstStop) = (gradient, Stops.Count);
+            for (var i = 0; i < stops.Length; i++)
+            {
+                Stops.Add(new(gradient.Values[i], (float)stops[i].Offset));
+            }
+        }
+        var result = CreateTwoColors(gradient, geometry, new(stops.Length, 0, 0, 0), gradient.Spread, toPaint, kind);
+        result.FirstStop = (uint)_firstStop;
+        return result;
+    }
+
+    // Without a length, every place is behind the end. Nothing repeats there.
+    private GpuPaint CreateLastColor(Gradient gradient) => CreateTwoColors(gradient, gradient.Values[^1], gradient.Values[^1], GradientSpread.Pad, default);
+
+    private GpuPaint CreateTwoColors(Gradient gradient, Vector4 start, Vector4 end, GradientSpread spread, in Matrix3x2F64 toPaint, GpuPaintKind kind = GpuPaintKind.LinearGradient)
     {
         var space = gradient.Interpolation switch
         {
@@ -75,31 +157,20 @@ internal sealed class PaintTable(uint maxBufferSize)
             ColorInterpolation.Oklab => GpuPaintSpace.Oklab,
             _ => GpuPaintSpace.Linear,
         };
-        var result = new GpuPaint
+        return new()
         {
-            Flags = GpuPaint.CreateFlags(kind, gradient.Spread, space, Target),
-            Start = gradient.StartValues,
-            End = gradient.EndValues,
+            Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
+            Offset = new((float)toPaint.M31, (float)toPaint.M32),
+            Flags = GpuPaint.CreateFlags(kind, spread, space, Target),
+            Start = start,
+            End = end,
         };
-        if (!(toGradient * gradient.Transform * matrix).TryInvert(out var toPaint) || !IsSmall(toPaint))
-        {
-            // Without a length, every place is behind the end. Nothing repeats there.
-            result.Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, space, Target);
-            result.Offset = Vector2.One;
-            return result;
-        }
-
-        var x = toPaint.M31;
-        if (gradient.Spread != GradientSpread.Pad && Math.Abs(x) > MaxPlace)
-        {
-            x -= 2 * Math.Round(x * 0.5);
-        }
-        result.Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22);
-        result.Offset = new((float)x, (float)toPaint.M32);
-        return result;
-
-        static bool IsSmall(in Matrix3x2F64 matrix)
-            => Math.Abs(matrix.M11) < MaxValue && Math.Abs(matrix.M12) < MaxValue && Math.Abs(matrix.M21) < MaxValue && Math.Abs(matrix.M22) < MaxValue
-               && Math.Abs(matrix.M31) < MaxValue && Math.Abs(matrix.M32) < MaxValue;
     }
+
+    /// <summary>Gets whether the shaders can compute with a matrix. The answer is no if it has a NaN.</summary>
+    public static bool IsSmall(in Matrix3x2F64 matrix)
+        => Math.Abs(matrix.M11) < MaxValue && Math.Abs(matrix.M12) < MaxValue && Math.Abs(matrix.M21) < MaxValue && Math.Abs(matrix.M22) < MaxValue
+           && Math.Abs(matrix.M31) < MaxValue && Math.Abs(matrix.M32) < MaxValue;
+
+    private static bool TryInvert(in Matrix3x2F64 matrix, out Matrix3x2F64 result) => matrix.TryInvert(out result) && IsSmall(result);
 }
