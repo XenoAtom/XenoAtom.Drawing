@@ -30,7 +30,8 @@ internal static class PixelStudy
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {arguments[1]} | {sameTime} | {newTime} |"));
         if (arguments.Length > 2)
         {
-            SkiaSceneRenderer.Save(Path.Combine(Directory.CreateDirectory(arguments[2]).FullName, $"{scene.Name} - {arguments[1]}.png"), pixels);
+            var bitmap = new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied, pixels);
+            File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(arguments[2]).FullName, $"{scene.Name} - {arguments[1]}.png"), bitmap.Encode(PngEncodeOptions.Default));
         }
     }
 
