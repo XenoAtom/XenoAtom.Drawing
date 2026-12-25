@@ -141,6 +141,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             {
                 AddShape(content, command, transform, clip);
             }
+            else if (command.Kind == PictureCommandKind.Path)
+            {
+                AddPath(content, command, transform, clip);
+            }
             else
             {
                 AddObject(content, command, transform, clip);
@@ -149,15 +153,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _clipIndices.UnsafeSetCount(firstClip);
     }
 
-    // A rectangle around what is not a plain shape.
+    // Of a large map or a long page, most is outside of the window. The methods behind this question are large, so it does not get there.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsOutside(RectF64 bounds, int clip) => RectF64.Intersect(bounds.Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty;
+
+    // A rectangle around what is neither a plain shape nor a path.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static RectF64 GetBounds(in PictureContent content, in PictureCommand command)
     {
         switch (command.Kind)
         {
-            case PictureCommandKind.Path:
-                var bounds = ((GeometryPath)content.Objects[command.Shape]).Bounds;
-                return command.Stroke == 0 ? bounds : bounds.Inflate(content.GetStroke(command.Stroke).GetReach(hasCorners: true));
             case PictureCommandKind.Picture:
                 return ((Picture)content.Objects[command.Shape]).OuterBounds;
             case PictureCommandKind.Glyphs:
@@ -181,17 +186,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        // Of a large map or a long page, most is outside of the window. The methods below are large, so it does not get there.
-        if (RectF64.Intersect(transform.TransformBounds(GetBounds(content, command)).Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty)
+        if (IsOutside(transform.TransformBounds(GetBounds(content, command)), clip))
         {
             return;
         }
 
         switch (command.Kind)
         {
-            case PictureCommandKind.Path:
-                AddPath((GeometryPath)content.Objects[command.Shape], content, command, transform, clip);
-                break;
             case PictureCommandKind.Picture:
                 Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
                 break;
@@ -242,15 +243,29 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    // The place of a path needs its bounds too, so they are only moved to pixels once.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var path = (GeometryPath)content.Objects[command.Shape];
+        var bounds = command.Stroke == 0
+            ? TilePlacement.GetLocalBounds(path.Bounds, transform)
+            : TilePlacement.GetLocalBounds(path.Bounds, content.GetStroke(command.Stroke), transform);
+        if (!IsOutside(bounds.Offset(new(transform.M31, transform.M32)), clip))
+        {
+            AddPath(path, bounds, content, command, transform, clip);
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddPath(GeometryPath path, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    private void AddPath(GeometryPath path, RectF64 bounds, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
         if (HasTiles(clip) && stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
         {
             return;
         }
-        var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
+        var placement = new TilePlacement(bounds, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
             AddTiles(_cache.GetTiles(path, command.FillRule, stroke, placement), placement, content, command, transform, clip);
