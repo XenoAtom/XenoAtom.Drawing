@@ -53,6 +53,14 @@ internal static class Cases
             yield return ($"Points {name}", () => GetPoints(measure));
         }
 
+        foreach (var name in (string[])["Circle", "Text32", "Cubics", "Polyline"])
+        {
+            // A new path, with its bounds.
+            var path = PathData.Create(name);
+            var matrix = Matrix3x2F64.CreateScale(1.5);
+            yield return ($"Transform {name}", () => path.Transform(matrix).Bounds.Left);
+        }
+
         const string icon = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z";
         yield return ("Parse Icon", () => GeometryPath.Parse(icon).Bounds.Left);
         foreach (var name in (string[])["Text32", "Cubics", "Polyline"])
