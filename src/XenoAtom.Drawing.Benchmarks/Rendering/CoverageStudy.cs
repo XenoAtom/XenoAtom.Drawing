@@ -66,7 +66,7 @@ internal static class CoverageStudy
             }
         }
 
-        var cache = new TileCache(new(isBytes ? 0 : TileBuilder.MaxEdgesPerTile));
+        var cache = new TileCache(new TileBatch(isBytes ? 0 : TileBuilder.MaxEdgesPerTile));
         var frame = new FrameBuilder(cache);
         var view = new Rect32(0, 0, (int)Width, (int)Height);
         frame.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: false);

@@ -171,6 +171,26 @@ One formula draws all shapes: a rounded rectangle, without a smaller one in it, 
 - A path much larger than the view has tiles for the view and a quarter of its size on each side.
 - **Limits:** every list of a frame fits into the largest buffer that a shader can read. What comes after is not drawn.
 
+### Threads
+
+`TileBatch` makes the tiles of many shapes and knows no Vulkan, so plan 9 can use it. The renderer first walks over all commands and collects the shapes that have no tiles. Then up to 8 threads make them: the one that calls `Render`, and helpers from the thread pool, one for each 50 µs of work. At the end, the new instances are put between the others, in the order of the painter. If all shapes have tiles, none of this happens.
+
+- The result does not depend on the threads, not even the places in the buffer, and a test compares it with one tiler after the other.
+- It allocates nothing in any thread. A busy thread pool makes a frame slower, but cannot stop it, because the calling thread takes every piece of work that nobody else has taken.
+- One path is made by one thread, so a single huge path gains nothing.
+
+Time of the CPU for a frame where all changed, without the upload, in milliseconds:
+
+| Threads | 1 | 2 | 4 | 6 | 8 | 10 | 12 | Nothing changed |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| Dashboard | 0.68 | 0.33 | 0.26 | 0.23 | 0.21 | 0.22 | 0.22 | |
+| List | 0.13 | 0.10 | 0.11 | 0.11 | 0.10 | 0.11 | 0.10 | 0.04 |
+| Icons | 2.27 | 1.43 | 1.00 | 0.92 | 0.89 | 0.86 | 0.92 | 0.22 |
+| Map | 4.11 | 2.43 | 1.59 | 1.34 | 1.22 | 1.13 | 1.14 | 0.42 |
+| Moving shapes | 0.89 | 0.75 | 0.67 | 0.67 | 0.68 | 0.69 | 0.70 | 0.46 |
+
+Of the 1.22 ms of `Map`, the walk takes 0.25, the threads 0.58, and to put their results together 0.27. The plan wanted to keep flattened lines for other scales. With the threads this is not worth its memory and its proof, so it is not done.
+
 ### The atlas
 
 `TileCache` decides which tiles have a slot, and `AtlasStore` owns the texture: 1 byte per pixel, 4096 pixels wide, 1 to 16 MB.

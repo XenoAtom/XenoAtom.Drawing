@@ -19,7 +19,7 @@ public sealed class VulkanRenderer : IDisposable
     private const int MinFramesOfAtlas = 60;
 
     private readonly GraphicsDevice _device;
-    private readonly TileCache _cache = new(new());
+    private readonly TileCache _cache = new(new TileBatch());
     private readonly FrameBuilder _frame;
     private readonly EdgeStore _edges;
     private readonly AtlasStore? _atlas;

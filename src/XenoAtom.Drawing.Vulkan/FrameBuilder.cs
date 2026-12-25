@@ -20,14 +20,20 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     // A smaller rectangle in a shape is not worth the quads around it.
     private const int MinInnerSize = 24;
 
+    // The middle of a formula, and the four parts around it.
+    private const int MaxInstancesPerFormula = 5;
+
     private readonly TileCache _cache = cache;
     private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
     private readonly int _maxDraws = Math.Min(GetMaxCount<GpuDraw>(maxBufferSize), GpuInstance.MaxDraws);
     private readonly int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
     private readonly int _maxShapes = GetMaxCount<GpuShape>(maxBufferSize);
-    private readonly int _maxNewEdges = GetMaxCount<TileEdge>(maxBufferSize) - TileBuilder.MaxEdges;
+    private readonly int _maxNewEdges = GetMaxCount<TileEdge>(maxBufferSize);
     private UnsafeList<ClipState> _clips = new();
     private UnsafeList<int> _clipIndices = new();
+    private UnsafeList<WaitingTiles> _waiting = new();
+    private UnsafeList<GpuInstance> _otherInstances = new();
+    private int _laterInstances;
     private bool _hasDepth;
 
     /// <summary>Rectangles of whole pixels with an opaque color. They need a target with a depth, and hide what is below them.</summary>
@@ -54,9 +60,16 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         Shapes.Clear();
         _clips.Clear();
         _clipIndices.Clear();
+        _waiting.Clear();
+        _laterInstances = 0;
         _hasDepth = hasDepth;
         AddClip(view, view, GpuShape.None);
         Add(content, matrix, 0);
+        if (_waiting.Count > 0)
+        {
+            _cache.MakeTiles(_maxNewEdges);
+            AddWaitingTiles();
+        }
     }
 
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
@@ -79,7 +92,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
             {
                 continue;
             }
-            if (Draws.Count >= _maxDraws || Shapes.Count >= _maxShapes || Instances.Count >= _maxInstances || _cache.NewEdges.Length > _maxNewEdges)
+            if (Draws.Count >= _maxDraws || Shapes.Count >= _maxShapes || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
             {
                 break;
             }
@@ -143,8 +156,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
-            ref var tiles = ref stroke is null ? ref _cache.GetTiles(path, command.FillRule, placement) : ref _cache.GetTiles(path, stroke.GetValueOrDefault(), placement);
-            AddTiles(ref tiles, placement, command.Color, clip);
+            AddTiles(_cache.GetTiles(path, command.FillRule, stroke, placement), placement, command.Color, clip);
         }
     }
 
@@ -156,7 +168,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var placement = new TilePlacement(bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
-            AddTiles(ref _cache.GetTiles(content, command, bounds, placement), placement, command.Color, clip);
+            AddTiles(_cache.GetTiles(content, command, stroke, placement), placement, command.Color, clip);
         }
     }
 
@@ -223,16 +235,57 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
     }
 
-    private void AddTiles(ref CachedTiles tiles, in TilePlacement placement, Color color, int clip)
+    // The tiles that are not ready get their draw, which is their place in the order, and everything else later.
+    private void AddTiles(int index, in TilePlacement placement, Color color, int clip)
     {
+        var draw = AddDraw(color, default, clip);
+        var tiles = new WaitingTiles { Index = index, Place = new(placement.X, placement.Y), Color = color, Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        if (_cache[index].Job < 0)
+        {
+            AddTiles(tiles);
+        }
+        else
+        {
+            _waiting.Add(tiles);
+        }
+    }
+
+    // Puts the tiles that were not ready between the instances that were.
+    private void AddWaitingTiles()
+    {
+        (Instances, _otherInstances) = (_otherInstances, Instances);
+        Instances.Clear();
+        var count = 0;
+        foreach (ref readonly var tiles in _waiting.AsSpan())
+        {
+            AddReady(tiles.InstanceCount);
+            AddTiles(tiles);
+        }
+        AddReady(_otherInstances.Count);
+
+        void AddReady(int end)
+        {
+            var instances = _otherInstances.AsSpan()[count..end];
+            count = end;
+            _laterInstances = _otherInstances.Count - end;
+            var first = Instances.Count;
+            Instances.UnsafeSetCount(first + instances.Length);
+            instances.CopyTo(Instances.AsSpan()[first..]);
+        }
+    }
+
+    private void AddTiles(in WaitingTiles item)
+    {
+        ref var tiles = ref _cache[item.Index];
         var count = tiles.SolidCount + tiles.TileCount;
-        if (count == 0 || count > _maxInstances - Math.Max(Instances.Count, Solids.Count))
+        if (count == 0 || count > _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
         {
             return;
         }
 
-        var origin = new Point32(tiles.Origin.X + placement.X, tiles.Origin.Y + placement.Y);
-        var draw = AddDraw(color, origin, clip);
+        var (color, clip, draw) = (item.Color, item.Clip, item.Draw);
+        var origin = new Point32(tiles.Origin.X + item.Place.X, tiles.Origin.Y + item.Place.Y);
+        Draws.UnsafeGetRefAt(draw) = new(color.ToPremultiplied(), origin, clip);
         foreach (ref readonly var instance in _cache.GetSolids(tiles))
         {
             AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, color, clip);
@@ -240,7 +293,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
         // The atlas only has whole pixels.
         var visible = _clips[clip].Pixels;
-        var region = tiles.Region.Offset(new(placement.X, placement.Y));
+        var region = tiles.Region.Offset(new(item.Place.X, item.Place.Y));
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
@@ -314,6 +367,22 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
     // The pixels that are completely in a rectangle.
     private static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();
+
+    private struct WaitingTiles
+    {
+        /// <summary>The index in the cache.</summary>
+        public int Index;
+
+        /// <summary>By how many pixels they are moved.</summary>
+        public Point32 Place;
+
+        public Color Color;
+        public int Clip;
+        public int Draw;
+
+        /// <summary>How many of the instances that were ready are below them.</summary>
+        public int InstanceCount;
+    }
 
     private struct ClipState
     {

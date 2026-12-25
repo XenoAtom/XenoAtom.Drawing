@@ -33,6 +33,12 @@ internal struct CachedTiles
     /// <summary>The last frame that drew them.</summary>
     public long LastFrame;
 
+    /// <summary>The index in the batch that makes them, or -1 if they are ready. Until then, only the region is known.</summary>
+    public int Job;
+
+    /// <summary>Whether they have the rule <see cref="FillRule.EvenOdd"/>.</summary>
+    public bool IsEvenOdd;
+
     /// <summary>Whether more than one frame drew them.</summary>
     public bool IsReused;
 
@@ -157,15 +163,17 @@ internal readonly struct TilePlacement
 /// The coverage of tiles that come back is kept too, in the slots of an atlas, if it takes the GPU long to compute it from the edges. When all
 /// slots are used, the atlas starts again with none.
 /// </para>
+/// <para>
+/// In a frame, first call <c>GetTiles</c> for all shapes, then <see cref="MakeTiles"/>, which makes all new ones at once.
+/// </para>
 /// </remarks>
-internal sealed class TileCache(PathTiler tiler)
+/// <param name="batch">What makes the tiles.</param>
+internal sealed class TileCache(TileBatch batch)
 {
     // Tiles that no frame has drawn for so long are old. With 60 frames in a second, these are 2 seconds.
     private const int MaxAge = 120;
 
-    private readonly PathTiler _tiler = tiler;
-    private readonly TileList _tiles = new();
-    private readonly PathBuilder _path = new();
+    private readonly TileBatch _batch = batch;
     private UnsafeDictionary<PathKey, int> _paths = new();
     private UnsafeDictionary<PathKey, int> _otherPaths = new();
     private UnsafeDictionary<ShapeKey, int> _shapes = new();
@@ -173,9 +181,13 @@ internal sealed class TileCache(PathTiler tiler)
     private UnsafeList<CachedTiles> _entries = new();
     private UnsafeList<int> _newIndices = new();
     private UnsafeList<GpuInstance> _instances = new();
+    private UnsafeList<TileEdge> _newEdges = new();
     private UnsafeList<EdgeCopy> _copies = new();
     private UnsafeList<GpuAtlasTile> _newAtlasTiles = new();
     private long _frame;
+
+    // The entries from here on have no tiles yet.
+    private int _firstWaiting;
     private int _atlasDemand;
     private int _atlasInUse;
 
@@ -183,16 +195,19 @@ internal sealed class TileCache(PathTiler tiler)
     public int EdgeCount { get; private set; }
 
     /// <summary>Gets the edges that are still missing there. They come after the others.</summary>
-    public ReadOnlySpan<TileEdge> NewEdges => _tiles.Edges.AsSpan();
+    public ReadOnlySpan<TileEdge> NewEdges => _newEdges.AsSpan();
 
     /// <summary>Gets the number of paths and strokes that have tiles.</summary>
     public int Count => _entries.Count;
+
+    /// <summary>Gets tiles by the index that <c>GetTiles</c> returned.</summary>
+    public ref CachedTiles this[int index] => ref _entries.UnsafeGetRefAt(index);
 
     /// <summary>Gets the rectangles that are completely inside of a shape.</summary>
     public ReadOnlySpan<GpuInstance> GetSolids(in CachedTiles tiles) => _instances.AsSpan().Slice(tiles.FirstInstance, tiles.SolidCount);
 
     /// <summary>Gets the tiles of a shape.</summary>
-    /// <param name="tiles">What <c>GetTiles</c> gave.</param>
+    /// <param name="tiles">The tiles, which are ready.</param>
     /// <param name="canUseAtlas">Whether some of them can be tiles with a slot of the atlas. A clip cannot cut the pixels of these.</param>
     public ReadOnlySpan<GpuInstance> GetInstances(ref CachedTiles tiles, bool canUseAtlas)
     {
@@ -259,19 +274,21 @@ internal sealed class TileCache(PathTiler tiler)
     /// <summary>Says that the new edges are on the GPU too, after the others.</summary>
     public void OnUploaded()
     {
-        EdgeCount += _tiles.Edges.Count;
-        _tiles.Edges.Clear();
+        EdgeCount += _newEdges.Count;
+        _newEdges.Clear();
     }
 
     /// <summary>Forgets everything.</summary>
     public void Clear()
     {
-        _tiles.Clear();
+        _batch.Clear();
+        _newEdges.Clear();
         _paths.Clear();
         _shapes.Clear();
         _entries.Clear();
         _instances.Clear();
         _newAtlasTiles.Clear();
+        _firstWaiting = 0;
         EdgeCount = 0;
         AtlasCount = 0;
         IsAtlasFull = false;
@@ -329,6 +346,7 @@ internal sealed class TileCache(PathTiler tiler)
             entries[count++] = entry;
         }
         _entries.UnsafeSetCount(count);
+        _firstWaiting = count;
         _instances.UnsafeSetCount(instanceCount);
         EdgeCount = edgeCount;
         KeepIndices(ref _paths, ref _otherPaths);
@@ -338,77 +356,68 @@ internal sealed class TileCache(PathTiler tiler)
         bool IsKept(in CachedTiles entry) => entry.LastFrame >= (entry.IsReused ? minFrame : lastFrame);
     }
 
-    /// <summary>Gets the tiles of the inside of a path.</summary>
-    /// <returns>The tiles, until the next call.</returns>
-    public ref CachedTiles GetTiles(GeometryPath path, FillRule fillRule, in TilePlacement placement)
+    /// <summary>Gets the tiles of a path.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="fillRule">What is inside, if there is no stroke.</param>
+    /// <param name="stroke">How to draw its outline, or null to fill it.</param>
+    /// <param name="placement">Where it is.</param>
+    /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    public int GetTiles(GeometryPath path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
     {
-        ref var tiles = ref Find(ref _paths, new(path, fillRule, null, placement), placement, out var isNew);
+        var index = Find(ref _paths, new(path, stroke.HasValue ? FillRule.NonZero : fillRule, stroke, placement), placement, out var isNew);
         if (isNew)
         {
-            Complete(ref tiles, fillRule, _tiler.TryAdd(path, fillRule, placement.Matrix, tiles.Region, _tiles, out var origin), origin);
+            ref var tiles = ref this[index];
+            tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
+            tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
         }
-        return ref tiles;
-    }
-
-    /// <summary>Gets the tiles of the stroke of a path.</summary>
-    /// <returns>The tiles, until the next call.</returns>
-    public ref CachedTiles GetTiles(GeometryPath path, in Stroke stroke, in TilePlacement placement)
-    {
-        ref var tiles = ref Find(ref _paths, new(path, FillRule.NonZero, stroke, placement), placement, out var isNew);
-        if (isNew)
-        {
-            Complete(ref tiles, FillRule.NonZero, _tiler.TryAdd(path, stroke, placement.Matrix, tiles.Region, _tiles, out var origin), origin);
-        }
-        return ref tiles;
+        return index;
     }
 
     /// <summary>Gets the tiles of a shape that is not a path.</summary>
-    /// <returns>The tiles, until the next call.</returns>
-    public ref CachedTiles GetTiles(in PictureContent content, in PictureCommand command, RectF64 bounds, in TilePlacement placement)
+    /// <param name="content">The picture.</param>
+    /// <param name="command">The command that draws it.</param>
+    /// <param name="stroke">Its stroke, or null to fill it.</param>
+    /// <param name="placement">Where it is.</param>
+    /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    public int GetTiles(in PictureContent content, in PictureCommand command, in Stroke? stroke, in TilePlacement placement)
     {
-        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
-        ref var tiles = ref Find(ref _shapes, new(content, command, new(null, FillRule.NonZero, stroke, placement)), placement, out var isNew);
+        var index = Find(ref _shapes, new(content, command, new(null, FillRule.NonZero, stroke, placement)), placement, out var isNew);
         if (isNew)
         {
-            _path.Clear();
-            switch (command.Kind)
-            {
-                case PictureCommandKind.Line:
-                    var (from, to) = content.GetLine(command.Shape);
-                    _path.MoveTo(from).LineTo(to);
-                    break;
-                case PictureCommandKind.Rect:
-                    _path.AddRect(bounds);
-                    break;
-                case PictureCommandKind.Ellipse:
-                    _path.AddEllipse(bounds);
-                    break;
-                default:
-                    _path.AddRoundedRect(content.GetRoundedRect(command.Kind, command.Shape));
-                    break;
-            }
-            var isDone = stroke is null
-                ? _tiler.TryAdd(_path, bounds, isConvex: true, FillRule.NonZero, placement.Matrix, tiles.Region, _tiles, out var origin)
-                : _tiler.TryAdd(_path, bounds, stroke.GetValueOrDefault(), placement.Matrix, tiles.Region, _tiles, out origin);
-            Complete(ref tiles, FillRule.NonZero, isDone, origin);
+            ref var tiles = ref this[index];
+            tiles.Job = _batch.Add(content, command, placement.Matrix, tiles.Region);
         }
-        return ref tiles;
+        return index;
     }
 
-    private ref CachedTiles Find<TKey>(scoped ref UnsafeDictionary<TKey, int> indices, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, IEquatable<TKey>
+    /// <summary>Makes all tiles that are not ready.</summary>
+    /// <param name="maxNewEdges">The most edges that <see cref="NewEdges"/> can have. The shapes after them have no tiles in this frame.</param>
+    public void MakeTiles(int maxNewEdges)
+    {
+        _batch.Run(maxNewEdges - _newEdges.Count);
+        foreach (ref var tiles in _entries.AsSpan()[_firstWaiting..])
+        {
+            Complete(ref tiles, _batch.GetResult(tiles.Job), maxNewEdges);
+        }
+        _firstWaiting = _entries.Count;
+        _batch.Clear();
+    }
+
+    private int Find<TKey>(scoped ref UnsafeDictionary<TKey, int> indices, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, IEquatable<TKey>
     {
         if (placement.CanBeKept)
         {
             ref var index = ref indices.GetValueRefOrAddDefault(key, out var exists);
             if (exists)
             {
-                ref var tiles = ref _entries.UnsafeGetRefAt(index);
+                ref var tiles = ref this[index];
                 if (tiles.Region.Contains(placement.Visible))
                 {
                     tiles.IsReused |= tiles.LastFrame != _frame;
                     tiles.LastFrame = _frame;
                     isNew = false;
-                    return ref tiles;
+                    return index;
                 }
             }
             index = _entries.Count;
@@ -417,45 +426,49 @@ internal sealed class TileCache(PathTiler tiler)
         isNew = true;
         _entries.Add(new()
         {
-            FirstInstance = _instances.Count,
-            FirstEdge = EdgeCount + _tiles.Edges.Count,
             Region = placement.GetRegion(),
             LastFrame = _frame,
             AtlasCount = -1,
         });
-        return ref _entries.UnsafeGetRefAt(_entries.Count - 1);
+        return _entries.Count - 1;
     }
 
     // Turns the tiles that were just made into instances.
-    private void Complete(ref CachedTiles result, FillRule fillRule, bool isDone, Point32 origin)
+    private void Complete(ref CachedTiles tiles, in TileBatchResult result, int maxNewEdges)
     {
         const int size = TileBuilder.TileSize;
-        var spans = _tiles.Spans.AsSpan();
-        var tiles = _tiles.Tiles.AsSpan();
-        result.EdgeCount = EdgeCount + _tiles.Edges.Count - result.FirstEdge;
-        if (isDone && spans.Length + tiles.Length > 0)
+        tiles.Job = -1;
+        tiles.FirstInstance = _instances.Count;
+        tiles.FirstEdge = EdgeCount + _newEdges.Count;
+        if (result.IsLeftOut || result.Edges.Length > maxNewEdges - _newEdges.Count)
         {
-            result.Origin = origin;
-            result.SolidCount = spans.Length;
-            result.TileCount = tiles.Length;
-
-            // There is a second place for each tile, for the one with a slot.
-            _instances.UnsafeSetCount(result.FirstInstance + spans.Length + 2 * tiles.Length);
-            var instances = _instances.AsSpan()[result.FirstInstance..];
-            for (var i = 0; i < spans.Length; i++)
-            {
-                ref readonly var span = ref spans[i];
-                instances[i] = GpuInstance.CreateSolid(span.Column * size, span.Row * size, span.Width * size, size, 0);
-            }
-            instances = instances[spans.Length..];
-            var firstEdge = EdgeCount - result.FirstEdge;
-            for (var i = 0; i < tiles.Length; i++)
-            {
-                instances[i] = GpuInstance.CreateTile(tiles[i], fillRule, firstEdge, 0);
-            }
+            // The next frame does not find it, and tries again.
+            tiles.Region = default;
+            return;
         }
-        _tiles.Tiles.Clear();
-        _tiles.Spans.Clear();
+
+        tiles.Origin = result.Origin;
+        tiles.SolidCount = result.Spans.Length;
+        tiles.TileCount = result.Tiles.Length;
+        tiles.EdgeCount = result.Edges.Length;
+        var count = _newEdges.Count;
+        _newEdges.UnsafeSetCount(count + result.Edges.Length);
+        result.Edges.CopyTo(_newEdges.AsSpan()[count..]);
+
+        // There is a second place for each tile, for the one with a slot.
+        _instances.UnsafeSetCount(tiles.FirstInstance + tiles.SolidCount + 2 * tiles.TileCount);
+        var instances = _instances.AsSpan()[tiles.FirstInstance..];
+        for (var i = 0; i < result.Spans.Length; i++)
+        {
+            ref readonly var span = ref result.Spans[i];
+            instances[i] = GpuInstance.CreateSolid(span.Column * size, span.Row * size, span.Width * size, size, 0);
+        }
+        instances = instances.Slice(tiles.SolidCount, tiles.TileCount);
+        var fillRule = tiles.IsEvenOdd ? FillRule.EvenOdd : FillRule.NonZero;
+        for (var i = 0; i < instances.Length; i++)
+        {
+            instances[i] = GpuInstance.CreateTile(result.Tiles[i], fillRule, -result.FirstEdge, 0);
+        }
     }
 
     // Gives slots to the tiles that are worth it, if there are enough.

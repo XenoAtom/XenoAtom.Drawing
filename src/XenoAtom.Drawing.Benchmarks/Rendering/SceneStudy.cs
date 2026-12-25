@@ -44,6 +44,7 @@ internal static class SceneStudy
         if (arguments is ["--cpu"])
         {
             MeasureTiles();
+            MeasureThreads();
             return;
         }
 
@@ -103,7 +104,7 @@ internal static class SceneStudy
         var scenes = Scene.CreateAll();
         Console.WriteLine($"| Time of the GPU in ms | {string.Join(" | ", scenes.Select(scene => scene.Name))} |");
         Console.WriteLine($"|---|{string.Concat(scenes.Select(_ => "--:|"))}");
-        foreach (var hasDepth in new[] { true, false })
+        foreach (var (hasDepth, isChanged) in new[] { (true, false), (true, true), (false, false) })
         {
             using var renderer = new VulkanSceneRenderer(device, hasDepth);
             var results = scenes.Select(scene =>
@@ -111,16 +112,16 @@ internal static class SceneStudy
                 scene.Load(renderer.Canvas);
                 var picture = renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
                 var times = new List<double>();
-                for (var i = 0; i < 800; i++)
+                for (var i = 0; i < 500; i++)
                 {
-                    renderer.Submit(picture, Matrix3x2F64.Identity);
+                    renderer.Submit(picture, isChanged ? Matrix3x2F64.CreateScale(0.95 + i % 250 * 0.0002) : Matrix3x2F64.Identity);
                     renderer.Wait();
                     times.Add(renderer.GetGpuTime());
                 }
                 times.Sort();
                 return times[times.Count / 10];
             });
-            Console.WriteLine($"| {renderer.Name} | {string.Join(" | ", results.Select(time => time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+            Console.WriteLine($"| {renderer.Name}{(isChanged ? ", all changed" : "")} | {string.Join(" | ", results.Select(time => time.ToString("F3", CultureInfo.InvariantCulture)))} |");
         }
     }
 
@@ -179,6 +180,44 @@ internal static class SceneStudy
         }
     }
 
+    // The work of the CPU for frames where all changed, without the GPU, and how much the threads help.
+    private static void MeasureThreads()
+    {
+        int[] helperCounts = [0, 1, 3, 5, 7, 9, 11];
+        Console.WriteLine();
+        Console.WriteLine($"| Time of a frame in ms, with this many threads | {string.Join(" | ", helperCounts.Select(count => count + 1))} | nothing changed |");
+        Console.WriteLine($"|---|{string.Concat(helperCounts.Select(_ => "--:|"))}--:|");
+        foreach (var scene in Scene.CreateAll())
+        {
+            var canvas = new RecorderCanvas();
+            scene.Load(canvas);
+            scene.Draw(canvas, default);
+            var times = helperCounts.Select(count => Measure(count, isChanged: true)).Append(Measure(0, isChanged: false));
+            Console.WriteLine($"| {scene.Name} | {string.Join(" | ", times.Select(time => time.ToString("F3", CultureInfo.InvariantCulture)))} |");
+
+            double Measure(int helperCount, bool isChanged)
+            {
+                const int frames = 200;
+                var cache = new TileCache(new(TileBuilder.MaxEdgesPerTile, helperCount, TileBatch.DefaultCostPerHelper));
+                var builder = new FrameBuilder(cache);
+                var times = new double[frames];
+                for (var i = 0; i < frames; i++)
+                {
+                    var start = Stopwatch.GetTimestamp();
+                    if (cache.BeginFrame() || cache.EdgeCount > 1 << 18)
+                    {
+                        cache.Compact(int.MaxValue);
+                    }
+                    builder.Build(canvas.Recorder.Content, isChanged ? Matrix3x2F64.CreateScale(0.95 + i * 0.0002) : Matrix3x2F64.Identity, new(0, 0, Scene.Width, Scene.Height), hasDepth: true);
+                    cache.OnUploaded();
+                    times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                }
+                Array.Sort(times);
+                return times[frames / 4];
+            }
+        }
+    }
+
     // What the GPU gets for each scene.
     private static void CountTiles()
     {
@@ -189,7 +228,7 @@ internal static class SceneStudy
             var canvas = new RecorderCanvas();
             scene.Load(canvas);
             scene.Draw(canvas, default);
-            var frame = new FrameBuilder(new(new()));
+            var frame = new FrameBuilder(new(new TileBatch()));
             frame.Build(canvas.Recorder.Content, Matrix3x2F64.Identity, new(0, 0, Scene.Width, Scene.Height), hasDepth: false);
             var instances = frame.Instances.AsSpan().ToArray();
             var tiles = instances.Where(instance => instance.Draw >> 24 == (uint)GpuInstanceKind.Edges).ToArray();
@@ -211,7 +250,7 @@ internal static class SceneStudy
     private static string[] Measure((Scene Scene, SceneRenderer Renderer)[] items, FrameKind kind)
     {
         const int warmUp = 2;
-        const double minTimeBefore = 0.015;
+        const double minTimeBefore = 0.05;
         var (blocks, frames) = kind == FrameKind.First ? (5, 6) : (8, 20);
         var pictures = new object[items.Length];
         var submitTimes = new List<double>[items.Length];

@@ -8,7 +8,7 @@ public sealed class TileCacheTests
     private static readonly Rect32 s_view = new(0, 0, 1000, 800);
     private static readonly Matrix3x2F64 s_scale = Matrix3x2F64.CreateScale(1.5);
 
-    private readonly TileCache _cache = new(new());
+    private readonly TileCache _cache = new(new TileBatch());
 
     // What the GPU has.
     private readonly List<TileEdge> _edges = [];
@@ -104,7 +104,7 @@ public sealed class TileCacheTests
             var far = path.Transform(Matrix3x2F64.CreateTranslation(distance, -distance));
             var placement = new TilePlacement(far.Bounds, null, Matrix3x2F64.CreateTranslation(-distance + 10, distance + 10), s_view);
             Assert.IsFalse(placement.Visible.IsEmpty);
-            Assert.AreNotEqual(0, _cache.GetTiles(far, FillRule.NonZero, placement).TileCount);
+            Assert.AreNotEqual(0, GetTiles(far, FillRule.NonZero, null, placement).TileCount);
         }
 
         // So large that only a part can be made.
@@ -249,7 +249,7 @@ public sealed class TileCacheTests
         {
             _cache.BeginFrame();
         }
-        ref var tiles = ref _cache.GetTiles(path, FillRule.NonZero, new TilePlacement(path.Bounds, null, matrix ?? Matrix3x2F64.Identity, s_view));
+        ref var tiles = ref GetTiles(path, FillRule.NonZero, null, new TilePlacement(path.Bounds, null, matrix ?? Matrix3x2F64.Identity, s_view));
         _cache.OnUploaded();
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: true).ToArray();
         Assert.HasCount(tiles.TileCount, instances);
@@ -264,7 +264,7 @@ public sealed class TileCacheTests
             _cache.BeginFrame();
         }
         var placement = new TilePlacement(path.Bounds, stroke, matrix, s_view);
-        ref var tiles = ref stroke is null ? ref _cache.GetTiles(path, fillRule, placement) : ref _cache.GetTiles(path, stroke.Value, placement);
+        ref var tiles = ref GetTiles(path, fillRule, stroke, placement);
         _edges.AddRange(_cache.NewEdges);
         _cache.OnUploaded();
         origin = new(tiles.Origin.X + placement.X, tiles.Origin.Y + placement.Y);
@@ -278,6 +278,13 @@ public sealed class TileCacheTests
             var isSolid = instance.Draw >> 24 == (uint)GpuInstanceKind.Solid;
             return $"{instance.Place:X} {instance.Data:X} {instance.Draw:X} {(isSolid ? "" : string.Join(' ', edges.Select(edge => $"{edge.X0},{edge.Y0},{edge.X1},{edge.Y1}")))}";
         }));
+    }
+
+    private ref CachedTiles GetTiles(GeometryPath path, FillRule fillRule, Stroke? stroke, in TilePlacement placement)
+    {
+        var index = _cache.GetTiles(path, fillRule, stroke, placement);
+        _cache.MakeTiles(int.MaxValue);
+        return ref _cache[index];
     }
 
     private static GeometryPath CreatePath(int seed)
