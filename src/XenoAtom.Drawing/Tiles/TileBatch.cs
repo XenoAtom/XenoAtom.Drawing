@@ -361,7 +361,7 @@ internal sealed class TileBatch
                     return false;
                 }
                 var isFitted = job.IsFitted && new GlyphFit(glyphs, job.Matrix.M22).TryFit(_path, _fittedPath);
-                return _tiler.TryAdd(isFitted ? _fittedPath : _path, job.Matrix, job.View, Tiles, out origin);
+                return _tiler.TryAddGlyph(isFitted ? _fittedPath : _path, job.Matrix, job.View, Tiles, out origin);
             }
 
             ref readonly var shape = ref batch._shapes.UnsafeGetRefAt(job.Shape);

@@ -31,7 +31,10 @@ internal sealed class LayerPage : TexturePage
     /// <summary>The last pass that needs it. Then its texture is free for another page.</summary>
     public int LastPass;
 
-    /// <summary>The texture, from the first pass to the last one.</summary>
+    /// <summary>The next one of <see cref="LayerPass.LastPages"/>.</summary>
+    public LayerPage? NextLastPage;
+
+    /// <summary>The texture, or null if there is no memory for it. Then nothing of its layers is drawn.</summary>
     public WorkingTarget? Target;
 
     /// <inheritdoc />
@@ -44,7 +47,6 @@ internal sealed class LayerPage : TexturePage
         Size = default;
         Previous = previous;
         (FirstPass, LastPass) = (-1, -1);
-        Target = null;
     }
 
     /// <summary>Finds a place for a layer.</summary>

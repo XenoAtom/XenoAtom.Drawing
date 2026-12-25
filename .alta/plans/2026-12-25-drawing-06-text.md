@@ -253,10 +253,10 @@ Left out of it:
   - [x] Bitmaps, and layers with one color each (`COLR` version 0). They need the images of plan 7.
   - [x] The graphs of `COLR` version 1 without layers: gradients, and outlines in outlines with the clips by a path of plan 8. A gradient of a font starts at its first color and ends at its last one, wherever these are. If a circle would get a radius below 0 there, the gradient starts where the radius is 0, or one repetition later. 70 of the 71 color glyphs of the test font need no more than this.
   - [ ] Groups with a blend mode, and groups inside of an outline, whose edge has to cut the whole group once. They need the layers of plan 8. Until then, such a glyph is its outline.
-  - [ ] Transparent text, as soon as the layers of plan 8 are on `main`: a layer around the whole glyph. Until then, each part has the alpha of the text, so parts that overlap are seen through each other. The painting is recorded once and opaque, and `FrameBuilder.AddPainting` gives its commands the opacity when it draws them, so a text that fades records and decodes nothing again. The layer takes the place of these copies. Around a single command, such as a bitmap, it draws it directly with the opacity. No layer is needed if the text is opaque or the glyph has only one part. The test compares a transparent emoji whose parts overlap with `ReferenceGlyphPainter`.
+  - [x] Transparent text: a glyph with several parts is drawn in a layer with the opacity of the text, so its parts are not seen through each other. The painting is recorded once and opaque, and a single command, such as a bitmap, gets the opacity itself. So a text that fades records and decodes nothing again. The tests compare transparent glyphs whose parts overlap with `ReferenceGlyphPainter`.
 - [x] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
-- [ ] `doc/text.md` with pictures, and the review.
+- [x] `doc/text.md` with pictures, and the review.
 
 ### Results: the atlas
 
@@ -334,6 +334,16 @@ A pipeline without text would only help frames without any text, and a user inte
 
 - A glyph only changes if its outline has one of these heights and stands on the baseline. So Arabic, Devanagari, Japanese, Korean, Thai and Hebrew glyphs stay as they are, and in pictures from 11 to 14 pixels no script looks worse. `e`, `a` and `s` keep their openings, and accents stay apart, also in bold.
 - The fit is complete from 8 to 14 pixels and fades out until 4 and 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less. Without an end below, a page that is drawn very small would get too dark, because each letter would be at least a pixel high.
+
+**Curves.** The lines of a glyph are 0.05 pixels away from its curves at most, and not 0.2 as for paths. In Noto Sans Mono with 14 pixels, the largest error of a pixel falls from 0.19 to 0.04, with 1.5 times as many lines. An image of a glyph is made once and seen for a long time.
+
+- The tolerance only depends on the size on the screen: 0.05 pixels up to 64, then it grows with the size to 0.2 at 256 pixels. Whether a glyph is an image or has tiles does not matter, so nothing jumps where the one follows the other.
+- The first frame of `Page` and `Editor` with fonts that the renderer has not seen (`scenes --glyphs`), as the range of three rounds. The medians of `Editor` go from 0.4 to 1.8 ms with each tolerance, so only the fastest tenth of its frames can be compared.
+
+| Fastest tenth of the frames, in ms | CPU, 0.2 | CPU, 0.1 | CPU, 0.05 | GPU, 0.2 | GPU, 0.1 | GPU, 0.05 |
+|---|--:|--:|--:|--:|--:|--:|
+| `Editor` | 0.303-0.336 | 0.302-0.312 | 0.295-0.312 | 0.163-0.185 | 0.174-0.183 | 0.157-0.172 |
+| `Page` | 0.633-0.698 | 0.619-0.652 | 0.615-0.650 | 0.268-0.282 | 0.261-0.272 | 0.265-0.268 |
 
 ## Tests
 

@@ -57,6 +57,52 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    public void Curves_AreFine_AndDoNotJump()
+    {
+        // Up to 64 pixels, the images of glyphs are seen, and above their tiles. Both are compared with curves that have nearly no error.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        Vector4[]? last = null;
+        foreach (var size in (double[])[14, 32, 64, 64.0001, 64.0002, 100, 128])
+        {
+            // At whole pixels, which nobody has to round, and apart from each other.
+            var letters = CreateRun(TestFonts.NotoSans, size > 65 ? "Se" : "Sao", size);
+            var run = new GlyphRun(letters.Source, size, letters.Glyphs, [.. Enumerable.Range(0, letters.Count).Select(i => new PointF64(i * Math.Floor(size * 0.75), 0))]);
+            var recorder = new PictureRecorder();
+            var matrix = Matrix3x2F64.CreateTranslation(5, 110);
+            recorder.DrawGlyphs(run, Colors.White, matrix);
+            for (var frame = 0; frame < 2; frame++)
+            {
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                var expected = new double[pixels.Length];
+                for (var i = 0; i < run.Count; i++)
+                {
+                    var coverage = Flatten(run, i, matrix, tolerance: 0.001).ToRasterizer().Rasterize(s_view, FillRule.NonZero);
+                    for (var j = 0; j < expected.Length; j++)
+                    {
+                        expected[j] = Math.Max(expected[j], coverage[j % Width, j / Width]);
+                    }
+                }
+
+                // A line of a curve can cut a pixel along its diagonal, which is longer than its side.
+                var error = 0.05 * Math.Max(size / 64, 1) * Math.Sqrt(2) + AreaError;
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    CheckPixel(new((float)expected[i]), pixels[i], error, $"Size {size}, frame {frame}", i);
+                }
+                if (size is > 63 and < 65)
+                {
+                    for (var i = 0; last is not null && i < pixels.Length; i++)
+                    {
+                        CheckPixel(last[i], pixels[i], 2 * AreaError, $"Size {size} after the one before, frame {frame}", i);
+                    }
+                    last = pixels;
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void TextThatComesBack_IsTheSame()
     {
         // The first frame makes the images, and the others find them, also at another place.
@@ -442,7 +488,7 @@ public sealed class GlyphRenderingTests
     }
 
     // The renderer rounds the position of a small glyph that is not turned. The outline can be moved after that, by parts of a pixel.
-    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0, bool isFitted = false)
+    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0, bool isFitted = false, double? tolerance = null)
     {
         var builder = new PathBuilder();
         run.Source.TryGetOutline(run.Glyphs[index], builder);
@@ -458,8 +504,9 @@ public sealed class GlyphRenderingTests
             position = new(Math.Floor(position.X * steps.X + 0.5) / steps.X, Math.Floor(position.Y * steps.Y + 0.5) / steps.Y);
         }
         var lines = new LineRecorder();
-        PathFlattener.Flatten(builder, new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0) * Matrix3x2F64.CreateScale(run.Size)
-                                       * Matrix3x2F64.CreateTranslation(position.X + shift, position.Y) * Matrix3x2F64.CreateScale(parts), PathFlattener.DefaultTolerance * parts, ref lines);
+        var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0) * Matrix3x2F64.CreateScale(run.Size);
+        PathFlattener.Flatten(builder, toPixels * Matrix3x2F64.CreateTranslation(position.X + shift, position.Y) * Matrix3x2F64.CreateScale(parts),
+            (tolerance ?? PathTiler.GetGlyphTolerance(toPixels)) * parts, ref lines);
         return lines;
     }
 

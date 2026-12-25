@@ -3,8 +3,11 @@ namespace XenoAtom.Drawing.Benchmarks.Scenes;
 /// <summary>What the scenes with text show.</summary>
 internal static class SceneText
 {
-    public static readonly SceneFont Regular = new("NotoSans.ttf");
-    public static readonly SceneFont Mono = new("NotoSansMono.ttf");
+    public static SceneFont Regular { get; private set; } = new("NotoSans.ttf");
+    public static SceneFont Mono { get; private set; } = new("NotoSansMono.ttf");
+
+    /// <summary>Loads the fonts again, for the scenes that are loaded after it. A renderer has seen no glyph of the new ones.</summary>
+    public static void LoadFonts() => (Regular, Mono) = (new("NotoSans.ttf"), new("NotoSansMono.ttf"));
 
     /// <summary>Some lines of code, which the scene of an editor repeats.</summary>
     public static readonly string[] Code =

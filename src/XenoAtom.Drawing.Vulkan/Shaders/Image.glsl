@@ -95,6 +95,11 @@ int GetTiledPixel(int index, int first, int end, int size, uint tile)
 
 vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
 {
+    // Almost every image. Without its own way, they took 3 to 19 % longer on the GPU.
+    if ((image.Flags & TileMask) == 0)
+    {
+        return texelFetch(TEXTURE(image.Texture), level.Place + clamp(pixel, level.First, level.End - 1), level.Number);
+    }
     pixel = ivec2(
         GetTiledPixel(pixel.x, level.First.x, level.End.x, level.Size.x, (image.Flags >> 8) & 0xFu),
         GetTiledPixel(pixel.y, level.First.y, level.End.y, level.Size.y, (image.Flags >> 24) & 0xFu));

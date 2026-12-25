@@ -4,7 +4,6 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -32,20 +31,15 @@ internal sealed partial class FrameBuilder
     private readonly int[] _seenRuns = new int[1 << 12];
     private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
     private int _keptGlyphs;
-    private UnsafeList<PictureCommand> _transparentCommands = new();
     private uint _textWeight;
     private GlyphLook _textLook;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        var visible = RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect);
-        if (visible.IsEmpty)
+        if (HasTiles(clip))
         {
-            return;
-        }
-        if (_clips[clip].TileClip != 0)
-        {
+            var visible = RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect);
             switch (GetCell(visible.RoundOut(), _clips[clip].TileClip))
             {
                 case ClipCell.Hidden:
@@ -299,9 +293,9 @@ internal sealed partial class FrameBuilder
     }
 
     // One glyph with colors of its own. Its bitmap needs a paint, and the one of the text can be the last that has a place.
-    private void AddPainting(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, int clip)
+    private void AddPainting(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, int clip)
     {
-        var textColor = content.GetTextColor(command);
+        var textColor = content.GetTextColor(text);
         if (Paints.IsFull || _cache.Paintings.Get(source, glyph, textColor) is not { } picture)
         {
             return;
@@ -311,15 +305,17 @@ internal sealed partial class FrameBuilder
         {
             AddPicture(picture, toPixels, clip);
         }
-        else if (!RectF64.Intersect(toPixels.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        else if (picture.Content.Commands is [var command] && command.CanHaveOpacityOfLayer)
         {
-            // Each part gets the opacity. No other picture is in a painting, so nothing else needs this list before the end.
-            _transparentCommands.Clear();
-            foreach (ref readonly var part in picture.Content.Commands)
+            if (!RectF64.Intersect(toPixels.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
             {
-                _transparentCommands.Add(part.MultiplyOpacity(textColor.A));
+                command = command.MultiplyOpacity(textColor.A);
+                Add(picture.Content with { Commands = new(in command) }, toPixels, clip);
             }
-            Add(picture.Content with { Commands = _transparentCommands.AsSpan() }, toPixels, clip);
+        }
+        else
+        {
+            AddLayer(picture.Content, picture.OuterBounds, textColor.A, toPixels, clip);
         }
     }
 

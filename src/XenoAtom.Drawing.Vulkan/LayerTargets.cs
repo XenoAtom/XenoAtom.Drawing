@@ -37,10 +37,54 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         RemoveOlderThan(WorkingTargets.MaxAge);
     }
 
-    /// <summary>Gets a texture with a depth, until <see cref="Return"/> or the next frame. It has old pixels.</summary>
-    /// <param name="size">The pixels that are needed.</param>
-    /// <param name="maxSize">The most that any page of this frame needs.</param>
-    public WorkingTarget Take(Size32 size, Size32 maxSize)
+    /// <summary>
+    /// Gives a texture with a depth to each page of a frame, before its first command. A page gets the one of another page whose last pass is
+    /// over. The textures have old pixels.
+    /// </summary>
+    /// <param name="plan">The passes of the frame.</param>
+    /// <param name="maxSize">The size of its target. No page needs more.</param>
+    /// <returns>Whether all pages have one. If there is no memory for one, its <see cref="LayerPage.Target"/> stays null.</returns>
+    public bool TryTakeAll(LayerPlan plan, Size32 maxSize)
+    {
+        var hasAll = true;
+        var passes = plan.Passes;
+        for (var i = 0; i < passes.Length; i++)
+        {
+            if (passes[i].Page is { } page && page.FirstPass == i)
+            {
+                try
+                {
+                    page.Target = Take(page.Size, maxSize);
+                }
+                catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+                {
+                    hasAll = false;
+                }
+            }
+            for (var last = passes[i].LastPages; last is not null; last = last.NextLastPage)
+            {
+                if (last.Target is { } target)
+                {
+                    _taken.Remove(target);
+                    _free.Add(target);
+                }
+            }
+        }
+        return hasAll;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        foreach (var target in (ReadOnlySpan<WorkingTarget>)[.. _free, .. _taken])
+        {
+            target.Dispose();
+        }
+        _free.Clear();
+        _taken.Clear();
+    }
+
+    private WorkingTarget Take(Size32 size, Size32 maxSize)
     {
         var (best, bestArea) = (-1, (long)size.Width * size.Height * MaxTimesTooLarge + 1);
         for (var i = 0; i < _free.Count; i++)
@@ -66,24 +110,6 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         result.LastFrame = _frame;
         _taken.Add(result);
         return result;
-    }
-
-    /// <summary>Says that the next page can have a texture.</summary>
-    public void Return(WorkingTarget target)
-    {
-        _taken.Remove(target);
-        _free.Add(target);
-    }
-
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        foreach (var target in (ReadOnlySpan<WorkingTarget>)[.. _free, .. _taken])
-        {
-            target.Dispose();
-        }
-        _free.Clear();
-        _taken.Clear();
     }
 
     // A little more than needed, so that a layer can grow in the same texture.
