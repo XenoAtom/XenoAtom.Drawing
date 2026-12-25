@@ -284,6 +284,31 @@ public sealed class JoinedEdgesTests
     }
 
     [TestMethod]
+    public void AfterAnExceptionInTheLayer_TheNextFrameIsNotInIt()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var otherRenderer = new VulkanRenderer(GpuTarget.Device);
+        var source = new ThrowingSource();
+        var glyphs = new GlyphRun(source, 20, [1], [new PointF64(10, 50)]);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(s_joined))
+        {
+            recorder.FillEllipse(s_window, Colors.Red);
+            recorder.DrawGlyphs(glyphs, Colors.Blue);
+        }
+        source.IsThrowing = true;
+        target.Commands.Begin();
+        Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        target.Commands.Reset();
+
+        // The formula of an ellipse is not exactly the same as its tiles.
+        recorder.Clear();
+        recorder.FillEllipse(s_window, Colors.Red);
+        CollectionAssert.AreEqual(Draw(target, otherRenderer, recorder), Draw(target, renderer, recorder));
+    }
+
+    [TestMethod]
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(3)]
@@ -464,5 +489,16 @@ public sealed class JoinedEdgesTests
         var difference = Vector4.Abs(actual - expected);
         var largest = Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
         Assert.IsLessThanOrEqualTo(error, largest, $"{message}: {actual} instead of {expected}");
+    }
+
+    private sealed class ThrowingSource : GlyphSource
+    {
+        public bool IsThrowing { get; set; }
+
+        public override GlyphKind GetKind(uint glyph) => IsThrowing ? throw new NotSupportedException() : GlyphKind.Outline;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -1, 1, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => false;
     }
 }
