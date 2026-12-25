@@ -47,8 +47,13 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        var bounds = RectF64.Intersect(transform.TransformBounds(layer.Bounds), _clips[clip].Rect);
-        if (bounds.IsEmpty || command.Opacity < Paint.MinAlpha || _clips.Count >= _maxClips)
+        AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, transform, clip);
+    }
+
+    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, in Matrix3x2F64 transform, int clip)
+    {
+        var bounds = RectF64.Intersect(transform.TransformBounds(outerBounds), _clips[clip].Rect);
+        if (bounds.IsEmpty || opacity < Paint.MinAlpha || _clips.Count >= _maxClips)
         {
             return;
         }
@@ -64,7 +69,7 @@ internal sealed partial class FrameBuilder
         var area = pixels.Offset(way);
         var (hasDepth, look, target, gradientCount) = (_hasDepth, _textLook, Paints.Target, Paints.GradientCount);
         (_hasDepth, _textLook, Paints.Target) = (true, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
-        Add(content.GetContent(layer), transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
+        Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
         (_hasDepth, _textLook, Paints.Target) = (hasDepth, look, target);
         Layers.EndLayer(Draws.Count);
 
@@ -83,7 +88,7 @@ internal sealed partial class FrameBuilder
             _commandsLeft = 0; // This was the last one that has a place
         }
         Images.Add(Draws.Count, page, index, 1);
-        var draw = AddDraw(new System.Numerics.Vector4(index, 0, 0, -command.Opacity), pixels.TopLeft, clip);
+        var draw = AddDraw(new System.Numerics.Vector4(index, 0, 0, -opacity), pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
     }
 }

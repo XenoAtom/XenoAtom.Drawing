@@ -253,10 +253,10 @@ Left out of it:
   - [x] Bitmaps, and layers with one color each (`COLR` version 0). They need the images of plan 7.
   - [x] The graphs of `COLR` version 1 without layers: gradients, and outlines in outlines with the clips by a path of plan 8. A gradient of a font starts at its first color and ends at its last one, wherever these are. If a circle would get a radius below 0 there, the gradient starts where the radius is 0, or one repetition later. 70 of the 71 color glyphs of the test font need no more than this.
   - [ ] Groups with a blend mode, and groups inside of an outline, whose edge has to cut the whole group once. They need the layers of plan 8. Until then, such a glyph is its outline.
-  - [ ] Transparent text, as soon as the layers of plan 8 are on `main`: a layer around the whole glyph. Until then, each part has the alpha of the text, so parts that overlap are seen through each other. The painting is recorded once and opaque, and `FrameBuilder.AddPainting` gives its commands the opacity when it draws them, so a text that fades records and decodes nothing again. The layer takes the place of these copies. Around a single command, such as a bitmap, it draws it directly with the opacity. No layer is needed if the text is opaque or the glyph has only one part. The test compares a transparent emoji whose parts overlap with `ReferenceGlyphPainter`.
+  - [x] Transparent text: a glyph with several parts is drawn in a layer with the opacity of the text, so its parts are not seen through each other. The painting is recorded once and opaque, and a single command, such as a bitmap, gets the opacity itself. So a text that fades records and decodes nothing again. The tests compare transparent glyphs whose parts overlap with `ReferenceGlyphPainter`.
 - [x] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
-- [ ] `doc/text.md` with pictures, and the review.
+- [x] `doc/text.md` with pictures, and the review.
 
 ### Results: the atlas
 
