@@ -324,7 +324,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         else
         {
             // The largest number becomes 1. Without this, the products of tiny numbers would become 0, and those of huge ones infinite.
-            var size = Math.Max(Math.Max(Math.Abs(m11), Math.Abs(m12)), Math.Max(Math.Abs(m21), Math.Abs(m22)));
+            var size = double.MaxNative(double.MaxNative(Math.Abs(m11), Math.Abs(m12)), double.MaxNative(Math.Abs(m21), Math.Abs(m22)));
             var (row0, row1) = (_row0 / size, _row1 / size);
             (m11, m12, m21, m22) = (row0.ToScalar(), row0.GetElement(1), row1.ToScalar(), row1.GetElement(1));
 
