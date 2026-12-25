@@ -80,6 +80,32 @@ internal readonly struct ThreeVectors128(Vector128<double> row0, Vector128<doubl
         right._row0 * left._translation.ToScalar() + right._row1 * left._translation.GetElement(1) + right._translation);
 }
 
+/// <summary>Three <see cref="Vector128{T}"/>, where a number is spread over a vector without becoming a scalar in between.</summary>
+internal readonly struct ThreeVectors128Shuffled(Vector128<double> row0, Vector128<double> row1, Vector128<double> translation) : IMatrixLayout<ThreeVectors128Shuffled>
+{
+    private readonly Vector128<double> _row0 = row0;
+    private readonly Vector128<double> _row1 = row1;
+    private readonly Vector128<double> _translation = translation;
+
+    private static Vector128<double> X(Vector128<double> vector) => Vector128.Shuffle(vector, Vector128.Create(0L, 0L));
+    private static Vector128<double> Y(Vector128<double> vector) => Vector128.Shuffle(vector, Vector128.Create(1L, 1L));
+
+    public static ThreeVectors128Shuffled Create(double m11, double m12, double m21, double m22, double m31, double m32) => new(Vector128.Create(m11, m12), Vector128.Create(m21, m22), Vector128.Create(m31, m32));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static TwoDoubles Transform(in ThreeVectors128Shuffled matrix, TwoDoubles point)
+    {
+        var result = matrix._row0 * TwoDoubles.X(point) + matrix._row1 * TwoDoubles.Y(point) + matrix._translation;
+        return new(result.ToScalar(), result.GetElement(1));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ThreeVectors128Shuffled Multiply(in ThreeVectors128Shuffled left, in ThreeVectors128Shuffled right) => new(
+        right._row0 * X(left._row0) + right._row1 * Y(left._row0),
+        right._row0 * X(left._row1) + right._row1 * Y(left._row1),
+        right._row0 * X(left._translation) + right._row1 * Y(left._translation) + right._translation);
+}
+
 /// <summary>What the study measures with a matrix.</summary>
 internal static class MatrixCallers<T> where T : struct, IMatrixLayout<T>
 {

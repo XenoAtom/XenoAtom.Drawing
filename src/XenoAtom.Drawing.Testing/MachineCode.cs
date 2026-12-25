@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
@@ -106,6 +107,21 @@ public sealed partial class MachineCode
         {
             File.Delete(file);
         }
+    }
+
+    /// <summary>
+    /// Waits until the JIT has compiled everything that is due. It compiles the higher tiers in the background, so a program that prints
+    /// machine code waits after each method: two threads would mix their listings.
+    /// </summary>
+    public static void WaitForCompiler()
+    {
+        long count;
+        do
+        {
+            count = JitInfo.GetCompiledMethodCount();
+            Thread.Sleep(3);
+        }
+        while (count != JitInfo.GetCompiledMethodCount());
     }
 
     /// <inheritdoc />

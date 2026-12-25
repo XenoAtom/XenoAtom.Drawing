@@ -31,14 +31,13 @@ internal static class LayoutStudy
             case [WarmUp]:
                 foreach (var c in cases)
                 {
-                    // One after the other, with a pause: the JIT compiles in the background, and two threads would mix their listings.
-                    for (var i = 0; i < 200; i++)
+                    for (var i = 0; i < 4; i++)
                     {
-                        c.Run();
-                        if (i % 40 == 39)
+                        for (var j = 0; j < 40; j++)
                         {
-                            Thread.Sleep(2);
+                            c.Run();
                         }
+                        MachineCode.WaitForCompiler();
                     }
                 }
                 return;
@@ -123,6 +122,7 @@ internal static class LayoutStudy
         AddMatrix<SixDoubles>();
         AddMatrix<ThreePoints>();
         AddMatrix<ThreeVectors128>();
+        AddMatrix<ThreeVectors128Shuffled>();
         AddColor<FourFloats>();
         AddColor<FourFloatsAsVector>();
         AddColor<OneVector4>();

@@ -45,9 +45,49 @@ Each type: `readonly`, equality, hash code, `ToString` and parsing with the inva
 
 Batch kernels in `PointTransform` or a better name: transform spans of points with a matrix, `double` to `double`, `double` to `float`, with short ways for translation and scale; bounds of a span of points; color conversions of spans between linear and sRGB 8 bits.
 
+## The study of the layouts
+
+`dotnet run -c Release --project src/XenoAtom.Drawing.Benchmarks -- layouts` prints all tables. The CI runs it on Windows and Linux (summary of the job `values`).
+
+Nanoseconds per operation, .NET 11, as ARM64 (M4 Pro) / x64 System V / x64 Windows (both on machines of GitHub):
+
+- **Call**: a method that is not inlined gets two values and returns one. The table has the time of one such call, `Leaf` in the study.
+- **Array**: a loop over arrays reads two values and writes one.
+
+| Value | Layout | Call | Array |
+| :--- | :--- | ---: | ---: |
+| Point, `double` | **two `double`** | 1.70 / 2.76 / 11.96 | 0.49 / 1.25 / 1.26 |
+| | two `double`, operators through a vector | 6.56 / 12.76 / 10.86 | 0.31 / 0.81 / 0.79 |
+| | one `Vector128<double>` | 2.30 / 8.29 / 8.33 | 0.31 / 0.82 / 0.80 |
+| Point, `float` | two `float` | 1.70 / 16.41 / 8.42 | 0.49 / 1.25 / 1.25 |
+| | two `float`, operators through a vector | 6.30 / 9.26 / 7.37 | 0.27 / 0.64 / 0.63 |
+| | **one `Vector2`** | 8.13 / 5.50 / 4.90 | 0.27 / 0.78 / 0.63 |
+| | one `long`, as the prototype | 10.02 / 9.20 / 9.21 | 0.63 / 1.56 / 1.56 |
+| Rectangle | four `double` | 3.10 / 13.10 / 13.89 | 0.51 / 3.11 / 3.12 |
+| | four `double`, position and size | 4.16 / 14.55 / 15.95 | 0.78 / 3.99 / 3.92 |
+| | **two `Vector128<double>`, the corners** | 0.87 / 7.45 / 11.70 | 0.39 / 1.91 / 1.92 |
+| | one `Vector256<double>` | 3.27 / 11.43 / 8.07 | 0.38 / 1.08 / 1.12 |
+| Matrix, `double` | six `double` | 1.52 / 3.80 / 8.29 | 1.11 / 2.57 / 2.54 |
+| | **three `Vector128<double>`, the rows** | 1.05 / 3.76 / 7.75 | 0.89 / 2.49 / 2.43 |
+| Color | four `float` | 4.22 / 14.50 / 12.69 | 0.69 / 1.87 / 1.88 |
+| | one `Vector4` | 9.26 / 15.48 / 8.33 | 0.29 / 0.73 / 0.67 |
+| | **one `Vector128<float>`** | 3.07 / 8.29 / 8.33 | 0.27 / 0.70 / 0.73 |
+
+What the machine code says:
+
+- **A struct of two fields that becomes a vector and back (`Unsafe.BitCast`) goes through the stack** at each step, also inside of a loop. An operator uses the fields as they are, or the field is the vector.
+- **Two `double` stay in two registers** through every call on ARM64 and System V: `PointF64` has them. Two calls in a row cost 4.0 and 6.5 ns, with a vector 10.5 and 23.3 ns. Windows passes both by reference: 25.3 and 20.3 ns. Loops over arrays are faster with a vector, and the batch kernels are for them.
+- **`Vector2` for `PointF32`** instead of the two `float` of the first idea: two `float` share one register in System V, and the JIT takes them apart and puts them together through the stack. Only calls on ARM64 are slower.
+- **One `Vector256` for a rectangle** is the best in loops on x64, but reading an edge costs 12 ns on Linux instead of 3 ns, and ARM64 and x64 without AVX keep it in memory.
+- **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (3.0 to 4.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API.
+- `Math.Max` and `Vector128.Max` cost about nine instructions on x64 because of NaN. `MaxNative` costs one or two, but the platforms disagree about NaN: it is used only where NaN is excluded before.
+- A method that is not inlined and gets `this` by address keeps the value in memory in the whole method that calls it. So `ToString`, `Equals(object)` and similar ones are inlined shells that pass the value on.
+
+Chosen for the types that were not measured: `Point32` and `Size32` have two `int`, `RectF32` and `Rect32` one `Vector128` as the color, `InsetsF64` two `Vector128<double>` as the rectangle, and `Matrix3x2F32` six `float`, because the GPU gets it with 24 bytes. Rectangles are passed by value, matrices with `in`.
+
 ## Steps
 
-- [ ] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
+- [x] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
 - [ ] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI gets a job for Windows and macOS that runs only the tests of this package. Keep the lists easy to extend.
 - [ ] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11: find a way (the in-process toolchain, or a newer version).
 - [ ] Points, sizes, insets.
