@@ -4,6 +4,8 @@
 
 The package is in development.
 
+![A title, a paragraph with straight sides, and Arabic, Japanese, Devanagari and emoji in it](img/text.png)
+
 ```csharp
 using var builder = new TextLayoutBuilder(); // one for many texts
 

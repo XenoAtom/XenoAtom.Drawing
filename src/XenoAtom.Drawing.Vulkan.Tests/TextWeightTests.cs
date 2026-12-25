@@ -101,7 +101,7 @@ public sealed class TextWeightTests
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var glyphs = CreateRun("Hamburg", 16);
+        var glyphs = CreateRun("HAMLET", 16); // Without curves, which are finer in a glyph than in a path
         var black = Color.FromLinear(0, 0, 0);
 
         // A path is not fitted to pixels either.

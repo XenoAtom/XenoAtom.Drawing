@@ -345,6 +345,118 @@ public sealed class LayerRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void LayersWithoutMemory_AreNotDrawn(bool hasClip)
+    {
+        // One layer with another one in it, and one over both, which gets the textures of the inner one: two colors and two depths.
+        var textures = new List<Texture>();
+        Predicate<int> isFailing = static _ => false;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (resource is Texture { Format: PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R32_Float } texture)
+                {
+                    textures.Add(texture);
+                    if (isFailing(textures.Count - 1))
+                    {
+                        throw new GraphicsException("There is no memory.");
+                    }
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
+        using var otherRenderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        Record(hasInner: true, hasOuter: true, hasLast: true);
+        var all = Draw(otherRenderer);
+        Assert.HasCount(4, textures);
+        for (var i = 0; i <= 4; i++)
+        {
+            // The first two are for the inner layer. At last, there is no memory at all.
+            Record(hasInner: i / 2 != 0, hasOuter: i / 2 == 0, hasLast: i < 4);
+            var expected = Draw(otherRenderer);
+            CollectionAssert.AreNotEqual(all, expected);
+
+            using var renderer = new VulkanRenderer(device);
+            Record(hasInner: true, hasOuter: true, hasLast: true);
+            isFailing = index => index == i || i == 4;
+            CollectionAssert.AreEqual(expected, Draw(renderer), $"Texture {i}");
+            Assert.IsTrue(textures.Skip(i % 4 / 2 * 2).Take(i == 4 ? 4 : i % 2 + 1).All(static texture => texture.IsDisposed));
+
+            isFailing = static _ => false;
+            CollectionAssert.AreEqual(all, Draw(renderer), $"After texture {i}");
+        }
+
+        Vector4[] Draw(VulkanRenderer renderer)
+        {
+            textures.Clear();
+            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+
+        void Record(bool hasInner, bool hasOuter, bool hasLast)
+        {
+            recorder.Clear();
+            recorder.FillRect(s_view, Colors.White);
+            var clip = new PathBuilder().MoveTo(new(5, 5)).LineTo(new(Width - 5, 20)).LineTo(new(40, Height - 5)).Close().Build();
+            using var scope = hasClip ? recorder.Clip(clip) : default;
+            if (hasOuter)
+            {
+                using var outer = recorder.Layer(0.5f);
+                AddTwo(Colors.Red, 0);
+                if (hasInner)
+                {
+                    using var inner = recorder.Layer(0.5f);
+                    AddTwo(Colors.Lime, 20);
+                }
+                recorder.FillRect(new(70, 50, 80, 60), Colors.Black);
+            }
+            if (hasLast)
+            {
+                using var last = recorder.Layer(0.5f);
+                AddTwo(Colors.Blue, 40);
+            }
+            recorder.FillRect(new(90, 30, 110, 60), Colors.Gray);
+        }
+
+        void AddTwo(Color color, double top)
+        {
+            recorder.FillRect(new(0, top, Width, top + 60), color);
+            recorder.FillRect(new(0, 0, 60, Height), color);
+        }
+    }
+
+    [TestMethod]
+    public void ALostDevice_IsNoLackOfMemory()
+    {
+        var isLost = false;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (isLost && resource is Texture)
+                {
+                    throw new GraphicsDeviceLostException();
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(s_view, Colors.Red);
+            recorder.FillRect(s_view, Colors.Blue);
+        }
+        isLost = true;
+        target.Commands.Begin();
+        Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        target.Commands.Reset();
+        isLost = false;
+    }
+
+    [TestMethod]
     public void CopiesOfAPictureWithLayers_HaveALimit()
     {
         // 4^12 copies of two layers. The frame ends, and what was drawn before the limit is right.

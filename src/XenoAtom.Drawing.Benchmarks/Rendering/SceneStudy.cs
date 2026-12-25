@@ -41,6 +41,12 @@ internal static class SceneStudy
             return;
         }
 
+        if (arguments is ["--glyphs", .. var glyphArguments])
+        {
+            GlyphStudy.Run(glyphArguments);
+            return;
+        }
+
         if (arguments is ["--cpu"])
         {
             MeasureTiles();

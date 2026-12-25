@@ -45,10 +45,12 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         End();
     }
 
-    public override void Submit(object picture, in Matrix3x2F64 matrix)
+    public override void Submit(object picture, in Matrix3x2F64 matrix) => Submit((Picture)picture, new RenderOptions { Transform = matrix });
+
+    public void Submit(Picture picture, in RenderOptions options)
     {
         Begin();
-        _renderer.Render(_commands, _framebuffer, (Picture)picture, new RenderOptions { Transform = matrix });
+        _renderer.Render(_commands, _framebuffer, picture, options);
         End();
     }
 
