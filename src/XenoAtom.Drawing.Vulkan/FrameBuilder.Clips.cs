@@ -235,7 +235,7 @@ internal sealed partial class FrameBuilder
 
     // Most frames have no clip with tiles. They ask this for each shape several times, so for them it is only the count.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool HasTiles(int clip) => _tileClips.Count != 0 && _clips.UnsafeGetRefAt(clip).TileClip != 0;
+    private bool HasTiles(int clip) => HasTileClips && _clips.UnsafeGetRefAt(clip).TileClip != 0;
 
     // Each draw in tiles has a second one, which also counts as a command.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

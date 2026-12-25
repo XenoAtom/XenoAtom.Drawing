@@ -54,6 +54,9 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
 
     public override void Wait() => _token.Wait();
 
+    /// <summary>Gets how many times the last frame changed its target, with the first one.</summary>
+    public int PassCount => _renderer.Layers.Passes.Length;
+
     /// <summary>Gets how long the GPU worked on the last frame, in milliseconds.</summary>
     public double GetGpuTime() => _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
 

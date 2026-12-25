@@ -265,6 +265,17 @@ public sealed class ReuseTests
                     recorder.FillRect(new(0, 0, 100, 100), Colors.Teal);
                     recorder.Fill(s_paths[1], Colors.Teal, matrix);
                 }
+                using (recorder.Layer(0.5f))
+                {
+                    recorder.Fill(s_paths[2], gradient, matrix);
+                    recorder.FillRect(new(10, 10, 50, 50), Colors.Teal);
+                    for (var i = 0; i < 10; i++)
+                    {
+                        using var layer = recorder.Layer(0.5f);
+                        recorder.FillRect(new(i * 10, 10, 90, 50), Colors.Red);
+                        recorder.Fill(s_paths[i], Colors.Blue, matrix);
+                    }
+                }
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);
                 commands.End();
@@ -326,7 +337,24 @@ public sealed class ReuseTests
                 recorder.Fill(path, color, matrix);
             }
         }
+
+        // Layers in each other, whose sizes change with the frame.
+        using (recorder.Clip(new RectF64(random.Next(-20, 60), 10, 70 + frame % 50, 100)))
+        using (recorder.Layer(0.5f))
+        {
+            AddTwo();
+            using var layer = recorder.Layer(0.5f);
+            AddTwo();
+        }
         return recorder.Finish();
+
+        void AddTwo()
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                recorder.Fill(s_paths[random.NextInt(s_paths.Length)], i == 0 ? Colors.Orange : Colors.Purple, Matrix3x2F64.CreateScale(isAllNew ? 0.5 + frame * 0.001 : 0.5));
+            }
+        }
     }
 
     private static Vector4[] DrawAlone(GpuTarget target, Picture picture)

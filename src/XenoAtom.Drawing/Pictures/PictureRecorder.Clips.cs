@@ -141,24 +141,6 @@ public sealed partial class PictureRecorder
         return TryGetSimpleShape(path, out var rect) ? ClipOut(rect, transform) : AddClip(path, fillRule, transform, isOut: true);
     }
 
-    internal void EndClip(long recording, int clip)
-    {
-        if (recording != _recording)
-        {
-            return;
-        }
-
-        // Only if the clip is still open. The ones in it end with it.
-        for (var open = _clip; open != 0; open = _clips[open - 1].Parent)
-        {
-            if (open == clip)
-            {
-                _clip = _clips[open - 1].Parent;
-                return;
-            }
-        }
-    }
-
     private RecordingScope AddClip(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform, bool isOut)
         => AddClip(PictureCommandKind.Path, path.Bounds.IsEmpty ? 0 : AddObject(path), fillRule, path.Bounds, transform, isOut);
 
@@ -166,14 +148,22 @@ public sealed partial class PictureRecorder
     {
         var bounds = rect.IsEmpty ? default : transform.TransformBounds(rect);
         var isNothing = bounds.IsEmpty || !bounds.IsFinite;
-        var outer = _clip == 0 ? s_everything : _clips[_clip - 1].Bounds;
+        var outer = GetClipBounds();
         bounds = isOut ? outer : isNothing ? default : RectF64.Intersect(bounds, outer);
-        _clips.Add(isNothing && isOut
-            ? new(PictureClipKind.None, default, 0, FillRule.NonZero, 0, _clip, bounds)
-            : new(isOut ? PictureClipKind.Outside : PictureClipKind.Inside, kind, shape, fillRule, bounds.IsEmpty ? 0 : AddTransform(transform), _clip, bounds));
-        _clip = _clips.Count;
-        return new(this, _recording, _clip);
+        return isNothing && isOut
+            ? AddClip(PictureClipKind.None, default, 0, FillRule.NonZero, 0, bounds)
+            : AddClip(isOut ? PictureClipKind.Outside : PictureClipKind.Inside, kind, shape, fillRule, bounds.IsEmpty ? 0 : AddTransform(transform), bounds);
     }
+
+    private RecordingScope AddClip(PictureClipKind kind, PictureCommandKind shapeKind, int shape, FillRule fillRule, int transform, RectF64 bounds)
+    {
+        _clips.Add(new(kind, shapeKind, shape, fillRule, transform, _clip, bounds));
+        _clip = _clips.Count - _firstClip;
+        return new(this, _recording, _layer, _clip);
+    }
+
+    // What can be seen in this layer, at most.
+    private RectF64 GetClipBounds() => _clip == 0 ? s_everything : _clips[_firstClip + _clip - 1].Bounds;
 
     // A simple shape is one contour, so the rule does not matter.
     private static bool TryGetSimpleShape(GeometryPath path, out RoundedRectF64 shape)

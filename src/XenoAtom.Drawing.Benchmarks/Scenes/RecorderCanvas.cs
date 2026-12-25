@@ -5,7 +5,7 @@ namespace XenoAtom.Drawing.Benchmarks.Scenes;
 /// <summary>Draws a scene into a <see cref="PictureRecorder"/>.</summary>
 internal sealed class RecorderCanvas : SceneCanvas
 {
-    private readonly Stack<RecordingScope> _clips = [];
+    private readonly Stack<RecordingScope> _scopes = [];
 
     public PictureRecorder Recorder { get; private set; } = new();
 
@@ -29,9 +29,13 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void Draw(object picture, in Matrix3x2F64 matrix) => Recorder.Draw((Picture)picture, matrix);
 
-    public override void BeginClip(RectF64 rect, double radius) => _clips.Push(Recorder.Clip(new RoundedRectF64(rect, radius)));
+    public override void BeginClip(RectF64 rect, double radius) => _scopes.Push(Recorder.Clip(new RoundedRectF64(rect, radius)));
 
-    public override void EndClip() => _clips.Pop().Dispose();
+    public override void EndClip() => _scopes.Pop().Dispose();
+
+    public override void BeginLayer(float opacity) => _scopes.Push(Recorder.Layer(opacity));
+
+    public override void EndLayer() => _scopes.Pop().Dispose();
 
     public override object CreatePicture(Action<SceneCanvas> draw)
     {

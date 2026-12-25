@@ -221,9 +221,13 @@ layout(constant_id = 0) const bool HasPaints = true;
 #ifdef HAS_IMAGES
 #include "Image.glsl"
 
-vec4 GetColorOfImage(uint index)
+vec4 GetColorOfImage(uint index, uint kind)
 {
-    if ((Paints[index].Flags & 0xFFu) == PaintImageInParts)
+    if (kind == PaintLayer)
+    {
+        return texelFetch(TEXTURE(Images[index].Texture), ivec2(gl_FragCoord.xy + Images[index].Offset), 0);
+    }
+    if (kind == PaintImageInParts)
     {
         // The part in which the middle of the pixel is.
         Paint parts = Paints[index];
@@ -242,15 +246,16 @@ vec4 GetColor(vec4 color)
     {
         return color;
     }
-    uint index = uint(color.x);
+    uint index = uint(color.x), target = Paints[index].Flags >> 16;
 #ifdef HAS_IMAGES
-    if ((Paints[index].Flags & 0xFFu) >= PaintImage)
+    uint kind = Paints[index].Flags & 0xFFu;
+    if (kind >= PaintImage)
     {
-        return GetColorOfImage(index) * -color.a;
+        vec4 image = GetColorOfImage(index, kind) * -color.a;
+        return kind == PaintLayer && image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
     }
 #endif
     Paint paint = Paints[index];
-    uint target = paint.Flags >> 16;
     bool isChanging;
     vec4 result = GetColorOfPaint(paint, isChanging) * -color.a;
     return isChanging && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(result, target) : result;

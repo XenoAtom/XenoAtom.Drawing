@@ -30,6 +30,12 @@ internal enum GpuPaintKind
     /// the middle: left, top, right and bottom.
     /// </summary>
     ImageInParts = 129,
+
+    /// <summary>
+    /// A finished layer, as a <see cref="GpuImage"/>: <see cref="GpuImage.Offset"/> moves a pixel of the target to the one of its page. The numbers
+    /// there are already the ones of the target.
+    /// </summary>
+    Layer = 130,
 }
 
 /// <summary>The space of the numbers of a paint. The shaders have the same numbers.</summary>
@@ -58,6 +64,9 @@ internal enum GpuPaintTarget : uint
 
     /// <summary>The same with 10 bits.</summary>
     Dithered10 = 8,
+
+    /// <summary>One of the two patterns.</summary>
+    Dithered = Dithered8 | Dithered10,
 }
 
 /// <summary>A paint that is not one color, for one draw.</summary>

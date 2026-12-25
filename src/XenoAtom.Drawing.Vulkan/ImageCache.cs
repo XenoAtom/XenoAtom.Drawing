@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="isFloat">Whether a color has 16 bits for each number.</param>
 /// <param name="isShared">Whether it has many images.</param>
 /// <param name="source">The texture of the application, which has all levels already, or null.</param>
-internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloat, bool isShared, TextureImage? source = null)
+internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloat, bool isShared, TextureImage? source = null) : TexturePage
 {
     // Rows of images with a similar height, from the top to the bottom.
     private UnsafeList<Shelf> _shelves = new();
@@ -45,15 +45,11 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>How many of these belong to images that are still there.</summary>
     public long LiveArea;
 
-    /// <summary>The last batch of <see cref="ImageBatches"/> that has the texture, and its place there.</summary>
-    public long Batch;
-    public int Slot;
-
     /// <summary>The texture that the next recording reads, or null if there is none yet. Only <c>ImageStore</c> sets it.</summary>
     public ImageTexture? Texture;
 
-    /// <summary>Gets what the shaders read, after the upload.</summary>
-    public BindableResource Resource => _resource ?? Texture!.View;
+    /// <inheritdoc />
+    public override BindableResource Resource => _resource ?? Texture!.View;
 
     /// <summary>Gets the texture of the application, or null if it is one of ours.</summary>
     public Texture? ApplicationTexture { get; } = source?.Texture;

@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -59,6 +60,7 @@ public sealed class VulkanRenderer : IDisposable
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), Task<Pipelines>[]> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private readonly WorkingTargets _targets;
+    private readonly LayerTargets _layerTargets;
     private readonly int _maxEdges;
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
@@ -100,6 +102,7 @@ public sealed class VulkanRenderer : IDisposable
         }
         _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
         _targets = new(device);
+        _layerTargets = new(device);
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
@@ -122,6 +125,12 @@ public sealed class VulkanRenderer : IDisposable
 
     /// <summary>Gets the number of draw calls that the last frame needed for its images, for each of the two kinds of instances.</summary>
     internal int BatchCount => _frame.Images.Batches.Length;
+
+    /// <summary>Gets the passes of the last frame.</summary>
+    internal LayerPlan Layers => _frame.Layers;
+
+    /// <summary>Gets the number of textures for layers.</summary>
+    internal int LayerTargetCount => _layerTargets.Count;
 
     /// <summary>Gets the textures with the images.</summary>
     internal ImageStore ImageStore => _imageStore;
@@ -203,6 +212,7 @@ public sealed class VulkanRenderer : IDisposable
         }
         _convertPipelines.Clear();
         _targets.Dispose();
+        _layerTargets.Dispose();
         _edges.Dispose();
         _atlas?.Dispose();
         _images.Clear();
@@ -234,6 +244,7 @@ public sealed class VulkanRenderer : IDisposable
         }
 
         _targets.BeginFrame();
+        _layerTargets.BeginFrame();
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
@@ -281,7 +292,7 @@ public sealed class VulkanRenderer : IDisposable
             // There is no memory for some, so the frame is drawn without them.
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
-        _frame.CompleteImages();
+        _frame.Complete();
         ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
         if (_frame.Draws.Count > 0)
@@ -291,13 +302,11 @@ public sealed class VulkanRenderer : IDisposable
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
-                Draw(commands, framebuffer, depthScale, hasSubpixels);
+                Draw(commands, framebuffer, depthScale, hasSubpixels, isNew: false);
             }
             else
             {
-                commands.SetFramebuffer(workingTarget.Framebuffer);
-                commands.ClearColorTarget(0, default);
-                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false);
+                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false, isNew: true);
                 Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion);
             }
         }
@@ -322,7 +331,7 @@ public sealed class VulkanRenderer : IDisposable
     {
         foreach (var page in _frame.Images.Pages)
         {
-            if (page.ApplicationTexture is { } texture && texture == framebuffer.ColorTargets[0].Target)
+            if (page is ImagePage { ApplicationTexture: { } texture } && texture == framebuffer.ColorTargets[0].Target)
             {
                 throw new ArgumentException("The picture shows the texture into which it is drawn.", nameof(framebuffer));
             }
@@ -389,54 +398,94 @@ public sealed class VulkanRenderer : IDisposable
         }
     }
 
-    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels)
+    // Draws the pages with the layers, and the target of the frame. This is the last one. A new target has no pixels yet.
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels, bool isNew)
     {
-        var output = framebuffer.OutputDescription;
-        var content = _frame.HasTileClips ? FrameContent.TileClips : !_frame.Images.Uses.IsEmpty ? FrameContent.Images : _frame.Paints.Paints.Count > 0 ? FrameContent.Gradients : FrameContent.Colors;
-        var pipelines = GetPipelines((output, hasSubpixels), content);
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
-        commands.SetFramebuffer(framebuffer);
-        commands.SetFullViewports();
-        commands.SetFullScissorRects();
-        if (output.DepthAttachment is not null)
+        var passes = _frame.Layers.Passes;
+        for (var i = 0; i < passes.Length; i++)
         {
-            commands.ClearDepthStencil(0);
-        }
-        if (_frame.Solids.Count > 0)
-        {
-            DrawInstances(pipelines.Solid!, _frame.Solids.AsSpan(), isSolid: true);
-        }
-        if (_frame.Instances.Count > 0)
-        {
-            DrawInstances(pipelines.Shape, _frame.Instances.AsSpan(), isSolid: false);
-        }
-
-        void DrawInstances(Pipeline pipeline, ReadOnlySpan<GpuInstance> instances, bool isSolid)
-        {
-            commands.SetPipeline(pipeline);
-            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
-
-            // There is one batch, unless there are more images than a draw call can have. Opaque ones are drawn from the last to the first.
-            var batches = _frame.Images.Batches;
-            for (var i = 0; i < batches.Length; i++)
+            ref readonly var pass = ref passes[i];
+            if (pass.Page is { } page)
             {
-                var batch = isSolid ? batches.Length - 1 - i : i;
-                var (first, end) = _frame.Images.GetInstances(batch, instances);
-                if (first == end)
+                page.Target ??= _layerTargets.Take(page.Size, new((int)framebuffer.Width, (int)framebuffer.Height));
+                DrawPass(pass, page.Target.Framebuffer, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isNew: page.FirstPass == i);
+            }
+            else
+            {
+                DrawPass(pass, framebuffer, depthScale, hasSubpixels, isNew);
+                isNew = false;
+            }
+            ReturnTargets(pass, i);
+        }
+
+        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew)
+        {
+            var batches = _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount);
+            var output = target.OutputDescription;
+            var content = _frame.HasTileClips ? FrameContent.TileClips : batches[0].PageCount > 0 ? FrameContent.Images : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
+            var pipelines = GetPipelines((output, hasSubpixels), content);
+            commands.SetFramebuffer(target);
+            if (isNew)
+            {
+                commands.ClearColorTarget(0, default);
+            }
+            commands.SetFullViewports();
+            commands.SetFullScissorRects();
+            if (output.DepthAttachment is not null)
+            {
+                commands.ClearDepthStencil(0);
+            }
+            DrawInstances(pipelines.Solid, _frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
+            DrawInstances(pipelines.Shape, _frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
+
+            void DrawInstances(Pipeline? pipeline, ReadOnlySpan<GpuInstance> instances, bool isSolid)
+            {
+                if (instances.IsEmpty)
                 {
-                    continue;
+                    return;
                 }
-                if (content >= FrameContent.Images)
+                commands.SetPipeline(pipeline!);
+                commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
+
+                // There is one batch, unless there are more images than a draw call can have. Opaque ones are drawn from the last to the first.
+                var batches = _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount);
+                for (var i = 0; i < batches.Length; i++)
                 {
-                    _imageArray.Set(commands, 1, _frame.Images, batches[batch]);
+                    ref readonly var batch = ref batches[isSolid ? batches.Length - 1 - i : i];
+                    var (first, end) = ImageBatches.GetInstances(batch, instances);
+                    if (first == end)
+                    {
+                        continue;
+                    }
+                    if (content >= FrameContent.Images)
+                    {
+                        _imageArray.Set(commands, 1, _frame.Images, batch);
+                    }
+                    commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / target.Width, 2f / target.Height, depthScale, first + end - 1));
+                    commands.Draw(4, (uint)(end - first), 0, (uint)first);
                 }
-                commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, first + end - 1));
-                commands.Draw(4, (uint)(end - first), 0, (uint)first);
             }
         }
 
         // A buffer cannot be empty.
         TransientBufferRange Write<T>(ReadOnlySpan<T> values) where T : unmanaged => commands.WriteTransient(values.IsEmpty ? [default] : values);
+    }
+
+    // Lets the next pages have the textures that only this pass and the ones before it needed.
+    private void ReturnTargets(in LayerPass pass, int index)
+    {
+        foreach (ref readonly var batch in _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount))
+        {
+            foreach (var texture in CollectionsMarshal.AsSpan(_frame.Images.Pages).Slice(batch.FirstPage, batch.PageCount))
+            {
+                if (texture is LayerPage { Target: { } target } page && page.LastPass == index)
+                {
+                    _layerTargets.Return(target);
+                    page.Target = null;
+                }
+            }
+        }
     }
 
     // Blends a whole picture over what is in its target.

@@ -74,6 +74,8 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
 - What `Clip` shows of a shape and what `ClipOut` shows of it are together the whole shape.
 - A clip by a text is a clip by the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`. Keep the path if the text stays, as every path.
 
+A [layer](layers.md) is a scope too: it draws what is in it as one picture, for example with an opacity.
+
 ## Pictures in pictures
 
 `Draw` puts a picture into another one, with a matrix. So a part that stays the same and moves as one, such as the content of a list, needs to be recorded only once.
