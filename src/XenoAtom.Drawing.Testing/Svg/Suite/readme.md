@@ -1,0 +1,21 @@
+# Files of the test suite of resvg
+
+`resvg.zip` has 1,184 SVG files of [resvg](https://github.com/linebender/resvg) v0.51.0, from `crates/resvg/tests/tests`, and the picture that resvg draws of each one. They are unchanged, and under the [MIT license](LICENSE-MIT), one of the two that resvg offers. No package has them.
+
+`eng/svg/pack.py` has chosen them from the 1,820 files of the suite. 22 files that show the logo of SVG are missing because the W3C has a license of its own for it, and so are 3 that would need them for a filter.
+
+[`differences.txt`](differences.txt) has a line for each file whose picture is not the one of resvg: what differs, and which side the specification supports. resvg has made its pictures itself, to notice its own changes, so they are a hint and not the truth.
+
+The other files that are missing test a reader of SVG more than a library that draws:
+
+| What they need | Files |
+| :--- | ---: |
+| Text | 442 |
+| Markers | 97 |
+| `icc-color`, `enable-background` | 25 |
+| SVG as an image | 23 |
+| `context-fill`, `context-stroke` | 11 |
+| GIF, WebP, svgz | 5 |
+| DTD or entities | 4 |
+| An address on the internet | 2 |
+| A link to another SVG or CSS file | 2 |

@@ -243,18 +243,18 @@ public sealed class PathBuilder : ILineSink
         return Close();
     }
 
-    /// <summary>Adds an ellipse as a closed contour, clockwise from its top.</summary>
+    /// <summary>Adds an ellipse as a closed contour, clockwise from its right end, as in SVG. Dashes start there.</summary>
     /// <param name="rect">The rectangle around it. A square gives a circle.</param>
     /// <remarks>It becomes eight cubic curves, as precise as those of <see cref="ArcTo"/>.</remarks>
     public PathBuilder AddEllipse(RectF64 rect)
     {
         var center = rect.Center;
         PointF64 top = new(center.X, rect.Top), right = new(rect.Right, center.Y), bottom = new(center.X, rect.Bottom), left = new(rect.Left, center.Y);
-        MoveTo(top);
-        AddCorner(top, rect.TopRight, right);
+        MoveTo(right);
         AddCorner(right, rect.BottomRight, bottom);
         AddCorner(bottom, rect.BottomLeft, left);
         AddCorner(left, rect.TopLeft, top);
+        AddCorner(top, rect.TopRight, right);
         return Close();
     }
 

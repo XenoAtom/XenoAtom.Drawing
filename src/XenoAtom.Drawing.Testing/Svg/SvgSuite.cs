@@ -1,0 +1,130 @@
+using System.IO.Compression;
+
+namespace XenoAtom.Drawing.Testing.Svg;
+
+/// <summary>Draws a picture into transparent pixels, and mixes the numbers of sRGB.</summary>
+/// <param name="picture">The picture.</param>
+/// <param name="size">The number of pixels.</param>
+/// <returns>The pixels, multiplied by their alpha.</returns>
+public delegate ColorRgba8[] SvgRenderer(Picture picture, Size32 size);
+
+/// <summary>What became of a file.</summary>
+public enum SvgOutcome
+{
+    /// <summary>The picture is the one of resvg, except for the errors that both have at edges.</summary>
+    Same,
+
+    /// <summary>The picture differs, and <c>Suite/differences.txt</c> says why.</summary>
+    Explained,
+
+    /// <summary>The picture differs, or that list says so and it does not.</summary>
+    Different,
+
+    /// <summary>The reader does not understand the file.</summary>
+    NotSupported,
+
+    /// <summary>The reader waits for a part of the library.</summary>
+    Waiting,
+}
+
+/// <summary>What became of a file of the suite.</summary>
+/// <param name="Name">The name, without its extension.</param>
+/// <param name="Outcome">The result.</param>
+/// <param name="Text">What differs, or what the reader does not understand.</param>
+public sealed record SvgResult(string Name, SvgOutcome Outcome, string Text);
+
+/// <summary>Files of the test suite of resvg, and the pictures that resvg draws of them. <c>Suite/readme.md</c> says which.</summary>
+public static class SvgSuite
+{
+    private const int TargetLength = 2048;
+
+    /// <summary>Draws all files, many of them into each picture, and compares them.</summary>
+    /// <param name="render">The renderer.</param>
+    /// <param name="output">A folder for all results and for pictures of what differs, or <c>null</c>.</param>
+    public static List<SvgResult> Run(SvgRenderer render, string? output)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "Svg", "Suite");
+        var differences = File.ReadLines(Path.Combine(folder, "differences.txt")).Where(line => !line.StartsWith('#')).Select(line => line.Split(": ", 2)).ToDictionary(parts => parts[0], parts => parts[1]);
+        using var archive = ZipFile.OpenRead(Path.Combine(folder, "resvg.zip"));
+        var results = new List<SvgResult>();
+        var batch = new List<(string Name, Bitmap Expected, Point32 Place)>();
+        var recorder = new PictureRecorder();
+        var (x, y, rowHeight) = (0, 0, 0);
+        foreach (var entry in archive.Entries.Where(entry => entry.Name.EndsWith(".svg")).OrderBy(entry => entry.FullName, StringComparer.Ordinal))
+        {
+            var name = entry.FullName[..^4];
+            var expected = Bitmap.Decode(Read(archive.GetEntry(name + ".png")!)).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+            Picture picture;
+            try
+            {
+                var reader = new SvgReader(Read(entry));
+                var own = new PictureRecorder();
+                new SvgPainter(reader, own).Draw(reader.Read(expected.Size), Matrix3x2F64.Identity);
+                picture = own.Finish();
+            }
+            catch (SvgNotSupportedException ex)
+            {
+                results.Add(new(name, ex.IsWaiting ? SvgOutcome.Waiting : SvgOutcome.NotSupported, ex.Message));
+                continue;
+            }
+
+            if (x + expected.Width > TargetLength)
+            {
+                (x, y, rowHeight) = (0, y + rowHeight, 0);
+            }
+            if (y + expected.Height > TargetLength)
+            {
+                Finish();
+            }
+            var place = new Point32(x, y);
+            using (recorder.Clip(new RectF64(x, y, x + expected.Width, y + expected.Height)))
+            using (recorder.Layer(1)) // The modes of a file never see another one
+            {
+                recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x, y));
+            }
+            batch.Add((name, expected, place));
+            (x, rowHeight) = (x + expected.Width, Math.Max(rowHeight, expected.Height));
+        }
+        Finish();
+
+        for (var i = 0; i < results.Count; i++)
+        {
+            if (differences.Remove(results[i].Name, out var reason))
+            {
+                results[i] = results[i].Outcome == SvgOutcome.Different ? results[i] with { Outcome = SvgOutcome.Explained, Text = reason }
+                    : new(results[i].Name, SvgOutcome.Different, $"It is in the list of differences, but it is {results[i].Outcome}");
+            }
+        }
+        results.AddRange(differences.Keys.Select(name => new SvgResult(name, SvgOutcome.Different, "It is in the list of differences, but not in the suite")));
+        results.Sort((left, right) => string.CompareOrdinal(left.Name, right.Name));
+        if (output is not null)
+        {
+            File.WriteAllLines(Path.Combine(output, "results.txt"), results.Select(result => $"{result.Outcome}\t{result.Name}\t{result.Text}"));
+        }
+        return results;
+
+        void Finish()
+        {
+            var pixels = render(recorder.Finish(), new(TargetLength, TargetLength));
+            foreach (var (name, expected, place) in batch)
+            {
+                var comparison = new SvgComparison(expected, pixels.AsSpan(place.Y * TargetLength + place.X), TargetLength);
+                results.Add(new(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString()));
+                if (output is not null && !comparison.IsEqual)
+                {
+                    comparison.Save(Path.Combine(output, name.Replace('/', '_') + ".png"));
+                }
+            }
+            batch.Clear();
+            (x, y, rowHeight) = (0, 0, 0);
+        }
+    }
+
+    private static byte[] Read(ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        var data = new MemoryStream();
+        stream.CopyTo(data);
+        return data.ToArray();
+    }
+}
