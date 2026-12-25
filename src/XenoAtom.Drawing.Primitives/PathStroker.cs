@@ -15,7 +15,8 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// The stroke is made in the space of the path, and the matrix transforms the result: with an uneven scale, a line is wider in one
 /// direction than in the other. The tolerance is a promise about what the matrix gives: no edge of the outline is farther from the exact one.
-/// A line that is thinner than the tolerance keeps its width.
+/// Where two edges cross, the corner between them can be farther, because both can be wrong. A line that is thinner than the tolerance keeps
+/// its width.
 /// </para>
 /// <para>
 /// A contour without a length, such as a line from a point to itself, is a dot with <see cref="LineCap.Round"/>, a square with
