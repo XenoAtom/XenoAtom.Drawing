@@ -1,0 +1,845 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using XenoAtom.Collections;
+using XenoAtom.Drawing.Text.Shaping;
+using XenoAtom.Drawing.Text.Unicode;
+
+namespace XenoAtom.Drawing.Text.Layout;
+
+/// <summary>Cuts an analyzed text into lines and gives each glyph its place. It keeps its buffers for the next text.</summary>
+/// <remarks>
+/// A line gets as much text as fits. The widths of the whole items say where it ends, about. When glyphs depend on each other at that place,
+/// both sides are shaped again, which can change the width: then the end moves, and the line is measured again.
+/// </remarks>
+internal sealed class LineComposer(TextAnalysis analysis)
+{
+    private const char SoftHyphen = '\u00AD';
+
+    /// <summary>
+    /// How often the end of a line moves by a single step. After that, the steps double, so that no text and no font makes a line take long.
+    /// </summary>
+    private const int SingleSteps = 8;
+
+    private TextLayoutOptions _options = TextLayoutOptions.Default;
+    private double _tabWidth;
+    private TextParagraph _paragraph;
+
+    // The line that was measured last: the space of each unit, the end without spaces, and the width with what is added.
+    private double[] _advances = [];
+    private int _measuredEnd;
+    private int _contentEnd;
+    private double _width;
+    private AddedText? _added;
+
+    private byte[] _levels = [];
+    private UnsafeList<Piece> _pieces = new();
+    private UnsafeList<byte> _pieceLevels = new();
+    private int[] _order = [];
+
+    // What the layout gets.
+    private UnsafeList<TextLine> _lines = new();
+    private UnsafeList<LayoutRun> _runs = new();
+    private UnsafeList<uint> _glyphIds = new();
+    private UnsafeList<PointF64> _glyphPlaces = new();
+    private UnsafeList<TextBox> _boxes = new();
+    private UnsafeList<TextDecorationLine> _decorations = new();
+
+    // The hyphen or the ellipsis that was used last, because lines often need the same one again.
+    private AddedText? _lastAdded;
+
+    /// <summary>A text at the end of a line that is not in the text of the user.</summary>
+    private sealed record AddedText(string Text, ResolvedStyle Style, bool IsRightToLeft, ShapedText Shaped, Font Font, double Width);
+
+    /// <summary>A part of a line before it is in its visual order.</summary>
+    private struct Piece
+    {
+        public int Start;
+        public int End;
+        public TextItemKind Kind;
+        public byte Level;
+        public ResolvedStyle Style;
+        public Font? Font;
+        public ShapedText? Shaped;
+
+        /// <summary>The place in the text where <see cref="Shaped"/> starts.</summary>
+        public int ShapedStart;
+    }
+
+    private bool KeepsWords => _options.Wrapping == TextWrapping.WrapWholeWords;
+
+    public TextLayout Compose(TextLayoutOptions options)
+    {
+        _options = options;
+        _tabWidth = options.TabWidth;
+        _lines.Clear();
+        _runs.Clear();
+        _glyphIds.Clear();
+        _glyphPlaces.Clear();
+        _boxes.Clear();
+        _decorations.Clear();
+
+        var advances = new double[analysis.Text.Length];
+        var hardEnd = 0;
+        var isTruncated = false;
+        foreach (var paragraph in analysis.Paragraphs.AsSpan())
+        {
+            _paragraph = paragraph;
+            var start = paragraph.Start;
+            do
+            {
+                if (_lines.Count == options.MaxLines)
+                {
+                    isTruncated = true;
+                    break;
+                }
+                if (hardEnd <= start)
+                {
+                    hardEnd = FindHardEnd(start);
+                }
+                start = AddLine(start, hardEnd, advances, ref isTruncated);
+            }
+            while (start < paragraph.End);
+        }
+
+        var width = Align();
+        AddBoxesAndDecorations();
+        ref readonly var last = ref _lines[_lines.Count - 1];
+        return new TextLayout(analysis.Text.ToString(), analysis.Boundaries.ToArray(), advances)
+        {
+            Width = width,
+            Height = last.Top + last.Height,
+            IsTruncated = isTruncated,
+            LineArray = _lines.ToArray(),
+            RunArray = _runs.ToArray(),
+            GlyphIdArray = _glyphIds.ToArray(),
+            GlyphPlaceArray = _glyphPlaces.ToArray(),
+            BoxArray = _boxes.ToArray(),
+            DecorationArray = _decorations.ToArray(),
+        };
+    }
+
+    /// <summary>Gives back the buffers of a long text.</summary>
+    public void Trim()
+    {
+        _advances = [];
+        _levels = [];
+        _order = [];
+        _pieces = new();
+        _pieceLevels = new();
+        _lines = new();
+        _runs = new();
+        _glyphIds = new();
+        _glyphPlaces = new();
+        _boxes = new();
+        _decorations = new();
+        (_added, _lastAdded) = (null, null);
+    }
+
+    /// <summary>Adds a line.</summary>
+    /// <returns>The start of the next line.</returns>
+    private int AddLine(int start, int hardEnd, Span<double> advances, ref bool isTruncated)
+    {
+        var end = FitLine(start, hardEnd);
+        var isLast = _lines.Count + 1 == _options.MaxLines && end < analysis.Text.Length;
+        var shownEnd = end;
+        var hasEllipsis = !string.IsNullOrEmpty(_options.Ellipsis) && (isLast || _width > _options.MaxWidth);
+        if (hasEllipsis)
+        {
+            shownEnd = FitEllipsis(start, isLast ? hardEnd : end);
+        }
+        isTruncated |= hasEllipsis || isLast;
+
+        // The text after the last line belongs to it, so that each place in the text has a line.
+        BuildLine(start, shownEnd, isLast ? analysis.Text.Length : end, hasEllipsis, isParagraphEnd: end == hardEnd);
+        _advances.AsSpan(0, shownEnd - start).CopyTo(advances[start..]);
+        return end;
+    }
+
+    /// <summary>Finds the next place where a line must end.</summary>
+    private int FindHardEnd(int start)
+    {
+        var boundaries = analysis.Boundaries;
+        var end = Math.Min(start + 1, boundaries.Length - 1);
+        while (end < boundaries.Length - 1 && (boundaries[end] & TextBoundaries.MandatoryLine) == 0)
+        {
+            end++;
+        }
+        return end;
+    }
+
+    /// <summary>Finds the end of a line, and measures it.</summary>
+    private int FitLine(int start, int hardEnd)
+    {
+        var maximum = _options.MaxWidth;
+        if (_options.Wrapping == TextWrapping.NoWrap || double.IsPositiveInfinity(maximum))
+        {
+            Measure(start, hardEnd, hardEnd);
+            return hardEnd;
+        }
+
+        var end = FindEnd(start, hardEnd, maximum, out var isInWord);
+        Measure(start, end, hardEnd);
+        return _width <= maximum ? MoveEndForward(start, end, hardEnd, isInWord) : MoveEndBack(start, end, hardEnd, isInWord);
+    }
+
+    /// <summary>Finds the end of a line with the widths of the whole items.</summary>
+    /// <param name="start">The start of the line.</param>
+    /// <param name="hardEnd">Where it ends at the latest.</param>
+    /// <param name="maximum">The width that it can have.</param>
+    /// <param name="isInWord">Whether not even one word fits, so that the line ends between two characters.</param>
+    private int FindEnd(int start, int hardEnd, double maximum, out bool isInWord)
+    {
+        var boundaries = analysis.Boundaries;
+        var advances = analysis.Advances;
+        var properties = analysis.Properties;
+        var text = analysis.Text;
+        var (lastLine, lastCluster) = (-1, -1);
+        var (x, contentX) = (0.0, 0.0);
+        isInWord = false;
+        for (var i = start; i < hardEnd;)
+        {
+            x += text[i] == '\t' ? GetTabAdvance(x) : advances[i];
+            if (!TextAnalysis.IsSpace(properties[i]))
+            {
+                contentX = x;
+            }
+
+            i++;
+            if ((boundaries[i] & TextBoundaries.Cluster) == 0)
+            {
+                continue;
+            }
+            var fits = contentX <= maximum;
+            if ((boundaries[i] & TextBoundaries.Line) != 0)
+            {
+                if (fits || (KeepsWords && lastLine < 0))
+                {
+                    lastLine = i;
+                }
+            }
+            else if (fits)
+            {
+                lastCluster = i;
+            }
+            if (!fits && (lastLine >= 0 || !KeepsWords))
+            {
+                break;
+            }
+        }
+        if (lastLine >= 0 || start == hardEnd)
+        {
+            return Math.Max(lastLine, start);
+        }
+        isInWord = true;
+        if (lastCluster >= 0)
+        {
+            return lastCluster;
+        }
+
+        // Not even one character fits. The spaces and the line break after it still hang over the end of its line.
+        var end = FindNext(start, hardEnd, TextBoundaries.Cluster);
+        while (end < hardEnd && FindNext(end, hardEnd, TextBoundaries.Cluster) is var next && FindContentEnd(end, next) == end)
+        {
+            end = next;
+        }
+        return end;
+    }
+
+    /// <summary>Looks whether more fits than the widths of the whole items said.</summary>
+    private int MoveEndForward(int start, int end, int hardEnd, bool isInWord)
+    {
+        var kind = isInWord ? TextBoundaries.Cluster : TextBoundaries.Line;
+        for (var i = 0; i < SingleSteps && end < hardEnd; i++)
+        {
+            var next = FindNext(end, hardEnd, kind);
+            if (CanCutAt(start) && CanCutAt(next))
+            {
+                break; // The widths are exact.
+            }
+
+            Measure(start, next, hardEnd);
+            if (_width > _options.MaxWidth)
+            {
+                Measure(start, end, hardEnd);
+                break;
+            }
+            end = next;
+        }
+        return end;
+    }
+
+    /// <summary>Looks for an earlier end, because the line is too wide.</summary>
+    private int MoveEndBack(int start, int firstEnd, int hardEnd, bool isInWord)
+    {
+        var end = firstEnd;
+        for (var i = 0; ; i++)
+        {
+            var previous = end;
+            for (var steps = i < SingleSteps ? 1L : 1L << (i - SingleSteps); steps > 0 && previous > start; steps--)
+            {
+                previous = FindPrevious(previous, start, isInWord ? TextBoundaries.Cluster : TextBoundaries.Line);
+            }
+            if (previous == start)
+            {
+                if (isInWord || KeepsWords)
+                {
+                    // Nothing fits, so take what seemed to fit. A line must have some text, or there is no end.
+                    Measure(start, firstEnd, hardEnd);
+                    return firstEnd;
+                }
+                isInWord = true;
+                i = -1;
+                continue;
+            }
+
+            end = previous;
+            Measure(start, end, hardEnd);
+            if (_width <= _options.MaxWidth)
+            {
+                return end;
+            }
+        }
+    }
+
+    /// <summary>Finds the end of the text that fits before an ellipsis, and measures the line with it.</summary>
+    private int FitEllipsis(int start, int limit)
+    {
+        var maximum = _options.MaxWidth;
+        var end = start;
+        if (limit > start)
+        {
+            var room = maximum - GetAdded(_options.Ellipsis!, start, _paragraph.Level).Width;
+            var boundaries = analysis.Boundaries;
+            var advances = analysis.Advances;
+            var properties = analysis.Properties;
+            var text = analysis.Text;
+            var x = 0.0;
+            for (var i = start; i < limit;)
+            {
+                x += text[i] == '\t' ? GetTabAdvance(x) : advances[i];
+                if (x > room && !TextAnalysis.IsSpace(properties[i]))
+                {
+                    break;
+                }
+                i++;
+                if ((boundaries[i] & TextBoundaries.Cluster) != 0)
+                {
+                    end = i;
+                }
+            }
+        }
+
+        for (var i = 0; ; i++)
+        {
+            end = FindContentEnd(start, end); // No space between the text and the ellipsis.
+            Measure(start, end, end);
+            _added = GetAdded(_options.Ellipsis!, Math.Max(end - 1, start), _paragraph.Level);
+            _width += _added.Width;
+            if (_width <= maximum || end == start)
+            {
+                return end;
+            }
+            for (var steps = i < SingleSteps ? 1L : 1L << (i - SingleSteps); steps > 0 && end > start; steps--)
+            {
+                end = FindPrevious(end, start, TextBoundaries.Cluster);
+            }
+        }
+    }
+
+    /// <summary>Measures a line as it will be: with new glyphs where it cuts a text, with tabs, and with a hyphen.</summary>
+    private void Measure(int start, int end, int hardEnd)
+    {
+        if (_advances.Length < end - start)
+        {
+            _advances = new double[Math.Max(end - start, 2 * _advances.Length)];
+        }
+
+        var advances = _advances.AsSpan(0, end - start);
+        analysis.Advances[start..end].CopyTo(advances);
+        if (start < end)
+        {
+            var first = analysis.FindItem(start);
+            var last = analysis.FindItem(end - 1);
+            ShapeCut(analysis.Items[first], start, end);
+            if (last != first)
+            {
+                ShapeCut(analysis.Items[last], start, end);
+            }
+        }
+
+        var contentLength = FindContentEnd(start, end) - start;
+        var text = analysis.Text[start..end];
+        var hasTabs = text.Contains('\t');
+        var width = 0.0;
+        var x = 0.0;
+        for (var i = 0; i < advances.Length; i++)
+        {
+            if (hasTabs && text[i] == '\t')
+            {
+                advances[i] = GetTabAdvance(x);
+            }
+            x += advances[i];
+            if (i + 1 == contentLength)
+            {
+                width = x;
+            }
+        }
+
+        _added = end < hardEnd && end > start && text[^1] == SoftHyphen ? GetAdded("\u2010", end - 1, analysis.Levels[end - 1]) : null;
+        _measuredEnd = end;
+        _contentEnd = start + contentLength;
+        _width = width + (_added?.Width ?? 0);
+    }
+
+    /// <summary>Gets the glyphs of the part of an item that is in a line.</summary>
+    /// <returns>The glyphs, and where their text starts.</returns>
+    private (ShapedText Shaped, int Start) ShapeCut(in TextItem item, int lineStart, int lineEnd)
+    {
+        if (item.Kind != TextItemKind.Text)
+        {
+            return default;
+        }
+
+        var start = Math.Max(item.Start, lineStart);
+        var end = Math.Min(item.End, lineEnd);
+        return item.CanCutAt(start) && item.CanCutAt(end)
+            ? (item.Shaped!, item.Start)
+            : (analysis.Shape(item, start, end, _paragraph, _advances.AsSpan(start - lineStart, end - start)), start);
+    }
+
+    private bool CanCutAt(int index) => index == analysis.Text.Length || analysis.Items[analysis.FindItem(index)].CanCutAt(index);
+
+    /// <summary>Gets a hyphen or an ellipsis in the style of a character.</summary>
+    private AddedText GetAdded(string text, int index, byte level)
+    {
+        var style = analysis.Content.Styles[analysis.FindStyle(index)].Style;
+        var isRightToLeft = (level & 1) != 0;
+        if (_lastAdded is { } last && last.Text == text && last.IsRightToLeft == isRightToLeft && ReferenceEquals(last.Style, style))
+        {
+            return last;
+        }
+
+        var (shaped, font) = analysis.ShapeOther(text, style, isRightToLeft);
+        return _lastAdded = new AddedText(text, style, isRightToLeft, shaped, font, shaped.Width * font.Size / shaped.Instance.PartsPerEm);
+    }
+
+    private double GetTabAdvance(double x)
+    {
+        if (_tabWidth == 0)
+        {
+            var (space, font) = analysis.ShapeOther(" ", analysis.Content.Styles[0].Style, isRightToLeft: false);
+            var width = 8.0 * space.Width * font.Size / space.Instance.PartsPerEm;
+            _tabWidth = width > 0 ? width : 4 * font.Size;
+        }
+        var advance = (Math.Floor(x / _tabWidth) + 1) * _tabWidth - x;
+        return advance > 0 && double.IsFinite(advance) ? advance : 0;
+    }
+
+    /// <summary>Finds the end of a line without the spaces at its end.</summary>
+    private int FindContentEnd(int start, int end)
+    {
+        while (end > start)
+        {
+            var previous = FindPrevious(end, start, TextBoundaries.Cluster);
+            foreach (var properties in analysis.Properties[previous..end])
+            {
+                if (!TextAnalysis.IsSpace(properties))
+                {
+                    return end;
+                }
+            }
+            end = previous;
+        }
+        return end;
+    }
+
+    private int FindNext(int index, int limit, TextBoundaries kind)
+    {
+        var boundaries = analysis.Boundaries;
+        do
+        {
+            index++;
+        }
+        while (index < limit && (boundaries[index] & kind) == 0);
+        return Math.Min(index, limit);
+    }
+
+    private int FindPrevious(int index, int limit, TextBoundaries kind)
+    {
+        var boundaries = analysis.Boundaries;
+        do
+        {
+            index--;
+        }
+        while (index > limit && (boundaries[index] & kind) == 0);
+        return Math.Max(index, limit);
+    }
+
+    /// <summary>Gives the measured line its runs and glyphs.</summary>
+    private void BuildLine(int start, int end, int rangeEnd, bool hasEllipsis, bool isParagraphEnd)
+    {
+        Debug.Assert(_measuredEnd == end);
+        AddPieces(start, end);
+        if (_options.Alignment == TextAlignment.Justify && !isParagraphEnd && !hasEllipsis)
+        {
+            Justify(start);
+        }
+
+        var firstRun = _runs.Count;
+        var isRightToLeft = (_paragraph.Level & 1) != 0;
+        var x = 0.0;
+        if (isRightToLeft)
+        {
+            // The spaces at the end hang over the left side.
+            for (var i = _contentEnd; i < end; i++)
+            {
+                x -= _advances[i - start];
+            }
+        }
+
+        if (_order.Length < _pieces.Count)
+        {
+            _order = new int[Math.Max(_pieces.Count, 2 * _order.Length)];
+        }
+        var order = _order.AsSpan(0, _pieces.Count);
+        BidiResolver.GetVisualOrder(_pieceLevels.AsSpan(), order);
+        foreach (var index in order)
+        {
+            x += AddRun(_pieces[index], start, x);
+        }
+
+        var (ascent, descent) = GetExtents(start);
+        var top = _lines.Count > 0 ? _lines[_lines.Count - 1].Top + _lines[_lines.Count - 1].Height : 0;
+        var shownEnd = end;
+        while (shownEnd > start && TextAnalysis.IsLineBreak(analysis.Properties[shownEnd - 1]))
+        {
+            shownEnd--;
+        }
+        _lines.Add(new TextLine
+        {
+            Range = new TextRange(start, rangeEnd),
+            ContentEnd = _contentEnd,
+            ShownEnd = shownEnd,
+            Top = top,
+            Width = _width,
+            Height = ascent + descent,
+            Baseline = top + ascent,
+            IsRightToLeft = isRightToLeft,
+            HasEllipsis = hasEllipsis,
+            FirstRun = firstRun,
+            RunCount = _runs.Count - firstRun,
+        });
+    }
+
+    /// <summary>Cuts the line where the item, the style or the direction changes, and where the spaces at its end start.</summary>
+    private void AddPieces(int start, int end)
+    {
+        _pieces.Clear();
+        _pieceLevels.Clear();
+        if (_levels.Length < end - start)
+        {
+            _levels = new byte[Math.Max(end - start, 2 * _levels.Length)];
+        }
+        var levels = _levels.AsSpan(0, end - start);
+        analysis.Levels[start..end].CopyTo(levels);
+        BidiResolver.ApplyLineRules(analysis.Properties[start..end], _paragraph.Level, levels);
+
+        var boundaries = analysis.Boundaries;
+        var styles = analysis.Content.Styles.AsSpan();
+        var items = analysis.Items.AsSpan();
+        for (var i = start < end ? analysis.FindItem(start) : items.Length; i < items.Length && items[i].Start < end; i++)
+        {
+            ref readonly var item = ref items[i];
+            if (item.Kind == TextItemKind.LineBreak)
+            {
+                continue;
+            }
+
+            var (shaped, shapedStart) = ShapeCut(item, start, end);
+            var itemEnd = Math.Min(item.End, end);
+            for (var place = Math.Max(item.Start, start); place < itemEnd;)
+            {
+                var style = analysis.FindStyle(place);
+                var next = itemEnd;
+                if (style + 1 < styles.Length && styles[style + 1].Start < next)
+                {
+                    next = styles[style + 1].Start;
+                }
+                if (place < _contentEnd)
+                {
+                    next = Math.Min(next, _contentEnd);
+                }
+
+                var level = levels[place - start];
+                var otherLevel = levels[(place - start)..(next - start)].IndexOfAnyExcept(level);
+                next = otherLevel < 0 ? next : place + otherLevel;
+                while (next < itemEnd && (boundaries[next] & TextBoundaries.Cluster) == 0)
+                {
+                    next++; // A character has the style and the direction of its first unit.
+                }
+                _pieces.Add(new Piece
+                {
+                    Start = place, End = next, Kind = item.Kind, Level = level, Style = styles[style].Style, Font = item.Font, Shaped = shaped, ShapedStart = shapedStart,
+                });
+                _pieceLevels.Add(level);
+                place = next;
+            }
+        }
+
+        if (_added is { } added)
+        {
+            // A hyphen belongs to its word, an ellipsis to the paragraph.
+            var level = added.Text == _options.Ellipsis || end == start ? _paragraph.Level : analysis.Levels[end - 1];
+            _pieces.Add(new Piece { Start = end, End = end, Kind = TextItemKind.Text, Level = level, Style = added.Style, Font = added.Font, Shaped = added.Shaped });
+            _pieceLevels.Add(level);
+        }
+    }
+
+    /// <summary>Makes the spaces of the line wider, until it has the whole width.</summary>
+    private void Justify(int start)
+    {
+        var rest = _options.MaxWidth - _width;
+        if (!(rest > 0) || !double.IsFinite(rest))
+        {
+            return;
+        }
+
+        // A tab stays where it is, so only the text after the last one can move.
+        var content = analysis.Text[start.._contentEnd];
+        var first = content.LastIndexOf('\t') + 1;
+        var count = 0;
+        foreach (var character in content[first..])
+        {
+            count += character is ' ' or '\u00A0' ? 1 : 0;
+        }
+        if (count == 0)
+        {
+            return;
+        }
+
+        for (var i = first; i < content.Length; i++)
+        {
+            if (content[i] is ' ' or '\u00A0')
+            {
+                _advances[i] += rest / count;
+            }
+        }
+        _width = _options.MaxWidth;
+    }
+
+    /// <summary>Adds a run with its glyphs.</summary>
+    /// <returns>The width of the run.</returns>
+    private double AddRun(in Piece piece, int lineStart, double x)
+    {
+        var glyphStart = _glyphIds.Count;
+        var width = 0.0;
+        if (piece.Start == piece.End)
+        {
+            width = AddGlyphsAsShaped(piece);
+        }
+        else
+        {
+            foreach (var advance in _advances.AsSpan(piece.Start - lineStart, piece.End - piece.Start))
+            {
+                width += advance;
+            }
+            if (piece.Kind == TextItemKind.Text && piece.Start < _contentEnd)
+            {
+                AddGlyphs(piece, lineStart, width);
+            }
+        }
+
+        _runs.Add(new LayoutRun
+        {
+            Start = piece.Start,
+            End = piece.End,
+            Kind = piece.Kind,
+            IsRightToLeft = (piece.Level & 1) != 0,
+            X = x,
+            Width = width,
+            Style = piece.Style,
+            Font = piece.Font,
+            GlyphStart = glyphStart,
+            GlyphCount = _glyphIds.Count - glyphStart,
+        });
+        return width;
+    }
+
+    /// <summary>Adds the glyphs of a piece. The space of each unit says where a cluster is, because it has all that was added.</summary>
+    private void AddGlyphs(in Piece piece, int lineStart, double width)
+    {
+        var shaped = piece.Shaped!;
+        var scale = piece.Font!.Size / shaped.Instance.PartsPerEm;
+        var advances = _advances.AsSpan(piece.Start - lineStart, piece.End - piece.Start);
+        var glyphs = shaped.GetGlyphs(piece.Start - piece.ShapedStart, piece.End - piece.ShapedStart);
+        var isRightToLeft = shaped.IsRightToLeft;
+        var place = isRightToLeft ? advances.Length : 0;
+        var edge = 0.0; // Of the cluster: its left side, or its right side in a text from right to left.
+        for (var i = 0; i < glyphs.Length;)
+        {
+            var cluster = glyphs[i].Cluster;
+            var next = i;
+            var clusterWidth = 0L;
+            while (next < glyphs.Length && glyphs[next].Cluster == cluster)
+            {
+                clusterWidth += glyphs[next++].Advance;
+            }
+
+            var index = cluster + piece.ShapedStart - piece.Start;
+            while (isRightToLeft ? place > index : place < index)
+            {
+                edge += advances[isRightToLeft ? --place : place++];
+            }
+
+            // What is added to a cluster stands after it, which is on its left side in a text from right to left.
+            var x = isRightToLeft ? edge - clusterWidth * scale : edge;
+            for (; i < next; i++)
+            {
+                ref readonly var glyph = ref glyphs[i];
+                _glyphIds.Add(glyph.Id);
+                _glyphPlaces.Add(new PointF64(x + glyph.OffsetX * scale, glyph.OffsetY * scale));
+                x += glyph.Advance * scale;
+            }
+        }
+    }
+
+    /// <summary>Adds the glyphs of a hyphen or an ellipsis.</summary>
+    private double AddGlyphsAsShaped(in Piece piece)
+    {
+        var shaped = piece.Shaped!;
+        var scale = piece.Font!.Size / shaped.Instance.PartsPerEm;
+        var x = 0L;
+        foreach (ref readonly var glyph in shaped.Glyphs)
+        {
+            _glyphIds.Add(glyph.Id);
+            _glyphPlaces.Add(new PointF64((x + glyph.OffsetX) * scale, glyph.OffsetY * scale));
+            x += glyph.Advance;
+        }
+        return x * scale;
+    }
+
+    /// <summary>Gets the space of the line above and below its baseline.</summary>
+    private (double Ascent, double Descent) GetExtents(int start)
+    {
+        var (ascent, descent) = (0.0, 0.0);
+        var hasHeight = _options.LineHeight > 0;
+        if (_pieces.Count == 0)
+        {
+            Add(analysis.Content.Styles[analysis.FindStyle(start)].Style.Metrics);
+        }
+        foreach (ref readonly var piece in _pieces.AsSpan())
+        {
+            Add(piece.Style.Metrics);
+            if (!hasHeight && piece.Font is { } font && !ReferenceEquals(font, piece.Style.ShapingFont))
+            {
+                Add(font.Metrics);
+            }
+        }
+        if (hasHeight)
+        {
+            var rest = _options.LineHeight - ascent - descent;
+            (ascent, descent) = (ascent + rest / 2, descent + rest / 2);
+        }
+
+        foreach (ref readonly var piece in _pieces.AsSpan())
+        {
+            if (piece.Kind == TextItemKind.Box)
+            {
+                var box = analysis.FindBox(piece.Start);
+                ascent = Math.Max(ascent, box.Baseline);
+                descent = Math.Max(descent, box.Size.Height - box.Baseline);
+            }
+        }
+        return (ascent, descent);
+
+        void Add(in FontMetrics metrics)
+        {
+            var gap = hasHeight ? 0 : metrics.LineGap / 2;
+            ascent = Math.Max(ascent, metrics.Ascent + gap);
+            descent = Math.Max(descent, metrics.Descent + gap);
+        }
+    }
+
+    /// <summary>Moves the lines to their side.</summary>
+    /// <returns>The width of the widest line.</returns>
+    private double Align()
+    {
+        var width = 0.0;
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            width = Math.Max(width, line.Width);
+        }
+
+        var room = double.IsPositiveInfinity(_options.MaxWidth) ? width : _options.MaxWidth;
+        foreach (ref var line in _lines.AsSpan())
+        {
+            var rest = room - line.Width;
+            var isRight = _options.Alignment switch
+            {
+                TextAlignment.Left => false,
+                TextAlignment.Right => true,
+                TextAlignment.End => !line.IsRightToLeft,
+                _ => line.IsRightToLeft,
+            };
+
+            // A line that is too wide shows its start.
+            var left = rest < 0 ? (line.IsRightToLeft ? rest : 0) : _options.Alignment == TextAlignment.Center ? rest / 2 : isRight ? rest : 0;
+            line = line with { Left = left };
+            foreach (ref var run in _runs.AsSpan().Slice(line.FirstRun, line.RunCount))
+            {
+                run.X += left;
+            }
+        }
+        return width;
+    }
+
+    private void AddBoxesAndDecorations()
+    {
+        var runs = _runs.AsSpan();
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            // Runs beside each other with the same lines get one, also when some of them have another font.
+            var first = line.FirstRun;
+            for (var i = line.FirstRun; i < line.FirstRun + line.RunCount; i++)
+            {
+                ref readonly var run = ref runs[i];
+                if (run.Kind == TextItemKind.Box)
+                {
+                    var box = analysis.FindBox(run.Start);
+                    _boxes.Add(new TextBox(run.Start, RectF64.FromSize(run.X, line.Baseline - box.Baseline, box.Size.Width, box.Size.Height)));
+                }
+
+                var isEnd = i + 1 == line.FirstRun + line.RunCount;
+                if (isEnd || !ReferenceEquals(runs[i + 1].Style, run.Style) || IsHanging(runs[i + 1], line) != IsHanging(run, line))
+                {
+                    if (run.Style.Style.Decorations != TextDecorations.None && !IsHanging(run, line))
+                    {
+                        AddDecorations(run.Style, runs[first].X, run.X + run.Width, line.Baseline);
+                    }
+                    first = i + 1;
+                }
+            }
+        }
+
+        static bool IsHanging(in LayoutRun run, in TextLine line) => !run.IsAdded && run.Start >= line.ContentEnd;
+    }
+
+    private void AddDecorations(ResolvedStyle style, double left, double right, double baseline)
+    {
+        ref readonly var metrics = ref style.Metrics;
+        if ((style.Style.Decorations & TextDecorations.Underline) != 0)
+        {
+            Add(baseline + metrics.UnderlinePosition, metrics.UnderlineThickness);
+        }
+        if ((style.Style.Decorations & TextDecorations.Strikethrough) != 0)
+        {
+            Add(baseline - metrics.StrikeoutPosition, metrics.StrikeoutThickness);
+        }
+
+        void Add(double top, double thickness) => _decorations.Add(new TextDecorationLine(
+            new RectF64(left, top, right, top + (thickness > 0 ? thickness : style.Style.Font.Size / 16)), style.Style.Color));
+    }
+}
