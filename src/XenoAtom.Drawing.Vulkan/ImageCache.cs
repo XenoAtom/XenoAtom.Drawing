@@ -5,20 +5,25 @@
 using System.Diagnostics;
 using System.Numerics;
 using XenoAtom.Collections;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>What a texture has: one image, or many small ones.</summary>
+/// <summary>What a texture has: one image, or many small ones. The texture can also be one of the application.</summary>
 /// <param name="order">A number that no other page has.</param>
 /// <param name="size">The size of the texture.</param>
 /// <param name="levels">The number of its levels.</param>
 /// <param name="isFloat">Whether a color has 16 bits for each number.</param>
 /// <param name="isShared">Whether it has many images.</param>
-internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloat, bool isShared)
+/// <param name="source">The texture of the application, which has all levels already, or null.</param>
+internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloat, bool isShared, TextureImage? source = null)
 {
     // Rows of images with a similar height, from the top to the bottom.
     private UnsafeList<Shelf> _shelves = new();
-    private readonly long _bytes = GetBytes(size, levels, isFloat);
+    private readonly long _bytes = source is null ? GetBytes(size, levels, isFloat) : 0; // The budget is for our own
+
+    // Not the image itself, or the cache would keep it alive.
+    private readonly BindableResource? _resource = source?.Resource;
     private int _bottom;
 
     public long Order { get; } = order;
@@ -47,7 +52,13 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>The texture that the next recording reads, or null if there is none yet. Only <c>ImageStore</c> sets it.</summary>
     public ImageTexture? Texture;
 
-    /// <summary>All textures. There are several only if the pixels change while recordings still need the old ones.</summary>
+    /// <summary>Gets what the shaders read, after the upload.</summary>
+    public BindableResource Resource => _resource ?? Texture!.View;
+
+    /// <summary>Gets the texture of the application, or null if it is one of ours.</summary>
+    public Texture? ApplicationTexture { get; } = source?.Texture;
+
+    /// <summary>All textures of ours. There are several only if the pixels change while recordings still need the old ones.</summary>
     public readonly List<ImageTexture> Textures = [];
 
     /// <summary>Gets how many bytes all textures have, with their levels.</summary>
@@ -271,6 +282,24 @@ internal sealed class ImageCache
         return index;
     }
 
+    /// <summary>Gets an image that is a texture of the application. It needs no place and no pixels.</summary>
+    /// <param name="source">The image.</param>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetTexture(TextureImage source)
+    {
+        ref var index = ref _indices.GetValueRefOrAddDefault(source.Id, out var exists);
+        if (!exists)
+        {
+            var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
+            _pages.Add(page);
+            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, Area = (long)source.Size.Width * source.Size.Height });
+        }
+        ref var image = ref this[index];
+        image.LastFrame = _frame;
+        image.Page!.LastFrame = _frame;
+        return index;
+    }
+
     /// <summary>Lets pages leave until there are not too many bytes. The ones of this frame stay.</summary>
     public void EndFrame()
     {
@@ -283,7 +312,7 @@ internal sealed class ImageCache
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
-                if (page.LastFrame < _frame && (oldest is null || page.LastFrame < oldest.LastFrame))
+                if (page.LastFrame < _frame && page.Bytes > 0 && (oldest is null || page.LastFrame < oldest.LastFrame))
                 {
                     oldest = page;
                 }
@@ -369,9 +398,18 @@ internal sealed class ImageCache
             _pages.Add(image.Page);
         }
         image.Size = size;
-        image.Page.UsedArea += image.Area;
-        image.Page.LiveArea += image.Area;
+        var index = AddImage(image);
+        if (!isLive)
+        {
+            _newImages.Add(index);
+        }
+        return index;
+    }
 
+    private int AddImage(in CachedImage image)
+    {
+        image.Page!.UsedArea += image.Area;
+        image.Page.LiveArea += image.Area;
         int index;
         if (_freeIndices.Count > 0)
         {
@@ -383,10 +421,6 @@ internal sealed class ImageCache
         {
             index = _images.Count;
             _images.Add(image);
-        }
-        if (!isLive)
-        {
-            _newImages.Add(index);
         }
         return index;
     }

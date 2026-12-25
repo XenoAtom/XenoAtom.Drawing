@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -13,6 +14,8 @@ internal sealed partial class FrameBuilder
 {
     // A matrix that cannot be inverted belongs to a shape without an inside. Whatever is in it, it gets one color.
     private static readonly Matrix3x2F64 s_noMatrix = new(double.NaN, 0, 0, double.NaN, 0, 0);
+
+    private readonly GraphicsDevice? _device = device;
 
     /// <summary>The images of the draws. The renderer completes them when the textures are there.</summary>
     public readonly ImageBatches Images = new(maxTextures);
@@ -37,7 +40,7 @@ internal sealed partial class FrameBuilder
 
     // Whether there was no memory for the image of a command when the frame was built before.
     private bool HasFailed(in PictureContent content, in PictureCommand command)
-        => _images.HasFailed(command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePaint)?.Image);
+        => (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePaint)?.Image) is { } image && _images.HasFailed(GetDrawable(image));
 
     private int AddPaint(ImagePaint paint, in Matrix3x2F64 transform)
     {
@@ -101,12 +104,25 @@ internal sealed partial class FrameBuilder
         return index;
     }
 
-    private ref CachedImage GetImage(ImageSource source) => ref _images[source switch
+    private ref CachedImage GetImage(ImageSource source) => ref _images[GetDrawable(source) switch
     {
         Bitmap bitmap => _images.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: false),
         WritableBitmap bitmap => _images.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: true),
+        TextureImage texture => _images.GetTexture(texture),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     }];
+
+    // What stands for an image that this device cannot read.
+    private ImageSource GetDrawable(ImageSource source)
+    {
+        if (source is TextureImage texture && (texture.IsDisposed || texture.Texture.Device != _device))
+        {
+            return source.FallbackBitmap ?? throw (texture.IsDisposed
+                ? new ObjectDisposedException(nameof(TextureImage), $"The texture of an image is disposed, and there is no {nameof(TextureImage.Fallback)}.")
+                : new NotSupportedException($"The texture of an image belongs to another device, and there is no {nameof(TextureImage.Fallback)}."));
+        }
+        return source;
+    }
 
     private static GpuPaint AsPaint(in GpuImage image) => Unsafe.BitCast<GpuImage, GpuPaint>(image);
 

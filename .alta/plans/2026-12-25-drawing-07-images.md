@@ -44,9 +44,9 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. The codecs need pl
 - [x] JPEG: baseline and progressive, all usual subsampling, restart intervals, gray, YCbCr, RGB, CMYK as Adobe writes it. Smooth upsampling of colors. Decoding at a smaller size. Writing baseline with a quality.
 - [x] Limits and damaged files: a fuzzing test with random changes to valid files finds no crash, no hang and no large allocation.
 - [x] `IBitmapCodec` and the choice of the codec by the first bytes.
-- [ ] Images on the GPU: upload without stopping a frame, mipmaps, small images in an atlas, large ones on their own, textures in one array so that many images need few draws. The number of textures per draw comes from the limits of the device (plan 3), and a device with few is tested. The shader writes `nonuniformEXT` around the index and around the `sampler2D`, and the array is no longer than needed: each texture in it costs about 7 ns per pass. A budget, with the rule of plan 4 for places that a recording still needs.
-- [ ] Filters: nearest, linear, linear with mipmaps, and a bicubic filter for enlarging. `DrawImage` with source and destination rectangles, images split in nine parts, `ImagePaint` for any shape. `ImagePaint` uses the base for paints that plan 8 builds first. Until that is merged, work on the upload, the mipmaps and the atlas.
-- [ ] A texture of the application (`XenoAtom.Graphics.Texture`) as an image source, for video or a 3D view, made by `XenoAtom.Drawing.Vulkan`. The docs say who owns it, when it may change, and what happens when the device is lost. The CPU renderer refuses it, unless it comes with a bitmap to use instead.
+- [x] Images on the GPU: upload without stopping a frame, mipmaps, small images in an atlas, large ones on their own, textures in one array so that many images need few draws. The number of textures per draw comes from the limits of the device (plan 3), and a device with few is tested. The shader writes `nonuniformEXT` around the index and around the `sampler2D`, and the array is no longer than needed: each texture in it costs about 7 ns per pass. A budget, with the rule of plan 4 for places that a recording still needs.
+- [x] Filters: nearest, linear, linear with mipmaps, and a bicubic filter for enlarging. `DrawImage` with source and destination rectangles, images split in nine parts, `ImagePaint` for any shape, on the base for paints of plan 8.
+- [x] A texture of the application (`XenoAtom.Graphics.Texture`) as an image source, for video or a 3D view, made by `XenoAtom.Drawing.Vulkan`. The docs say who owns it, when it may change, and what happens when the device is lost. The CPU renderer refuses it, unless it comes with a bitmap to use instead.
 - [x] Benchmarks of the codecs against SkiaSharp and ImageSharp: numbers in this plan. The target is no more than twice the time of libjpeg-turbo in SkiaSharp.
 - [x] `doc/images.md` for bitmaps, codecs and colors.
 - [ ] `doc/images.md` for the drawing of images, and its review.
@@ -162,7 +162,23 @@ The second part is images on the GPU. `ImageCache` decides which image is in whi
 
 "Processor" is one thread with the vectors of the library, "driver" converts on the processor and lets `vkCmdBlitImage` make the levels.
 
-Still to do in this step: the array of textures, and its test on a device with few of them. Both come with the drawing.
+### Drawing
+
+An image is one of the paints of plan 8: `GpuImage` has the 64 bytes of a `GpuPaint` and a place in the same buffer. So `DrawImage` is a rectangle with a paint, and `ImagePaint` works in every shape and stroke.
+
+| Decision | Reason |
+| :--- | :--- |
+| `default(ImageOptions)` is the whole image, with an opacity of 1 and `LinearMipmap` | It is what almost everybody wants |
+| The nine parts are one shape. The shader finds the part of each pixel | Nine rectangles would have seams, where the edges of two lie in one pixel. It takes 10 paints |
+| `ImageOptions.Scale` says how many pixels are in a unit in the corners | An image for a display with a scale of 2 has corners with twice the pixels |
+| The shader clamps to the pixels that a level may read. A pixel of a smaller level that has a part of a neighbor is not among them | No gutters, and a source rectangle never shows what is beside it. When a level has no such pixel, the one before is used |
+| `Clamp` uses the filter of the hardware. `Repeat`, `Mirror`, `None` and `Cubic` read the pixels one by one | An image in a shared texture cannot use the modes of a sampler |
+| `Cubic` is the curve of Catmull and Rom, and `LinearMipmap` when the image gets smaller | It goes through the pixels, so an image with its own size does not change |
+| Frames with paints have shaders of their own, with the array of textures. Frames with colors only keep theirs | Reading an array needs a feature of the device, and nobody else should pay for it |
+| The array has at most 256 textures, or what the device allows. A frame with more is drawn with several draw calls, and a device without an index for each pixel has an array of one | Tests draw the same picture with arrays of 1, 2, 3 and 7, and on a device without the features |
+| `TextureImage` in `XenoAtom.Drawing.Vulkan` is a texture of the application. A renderer that cannot read it draws its `Fallback`, or throws before it records anything | A disposed texture or one of another device is a fault of the program, not of the content |
+
+**Tests.** `ExactImage` computes the color of each pixel with `double`, straight from the definitions. 1,360 random images, in all formats, filters and tile modes, with turned and scaled matrices, source rectangles and nine parts, are within 0.009 in linear light. Of that, 0.0045 is the rounding of a stored number, and the rest is the filter of the hardware, whose shares have 8 bits. An image with its own size keeps all its bytes.
 
 ## Not in this plan
 

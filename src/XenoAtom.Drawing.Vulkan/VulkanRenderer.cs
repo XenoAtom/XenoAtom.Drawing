@@ -82,7 +82,7 @@ public sealed class VulkanRenderer : IDisposable
         _images = new((int)device.Adapter.Limits.MaxTextureSize);
         _imageStore = new(device);
         _imageArray = new(device, _noAtlas, maxTextures);
-        _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures);
+        _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures, device);
         _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
         _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
         _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
@@ -128,11 +128,15 @@ public sealed class VulkanRenderer : IDisposable
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
+    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
+    /// <see cref="TextureImage"/> with this target.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
-    /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
+    /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The renderer or an argument is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
+    /// </exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -147,11 +151,15 @@ public sealed class VulkanRenderer : IDisposable
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported.
+    /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
+    /// <see cref="TextureImage"/> with this target.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
-    /// <exception cref="ObjectDisposedException">The renderer or an argument is disposed.</exception>
+    /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The renderer or an argument is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
+    /// </exception>
     public void Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
@@ -253,6 +261,7 @@ public sealed class VulkanRenderer : IDisposable
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _frame.CompleteImages();
+        ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
         if (_frame.Draws.Count > 0)
         {
@@ -274,6 +283,17 @@ public sealed class VulkanRenderer : IDisposable
         _hasFailed = false;
 
         void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped);
+    }
+
+    private void ThrowIfTargetIsAnImage(Framebuffer framebuffer)
+    {
+        foreach (var page in _frame.Images.Pages)
+        {
+            if (page.ApplicationTexture is { } texture && texture == framebuffer.ColorTargets[0].Target)
+            {
+                throw new ArgumentException("The picture shows the texture into which it is drawn.", nameof(framebuffer));
+            }
+        }
     }
 
     // Before a frame, while no instance of it has the place of an edge.

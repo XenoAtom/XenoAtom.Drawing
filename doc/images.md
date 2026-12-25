@@ -164,6 +164,8 @@ A `Picture` never changes, but the pixels of a `WritableBitmap` in it can. They 
 
 A renderer reads the bitmap in `Render`. It waits while another thread writes. If the thread that calls it still reads or writes the bitmap itself, it throws an `InvalidOperationException`.
 
+Pixels that the GPU makes, such as a 3D view, need no bitmap: see [Textures of the application](vulkan.md#textures-of-the-application).
+
 ### What draws nothing
 
 - A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.

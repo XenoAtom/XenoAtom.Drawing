@@ -63,6 +63,33 @@ If a frame has many new paths, threads of the thread pool help to cut them.
 
 One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
 
+## Textures of the application
+
+A `TextureImage` is a texture of the application as an image, for a 3D view, a video, or a picture that was drawn into a texture. It works everywhere where a `Bitmap` does:
+
+```csharp
+var view = new TextureImage(sceneTexture, BitmapAlpha.Opaque);
+recorder.DrawImage(view, new RectF64(0, 0, 640, 360));
+recorder.FillEllipse(new RectF64(660, 0, 860, 200), new ImagePaint(view));
+
+// For each frame, with the same picture
+commands.Begin();
+DrawScene(commands, sceneFramebuffer);
+commands.SetFramebuffer(swapchain.Framebuffer);
+renderer.Render(commands, swapchain.Framebuffer, picture, options);
+```
+
+- **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
+- **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
+- **The alpha** is `Opaque`, or `Premultiplied` in linear light. This is what a renderer draws into a texture that was cleared to transparent.
+- **Smaller copies** for `LinearMipmap` are the levels of the texture. Call `CommandBuffer.GenerateMipmaps` after each change, or it looks as with `Linear`.
+- **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive. The `TextureImage` itself needs no disposal.
+- **A lost device** takes the texture with it. Create the texture and the `TextureImage` again on the new device, and record the pictures again.
+
+A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.
+
+The texture is 2D and has `TextureUsage.Sampled` and one sample per pixel. Its format has red, green and blue: 8 bits, `R10_G10_B10_A2_UNorm`, `R5_G6_B5_UNorm`, `R16_G16_B16_A16_Float`, `R11_G11_B10_Float`, or compressed with BC1, BC2, BC3 or BC7.
+
 ## Colors and formats
 
 Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, take `new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }`. Thin dark text and lines on a white ground look lighter in linear light, and bright ones on a dark ground stronger.
@@ -93,7 +120,7 @@ Two shapes that share an edge are blended one after the other, as in every rende
 
 ## Limits
 
-Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
+Shapes and numbers never make `Render` throw. Only an image that is not there does: a [texture of the application](#textures-of-the-application), or a `WritableBitmap` that the same thread is writing. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has some limits of its own:
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. The ones that nobody sees count too.

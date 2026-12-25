@@ -6,15 +6,17 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Collections;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>Turns the commands of a picture into what the shaders read. It knows no object of the GPU.</summary>
+/// <summary>Turns the commands of a picture into what the shaders read. It creates no object of the GPU.</summary>
 /// <param name="cache">What makes the tiles and keeps them.</param>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer. What does not fit is not drawn.</param>
 /// <param name="images">What has the places of the images, or null for a frame builder without a renderer.</param>
 /// <param name="maxTextures">How many textures a shader can read.</param>
-internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize, ImageCache? images = null, int maxTextures = 1)
+/// <param name="device">Whose textures the application can draw, or null for none.</param>
+internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize, ImageCache? images = null, int maxTextures = 1, GraphicsDevice? device = null)
 {
     /// <summary>What every device offers at least for <c>maxBufferSize</c>.</summary>
     public const uint MinBufferSize = 1 << 27;

@@ -63,7 +63,7 @@ internal sealed class ImageArray : IDisposable
         _resources.Add(_sampler);
         foreach (var page in CollectionsMarshal.AsSpan(images.Pages).Slice(batch.FirstPage, batch.PageCount))
         {
-            _resources.Add(page.Texture!.View);
+            _resources.Add(page.Resource);
         }
         if (batch.PageCount == 0)
         {
