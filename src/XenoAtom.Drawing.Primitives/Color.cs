@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
@@ -120,7 +119,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <remarks>The colors are the same as from the conversion of one color.</remarks>
     public static void FromSrgb(ReadOnlySpan<ColorRgba8> colors, Span<Color> result)
     {
-        CheckResult(MemoryMarshal.AsBytes(colors), colors.Length, MemoryMarshal.AsBytes(result), result.Length);
+        SpanHelper.CheckResult(colors, result);
         SrgbKernels.Decode(colors, result);
     }
 
@@ -131,7 +130,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <remarks>The colors are the same as from the conversion of one color: numbers outside of 0 to 1 are clipped, and <c>NaN</c> becomes 0.</remarks>
     public static void ToSrgb(ReadOnlySpan<Color> colors, Span<ColorRgba8> result)
     {
-        CheckResult(MemoryMarshal.AsBytes(colors), colors.Length, MemoryMarshal.AsBytes(result), result.Length);
+        SpanHelper.CheckResult(colors, result);
         SrgbKernels.Encode(colors, result);
     }
 
@@ -214,7 +213,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
     public static Color FromOklch(float lightness, float chroma, float hue, float alpha)
     {
-        var (sin, cos) = Math.SinCos(double.DegreesToRadians(hue));
+        var (sin, cos) = Math.SinCos(double.DegreesToRadians(hue % 360));
         return FromValues(ColorSpaces.FromOklab(lightness, chroma * cos, chroma * sin), alpha);
     }
 
@@ -285,7 +284,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The color. With finite numbers, it is exact at both ends, and when both colors are equal.</returns>
+    /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
     /// <remarks>
     /// A color counts as much as its alpha, as if the premultiplied colors were interpolated. So the way from a color to
     /// <see cref="Colors.Transparent"/> only changes the alpha, and does not become darker.
@@ -302,7 +301,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
     /// <param name="interpolation">The space in which the way is a straight line.</param>
-    /// <returns>The color. With finite numbers, it is exact at both ends, and when both colors are equal.</returns>
+    /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="interpolation"/> is not a value of the enumeration.</exception>
     /// <remarks>A color counts as much as its alpha, as in <see cref="Lerp(Color, Color, float)"/>, which is much faster than the other spaces.</remarks>
     public static Color Lerp(Color from, Color to, float amount, ColorInterpolation interpolation)
@@ -447,18 +446,6 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         return format.IsEmpty && color == value
             ? ColorText.TryFormatHex(color, destination, out charsWritten, isUpper: false)
             : ColorText.TryFormatLinear(value, destination, out charsWritten, format);
-    }
-
-    private static void CheckResult(ReadOnlySpan<byte> colors, int count, ReadOnlySpan<byte> result, int resultCount)
-    {
-        if (resultCount < count)
-        {
-            throw new ArgumentException("The result is shorter than the colors.", nameof(result));
-        }
-        if (colors.Overlaps(result))
-        {
-            throw new ArgumentException("The result overlaps with the colors.", nameof(result));
-        }
     }
 
     private static Color FromValues((double R, double G, double B) values, float alpha) => new(Vector128.Create((float)values.R, (float)values.G, (float)values.B, alpha));

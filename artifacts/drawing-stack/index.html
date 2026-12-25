@@ -38,7 +38,7 @@
 <header class="top">
   <h1>A drawing stack for XenoAtom</h1>
   <p class="lede">Primitives, a vector renderer, text and images for .NET, as the base of a later GUI. The CPU prepares only the geometry that changed, and the GPU does all the work per pixel with ordinary shaders. By the end of 2026 the field has converged on this design.</p>
-  <p class="meta">Design of 25 December 2026. The decisions are taken, the implementation has not started. The research behind it was done twice, by two models that did not know of each other, and both results are part of this page.</p>
+  <p class="meta">Design of 25 December 2026. The decisions are taken and the implementation has begun: the <a href="#plans">plans</a> say what is done. The research behind it was done twice, by two models that did not know of each other, and both results are part of this page.</p>
 
   <div class="kpis" role="list" aria-label="Key numbers">
     <div class="kpi" role="listitem"><div class="v">3 engines</div><div class="l">Vello, Skia and Firefox now make tiles on the CPU and draw them on the GPU without compute shaders</div><div class="s">Source code and bug trackers</div></div>
@@ -223,14 +223,14 @@
 
 <section id="gpu">
   <h2>GPU interface and shaders</h2>
-  <p class="sub">XenoAtom.Graphics has nearly everything. Version 1.1 adds what a 2D renderer still lacks.</p>
+  <p class="sub">XenoAtom.Graphics had nearly everything. Version 1.1, made for this project, has the rest.</p>
   <div class="tablewrap"><table class=""><thead><tr><th></th><th>XenoAtom.Graphics</th><th>WebGPU (Dawn, wgpu)</th></tr></thead><tbody><tr><td>Shaders</td><td>GLSL to SPIR-V at build time</td><td>WGSL, translated on the user's machine</td></tr><tr><td>Native code to ship</td><td>None</td><td>One library per platform</td></tr><tr><td>Windows, Linux, Melody</td><td>Yes</td><td>Yes, one more layer</td></tr><tr><td>macOS</td><td>Without a window, through KosmicKrisp</td><td>Yes</td></tr><tr><td>Browser</td><td>No</td><td>Yes</td></tr><tr><td>Who decides</td><td>This project</td><td>Browser vendors</td></tr></tbody></table></div>
   <div class="grid3">
     <div class="box"><b>Two sources</b><p>LCD text has a coverage for each color channel. The fragment shader gives a color and three alphas, and the hardware blends with both.</p></div>
     <div class="box"><b>Arrays of textures</b><p>A page with hundreds of icons and photos becomes a few draws instead of hundreds.</p></div>
     <div class="box"><b>sRGB views</b><p>Window systems and Melody give images without the sRGB format. A view of the same memory with that format makes the hardware blend in linear light.</p></div>
-    <div class="box"><b>Age of an image</b><p>A swapchain rotates its images, and today nothing says which frame one holds. To redraw only what changed, the renderer has to know.</p></div>
-    <div class="box"><b>Developed on a Mac</b><p>KosmicKrisp is a conformant Vulkan driver on top of Metal. 743 of the 783 tests of XenoAtom.Graphics pass on it, and the 21 that fail need a surface that it does not have.</p></div>
+    <div class="box"><b>Age of an image</b><p>A swapchain rotates its images. To redraw only what changed, the renderer has to know which frame an image still holds, and <code>Swapchain.ImageAge</code> says it.</p></div>
+    <div class="box"><b>Developed on a Mac</b><p>KosmicKrisp is a conformant Vulkan driver on top of Metal. 838 of the 908 tests of XenoAtom.Graphics 1.1 pass on it. The other 70 are skipped, because they need something that it does not have.</p></div>
     <div class="box"><b>GLSL</b><p>glslang deprecated its HLSL front end in April 2026 and will remove it. The CI runs all shaders on Lavapipe, with the validation layers.</p></div>
   </div>
 </section>
@@ -284,9 +284,9 @@ public sealed class Animation&lt;T, TInterpolator&gt; where TInterpolator : stru
   <p class="sub">Ten plans, each with a check at its end that can fail. They are in the folder <code>.alta/plans/</code> of the repository. Plans in the same phase are built at the same time.</p>
   <ol class="phases">
     <li><h3>Foundations</h3><div>
-      <div class="plan"><b>1</b><b>Values</b><p>Points, rectangles, matrices and colors that stay in registers. A test reads their machine code.</p></div>
-      <div class="plan"><b>3</b><b>XenoAtom.Graphics 1.1</b><p>Two sources, arrays of textures, sRGB views, the age of an image.</p></div>
-      <div class="plan"><b>5</b><b>HarfBuzz binding</b><p>Generated in XenoAtom.Interop, like the one for Vulkan.</p></div></div></li>
+      <div class="plan"><b>1</b><b>Values</b><p>Points, rectangles, matrices and colors that stay in registers. A test reads their machine code. <b>Done.</b></p></div>
+      <div class="plan"><b>3</b><b>XenoAtom.Graphics 1.1</b><p>Two sources, arrays of textures, sRGB views, the age of an image. <b>Done:</b> 1.1.0 is on nuget.org.</p></div>
+      <div class="plan"><b>5</b><b>HarfBuzz binding</b><p>Generated in XenoAtom.Interop, like the one for Vulkan. <b>Done:</b> 1.0.0 is on nuget.org.</p></div></div></li>
     <li><h3>Geometry</h3><div>
       <div class="plan"><b>2</b><b>Paths</b><p>Paths, flattening, strokes, dashes and hit testing. A slow and exact reference judges them with random curves.</p></div>
       <div class="plan"><b>7</b><b>Images, the codecs</b><p>PNG and JPEG against the files of PngSuite, and against files that were damaged on purpose.</p></div></div></li>

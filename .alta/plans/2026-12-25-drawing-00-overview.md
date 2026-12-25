@@ -34,9 +34,9 @@ flowchart LR
 
 Each step is one plan. Tick it here when its own plan is `done`.
 
-- [ ] 1. [Values](2026-12-25-drawing-01-values.md): points, sizes, rectangles, matrices and colors that stay in registers.
+- [x] 1. [Values](2026-12-25-drawing-01-values.md): points, sizes, rectangles, matrices and colors that stay in registers.
 - [ ] 2. [Paths](2026-12-25-drawing-02-paths.md): paths, flattening, strokes, dashes, hit testing, and the exact reference that judges them.
-- [ ] 3. [XenoAtom.Graphics 1.1](2026-12-25-drawing-03-graphics.md): blending with two sources, arrays of textures, the age of a swapchain image, macOS as a place to develop.
+- [x] 3. [XenoAtom.Graphics 1.1](2026-12-25-drawing-03-graphics.md): blending with two sources, arrays of textures, the age of a swapchain image, macOS as a place to develop.
 - [ ] 4. [Renderer, first slice](2026-12-25-drawing-04-renderer.md): recording, tiles, formula shapes, data that stays on the GPU. **It decides whether the architecture stands.**
 - [x] 5. [HarfBuzz binding](2026-12-25-drawing-05-harfbuzz.md) in XenoAtom.Interop.
 - [ ] 6. [Text](2026-12-25-drawing-06-text.md): fonts, shaping, paragraphs, glyph atlas, LCD text, color glyphs.
@@ -56,6 +56,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | GPU | Vulkan 1.3 through XenoAtom.Graphics, on modern GPUs first. No other GPU interface. On macOS, the driver KosmicKrisp translates to Metal; there is no window support for macOS |
 | Blending | **In linear light**, because it is accurate. Blending of encoded sRGB values is an option, for content made for the web |
 | LCD text | Supported, with grayscale as the fallback |
+| Internal collections | `XenoAtom.Collections`, which has no dependency itself. `AGENTS.md` says how to use it |
 | HarfBuzz | A native library is fine. The binding belongs to XenoAtom.Interop |
 | GUI | Later, not in these plans |
 
@@ -63,7 +64,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 
 | Package | Contains | Needs |
 | :--- | :--- | :--- |
-| `XenoAtom.Drawing.Primitives` | Values, colors, paths, strokes, hit testing, SVG path syntax, the `GlyphRun` contract | Nothing |
+| `XenoAtom.Drawing.Primitives` | Values, colors, paths, strokes, hit testing, SVG path syntax, the `GlyphRun` contract | XenoAtom.Collections |
 | `XenoAtom.Drawing` | Recording, paints, clips, layers, effects, bitmaps and their codecs, tiles, CPU renderer | Primitives |
 | `XenoAtom.Drawing.Vulkan` | The main renderer | Drawing, XenoAtom.Graphics |
 | `XenoAtom.Drawing.Text` | Fonts, fallback, shaping, paragraphs | Primitives, XenoAtom.Interop.harfbuzz |
@@ -125,10 +126,9 @@ A plan is a design before the code exists. Improve details on your own, and writ
 
 ```sh
 export VULKAN_SDK=~/VulkanSDK/1.4.370.0/macOS
-export DYLD_LIBRARY_PATH=$VULKAN_SDK/lib
 export VK_DRIVER_FILES=$VULKAN_SDK/share/vulkan/icd.d/libkosmickrisp_icd.json
 export VK_LAYER_PATH=$VULKAN_SDK/share/vulkan/explicit_layer.d
 ```
 
-- XenoAtom.Graphics 1.0.0 runs there with the validation layers: 743 of its 783 tests pass, 19 are skipped, and the other 21 need `VK_EXT_headless_surface`, which KosmicKrisp does not have.
+- XenoAtom.Graphics 1.1.0 finds the loader through `VULKAN_SDK`, and runs there with the validation layers. Of its 908 tests, 838 pass and 70 are skipped, because KosmicKrisp has no `VK_EXT_headless_surface`, or lacks another feature. `VK_DRIVER_FILES` is needed: an old MoltenVK is installed for the whole system.
 - The prototype is in `~/code/Stackrift/XenoUI`, the research in `/Users/xoofx/code/XenoAtom/XenoAtom.Drawing/tmp/vector-libraries/` (not in git). Read both, change neither.

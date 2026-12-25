@@ -7,7 +7,7 @@ summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and k
 
 # Drawing 4: the renderer, first slice
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan creates `src/XenoAtom.Drawing/` and `src/XenoAtom.Drawing.Vulkan/`. It needs plans 1, 2 and 3 (the package of XenoAtom.Graphics 1.1, or a local build until it is published).
+Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan creates `src/XenoAtom.Drawing/` and `src/XenoAtom.Drawing.Vulkan/`. It needs plans 1, 2 and 3 (XenoAtom.Graphics 1.1.0 from nuget.org).
 
 It is narrow and complete: few features, but recording, tiles, shaders, reuse, tests and measurements all exist at the end. Plans 6, 7 and 8 add to this without changing its shape.
 

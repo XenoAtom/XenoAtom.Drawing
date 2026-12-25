@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
@@ -101,6 +102,10 @@ public sealed class PointKernelTests
         Assert.AreEqual("result", Assert.ThrowsExactly<ArgumentException>(() => matrix.Transform(points, new PointF32[9])).ParamName);
         Assert.AreEqual("result", Assert.ThrowsExactly<ArgumentException>(() => matrix.Transform(points.AsSpan(0, 5), points.AsSpan(1))).ParamName);
         Assert.ThrowsExactly<ArgumentException>(() => matrix.Transform(points.AsSpan(1, 5), points));
+
+        // The first results would be written over points that are not read yet.
+        Assert.AreEqual("result", Assert.ThrowsExactly<ArgumentException>(() => matrix.Transform(points.AsSpan(0, 6), MemoryMarshal.Cast<PointF64, PointF32>(points.AsSpan(4)))).ParamName);
+        matrix.Transform(points.AsSpan(0, 6), MemoryMarshal.Cast<PointF64, PointF32>(points.AsSpan(6)));
 
         // Side by side is no overlap, and neither is nothing.
         matrix.Transform(points.AsSpan(0, 5), points.AsSpan(5));

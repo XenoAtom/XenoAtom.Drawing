@@ -13,9 +13,14 @@
     <File Path="global.json" />
     <File Path="Library.props" />
   </Folder>
+  <Folder Name="/eng/">
+    <Project Path="../eng/unicode/UnicodeGenerator.csproj" />
+  </Folder>
   <Project Path="XenoAtom.Drawing.Benchmarks/XenoAtom.Drawing.Benchmarks.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.MachineCode/XenoAtom.Drawing.Primitives.MachineCode.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.Tests/XenoAtom.Drawing.Primitives.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives/XenoAtom.Drawing.Primitives.csproj" />
   <Project Path="XenoAtom.Drawing.Testing/XenoAtom.Drawing.Testing.csproj" />
+  <Project Path="XenoAtom.Drawing.Text.Tests/XenoAtom.Drawing.Text.Tests.csproj" />
+  <Project Path="XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" />
 </Solution>

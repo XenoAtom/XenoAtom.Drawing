@@ -1,6 +1,6 @@
 ---
 title: "Drawing 3: XenoAtom.Graphics 1.1"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: What the renderer needs from XenoAtom.Graphics - blending with two sources, arrays of textures, the age of a swapchain image, sRGB views of swapchain images - and macOS as a place to develop. Then a release.
 ---
@@ -36,7 +36,7 @@ Look for more while you know the code: does anything in the presets, formats or 
 - [x] Age of a swapchain image, also with the headless surface on Lavapipe, with images that come back in another order.
 - [x] The end of a recording, with a recording that is never submitted.
 - [x] Guide (`doc/readme.md`) and readme. Review.
-- [ ] The orchestrator merges, waits for the CI, and publishes 1.1.0.
+- [x] Merged, and published as 1.1.0. The package works in a new project on macOS, and finds the loader without `DYLD_LIBRARY_PATH`.
 
 ## Results
 

@@ -132,6 +132,9 @@ public sealed class TextTests
         }
 
         // A format that gives more characters than the buffer of the implementation has.
-        Assert.AreEqual(value.ToString("F2", null).Split(", ").Length, value.ToString("F99", null).Split(", ").Length);
+        var longText = value.ToString("F99", null);
+        buffer = new char[longText.Length];
+        Assert.IsTrue(value.TryFormat(buffer, out written, "F99", null));
+        Assert.AreEqual(longText, new string(buffer, 0, written));
     }
 }

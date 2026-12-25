@@ -21,8 +21,9 @@ jobs:
       - name: "Build, Test, Pack and Publish"
         uses: xoofx/.github/.github/actions/dotnet-releaser-action@main
 
-  # The values must stay in registers with every calling convention: x64 of Windows, x64 of Linux, and ARM64.
-  values:
+  # All libraries on each system. The values of the primitives must stay in registers with every calling convention: x64 of Windows, x64 of
+  # Linux, and ARM64.
+  test:
     permissions:
       contents: read
     strategy:
@@ -42,16 +43,16 @@ jobs:
         with:
           global-json-file: src/global.json
       - name: Test
-        run: dotnet test -c Release XenoAtom.Drawing.Primitives.Tests
+        run: dotnet test -c Release
       # The results must be the same without vectors, and without the wider ones. The machine code is another one then.
       # They also run when the first step fails: which ones fail tells where to look.
       - name: Test without SIMD
         if: ${{ !cancelled() }}
-        run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
+        run: dotnet test -c Release --no-build --filter "FullyQualifiedName!~MachineCodeTests"
         env:
           DOTNET_EnableHWIntrinsic: 0
       - name: Test without AVX2
         if: ${{ !cancelled() }}
-        run: dotnet test -c Release --no-build XenoAtom.Drawing.Primitives.Tests --filter "FullyQualifiedName!~MachineCodeTests"
+        run: dotnet test -c Release --no-build --filter "FullyQualifiedName!~MachineCodeTests"
         env:
           DOTNET_EnableAVX2: 0

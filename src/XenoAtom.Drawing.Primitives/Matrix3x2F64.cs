@@ -213,7 +213,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The matrix. With finite numbers, it is exact at both ends, and when both matrices are equal.</returns>
+    /// <returns>The matrix. If the numbers and their difference are finite, it is exact at both ends, and when both matrices are equal.</returns>
     /// <remarks>
     /// Every point moves in a straight line. That is right for translations and scales. A rotation shrinks on its way: interpolate the
     /// angle instead.
@@ -246,22 +246,20 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// </param>
     /// <remarks>
     /// Finite points give exactly what <see cref="Transform(PointF64)"/> gives for each one. A coordinate that is infinite can make the other
-    /// one <c>NaN</c>, except if this matrix only scales and moves.
+    /// one <c>NaN</c>, except if this matrix only scales and moves. The sign of a zero can differ if this matrix moves by -0.
     /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="result"/> is too short, or overlaps with <paramref name="points"/> but does not start with it.</exception>
     public void Transform(ReadOnlySpan<PointF64> points, Span<PointF64> result)
     {
         if (result.Length < points.Length)
         {
-            ThrowTooShort();
+            SpanHelper.ThrowTooShort();
         }
         if (points.Overlaps(result, out var offset) && offset != 0)
         {
-            ThrowOverlap();
+            SpanHelper.ThrowOverlap();
         }
         PointKernels.Transform(this, points, result);
-
-        static void ThrowOverlap() => throw new ArgumentException("The result overlaps with the points, but does not start at the same one.", nameof(result));
     }
 
     /// <summary>Transforms many points and converts them to <see cref="float"/>, as a renderer needs them.</summary>
@@ -271,13 +269,10 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// Everything is computed with <see cref="double"/> and rounded once at the end. Finite points give exactly what
     /// <see cref="Transform(PointF64)"/> and a conversion give for each one.
     /// </remarks>
-    /// <exception cref="ArgumentException"><paramref name="result"/> is too short.</exception>
+    /// <exception cref="ArgumentException"><paramref name="result"/> is too short, or overlaps with <paramref name="points"/>.</exception>
     public void Transform(ReadOnlySpan<PointF64> points, Span<PointF32> result)
     {
-        if (result.Length < points.Length)
-        {
-            ThrowTooShort();
-        }
+        SpanHelper.CheckResult(points, result);
         PointKernels.Transform(this, points, result);
     }
 
@@ -315,7 +310,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <param name="result">The inverse matrix, or the default value if there is none.</param>
     /// <returns>
     /// <c>false</c> if the matrix makes a line or a point of the plane, or comes so close to it that rounding errors would decide the
-    /// result, or if a number is not finite. The size alone never matters: a tiny scale has an inverse.
+    /// result, or if a number of the matrix or of its inverse is not finite. A tiny scale has an inverse, as long as <see cref="double"/> can hold it.
     /// </returns>
     public bool TryInvert(out Matrix3x2F64 result)
     {
@@ -323,6 +318,13 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         Matrix3x2F64 inverse;
         if (m12 == 0 && m21 == 0)
         {
+            // The reciprocal of an infinite scale is finite, but it does not take anything back.
+            if (double.IsInfinity(m11) || double.IsInfinity(m22))
+            {
+                result = default;
+                return false;
+            }
+
             // A division by zero gives an infinite number, which is refused below.
             inverse = new(1 / m11, 0, 0, 1 / m22, 0 - M31 / m11, 0 - M32 / m22);
         }
@@ -460,8 +462,6 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
         }
         return Math.SinCos(radians);
     }
-
-    private static void ThrowTooShort() => throw new ArgumentException("The result has less space than there are points.", "result");
 
     // Everything that is not the bounds of finite numbers. Here, 0 times an infinite edge is 0: a direction that does not count.
     private static RectF64 TransformSpecialBounds(Matrix3x2F64 matrix, RectF64 rect)
