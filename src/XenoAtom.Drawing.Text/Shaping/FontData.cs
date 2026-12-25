@@ -1,0 +1,99 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Buffers;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using static XenoAtom.Interop.harfbuzz;
+
+namespace XenoAtom.Drawing.Text.Shaping;
+
+/// <summary>Gives the bytes of a font to HarfBuzz without a copy. They stay in place until HarfBuzz releases them.</summary>
+internal static unsafe class FontData
+{
+    /// <summary>Creates a blob for bytes that the caller does not change any more.</summary>
+    /// <exception cref="InvalidDataException">The data is too large.</exception>
+    public static hb_blob_t Create(ReadOnlyMemory<byte> data)
+    {
+        var memory = new PinnedMemory(data);
+        return Create((byte*)memory.Handle.Pointer, data.Length, memory);
+    }
+
+    /// <summary>Creates a blob for a file, which is mapped into the memory: only what is used is read.</summary>
+    /// <exception cref="InvalidDataException">The file is empty or too large.</exception>
+    public static hb_blob_t Create(string path)
+    {
+        var file = new MappedFile(path);
+        return Create(file.Pointer, file.Length, file);
+    }
+
+    private static hb_blob_t Create(byte* data, long length, IDisposable owner)
+    {
+        if (length > int.MaxValue)
+        {
+            owner.Dispose();
+            throw new InvalidDataException("A font cannot have more than 2 GB.");
+        }
+
+        // HarfBuzz calls Release in any case, also when it cannot create the blob.
+        var handle = new GCHandle<IDisposable>(owner);
+        return hb_blob_create(data, (uint)length, hb_memory_mode_t.HB_MEMORY_MODE_READONLY,
+            (void*)GCHandle<IDisposable>.ToIntPtr(handle), new hb_destroy_func_t(&Release));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Release(void* state)
+    {
+        try
+        {
+            using var handle = GCHandle<IDisposable>.FromIntPtr((nint)state);
+            handle.Target.Dispose();
+        }
+        catch
+        {
+            // The memory of the caller can come from a class of its own. No exception may go through native code.
+        }
+    }
+
+    private sealed class PinnedMemory(ReadOnlyMemory<byte> data) : IDisposable
+    {
+        public MemoryHandle Handle = data.Pin();
+
+        public void Dispose() => Handle.Dispose();
+    }
+
+    private sealed class MappedFile : IDisposable
+    {
+        private readonly MemoryMappedViewAccessor _view;
+
+        public MappedFile(string path)
+        {
+            // Without HarfBuzz, whose own function for files takes the name in the code page of the process on Windows.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 0);
+            Length = stream.Length;
+            if (Length == 0)
+            {
+                throw new InvalidDataException($"The file '{path}' is empty.");
+            }
+
+            // The view stays when the file is closed.
+            using var file = MemoryMappedFile.CreateFromFile(stream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
+            _view = file.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+            byte* pointer = null;
+            _view.SafeMemoryMappedViewHandle.AcquirePointer(ref pointer);
+            Pointer = pointer + _view.PointerOffset;
+        }
+
+        public byte* Pointer { get; }
+
+        public long Length { get; }
+
+        public void Dispose()
+        {
+            _view.SafeMemoryMappedViewHandle.ReleasePointer();
+            _view.Dispose();
+        }
+    }
+}

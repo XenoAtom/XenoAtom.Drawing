@@ -1,0 +1,314 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Text.Shaping;
+using static XenoAtom.Interop.harfbuzz;
+
+namespace XenoAtom.Drawing.Text;
+
+/// <summary>A font of a file, a stream or memory, without a size: its names, its style, its characters and its axes.</summary>
+/// <remarks>
+/// <para>
+/// It reads fonts of the formats TrueType and OpenType (<c>.ttf</c>, <c>.otf</c>), and collections of them (<c>.ttc</c>, <c>.otc</c>). It does
+/// not read the fonts of web pages (<c>.woff</c>, <c>.woff2</c>).
+/// </para>
+/// <para>
+/// A face does not change, and several threads can use it. Load a font once and share it: two faces of the same file are different ones, and
+/// each has caches of its own. The garbage collector frees it together with its memory.
+/// </para>
+/// </remarks>
+/// <seealso cref="Font"/>
+[DebuggerDisplay("{FullName,nq}")]
+public sealed unsafe class FontFace
+{
+    private static readonly OpenTypeTag s_opticalSize = new("opsz");
+    private static readonly OpenTypeTag s_tracking = new("trak");
+
+    private readonly hb_face_t _face;
+    private readonly FontAxis[] _axes;
+    private readonly bool _hasTracking;
+    private readonly FontInstance _defaultInstance;
+    private readonly Dictionary<FontInstanceKey, WeakReference<FontInstance>> _instances = [];
+    private int _instancesToClean = 16;
+
+    private FontFace(hb_face_t face, int index, int count)
+    {
+        _face = face; // First: the finalizer frees it, also when something below fails.
+        FaceIndex = index;
+        FaceCount = count;
+        GlyphCount = (int)hb_face_get_glyph_count(face);
+        if (GlyphCount == 0)
+        {
+            throw new InvalidDataException("The font has no glyphs.");
+        }
+
+        UnitsPerEm = (int)hb_face_get_upem(face);
+        _axes = ReadAxes();
+        _hasTracking = HasTable(s_tracking);
+        hb_face_make_immutable(face);
+        _defaultInstance = GetInstance([], 0);
+    }
+
+    /// <summary>Frees the native part of the face.</summary>
+    ~FontFace() => hb_face_destroy(_face);
+
+    /// <summary>Loads the first font of a file.</summary>
+    /// <param name="path">The path of the file.</param>
+    /// <returns>The font.</returns>
+    /// <remarks>The file is mapped into the memory and must not change while the font is in use.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
+    /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
+    /// <exception cref="InvalidDataException">The file is not a font.</exception>
+    public static FontFace Load(string path) => Load(path, 0);
+
+    /// <summary>Loads a font of a file.</summary>
+    /// <param name="path">The path of the file.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for a file with one font.</param>
+    /// <returns>The font.</returns>
+    /// <remarks>The file is mapped into the memory and must not change while the font is in use.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the file has not so many fonts.</exception>
+    /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
+    /// <exception cref="InvalidDataException">The file is not a font.</exception>
+    public static FontFace Load(string path, int index)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        return Load(FontData.Create(path), index);
+    }
+
+    /// <summary>Loads the first font of a stream.</summary>
+    /// <param name="stream">The stream. It is read from its position to its end, and stays open.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
+    /// <exception cref="IOException">The stream cannot be read.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a font.</exception>
+    public static FontFace Load(Stream stream) => Load(stream, 0);
+
+    /// <summary>Loads a font of a stream.</summary>
+    /// <param name="stream">The stream. It is read from its position to its end, and stays open.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for a stream with one font.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the stream has not so many fonts.</exception>
+    /// <exception cref="IOException">The stream cannot be read.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a font.</exception>
+    public static FontFace Load(Stream stream, int index)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        var data = new MemoryStream();
+        stream.CopyTo(data);
+        return Load(data.GetBuffer().AsMemory(0, (int)data.Length), index);
+    }
+
+    /// <summary>Loads the first font of a piece of memory.</summary>
+    /// <param name="data">The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="InvalidDataException">The data is not a font.</exception>
+    public static FontFace Load(ReadOnlyMemory<byte> data) => Load(data, 0);
+
+    /// <summary>Loads a font of a piece of memory.</summary>
+    /// <param name="data">The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
+    /// <exception cref="InvalidDataException">The data is not a font.</exception>
+    public static FontFace Load(ReadOnlyMemory<byte> data, int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        return Load(FontData.Create(data), index);
+    }
+
+    private static FontFace Load(hb_blob_t blob, int index)
+    {
+        try
+        {
+            var count = (int)hb_face_count(blob);
+            if (count == 0)
+            {
+                throw new InvalidDataException("The data is not a font of the format TrueType or OpenType.");
+            }
+            if (index >= count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index), index, $"The data has only this number of fonts: {count}.");
+            }
+
+            return new FontFace(hb_face_create(blob, (uint)index), index, count);
+        }
+        finally
+        {
+            hb_blob_destroy(blob); // The face has a reference of its own.
+        }
+    }
+
+    /// <summary>Gets the place of the font in its file. It is 0 for a file that is not a collection.</summary>
+    public int FaceIndex { get; }
+
+    /// <summary>Gets how many fonts the file has. It is 1 for a file that is not a collection.</summary>
+    public int FaceCount { get; }
+
+    /// <summary>Gets the name of the family, such as <c>Noto Sans</c>, in English if the font has it. It is empty when the font has no name.</summary>
+    public string FamilyName => field ??= GetName(hb_ot_name_id_t.HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY, hb_ot_name_id_t.HB_OT_NAME_ID_FONT_FAMILY);
+
+    /// <summary>Gets the name of the font inside of its family, such as <c>Bold Italic</c>. It is empty when the font has no name.</summary>
+    public string StyleName => field ??= GetName(hb_ot_name_id_t.HB_OT_NAME_ID_TYPOGRAPHIC_SUBFAMILY, hb_ot_name_id_t.HB_OT_NAME_ID_FONT_SUBFAMILY);
+
+    /// <summary>Gets the name of the family and the style together, such as <c>Noto Sans Bold</c>. It is empty when the font has no name.</summary>
+    public string FullName => field ??= GetName(hb_ot_name_id_t.HB_OT_NAME_ID_FULL_NAME, hb_ot_name_id_t.HB_OT_NAME_ID_FONT_FAMILY);
+
+    /// <summary>Gets the name that PostScript and PDF use, such as <c>NotoSans-Bold</c>. It is empty when the font has no name.</summary>
+    public string PostScriptName => field ??= GetName(hb_ot_name_id_t.HB_OT_NAME_ID_POSTSCRIPT_NAME, hb_ot_name_id_t.HB_OT_NAME_ID_POSTSCRIPT_NAME);
+
+    /// <summary>Gets the weight, the slant and the width. For a variable font, these are the ones without a <see cref="FontVariation"/>.</summary>
+    public FontStyle Style => _defaultInstance.ReadStyle();
+
+    /// <summary>Gets the size of the square in which the glyphs are designed, usually 1000 or 2048.</summary>
+    public int UnitsPerEm { get; }
+
+    /// <summary>Gets the number of glyphs.</summary>
+    public int GlyphCount { get; }
+
+    /// <summary>Gets the axes of a variable font. Other fonts have none.</summary>
+    public ReadOnlySpan<FontAxis> Axes => _axes;
+
+    /// <summary>Tests whether the font has a glyph for a character.</summary>
+    /// <param name="codePoint">The character, as a code point of Unicode.</param>
+    /// <returns><see langword="true"/> if the font has a glyph. It is <see langword="false"/> for a number that is not a character.</returns>
+    /// <remarks>
+    /// What a reader takes for one character can be several ones, such as a letter with an accent or a family of emoji. A font that has
+    /// each of them can still not have a glyph for all together.
+    /// </remarks>
+    public bool HasCharacter(int codePoint) => _defaultInstance.HasCharacter(codePoint);
+
+    /// <summary>Returns <see cref="FullName"/>.</summary>
+    public override string ToString() => FullName;
+
+    /// <summary>Gets how many instances the face remembers, with those that nobody uses any more.</summary>
+    internal int InstanceCount => _instances.Count;
+
+    /// <summary>Gets the instance for a place on the axes. The same place gives the same instance while somebody uses it.</summary>
+    /// <param name="variations">The places that somebody chose. The last one of an axis counts.</param>
+    /// <param name="size">The size, which is also the place on the axis for the optical size, unless somebody chose another one.</param>
+    internal FontInstance GetInstance(ReadOnlySpan<FontVariation> variations, double size)
+    {
+        var coordinates = _axes.Length == 0 ? [] : new float[_axes.Length];
+        for (var i = 0; i < coordinates.Length; i++)
+        {
+            var axis = _axes[i];
+            var value = axis.Tag == s_opticalSize && size > 0 ? size : axis.Default;
+            foreach (var variation in variations)
+            {
+                if (variation.Tag == axis.Tag)
+                {
+                    value = variation.Value;
+                }
+            }
+            coordinates[i] = (float)Math.Clamp(value, axis.Minimum, axis.Maximum) + 0f; // -0 becomes 0
+        }
+
+        var key = new FontInstanceKey(coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0);
+        lock (_instances)
+        {
+            ref var reference = ref CollectionsMarshal.GetValueRefOrAddDefault(_instances, key, out _);
+            if (reference is null || !reference.TryGetTarget(out var instance))
+            {
+                instance = new FontInstance(this, _face, key);
+                reference = new WeakReference<FontInstance>(instance);
+                CleanInstances();
+            }
+            GC.KeepAlive(this);
+            return instance;
+        }
+    }
+
+    /// <summary>Removes the instances that nobody uses any more, each time that the number has doubled.</summary>
+    private void CleanInstances()
+    {
+        if (_instances.Count < _instancesToClean)
+        {
+            return;
+        }
+
+        foreach (var (key, reference) in _instances)
+        {
+            if (!reference.TryGetTarget(out _))
+            {
+                _instances.Remove(key);
+            }
+        }
+        _instancesToClean = Math.Max(16, _instances.Count * 2);
+    }
+
+    private FontAxis[] ReadAxes()
+    {
+        var count = hb_ot_var_get_axis_count(_face);
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var infos = new hb_ot_var_axis_info_t[count];
+        hb_ot_var_get_axis_infos(_face, 0, out count, infos);
+        var axes = new FontAxis[count];
+        for (var i = 0; i < axes.Length; i++)
+        {
+            ref readonly var info = ref infos[i];
+            var isHidden = (info.flags & hb_ot_var_axis_flags_t.HB_OT_VAR_AXIS_FLAG_HIDDEN) != 0;
+            axes[i] = new FontAxis(new OpenTypeTag(info.tag), GetName(info.name_id, info.name_id), info.min_value, info.default_value, info.max_value, isHidden);
+        }
+        return axes;
+    }
+
+    private bool HasTable(OpenTypeTag tag)
+    {
+        var table = hb_face_reference_table(_face, tag.Value);
+        var hasTable = hb_blob_get_length(table) > 0;
+        hb_blob_destroy(table);
+        return hasTable;
+    }
+
+    /// <summary>Reads a name in English, or in the first language that the font has.</summary>
+    private string GetName(hb_ot_name_id_t id, hb_ot_name_id_t otherId)
+    {
+        var name = GetName(id, default(hb_language_t));
+        if (name.Length == 0 && otherId != id)
+        {
+            name = GetName(otherId, default(hb_language_t));
+        }
+        if (name.Length == 0)
+        {
+            foreach (var entry in hb_ot_name_list_names(_face))
+            {
+                if (entry.name_id == id || entry.name_id == otherId)
+                {
+                    name = GetName(entry.name_id, entry.language);
+                    if (name.Length > 0)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        GC.KeepAlive(this);
+        return name;
+    }
+
+    private string GetName(hb_ot_name_id_t id, hb_language_t language)
+    {
+        var length = (int)hb_ot_name_get_utf16(_face, id, language, null, null);
+        if (length == 0)
+        {
+            return "";
+        }
+
+        var text = new char[length + 1]; // HarfBuzz adds a zero.
+        hb_ot_name_get_utf16(_face, id, language, out var written, text);
+        return new string(text, 0, (int)written);
+    }
+}
