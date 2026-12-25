@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Times the paths with the JIT and with NativeAOT. BenchmarkDotNet is not made for NativeAOT, so this program does not use it. -->
+    <RootNamespace>XenoAtom.Drawing.Benchmarks</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\XenoAtom.Drawing.Benchmarks\PathData.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only for the outlines of its glyphs. -->
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+  </ItemGroup>
+</Project>

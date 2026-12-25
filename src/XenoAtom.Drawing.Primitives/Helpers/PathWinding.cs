@@ -26,31 +26,41 @@ internal static class PathWinding
         var index = 0;
         foreach (var verb in verbs)
         {
+            PointF64 next;
+
+            // Not a case of the switch: its jump would take a quarter of the time of a long polyline.
+            if (verb == PathVerb.Line)
+            {
+                next = points[index++];
+                winding += GetLine(last, next, point);
+                last = next;
+                continue;
+            }
             switch (verb)
             {
                 case PathVerb.Move:
+                    next = points[index++];
                     winding += GetLine(last, start, point);
-                    start = points[index];
-                    break;
-
-                case PathVerb.Line:
-                    winding += GetLine(last, points[index], point);
+                    start = next;
                     break;
 
                 case PathVerb.Quadratic:
-                    winding += GetQuadratic(last, points[index], points[index + 1], point, 0);
+                    next = points[index + 1];
+                    winding += GetQuadratic(last, points[index], next, point, 0);
+                    index += 2;
                     break;
 
                 case PathVerb.Cubic:
-                    winding += GetCubic(last, points[index], points[index + 1], points[index + 2], point, 0);
+                    next = points[index + 2];
+                    winding += GetCubic(last, points[index], points[index + 1], next, point, 0);
+                    index += 3;
                     break;
 
-                case PathVerb.Close:
-                    // The next contour or the end does it.
+                default:
+                    // The end of a contour: the next one, or the end of the path, does it.
                     continue;
             }
-            index += PathData.GetPointCount(verb);
-            last = points[index - 1];
+            last = next;
         }
         return winding + GetLine(last, start, point);
     }
@@ -64,9 +74,11 @@ internal static class PathWinding
     }
 
     // What a line gives if it is completely left of the point.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetCrossing(PointF64 from, PointF64 to, PointF64 point) => (to.Y <= point.Y ? 1 : 0) - (from.Y <= point.Y ? 1 : 0);
 
     // Whether the point is on a line or right of it. The line goes over the height of the point.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsRight(PointF64 from, PointF64 to, PointF64 point)
     {
         // Always from the top to the bottom, so that two shapes with the same edge agree about it.
@@ -74,13 +86,14 @@ internal static class PathWinding
         SizeF64 way = bottom - top, toPoint = point - top;
         double left = toPoint.Width * way.Height, right = toPoint.Height * way.Width;
         var size = Math.Abs(left) + Math.Abs(right);
-        if (size > 1e-280 && double.IsFinite(size))
-        {
-            return left >= right;
-        }
+        return size > 1e-280 && double.IsFinite(size) ? left >= right : IsRightOfExtremeLine(top, bottom, point);
+    }
 
-        // The products are too large or too small. The ends of the line can even be farther apart than the largest number.
-        double x = way.Width, y = way.Height, px = toPoint.Width, py = toPoint.Height;
+    // The products are too large or too small. The ends of the line can even be farther apart than the largest number.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsRightOfExtremeLine(PointF64 top, PointF64 bottom, PointF64 point)
+    {
+        double x = bottom.X - top.X, y = bottom.Y - top.Y, px = point.X - top.X, py = point.Y - top.Y;
         if (!double.IsFinite(x))
         {
             x = bottom.X * 0.5 - top.X * 0.5;
@@ -94,37 +107,33 @@ internal static class PathWinding
         return x == 0 ? px >= 0 : x > 0 ? px / x >= py / y : px / x <= py / y;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetQuadratic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 point, int depth)
     {
         var winding = 0;
-        while (true)
-        {
-            PointF64 min = PointF64.Min(PointF64.Min(p0, p1), p2), max = PointF64.Max(PointF64.Max(p0, p1), p2);
-            if (TryDecide(min, max, p0, p2, point, depth++, ref winding))
-            {
-                return winding;
-            }
-            PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), middle = GetMiddle(p01, p12);
-            winding += GetQuadratic(p0, p01, middle, point, depth);
-            (p0, p1) = (middle, p12);
-        }
+        PointF64 min = Min(Min(p0, p1), p2), max = Max(Max(p0, p1), p2);
+        return TryDecide(min, max, p0, p2, point, depth, ref winding) ? winding : DivideQuadratic(p0, p1, p2, point, depth + 1);
     }
 
+    private static int DivideQuadratic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 point, int depth)
+    {
+        PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), middle = GetMiddle(p01, p12);
+        return GetQuadratic(p0, p01, middle, point, depth) + GetQuadratic(middle, p12, p2, point, depth);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetCubic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, PointF64 point, int depth)
     {
         var winding = 0;
-        while (true)
-        {
-            PointF64 min = PointF64.Min(PointF64.Min(p0, p1), PointF64.Min(p2, p3)), max = PointF64.Max(PointF64.Max(p0, p1), PointF64.Max(p2, p3));
-            if (TryDecide(min, max, p0, p3, point, depth++, ref winding))
-            {
-                return winding;
-            }
-            PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), p23 = GetMiddle(p2, p3);
-            PointF64 p012 = GetMiddle(p01, p12), p123 = GetMiddle(p12, p23), middle = GetMiddle(p012, p123);
-            winding += GetCubic(p0, p01, p012, middle, point, depth);
-            (p0, p1, p2) = (middle, p123, p23);
-        }
+        PointF64 min = Min(Min(p0, p1), Min(p2, p3)), max = Max(Max(p0, p1), Max(p2, p3));
+        return TryDecide(min, max, p0, p3, point, depth, ref winding) ? winding : DivideCubic(p0, p1, p2, p3, point, depth + 1);
+    }
+
+    private static int DivideCubic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, PointF64 point, int depth)
+    {
+        PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), p23 = GetMiddle(p2, p3);
+        PointF64 p012 = GetMiddle(p01, p12), p123 = GetMiddle(p12, p23), middle = GetMiddle(p012, p123);
+        return GetCubic(p0, p01, p012, middle, point, depth) + GetCubic(middle, p123, p23, p3, point, depth);
     }
 
     // Adds what a curve between two corners gives, if the point is not between them too. Then only the ends of the curve count.
@@ -149,7 +158,15 @@ internal static class PathWinding
     }
 
     // Two products, because the sum of two huge numbers can be infinite.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PointF64 GetMiddle(PointF64 first, PointF64 second) => new(first.X * 0.5 + second.X * 0.5, first.Y * 0.5 + second.Y * 0.5);
+
+    // The points are finite, so no order of NaN is needed, which costs many instructions on x64.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static PointF64 Min(PointF64 left, PointF64 right) => new(double.MinNative(left.X, right.X), double.MinNative(left.Y, right.Y));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static PointF64 Max(PointF64 left, PointF64 right) => new(double.MaxNative(left.X, right.X), double.MaxNative(left.Y, right.Y));
 }
 
 /// <summary>Counts how often lines go around a point.</summary>

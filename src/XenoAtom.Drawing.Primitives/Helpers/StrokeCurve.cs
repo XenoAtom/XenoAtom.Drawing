@@ -116,12 +116,15 @@ internal readonly struct StrokeCurve
             end == 1 ? End : GetPoint(end), (end == 1 ? EndSpeed : GetSpeed(end)) * step, GetTangent(start, false), GetTangent(end, true), IsOneBend);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PointF64 GetPoint(double t) => Start + (X1 + (X2 + X3 * t) * t) * t;
 
     /// <summary>Gets the first derivative.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public SizeF64 GetSpeed(double t) => X1 + (X2 * 2 + X3 * (3 * t)) * t;
 
     /// <summary>Gets the second derivative.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public SizeF64 GetBend(double t) => X2 * 2 + X3 * (6 * t);
 
     /// <summary>Gets the direction. Where the curve stops and goes back, there are two.</summary>
@@ -148,6 +151,7 @@ internal readonly struct StrokeCurve
     /// <summary>Returns whether the curve stops at a point and goes back: a cusp, except for rounding errors.</summary>
     /// <param name="speed2">The square of the first derivative.</param>
     /// <param name="bend">The second derivative.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsStop(double speed2, SizeF64 bend) => speed2 < 1e-28 * bend.LengthSquared;
 
     /// <summary>Divides the curve into parts whose length is known.</summary>
@@ -184,6 +188,7 @@ internal readonly struct StrokeCurve
     }
 
     // Both sets of samples can miss a short way back. The derivative stays between its three control vectors.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool CanTurnBack(double start, double end)
     {
         var first = GetSpeed(start);

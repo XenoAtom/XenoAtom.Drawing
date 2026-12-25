@@ -34,7 +34,7 @@ A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](htt
 
 1. **A depth target.** The example asks the swapchain for one with `PixelFormat.R32_Float`. The picture is the same without it, but with it the GPU skips everything that lies below an opaque shape. That can halve its time or better. The renderer clears it and nobody else needs its content.
 2. **A color target with sRGB.** The example asks for it with `ColorSrgb`. See [the formats](#colors-and-formats) for what happens otherwise.
-3. **Objects that stay.** Keep the renderer, and keep each `GeometryPath` and each `Bitmap` that you draw again. See below.
+3. **Objects that stay.** Keep the renderer, and keep each `GeometryPath`, `Bitmap` and `GlyphRun` that you draw again. See below.
 
 ## What stays on the GPU
 
@@ -45,11 +45,16 @@ The renderer cuts each path and each stroke into tiles of 16 × 16 pixels, and k
 
 Another scale, another rotation, another stroke, or another path object with the same points gives new tiles.
 
-Glyphs have tiles too, one set for each glyph of a font. They are found again by the `GlyphSource` object, the number of the glyph, its size on the screen and its place within a pixel. The renderer does not keep a font alive.
+Glyphs are kept once for all texts. They are found again by the `GlyphSource` object, the number of the glyph, its size on the screen and its place within a pixel. The renderer does not keep a font alive. There are two kinds:
+
+- **Small glyphs** are images: up to 64 pixels for the size of the font, in a text that is upright or turned by quarters. Their places are rounded, to quarters of a pixel along the line and to whole pixels across it. So a letter has four images at most, and all lines of a text look the same. If a text scrolls by parts of a pixel, its lines jump by a pixel, each at another moment. This is one more reason to round the scroll position.
+- **Larger glyphs, and the ones of a text with another rotation,** have tiles like a path, at their exact place.
+
+If a later frame draws the same `GlyphRun` object, moved by whole pixels, the renderer does not look at its glyphs again.
 
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
-The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
+The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If they do not fit, the other glyphs are drawn with tiles, which looks the same. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 

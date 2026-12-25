@@ -244,8 +244,8 @@ Left out of it:
 
 ## Second part: from glyphs to pixels
 
-- [ ] Drawing of a `GlyphRun` in `PictureRecorder`, with the rules for a renderer in `doc/glyphs.md`.
-- [ ] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. The key of an entry is everything that changes its pixels: the `GlyphSource` by its reference, held weakly, the matrix with the size of the run and without its translation, the position between pixels, the mode (gray, LCD). Four horizontal positions, and one vertical position for text that stands still; decide with pictures of slow scrolling and zooming what happens in motion. Large glyphs, and glyphs with a rotation that changes, are tiles. The atlas has a budget and gives back what is not used. A clip that cuts a glyph uses its edges, as plan 4 has it.
+- [x] Drawing of a `GlyphRun` in `PictureRecorder`, with the rules for a renderer in `doc/glyphs.md`.
+- [x] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. The key of an entry is everything that changes its pixels: the `GlyphSource` by its reference, held weakly, the matrix with the size of the run and without its translation, the position between pixels, the mode (gray, LCD). Four horizontal positions, and one vertical position for text that stands still; decide with pictures of slow scrolling and zooming what happens in motion. Large glyphs, and glyphs with a rotation that changes, are tiles. The atlas has a budget and gives back what is not used. A clip that cuts a glyph uses its edges, as plan 4 has it.
 - [ ] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage in the shader brings back most of the weight that people know. It is an approximation: the right value depends on the background too, which the shader does not know. To match encoded blending, half-covered black needs a coverage of 0.786 on white, but 0.641 on dark gray. So choose the background for which it is calibrated, and say it in the docs. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the width of stems, the contrast and the darkness of a page with encoded blending, for black on white, white on black and gray. Keep the strength as an option, with 0 for none.
 - [ ] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. The first output is the color times its three coverages, the second one the three coverages; the factors are `One` and `InverseSource1Color`, and the alpha of the target stays 1. It is only right when these pixels reach the screen as they are, over something opaque. So it falls back to grayscale by itself: in any layer that is moved by a part of a pixel, scaled, filtered or transparent, over a target without opaque content, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
 - [ ] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
@@ -253,6 +253,29 @@ Left out of it:
 - [ ] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
 - [ ] `doc/text.md` with pictures, and the review.
+
+### Results: the atlas
+
+**What is an image.** A glyph is an image in the atlas if the size of its font on the screen is 64 pixels at most and the text is upright or turned by quarters. The others are tiles at their exact place. The images share the texture of the tiles: these take it from the beginning, and shelves of images from the end. If an image finds no place, the glyph is drawn with tiles at the same rounded place, so nobody sees a difference.
+
+**Positions.** Along the line, the place of an image is rounded to quarters of a pixel, and across it to whole pixels. This is the largest change of one pixel between two frames, for a text that moves slowly:
+
+| Rounding | Scrolls by parts of a pixel | Zooms |
+| :--- | ---: | ---: |
+| None | 6 % | 11 % |
+| Quarters along the line, whole pixels across it | 100 % | 26 % |
+| Quarters in both directions | 25 % | 26 % |
+
+Zooming looks nearly as without rounding. In a text that scrolls by parts of a pixel, the lines jump by a whole pixel, each at another moment. Quarters in both directions would need four times the images, and the lines of a text that stands still would no longer look the same. So the program rounds its scroll position, which `doc/vulkan.md` asks for anyway.
+
+**Runs that come back.** Looking up 10,000 glyphs took most of the time of an unchanged frame. So the second frame with the same `GlyphRun`, matrix and place within a pixel keeps the list of its images, and later frames copy it. The time of `FrameBuilder` for an unchanged frame, on an Apple M4 Pro:
+
+| Scene | Each glyph looked up | List of the run |
+| :--- | ---: | ---: |
+| `Page` | 1.55 ms | 0.038 ms |
+| `Editor` | 0.181 ms | 0.022 ms |
+
+A run that is new in each frame is never kept, so a program that makes all of them again does not fill the memory.
 
 ## Tests
 

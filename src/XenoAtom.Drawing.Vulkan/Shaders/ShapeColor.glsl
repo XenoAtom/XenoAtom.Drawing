@@ -148,16 +148,12 @@ void main()
     }
     else if (kind == KindAtlas)
     {
-        uint slot = InTile.y >> 16;
-        share *= texelFetch(Atlas, ivec2(slot % AtlasColumns, slot / AtlasColumns) * int(TileSize) + ivec2(pixel) - InCorner, 0).r;
+        share *= texelFetch(Atlas, ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner, 0).r;
     }
     else if (kind == KindCoverage)
     {
-        uvec2 local = uvec2(pixel) - InCorner;
-        uvec2 bytes = Edges[InTile.z + local.y * 2 + (local.x >> 3)];
-        uint x = local.x & 7u;
         // A byte has no mask. Multiply it by the intersection of the clips, not by each clip separately.
-        share *= float(((x < 4 ? bytes.x : bytes.y) >> ((x & 3u) * 8)) & 0xFFu) / 255;
+        share *= GetCoverageOfBytes(InTile.z, uvec2(pixel) - InCorner);
     }
 
     // The clips that are formulas. Where one cuts a pixel that is only partly covered, the samples say what is left of both.

@@ -226,9 +226,9 @@ public sealed class ReuseTests
         using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var recorder = new PictureRecorder();
         var gradient = new LinearGradient(new(0, 0), new(100, 50), Colors.Red, Colors.Blue);
-        var glyphs = new GlyphRun(s_font, 500, [.. Enumerable.Range(0, s_paths.Length).Select(i => (uint)i)], [.. Enumerable.Range(0, s_paths.Length).Select(i => new PointF64(i * 4.3, 90))]);
         GradientStop[] stops = [new(0, Colors.Red), new(0.2, Colors.Lime), new(1, Colors.Blue)];
         Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops)];
+        var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
         var commands = target.Commands;
 
         // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
@@ -258,6 +258,7 @@ public sealed class ReuseTests
                     recorder.FillRect(new(i, 50, i + 20, 70), others[i % 2], matrix);
                 }
                 recorder.DrawGlyphs(glyphs, Colors.Black, matrix);
+                recorder.DrawGlyphs(smallGlyphs, Colors.Black, matrix);
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);
                 commands.End();
@@ -265,6 +266,9 @@ public sealed class ReuseTests
             }
             return GC.GetAllocatedBytesForCurrentThread() - start;
         }
+
+        static GlyphRun CreateGlyphs(double size)
+            => new(s_font, size, [.. Enumerable.Range(0, s_paths.Length).Select(i => (uint)i)], [.. Enumerable.Range(0, s_paths.Length).Select(i => new PointF64(i * 4.3, 90))]);
     }
 
     // Keeps all threads of the thread pool busy until it is disposed: the pool starts others too slowly to get through all of these.
@@ -297,6 +301,10 @@ public sealed class ReuseTests
             {
                 var glyph = (uint)random.NextInt(s_paths.Length);
                 recorder.DrawGlyphs(new(s_font, 1000, [glyph, glyph], [new(0, 100), new(isAllNew ? 10.5 : 10, 100)]), color, matrix);
+
+                // Small ones, which are images in the atlas.
+                var glyphs = Enumerable.Range(0, 20).Select(_ => (uint)random.NextInt(s_paths.Length)).ToArray();
+                recorder.DrawGlyphs(new(s_font, 110, glyphs, [.. glyphs.Select((_, j) => new PointF64(j * 10.3, 60))]), color, matrix);
             }
             else if (i % 3 == 1)
             {

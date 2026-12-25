@@ -2,48 +2,253 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing.Vulkan;
 
-// The glyphs of a text: each one has the tiles of its outline.
+// The glyphs of a text. Small ones that are not turned are images in the atlas, at a few places within a pixel. The others are tiles.
 internal sealed partial class FrameBuilder
 {
+    // In pixels. Each letter of a larger font takes much of the atlas, and there are few of them on a screen.
+    private const double MaxSizeOfImages = 64;
+
+    // How far an image can be from the position of its glyph, with its size.
+    private const int ReachOfImages = 2048;
+
+    // Of longer runs, often only a part is visible.
+    private const int MaxGlyphsOfKeptRuns = 1 << 10;
+
+    // 32 MB. After that, the runs that are still drawn start again.
+    private const int MaxKeptGlyphs = 1 << 21;
+
+    // A program can make all runs anew for each frame. So a run is only kept when it comes back: here are the hash codes of the ones that were
+    // drawn once.
+    private readonly int[] _seenRuns = new int[1 << 12];
+    private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
+    private int _keptGlyphs;
+
     private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (RectF64.Intersect(transform.TransformBounds(run.Bounds), _clips[clip].Rect).IsEmpty)
+        if (RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(1), _clips[clip].Rect).IsEmpty)
         {
             return;
         }
 
-        var (source, size) = (run.Source, run.Size);
-        var identity = _cache.GetIdentity(source);
-        var glyphs = run.Glyphs;
-        var positions = run.Positions;
+        var size = run.Size;
+        var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
         var color = command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color);
         var isOpaque = content.IsOpaque(command);
-        var visible = _clips[clip].Pixels;
-        for (var i = 0; i < glyphs.Length; i++)
+        if (transform.IsAxisAligned && Math.Max(Math.Abs(matrix.M11) + Math.Abs(matrix.M12), Math.Abs(matrix.M21) + Math.Abs(matrix.M22)) <= MaxSizeOfImages)
         {
-            // Copies of a picture can draw the same run again and again, so each glyph counts as a command.
-            if (_commandsLeft == 0 || Math.Max(Instances.Count, Solids.Count) >= _maxInstances)
+            AddImages(run, matrix, transform, color, isOpaque, clip);
+            return;
+        }
+
+        var glyphs = run.Glyphs;
+        var positions = run.Positions;
+        for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
+        {
+            AddGlyph(run.Source, glyphs[i], matrix, transform.Transform(positions[i]), color, isOpaque, clip);
+        }
+    }
+
+    // Copies of a picture can draw the same run again and again, so each glyph counts as a command.
+    private bool TryTakeGlyph()
+    {
+        if (_commandsLeft == 0 || Math.Max(Instances.Count, Solids.Count) >= _maxInstances)
+        {
+            return false;
+        }
+        _commandsLeft--;
+        return true;
+    }
+
+    private void AddImages(GlyphRun run, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, in Vector4 color, bool isOpaque, int clip)
+    {
+        // The images only depend on where the run is within a pixel. This is rounded, so that another way to the same place gives the same.
+        const double maxDistance = 1 << 29, fractionsPerPixel = 4096;
+        double x = Math.Round(transform.M31 * fractionsPerPixel) / fractionsPerPixel, y = Math.Round(transform.M32 * fractionsPerPixel) / fractionsPerPixel;
+        var isNear = Math.Abs(x) <= maxDistance && Math.Abs(y) <= maxDistance;
+        double wholeX = isNear ? Math.Floor(x) : 0, wholeY = isNear ? Math.Floor(y) : 0;
+        var origin = new Size32((int)wholeX, (int)wholeY);
+        var toPlace = new Matrix3x2F64(transform.M11, transform.M12, transform.M21, transform.M22, x - wholeX, y - wholeY);
+        ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
+        var visible = clipState.Pixels;
+
+        // While the atlas is full, each glyph is counted, which says whether it is worth to start again.
+        if (isNear && run.Count <= MaxGlyphsOfKeptRuns && !_cache.IsAtlasFull && FindRun(run) is { } images)
+        {
+            if (images.Generation != _cache.Generation || images.Matrix != matrix || images.Fraction != new PointF64(toPlace.M31, toPlace.M32))
             {
+                Complete(images, run, matrix, toPlace);
+            }
+            var bounds = images.Bounds.Offset(origin);
+            if (images.IsComplete && clipState.Solid.Contains(Rect32.Intersect(bounds, visible)) && _commandsLeft >= run.Count
+                && images.Count <= _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
+            {
+                _commandsLeft -= run.Count;
+                Draws.Add(new(color, bounds.TopLeft, clip));
+                var count = Instances.Count;
+                Instances.UnsafeSetCount(count + images.Count);
+                GpuInstance.PlaceAll(images.Instances, Instances.AsSpan()[count..], 0, Draws.Count - 1);
                 return;
             }
-            _commandsLeft--;
+        }
 
-            var origin = transform.Transform(positions[i]);
-            var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, origin.X, origin.Y);
-            var placement = new TilePlacement(source.GetBounds(glyphs[i]), null, matrix, visible);
-            if (placement.Visible.IsEmpty)
+        visible = visible.Offset(new(-origin.Width, -origin.Height));
+        var solid = clipState.Solid.Offset(new(-origin.Width, -origin.Height));
+        var reach = new RectF64(visible.Left, visible.Top, visible.Right, visible.Bottom).Inflate(ReachOfImages);
+        var first = new Point32(visible.Left - byte.MaxValue, visible.Top - byte.MaxValue);
+        var strike = _cache.GetStrike(run.Source, matrix);
+        var glyphs = run.Glyphs;
+        var positions = run.Positions;
+        var draw = -1;
+        for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
+        {
+            var position = toPlace.Transform(positions[i]);
+            if (!reach.Contains(position))
+            {
+                continue;
+            }
+            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, ref position, out var place);
+            if (image.Size == 0)
             {
                 continue;
             }
 
-            var index = _cache.GetTiles(source, identity, glyphs[i], placement);
-            var place = new Size32(placement.X, placement.Y);
-            ref readonly var cached = ref _cache[index];
-            var isReady = cached.Job < 0;
-            Draws.Add(new(color, isReady ? cached.Origin + place : default, clip));
-            AddTilesOrWait(new() { Index = index, Place = place, IsOpaque = isOpaque, Clip = clip, Draw = Draws.Count - 1, InstanceCount = Instances.Count }, isReady);
+            var pixels = image.IsLarge ? visible : Rect32.FromSize(place.X + image.Left, place.Y + image.Top, (int)(image.Size & 0xFFFF), (int)(image.Size >> 16));
+            var part = Rect32.Intersect(pixels, visible);
+            if (part.IsEmpty)
+            {
+                continue;
+            }
+            if (image.Place == GlyphImage.NoPlace || !solid.Contains(part))
+            {
+                // It is too large, the atlas has no room, or only a part of a pixel is visible. The tiles are at the same place.
+                AddGlyph(run.Source, glyphs[i], matrix, new(position.X + origin.Width, position.Y + origin.Height), color, isOpaque, clip);
+                draw = -1; // What follows is drawn over it
+                continue;
+            }
+
+            if (draw < 0)
+            {
+                draw = Draws.Count;
+                Draws.Add(new(color, first + origin, clip));
+            }
+            Instances.Add(GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, draw));
+        }
+    }
+
+    // Rounds the position of a glyph to one that has an image. Where letters follow each other, their distances matter: there are four places
+    // within a pixel. In the other direction there is one, so that a line looks the same everywhere, and letters stand on the same row.
+    private ref readonly GlyphImage GetGlyph(uint strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, ref PointF64 position, out Point32 place)
+    {
+        const int shift = 2, unitsPerPixel = 16;
+        var isUpright = matrix.M12 == 0 && matrix.M21 == 0;
+        var (shiftX, shiftY) = isUpright ? (shift, 0) : (0, shift);
+        int x = (int)Math.Floor(position.X * (1 << shiftX) + 0.5), y = (int)Math.Floor(position.Y * (1 << shiftY) + 0.5);
+        place = new(x >> shiftX, y >> shiftY);
+        position = new(x / (double)(1 << shiftX), y / (double)(1 << shiftY));
+        var fraction = (uint)((position.X - place.X) * unitsPerPixel) | ((uint)((position.Y - place.Y) * unitsPerPixel) << 4);
+        return ref _cache.GetImage(strike, source, glyph, fraction, matrix);
+    }
+
+    // Returns null for a run that is drawn for the first time.
+    private RunImages? FindRun(GlyphRun run)
+    {
+        if (_runs.TryGetValue(run, out var images))
+        {
+            return images;
+        }
+        var hash = RuntimeHelpers.GetHashCode(run);
+        ref var seen = ref _seenRuns[hash & (_seenRuns.Length - 1)];
+        if (seen != hash)
+        {
+            seen = hash;
+            return null;
+        }
+
+        _keptGlyphs += run.Count;
+        if (_keptGlyphs > MaxKeptGlyphs)
+        {
+            _runs.Clear();
+            _keptGlyphs = run.Count;
+        }
+        images = new() { Generation = -1 };
+        _runs.Add(run, images);
+        return images;
+    }
+
+    // Finds the images of all glyphs, also of those that nobody sees now.
+    private void Complete(RunImages images, GlyphRun run, in Matrix3x2F64 matrix, in Matrix3x2F64 toPlace)
+    {
+        const int maxDistance = 1 << 28;
+        (images.Matrix, images.Fraction, images.Generation, images.IsComplete, images.Count) = (matrix, new(toPlace.M31, toPlace.M32), _cache.Generation, false, 0);
+        var all = toPlace.TransformBounds(run.Bounds).Inflate(ReachOfImages);
+        if (!(Math.Max(Math.Abs(all.Left), Math.Abs(all.Top)) < maxDistance && Math.Max(all.Width, all.Height) < ushort.MaxValue))
+        {
+            return;
+        }
+
+        var first = new Point32((int)all.Left, (int)all.Top);
+        var strike = _cache.GetStrike(run.Source, matrix);
+        var glyphs = run.Glyphs;
+        var positions = run.Positions;
+        var instances = images.GetPlace(glyphs.Length);
+        var bounds = default(Rect32);
+        var count = 0;
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            var position = toPlace.Transform(positions[i]);
+            if (!position.IsFinite)
+            {
+                continue;
+            }
+            if (!all.Contains(position))
+            {
+                return;
+            }
+            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, ref position, out var place);
+            if (image.Size == 0)
+            {
+                continue;
+            }
+            if (image.Place == GlyphImage.NoPlace)
+            {
+                return;
+            }
+            var pixels = Rect32.FromSize(place.X + image.Left, place.Y + image.Top, (int)(image.Size & 0xFFFF), (int)(image.Size >> 16));
+            bounds = count == 0 ? pixels : Rect32.Union(bounds, pixels);
+            instances[count++] = GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, 0);
+        }
+
+        // From here on, the first pixel is the one of the bounds.
+        (images.Bounds, images.Count, images.IsComplete) = (Rect32.FromSize(first.X, first.Y, bounds.Right - first.X, bounds.Bottom - first.Y), count, true);
+    }
+
+    // One glyph with the tiles of its outline.
+    private void AddGlyph(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in Vector4 color, bool isOpaque, int clip)
+    {
+        var placement = new TilePlacement(source.GetBounds(glyph), null, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), _clips[clip].Pixels);
+        if (placement.Visible.IsEmpty)
+        {
+            return;
+        }
+
+        var index = _cache.GetTiles(source, _cache.GetIdentity(source), glyph, placement);
+        ref readonly var cached = ref _cache[index];
+        var isReady = cached.Job < 0;
+        var place = new Size32(placement.X, placement.Y);
+        Draws.Add(new(color, isReady ? cached.Origin + place : default, clip));
+        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = isOpaque, Clip = clip, Draw = Draws.Count - 1, InstanceCount = Instances.Count };
+        if (isReady)
+        {
+            AddTiles(tiles);
+        }
+        else
+        {
+            _waiting.Add(tiles);
         }
     }
 }

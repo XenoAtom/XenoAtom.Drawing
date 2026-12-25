@@ -95,6 +95,23 @@ internal sealed class ImageWriter : IDisposable
         }
     }
 
+    /// <summary>Sets all pixels of a new texture to zero, before all commands that are submitted later. Its memory can have any numbers.</summary>
+    /// <param name="texture">The texture.</param>
+    public void Clear(ImageTexture texture)
+    {
+        try
+        {
+            _commands.Begin(CommandBufferBeginFlags.OneTime);
+            _commands.ClearTexture(texture.Texture);
+            _commands.End();
+            _device.Submit(_commands);
+        }
+        finally
+        {
+            _commands.Reset();
+        }
+    }
+
     /// <summary>Starts to write into places of a texture that no recording reads.</summary>
     /// <param name="texture">The texture.</param>
     /// <param name="length">The sum of <see cref="GetLength"/> for all pixels that follow, at most <see cref="MaxLength"/>.</param>

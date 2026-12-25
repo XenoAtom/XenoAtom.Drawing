@@ -16,6 +16,7 @@
   <Folder Name="/eng/">
     <Project Path="../eng/unicode/UnicodeGenerator.csproj" />
   </Folder>
+  <Project Path="XenoAtom.Drawing.Benchmarks.Native/XenoAtom.Drawing.Benchmarks.Native.csproj" />
   <Project Path="XenoAtom.Drawing.Benchmarks/XenoAtom.Drawing.Benchmarks.csproj" />
   <Project Path="XenoAtom.Drawing.MachineCode/XenoAtom.Drawing.MachineCode.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.MachineCode/XenoAtom.Drawing.Primitives.MachineCode.csproj" />

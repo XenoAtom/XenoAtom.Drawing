@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Helpers;
@@ -85,26 +87,24 @@ internal static class PointListExtensions
         /// <summary>Adds some points of the list again.</summary>
         public void Repeat(int start, int count)
         {
-            for (var i = 0; i < count; i++)
-            {
-                list.Add(list[start + i]);
-            }
+            // The new place first, because it can move the list.
+            var result = list.AddBatch(count);
+            list.AsSpan().Slice(start, count).CopyTo(result);
         }
 
-        public void AddRange(ReadOnlySpan<PointF64> points)
-        {
-            foreach (var point in points)
-            {
-                list.Add(point);
-            }
-        }
+        public void AddRange(ReadOnlySpan<PointF64> points) => points.CopyTo(list.AddBatch(points.Length));
 
+        /// <summary>Adds the points of another list, the last one first.</summary>
         public void AddReversed(ReadOnlySpan<PointF64> points)
         {
-            for (var i = points.Length - 1; i >= 0; i--)
+            var result = list.AddBatch(points.Length);
+            for (var i = 0; i < result.Length; i++)
             {
-                list.Add(points[i]);
+                result[i] = points[points.Length - 1 - i];
             }
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private Span<PointF64> AddBatch(int count) => MemoryMarshal.CreateSpan(ref list.UnsafeGetBatch(count, 0), count);
     }
 }
