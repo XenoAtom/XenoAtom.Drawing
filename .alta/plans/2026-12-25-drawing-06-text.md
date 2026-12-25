@@ -251,9 +251,10 @@ Left out of it:
 - [x] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
 - [ ] Color glyphs: the paintings of `TryPaint`, recorded once as pictures.
   - [x] Bitmaps, and layers with one color each (`COLR` version 0). They need the images of plan 7.
-  - [ ] The graphs of `COLR` version 1: gradients and outlines in outlines, with the clips by a path of plan 8. Groups with blend modes need its layers.
+  - [x] The graphs of `COLR` version 1 without layers: gradients, and outlines in outlines with the clips by a path of plan 8. A gradient of a font starts at its first color and ends at its last one, wherever these are. If a circle would get a radius below 0 there, the gradient starts where the radius is 0, or one repetition later. 70 of the 71 color glyphs of the test font need no more than this.
+  - [ ] Groups with a blend mode, and groups inside of an outline, whose edge has to cut the whole group once. They need the layers of plan 8. Until then, such a glyph is its outline.
   - [ ] Transparent text, as soon as the layers of plan 8 are on `main`: a layer around the whole glyph. Until then, each part has the alpha of the text, so parts that overlap are seen through each other. No layer is needed if the text is opaque or the glyph has only one part. The test compares a transparent emoji whose parts overlap with `ReferenceGlyphPainter`.
-- [ ] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
+- [x] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
 - [ ] `doc/text.md` with pictures, and the review.
 
@@ -279,6 +280,19 @@ Zooming looks nearly as without rounding. In a text that scrolls by parts of a p
 | `Editor` | 0.181 ms | 0.022 ms |
 
 A run that is new in each frame is never kept, so a program that makes all of them again does not fill the memory.
+
+**Compared with Skia.** `Editor` shows two files of code side by side with 26 pixels, for a screen with a scale of 2, and `Page` four columns of text with 14 pixels. The numbers are those of [plan 4](2026-12-25-drawing-04-renderer.md#the-comparison-with-skia): the time of the CPU, and in bold the time until both processors are done, in ms, on an Apple M4 Pro. This is the atlas of `42a10c0`:
+
+| Scene | Renderer | First | Unchanged | Scroll | All changed |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `Editor` | XenoAtom | 0.16 / **0.26** | 0.05 / **0.21** | 0.06 / **0.23** | 0.36 / **0.41** |
+| `Editor` | Skia Ganesh | 0.50 / **0.53** | 0.28 / **0.29** | 0.29 / **0.30** | 3.95 / **3.96** |
+| `Editor` | Skia Graphite, 4 samples | 0.74 / **0.78** | 0.52 / **0.53** | 0.58 / **0.59** | 2.09 / **2.11** |
+| `Page` | XenoAtom | 0.76 / **0.83** | 0.09 / **0.29** | 0.08 / **0.29** | 0.67 / **0.70** |
+| `Page` | Skia Ganesh | 0.88 / **0.93** | 0.26 / **0.28** | 0.26 / **0.27** | 2.90 / **2.92** |
+| `Page` | Skia Graphite, 4 samples | 0.97 / **1.01** | 0.37 / **0.38** | 0.39 / **0.41** | 1.38 / **1.40** |
+
+An unchanged `Page` takes as long as with Ganesh, but a third of the time of the CPU. The five scenes of plan 4 did not get slower.
 
 ### Results: the look of text
 
