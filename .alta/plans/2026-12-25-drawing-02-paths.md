@@ -98,8 +98,10 @@ NativeAOT has no profile of the JIT, so small methods stayed calls in the hot lo
 | `Points Text32`, `PathMeasure` | 640 ns | 771 → 586 ns | 796 → 579 ns |
 | `Points Polyline`, `PathMeasure` | 244 ns | 374 → 285 ns | 367 → 276 ns |
 | `Measure Polyline`, `PathMeasure` | 144 µs | 136 → 111 µs | 133 → 105 µs |
+| `Parse Text32`, SVG | 52 µs | 64 → 61 µs | 65 → 58 µs |
+| `Parse Polyline`, SVG | 208 µs | 236 → 232 µs | 259 → 233 µs |
 
-The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 40.7 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests. `PathMeasure` has 1.7 KB more.
+The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 40.7 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests. `PathMeasure` has 1.7 KB more, and reading SVG 4.1 KB.
 
 **How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths, tiles, colors and files in turns, so that the profile is that of a mix. From the folder `src`:
 
@@ -114,6 +116,8 @@ After `--`, a number gives the rounds, and parts of names choose the cases: `-- 
 `DOTNET_TieredCompilation=0`, `DOTNET_JitDisasm='*'`, `DOTNET_JitDisasmAssemblies=XenoAtom.Drawing.Primitives` and `DOTNET_JitStdOutFile=<file>` write the machine code that the JIT makes without a profile. It names the method of each call.
 
 **What stays a call on ARM64**, because inlining it gave nothing: `StrokeOutline.AddPiece` (4 KB more), `StartPart`, the runs of lines and the full buffer of the flattener (1 KB). A line is not a case of the `switch` in `PathWinding.GetWinding`: with the curves inside of the loop and the line behind the jump, a long polyline was up to 40 % slower.
+
+**What is still slower without a profile:** dashes of curves take 1.07 to 1.09 times as long as before with a profile, points on a long polyline 1.17 times, and reading SVG 1.0 to 1.3 times, where two builds of the same code already differ by up to 15 %. Writing SVG takes 1.6 to 1.7 times as long, in the code of .NET that formats numbers.
 
 **To check on x64**, where nothing of this was measured. It has 16 vector registers and not 32, no register for a `double` survives a call on Linux, and on Windows a point goes to a method through memory. So a call costs more there, and so does a large method that runs out of registers:
 
