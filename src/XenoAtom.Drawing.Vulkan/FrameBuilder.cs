@@ -99,7 +99,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // A frame can have 10,000 shapes, so their way through this loop is inlined, and what is rarer or larger is called. The attributes say so,
-    // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with.
+    // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with. The
+    // loop itself is a call too, or it would share its registers with all that begins a frame.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
         if (!TryAddClips(content, matrix, outerClip, out var firstClip))
