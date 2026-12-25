@@ -18,7 +18,7 @@ dotnet run -c Release -- all --quick
 4. Look at the first lines that the command writes. They name the processor, and each GPU with its number and its driver:
 
 ```text
-Processor: AMD Ryzen 9 9950X 4.30GHz
+Processor: AMD Ryzen 9 9950X
 GPU 0: NVIDIA GeForce RTX 5080, a GPU with memory of its own, driver NVIDIA 591.44, Vulkan 1.4.325
 GPU 1: AMD Radeon(TM) Graphics, a GPU that shares the memory of the processor, driver AMD proprietary driver ..., Vulkan 1.4.315
 ```
@@ -38,7 +38,7 @@ $env:XENOATOM_DRAWING_GPU = "0"
 dotnet test -c Release ../XenoAtom.Drawing.Vulkan.Tests --logger "console;verbosity=detailed" > tests-gpu-0.txt
 ```
 
-The command shows its progress, and at the end the place of the file, such as `amd-ryzen-9-9950x-4-30ghz.md`. Put this file into `doc/benchmarks/`. It names the processor, the GPUs, the drivers and the versions, but not the user or the computer, and it has no paths.
+The command shows its progress, and at the end the place of the file, such as `amd-ryzen-9-9950x.md`. Put this file into `doc/benchmarks/`. It names the processor, the GPUs, the drivers and the versions, but not the user or the computer, and it has no paths.
 
 - **A stopped run goes on:** the same command only runs the parts that are missing or have failed. The numbers are in a second file, which ends with `.parts.json` and is not committed.
 - **A part that fails** does not end the run. The file says what did not run and why.
@@ -68,7 +68,7 @@ The command shows its progress, and at the end the place of the file, such as `a
 - **The scenes: the processor** is the time until a frame is submitted. The slower one of the two processors decides how many frames a program can show.
 - **Different work:** Skia has no layer that joins the edges of shapes, so it draws `Seamless map` like `Map`. The file says so below the tables. In all other scenes, both draw the same shapes.
 - **The pictures** must be about as far from ours as on the Mac. Skia mixes the numbers of sRGB, as *XenoAtom, sRGB numbers* does, and does not fit small text to the pixels, so they are never the same. If one is much further away, its times are worth nothing.
-- **The benchmarks of the processor** use one thread. On x64, the loops with wide vectors run three times: with all that the processor has, without AVX-512, and without AVX2. The last one is what NativeAOT uses by default.
+- **The benchmarks of the processor** use one thread. On x64, the loops with wide vectors run up to three times: with *All vectors* of the processor, with *No AVX-512*, and with *No AVX2*. The last one is what NativeAOT uses by default.
 - *Skia Graphite, exact edges* has edges like ours. The other two have 4 samples for each pixel.
 
 ## What to look at first on x64

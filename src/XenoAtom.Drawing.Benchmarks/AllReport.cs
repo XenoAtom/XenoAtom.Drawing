@@ -35,7 +35,8 @@ internal sealed partial class AllReport
 
         // The system, the processor, the memory and the SDK
         string[] environment = [.. HostEnvironmentInfo.GetCurrent().ToFormattedString()];
-        _processor = environment.FirstOrDefault(line => line.Contains(" CPU, ", StringComparison.Ordinal))?.Split(", ")[0] ?? "unknown processor";
+        var processor = environment.FirstOrDefault(line => line.EndsWith(" cores", StringComparison.Ordinal) || line.EndsWith(" core", StringComparison.Ordinal))?.Split(", ")[0] ?? "unknown processor";
+        _processor = Frequency().Replace(processor, ""); // On Linux it is another one each time, and then a run that was stopped would go on in another file
         _computer =
         [
             .. environment,
@@ -76,6 +77,10 @@ internal sealed partial class AllReport
     /// <summary>Gets the arguments that measure all parts again in which other programs used too much.</summary>
     public string GetDisturbedParts(IEnumerable<Part> parts, MeasuredResults results)
         => string.Join(' ', parts.Where(part => results.Find(part)?.Others is { IsTooMuch: true }).Select(part => part.Argument).Distinct());
+
+    /// <summary>Gets whether other programs used too much of the computer during the whole run. A part of a quick run is too short to say so.</summary>
+    public bool IsDisturbed(IEnumerable<Part> parts, MeasuredResults results)
+        => parts.GroupBy(part => part.Gpu, part => results.Find(part)?.Others).Any(uses => uses.OfType<OtherUse>().ToArray() is { Length: > 0 } known && OtherUse.Sum(known).IsTooMuch);
 
     /// <summary>Gets the whole file.</summary>
     public string Format(IReadOnlyList<Part> parts, MeasuredResults results)
@@ -189,6 +194,9 @@ internal sealed partial class AllReport
         }
         return text;
     }
+
+    [GeneratedRegex(@"\s+[\d.]+\s*GHz.*")]
+    private static partial Regex Frequency();
 
     // All folders of a path. The name of the file stays, because it says more than nothing.
     [GeneratedRegex("""(?<![\w.:/])(?:[A-Za-z]:|\\\\[\w.-]+)?(?:[\\/][^\\/\s"'<>|:*?`]+)+(?=[\\/][^\\/\s"'<>|:*?`]+)""")]

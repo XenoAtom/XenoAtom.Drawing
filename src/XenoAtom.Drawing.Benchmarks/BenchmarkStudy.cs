@@ -49,7 +49,7 @@ internal static class BenchmarkStudy
 
             // The build of a program for each class takes far longer than a quick run. The variables need one, and so test this way too.
             var job = !isQuick ? CreateJob() : isWide ? Job.Dry : Job.Dry.WithToolchain(InProcessEmitToolchain.Default);
-            var config = ManualConfig.CreateEmpty().AddColumnProvider(DefaultColumnProviders.Instance).AddExporter(MarkdownExporter.GitHub).AddLogger(logger).WithArtifactsPath(folder).AddJob(job.WithId("Default"));
+            var config = ManualConfig.CreateEmpty().AddColumnProvider(DefaultColumnProviders.Instance).AddExporter(MarkdownExporter.GitHub).AddLogger(logger).WithArtifactsPath(folder).AddJob(isWide ? job.WithId("All vectors") : job).HideColumns("EnvironmentVariables");
             if (isWide && Avx512F.IsSupported)
             {
                 config.AddJob(job.WithEnvironmentVariable("DOTNET_EnableAVX512", "0").WithId("No AVX-512"));

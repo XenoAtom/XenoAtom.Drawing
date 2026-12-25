@@ -108,11 +108,16 @@ internal static class AllStudy
         {
             Console.WriteLine($"WARNING: {failed} parts failed. The file says why. The same command tries them again.");
         }
-        if (report.GetDisturbedParts(parts, results) is { Length: > 0 } disturbed)
+        if (options.IsQuick)
         {
-            Console.WriteLine(options.IsQuick
-                ? "WARNING: Other programs used too much of the computer. The file names them. Close them before the full run."
-                : $"WARNING: Other programs used too much of the computer during these parts. Close them, and add these names to the same command to measure the parts again: {disturbed}");
+            if (report.IsDisturbed(parts, results))
+            {
+                Console.WriteLine("WARNING: Other programs used too much of the computer. The file names them. Close them before the full run.");
+            }
+        }
+        else if (report.GetDisturbedParts(parts, results) is { Length: > 0 } disturbed)
+        {
+            Console.WriteLine($"WARNING: Other programs used too much of the computer during these parts. Close them, and add these names to the same command to measure the parts again: {disturbed}");
         }
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Done after {Stopwatch.GetElapsedTime(start).TotalMinutes:F1} minutes: {file}"));
         return failed == 0 ? 0 : 1;
