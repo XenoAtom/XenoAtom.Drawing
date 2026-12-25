@@ -19,7 +19,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [ ] **The SVG test.** A small SVG reader in the test helpers (paths, shapes, gradients, clips, masks, groups, text) runs the files of resvg that it understands, and compares them. It is not a product.
 - [ ] **The API as a whole.** Read every public name once, across all four packages: same words for same things, no type that only one internal caller needs, no optional parameter that will hurt later. List of changes, then make them before the first release.
 - [ ] **Documentation.** The readme with a picture and a quick start, one page for each topic, all code in the docs compiles in a test.
-- [ ] **First packages.** Version 0.1.0 of all four on nuget.org, installed and used by a project outside of the repository.
+- [ ] **First packages.** Version 0.1.0 of all four on nuget.org, published by the tag `0.1.0` through `ci.yml`, which NuGet trusts. Installed and used by a project outside of the repository.
 
 ## Not in this plan
 

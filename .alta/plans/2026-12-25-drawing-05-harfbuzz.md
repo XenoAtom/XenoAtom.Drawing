@@ -35,7 +35,7 @@ XenoAtom.Interop ships no binaries. The resolver looks for `libharfbuzz.so.0` on
 - [ ] The tests run on this Mac (Homebrew has HarfBuzz 15.0.0) and in the Alpine harness for x64 and ARM64.
 - [ ] A table in this plan: which functions of the binding the binaries of HarfBuzzSharp lack, for each platform. The tests also run once with these binaries, on this Mac and in the CI for Windows and Linux.
 - [ ] Readme and workflows, made by the generator. The review.
-- [ ] The orchestrator merges, pushes, and publishes `harfbuzz/1.0.0` with a tag. NuGet trusts one workflow file for each package: when it refuses the new `ci_publish_harfbuzz.yml`, the owner has to add a policy on nuget.org. Until then, plan 6 uses the package from a folder of XenoAtom.Drawing.
+- [ ] The orchestrator merges, pushes, and publishes `harfbuzz/1.0.0` with a tag. NuGet trusts the workflow by its file name, and the owner has added the policy for `ci_publish_harfbuzz.yml`: keep the name that the generator gives.
 
 ## Not in this plan
 
