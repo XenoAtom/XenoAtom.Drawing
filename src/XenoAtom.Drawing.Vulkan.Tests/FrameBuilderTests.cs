@@ -154,6 +154,29 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void PaintsWithoutAPlace_EndTheFrame()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(10, 0), Colors.Red, Colors.Blue);
+        recorder.FillRect(new(-5, -5, 0, 0), gradient); // Nobody sees it, so it takes no place
+        for (var i = 0; i < 20; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), gradient);
+        }
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Red);
+
+        // The frame has room for 16 paints and 32 draws. The draw with the last paint is still there.
+        const int size = 1024;
+        Assert.AreEqual(size, 16 * Unsafe.SizeOf<GpuPaint>());
+        var builder = new FrameBuilder(new TileCache(new()), size);
+        for (var frame = 0; frame < 2; frame++)
+        {
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual((16, 16), (builder.Paints.Paints.Count, builder.Draws.Count));
+        }
+    }
+
+    [TestMethod]
     public void LargestBuffers_FitInTheByteSpanOfWriteTransient()
     {
         Check<GpuInstance>();

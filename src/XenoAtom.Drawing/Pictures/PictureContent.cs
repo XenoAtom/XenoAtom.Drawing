@@ -34,9 +34,7 @@ internal enum PictureCommandKind
 /// <summary>One call of a recorder.</summary>
 internal readonly struct PictureCommand
 {
-    private const uint FlagSource = 1 << 8;
-
-    // The kind in the lowest 4 bits, then the rule in 4 bits, then the flag.
+    // The kind in the lowest 4 bits, then the rule.
     private readonly uint _kind;
 
     public readonly int Shape;
@@ -44,8 +42,8 @@ internal readonly struct PictureCommand
     public readonly int Transform;
     public readonly int Clip;
 
-    // Not a Color, which is aligned like a vector and would leave a gap. The color of a paint with a source is white, so only its alpha is
-    // needed, and the bits of the first number are the index of the source.
+    // Not a Color, which is aligned like a vector and would leave a gap. A negative alpha marks a paint with a source: it is the opacity, and
+    // the bits of the first number are the index of the source.
     private readonly Vector4 _color;
 
     /// <summary>Creates a command whose paint is a color.</summary>
@@ -66,23 +64,28 @@ internal readonly struct PictureCommand
         _color = Vector4.MinNative(color.ToLinear(), new(float.MaxValue, float.MaxValue, float.MaxValue, 1));
     }
 
-    /// <summary>Creates a command whose paint has a source: the index of this object, and the opacity. The others are the same.</summary>
+    /// <summary>
+    /// Creates a command whose paint has a source: the index of this object, and the opacity, which is above 0. The others are the same.
+    /// </summary>
     public PictureCommand(PictureCommandKind kind, FillRule fillRule, int shape, int stroke, int transform, int clip, int source, float opacity)
-        : this(kind, fillRule, shape, stroke, transform, clip, Color.FromLinear(BitConverter.Int32BitsToSingle(source), 1, 1, opacity))
-        => _kind |= FlagSource;
+        : this(kind, fillRule, shape, stroke, transform, clip, default(Color))
+        => _color = new(BitConverter.Int32BitsToSingle(source), 0, 0, -Math.Min(opacity, 1));
 
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
-    public FillRule FillRule => (FillRule)(_kind >> 4 & 0xF);
+    public FillRule FillRule => (FillRule)(_kind >> 4);
 
-    /// <summary>Whether the paint has a source, which is <see cref="PictureContent.GetSource"/>.</summary>
-    public bool HasSource => (_kind & FlagSource) != 0;
+    /// <summary>Whether the paint has a source. Then it has no color.</summary>
+    public bool HasSource => _color.W < 0;
 
-    /// <summary>The index of the source, if there is one.</summary>
+    /// <summary>The color of the paint, if it has no source.</summary>
+    public Color Color => Color.FromLinear(_color);
+
+    /// <summary>The index of the source in the objects of the picture, if there is one.</summary>
     public int Source => BitConverter.SingleToInt32Bits(_color.X);
 
-    /// <summary>The color of the paint. With a source, it is white, and its alpha is the opacity.</summary>
-    public Color Color => Color.FromLinear(HasSource ? Vector4.One with { W = _color.W } : _color);
+    /// <summary>The opacity of the paint, or the alpha of its color.</summary>
+    public float Opacity => Math.Abs(_color.W);
 }
 
 /// <summary>A clip, inside of its parent.</summary>
@@ -116,8 +119,11 @@ internal readonly ref struct PictureContent
 
     public ref readonly Stroke GetStroke(int index) => ref Strokes[index - 1];
 
-    /// <summary>Gets what has the colors of a command, or <c>null</c> if it has one color.</summary>
-    public PaintSource? GetSource(in PictureCommand command) => command.HasSource ? (PaintSource)Objects[command.Source] : null;
+    /// <summary>Gets what has the colors of a command, if its paint has a source.</summary>
+    public PaintSource GetSource(in PictureCommand command) => (PaintSource)Objects[command.Source];
+
+    /// <summary>Gets whether nothing can be seen through a pixel that the command covers.</summary>
+    public bool IsOpaque(in PictureCommand command) => command.Opacity >= 1 && (!command.HasSource || GetSource(command).IsOpaque);
 
     public RectF64 GetRect(int shape) => new(Numbers[shape], Numbers[shape + 1], Numbers[shape + 2], Numbers[shape + 3]);
 

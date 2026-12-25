@@ -70,9 +70,16 @@ public sealed class PaintTests
         {
             var command = content.Commands[index];
             Assert.AreEqual(kind, command.Kind);
-            Assert.AreEqual(paint.Color, command.Color);
             Assert.AreEqual(paint.Source is not null, command.HasSource);
-            Assert.AreSame(paint.Source, content.GetSource(command));
+            Assert.AreEqual(paint.Color.A, command.Opacity);
+            if (command.HasSource)
+            {
+                Assert.AreSame(paint.Source, content.Objects[command.Source]);
+            }
+            else
+            {
+                Assert.AreEqual(paint.Color, command.Color);
+            }
         }
     }
 
@@ -182,7 +189,7 @@ public sealed class PaintTests
         Assert.AreEqual(4, content.Commands.Length);
         Assert.AreEqual(ColorInterpolation.Oklab, stripes.Interpolation);
         Assert.AreEqual(GradientSpread.Pad, gradient.Spread);
-        Assert.AreSame(stripes, content.GetSource(content.Commands[3]));
+        Assert.AreSame(stripes, content.Objects[content.Commands[3].Source]);
     }
 
     private static LinearGradient CreateGradient() => new(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
