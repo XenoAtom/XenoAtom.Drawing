@@ -86,15 +86,16 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
 /// <summary>A texture to draw into and to read then.</summary>
 internal sealed class WorkingTarget : IDisposable
 {
-    private readonly Texture _depth;
+    private readonly Texture? _depth;
 
-    public WorkingTarget(GraphicsDevice device, uint width, uint height, PixelFormat format)
+    /// <summary>Creates a target. One with several samples for each pixel has no depth.</summary>
+    public WorkingTarget(GraphicsDevice device, uint width, uint height, PixelFormat format, TextureSampleCount sampleCount = TextureSampleCount.Count1)
     {
-        var description = TextureDescription.Texture2D(width, height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled);
+        var description = TextureDescription.Texture2D(width, height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled, sampleCount);
         Texture = device.CreateTexture(description);
         try
         {
-            _depth = device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil });
+            _depth = sampleCount == TextureSampleCount.Count1 ? device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil }) : null;
             Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, Texture));
         }
         catch
@@ -116,7 +117,7 @@ internal sealed class WorkingTarget : IDisposable
     public void Dispose()
     {
         Framebuffer.Dispose();
-        _depth.Dispose();
+        _depth?.Dispose();
         Texture.Dispose();
     }
 }

@@ -127,6 +127,9 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         Canvas.SaveLayer(_layer);
     }
 
+    // There is no such layer. A target with samples joins the edges of everything, and another one those of nothing.
+    public override void BeginLayerWithJoinedEdges() => Canvas.Save();
+
     public override void EndLayer() => Canvas.Restore();
 
     public override object CreatePicture(Action<SceneCanvas> draw)

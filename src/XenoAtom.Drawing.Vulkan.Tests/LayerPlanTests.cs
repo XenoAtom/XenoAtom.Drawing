@@ -33,10 +33,10 @@ public sealed class LayerPlanTests
         for (var i = 0; i < 20; i++)
         {
             draw++;
-            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, out _, out _));
+            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, hasSamples: false, out _, out _));
             for (var j = 0; j < 2; j++)
             {
-                Assert.IsTrue(plan.TryBeginLayer(new(5, 5), draw, out _, out _));
+                Assert.IsTrue(plan.TryBeginLayer(new(5, 5), draw, hasSamples: false, out _, out _));
                 draw++;
                 plan.EndLayer(draw);
                 draw++;
@@ -57,9 +57,9 @@ public sealed class LayerPlanTests
         plan.Begin(s_target);
         for (var i = 0; i < LayerPlan.MaxDepth; i++)
         {
-            Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, out _, out _));
+            Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, hasSamples: false, out _, out _));
         }
-        Assert.IsFalse(plan.TryBeginLayer(new(1, 1), 100, out _, out _));
+        Assert.IsFalse(plan.TryBeginLayer(new(1, 1), 100, hasSamples: false, out _, out _));
         for (var i = 0; i < LayerPlan.MaxDepth; i++)
         {
             plan.EndLayer(101 + i);
@@ -69,16 +69,25 @@ public sealed class LayerPlanTests
 
         plan.Begin(s_target);
         var count = 0;
-        for (; count < 1000 && plan.TryBeginLayer(s_target, count, out _, out _); count++)
+        for (; count < 1000 && plan.TryBeginLayer(s_target, count, hasSamples: false, out _, out _); count++)
         {
             plan.EndLayer(count + 1);
         }
         Assert.AreEqual(64, count);
         plan.Complete(count + 1);
 
+        // One with samples is drawn four times.
+        plan.Begin(s_target);
+        for (count = 0; count < 1000 && plan.TryBeginLayer(s_target, count, hasSamples: true, out _, out _); count++)
+        {
+            plan.EndLayer(count + 1);
+        }
+        Assert.AreEqual(16, count);
+        plan.Complete(count + 1);
+
         // The next frame starts again.
         plan.Begin(s_target);
-        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, out _, out _));
+        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, hasSamples: false, out _, out _));
         plan.EndLayer(1);
         plan.Complete(2);
         Assert.AreEqual(2, plan.Passes.Length);
@@ -135,7 +144,7 @@ public sealed class LayerPlanTests
     {
         // Runs the passes as a GPU would, and looks at each place when it is read: it must have all draws of its layer, and nothing else.
         var random = new RandomNumbers(maxPages);
-        var plan = new LayerPlan { MaxPagesPerLevel = maxPages };
+        var plan = new LayerPlan { MaxPagesPerLevel = maxPages, MaxSizeWithSamples = new(70, 45) };
         var mostPasses = 0;
         for (var i = 0; i < 1000; i++)
         {
@@ -159,8 +168,10 @@ public sealed class LayerPlanTests
                         layer.Draws.Add(draw++);
                         continue;
                     }
-                    var size = isLarge ? new Size32(100 + random.NextInt(101), 50 + random.NextInt(51)) : new(1 + random.NextInt(60), 1 + random.NextInt(40));
-                    Assert.IsTrue(plan.TryBeginLayer(size, draw, out var page, out var place));
+                    var hasSamples = random.NextInt(4) == 0;
+                    var size = isLarge && !hasSamples ? new Size32(100 + random.NextInt(101), 50 + random.NextInt(51)) : new(1 + random.NextInt(60), 1 + random.NextInt(40));
+                    Assert.IsTrue(plan.TryBeginLayer(size, draw, hasSamples, out var page, out var place));
+                    Assert.AreEqual(hasSamples, page.HasSamples);
                     var inner = new Layer { Page = page, Place = Rect32.FromSize(place.X, place.Y, size.Width, size.Height) };
                     AddLayers(inner, depth + 1);
                     plan.EndLayer(draw);
@@ -233,7 +244,8 @@ public sealed class LayerPlanTests
             var places = page.Select(layer => layer.Place).ToArray();
             for (var i = 0; i < places.Length; i++)
             {
-                Assert.IsTrue(places[i].Right <= page.Key!.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= s_target.Width && places[i].Bottom <= s_target.Height, message);
+                Assert.IsTrue(!page.Key!.HasSamples || (places[i].Right <= 70 && places[i].Bottom <= 45), message);
+                Assert.IsTrue(places[i].Right <= page.Key.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= s_target.Width && places[i].Bottom <= s_target.Height, message);
                 for (var j = 0; j < i; j++)
                 {
                     Assert.IsTrue(Rect32.Intersect(places[i], places[j]).IsEmpty, message);

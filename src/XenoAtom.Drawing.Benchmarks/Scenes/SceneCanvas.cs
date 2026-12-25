@@ -45,6 +45,9 @@ internal abstract class SceneCanvas
     public abstract void BeginLayer(float opacity);
     public abstract void EndLayer();
 
+    /// <summary>Starts a layer in which shapes that share an edge leave no line between them.</summary>
+    public abstract void BeginLayerWithJoinedEdges();
+
     /// <summary>Records what a function draws.</summary>
     public abstract object CreatePicture(Action<SceneCanvas> draw);
 }

@@ -53,11 +53,15 @@ public sealed class VulkanRenderer : IDisposable
     private readonly Shader[] _solidShadersWithImages;
     private readonly Shader[] _subpixelShaders = [];
     private readonly Shader[] _subpixelShadersWithImages = [];
+    private readonly Shader[] _shadersWithSamples;
+    private readonly Shader[] _shadersWithSamplesAndImages;
     private readonly Shader[] _convertShaders;
+    private readonly Shader[] _averageShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), Task<Pipelines>[]> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
+    private Pipeline? _averagePipeline;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
     private readonly int _maxEdges;
@@ -99,7 +103,10 @@ public sealed class VulkanRenderer : IDisposable
             _subpixelShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SubpixelShape_frag)];
             _subpixelShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SubpixelShapeWithImages_frag : CompiledShaders.Shaders.SubpixelShapeWithImage_frag)];
         }
+        _shadersWithSamples = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SampledShape_frag)];
+        _shadersWithSamplesAndImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SampledShapeWithImages_frag : CompiledShaders.Shaders.SampledShapeWithImage_frag)];
         _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
+        _averageShaders = [_convertShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Average_frag)];
         _targets = new(device);
         _layerTargets = new(device);
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
@@ -127,6 +134,9 @@ public sealed class VulkanRenderer : IDisposable
 
     /// <summary>Gets the passes of the last frame.</summary>
     internal LayerPlan Layers => _frame.Layers;
+
+    /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
+    internal int TargetChanges { get; private set; }
 
     /// <summary>Gets the number of textures for layers.</summary>
     internal int LayerTargetCount => _layerTargets.Count;
@@ -210,6 +220,7 @@ public sealed class VulkanRenderer : IDisposable
             pipeline.Dispose();
         }
         _convertPipelines.Clear();
+        _averagePipeline?.Dispose();
         _targets.Dispose();
         _layerTargets.Dispose();
         _edges.Dispose();
@@ -221,7 +232,7 @@ public sealed class VulkanRenderer : IDisposable
         _noAtlas.Dispose();
         _layout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), .. _convertShaders])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), _shadersWithSamples[1], _shadersWithSamplesAndImages[1], .. _convertShaders, _averageShaders[1]])
         {
             shader.Dispose();
         }
@@ -407,6 +418,7 @@ public sealed class VulkanRenderer : IDisposable
     {
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         var passes = _frame.Layers.Passes;
+        TargetChanges = 0;
         foreach (ref readonly var pass in passes)
         {
             // All of them before the first command: if one cannot be created, there is no half frame.
@@ -425,15 +437,44 @@ public sealed class VulkanRenderer : IDisposable
             }
             else if (GetTarget(pass) is { } target)
             {
-                DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isNew: pass.Page.FirstPass == i);
+                if (pass.Page.HasSamples)
+                {
+                    DrawWithSamples(pass, pass.Page, target, isNew: pass.Page.FirstPass == i);
+                }
+                else
+                {
+                    DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isNew: pass.Page.FirstPass == i);
+                }
             }
         }
 
         // Null for a page without memory.
-        Framebuffer? GetTarget(in LayerPass pass) => pass.Page is { } page ? page.Target?.Framebuffer : framebuffer;
-
-        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew)
+        Framebuffer? GetTarget(in LayerPass pass) => pass.Page switch
         {
+            null => framebuffer,
+            { Target: null } => null,
+            { HasSamples: true } => _layerTargets.Samples!.Framebuffer,
+            { Target.Framebuffer: var target } => target,
+        };
+
+        // Some samples at a time, whose average goes into the page. If there already is something in it, the samples first need all of theirs.
+        void DrawWithSamples(LayerPass pass, LayerPage page, Framebuffer samples, bool isNew)
+        {
+            var result = isNew ? page.Target! : _layerTargets.Average!;
+            for (var first = 0; first < LayerTargets.SamplesPerPixel; first += LayerTargets.SamplesPerDraw)
+            {
+                DrawPass(pass, samples, depthScale: 0, hasSubpixels: false, isNew: true, first);
+                AddAverage(commands, _layerTargets.Samples!.Texture, result.Framebuffer, page.Size, isNew: first == 0);
+            }
+            if (!isNew)
+            {
+                Convert(commands, result.Texture, page.Target!.Framebuffer, ColorConversion.None, page.Size);
+            }
+        }
+
+        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew, int firstSample = -1)
+        {
+            TargetChanges++;
             var (pipelines, content) = GetPipelinesOfPass(pass, target, hasSubpixels);
             commands.SetFramebuffer(target);
             if (isNew)
@@ -473,6 +514,10 @@ public sealed class VulkanRenderer : IDisposable
                         _imageArray.Set(commands, 1, _frame.Images, batch);
                     }
                     commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / target.Width, 2f / target.Height, depthScale, first + end - 1));
+                    if (firstSample >= 0)
+                    {
+                        commands.PushConstant(ShaderStages.Fragment, firstSample, (uint)Unsafe.SizeOf<GpuConstants>());
+                    }
                     commands.Draw(4, (uint)(end - first), 0, (uint)first);
                 }
             }
@@ -482,8 +527,31 @@ public sealed class VulkanRenderer : IDisposable
         TransientBufferRange Write<T>(ReadOnlySpan<T> values) where T : unmanaged => commands.WriteTransient(values.IsEmpty ? [default] : values);
     }
 
+    // Adds the average of some samples to the pixels of a target.
+    private void AddAverage(CommandBuffer commands, Texture samples, Framebuffer framebuffer, Size32 size, bool isNew)
+    {
+        TargetChanges++;
+        if (_averagePipeline is null)
+        {
+            var add = new BlendAttachmentDescription(true, BlendFactor.One, BlendFactor.One, BlendFunction.Add, BlendFactor.One, BlendFactor.One, BlendFunction.Add);
+            _averagePipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+                new BlendStateDescription(default, add), DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                new ShaderSetDescription([], _averageShaders), _convertLayout, framebuffer.OutputDescription));
+        }
+        commands.SetFramebuffer(framebuffer);
+        if (isNew)
+        {
+            commands.ClearColorTarget(0, default);
+        }
+        commands.SetFullViewports();
+        commands.SetScissorRect(0, 0, 0, (uint)size.Width, (uint)size.Height);
+        commands.SetPipeline(_averagePipeline);
+        commands.SetGraphicsResources(0, samples);
+        commands.Draw(4, 1, 0, 0);
+    }
+
     // Blends a whole picture over what is in its target.
-    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion)
+    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion, Size32? size = null)
     {
         if (!_convertPipelines.TryGetValue(framebuffer.OutputDescription, out var pipeline))
         {
@@ -498,6 +566,10 @@ public sealed class VulkanRenderer : IDisposable
         commands.SetFramebuffer(framebuffer);
         commands.SetFullViewports();
         commands.SetFullScissorRects();
+        if (size is { } area)
+        {
+            commands.SetScissorRect(0, 0, 0, (uint)area.Width, (uint)area.Height);
+        }
         commands.SetPipeline(pipeline);
         commands.PushConstant(ShaderStages.Fragment, (int)conversion);
         commands.SetGraphicsResources(0, source);
@@ -547,7 +619,8 @@ public sealed class VulkanRenderer : IDisposable
         Pipelines Create(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            SpecializationConstant[] constants = [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips)];
+            var hasSamples = output.SampleCount != TextureSampleCount.Count1;
+            SpecializationConstant[] constants = [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, hasSamples)];
 
             // What comes later has a larger depth. A shape does not blend its edges over its own inside.
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
@@ -557,6 +630,7 @@ public sealed class VulkanRenderer : IDisposable
             try
             {
                 var (blend, shaders, shadersWithImages) = hasSubpixels ? (s_subpixelBlend, _subpixelShaders, _subpixelShadersWithImages)
+                    : hasSamples ? (BlendStateDescription.SinglePremultipliedAlphaBlend, _shadersWithSamples, _shadersWithSamplesAndImages)
                     : (BlendStateDescription.SinglePremultipliedAlphaBlend, _shapeShaders, _shapeShadersWithImages);
                 return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages));
             }
@@ -570,7 +644,8 @@ public sealed class VulkanRenderer : IDisposable
         Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
         {
-            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
+            PushConstantRanges = output.SampleCount == TextureSampleCount.Count1 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
+                : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), sizeof(int))],
         });
     }
 

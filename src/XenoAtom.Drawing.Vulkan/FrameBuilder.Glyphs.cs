@@ -316,7 +316,7 @@ internal sealed partial class FrameBuilder
         }
         else
         {
-            AddLayer(picture.Content, picture.OuterBounds, textColor.A, toPixels, clip);
+            AddLayer(picture.Content, picture.OuterBounds, textColor.A, joinsEdges: false, toPixels, clip);
         }
     }
 

@@ -13,6 +13,9 @@ internal sealed partial class FrameBuilder
 {
     private UnsafeList<GpuInstance> _instancesOfPass = new();
 
+    // Whether what comes next goes into a layer with joined edges.
+    private bool _joinsEdges;
+
     /// <summary>The passes of the frame, and the pages of its layers.</summary>
     public readonly LayerPlan Layers = new();
 
@@ -63,30 +66,65 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, transform, clip);
+        AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.JoinsEdges, transform, clip);
     }
 
-    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, in Matrix3x2F64 transform, int clip)
+    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool joinsEdges, in Matrix3x2F64 transform, int clip)
     {
         var bounds = RectF64.Intersect(transform.TransformBounds(outerBounds), _clips[clip].Rect);
-        if (bounds.IsEmpty || opacity < Paint.MinAlpha || _clips.Count >= _maxClips)
+        if (bounds.IsEmpty || opacity < Paint.MinAlpha)
         {
             return;
         }
         var pixels = bounds.RoundOut();
+        if (!joinsEdges)
+        {
+            AddLayer(content, pixels, opacity, joinsEdges, transform, clip);
+            return;
+        }
+
+        // The target with samples has a limited size. Whole pixels join without help, so a larger layer is several ones.
+        var size = Layers.MaxSizeWithSamples;
+        for (var top = pixels.Top; top < pixels.Bottom; top += size.Height)
+        {
+            for (var left = pixels.Left; left < pixels.Right; left += size.Width)
+            {
+                if ((left > pixels.Left || top > pixels.Top) && !TryReserveDraws(clip))
+                {
+                    return;
+                }
+                AddLayer(content, Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height)), opacity, joinsEdges, transform, clip);
+            }
+        }
+    }
+
+    // A layer is one command, and each of its other parts needs a draw too.
+    private bool TryReserveDraws(int clip)
+    {
+        if (_commandsLeft == 0)
+        {
+            return false;
+        }
+        _commandsLeft--;
+        return TryReserveInnerDraw(clip);
+    }
+
+    private void AddLayer(in PictureContent content, Rect32 pixels, float opacity, bool joinsEdges, in Matrix3x2F64 transform, int clip)
+    {
         var firstDraw = Draws.Count;
-        if (!Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, out var page, out var place))
+        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, joinsEdges, out var page, out var place))
         {
             return;
         }
 
-        // The clip only cuts the finished layer. In a layer, nothing opaque is below a text, and only the last target gets a pattern.
+        // The clip only cuts the finished layer. In a layer, nothing opaque is below a text, and only the last target gets a pattern. The target
+        // with samples has no depth.
         var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
         var area = pixels.Offset(way);
-        var (hasDepth, look, target, gradientCount) = (_hasDepth, _textLook, Paints.Target, Paints.GradientCount);
-        (_hasDepth, _textLook, Paints.Target) = (true, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
+        var (hasDepth, isInJoined, look, target, gradientCount) = (_hasDepth, _joinsEdges, _textLook, Paints.Target, Paints.GradientCount);
+        (_hasDepth, _joinsEdges, _textLook, Paints.Target) = (!joinsEdges, joinsEdges, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
         Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
-        (_hasDepth, _textLook, Paints.Target) = (hasDepth, look, target);
+        (_hasDepth, _joinsEdges, _textLook, Paints.Target) = (hasDepth, isInJoined, look, target);
         Layers.EndLayer(Draws.Count);
 
         if (Draws.Count == firstDraw || Paints.IsFull || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)

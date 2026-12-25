@@ -125,6 +125,9 @@ uint GetMaskOfShape(Shape shape, Box box)
 
 #include "ClipCoverage.glsl"
 
+#ifdef HAS_SAMPLES
+#include "SampledShape.glsl"
+#else
 // The share of the pixel that the shape and its clips leave. For text with subpixels, each color has another factor.
 float GetCoverage(vec4 color, inout vec3 coverageOfColors)
 {
@@ -259,3 +262,4 @@ void main()
     OutColor = color * coverage;
 #endif
 }
+#endif
