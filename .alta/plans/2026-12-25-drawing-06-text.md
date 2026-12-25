@@ -281,6 +281,8 @@ Zooming looks nearly as without rounding. In a text that scrolls by parts of a p
 
 A run that is new in each frame is never kept, so a program that makes all of them again does not fill the memory.
 
+**Very long lines.** A line of 100,000 letters, as in a log file or a minified script, is mostly outside of the window. A letter is skipped by its position alone, unless the run has a glyph that draws far away from its origin, which no common font has. The run finds this out once, together with its bounds. When each letter outside of the window was looked at instead, a frame took 0.58 ms of the CPU, and now 0.15 to 0.16 ms (`LongLineBenchmarks`). Runs that are drawn only once do not pay for it: recording 10,000 new ones of 10 letters takes 1.05 instead of 1.04 ms (`ShortRunBenchmarks`).
+
 **Compared with Skia.** `Editor` shows two files of code side by side with 26 pixels, for a screen with a scale of 2, and `Page` four columns of text with 14 pixels. The numbers are those of [plan 4](2026-12-25-drawing-04-renderer.md#the-comparison-with-skia): the time of the CPU, and in bold the time until both processors are done, in ms, on an Apple M4 Pro. This is the atlas of `42a10c0`:
 
 | Scene | Renderer | First | Unchanged | Scroll | All changed |
@@ -322,9 +324,23 @@ The shader pays 1 to 3 % for it, also in scenes without text, because the code i
 | `Editor` | 0.167 | 0.169 | 0.170 |
 | `Page` | 0.253 | 0.262 | 0.258 |
 
-A pipeline without text would only help frames without any text, and a user interface has nearly none of those. The early exit for whole pixels of plan 8 touches the same place.
+A pipeline without text would only help frames without any text, and a user interface has nearly none of those.
 
-- [ ] Measure it again when the early exit is on `main`.
+- [x] Measure it again when the early exit is on `main`.
+
+The early exit for whole pixels does not change this. Two rounds in ms, with and without the formula in the shader:
+
+| Scene | All changed, without | All changed, with | Unchanged, without | Unchanged, with |
+| :--- | ---: | ---: | ---: | ---: |
+| `Dashboard` | 0.474 / 0.472 | 0.482 / 0.482 | 0.400 / 0.264 | 0.274 / 0.275 |
+| `List` | 0.316 / 0.319 | 0.327 / 0.373 | 0.423 / 0.247 | 0.332 / 0.327 |
+| `Icons` | 0.611 / 0.613 | 0.620 / 0.626 | 0.278 / 0.268 | 0.270 / 0.272 |
+| `Map` | 0.921 / 0.924 | 0.949 / 0.947 | 0.606 / 0.608 | 0.641 / 0.639 |
+| `Moving shapes` | 0.495 / 0.500 | 0.514 / 0.510 | 0.544 / 0.419 | 0.440 / 0.440 |
+| `Editor` | 0.188 / 0.522 | 0.188 / 0.176 | 0.498 / 0.156 | 0.307 / 0.157 |
+| `Page` | 0.268 / 0.267 | 0.271 / 0.271 | 0.256 / 0.260 | 0.258 / 0.259 |
+
+When everything changes, it is 1 to 4 %. An unchanged `Map` takes 5 % longer, and probably also `Moving shapes`. The other numbers of unchanged frames scatter too much for a difference this small.
 
 **LCD.** Each color has the coverage of a pixel around its own place, a third of a pixel beside the next color. So its image is a gray image that is moved, and three of them side by side are the image of a glyph. This filter looks almost the same as the five taps of FreeType. The images of DirectWrite were not compared.
 

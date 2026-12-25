@@ -123,6 +123,7 @@ internal sealed partial class FrameBuilder
         var solid = _clips[inner].Solid.Offset(new(-origin.Width, -origin.Height));
         var near = new RectF64(visible.Left, visible.Top, visible.Right, visible.Bottom).Inflate(RoomOfGlyphs);
         var reach = near.Inflate(ReachOfImages);
+        var hasFarInk = run.ReachOfGlyphs >= ReachOfImages / MaxSizeOfImages;
         var first = new Point32(visible.Left - byte.MaxValue, visible.Top - byte.MaxValue);
         var strike = _cache.GetStrike(run.Source, matrix, look);
         var glyphs = run.Glyphs;
@@ -133,9 +134,9 @@ internal sealed partial class FrameBuilder
             var position = toPlace.Transform(positions[i]);
             if (!reach.Contains(position))
             {
-                // No image reaches the view from here, but a very large outline does. A long line has many such glyphs, so this has to be fast.
-                var ink = matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64));
-                if (ink.IntersectsWith(near))
+                // No image reaches the view from here, but an outline that is far away from its origin does. No common font has one, and a long
+                // line has many glyphs outside of the view.
+                if (hasFarInk && matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
                     AddGlyphOrPainting(run.Source, glyphs[i], matrix, RoundPosition(position, matrix) + origin, content, command, color, isOpaque, clip, look.IsFitted);
                     draw = -1;
