@@ -1,3 +1,4 @@
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
@@ -24,6 +25,37 @@ public sealed class PathMeasureTests
         var cubic = GeometryPath.Parse("M0 0C9999 0 -2 0 9997 0");
         Assert.AreEqual(198.01, new PathMeasure(quadratic).Length, 1e-8);
         Assert.AreEqual(9997.04, new PathMeasure(cubic).Length, 1e-6);
+    }
+
+    [TestMethod]
+    public void LengthOfACurve_IsTheSameWithAllVectors()
+    {
+        // The sums in the order that the vectors have, with one number after the other.
+        double[] places = [0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363];
+        double[] weights = [0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+        var random = new RandomNumbers(17);
+        for (var i = 0; i < 10_000; i++)
+        {
+            Assert.IsTrue(StrokeCurve.TryCreate(NextPoint(), NextPoint(), NextPoint(), NextPoint(), 0, out var curve));
+            double start = random.Next(0, 1), end = random.Next(0, 1), middle = (start + end) * 0.5, half = (end - start) * 0.5;
+            var terms = new double[4];
+            for (var j = 0; j < terms.Length; j++)
+            {
+                var way = places[j] * half;
+                terms[j] = (GetSpeed(curve, middle - way) + GetSpeed(curve, middle + way)) * weights[j];
+            }
+            var expected = (terms[0] + terms[2] + (terms[1] + terms[3])) * half;
+            Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(curve.GetLength(start, end)), $"Curve {i}");
+        }
+
+        PointF64 NextPoint() => new(random.Next(-100, 100), random.Next(-100, 100));
+
+        static double GetSpeed(in StrokeCurve curve, double t)
+        {
+            var x = curve.X1.Width + (curve.X2.Width * 2 + curve.X3.Width * 3 * t) * t;
+            var y = curve.X1.Height + (curve.X2.Height * 2 + curve.X3.Height * 3 * t) * t;
+            return Math.Sqrt(x * x + y * y);
+        }
     }
 
     [TestMethod]

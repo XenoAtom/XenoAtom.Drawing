@@ -233,8 +233,18 @@ internal readonly struct StrokeCurve
     [SkipLocalsInit]
     public double GetLength(double start, double end)
     {
-        var middle = Vector128.Create((start + end) * 0.5);
         var half = (end - start) * 0.5;
+        if (Vector256.IsHardwareAccelerated)
+        {
+            // The same sums in the same order as below.
+            var middles = Vector256.Create((start + end) * 0.5);
+            var ways = Vector256.Create(0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363) * half;
+            var sums = (GetSpeeds(middles - ways) + GetSpeeds(middles + ways))
+                       * Vector256.Create(0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763);
+            return Vector128.Sum(sums.GetLower() + sums.GetUpper()) * half;
+        }
+
+        var middle = Vector128.Create((start + end) * 0.5);
         var way0 = Vector128.Create(0.1834346424956498, 0.5255324099163290) * half;
         var way1 = Vector128.Create(0.7966664774136267, 0.9602898564975363) * half;
         var sum = (GetSpeeds(middle - way0) + GetSpeeds(middle + way0)) * Vector128.Create(0.3626837833783620, 0.3137066458778873)
@@ -248,5 +258,13 @@ internal readonly struct StrokeCurve
         var x = Vector128.Create(X1.Width) + (Vector128.Create(X2.Width * 2) + Vector128.Create(X3.Width * 3) * t) * t;
         var y = Vector128.Create(X1.Height) + (Vector128.Create(X2.Height * 2) + Vector128.Create(X3.Height * 3) * t) * t;
         return Vector128.Sqrt(x * x + y * y);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector256<double> GetSpeeds(Vector256<double> t)
+    {
+        var x = Vector256.Create(X1.Width) + (Vector256.Create(X2.Width * 2) + Vector256.Create(X3.Width * 3) * t) * t;
+        var y = Vector256.Create(X1.Height) + (Vector256.Create(X2.Height * 2) + Vector256.Create(X3.Height * 3) * t) * t;
+        return Vector256.Sqrt(x * x + y * y);
     }
 }
