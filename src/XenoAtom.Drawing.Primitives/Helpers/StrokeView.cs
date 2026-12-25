@@ -72,6 +72,7 @@ internal struct StrokeView
     }
 
     /// <summary>Returns whether nothing of a line can be seen.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly bool IsHidden(PointF64 start, PointF64 end)
     {
         start = _matrix.Transform(start);

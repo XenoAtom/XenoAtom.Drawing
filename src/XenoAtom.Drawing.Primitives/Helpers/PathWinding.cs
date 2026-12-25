@@ -115,6 +115,8 @@ internal static class PathWinding
         return TryDecide(min, max, p0, p2, point, depth, ref winding) ? winding : DivideQuadratic(p0, p1, p2, point, depth + 1);
     }
 
+    // Few curves need it. Inlined, both methods would unroll their recursion into the loop over the path.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DivideQuadratic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 point, int depth)
     {
         PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), middle = GetMiddle(p01, p12);
@@ -129,6 +131,7 @@ internal static class PathWinding
         return TryDecide(min, max, p0, p3, point, depth, ref winding) ? winding : DivideCubic(p0, p1, p2, p3, point, depth + 1);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DivideCubic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, PointF64 point, int depth)
     {
         PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), p23 = GetMiddle(p2, p3);
