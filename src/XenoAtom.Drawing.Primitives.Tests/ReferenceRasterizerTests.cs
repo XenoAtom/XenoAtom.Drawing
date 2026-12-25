@@ -26,6 +26,41 @@ public sealed class ReferenceRasterizerTests
     }
 
     [TestMethod]
+    public void ANotANumberDifference_CannotBeHiddenByTheNextPixel()
+    {
+        var map = new CoverageMap(s_pixels);
+        map.GetRow(3)[2] = double.NaN;
+        var (difference, pixel) = map.FindLargestDifference(new CoverageMap(s_pixels));
+        Assert.IsTrue(double.IsNaN(difference));
+        Assert.AreEqual(new Point32(2, 3), pixel);
+    }
+
+    [TestMethod]
+    public void Map_RejectsSizesAndRowsThatWrapAround()
+    {
+        Assert.ThrowsExactly<OverflowException>(() => new CoverageMap(new(0, 0, 65536, 65536)));
+        var map = new CoverageMap(new(0, 0, 65536, 1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => map.GetRow(65536));
+    }
+
+    [TestMethod]
+    public void AVeryTallNarrowRectangle_HasAFiniteArea()
+    {
+        var rasterizer = new ReferenceRasterizer();
+        rasterizer.AddContour(new(0, -1e308), new(1e-308, -1e308), new(1e-308, 1e308), new(0, 1e308));
+        Assert.AreEqual(2, rasterizer.GetArea(FillRule.NonZero), 1e-12);
+    }
+
+    [TestMethod]
+    public void ALineAcrossHugeHeights_CrossesTheMiddle()
+    {
+        var rasterizer = new ReferenceRasterizer();
+        rasterizer.AddContour(new(0, -1e308), new(2, 1e308), new(4, 1e308), new(4, -1e308));
+        Assert.AreEqual(0, rasterizer.GetWinding(new(0.5, 0.5)));
+        Assert.AreEqual(3, rasterizer.Rasterize(new(0, 0, 4, 1), FillRule.NonZero).Area);
+    }
+
+    [TestMethod]
     public void Triangle_CoversPartsOfPixels()
     {
         // The long side goes through the corners of pixels, then through their middle.
@@ -156,6 +191,22 @@ public sealed class ReferenceRasterizerTests
             {
                 Assert.AreEqual(all[x, y], part[x, y], 1e-12);
             }
+        }
+    }
+
+    [TestMethod]
+    public void Png_RejectsMissingPixelsAndSizesThatWrapAround()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        try
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => PngFile.Write(path, 1, 1, []));
+            Assert.ThrowsExactly<ArgumentException>(() => PngFile.Write(path, 1, 1, [(0, 0, 0), (0, 0, 0)]));
+            Assert.ThrowsExactly<OverflowException>(() => PngFile.Write(path, 65536, 65536, []));
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 
