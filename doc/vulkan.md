@@ -50,7 +50,7 @@ Glyphs are kept once for all texts. They are found again by the `GlyphSource` ob
 - **Small glyphs** are images: up to 64 pixels for the size of the font, in a text that is upright or turned by quarters. Their places are rounded, to quarters of a pixel along the line and to whole pixels across it. So a letter has four images at most for each size, orientation, fit and subpixel order, and all lines of a text look the same. If a text scrolls by parts of a pixel, its lines jump by a pixel, each at another moment. This is one more reason to round the scroll position.
 - **Larger glyphs, and the ones of a text with another rotation,** have tiles like a path, at their exact place.
 
-**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and outlines as paths with a color or a gradient. An outline in another one is a clip. Small ones have their places rounded like the letters beside them. The alpha of the text makes each part of them transparent, without recording them again, so a text with emoji can fade. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
+**Glyphs with colors of their own,** such as emoji, are recorded as a `Picture` the first time, and drawn like one: a bitmap as an image, and outlines as paths with a color or a gradient. An outline in another one is a clip. Small ones have their places rounded like the letters beside them. A transparent text makes each of them transparent as a whole, in a [layer](#layers) if it has several parts. Nothing is recorded again for another opacity, so a text with emoji can fade. [Parts in the color of the text](glyphs.md#paintings) have one color, also if a gradient paints the text.
 
 When the same `GlyphRun` object comes back, the renderer can keep the list of its images and copy it on later frames, also after a move by whole pixels. This is for runs of up to 1,024 glyphs whose images all fit in the atlas.
 
@@ -117,7 +117,18 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 
 **Text** would have the same fault, so the renderer corrects the weight of glyphs. Black text on white and white text on black then look as in a browser. The renderer does not know what is below a text, and assumes the opposite of its color. For a text in a middle gray, that can be either, and nothing changes. `TextWeightCorrection` of the `RenderOptions` goes from 1, the default, to 0 for none. Only glyphs are corrected: a text that you convert to paths is thinner or bolder.
 
+| `TextWeightCorrection` | Black on white, and white on black |
+| :--- | :--- |
+| 1, the default | ![Both have the same weight](img/text-weight-1.png) |
+| 0 | ![Black text is thin, and white text is bold](img/text-weight-0.png) |
+
 **Small text.** At 12 pixels, an x of most fonts is between 6 and 7 pixels high, so its top edge would be gray and blurred. In upright text of 4 to 20 pixels, the renderer moves the heights of x and H to whole pixels, by 0.6 pixels at most. From 8 to 14 pixels they are whole. Toward both ends the change gets smaller, so that a text that grows does not jump there. The letters stand on whole pixels too, but their widths and places along the line stay as they are, so no line gets longer. Glyphs without these heights do not change, such as Chinese, Arabic or Devanagari ones. With `new RenderOptions { IsSmallTextFitted = false }`, all outlines are exact. Use it while the size of a small text is animated, because the heights change by whole pixels.
+
+| Text with 12 pixels | Each pixel six times as large |
+| :--- | :--- |
+| As it is by default | ![The tops of small letters are sharp](img/text-small-fitted.png) |
+| `IsSmallTextFitted = false` | ![The tops of small letters are gray](img/text-small-exact.png) |
+| `SubpixelOrder = SubpixelOrder.Rgb` | ![The sides of the letters have colors](img/text-small-lcd.png) |
 
 **LCD text.** Each pixel of most screens has a red, a green and a blue part side by side. With `SubpixelOrder.Rgb` or `Bgr` in the `RenderOptions`, small text uses them, so it is sharper on a screen with few pixels, at the price of slightly colored edges. The default is gray text, because only the program knows its screen. Choose an order if both is true:
 
@@ -144,7 +155,7 @@ Colors outside of sRGB, such as the ones of Display P3, stay as they are in a ta
 
 An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the exact area of the shape in it, up to half a step of 8 bits, with these exceptions:
 
-- Curves of paths and glyphs become short lines, a fifth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to 0.2.
+- Curves become short lines, a fifth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to about 0.2. The lines of glyphs are finer: a twentieth of a pixel for text up to 64 pixels, and from there it grows with the size to the fifth at 256 pixels.
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.
 - Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
 - Where the edge of a shape and the edge of a clip meet in one pixel, 16 samples say how much of the one is in the other. Their mean error is 0.02, and the largest 0.13. A clip that is a straight rectangle is exact, and so is a shape in a clip with the same path and matrix.

@@ -31,7 +31,7 @@ public sealed class ColorGlyphTests
             var matrix = (i % 4 == 0 ? Matrix3x2F64.CreateRotation(random.Next(-3, 3)) : Matrix3x2F64.Identity)
                          * Matrix3x2F64.CreateTranslation(random.Next(30, Width - 30), random.Next(40, Height - 20));
             var run = new GlyphRun(font, size, [1, 10, 10], [new(-size * 0.4, 0), new(0, 0), new(size * 0.7, 3.3)]);
-            var color = Color.FromLinear(0.1f, 0.6f, 0.9f);
+            var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, color, matrix);
             var expected = DrawReference(run, color, matrix);
@@ -56,7 +56,7 @@ public sealed class ColorGlyphTests
             var size = i % 2 == 0 ? random.Next(65, 100) : random.Next(20, 64);
             var run = new GlyphRun(CreateFont().Add(12, graph), size, [12], [new(0, 0)]);
             var matrix = Matrix3x2F64.CreateTranslation(random.Next(10, Width - 90), random.Next(90, Height - 10));
-            var color = Color.FromLinear(0.1f, 0.6f, 0.9f);
+            var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, color, matrix);
             var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
@@ -372,7 +372,7 @@ public sealed class ColorGlyphTests
         return pixels;
     }
 
-    // One glyph over the other, each as the reference paints it.
+    // One glyph over the other, each as the reference paints it for an opaque text, and then with the opacity of the text as a whole.
     private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix, SizeF64 offset = default)
     {
         var pixels = new Vector4[Width * Height];
@@ -385,18 +385,18 @@ public sealed class ColorGlyphTests
             }
             position += offset;
             var toPixels = Matrix3x2F64.CreateScale(run.Size) * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
-            var painter = new ReferenceGlyphPainter(s_view, toPixels, color);
+            var painter = new ReferenceGlyphPainter(s_view, toPixels, color.WithAlpha(1));
             if (!run.Source.TryPaint(run.Glyphs[i], painter))
             {
                 var builder = new PathBuilder();
                 run.Source.TryGetOutline(run.Glyphs[i], builder);
                 painter.PushClip(builder.Build());
-                painter.Fill(new GlyphColor(color));
+                painter.Fill(new GlyphColor(color.WithAlpha(1)));
                 painter.PopClip();
             }
             for (var j = 0; j < pixels.Length; j++)
             {
-                var source = painter[j % Width, j / Width].ToPremultiplied();
+                var source = painter[j % Width, j / Width].ToPremultiplied() * color.A;
                 pixels[j] = source + pixels[j] * (1 - source.W);
             }
         }
