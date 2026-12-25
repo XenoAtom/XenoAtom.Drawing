@@ -201,6 +201,38 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void SoftLight_HasTheNumbersOfTheFormula()
+    {
+        // Red has a dark source: 0.5 - (1 - 2 * 0.25) * 0.5 * (1 - 0.5).
+        // Green has a light source over a dark color: D = ((16 * 0.125 - 12) * 0.125 + 4) * 0.125 = 0.34375, and 0.125 + 0.5 * (D - 0.125).
+        // Blue has a light source over a light color: D = 0.8, the root of 0.64, and 0.64 + 0.5 * (D - 0.64).
+        AssertColor(Color.FromLinear(0.375f, 0.234375f, 0.72f), Blend(Color.FromLinear(0.25f, 0.75f, 0.75f), Color.FromLinear(0.5f, 0.125f, 0.64f)));
+
+        // A source of one half changes nothing. A white one gives D, a black one the square.
+        AssertColor(Color.FromLinear(0.2f, 0.5f, 0.9f), Blend(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.FromLinear(0.2f, 0.5f, 0.9f)));
+        AssertColor(Color.FromLinear(0.8f, 0.34375f, 1), Blend(Color.FromLinear(1, 1, 1), Color.FromLinear(0.64f, 0.125f, 1)));
+        AssertColor(Color.FromLinear(0.25f, 0.04f, 0), Blend(Color.FromLinear(0, 0, 0), Color.FromLinear(0.5f, 0.2f, 0)));
+
+        // With alpha: 0.5 of the source, 0.8 of the destination. Alpha is 0.5 + 0.8 * 0.5 = 0.9.
+        // Red times alpha is 0.25 * 0.5 * 0.2 for the source alone, 0.5 * 0.8 * 0.5 for the destination alone, 0.375 * 0.5 * 0.8 for both: 0.375.
+        AssertColor(Color.FromLinear(0.375f / 0.9f, 0, 0, 0.9f), Blend(Color.FromLinear(0.25f, 0, 0, 0.5f), Color.FromLinear(0.5f, 0, 0, 0.8f)));
+
+        // Where one of them has nothing, the other one stays.
+        AssertColor(s_red, Blend(default, s_red));
+        AssertColor(s_red, Blend(s_red, default));
+
+        static Color Blend(Color source, Color destination)
+        {
+            var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
+            painter.Fill(new GlyphColor(destination));
+            painter.PushGroup();
+            painter.Fill(new GlyphColor(source));
+            painter.PopGroup(BlendMode.SoftLight);
+            return painter[0, 0];
+        }
+    }
+
+    [TestMethod]
     public void Clips_ApplyOnceToAGroup()
     {
         // The square is moved by half of a pixel, so its left edge covers half of the pixel at 10.

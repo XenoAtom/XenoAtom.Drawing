@@ -239,7 +239,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
             BlendMode.DestinationAtop => (1 - d, s),
             BlendMode.Xor => (1 - d, 1 - s),
             BlendMode.Plus => (1, 1),
-            BlendMode.Multiply => (1 - d, 1 - s),
+            BlendMode.Multiply or BlendMode.SoftLight => (1 - d, 1 - s),
             _ => throw new NotSupportedException($"This painter has no {mode}."),
         };
         var result = source * sourcePart + destination * destinationPart;
@@ -247,7 +247,24 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         {
             result += source * destination;
         }
+        else if (mode == BlendMode.SoftLight && s > 0 && d > 0)
+        {
+            // The formula has the colors without their alpha. What both cover gets the mixed color.
+            Vector4 a = source / s, b = destination / d;
+            result += s * d * new Vector4(MixSoftLight(a.X, b.X), MixSoftLight(a.Y, b.Y), MixSoftLight(a.Z, b.Z), 1);
+        }
         return Vector4.Min(result, new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, 1));
+    }
+
+    // As the W3C has it in Compositing and Blending Level 1, but in linear light.
+    private static float MixSoftLight(float source, float destination)
+    {
+        if (source <= 0.5f)
+        {
+            return destination - (1 - 2 * source) * destination * (1 - destination);
+        }
+        var light = destination <= 0.25f ? ((16 * destination - 12) * destination + 4) * destination : MathF.Sqrt(destination);
+        return destination + (2 * source - 1) * (light - destination);
     }
 
     private PointF64 GetCenter(int index) => new(pixels.Left + index % pixels.Width + 0.5, pixels.Top + index / pixels.Width + 0.5);
