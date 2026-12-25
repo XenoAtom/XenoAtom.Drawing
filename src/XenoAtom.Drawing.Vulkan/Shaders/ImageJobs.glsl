@@ -1,5 +1,6 @@
 // What the shaders that write images have in common: ImageRead.glsl and ImageReduce.glsl. The structures are the ones of GpuImageStructures.cs.
 
+#include "Rounding.glsl"
 #include "Srgb.glsl"
 
 // One group writes a half of a block of 16 x 16 pixels: the upper one, or the lower one.
@@ -42,8 +43,7 @@ ivec2 GetPixel(ImageJob job, ImageBlock block)
 void Store(ivec2 place, vec4 color)
 {
 #ifdef IS_ENCODED
-    // A device may round to either side, so it gets numbers that need no rounding.
-    color = floor(clamp(vec4(Encode(color.rgb), color.a), 0, 1) * 255 + 0.5) / 255;
+    color = RoundTo8Bits(vec4(Encode(color.rgb), color.a));
 #endif
     imageStore(Target, place, color);
 }

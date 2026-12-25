@@ -12,6 +12,7 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 internal sealed class LayerFloor : IDisposable
 {
     private readonly GraphicsDevice _device;
+    private readonly int _maxLayers;
     private readonly Texture _texture;
     private readonly Texture _noAtlas;
     private readonly Framebuffer _framebuffer;
@@ -23,11 +24,11 @@ internal sealed class LayerFloor : IDisposable
     private readonly DeviceBuffer _clips;
     private readonly DeviceBuffer _nothing;
     private readonly CommandBuffer _commands;
-    private readonly TimestampQueryPool _queries;
 
     public LayerFloor(GraphicsDevice device, Color color, int maxLayers)
     {
         _device = device;
+        _maxLayers = maxLayers;
         _texture = device.CreateTexture(TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
         _noAtlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled));
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, _texture));
@@ -64,7 +65,6 @@ internal sealed class LayerFloor : IDisposable
         _clips = CreateBuffer(frame.Clips.AsSpan());
         _nothing = CreateBuffer<GpuShape>([default]);
         _commands = device.CreateCommandBuffer();
-        _queries = device.CreateTimestampQueryPool(2);
 
         DeviceBuffer CreateBuffer<T>(ReadOnlySpan<T> values) where T : unmanaged
         {
@@ -74,11 +74,13 @@ internal sealed class LayerFloor : IDisposable
         }
     }
 
-    /// <summary>Draws layers over the whole target, and gets how long the GPU worked, in milliseconds.</summary>
-    public double MeasureGpuTime(int layers)
+    /// <summary>Draws layers over the whole target. The ones before must be done.</summary>
+    /// <param name="layers">How many, also more than in the constructor.</param>
+    /// <param name="wait">What the GPU waits for before.</param>
+    /// <param name="signal">What it signals after.</param>
+    public SubmissionToken Submit(int layers, ReadOnlySpan<SemaphoreOperation> wait = default, ReadOnlySpan<SemaphoreOperation> signal = default)
     {
         _commands.Begin(CommandBufferBeginFlags.OneTime);
-        _commands.WriteTimestamp(_queries, 0, GraphicsPipelineStage.TopOfPipe);
         _commands.SetFramebuffer(_framebuffer);
         _commands.SetFullViewports();
         _commands.SetFullScissorRects();
@@ -86,21 +88,21 @@ internal sealed class LayerFloor : IDisposable
         if (layers > 0)
         {
             _commands.SetPipeline(_pipeline);
-            _commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / Scene.Width, 2f / Scene.Height, 0, layers - 1));
+            _commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / Scene.Width, 2f / Scene.Height, 0, _maxLayers - 1));
             _commands.SetGraphicsResources(0, _instances, _draws, _clips, _nothing, _nothing, _noAtlas, _nothing, _nothing);
-            _commands.Draw(4, (uint)layers, 0, 0);
+            for (; layers > 0; layers -= _maxLayers)
+            {
+                _commands.Draw(4, (uint)Math.Min(layers, _maxLayers), 0, 0);
+            }
         }
-        _commands.WriteTimestamp(_queries, 1, GraphicsPipelineStage.BottomOfPipe);
         _commands.End();
-        _device.Submit(_commands).Wait();
-        return _queries.TryGetTimestamp(0, out var start) && _queries.TryGetTimestamp(1, out var end) ? (end - start).TotalMilliseconds : double.NaN;
+        return _device.Submit(new SubmitDescription { CommandBuffers = [_commands], WaitSemaphores = wait, SignalSemaphores = signal });
     }
 
     public void Dispose()
     {
         _device.WaitForIdle();
         _commands.Dispose();
-        _queries.Dispose();
         _instances.Dispose();
         _draws.Dispose();
         _clips.Dispose();
