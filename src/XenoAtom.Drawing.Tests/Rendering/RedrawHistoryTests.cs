@@ -215,9 +215,9 @@ public sealed class RedrawHistoryTests
         Check("clip", new(500, 300, 550, 400), r => Clip(r, new(500, 300, 540, 400)), r => Clip(r, new(500, 300, 550, 400)));
         Check("order", new(498, 298, 602, 402), r => { r.FillRect(rect, Colors.Red); r.FillEllipse(rect, Colors.Blue); }, r => { r.FillEllipse(rect, Colors.Blue); r.FillRect(rect, Colors.Red); });
 
-        // A stroke reaches beyond its path, also at a corner with a long miter. Its matrix makes it wider.
+        // A stroke reaches beyond its path, and its matrix makes it wider.
         Check("stroke", new(488, 288, 612, 412), r => r.StrokeRect(rect, new Stroke(20), Colors.Red), r => r.StrokeRect(rect, new Stroke(20), Colors.Blue));
-        Check("wide stroke", new(484, 284, 616, 416), r => r.StrokeLine(new(50, 30), new(60, 40), new Stroke(2), Colors.Red, Matrix3x2F64.CreateScale(10)), _ => { }, tolerance: 20);
+        Check("wide stroke", new(488, 288, 612, 412), r => r.StrokeLine(new(50, 30), new(60, 40), new Stroke(2), Colors.Red, Matrix3x2F64.CreateScale(10)), _ => { });
 
         // A kept picture, and what is in it
         Check("picture", new(498, 298, 602, 402), r => r.Draw(GetPicture(Colors.Red), Move(480, 280)), r => r.Draw(GetPicture(Colors.Blue), Move(480, 280)));
