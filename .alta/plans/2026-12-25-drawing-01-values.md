@@ -92,7 +92,7 @@ Chosen for the types that were not measured: `Point32` and `Size32` have two `in
 | Operation | Time | For comparison |
 | :--- | ---: | :--- |
 | `PointF64.Lerp` | 0.56 | |
-| `PointF32.Lerp` | 0.33 | `Vector2.Lerp`: 0.35, not exact at both ends |
+| `PointF32.Lerp` | 0.33 | `Vector2.Lerp`: 0.35, misses by a rounding error for one in twenty pairs of equal values |
 | `PointF64.Distance` | 0.73 | |
 | `RectF64.Intersect` | 0.73 | |
 | `RectF64.IntersectsWith` | 0.62 | |
