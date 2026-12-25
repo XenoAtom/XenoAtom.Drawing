@@ -29,7 +29,7 @@ Two different shapes that share an edge leave a line of the background between t
 
 ## Layers
 
-`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after.
+`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after. Gradients get their pattern against bands only in the last target: in a layer that is blurred or scaled, they would get it twice.
 
 ## Blend modes
 
@@ -46,7 +46,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 ## Steps
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
-- [ ] Gradients, with golden images of the reference and a comparison with Skia.
+- [x] Gradients, with golden images of the reference and a comparison with Skia.
 - [x] Dithering of gradients against bands on targets with 8 bits.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
@@ -87,12 +87,15 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 ### Gradients
 
 - **Stops are in a buffer of the frame**, and the shader finds the right two with a binary search. The plan had rows of one shared texture, and the stops themselves only where they are too close for it. The buffer is always exact, and needs no cache, no upload before the frame and no second way for close stops.
-- **What it costs** on an Apple M4 Pro, in ns per pixel (`scenes --paints`, one run): one color 0.023, two colors 0.048, 8 stops 0.065, 32 stops 0.073, 256 stops 0.086. With 8 stops, a radial gradient takes 0.074 and a sweep 0.076. So 8 stops on a whole target of 1920 × 1080 take 0.13 ms.
+- **What it costs** on an Apple M4 Pro, in ns per pixel (`paints --time`, one run): one color 0.023, two colors 0.048, 8 stops 0.065, 32 stops 0.073, 256 stops 0.086. With 8 stops, a radial gradient takes 0.074 and a sweep 0.076. So 8 stops on a whole target of 1920 × 1080 take 0.13 ms.
 - **Two circles** are one quadratic equation. In the space of the paint, the first center is the origin, the second one is on the axis of x, and the larger one of their distance and the difference of the radii is 1. The discriminant is $(gx + dr)^2 - (d^2 - g^2)\,y^2$ with the distance $d$, the difference $g$ and the first radius $r$: this form subtracts no large numbers from each other when the circles are in each other.
 - **A radial gradient is only opaque** if one circle is inside of the other, because otherwise there are points without a color. Circles that touch have such points too, and rounding made some of them look as if they did not touch. So opaque circles are at least $10^{-6}$ of the difference of their radii apart, and the shader takes circles for touching ones only below a tenth of that.
 - **A gradient has its stops once in a frame**, also if several take turns, as in the rows of a list. A dictionary with the references finds them. Only gradients with stops use it.
 - **What a frame costs on the CPU**, for 1000 rectangles (`PaintBenchmarks`, in ns for each): 31 with two gradients of 16 stops in turns, and 62 when each draw had its own copy. Two colors and one color need the same number of instructions as before the dictionary. With `DOTNET_TieredCompilation=0`, one color also needs the same number of cycles, and so do the scenes `List` and `Dashboard` with the default settings. With these settings, the benchmark of one color alone varies between 13 and 50 ns with the same instructions, depending on the build: do not decide anything with it.
 - **`Repeat` and `Reflect`** repeat from 0 to 1, as in SVG and CSS. The fonts repeat from the first to the last stop: the text of plan 6 moves the start and the end of the gradient there.
+- **The default is Oklab**, because of the pictures in `doc/paints.md`: sRGB goes through gray from blue to yellow, and linear light is almost white for half of the way from white to blue. `paints --images doc/img` writes them again.
+- **The golden images are not files.** 400 random gradients of all kinds are compared with a reference in `double`, pixel by pixel, which a file could not do better.
+- **Skia has the same colors.** The reference and the shader could share a mistake, so the command `paints` of the benchmarks also compares the reference with Skia on the CPU: 800 random gradients of all kinds and spreads, mixed in linear light and in sRGB. Of 15.4 million pixels, 537 are more than one step of 255 away, 508 of them in sweeps. SkiaSharp cannot mix in Oklab.
 - **Against bands**, a gradient adds an ordered pattern of 8 × 8 pixels with less than half a step of the final target, also if a working target is between them. Only pixels whose color changes get it, so a plain color and the ends of a gradient keep their exact numbers. A pattern in the final conversion would reach shadows and blur too, but it would also change plain colors that are mixed.
 - **The pattern comes after the opacity** and does not shrink with the alpha, because a shadow that is almost transparent has the widest bands. Black has nothing to take away, and in linear light a bright ground has larger steps than the color itself. So a part of the pattern goes into the alpha. The mean of a block of 8 × 8 pixels is at most 0.3 steps wrong for a transparent gradient over a gray ground, and 0.06 for a black shadow on white. Without the pattern it is 0.5.
 - **It costs** 7 to 15 % of the pixels of a gradient (three runs): two colors take 0.056 ns instead of 0.049, 8 stops 0.070 instead of 0.065. One color costs the same as before.
