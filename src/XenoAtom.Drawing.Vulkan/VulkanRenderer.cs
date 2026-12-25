@@ -360,7 +360,16 @@ public sealed class VulkanRenderer : IDisposable
     {
         if (!_pipelines.TryGetValue(output, out var pipelines))
         {
-            pipelines = (Create(hasPaints: false), Create(hasPaints: true));
+            var colors = Create(hasPaints: false);
+            try
+            {
+                pipelines = (colors, Create(hasPaints: true));
+            }
+            catch
+            {
+                colors.Dispose();
+                throw;
+            }
             _pipelines.Add(output, pipelines);
         }
         return pipelines;
@@ -371,9 +380,16 @@ public sealed class VulkanRenderer : IDisposable
             var test = new DepthStencilStateDescription(true, false, ComparisonKind.Greater);
             var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
             var hasDepth = output.DepthAttachment is not null;
-            return new(
-                hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders, hasPaints) : null,
-                CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders, hasPaints));
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, _solidShaders, hasPaints) : null;
+            try
+            {
+                return new(solid, CreatePipeline(BlendStateDescription.SinglePremultipliedAlphaBlend, hasDepth ? test : DepthStencilStateDescription.Disabled, _shapeShaders, hasPaints));
+            }
+            catch
+            {
+                solid?.Dispose();
+                throw;
+            }
         }
 
         Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, bool hasPaints) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
