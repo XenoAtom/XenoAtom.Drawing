@@ -29,6 +29,23 @@ public readonly struct RenderOptions
         }
     }
 
+    /// <summary>
+    /// Gets the color that replaces what is in the target, below the picture. It can be transparent, for a window or an image with transparency.
+    /// By default, it is <c>null</c>: the picture is drawn over what is there.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is the fastest way to fill a target. The transparent parts of the picture are mixed with the background as <see cref="BlendSpace"/>
+    /// says, in each format. A <see cref="BlendMode"/> does not see it, as it never sees what was in the target.
+    /// </para>
+    /// <para>The color replaces all pixels, also if the picture draws nothing. If one of its numbers is infinite or <c>NaN</c>, it is transparent.</para>
+    /// </remarks>
+    public Color? Background
+    {
+        get;
+        init => field = value is not { } color ? null : color.IsFinite ? color.WithAlpha(Math.Clamp(color.A, 0, 1)) : default(Color);
+    }
+
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
 

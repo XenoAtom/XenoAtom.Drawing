@@ -35,6 +35,18 @@ internal readonly struct GpuBlendConstants(int mode, int isFirst)
     public readonly int IsFirst = isFirst;
 }
 
+/// <summary>The constants of the shader that brings a finished picture into its target.</summary>
+/// <param name="background">What replaces the pixels of the target, multiplied by its alpha, as the numbers of the picture.</param>
+/// <param name="conversion">What happens to the numbers.</param>
+/// <param name="hasBackground">1 if there is a background, else 0.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuConvertConstants(Vector4 background, ColorConversion conversion, int hasBackground)
+{
+    public readonly Vector4 Background = background;
+    public readonly ColorConversion Conversion = conversion;
+    public readonly int HasBackground = hasBackground;
+}
+
 /// <summary>What an instance draws. The shaders have the same numbers.</summary>
 internal enum GpuInstanceKind : uint
 {

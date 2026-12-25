@@ -521,20 +521,29 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (color != _lastColor)
         {
             _lastColor = color;
-            var values = color.ToLinear();
-            if (_isClipped)
-            {
-                // The GPU would do it too late, after the color is multiplied by the share of a pixel.
-                values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
-            }
-            if (_isEncoded)
-            {
-                var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
-                values = new(red, green, blue, values.W);
-            }
-            _lastValues = new(values.AsVector3() * values.W, values.W);
+            _lastValues = GetValues(color, _isEncoded, _isClipped);
         }
         return _lastValues;
+    }
+
+    /// <summary>Gets the numbers of a color in a target, multiplied by its alpha.</summary>
+    /// <param name="color">The color.</param>
+    /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
+    /// <param name="isClipped">Whether it only has numbers from 0 to 1.</param>
+    public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
+    {
+        var values = color.ToLinear();
+        if (isClipped)
+        {
+            // The GPU would do it too late, after the color is multiplied by the share of a pixel.
+            values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
+        }
+        if (isEncoded)
+        {
+            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
+            values = new(red, green, blue, values.W);
+        }
+        return new(values.AsVector3() * values.W, values.W);
     }
 
     // Whole pixels, from the origin of their draw.
