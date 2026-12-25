@@ -446,7 +446,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     private static bool TryFormat(Matrix3x2F64 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.M11, value.M12, value.M21, value.M22, value.M31, value.M32], destination, out charsWritten, format);
 
     // Rotations by quarters are common, and only an exact 0 keeps rectangles sharp. Math.PI is not exact, so its multiples miss them.
-    private static (double Sin, double Cos) SinCos(double radians)
+    internal static (double Sin, double Cos) SinCos(double radians)
     {
         const double quarter = Math.PI / 2;
         var quarters = Math.Round(radians / quarter);
