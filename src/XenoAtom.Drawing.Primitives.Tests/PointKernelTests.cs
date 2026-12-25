@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
@@ -112,6 +113,54 @@ public sealed class PointKernelTests
         matrix.Transform(points.AsSpan(3, 0), points.AsSpan(1));
         matrix.Transform([], Span<PointF64>.Empty);
         matrix.Transform([], Span<PointF32>.Empty);
+    }
+
+    [TestMethod]
+    public void CountOnSide_FindsTheFirstPointOnTheOtherSide()
+    {
+        var random = new RandomNumbers(4);
+        double[] heights = [0, 1, -0.0, double.Epsilon, double.PositiveInfinity, double.NaN];
+        for (var count = 0; count <= MaxCount; count++)
+        {
+            for (var first = 0; first <= count; first++)
+            {
+                foreach (var y in heights)
+                {
+                    foreach (var isAbove in new[] { true, false })
+                    {
+                        // The other points are on any side. The numbers for x would give another place.
+                        var points = new PointF64[count];
+                        for (var i = 0; i < count; i++)
+                        {
+                            points[i] = new(random.NextAny(), i < first ? GetHeight(y, isAbove) : i == first ? GetHeight(y, !isAbove) : random.NextAny());
+                        }
+                        var expected = Array.FindIndex(points, p => p.Y <= y != isAbove);
+                        Assert.AreEqual(expected < 0 ? count : expected, PointKernels.CountOnSide(points, y, isAbove), $"{first} of {count}, {y}, {isAbove}");
+                    }
+                }
+            }
+        }
+
+        static double GetHeight(double y, bool isAbove) => isAbove ? y : double.BitIncrement(y);
+    }
+
+    [TestMethod]
+    public void VerbHelper_CountsLines()
+    {
+        for (var count = 1; count <= 100; count++)
+        {
+            foreach (var next in new PathVerb?[] { null, PathVerb.Close, PathVerb.Move, PathVerb.Cubic })
+            {
+                PathVerb[] verbs = [PathVerb.Move, .. Enumerable.Repeat(PathVerb.Line, count), .. next is { } verb ? [verb, PathVerb.Line] : Array.Empty<PathVerb>()];
+                for (var start = 1; start <= count; start++)
+                {
+                    Assert.AreEqual(count + 1 - start, VerbHelper.CountLines(verbs, start));
+                    Assert.AreEqual(count + 1 - start >= 8, VerbHelper.HasManyLines(verbs, start));
+                }
+                Assert.IsFalse(VerbHelper.HasManyLines(verbs, 0));
+                Assert.IsFalse(VerbHelper.HasManyLines(verbs, verbs.Length));
+            }
+        }
     }
 
     [TestMethod]

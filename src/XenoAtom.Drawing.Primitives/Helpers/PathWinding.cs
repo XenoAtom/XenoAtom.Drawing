@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -23,6 +24,17 @@ internal static class PathWinding
     {
         PointF64 start = default, last = default;
         var winding = 0;
+
+        // Polylines are at the start of a path, or it has none. To look for them in the loop would make text slower.
+        while (X86Base.IsSupported && VerbHelper.HasManyLines(verbs, 1) && verbs[0] == PathVerb.Move)
+        {
+            var count = 1 + VerbHelper.CountLines(verbs, 1);
+            winding += GetLine(last, start, point) + GetLines(points[..count], point);
+            (start, last) = (points[0], points[count - 1]);
+            points = points[count..];
+            verbs = verbs[(count < verbs.Length && verbs[count] == PathVerb.Close ? count + 1 : count)..];
+        }
+
         var index = 0;
         foreach (var verb in verbs)
         {
@@ -63,6 +75,25 @@ internal static class PathWinding
             last = next;
         }
         return winding + GetLine(last, start, point);
+    }
+
+    /// <summary>Returns the sum of <see cref="GetLine"/> for the lines from each point to the next.</summary>
+    /// <param name="points">The points, at least one.</param>
+    /// <param name="point">The point that the lines go around.</param>
+    public static int GetLines(ReadOnlySpan<PointF64> points, PointF64 point)
+    {
+        // Most lines do not go over the height of the point, and then they do not count.
+        var winding = 0;
+        while (true)
+        {
+            var count = PointKernels.CountOnSide(points, point.Y, points[0].Y <= point.Y);
+            if (count == points.Length)
+            {
+                return winding;
+            }
+            winding += GetLine(points[count - 1], points[count], point);
+            points = points[count..];
+        }
     }
 
     /// <summary>Returns 1 if a line crosses the way from the point to the left upwards, -1 if downwards, and otherwise 0.</summary>
@@ -182,6 +213,13 @@ internal struct WindingCounter(PointF64 point) : ILineSink
 
     public void AddLines(scoped ReadOnlySpan<PointF64> points)
     {
+        if (X86Base.IsSupported && !points.IsEmpty)
+        {
+            Winding += PathWinding.GetLine(_last, points[0], point) + PathWinding.GetLines(points, point);
+            _last = points[^1];
+            return;
+        }
+
         var last = _last;
         var winding = 0;
         foreach (var next in points)
