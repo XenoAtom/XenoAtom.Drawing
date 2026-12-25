@@ -20,7 +20,6 @@ internal sealed class EditorScene : Scene
     private static readonly SceneColor s_string = new ColorRgba8(206, 145, 120);
     private static readonly SceneColor s_number = new ColorRgba8(181, 206, 168);
     private static readonly SceneColor s_lineNumber = new ColorRgba8(133, 133, 133);
-    private static readonly SceneColor[] s_colors = [s_plain, s_comment, s_keyword, s_type, s_string, s_number, s_lineNumber];
 
     private static readonly HashSet<string> s_keywords =
         ["internal", "sealed", "class", "int", "public", "const", "private", "readonly", "new", "void", "bool", "if", "throw", "nameof", "for", "var", "foreach", "ref", "in", "static", "is"];
@@ -41,7 +40,7 @@ internal sealed class EditorScene : Scene
             builder.Clear().Append(number + "   ", style with { Color = s_lineNumber.Color });
             AddCode(builder, SceneText.Code[i % SceneText.Code.Length], style);
             var layout = builder.Build();
-            _lines[i] = canvas.CreatePicture(canvas => SceneText.Draw(canvas, layout, SceneText.Mono, GetColor, Matrix3x2F64.Identity));
+            _lines[i] = canvas.CreatePicture(canvas => canvas.DrawText(layout, SceneText.Mono, Matrix3x2F64.Identity));
         }
 
         var treeStyle = new TextStyle(new Font(SceneText.Regular.Face, 26), s_plain.Color);
@@ -50,7 +49,7 @@ internal sealed class EditorScene : Scene
             for (var i = 0; i < Height / 44; i++)
             {
                 var layout = builder.Clear().Append(SceneText.CreateText(i, 2 + i % 3).Replace(' ', '_') + "cs", treeStyle).Build();
-                SceneText.Draw(canvas, layout, SceneText.Regular, GetColor, Matrix3x2F64.CreateTranslation(30 + i % 4 * 24, i * 44 + 4));
+                canvas.DrawText(layout, SceneText.Regular, Matrix3x2F64.CreateTranslation(30 + i % 4 * 24, i * 44 + 4));
             }
         });
     }
@@ -78,8 +77,6 @@ internal sealed class EditorScene : Scene
             canvas.EndClip();
         }
     }
-
-    private static SceneColor GetColor(TextStyle style) => s_colors.First(color => color.Color == style.Color);
 
     // Good enough for the lines of the scene.
     private static void AddCode(TextLayoutBuilder builder, string code, TextStyle style)

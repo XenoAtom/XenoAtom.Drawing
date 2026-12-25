@@ -29,14 +29,14 @@ internal sealed class PageScene : Scene
                 for (var i = 0; y < Height * 1.5; i++)
                 {
                     var seed = column * 100 + i;
-                    Add(builder.Clear().Append(SceneText.CreateText(seed, 4), titleStyle).Build(new() { MaxWidth = width - 80, MaxLines = 1 }), s_title);
-                    Add(builder.Clear().Append(SceneText.CreateText(seed, 300), style).Build(new() { MaxWidth = width - 80, LineHeight = 20, Alignment = TextAlignment.Justify }), s_text);
+                    Add(builder.Clear().Append(SceneText.CreateText(seed, 4), titleStyle).Build(new() { MaxWidth = width - 80, MaxLines = 1 }));
+                    Add(builder.Clear().Append(SceneText.CreateText(seed, 300), style).Build(new() { MaxWidth = width - 80, LineHeight = 20, Alignment = TextAlignment.Justify }));
                     y += 20;
                 }
 
-                void Add(TextLayout layout, SceneColor color)
+                void Add(TextLayout layout)
                 {
-                    SceneText.Draw(canvas, layout, SceneText.Regular, _ => color, Matrix3x2F64.CreateTranslation(column * width + 40, Math.Round(y)));
+                    canvas.DrawText(layout, SceneText.Regular, Matrix3x2F64.CreateTranslation(column * width + 40, Math.Round(y)));
                     y += layout.Height + 10;
                 }
             }

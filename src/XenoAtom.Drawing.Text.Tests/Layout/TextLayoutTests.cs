@@ -696,6 +696,66 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Draw_GivesAllGlyphs_AndThenTheLines()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var layout = builder.Append("One\ttwo ", s_latin with { Color = Colors.Red, Decorations = TextDecorations.Underline })
+            .AppendBox(new SizeF64(10, 10), 0, s_latin).Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough })
+            .Build(new() { MaxWidth = 60 });
+        Assert.IsGreaterThan(1, layout.Lines.Length);
+        Assert.AreEqual(1, layout.Boxes.Length);
+        var transform = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateRotation(1);
+        var expected = layout.RunArray.Where(run => run.Glyphs is not null).Select(run => (object)(run.Glyphs, run.Style.Color, transform))
+            .Concat(layout.DecorationArray.Select(line => (object)(line.Bounds, line.Color, transform))).ToArray();
+        Assert.IsNotEmpty(layout.DecorationArray);
+
+        var target = new TextTarget();
+        layout.Draw(target, transform);
+        CollectionAssert.AreEqual(expected, target.Calls);
+
+        var moved = new TextTarget();
+        layout.Draw(moved, new PointF64(3, 4));
+        Assert.HasCount(expected.Length, moved.Calls);
+        Assert.AreEqual((layout.DecorationArray[^1].Bounds, layout.DecorationArray[^1].Color, Matrix3x2F64.CreateTranslation(3, 4)), moved.Calls[^1]);
+
+        // A text without anything to see
+        var empty = new TextTarget();
+        Build("", s_latin).Draw(empty, transform);
+        Assert.IsEmpty(empty.Calls);
+    }
+
+    [TestMethod]
+    public void Draw_AllocatesNothing()
+    {
+        var layout = Build("Some words with a line below them", s_latin with { Decorations = TextDecorations.Underline }, new() { MaxWidth = 80 });
+        var recorder = new PictureRecorder();
+        Draw(3);
+        Assert.IsFalse(recorder.IsEmpty);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Draw(100);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Draw(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                recorder.Clear();
+                layout.Draw(recorder, new PointF64(i, 5));
+            }
+        }
+    }
+
+    private sealed class TextTarget : ITextTarget
+    {
+        public List<object> Calls { get; } = [];
+
+        public void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => Calls.Add((glyphs, color, transform));
+
+        public void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => Calls.Add((rect, color, transform));
+    }
+
+    [TestMethod]
     public void Arguments_AreChecked()
     {
         using var builder = new TextLayoutBuilder(s_fonts);
@@ -719,6 +779,8 @@ public sealed class TextLayoutTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new TextLayoutOptions { Direction = (TextDirection)3 });
 
         var layout = Build("abc", s_latin);
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, default(PointF64)));
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity));
         foreach (var index in new[] { -1, 4 })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index)));

@@ -33,8 +33,8 @@ internal abstract class SceneCanvas
     /// <summary>Draws a path with round joins and caps.</summary>
     public abstract void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix);
 
-    /// <summary>Draws glyphs of a font.</summary>
-    public abstract void DrawGlyphs(GlyphRun glyphs, SceneFont font, in SceneColor color, in Matrix3x2F64 matrix);
+    /// <summary>Draws a text that has a single font.</summary>
+    public abstract void DrawText(TextLayout layout, SceneFont font, in Matrix3x2F64 matrix);
 
     /// <summary>Draws what <see cref="CreatePicture"/> gave.</summary>
     public abstract void Draw(object picture, in Matrix3x2F64 matrix);

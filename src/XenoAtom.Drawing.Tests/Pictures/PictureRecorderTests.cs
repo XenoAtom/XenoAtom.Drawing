@@ -70,6 +70,22 @@ public sealed class PictureRecorderTests
     }
 
     [TestMethod]
+    public void Recorder_IsATargetForText()
+    {
+        var transform = Matrix3x2F64.CreateScale(2);
+        var (recorder, expected) = (new PictureRecorder(), new PictureRecorder());
+        ITextTarget target = recorder;
+        target.DrawGlyphs(s_glyphs, Colors.Blue, transform);
+        target.FillRect(s_rect, Colors.Red, transform);
+        expected.DrawGlyphs(s_glyphs, Colors.Blue, transform);
+        expected.FillRect(s_rect, Colors.Red, transform);
+
+        Assert.AreEqual(expected.Bounds, recorder.Bounds);
+        CollectionAssert.AreEqual(expected.Content.Commands.ToArray(), recorder.Content.Commands.ToArray());
+        CollectionAssert.AreEqual(expected.Content.Objects.ToArray(), recorder.Content.Objects.ToArray());
+    }
+
+    [TestMethod]
     public void Paths_WithASimpleShape_BecomeThisShape()
     {
         var rect = new PathBuilder().AddRect(s_rect).Build();

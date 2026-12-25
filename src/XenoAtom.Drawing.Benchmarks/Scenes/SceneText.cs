@@ -1,8 +1,6 @@
-using XenoAtom.Drawing.Text;
-
 namespace XenoAtom.Drawing.Benchmarks.Scenes;
 
-/// <summary>What the scenes with text show, and how a layout is drawn.</summary>
+/// <summary>What the scenes with text show.</summary>
 internal static class SceneText
 {
     public static readonly SceneFont Regular = new("NotoSans.ttf");
@@ -62,17 +60,5 @@ internal static class SceneText
             words[i] = word + (isStart ? "." : random.Next(12) == 0 ? "," : "");
         }
         return string.Join(' ', words);
-    }
-
-    /// <summary>Draws a layout, each run with the color of its style.</summary>
-    public static void Draw(SceneCanvas canvas, TextLayout layout, SceneFont font, Func<TextStyle, SceneColor> getColor, in Matrix3x2F64 matrix)
-    {
-        foreach (var run in layout.Runs)
-        {
-            if (run.Glyphs is { } glyphs)
-            {
-                canvas.DrawGlyphs(glyphs, font, getColor(run.Style), matrix);
-            }
-        }
     }
 }
