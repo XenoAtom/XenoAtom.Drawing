@@ -1,6 +1,6 @@
 ---
 title: "Drawing 4: the renderer, first slice"
-status: draft
+status: approved
 created: 2026-12-25
 summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and keep its data on the GPU. Solid colors only. The comparison with Skia at its end decides whether the architecture stands.
 ---
@@ -27,6 +27,7 @@ renderer.Render(commands, framebuffer, picture, RenderOptions.Default);
 ```
 
 - A `Picture` can contain other pictures with a transform. This is the unit that stays on the GPU: a list that scrolls is one picture, drawn at another place.
+- `Render` records commands, it does not submit them. The contract: the command buffers of one renderer are submitted once, in the order of the calls. Who drops one tells the renderer, which then forgets what that recording uploaded.
 - `Paint` is a small value or an immutable object. A `Color` converts to it. Plan 8 adds gradients and images: leave the place for them.
 - Clips in this plan: rectangles, and rounded rectangles in the shader.
 - Errors: a call with NaN draws nothing. The docs say so. Nothing throws for the content of a drawing.
@@ -38,33 +39,39 @@ flowchart LR
   P["Picture"] --> E{"Data on the GPU?"}
   E -->|"yes"| T["Table: place, clip, color"]
   E -->|"no"| F["Flatten, sort into tiles"] --> B["Buffer of the picture"] --> T
-  T --> S["Schedule: opaque front to back, then the rest in order"] --> V["Draws"]
+  T --> S["Schedule: passes in order, opaque parts first in each"] --> V["Draws"]
 ```
 
-- **Tiles of 16×16 pixels.** For each tile that an outline touches: its place, the winding number at its left edge, and its edges with two bytes per coordinate. Between two touched tiles of a row, one quad covers the inside. The sorting is in `XenoAtom.Drawing`, without Vulkan, so that plan 9 uses it too.
-- **The fragment shader** adds up the signed area of the edges for each pixel, for both fill rules. A shape with very many edges in one tile falls back to an atlas or to smaller tiles: measure where the limit is.
+- **Tiles of 16×16 pixels.** For each tile that an outline touches: its place, the winding number at its **upper left corner**, and its edges with two bytes per coordinate. An edge that crosses the left side of a tile changes the winding along that side: it leaves a vertical closing edge there. A rectangle that runs through a whole tile from $y=3.25$ to $9.25$ is the test for it. A point on the border of two tiles belongs to one of them, by one rule for all. The winding goes on through empty tiles, and an outline cut off at the left of the view still counts. Between two touched tiles of a row, one quad covers the inside. The sorting is in `XenoAtom.Drawing`, without Vulkan, so that plan 9 uses it too.
+- **The fragment shader** adds up the signed area of the edges. This is exact while the winding numbers in a tile take two neighboring values. Two equal contours that cover half a pixel would add up to a full one, so the CPU marks the tiles where contours overlap, and the shader computes 16 samples with the fill rule for them. Find a cheap and safe mark. Strokes overlap themselves at joins: count how many tiles are marked in the scenes.
+- **Limits.** Any number of edges can lie in one pixel, and neither smaller tiles nor an atlas change that. So the number of edges per tile, the winding number, the offsets in buffers and the work of the shader have checked limits. Beyond them, the CPU computes the coverage of the tile with the reference algorithm of the package, and the tile becomes bytes in the atlas. This way always ends.
+- **Depth.** Every draw has a depth in the order of the painter. Only fragments that are opaque **and** fully covered write it, in a first pass from front to back: tiles that are completely inside, and the inside of formula shapes. Everything else follows in the order of the painter, with the depth test and without writing. When a pass has more draws than depth has values, it is split. A framebuffer without a depth target is drawn in the order of the painter.
+- **Passes.** The schedule is a list of passes with what each one reads. This plan has one pass and the conversion at the end, but the list is there, because plan 8 adds layers, and draws that read what is below them.
 - **Formula shapes:** rectangle, rounded rectangle, ellipse, line, and the strokes of these. One quad each. Straight rectangles on whole pixels need no blending.
-- **Reuse.** The data of a path depends on its scale and rotation and on the fraction of its position. A move by whole pixels reuses all. A small zoom may reuse data within the tolerance. Memory has a budget and an order in which old data goes.
+- **Reuse.** The data of a path depends on its scale and rotation and on the fraction of its position. A move by whole pixels reuses all. Another scale needs new tiles, however small the change: at 4,000 pixels from the origin, a zoom of 1.001 moves an edge by 4 pixels. Flattened lines are kept apart from the tiles, and serve other scales while their error, after the matrix, is proven to be within the tolerance.
+- **Memory** has a budget and an order in which old data goes. A place in a buffer or an atlas is written again only when no recording needs it: pages only grow, and a full page is replaced by a new one, or plan 3 says that the recording has ended.
 - **Few pipelines**, all created with the renderer, with the pipeline cache of XenoAtom.Graphics.
 - **C# structs for the shaders** are generated or checked by a test, so that a mistake in a layout fails a test.
 
 ## Steps
 
-- [ ] `PictureRecorder` and `Picture`, compact in memory, without allocations once the recorder is warm.
-- [ ] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture.
-- [ ] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: exact comparison with the reference within 1 of 255.
-- [ ] Formula shapes, clips, and the order of draws with depth.
-- [ ] Data that stays on the GPU, the table per frame, the budget.
-- [ ] The atlas for small paths that stay, filled by the GPU.
-- [ ] Linear blending into sRGB formats, and the option for encoded blending.
+- [ ] `PictureRecorder` and `Picture`, compact in memory. Recording and drawing again without a snapshot allocates nothing once warm; `Finish()` allocates the arrays of the picture and nothing else. Measure all threads, not only the one that calls.
+- [ ] Tiles from lines, tested against the reference: draw the tiles with a slow C# version of the shader, and compare with the exact picture. Equal contours on top of each other, both fill rules, outlines beyond every side of the view.
+- [ ] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
+- [ ] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
+- [ ] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
+- [ ] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
+- [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
 - [ ] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
 - [ ] Scenes: a dashboard, a list that scrolls with a clip, icons, a large map, thousands of moving shapes. They stay in the repository as code or small files, and every later plan measures with them. Text joins them in plan 6.
-- [ ] **The comparison with Skia** on this Mac: time of the CPU, time of the GPU, for a first frame, a frame where nothing changed, a scroll, and a frame where all changed. Use the fastest Skia that runs here (SkiaSharp 4.159, or Graphite in `~/code/Stackrift/Strike2D`, read only).
+- [ ] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
+- [ ] **The three ways to get coverage** once more, in the real renderer on Vulkan, with the upload: edges in the shader, bytes from the CPU, the atlas.
+- [ ] **The comparison with Skia** on this Mac: the same scenes, the same quality of the edges, time of the CPU with the upload, and time until the GPU is done, for a first frame, a frame where nothing changed, a scroll, and a frame where all changed. Median and spread of repeated runs.
 - [ ] `doc/drawing.md` and `doc/vulkan.md`, and the review.
 
 ## The gate
 
-The architecture stands when frames that reuse data are at least as fast as Skia, a frame where all changed is not slower than 1.3 times Skia, and the pictures match the reference. If not, write down where the time goes, and stop: the orchestrator decides.
+The architecture stands when frames that reuse data are at least as fast as Skia, a frame where all changed is not slower than 1.3 times Skia, the edges in the shader beat the bytes of the CPU in frames that change, and the pictures match the reference. If not, write down where the time goes, and stop: the orchestrator decides.
 
 ## Not in this plan
 

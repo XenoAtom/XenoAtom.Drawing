@@ -1,6 +1,6 @@
 ---
 title: "Drawing 2: paths, strokes and the exact reference"
-status: draft
+status: approved
 created: 2026-12-25
 summary: An immutable GeometryPath and its builder, flattening within a tolerance, strokes, dashes, bounds, hit testing, SVG path syntax, and a slow reference rasterizer that proves the curve code.
 ---
@@ -11,26 +11,27 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan adds the
 
 ## What to start from
 
-`GeometryPath`, `QuadraticBezierF32`, `QuadraticBezierF64` and `Helpers/BezierHelper.cs` of the prototype. The flattening of quadratics in `float` works and is worth keeping: its worst error was 0.25 to 0.30 px at a tolerance of 0.25. The rest has faults that no test could catch, listed in `06-prototype-review.md` of the research: a segment starts from the start of the figure, a curve after a line loses its end, contours are lost, arcs are empty, a cubic calls itself without end, cubics are up to 4 times outside of the tolerance, `QuadraticBezierF64` becomes one line for curves that bend one way.
+`GeometryPath`, `QuadraticBezierF32`, `QuadraticBezierF64` and `Helpers/BezierHelper.cs` of the prototype. The flattening of quadratics in `float` is worth keeping as an idea, but its estimate is not a bound: its worst error was 0.30 px at a tolerance of 0.25. The rest has faults that no test could catch, listed in `06-prototype-review.md` of the research: a segment starts from the start of the figure, a curve after a line loses its end, contours are lost, arcs are empty, a cubic calls itself without end, cubics are up to 4 times outside of the tolerance, `QuadraticBezierF64` becomes one line for curves that bend one way.
 
 ## The types
 
 | Type | Notes |
 | :--- | :--- |
 | `GeometryPath` | Immutable, shared between threads. Verbs in one array, points (`PointF64`) in another. Contours stay apart. Bounds, "is a rectangle, a rounded rectangle, an ellipse, a line", "is convex" are found once. Value equality is by reference; an optional content hash helps caches |
-| `PathBuilder` | Move, line, quadratic, cubic, elliptic arc (SVG and center form), close, rectangle, rounded rectangle, ellipse, append a path with a transform. `Build()` gives the path, and the builder can be used again without allocations |
+| `PathBuilder` | Move, line, quadratic, cubic, elliptic arc (SVG and center form), close, rectangle, rounded rectangle, ellipse, append a path with a transform. `Build()` allocates the arrays of the path and nothing else. The builder keeps its own buffers and can be used again. A path that is only needed once goes from the builder to a flattener without `Build()`, and without allocations |
 | `FillRule` | Non-zero, even-odd |
 | `Stroke` | Width, join (miter with limit, round, bevel), cap (butt, round, square), dashes with offset. Immutable |
-| `PathFlattener` | Calls a sink of lines, a struct as type parameter so that it inlines. The tolerance is in device pixels, after the matrix |
+| `PathFlattener` | Calls a sink of lines, a struct as type parameter so that it inlines. The tolerance is in device pixels, after the matrix, and it is a promise: the distance is never larger, in both directions |
 | `PathStroker` | Gives the outline of a stroke as lines to the same kind of sink, and as a `GeometryPath` for callers who want one |
 | `PathMeasure` | Length, point and tangent at a length, a part of a path |
 | Hit testing | `Contains(point, fillRule)`, `StrokeContains(point, stroke)` on the path. They agree with what is drawn |
 | SVG syntax | `GeometryPath.Parse`, `TryParse`, `ToSvgString` for the `d` attribute, complete |
-| `GlyphRun` contract | What a renderer needs to draw glyphs, without a font library: ids, positions, size, and a source that gives the outline or the layers of a glyph. Plan 6 fills it; write it with plan 6 in mind |
+| `GlyphRun` contract | What a renderer needs to draw glyphs, without a font library. Plan 6 fills it; write it with plan 6 in mind. Glyph ids have 32 bits (HarfBuzz 15 goes beyond 65,535). Positions are signed. The font is an immutable instance with an identity: face, size, axes, and what a cache needs as a key |
+| Source of a glyph | Gives an outline, a bitmap with its format and place, or a **painting**. COLRv1 nests transforms, clips, gradients and blend modes, which "layers" cannot express, and `Picture` is in another package. So the primitives define a visitor that the source calls synchronously: push and pop of a transform, a clip and a group, fill with a color, a gradient or a bitmap, the palette and the color of the text. What a callback gets is only valid during the call |
 
 ## The hard parts
 
-- **Flattening.** Quadratics with the parabola integral, as in the prototype. Cubics as quadratics with a tolerance shared between both steps, or directly: look at kurbo and at the thesis behind Vello CPU. The number of lines must be near the minimum, because every line costs time in the renderer.
+- **Flattening.** Quadratics with the parabola integral, as in the prototype. Cubics as quadratics with a tolerance shared between both steps, or directly: look at kurbo and at the thesis behind Vello CPU. The number of lines must be near the minimum, because every line costs time in the renderer. The device budget is shared by all sources of error: arcs that become curves, curves that become lines, the offset of a stroke, the bytes of a tile. Write down who gets how much.
 - **Strokes.** Offset curves with cusps, tight bends, zero-length segments with caps, closed and open contours, a width far below a pixel and far above the path. Look at "GPU-friendly Stroke Expansion" (Levien) and at Skia's stroker. A stroke is filled with the non-zero rule, so its outline can overlap itself but must not turn its direction.
 - **Transforms with a skew or an uneven scale.** The stroke is made in the space of the path, and flattened for the space of the device.
 
@@ -42,17 +43,20 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 
 - [ ] The reference, in a shared test project `src/XenoAtom.Drawing.Testing/` (not packed), with tests against shapes whose area is known.
 - [ ] `PathBuilder` and `GeometryPath`, with bounds (exact for curves) and the detection of simple shapes.
-- [ ] Flattening, first scalar and tested against dense sampling of the curve, then with SIMD where a benchmark proves it.
+- [ ] The verifier of a curve: it divides the curve until the control points prove the distance to the lines, in both directions. Dense sampling proves nothing.
+- [ ] Flattening, first scalar and checked by the verifier, then with SIMD where a benchmark proves it.
 - [ ] Strokes with joins and caps. Dashes.
 - [ ] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [ ] Hit testing and measure.
-- [ ] The `GlyphRun` contract.
+- [ ] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
 - [ ] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in this plan.
 - [ ] `doc/paths.md`, and the review.
 
 ## Tests
 
-Random curves of all sizes, from 0.01 to 100,000 pixels: no point of the lines is farther from the curve than the tolerance, and no point of the curve is farther from the lines. Degenerate curves: equal points, points on a line, cusps, loops, NaN, infinity, $10^{300}$. Strokes: the reference picture of the outline matches the picture of a slow stroke, made by testing the distance to the curve for each sample. Everything also without hardware intrinsics.
+Random curves of all sizes, from 0.01 to 100,000 pixels, pass the verifier. Degenerate curves: equal points, points on a line, cusps, loops, NaN, infinity, $10^{300}$. Contours that repeat each other many times, and huge coordinates, stay within stated limits of time and winding.
+
+Strokes have a slow reference of their own, written from the definition: the area of each piece, of each join, cap and dash, in the space of the path, united and then transformed. The distance to the curve would only describe round caps and joins, and no stroke with an uneven scale. Compare inside and outside as well as pictures. Everything also without hardware intrinsics.
 
 ## Not in this plan
 

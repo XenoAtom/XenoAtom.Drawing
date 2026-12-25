@@ -1,6 +1,6 @@
 ---
 title: "Drawing 8: paints, clips, layers and effects"
-status: draft
+status: approved
 created: 2026-12-25
 summary: Gradients, clips by any path without seams, layers with opacity and all CSS blend modes, masks, shadows, blur and color filters, scheduled over the whole frame.
 ---
@@ -13,35 +13,41 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs plan 4, a
 
 Linear, radial (two circles, as SVG and Canvas have them), sweep. Any number of stops, spread modes pad, repeat and reflect, a transform of their own. Interpolation in linear light, encoded sRGB or Oklab: the paint says which one, and **the default is Oklab or encoded sRGB, not linear light**, because a gradient in linear light looks uneven. Decide with pictures, and write the reason into the docs. Dithering against bands on 8-bit targets.
 
-Two stops are computed in the shader, more stops come from rows in one texture that is shared by all gradients.
+Colors are multiplied by their alpha before they are interpolated, in the chosen space, so a transparent stop leaves no edge. Two stops at the same place are a hard change, in the order given. Two stops are computed in the shader, more stops come from rows in one texture that is shared by all gradients. A row has a fixed number of texels: when stops are too close for it, or make a hard change, the shader reads the stops themselves. A gradient without a length has a defined result.
 
 ## Clips
 
 - A rectangle and a rounded rectangle cost no extra surface (plan 4 has them).
 - **Any path:** compare the tiles of the clip and of the shape on the CPU. Outside is dropped, inside needs no clip. Only where both have edges in a tile does the shader look at both.
-- **The trap:** multiplying the coverage of a shape with that of its clip is wrong where they share an edge. Measured on a circle that is clipped by itself: 33 of 255 wrong on average. So: drop the clip when it has the same outline or contains the shape, and use masks of samples with a bitwise AND where two outlines really meet.
+- **The trap:** multiplying the coverage of a shape with that of its clip is wrong where they share an edge. Measured on a circle that is clipped by itself: 33 of 255 wrong on average. So: drop the clip when it has the same outline or contains the shape, and use masks of samples with a bitwise AND where two outlines really meet. "The same outline" means the same path, fill rule and matrix. Shape and clips are sampled at the same places of the pixel, also glyphs, formula shapes and what comes from the atlas.
+- **How good:** the AND removes the error between the outlines, not the one of the samples. With 8 and 16 samples the worst pixel was wrong by 32 and 29 of 255. The budget for clipped edges is a number of its own, and a moving edge that goes from area to samples must not jump visibly.
 - Nested clips, clips that exclude a shape, clips by text.
+
+## Shapes that touch
+
+Two different shapes that share an edge leave a line of the background between them: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn with joined edges: `recorder.Layer` with an option that gives it a target with 8 or 16 samples, where each shape writes only the samples it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
 
 ## Layers
 
-`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again.
+`recorder.Layer(bounds, options)` with opacity, blend mode, mask and filters. Removed when it changes nothing: one shape with an opacity multiplies its paint. Layers come from a pool of textures, and one texture holds several small layers. The schedule draws layers before the target that uses them, so the target is not left and entered again. The exception is a layer that reads what is below it: it needs the draws before it, and nothing that comes after.
 
 ## Blend modes
 
-The Porter-Duff modes in the hardware. The 16 modes of CSS need the pixels below: copy only the area of the layer first. `VK_KHR_dynamic_rendering_local_read` is a later improvement, if the measurement asks for it. In linear light, the CSS modes look different from a browser: the docs show it, and encoded blending gives the look of the web.
+Coverage and blending are two things: with a coverage $c$, a source $S$ and the pixels below $D$, the result is $(1-c)\,D + c\,B(S,D)$. For source-over this is the same as a paint with less alpha, for others it is not: `Clear` with half coverage leaves half of the pixels below. The docs say for each mode whether it also acts outside of the shape. Porter-Duff modes use the hardware where factors for this exist (with two sources if needed). The 16 modes of CSS need the pixels below: copy only the area of the layer first. Not every target can be copied, a swapchain image may not. The schedule knows this before it records, and draws such a frame into a working target. `VK_KHR_dynamic_rendering_local_read` is a later improvement, if the measurement asks for it. In linear light, the CSS modes look different from a browser: the docs show it, and encoded blending gives the look of the web.
 
 ## Effects
 
 - **Shadows** of rectangles and rounded rectangles by a formula, without a layer, outside and inside. This is most of the shadows of an interface.
-- **Blur** of a layer, with a quality that does not flicker when the radius is animated: a chain of smaller sizes. Blur of what is below (backdrop).
+- **Blur** of a layer, with a quality that does not flicker when the radius is animated: a chain of smaller sizes. Blur of what is below (backdrop): it takes a copy of what was drawn before it, never of what comes later, although opaque parts are drawn first.
 - Drop shadow of any shape, color matrix, opacity masks by alpha and by luminance.
 
 ## Steps
 
 - [ ] Gradients, with golden images of the reference and a comparison with Skia.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
-- [ ] The schedule for layers, the pool, opacity.
-- [ ] Blend modes and masks.
+- [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
+- [ ] Groups with joined edges.
+- [ ] Blend modes and masks, each with half-covered edges.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.

@@ -1,6 +1,6 @@
 ---
 title: "Drawing 1: values that stay in registers"
-status: draft
+status: approved
 created: 2026-12-25
 summary: Points, sizes, rectangles, rounded rectangles, insets, matrices and colors, with batch kernels. The machine code of the JIT is checked by tests, for x64 and ARM64.
 ---
@@ -47,8 +47,8 @@ Batch kernels in `PointTransform` or a better name: transform spans of points wi
 
 ## Steps
 
-- [ ] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compile for x64 with NativeAOT or crossgen (`--codegenopt` prints the code), and let the JIT of the CI confirm it. Write the result as a table into this plan, and choose.
-- [ ] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, reads the code of a list of methods, and fails when one of them calls a method that should be inlined, or touches the stack for a value. It runs on the machine of the developer and in the CI. Keep the list easy to extend.
+- [ ] **Study of the layouts.** For each candidate of `PointF32`, `PointF64`, `RectF64`, `Matrix3x2F64` and `Color`: size, how it travels through calls that are not inlined, as a field, in an array, in a loop, on ARM64, on x64 System V and on x64 Windows. Look at the machine code. This Mac has no Rosetta: cross-compiled code for x64 (NativeAOT or crossgen, `--codegenopt` prints it) gives a first answer, but it is not what the JIT makes at its highest tier. So the CI runs the study with the JIT on `ubuntu-latest`, `windows-latest` and `macos-latest`. Windows x64 passes an ordinary struct of 16 bytes by reference, ARM64 has rules for structs of equal floats. Write the result as a table into this plan, and choose.
+- [ ] **A test of the machine code.** A test starts a small program with `DOTNET_JitDisasm` and `DOTNET_JitStdOutFile`, and reads the code of a list of **callers**, each compiled at the highest tier. It fails when the code of a listed caller is missing, when it calls a method that should be inlined, or when a value goes through the stack without need. The prologue and what the calling convention demands at a call that is not inlined are no failure: those methods have a list of their own, with what is expected on each of the three platforms. The CI gets a job for Windows and macOS that runs only the tests of this package. Keep the lists easy to extend.
 - [ ] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11: find a way (the in-process toolchain, or a newer version).
 - [ ] Points, sizes, insets.
 - [ ] Rectangles and rounded rectangles.

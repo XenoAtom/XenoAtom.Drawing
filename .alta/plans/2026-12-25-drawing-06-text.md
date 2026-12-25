@@ -1,13 +1,13 @@
 ---
 title: "Drawing 6: text"
-status: draft
+status: approved
 created: 2026-12-25
 summary: Fonts and fallback, shaping with HarfBuzz, line breaking and mixed directions, paragraphs with hit testing, a glyph atlas with grayscale and LCD coverage, color glyphs.
 ---
 
 # Drawing 6: text
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the largest plan. Its first part creates `src/XenoAtom.Drawing.Text/`, draws nothing, and needs plans 2 and 5. Its second part draws glyphs in `src/XenoAtom.Drawing.Vulkan/` and needs plans 3 and 4.
+Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the largest plan. Its first part creates `src/XenoAtom.Drawing.Text/`, draws nothing, and needs plans 2 and 5. Its second part draws glyphs in `src/XenoAtom.Drawing.Vulkan/` and needs plans 3 and 4. Its last step, the color glyphs, needs the gradients of plan 8 and the bitmaps of plan 7.
 
 ## The types
 
@@ -15,9 +15,10 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 | :--- | :--- |
 | `FontFace` | A font of a file, a stream or memory. Immutable and shared: names, metrics, coverage, axes of variation |
 | `Font` | A face with a size, values of the axes and OpenType features |
-| `FontCollection` | The fonts of the system, of a folder or of memory. Finds a face by family, weight, width and style, as CSS does, and a fallback for a character and a language |
-| `TextShaper` | Text, font, direction, script, language, features → `GlyphRun`. The only place that knows HarfBuzz |
-| `TextLayout` | An immutable paragraph: lines, runs, baselines, size. Hit testing, caret positions, rectangles of a selection |
+| `FontCollection` | The fonts of the system, of a folder or of memory. Finds a face by family, weight, width and style, as CSS does, and a fallback for a piece of text, its language, its script and its look (text or emoji) |
+| `TextShaper` | Text with what stands around it, font, direction, script, language, features → `ShapedText`. The only place that knows HarfBuzz |
+| `ShapedText` | The `GlyphRun` to draw, and what a paragraph needs beside it: the place in the UTF-16 text of each cluster, advances that are not rounded, where the text may be cut without shaping again, carets inside of ligatures |
+| `TextLayout` | An immutable paragraph: lines, runs, baselines, size. Hit testing, caret positions with both sides of a change of direction, rectangles of a selection |
 | `TextLayoutBuilder` | Text with styles for ranges: font, size, color, spacing, underline, inline boxes. Width, alignment, wrapping, line height, ellipsis, maximum of lines |
 
 `XenoAtom.Drawing.Text` does not reference `XenoAtom.Drawing`: measuring text works without a renderer. The two meet in `GlyphRun` of the primitives.
@@ -26,28 +27,29 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. This is the larges
 
 ## First part: from a string to a paragraph
 
-- [ ] Data of Unicode 18 as compact tables, written by a generator in `eng/`: script, bidirectional class, line break class, grapheme and word breaks, emoji properties, mirrored characters. The size of the tables is part of the review.
+- [ ] Data of Unicode 18 as compact tables, written by a generator in `eng/`: every property that the rules of the pinned versions of UAX #9, #14, #24 and #29 name. Beside the obvious ones, these are the paired brackets and their type, `Indic_Conjunct_Break` for rule GB9c, East Asian width and general category for line breaks, and the defaults of characters that are not assigned. The tables have a test of their own, against the source files. Their size is part of the review.
 - [ ] Bidirectional algorithm (UAX #9). All 582,553 test lines of Unicode pass.
 - [ ] Line breaking (UAX #14), with all 19,346 test lines. Grapheme and word boundaries (UAX #29), with their tests. Thai, Lao, Khmer and Burmese need a dictionary: until there is one, they break between clusters, and the docs say it.
-- [ ] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Shaping again at unsafe breaks after a line break.
-- [ ] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback by script and coverage. A way to run without system fonts, which the tests use.
+- [ ] `FontFace`, `Font` and `TextShaper`. Shaped texts are kept in a cache with a budget. Its key has everything that changes the result: the font instance, the features, the language, and the text around.
+- [ ] `FontCollection`: Fontconfig-free reading of the font folders on Linux, DirectWrite or the registry on Windows, Core Text on macOS. Fallback chooses for a whole sequence, never for a single character: base and marks, letters that join, variation selectors, emoji joined with ZWJ. A font can have every character of a sequence and still not the sequence, so shaping has the last word. A way to run without system fonts, which the tests use.
+- [ ] Breaking lines: a cut at an unsafe place shapes both sides again. That can change the width, so the line is fitted again, also with an ellipsis, and each round makes progress. The order of the runs is found for each line.
 - [ ] `TextLayout`: lines, alignment, justification, tabs, ellipsis, decorations with the metrics of the font, mixed directions, caret and selection.
 - [ ] Fonts for the tests: small free fonts in the repository with their licenses, for Latin, Arabic, Hebrew, Devanagari, Thai, Han, emoji (COLRv1 and bitmaps) and a variable font.
 
 ## Second part: from glyphs to pixels
 
 - [ ] Drawing of a `GlyphRun` in `PictureRecorder`.
-- [ ] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. Four horizontal positions between pixels. Large glyphs are tiles. The atlas has a budget and gives back what is not used.
-- [ ] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage, which depends on the brightness of the text color and is computed in the shader, brings back the weight that people know. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the mean darkness of a page of text with encoded blending, for black on white, white on black and gray, and keep the strength as an option.
-- [ ] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. It falls back to grayscale by itself: in a layer that is not opaque, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
-- [ ] Color glyphs: COLRv0 and COLRv1 as recorded pictures (gradients need plan 8), bitmaps as images (plan 7).
+- [ ] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. The key of an entry is everything that changes its pixels: font instance with its axes, the matrix without its translation, the position between pixels, the mode (gray, LCD). Four horizontal positions, and one vertical position for text that stands still; decide with pictures of slow scrolling and zooming what happens in motion. Large glyphs, and glyphs with a rotation that changes, are tiles. The atlas has a budget and gives back what is not used. A clip that cuts a glyph uses its edges, as plan 4 has it.
+- [ ] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage in the shader brings back most of the weight that people know. It is an approximation: the right value depends on the background too, which the shader does not know. To match encoded blending, half-covered black needs a coverage of 0.786 on white, but 0.641 on dark gray. So choose the background for which it is calibrated, and say it in the docs. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the width of stems, the contrast and the darkness of a page with encoded blending, for black on white, white on black and gray. Keep the strength as an option, with 0 for none.
+- [ ] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. The first output is the color times its three coverages, the second one the three coverages; the factors are `One` and `InverseSource1Color`, and the alpha of the target stays 1. It is only right when these pixels reach the screen as they are, over something opaque. So it falls back to grayscale by itself: in any layer that is moved by a part of a pixel, scaled, filtered or transparent, over a target without opaque content, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
 - [ ] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
+- [ ] Color glyphs, when plans 7 and 8 are merged: COLRv0, COLRv1 and bitmaps, through the visitor of the primitives, recorded once as pictures.
 - [ ] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] `doc/text.md` with pictures, and the review.
 
 ## Tests
 
-The shaping results against `hb-shape` for a list of texts in all scripts of the test fonts. Layouts as readable text snapshots: lines, positions, runs. Golden images for glyphs, LCD and color glyphs. A layout of a long text does not allocate per glyph. Broken fonts from a small set of damaged files never crash the process: HarfBuzz checks its tables, our own code too.
+The shaping results against `hb-shape` for a list of texts in all scripts of the test fonts. Layouts as readable text snapshots: lines, positions, runs, the place in the text. Texts that need several fonts in one sequence, or that no font has. Text in color on color for LCD, in both orders. Golden images for glyphs, LCD and color glyphs. A layout of a long text does not allocate per glyph. Broken fonts from a small set of damaged files never crash the process: HarfBuzz checks its tables, our own code too.
 
 ## Not in this plan
 

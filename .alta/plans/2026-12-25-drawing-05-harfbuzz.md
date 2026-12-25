@@ -1,6 +1,6 @@
 ---
 title: "Drawing 5: HarfBuzz in XenoAtom.Interop"
-status: draft
+status: approved
 created: 2026-12-25
 summary: A generated binding for HarfBuzz 15 in the same form as the other libraries of XenoAtom.Interop, tested on Alpine, macOS, Windows and Linux.
 ---
@@ -9,7 +9,7 @@ summary: A generated binding for HarfBuzz 15 in the same form as the other libra
 
 Read [the overview](2026-12-25-drawing-00-overview.md) first. This plan changes the repository `XenoAtom.Interop`. It adds the library `harfbuzz` beside `vulkan`, `libdrm` and the others.
 
-**Work in a git worktree of that repository**, on a branch `feature/harfbuzz`, never in the checkout of the owner.
+**Work in the git worktree of that repository that your session has**, on its branch, never in the checkout of the owner.
 
 ## How a library is added there
 
@@ -26,14 +26,14 @@ Alpine 3.25 has HarfBuzz 15.1.0 (`harfbuzz-dev`).
 
 ## Native library
 
-XenoAtom.Interop ships no binaries. The resolver looks for `libharfbuzz.so.0` on Linux, `libharfbuzz.0.dylib` on macOS and `harfbuzz.dll` on Windows. The packages `HarfBuzzSharp.NativeAssets.*` (15.0.0.100) contain the same functions under the name `libHarfBuzzSharp`. **Check with `nm` or `dumpbin` which functions they export**, above all the draw and paint functions: plan 6 depends on it. The binding must be usable with them, through the resolver.
+XenoAtom.Interop ships no binaries. The resolver looks for `libharfbuzz.so.0` on Linux, `libharfbuzz.0.dylib` on macOS and `harfbuzz.dll` on Windows. The packages `HarfBuzzSharp.NativeAssets.*` (15.0.0.100) contain HarfBuzz 15.0 under the name `libHarfBuzzSharp`. It is older than the headers: `hb_buffer_deserialize_glyphs2` and `hb_buffer_deserialize_unicode2` came with 15.1 and are not there. **Check with `nm` or `dumpbin` which functions they export on each platform**, above all the draw and paint functions: plan 6 depends on it. The binding must be usable with them, through the resolver. The readme names the oldest version it works with, and marks the functions that came later.
 
 ## Steps
 
 - [ ] The generator, and the generated code without warnings.
 - [ ] Tests: version, shape a Latin and an Arabic text with a font of the tests (a free one, small, with its license), read an outline with the draw functions, variations, a color glyph with the paint functions. The size of the structures against a small C program, as the other libraries do.
 - [ ] The tests run on this Mac (Homebrew has HarfBuzz 15.0.0) and in the Alpine harness for x64 and ARM64.
-- [ ] A table in this plan: which functions the binaries of HarfBuzzSharp export on each platform.
+- [ ] A table in this plan: which functions of the binding the binaries of HarfBuzzSharp lack, for each platform. The tests also run once with these binaries, on this Mac and in the CI for Windows and Linux.
 - [ ] Readme and workflows, made by the generator. The review.
 - [ ] The orchestrator merges, pushes, and publishes `harfbuzz/1.0.0` with a tag. NuGet trusts one workflow file for each package: when it refuses the new `ci_publish_harfbuzz.yml`, the owner has to add a policy on nuget.org. Until then, plan 6 uses the package from a folder of XenoAtom.Drawing.
 

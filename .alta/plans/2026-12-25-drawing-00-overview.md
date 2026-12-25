@@ -1,6 +1,6 @@
 ---
 title: "Drawing 0: the order of the plans, the design, and the rules for all of them"
-status: draft
+status: in-progress
 created: 2026-12-25
 summary: Ten plans build the vector drawing stack of XenoAtom - primitives, paths, a Vulkan renderer, text, images, effects and a CPU renderer. This one gives their order, the decisions they share, and the rules of work.
 ---
@@ -23,11 +23,12 @@ flowchart LR
     P4 --> P6
     P4 --> P7
     P4 --> P8["8 Paints, clips,<br/>layers, effects"]
-    P8 --> P9["9 CPU renderer"]
-    P6 & P7 & P9 --> P10["10 Ready to use"]
+    P7 & P8 -. "color glyphs" .-> P6
+    P6 & P7 & P8 --> P9["9 CPU renderer"]
+    P9 --> P10["10 Ready to use"]
 ```
 
-**What can be built at the same time:** 1, 3 and 5. Then 2, and the codecs of 7. Then 4, beside the part of 6 that draws nothing. Then the rest of 6, 7 and 8. Then 9, then 10.
+**What can be built at the same time:** 1, 3 and 5. Then 2, and the codecs of 7. Then 4, beside the part of 6 that draws nothing. Then the rest of 6, 7 and 8, where the color glyphs of 6 come last, because they need gradients (8) and bitmaps (7). Then 9, then 10.
 
 ## Steps
 
@@ -76,20 +77,20 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 ### Numbers
 
 - Everything a caller sees is `double`: layout, matrices, points of a path. The renderer converts once to `float`, in a batch, after the matrix.
-- `Color` is four `float` in linear light with the primaries of sRGB, not premultiplied. Values outside of 0 to 1 are the colors of wider gamuts. Other color spaces are converted when a color is made, so there is no color space to carry around.
+- `Color` is four `float` in linear light with the primaries of sRGB, not premultiplied. Values outside of 0 to 1 are the colors of wider gamuts. Other color spaces are converted when a color is made, so there is no color space to carry around. A target with 16-bit floats keeps values outside of 0 to 1, negative ones too, until the last conversion. A normalized target cannot: there, each color is clipped to sRGB before it is blended.
 - Left and top edges belong to a rectangle, right and bottom edges do not.
 
 ### The renderer
 
 1. **The GPU does all work per pixel, the CPU only what is irregular**: flattening, sorting edges into tiles, ordering draws. Vertex and fragment shaders only, in GLSL.
-2. **What did not change stays on the GPU.** The data of a picture is in a buffer. A frame writes a small table of places, clips and colors. Scrolling by whole pixels computes no path.
+2. **What did not change stays on the GPU.** The data of a picture is in a buffer. A frame writes a small table of places, clips and colors. Scrolling by whole pixels computes no path. Tiles are valid for one scale and rotation; flattened lines may serve several, within a proven error.
 3. **Three routes:** a formula for simple shapes, tiles for paths, an atlas for glyphs and small paths that stay.
-4. **Coverage** is computed in the fragment shader, from the edges of a tile of 16×16 pixels, with two bytes per coordinate. It has two outputs: exact area by default, masks of samples where the edges of a clip and of a shape meet.
-5. **The whole frame is known** before anything is drawn. Opaque parts go first, front to back. Nothing is read back.
-6. **Targets:** an 8-bit sRGB format blends in linear light in the hardware. Layers are `R16G16B16A16_SFloat`, premultiplied.
+4. **Coverage** is computed in the fragment shader, from the edges of a tile of 16×16 pixels, with two bytes per coordinate. It has two forms. The **area** is exact as long as the winding number in a tile takes only two neighboring values, which the CPU knows. Where contours overlap, and where the edges of a clip and of a shape meet, **masks of 16 samples** follow the fill rule. Both have an error budget of their own.
+5. **The whole frame is known** before anything is drawn. It is a list of passes in order. What reads the pixels below (a blend mode, a blurred backdrop) separates the draws before it from those after it. Only between two such points may draws change their order: pixels that are opaque and fully covered go first, front to back, with depth. Nothing is read back to the CPU.
+6. **Targets:** an 8-bit sRGB format blends in linear light in the hardware, and rounds after each draw. The precise way is a working target of `R16G16B16A16_SFloat` with one conversion at the end. The renderer also takes it when it has to read the target and cannot, or when no sRGB view exists. Layers have that format, premultiplied.
 7. **A call carries everything**: shape, paint, transform. There is no current color and no matrix stack.
 
-The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves a quarter to a third of the CPU work, and the CPU time saved is at least 11 times the GPU time added. The bar is Skia Graphite.
+The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves a quarter to a third of the CPU work, and the CPU time saved is at least 11 times the GPU time added. These numbers come from a small Metal program with two shapes and without the upload, so plan 4 measures again, in the real renderer. The bar is the fastest Skia that runs on the same machine.
 
 ## Rules for every plan
 
