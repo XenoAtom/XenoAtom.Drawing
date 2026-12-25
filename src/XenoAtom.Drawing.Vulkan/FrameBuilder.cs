@@ -43,6 +43,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     private UnsafeList<GpuInstance> _otherInstances = new();
     private int _laterInstances;
     private int _commandsLeft;
+    private int _clipsLeft;
     private bool _hasDepth;
     private bool _isEncoded;
     private bool _isClipped;
@@ -77,7 +78,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         _clipIndices.Clear();
         _waiting.Clear();
         _laterInstances = 0;
-        _commandsLeft = _maxDraws;
+        (_commandsLeft, _clipsLeft) = (_maxDraws, _maxClips);
         (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
         (_lastColor, _lastValues) = (default, default);
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
@@ -98,10 +99,12 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var firstClip = _clipIndices.Count;
         foreach (ref readonly var clip in content.Clips)
         {
-            if (_clips.Count > _maxClips - MaxPartsPerClip || Shapes.Count > _maxShapes - MaxPartsPerClip)
+            // A clip that hides nothing takes no place, but each copy of a picture has to look at it again.
+            if (_clipsLeft == 0 || _clips.Count > _maxClips - MaxPartsPerClip || Shapes.Count > _maxShapes - MaxPartsPerClip)
             {
                 return;
             }
+            _clipsLeft--;
             _clipIndices.Add(AddClip(content, clip, matrix, clip.Parent == 0 ? outerClip : _clipIndices[firstClip + clip.Parent - 1]));
         }
 

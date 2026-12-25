@@ -133,6 +133,27 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void ClipsThatHideNothing_CountInCopiesOfAPicture()
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 4; i++)
+        {
+            recorder.Clip(new RectF64(-10, -10, 1000, 1000)).Dispose();
+        }
+        recorder.FillRect(new(0, 0, 5, 5), Colors.Red);
+        var picture = recorder.Finish();
+        for (var i = 0; i < 10; i++)
+        {
+            recorder.Draw(picture);
+        }
+
+        // The frame has room for 21 clips. That is enough for 5 copies, although none of the clips is needed.
+        var builder = new FrameBuilder(new TileCache(new()), 1024);
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(5, builder.Draws.Count);
+    }
+
+    [TestMethod]
     public void LargestBuffers_FitInTheByteSpanOfWriteTransient()
     {
         Check<GpuInstance>();
