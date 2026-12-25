@@ -105,6 +105,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    // A frame can have 10,000 shapes, so their way through this loop is inlined, and what is rarer or larger is called. The attributes say so,
+    // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with.
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
         // The clips of the picture follow each other, so the ones around a clip are already there.
@@ -150,11 +152,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                     AddPath((GeometryPath)content.Objects[command.Shape], content, command, transform, clip);
                     break;
                 case PictureCommandKind.Picture:
-                    var picture = (Picture)content.Objects[command.Shape];
-                    if (!RectF64.Intersect(transform.TransformBounds(picture.Bounds), _clips[clip].Rect).IsEmpty)
-                    {
-                        Add(picture.Content, transform, clip);
-                    }
+                    AddPicture((Picture)content.Objects[command.Shape], transform, clip);
                     break;
                 case PictureCommandKind.Glyphs:
                     AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
@@ -170,6 +168,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _clipIndices.UnsafeSetCount(firstClip);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
+    {
+        if (!RectF64.Intersect(transform.TransformBounds(picture.Bounds), _clips[clip].Rect).IsEmpty)
+        {
+            Add(picture.Content, transform, clip);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ShapeFormula formula;
@@ -202,6 +210,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddPath(GeometryPath path, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
@@ -212,6 +221,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddShapeAsPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var (from, to) = content.GetLine(command.Shape);
@@ -225,6 +235,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // A rectangle whose sides are horizontal and vertical, of any size.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var visible = _clips[clip].Rect;
@@ -249,6 +260,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
@@ -266,7 +278,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var inner = Rect32.Intersect(RoundIn(formula.Inner), pixels);
         if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
-            AddPart(pixels);
+            Instances.Add(GpuInstance.CreateShape(0, 0, pixels.Width, pixels.Height, shape, isTurned, draw)); // Most shapes: they skip the checks of a part
             return;
         }
         AddPart(new(pixels.Left, pixels.Top, pixels.Right, inner.Top));
@@ -365,6 +377,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // The paint comes as the command that has it, with its picture and matrix. A struct for the three, or for the color, made a frame 4 % slower.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int AddDraw(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Point32 origin, int clip)
     {
         Draws.Add(new(command.HasSource ? AddPaint(content, command, transform) : GetValues(command.Color), origin, clip));
@@ -386,12 +399,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // What the target gets, multiplied by the alpha.
-    private Vector4 GetValues(Color color)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector4 GetValues(Color color) => _isEncoded || _isClipped ? GetConvertedValues(color) : color.ToPremultiplied();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Vector4 GetConvertedValues(Color color)
     {
-        if (!_isEncoded && !_isClipped)
-        {
-            return color.ToPremultiplied();
-        }
         if (color != _lastColor)
         {
             _lastColor = color;
@@ -412,6 +425,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     }
 
     // Whole pixels, from the origin of their draw.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddSolid(Rect32 rect, Point32 origin, int draw, bool isOpaque, int clip)
     {
         var instance = GpuInstance.CreateSolid(rect.Left, rect.Top, rect.Width, rect.Height, draw);
@@ -501,6 +515,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     internal static int GetMaxCount<T>(uint bufferSize) where T : unmanaged => (int)Math.Min(bufferSize, int.MaxValue) / Unsafe.SizeOf<T>();
 
     // The pixels that are completely in a rectangle.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();
 
     private struct WaitingTiles
