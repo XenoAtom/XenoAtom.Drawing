@@ -30,6 +30,9 @@ internal enum PictureCommandKind
     /// <summary>Another <see cref="XenoAtom.Drawing.Picture"/>, which has neither a color nor a stroke.</summary>
     Picture,
 
+    /// <summary>A <see cref="GlyphRun"/>, which has no stroke.</summary>
+    Glyphs,
+
     /// <summary>A part of an <see cref="ImageSource"/>: 8 numbers, where it goes and its pixels.</summary>
     Image,
 

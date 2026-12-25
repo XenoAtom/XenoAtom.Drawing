@@ -9,6 +9,7 @@ eng/fonts/subset.sh # needs curl, shasum and hb-subset; the fonts here come from
 | Font | What it is for |
 | :--- | :--- |
 | `NotoSans` | Latin with accents, some Greek and Cyrillic. Axes for weight and width, ligatures with carets, other letters for Romanian and Serbian |
+| `NotoSansMono` | ASCII with letters of the same width, for the scene of an editor. No axes |
 | `Inter` | An axis for the optical size, and arrows that depend on the characters around |
 | `NotoNaskhArabic` | Letters that join. An axis for the weight |
 | `NotoSansHebrew` | Letters with points |

@@ -1,7 +1,7 @@
 The fonts of this folder are modified versions: small parts of the fonts named here,
 written by eng/fonts/subset.sh.
 
-NotoSans.ttf
+NotoSans.ttf, NotoSansMono.ttf
   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 Inter.ttf
   Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)

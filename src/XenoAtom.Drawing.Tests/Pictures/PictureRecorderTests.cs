@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Pictures;
 
@@ -8,6 +9,7 @@ using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with thi
 public sealed class PictureRecorderTests
 {
     private static readonly RectF64 s_rect = new(10, 20, 110, 70);
+    private static readonly GlyphRun s_glyphs = new(new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build()), 10, [1, 0, 1], [new(0, 20), new(5, 20), new(20, 20)]);
     private static readonly GeometryPath s_triangle = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).LineTo(new(0, 10)).Close().Build();
 
     [TestMethod]
@@ -34,6 +36,7 @@ public sealed class PictureRecorderTests
         recorder.FillEllipse(s_rect, Colors.Black.WithAlpha(0.5f));
         recorder.StrokeLine(new(1, 2), new(3, 4), stroke, Colors.Red);
         recorder.Fill(s_triangle, FillRule.EvenOdd, Colors.Red);
+        recorder.DrawGlyphs(s_glyphs, Colors.Blue, transform);
         var content = recorder.Finish().Content;
 
         Check(content, 0, PictureCommandKind.Rect, Colors.Red, Matrix3x2F64.Identity);
@@ -50,8 +53,10 @@ public sealed class PictureRecorderTests
         Check(content, 5, PictureCommandKind.Path, Colors.Red, Matrix3x2F64.Identity);
         Assert.AreSame(s_triangle, content.Objects[content.Commands[5].Shape]);
         Assert.AreEqual(FillRule.EvenOdd, content.Commands[5].FillRule);
+        Check(content, 6, PictureCommandKind.Glyphs, Colors.Blue, transform);
+        Assert.AreSame(s_glyphs, content.Objects[content.Commands[6].Shape]);
 
-        // The matrix that two shapes share is there once.
+        // A matrix that shapes share is there once, except when there is another one in between.
         Assert.AreEqual(1, content.Transforms.Length);
 
         static void Check(PictureContent content, int index, PictureCommandKind kind, Color color, Matrix3x2F64 transform)
@@ -154,6 +159,7 @@ public sealed class PictureRecorderTests
             var transform = new Matrix3x2F64(i == 0 ? bad : 1, i == 1 ? bad : 0, i == 2 ? bad : 0, i == 3 ? bad : 1, i == 4 ? bad : 0, i == 5 ? bad : 0);
             recorder.FillRect(s_rect, Colors.Red, transform);
             recorder.Stroke(s_triangle, new(2), Colors.Red, transform);
+            recorder.DrawGlyphs(s_glyphs, Colors.Red, transform);
             recorder.Draw(picture, transform);
             using (recorder.Clip(s_rect, transform))
             {
@@ -162,6 +168,7 @@ public sealed class PictureRecorderTests
         }
         recorder.StrokeRect(s_rect, new(bad), Colors.Red);
         recorder.Stroke(s_triangle, new(bad), Colors.Red);
+        recorder.DrawGlyphs(new(s_glyphs.Source, 10, [1, 1], [new(bad, 0), new(0, bad)]), Colors.Red);
         Assert.IsTrue(recorder.IsEmpty);
         Assert.IsTrue(recorder.Bounds.IsEmpty);
     }
@@ -179,6 +186,9 @@ public sealed class PictureRecorderTests
         recorder.StrokeRect(s_rect, new(-1), Colors.Red);
         recorder.Fill(GeometryPath.Empty, Colors.Red);
         recorder.Stroke(GeometryPath.Empty, new(1), Colors.Red);
+        recorder.DrawGlyphs(new(s_glyphs.Source, 10, [], []), Colors.Red);
+        recorder.DrawGlyphs(new(s_glyphs.Source, 10, [0], [new(20, 30)]), Colors.Red);
+        recorder.DrawGlyphs(s_glyphs, Colors.Transparent);
         recorder.Draw(Picture.Empty);
         using (recorder.Clip(new RectF64(200, 200, 300, 300)))
         {
@@ -202,6 +212,7 @@ public sealed class PictureRecorderTests
         // A miter of the triangle can be 4 times the width long.
         Check(new(-4, -4, 14, 14), recorder => recorder.Stroke(s_triangle, new(2), Colors.Red));
         Check(new(-1, -1, 11, 11), recorder => recorder.Stroke(s_triangle, new(2) { Join = LineJoin.Round }, Colors.Red));
+        Check(new(0, 20, 50, 40), recorder => recorder.DrawGlyphs(s_glyphs, Colors.Red, Matrix3x2F64.CreateScale(2)));
         Check(new(50, 20, 110, 60), recorder =>
         {
             using (recorder.Clip(new RectF64(50, 0, 200, 60)))
@@ -321,6 +332,7 @@ public sealed class PictureRecorderTests
         var recorder = new PictureRecorder();
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Fill(null!, Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Stroke(null!, new(1), Colors.Red));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawGlyphs(null!, Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!));
     }
 
@@ -381,6 +393,7 @@ public sealed class PictureRecorderTests
             recorder.FillRoundedRect(new(s_rect, i), Colors.Red, Matrix3x2F64.CreateTranslation(i, i));
             recorder.Fill(s_triangle, Colors.Red);
             recorder.Stroke(s_triangle, stroke, Colors.Red);
+            recorder.DrawGlyphs(s_glyphs, Colors.Red);
             using (recorder.Clip(new RoundedRectF64(s_rect, 1, 2, 3, 4)))
             {
                 recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, i));

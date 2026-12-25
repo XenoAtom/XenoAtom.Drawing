@@ -168,7 +168,7 @@ internal readonly struct TilePlacement
 /// </para>
 /// </remarks>
 /// <param name="batch">What makes the tiles.</param>
-internal sealed class TileCache(TileBatch batch)
+internal sealed partial class TileCache(TileBatch batch)
 {
     // Tiles that no frame has drawn for so long are old. With 60 frames in a second, these are 2 seconds.
     private const int MaxAge = 120;
@@ -285,6 +285,7 @@ internal sealed class TileCache(TileBatch batch)
         _newEdges.Clear();
         _paths.Clear();
         _shapes.Clear();
+        _glyphs.Clear();
         _entries.Clear();
         _instances.Clear();
         _newAtlasTiles.Clear();
@@ -351,6 +352,7 @@ internal sealed class TileCache(TileBatch batch)
         EdgeCount = edgeCount;
         KeepIndices(ref _paths, ref _otherPaths);
         KeepIndices(ref _shapes, ref _otherShapes);
+        KeepIndices(ref _glyphs, ref _otherGlyphs);
         return _copies.AsSpan();
 
         bool IsKept(in CachedTiles entry) => entry.LastFrame >= (entry.IsReused ? minFrame : lastFrame);

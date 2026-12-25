@@ -12,7 +12,7 @@ public class FrameBenchmarks
     private readonly TileCache _cache = new(new());
     private FrameBuilder _builder = null!;
 
-    [Params("Dashboard", "List", "Icons", "Map", "Moving shapes")]
+    [Params("Dashboard", "List", "Icons", "Map", "Moving shapes", "Editor", "Page")]
     public string Scene { get; set; } = "";
 
     [GlobalSetup]

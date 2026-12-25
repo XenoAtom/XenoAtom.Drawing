@@ -23,6 +23,8 @@ internal sealed class RecorderCanvas : SceneCanvas
     public override void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix)
         => Recorder.Stroke(path, new Stroke(width) { Join = LineJoin.Round, Cap = LineCap.Round }, color.Color, matrix);
 
+    public override void DrawGlyphs(GlyphRun glyphs, SceneFont font, in SceneColor color, in Matrix3x2F64 matrix) => Recorder.DrawGlyphs(glyphs, color.Color, matrix);
+
     public override void Draw(object picture, in Matrix3x2F64 matrix) => Recorder.Draw((Picture)picture, matrix);
 
     public override void BeginClip(RectF64 rect, double radius) => _clips.Push(Recorder.Clip(new RoundedRectF64(rect, radius)));

@@ -292,6 +292,28 @@ public sealed class PictureRecorder
         }
     }
 
+    /// <summary>Draws glyphs, such as those of a text.</summary>
+    /// <param name="glyphs">The glyphs with their places.</param>
+    /// <param name="paint">What fills them.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    public void DrawGlyphs(GlyphRun glyphs, Paint paint) => DrawGlyphs(glyphs, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws glyphs, such as those of a text.</summary>
+    /// <param name="glyphs">
+    /// The glyphs with their places. They are drawn one after the other, so where two of them overlap, a transparent paint is there twice.
+    /// </param>
+    /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
+    /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(glyphs);
+        if (!glyphs.Bounds.IsEmpty && TryAddBounds(glyphs.Bounds, paint, transform))
+        {
+            Add(PictureCommandKind.Glyphs, AddObject(glyphs), 0, paint, transform);
+        }
+    }
+
     /// <summary>Draws an image into a rectangle.</summary>
     /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
     /// <param name="destination">Where it goes. The image is stretched to this size, so give both the same proportions.</param>

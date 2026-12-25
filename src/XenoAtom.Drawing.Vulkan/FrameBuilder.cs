@@ -154,6 +154,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                         Add(picture.Content, transform, clip);
                     }
                     break;
+                case PictureCommandKind.Glyphs:
+                    AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
+                    break;
                 case PictureCommandKind.Image or PictureCommandKind.ImageInParts:
                     AddImageShape(content, command, transform, clip);
                     break;
@@ -289,7 +292,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
         var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
-        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        AddTilesOrWait(new() { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count }, isReady);
+    }
+
+    private void AddTilesOrWait(in WaitingTiles tiles, bool isReady)
+    {
         if (isReady)
         {
             AddTiles(tiles);

@@ -136,7 +136,7 @@ No line can be seen between the parts, also if the image is turned.
 
 ### Patterns, and images in other shapes
 
-An `ImagePattern` fills any shape and any stroke. It becomes a [paint](paints.md) by itself, as a gradient does:
+An `ImagePattern` fills any shape, any stroke and any text. It becomes a [paint](paints.md) by itself, as a gradient does:
 
 ```csharp
 // Paper that repeats

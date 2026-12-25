@@ -146,6 +146,7 @@ public sealed class ImageRenderingTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var random = new RandomNumbers(3);
         var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
+        var glyphs = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H O", 80); // No pixel has a part of both
         for (var i = 0; i < 240; i++)
         {
             var (format, alpha) = s_formats[i % s_formats.Length];
@@ -159,13 +160,14 @@ public sealed class ImageRenderingTests
             };
             var matrix = CreateMatrix(random, i % 3);
             var paint = i % 4 == 0 ? new Paint(image).MultiplyOpacity(0.5f) : image;
-            Action<PictureRecorder, Paint> draw = (i % 5) switch
+            Action<PictureRecorder, Paint> draw = (i % 7) switch
             {
                 0 => (recorder, paint) => recorder.FillRect(new(10, 10, 150, 110), paint, matrix),
                 1 => (recorder, paint) => recorder.FillEllipse(new(10, 10, 150, 110), paint, matrix),
                 2 => (recorder, paint) => recorder.StrokeRoundedRect(new(new(20, 20, 130, 100), 20), new Stroke(12), paint, matrix),
                 3 => (recorder, paint) => recorder.Fill(path, paint, matrix),
-                _ => (recorder, paint) => recorder.Stroke(path, new Stroke(15), paint, matrix),
+                4 => (recorder, paint) => recorder.Stroke(path, new Stroke(15), paint, matrix),
+                _ => (recorder, paint) => recorder.DrawGlyphs(glyphs, paint, matrix),
             };
             Assert.IsTrue((image.Transform * matrix).TryInvert(out var toImage));
             var reader = new ExactImage(bitmap).GetReader(new(0, 0, bitmap.Width, bitmap.Height), image.Filter, toImage, image.TileX, image.TileY);
@@ -205,6 +207,7 @@ public sealed class ImageRenderingTests
         var recorder = new PictureRecorder();
         var random = new RandomNumbers(4);
         var images = Enumerable.Range(0, 12).Select(i => CreateImage(i, i % 3 == 0 ? new(30, 20) : new(257 + i, 9), BitmapFormat.Rgba8Srgb, i % 2 == 0 ? BitmapAlpha.Opaque : BitmapAlpha.Straight)).ToArray();
+        var glyphs = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Text", 30);
         for (var i = 0; i < 120; i++)
         {
             var image = images[random.NextInt(images.Length)];
@@ -222,6 +225,9 @@ public sealed class ImageRenderingTests
                     break;
                 case 3:
                     recorder.Fill(new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).Close().Build(), new ImagePattern(image));
+                    break;
+                case 4:
+                    recorder.DrawGlyphs(glyphs, new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat }, Matrix3x2F64.CreateTranslation(rect.Left, rect.Top));
                     break;
                 default:
                     recorder.DrawImage(image, rect);

@@ -12,6 +12,7 @@ public sealed class FrameBuilderTests
     private static readonly GradientStop[] s_stops = [new(0, Colors.Red), new(0.5, Colors.Lime), new(0.7, Colors.Teal), new(1, Colors.Blue)];
 
     private static readonly GeometryPath[] s_paths = [.. Enumerable.Range(0, 60).Select(CreatePath)];
+    private static readonly InventedFont s_font = s_paths.Index().Aggregate(new InventedFont(), (font, item) => font.Add((uint)item.Index, item.Item));
 
     [TestMethod]
     [DataRow(true)]
@@ -152,6 +153,35 @@ public sealed class FrameBuilderTests
         var builder = new FrameBuilder(new TileCache(new()), 1024);
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(5, builder.Draws.Count);
+    }
+
+    [TestMethod]
+    public void Glyphs_CountAsCommands()
+    {
+        // Most of the glyphs are empty, but somebody has to look at them. The frame has room for 32 draws.
+        var glyphs = new uint[20];
+        glyphs.AsSpan(..^1).Fill(1000);
+        var recorder = new PictureRecorder();
+        var run = new GlyphRun(s_font, 1000, glyphs, new PointF64[20]);
+        recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
+        var picture = recorder.Finish();
+        for (var i = 0; i < 100; i++)
+        {
+            recorder.Draw(picture);
+        }
+        var builder = new FrameBuilder(new TileCache(new()), 1024);
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(1, builder.Draws.Count);
+
+        // Nobody has to look at the ones of a run that is outside.
+        recorder.Clear();
+        for (var i = 0; i < 5; i++)
+        {
+            recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateTranslation(100_000, 0));
+        }
+        recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(1, builder.Draws.Count);
     }
 
     [TestMethod]
@@ -352,8 +382,11 @@ public sealed class FrameBuilderTests
                 1 => recorder.Clip(new RoundedRectF64(new RectF64(100, 50, 300.5, 250), 30)),
                 _ => default,
             };
-            switch (random.NextInt(5))
+            switch (random.NextInt(6))
             {
+                case 5:
+                    recorder.DrawGlyphs(new(s_font, 1000, [(uint)random.NextInt(s_paths.Length), 77, (uint)random.NextInt(s_paths.Length)], [new(0, 0), new(10, 0), new(40.5, 10)]), paint, matrix);
+                    break;
                 case 0:
                     recorder.FillRoundedRect(new(new RectF64(10, 10, 80, 60), 9), paint, matrix);
                     break;

@@ -134,7 +134,7 @@ public sealed class FontCollectionTests
     public void FromFolder_FindsTheTestFonts()
     {
         CollectionAssert.AreEqual(
-            new[] { "Inter", "Noto Color Emoji", "Noto Naskh Arabic", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Hebrew", "Noto Sans JP", "Noto Sans Thai" },
+            new[] { "Inter", "Noto Color Emoji", "Noto Naskh Arabic", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Hebrew", "Noto Sans JP", "Noto Sans Mono", "Noto Sans Thai" },
             FontCollection.FromFolder(TestFonts.Folder).GetFamilyNames());
     }
 
