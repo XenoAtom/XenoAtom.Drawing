@@ -60,7 +60,7 @@ public sealed class ImageRenderingTests
     public void Images_HaveTheirColors(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = CreateRendererWithOldMemory();
         var random = new RandomNumbers(1);
         for (var i = 0; i < 240; i++)
         {
@@ -89,7 +89,7 @@ public sealed class ImageRenderingTests
     public void NineParts_HaveTheirColors(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = CreateRendererWithOldMemory();
         var random = new RandomNumbers(2);
         for (var i = 0; i < 200; i++)
         {
@@ -143,7 +143,7 @@ public sealed class ImageRenderingTests
     public void Paints_RepeatTheirImage(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = CreateRendererWithOldMemory();
         var random = new RandomNumbers(3);
         var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
         var glyphs = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H O", 80); // No pixel has a part of both
@@ -467,6 +467,28 @@ public sealed class ImageRenderingTests
                 GpuTarget.Device.Submit(commands).Wait();
             }
             return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    // New textures have what a driver can leave in their memory: numbers that no color survives. Bytes cannot be NaN, so these are white.
+    private static VulkanRenderer CreateRendererWithOldMemory()
+    {
+        var renderer = new VulkanRenderer(GpuTarget.Device);
+        renderer.ImageStore.TextureCreated = static texture => Fill(texture, texture.IsFloat ? BitConverter.GetBytes(Half.NaN) : [255]);
+        return renderer;
+    }
+
+    private static void Fill(ImageTexture texture, ReadOnlySpan<byte> number)
+    {
+        for (var level = 0; level < texture.Levels; level++)
+        {
+            var (width, height) = (Math.Max(1, texture.Size.Width >> level), Math.Max(1, texture.Size.Height >> level));
+            var pixels = new byte[width * height * (texture.IsFloat ? 8 : 4)];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = number[i % number.Length];
+            }
+            GpuTarget.Device.UpdateTexture(texture.Texture, pixels, 0, 0, 0, (uint)width, (uint)height, 1, (uint)level, 0);
         }
     }
 

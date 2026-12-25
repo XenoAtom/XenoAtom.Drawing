@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
 
@@ -84,7 +85,14 @@ public sealed class TextureImageTests
             var bitmap = bytes.ConvertTo(bitmapFormat);
             using var texture = CreateTexture(format, bitmap.Size, bitmap);
             var other = TestImages.CreateRandom(random, new(300, 5), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
-            CollectionAssert.AreEqual(Draw(bitmap, other), Draw(new TextureImage(texture, BitmapAlpha.Opaque), other), $"{format}");
+            var (expected, pixels) = (Draw(bitmap, other), Draw(new TextureImage(texture, BitmapAlpha.Opaque), other));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                // The bitmap is at another place, in a larger texture. So the place of a pixel in the texture is rounded in another way, and its
+                // share can be in the next of the 256 steps of the texture unit, once for the columns and once for the rows.
+                var difference = Vector4.Abs(pixels[i] - expected[i]);
+                Assert.IsLessThan(2.01f / 256, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"{format}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {expected[i]}");
+            }
         }
 
         // The texture has one level, so nothing gets smaller here.
@@ -96,6 +104,71 @@ public sealed class TextureImageTests
             recorder.FillEllipse(new(5, 5, 60, 45), new ImagePattern(image) { TileX = ImageTile.Mirror, Transform = Matrix3x2F64.CreateRotation(1) });
             recorder.DrawImage(image, new(3, 3, 43, 43), new() { Filter = ImageFilter.Cubic, Opacity = 0.5f });
             return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(float.NaN)]
+    [DataRow(65504f)]
+    public void PixelsBesideTheSource_AreNeverRead(float beside)
+    {
+        // Many sources of one dark color, and all pixels that have a part of something else would be seen, also with a very small share. The size of
+        // the texture is not a power of two, so the places in it are rounded.
+        const int levels = 4;
+        var size = new Size32(1400, 1000);
+        var random = new RandomNumbers(6);
+        var sources = new List<Rect32>();
+        for (var y = 0; y + 50 <= size.Height; y += 50)
+        {
+            for (var x = 0; x + 50 <= size.Width; x += 50)
+            {
+                sources.Add(Rect32.FromSize(x + random.NextInt(10), y + random.NextInt(10), 1 + random.NextInt(sources.Count % 3 == 0 ? 3 : 40), 1 + random.NextInt(sources.Count % 5 == 0 ? 3 : 40)));
+            }
+        }
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, levels, 1, PixelFormat.R16_G16_B16_A16_Float, TextureUsage.Sampled));
+        for (var level = 0; level < levels; level++)
+        {
+            var (width, height) = (size.Width >> level, size.Height >> level);
+            var pixels = new Half[width * height * 4];
+            Array.Fill(pixels, (Half)beside);
+            foreach (var source in sources)
+            {
+                // Only the pixels of the level that have nothing else
+                var last = (1 << level) - 1;
+                for (var y = (source.Top + last) >> level; y < source.Bottom >> level; y++)
+                {
+                    var start = (source.Left + last) >> level;
+                    pixels.AsSpan((y * width + start) * 4, Math.Max(0, (source.Right >> level) - start) * 4).Fill((Half)0.0625f);
+                }
+            }
+            Device.UpdateTexture(texture, pixels, 0, 0, 0, (uint)width, (uint)height, 1, (uint)level, 0);
+        }
+
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(Device);
+        var image = new TextureImage(texture, BitmapAlpha.Premultiplied);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < sources.Count; i++)
+        {
+            // Larger, smaller, and with its own size. The target is all inside of it, so each pixel has the same color.
+            var filter = (ImageFilter)(i % 4);
+            var source = sources[i];
+            var matrix = i % 3 == 0 ? Matrix3x2F64.CreateRotation(random.Next(0, 6), new(Width / 2, Height / 2)) : Matrix3x2F64.Identity;
+            var destination = (i % 5) switch
+            {
+                0 => RectF64.FromSize(Width / 2, Height / 2, source.Width, source.Height),
+                1 => RectF64.FromSize(Width / 2, Height / 2, Math.Max(1, source.Width / 3), Math.Max(1, source.Height / 5)),
+                _ => new(-20, -30, Width + 20, Height + 30),
+            };
+            recorder.Clear();
+            recorder.DrawImage(image, destination, new() { Source = source, Filter = filter }, matrix);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.Contains(static pixel => pixel.X > 0, pixels);
+            foreach (var pixel in pixels)
+            {
+                // Coverage makes all four numbers smaller.
+                Assert.IsTrue(pixel.X is >= 0 and <= 0.0626f && Vector4.Distance(pixel, new(pixel.X)) < 1e-4f, $"Source {i}, {source} into {destination}, {filter}: {pixel}");
+            }
         }
     }
 
