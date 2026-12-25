@@ -1,0 +1,508 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>The thread that creates the pipelines for later frames. The first tests need no device: they decide when each item is ready.</summary>
+[TestClass]
+public class PipelineSetTests
+{
+    private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
+
+    private static readonly Bitmap s_image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
+    {
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = (byte)(i * 41 + 50);
+        }
+    });
+
+    [TestMethod]
+    public void OnlyTheLastItem_IsCreatedWithoutARequest()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 4);
+        factory.LetThrough(1);
+        Assert.AreEqual(1, set.Get(1).Index);
+
+        // The last one takes the place of all others.
+        factory.LetThrough(3);
+        foreach (var index in (ReadOnlySpan<int>)[3, 1, 2, 0, 2, 0, 3])
+        {
+            Assert.AreEqual(index < 2 ? 1 : 3, set.Get(index).Index);
+        }
+
+        // These calls have requested 2 and 0, one after the other.
+        factory.WaitForBegin(2);
+        Assert.AreEqual(1, factory.InWork);
+        factory.LetThrough(2);
+        factory.WaitForBegin(0);
+        Assert.AreEqual(1, set.Get(0).Index);
+        Assert.AreEqual(2, set.Get(2).Index);
+        factory.LetThrough(0);
+        WaitFor(set, 0, 0);
+        for (var index = 0; index < 4; index++)
+        {
+            Assert.AreEqual(index, set.Get(index).Index);
+        }
+        CollectionAssert.AreEqual(new[] { 1, 3, 2, 0 }, factory.Begun);
+    }
+
+    [TestMethod]
+    public void Get_WaitsForNoOtherItem()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        factory.LetThrough(0);
+        set.Get(0);
+        factory.WaitForBegin(2);
+
+        // The other thread still creates 2, so this call creates 1.
+        factory.LetThrough(1);
+        Assert.AreEqual(1, set.Get(1).Index);
+        Assert.AreEqual(1, factory.InWork);
+
+        // This one waits for 2, and does not create it a second time.
+        var waiting = Task.Run(() => set.Get(2));
+        Assert.IsFalse(waiting.Wait(50));
+        factory.LetThrough(2);
+        Assert.IsTrue(waiting.Wait(s_timeout));
+        Assert.AreEqual(2, waiting.Result.Index);
+        CollectionAssert.AreEqual(new[] { 0, 2, 1 }, factory.Begun);
+    }
+
+    [TestMethod]
+    public void Dispose_WaitsForOneItem_AndBeginsNoOther()
+    {
+        var factory = new Factory();
+        var set = new PipelineSet<Item>(factory.Create, 4);
+        factory.LetThrough(2);
+        factory.LetThrough(3);
+        set.Get(2);
+        set.Get(3);
+        set.Get(0);
+        set.Get(1);
+        factory.WaitForBegin(0);
+        var dispose = Task.Run(set.Dispose);
+        Assert.IsFalse(dispose.Wait(50));
+        factory.LetThrough(0);
+        factory.LetThrough(1);
+        Assert.IsTrue(dispose.Wait(s_timeout));
+        Assert.IsTrue(factory.Items.All(static item => item.IsDisposed));
+        Thread.Sleep(20); // What would begin now would be too late
+        CollectionAssert.AreEqual(new[] { 2, 3, 0 }, factory.Begun);
+        set.Dispose();
+    }
+
+    [TestMethod]
+    public void Stop_BeginsNoOther()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        factory.LetThrough(1);
+        set.Get(1);
+        factory.WaitForBegin(2);
+        set.Get(0);
+        set.Stop();
+        factory.LetThrough(2);
+        factory.LetThrough(0);
+        set.Dispose();
+        CollectionAssert.AreEqual(new[] { 1, 2 }, factory.Begun);
+    }
+
+    [TestMethod]
+    public void FailedItem_IsTriedAgainByTheCallThatNeedsIt()
+    {
+        var factory = new Factory { IsFailing = true };
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        for (var index = 0; index < 3; index++)
+        {
+            factory.LetThrough(index);
+        }
+
+        // The first one fails, and nothing begins after it. The call after it tries it again.
+        Assert.ThrowsExactly<GraphicsException>(() => set.Get(0));
+        Assert.ThrowsExactly<GraphicsException>(() => set.Get(0));
+        CollectionAssert.AreEqual(new[] { 0, 0 }, factory.Begun);
+
+        // The other thread fails with the last one, and does not try it again.
+        factory.IsFailing = false;
+        factory.FailingIndex = 2;
+        Assert.AreEqual(0, set.Get(0).Index);
+        factory.WaitForBegin(2);
+        Assert.AreEqual(1, set.Get(1).Index);
+        Assert.ThrowsExactly<GraphicsException>(() => set.Get(2));
+        factory.FailingIndex = -1;
+        Assert.AreEqual(2, set.Get(2).Index);
+        CollectionAssert.AreEqual(new[] { 0, 0, 0, 2, 1, 2, 2 }, factory.Begun);
+    }
+
+    [TestMethod]
+    public void RequestedItemThatFails_LeavesTheLaterOne()
+    {
+        var factory = new Factory { FailingIndex = 0 };
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        for (var index = 0; index < 3; index++)
+        {
+            factory.LetThrough(index);
+        }
+        Assert.AreEqual(2, set.Get(2).Index);
+        Assert.AreEqual(2, set.Get(0).Index);
+        factory.WaitForBegin(0);
+        Assert.AreEqual(2, set.Get(1).Index);
+        WaitFor(set, 0, 1);
+        CollectionAssert.AreEqual(new[] { 2, 0, 1 }, factory.Begun);
+    }
+
+    [TestMethod]
+    public void CallThatWaitsForAFailure_TriesItAgain()
+    {
+        var factory = new Factory { FailingIndex = 1 };
+        using var set = new PipelineSet<Item>(factory.Create, 2);
+        factory.LetThrough(0);
+        set.Get(0);
+        factory.WaitForBegin(1);
+        var waiting = Task.Run(() => set.Get(1));
+        Assert.IsFalse(waiting.Wait(50));
+        factory.LetThrough(1);
+        Assert.IsInstanceOfType<GraphicsException>(Assert.ThrowsExactly<AggregateException>(() => waiting.Wait(s_timeout)).InnerException);
+        CollectionAssert.AreEqual(new[] { 0, 1, 1 }, factory.Begun);
+    }
+
+    [TestMethod]
+    public void FailedPipelines_AreReleasedAndRetried()
+    {
+        // The pipelines of the first frame are created, and all later ones fail until the end of the second frame.
+        using var pipelines = new Pipelines();
+        pipelines.IsFailing = static index => index >= 2;
+        using var target = new GpuTarget(1, 1, hasDepth: true, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 1, 1), Colors.Red);
+        target.Draw(Render);
+        pipelines.WaitForCount(3); // A failure of the other thread
+
+        DrawWhiteImage(recorder);
+        target.Commands.Begin();
+        Assert.ThrowsExactly<GraphicsException>(() => Render(target.Commands));
+        target.Commands.Reset();
+        Assert.AreEqual(4, pipelines.Count);
+        Assert.IsTrue(SpinWait.SpinUntil(() => pipelines.All.Skip(2).All(static pipeline => pipeline.IsDisposed), s_timeout)); // The other thread can still be at it
+        Assert.IsFalse(pipelines.All.Take(2).Any(static pipeline => pipeline.IsDisposed));
+
+        // The next frame gets its pipelines. Those of the first one are still there.
+        pipelines.IsFailing = static _ => false;
+        Assert.AreEqual(Vector4.One, target.Draw(Render)[0]);
+        Assert.AreEqual(6, pipelines.Count);
+        recorder.Clear();
+        recorder.FillRect(new(0, 0, 1, 1), Colors.Red);
+        target.Record(target.Commands, Render);
+        Assert.AreEqual(6, pipelines.Count);
+
+        renderer.Dispose();
+        Assert.IsTrue(pipelines.All.All(static pipeline => pipeline.IsDisposed));
+        Assert.AreEqual(Colors.Red.ToLinear(), target.Submit<Vector4>(target.Commands)[0]);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => Render(target.Commands));
+
+        void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
+    }
+
+    [TestMethod]
+    public void DisposeWhilePipelinesAreCreated_ReleasesAll()
+    {
+        // The other thread stays in the first pipeline for frames with everything.
+        using var pipelines = new Pipelines();
+        using var isBlocked = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        pipelines.IsFailing = index =>
+        {
+            if (index == 2)
+            {
+                isBlocked.Set();
+                Assert.IsTrue(goOn.Wait(s_timeout));
+            }
+            return false;
+        };
+        using var target = new GpuTarget(1, 1, hasDepth: true, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 1, 1), Colors.Red);
+        target.Draw(Render);
+        Assert.IsTrue(isBlocked.Wait(s_timeout));
+
+        // A frame with a gradient does not wait for them.
+        recorder.Clear();
+        recorder.FillRect(new(0, 0, 1, 1), new LinearGradient(default, new(1, 0), Colors.White, Colors.White));
+        target.Record(target.Commands, Render);
+        Assert.AreEqual(5, pipelines.Count);
+
+        // The second pipeline of the other thread is not begun.
+        var dispose = Task.Run(renderer.Dispose);
+        Assert.IsFalse(dispose.Wait(50));
+        goOn.Set();
+        Assert.IsTrue(dispose.Wait(s_timeout));
+        Assert.AreEqual(5, pipelines.Count);
+        Assert.IsTrue(pipelines.All.All(static pipeline => pipeline.IsDisposed));
+        Assert.AreEqual(Vector4.One, target.Submit<Vector4>(target.Commands)[0]);
+
+        void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
+    }
+
+    [TestMethod]
+    public void EachKindOfFrame_CreatesItsPipelinesOnce()
+    {
+        using var pipelines = new Pipelines();
+        using var target = new GpuTarget(20, 20, hasDepth: true, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 1, 1), Colors.White);
+        Draw();
+        pipelines.WaitForCount(4);
+
+        // Nothing else is created before a frame needs it.
+        Draw();
+        Thread.Sleep(20);
+        Assert.AreEqual(4, pipelines.Count);
+        for (var i = 0; i < 3; i++)
+        {
+            recorder.Clear();
+            DrawWhiteImage(recorder);
+            Draw();
+            recorder.Clear();
+            recorder.FillRect(new(0, 0, 1, 1), new LinearGradient(default, new(1, 0), Colors.White, Colors.White));
+            Draw();
+            recorder.Clear();
+            recorder.FillRect(new(0, 0, 1, 1), Colors.White);
+            Draw();
+            using (recorder.Clip(new PathBuilder().MoveTo(new(-9, -9)).LineTo(new(20, -9)).LineTo(new(-9, 20)).Close().Build()))
+            {
+                recorder.FillRect(new(0, 0, 20, 20), Colors.White);
+            }
+            Draw();
+        }
+        pipelines.WaitForCount(8);
+        renderer.Dispose();
+        Assert.AreEqual(8, pipelines.Count);
+
+        void Draw() => Assert.AreEqual(Vector4.One, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]);
+    }
+
+    [TestMethod]
+    [DataRow(false, SubpixelOrder.None)]
+    [DataRow(true, SubpixelOrder.None)]
+    [DataRow(true, SubpixelOrder.Rgb)]
+    public void Frames_LookTheSameWithAllPipelinesThatCanDrawThem(bool hasDepth, SubpixelOrder order)
+    {
+        const int Size = 64;
+        var random = new RandomNumbers(8);
+        var font = new InventedFont().Add(0, new PathBuilder().AddPolygon(new(5, 60), new(48, 3), new(90, 50)).Build());
+        using var target = new GpuTarget(Size, Size, hasDepth);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var options = new RenderOptions { SubpixelOrder = order };
+        for (var i = 0; i < 60; i++)
+        {
+            // Frames with colors only, with gradients, and with images
+            var recorder = new PictureRecorder();
+            for (var j = 0; j < 12; j++)
+            {
+                AddShape(recorder, i % 3);
+            }
+            using (recorder.Layer(new LayerOptions { Opacity = 0.7f, IsSeamless = i % 2 == 0 }))
+            {
+                AddShape(recorder, i % 3);
+                AddShape(recorder, i % 3);
+            }
+            Vector4[]? expected = null;
+            for (var content = i % 3; content < 4; content++)
+            {
+                // Without a later one, a frame creates its own.
+                renderer.MinContent = content;
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options), RgbaFloat.White);
+                expected ??= pixels;
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    var error = Vector4.Abs(expected[j] - pixels[j]);
+                    Assert.IsLessThanOrEqualTo(1e-5f, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Picture {i}, content {content}, pixel {j % Size}, {j / Size}: {pixels[j]} instead of {expected[j]}");
+                }
+            }
+        }
+
+        void AddShape(PictureRecorder recorder, int content)
+        {
+            var rect = RectF64.FromPoints(new(random.Next(-9, 70), random.Next(-9, 70)), new(random.Next(-9, 70), random.Next(-9, 70)));
+            var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0.2, 1.3));
+            switch (random.NextInt(6))
+            {
+                case 0:
+                    recorder.FillRect(rect, color);
+                    break;
+                case 1:
+                    recorder.FillRoundedRect(new(rect, 5), color);
+                    break;
+                case 2:
+                    recorder.Fill(new PathBuilder().AddEllipse(rect).Build(), color);
+                    break;
+                case 3:
+                    using (recorder.Clip(new RoundedRectF64(rect, 9)))
+                    {
+                        recorder.DrawGlyphs(new(font, 20, [0, 0], [new(10, 30), new(30, 50)]), color);
+                        recorder.FillRect(new(10, 10, 60.5, 60.5), color);
+                    }
+                    break;
+                case 4 when content > 0:
+                    recorder.FillEllipse(rect, new LinearGradient(new(0, 0), new(Size, Size), color, Colors.Teal));
+                    break;
+                case 5 when content > 1:
+                    recorder.DrawImage(s_image, rect);
+                    break;
+                default:
+                    recorder.DrawGlyphs(new(font, 20, [0, 0], [new(rect.Left, rect.Top), new(rect.Right, rect.Bottom)]), color);
+                    break;
+            }
+        }
+    }
+
+    // Until a call gets this item
+    private static void WaitFor(PipelineSet<Item> set, int index, int expected) => Assert.IsTrue(SpinWait.SpinUntil(() => set.Get(index).Index == expected, s_timeout));
+
+    private static void DrawWhiteImage(PictureRecorder recorder)
+    {
+        recorder.Clear();
+        recorder.DrawImage(Bitmap.Create(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255)), new(0, 0, 1, 1));
+    }
+
+    private sealed class Item(int index) : IDisposable
+    {
+        public int Index { get; } = index;
+
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    // Creates items. Each one waits until the test lets it through.
+    private sealed class Factory
+    {
+        private readonly object _lock = new();
+        private readonly HashSet<int> _open = [];
+        private readonly List<int> _begun = [];
+        private readonly List<Item> _items = [];
+        private int _inWork;
+
+        public bool IsFailing { get; set; }
+
+        public int FailingIndex { get; set; } = -1;
+
+        public int InWork => Read(() => _inWork);
+
+        public int[] Begun => Read(_begun.ToArray);
+
+        public Item[] Items => Read(_items.ToArray);
+
+        public Item Create(int index)
+        {
+            lock (_lock)
+            {
+                _begun.Add(index);
+                _inWork++;
+                Monitor.PulseAll(_lock);
+                WaitUntil(() => _open.Contains(index));
+                _inWork--;
+                if (IsFailing || FailingIndex == index)
+                {
+                    throw new GraphicsException("Cannot create the item.");
+                }
+                var item = new Item(index);
+                _items.Add(item);
+                return item;
+            }
+        }
+
+        public void LetThrough(int index)
+        {
+            lock (_lock)
+            {
+                _open.Add(index);
+                Monitor.PulseAll(_lock);
+            }
+        }
+
+        public void WaitForBegin(int index)
+        {
+            lock (_lock)
+            {
+                WaitUntil(() => _begun.Contains(index));
+            }
+        }
+
+        private void WaitUntil(Func<bool> condition)
+        {
+            while (!condition())
+            {
+                if (!Monitor.Wait(_lock, s_timeout))
+                {
+                    throw new TimeoutException();
+                }
+            }
+        }
+
+        private T Read<T>(Func<T> read)
+        {
+            lock (_lock)
+            {
+                return read();
+            }
+        }
+    }
+
+    // A device that keeps the pipelines for draws that it has created, and lets some fail.
+    private sealed class Pipelines : IDisposable
+    {
+        private readonly List<Pipeline> _pipelines = [];
+
+        public Pipelines()
+        {
+            Device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { OnResourceCreated = OnCreated });
+        }
+
+        public GraphicsDevice Device { get; }
+
+        // For the index of a pipeline
+        public Predicate<int> IsFailing { get; set; } = static _ => false;
+
+        public int Count => All.Length;
+
+        public Pipeline[] All
+        {
+            get
+            {
+                lock (_pipelines)
+                {
+                    return _pipelines.ToArray();
+                }
+            }
+        }
+
+        public void WaitForCount(int count) => Assert.IsTrue(SpinWait.SpinUntil(() => Count >= count, s_timeout));
+
+        public void Dispose() => Device.Dispose();
+
+        private void OnCreated(GraphicsObject resource)
+        {
+            if (resource is Pipeline { IsComputePipeline: false } pipeline)
+            {
+                int index;
+                lock (_pipelines)
+                {
+                    index = _pipelines.Count;
+                    _pipelines.Add(pipeline);
+                }
+                if (IsFailing(index))
+                {
+                    throw new GraphicsException("Cannot create the pipeline.");
+                }
+            }
+        }
+    }
+}

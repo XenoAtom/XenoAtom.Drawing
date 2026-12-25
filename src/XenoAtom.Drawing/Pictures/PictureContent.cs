@@ -129,6 +129,10 @@ internal readonly struct PictureCommand
     /// <summary>The opacity of the paint or of the layer, or the alpha of the color.</summary>
     public float Opacity => Math.Abs(_color.W);
 
+    /// <summary>Gets the same command with another clip.</summary>
+    /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
+    public PictureCommand WithClip(int clip) => new(this, _color.W, clip);
+
     /// <summary>Gets the same command, more transparent.</summary>
     /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
     public PictureCommand MultiplyOpacity(float opacity) => MultiplyOpacity(opacity, Clip);
@@ -170,6 +174,23 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
     public readonly FillRule FillRule = fillRule == FillRule.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero;
     public readonly int Transform = transform;
     public readonly int Parent = parent;
+
+    /// <summary>Gets the same clip inside of another one.</summary>
+    /// <param name="parent">The index of the clip around it, starting with 1, or 0 for none.</param>
+    /// <param name="bounds">What can be seen through it and through all its parents, at most.</param>
+    public PictureClip WithParent(int parent, RectF64 bounds) => new(Kind, ShapeKind, Shape, FillRule, Transform, parent, bounds);
+
+    /// <summary>Gets whether a clip or one around it can hide something.</summary>
+    /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
+    /// <param name="clips">All clips.</param>
+    public static bool CanHide(int clip, ReadOnlySpan<PictureClip> clips)
+    {
+        while (clip != 0 && clips[clip - 1].Kind == PictureClipKind.None)
+        {
+            clip = clips[clip - 1].Parent;
+        }
+        return clip != 0;
+    }
 }
 
 /// <summary>What was recorded, either in a <see cref="Picture"/> or still in a <see cref="PictureRecorder"/>.</summary>
@@ -185,6 +206,9 @@ internal readonly ref struct PictureContent
     /// <summary>The layers, or null for a finished picture without one.</summary>
     public required PictureLayers? Layers { get; init; }
 
+    /// <summary>What it does with the pixels below it.</summary>
+    public required PictureEffects Effects { get; init; }
+
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
 
@@ -193,6 +217,7 @@ internal readonly ref struct PictureContent
     {
         Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
         Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
+        Effects = layer.Style.Effects,
     };
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];

@@ -14,16 +14,22 @@ namespace XenoAtom.Drawing;
 /// <param name="commandCount">The number of its commands.</param>
 /// <param name="firstClip">Its first clip, in <see cref="PictureLayers.Clips"/>.</param>
 /// <param name="clipCount">The number of its clips.</param>
-/// <param name="joinsEdges">Whether it has <see cref="LayerOptions.JoinsEdges"/>.</param>
-internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, bool joinsEdges)
+/// <param name="style">How it is drawn.</param>
+internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, PictureLayerStyle style)
 {
     public readonly RectF64 Bounds = bounds;
     public readonly int FirstCommand = firstCommand;
     public readonly int CommandCount = commandCount;
     public readonly int FirstClip = firstClip;
     public readonly int ClipCount = clipCount;
-    public readonly bool JoinsEdges = joinsEdges;
+    public readonly PictureLayerStyle Style = style;
 }
+
+/// <summary>How a layer is drawn, besides its opacity, which is in its command.</summary>
+/// <param name="IsSeamless">Whether it has <see cref="LayerOptions.IsSeamless"/>.</param>
+/// <param name="BlendMode">A mode that exists, but never <see cref="BlendMode.Destination"/>.</param>
+/// <param name="Effects">What the content does with the pixels below it. The layer keeps this to itself.</param>
+internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects);
 
 /// <summary>
 /// The layers of a picture. The commands and the clips of each one are together, and count from its first clip. So a layer is like a picture of
@@ -37,9 +43,9 @@ internal sealed class PictureLayers
 
     /// <summary>Adds a layer.</summary>
     /// <returns>Its index.</returns>
-    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, bool joinsEdges)
+    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, PictureLayerStyle style)
     {
-        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, joinsEdges));
+        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, style));
         Append(ref Commands, commands);
         Append(ref Clips, clips);
         return Layers.Count - 1;

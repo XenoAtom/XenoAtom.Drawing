@@ -1,0 +1,51 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing.Vulkan;
+
+/// <summary>What mixes the colors of a <see cref="BlendMode"/>.</summary>
+internal enum BlendWay
+{
+    /// <summary>The GPU, with the usual shader and other factors.</summary>
+    Factors,
+
+    /// <summary>The GPU, with a second color from the shader: the factor of what is below. Without it, the coverage could not say how much stays.</summary>
+    SecondColor,
+
+    /// <summary>The shader, which reads a copy of what is below.</summary>
+    Copy,
+}
+
+/// <summary>Draws that follow each other and are mixed with another mode than <see cref="BlendMode.SourceOver"/>. No pixel is in two of them.</summary>
+internal struct BlendUse
+{
+    public BlendMode Mode;
+    public BlendWay Way;
+
+    /// <summary>The draws, as in a <see cref="DrawRange"/>.</summary>
+    public int FirstDraw;
+    public int EndDraw;
+
+    /// <summary>All pixels that they can change, in the target.</summary>
+    public Rect32 Pixels;
+
+    /// <summary>A number that all uses of the same layer have. A layer can need more than one.</summary>
+    public int Group;
+
+    /// <summary>The segment of the plan that has the draws.</summary>
+    public int Segment;
+
+    /// <summary>Whether the draws are not drawn, because there is no memory for something that they need.</summary>
+    public bool IsLeftOut;
+
+    /// <summary>Gets what mixes the colors.</summary>
+    /// <param name="mode">The mode.</param>
+    /// <param name="hasSecondColor">Whether the GPU can blend with two colors.</param>
+    public static BlendWay GetWay(BlendMode mode, bool hasSecondColor) => mode switch
+    {
+        BlendMode.DestinationOver or BlendMode.DestinationOut or BlendMode.SourceAtop or BlendMode.Xor or BlendMode.Plus or BlendMode.Screen or BlendMode.Exclusion => BlendWay.Factors,
+        <= BlendMode.Multiply when hasSecondColor => BlendWay.SecondColor,
+        _ => BlendWay.Copy,
+    };
+}

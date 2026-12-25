@@ -1,14 +1,7 @@
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
-
-/// <summary>Four numbers of a color.</summary>
-internal readonly record struct Vector4D(double X, double Y, double Z, double W)
-{
-    public static Vector4D operator +(Vector4D left, Vector4D right) => new(left.X + right.X, left.Y + right.Y, left.Z + right.Z, left.W + right.W);
-
-    public static Vector4D operator *(Vector4D left, double right) => new(left.X * right, left.Y * right, left.Z * right, left.W * right);
-}
 
 /// <summary>An image with all its levels, and its color at any place, straight from the definitions and with <see cref="double"/>.</summary>
 internal sealed class ExactImage

@@ -26,7 +26,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// that the numbers themselves are mixed. For a target without floats, the numbers of a color are clipped to the range from 0 to 1 before that.
 /// </para>
 /// </remarks>
-public sealed class VulkanRenderer : IDisposable
+public sealed partial class VulkanRenderer : IDisposable
 {
     // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
     private const int MaxKeptEdges = 1 << 23;
@@ -57,9 +57,12 @@ public sealed class VulkanRenderer : IDisposable
     private readonly Shader[] _shadersWithSamplesAndImages;
     private readonly Shader[] _convertShaders;
     private readonly Shader[] _averageShaders;
+    private readonly Shader[] _blendedShaders = [];
+    private readonly Shader[] _copyBlendedShaders;
+    private readonly Shader[] _limitShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), Task<Pipelines>[]> _pipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), PipelineSet<Pipelines>> _pipelines = [];
     private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
     private Pipeline? _averagePipeline;
     private readonly WorkingTargets _targets;
@@ -69,7 +72,7 @@ public sealed class VulkanRenderer : IDisposable
     private int _lastNewEdges;
     private int _framesOfAtlas;
     private bool _hasFailed;
-    private bool _isDisposed;
+    private volatile bool _isDisposed;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device.</param>
@@ -102,7 +105,11 @@ public sealed class VulkanRenderer : IDisposable
         {
             _subpixelShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SubpixelShape_frag)];
             _subpixelShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SubpixelShapeWithImages_frag : CompiledShaders.Shaders.SubpixelShapeWithImage_frag)];
+            _blendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.BlendedShapeWithImages_frag : CompiledShaders.Shaders.BlendedShapeWithImage_frag)];
         }
+        HasSecondColor = true;
+        _copyBlendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag : CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag)];
+        _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
         _shadersWithSamples = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SampledShape_frag)];
         _shadersWithSamplesAndImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SampledShapeWithImages_frag : CompiledShaders.Shaders.SampledShapeWithImage_frag)];
         _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
@@ -137,6 +144,9 @@ public sealed class VulkanRenderer : IDisposable
 
     /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
     internal int TargetChanges { get; private set; }
+
+    /// <summary>Gets or sets what the pipelines of each frame can draw at least, as a number of <c>FrameContent</c>. Tests compare them.</summary>
+    internal int MinContent { get; set; }
 
     /// <summary>Gets the number of textures for layers.</summary>
     internal int LayerTargetCount => _layerTargets.Count;
@@ -212,7 +222,11 @@ public sealed class VulkanRenderer : IDisposable
         _isDisposed = true;
         foreach (var pipelines in _pipelines.Values)
         {
-            Dispose(pipelines);
+            pipelines.Stop(); // All of them, before one waits
+        }
+        foreach (var pipelines in _pipelines.Values)
+        {
+            pipelines.Dispose();
         }
         _pipelines.Clear();
         foreach (var pipeline in _convertPipelines.Values)
@@ -221,6 +235,12 @@ public sealed class VulkanRenderer : IDisposable
         }
         _convertPipelines.Clear();
         _averagePipeline?.Dispose();
+        foreach (var pipeline in (IEnumerable<Pipeline>)[.. _blendPipelines.Values, .. _limitPipelines.Values])
+        {
+            pipeline.Dispose();
+        }
+        _blendPipelines.Clear();
+        _limitPipelines.Clear();
         _targets.Dispose();
         _layerTargets.Dispose();
         _edges.Dispose();
@@ -232,7 +252,7 @@ public sealed class VulkanRenderer : IDisposable
         _noAtlas.Dispose();
         _layout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), _shadersWithSamples[1], _shadersWithSamplesAndImages[1], .. _convertShaders, _averageShaders[1]])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), _shadersWithSamples[1], _shadersWithSamplesAndImages[1], .. _convertShaders, _averageShaders[1], .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _limitShaders[1]])
         {
             shader.Dispose();
         }
@@ -251,6 +271,12 @@ public sealed class VulkanRenderer : IDisposable
         if (!TargetPlan.TryCreate(target.ColorAttachments[0].Format, options, out var plan))
         {
             throw new ArgumentException($"The format {target.ColorAttachments[0].Format} of the color target is not supported.", nameof(framebuffer));
+        }
+
+        if ((content.Effects & PictureEffects.Blends) != 0)
+        {
+            // The modes only see what the picture has drawn, and nobody knows whether the target can be copied.
+            plan = plan.WithWorkingTarget();
         }
 
         _targets.BeginFrame();
@@ -317,11 +343,11 @@ public sealed class VulkanRenderer : IDisposable
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
-                Draw(commands, framebuffer, depthScale, hasSubpixels, isNew: false);
+                Draw(commands, framebuffer, depthScale, hasSubpixels, isNew: false, plan.IsClipped);
             }
             else
             {
-                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false, isNew: true);
+                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false, isNew: true, plan.IsClipped);
                 Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion);
             }
         }
@@ -414,47 +440,62 @@ public sealed class VulkanRenderer : IDisposable
     }
 
     // Draws the pages with the layers, and the target of the frame. This is the last one. A new target has no pixels yet.
-    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels, bool isNew)
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels, bool isNew, bool isClipped)
     {
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         var passes = _frame.Layers.Passes;
         TargetChanges = 0;
-        foreach (ref readonly var pass in passes)
+        for (var i = 0; i < passes.Length; i++)
         {
             // All of them before the first command: if one cannot be created, there is no half frame.
+            ref readonly var pass = ref passes[i];
             if (GetTarget(pass) is { } target)
             {
                 GetPipelinesOfPass(pass, target, hasSubpixels && pass.Page is null);
+                foreach (ref readonly var use in _frame.Layers.GetUses(pass))
+                {
+                    GetBlendPipeline(use, target.OutputDescription);
+                    if (use.Mode == BlendMode.Plus)
+                    {
+                        GetLimitPipeline(target.OutputDescription);
+                    }
+                }
             }
         }
         for (var i = 0; i < passes.Length; i++)
         {
             ref readonly var pass = ref passes[i];
+            if (GetTarget(pass) is not { } target)
+            {
+                continue;
+            }
+            var isFirst = _frame.Layers.IsFirst(i);
+            if (pass.HasSamples)
+            {
+                DrawWithSamples(pass, pass.Page!, target, isFirst);
+                continue;
+            }
+            if (!isFirst)
+            {
+                CopyPixels(commands, target.ColorTargets[0].Target, _frame.Layers.GetUses(pass));
+            }
             if (pass.Page is null)
             {
-                DrawPass(pass, framebuffer, depthScale, hasSubpixels, isNew);
-                isNew = false;
+                DrawPass(pass, target, depthScale, hasSubpixels, isNew && isFirst);
             }
-            else if (GetTarget(pass) is { } target)
+            else
             {
-                if (pass.Page.HasSamples)
-                {
-                    DrawWithSamples(pass, pass.Page, target, isNew: pass.Page.FirstPass == i);
-                }
-                else
-                {
-                    DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isNew: pass.Page.FirstPass == i);
-                }
+                DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isFirst);
             }
         }
 
         // Null for a page without memory.
-        Framebuffer? GetTarget(in LayerPass pass) => pass.Page switch
+        Framebuffer? GetTarget(in LayerPass pass) => pass switch
         {
-            null => framebuffer,
-            { Target: null } => null,
+            { Page: null } => framebuffer,
+            { Page.Target: null } => null,
             { HasSamples: true } => _layerTargets.Samples!.Framebuffer,
-            { Target.Framebuffer: var target } => target,
+            _ => pass.Page.Target.Framebuffer,
         };
 
         // Some samples at a time, whose average goes into the page. If there already is something in it, the samples first need all of theirs.
@@ -475,7 +516,7 @@ public sealed class VulkanRenderer : IDisposable
         void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew, int firstSample = -1)
         {
             TargetChanges++;
-            var (pipelines, content) = GetPipelinesOfPass(pass, target, hasSubpixels);
+            var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
             commands.SetFramebuffer(target);
             if (isNew)
             {
@@ -496,28 +537,109 @@ public sealed class VulkanRenderer : IDisposable
                 {
                     return;
                 }
-                commands.SetPipeline(pipeline!);
-                commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
+                Pipeline? lastPipeline = null;
+                BindableResource buffer = Write(instances);
 
                 // There is one batch, unless there are more images than a draw call can have. Opaque ones are drawn from the last to the first.
                 var batches = _frame.Images.Batches.Slice(pass.FirstBatch, pass.BatchCount);
+                var uses = isSolid ? default : _frame.Layers.GetUses(pass);
                 for (var i = 0; i < batches.Length; i++)
                 {
                     ref readonly var batch = ref batches[isSolid ? batches.Length - 1 - i : i];
                     var (first, end) = ImageBatches.GetInstances(batch, instances);
-                    if (first == end)
+                    while (!uses.IsEmpty)
                     {
-                        continue;
+                        ref readonly var use = ref uses[0];
+                        var firstOfUse = Math.Max(ImageBatches.Find(use.FirstDraw, instances), first);
+                        if (firstOfUse >= end)
+                        {
+                            break;
+                        }
+
+                        // Uses that follow each other with the same mode are drawn together.
+                        var (endOfUse, count) = (ImageBatches.Find(use.EndDraw, instances), 1);
+                        while (endOfUse < end && count < uses.Length && uses[count].Mode == use.Mode && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
+                        {
+                            endOfUse = ImageBatches.Find(uses[count++].EndDraw, instances);
+                        }
+                        DrawShapes(batch, first, firstOfUse);
+                        first = Math.Min(endOfUse, end);
+                        if (!use.IsLeftOut && firstOfUse < first)
+                        {
+                            DrawUses(batch, uses[..count], instances, firstOfUse, first);
+                        }
+                        if (endOfUse > end)
+                        {
+                            uses = uses[(count - 1)..];
+                            break; // The rest is in the next batch
+                        }
+                        uses = uses[count..];
                     }
-                    if (content >= FrameContent.Images)
+                    DrawShapes(batch, first, end);
+                }
+
+                void DrawShapes(in ImageBatch batch, int first, int end)
+                {
+                    if (first < end)
+                    {
+                        SetPipeline(pipeline!, pipelines.HasImages, batch);
+                        if (firstSample >= 0)
+                        {
+                            commands.PushConstant(ShaderStages.Fragment, firstSample, (uint)Unsafe.SizeOf<GpuConstants>());
+                        }
+                        DrawRange(first, end);
+                    }
+                }
+
+                void DrawUses(in ImageBatch batch, ReadOnlySpan<BlendUse> uses, ReadOnlySpan<GpuInstance> instances, int first, int end)
+                {
+                    ref readonly var use = ref uses[0];
+                    SetPipeline(GetBlendPipeline(use, target.OutputDescription), hasImages: true, batch);
+                    if (use.Way == BlendWay.Copy)
+                    {
+                        commands.SetGraphicsResources(2, _layerTargets.Copy?.Texture ?? _noAtlas);
+                    }
+                    if (use.Way != BlendWay.Factors)
+                    {
+                        commands.PushConstant(ShaderStages.Fragment, new GpuBlendConstants((int)use.Mode, isNew ? 1 : 0), (uint)Unsafe.SizeOf<GpuConstants>());
+                    }
+                    if (use.Way == BlendWay.Copy)
+                    {
+                        // The shader also writes the pixels of a tile that the shape does not cover, and only these have a copy.
+                        foreach (ref readonly var part in uses)
+                        {
+                            var pixels = part.Pixels;
+                            commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
+                            DrawRange(Math.Max(ImageBatches.Find(part.FirstDraw, instances), first), Math.Min(ImageBatches.Find(part.EndDraw, instances), end));
+                        }
+                        return;
+                    }
+                    DrawRange(first, end);
+                    if (use.Mode == BlendMode.Plus)
+                    {
+                        SetPipeline(GetLimitPipeline(target.OutputDescription), hasImages: false, batch);
+                        commands.PushConstant(ShaderStages.Fragment, isClipped ? 1f : float.PositiveInfinity, (uint)Unsafe.SizeOf<GpuConstants>());
+                        DrawRange(first, end);
+                    }
+                }
+
+                void SetPipeline(Pipeline value, bool hasImages, in ImageBatch batch)
+                {
+                    if (value != lastPipeline)
+                    {
+                        lastPipeline = value;
+                        commands.SetPipeline(value);
+                        commands.SetGraphicsResources(0, buffer, draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
+                    }
+                    if (hasImages)
                     {
                         _imageArray.Set(commands, 1, _frame.Images, batch);
                     }
+                }
+
+                void DrawRange(int first, int end)
+                {
                     commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / target.Width, 2f / target.Height, depthScale, first + end - 1));
-                    if (firstSample >= 0)
-                    {
-                        commands.PushConstant(ShaderStages.Fragment, firstSample, (uint)Unsafe.SizeOf<GpuConstants>());
-                    }
                     commands.Draw(4, (uint)(end - first), 0, (uint)first);
                 }
             }
@@ -576,45 +698,23 @@ public sealed class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    private (Pipelines Pipelines, FrameContent Content) GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+    // Those for what the pass has, or others that can draw more until these are ready.
+    private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
     {
         var content = _frame.HasTileClips ? FrameContent.TileClips : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
             : _frame.Paints.GradientCount > 0 ? FrameContent.Gradients : FrameContent.Colors;
-        return (GetPipelines((target.OutputDescription, hasSubpixels), content), content);
+        var key = (target.OutputDescription, hasSubpixels);
+        if (!_pipelines.TryGetValue(key, out var pipelines))
+        {
+            pipelines = CreatePipelines(target.OutputDescription, hasSubpixels);
+            _pipelines.Add(key, pipelines);
+        }
+        return pipelines.Get(Math.Max((int)content, MinContent));
     }
 
-    private Pipelines GetPipelines((OutputDescription Output, bool HasSubpixels) target, FrameContent content)
+    private PipelineSet<Pipelines> CreatePipelines(OutputDescription output, bool hasSubpixels)
     {
-        if (!_pipelines.TryGetValue(target, out var pipelines))
-        {
-            pipelines = CreatePipelines(target.Output, target.HasSubpixels, content);
-            _pipelines.Add(target, pipelines);
-        }
-        try
-        {
-            return pipelines[(int)content].GetAwaiter().GetResult();
-        }
-        catch
-        {
-            // The next frame tries it again.
-            _pipelines.Remove(target);
-            Dispose(pipelines);
-            throw;
-        }
-    }
-
-    // Each one takes 15 to 35 ms, so the first frame only waits for the one that it needs. Another thread creates the others at once, or the first
-    // gradient or image would stop an animation.
-    private Task<Pipelines>[] CreatePipelines(OutputDescription output, bool hasSubpixels, FrameContent first)
-    {
-        var pipelines = new Task<Pipelines>[(int)FrameContent.TileClips + 1];
-        pipelines[(int)first] = Task.FromResult(Create(first));
-        for (var i = 0; i < pipelines.Length; i++)
-        {
-            var content = (FrameContent)i;
-            pipelines[i] ??= Task.Run(() => Create(content));
-        }
-        return pipelines;
+        return new(content => Create((FrameContent)content), (int)FrameContent.TileClips + 1);
 
         Pipelines Create(FrameContent content)
         {
@@ -632,7 +732,8 @@ public sealed class VulkanRenderer : IDisposable
                 var (blend, shaders, shadersWithImages) = hasSubpixels ? (s_subpixelBlend, _subpixelShaders, _subpixelShadersWithImages)
                     : hasSamples ? (BlendStateDescription.SinglePremultipliedAlphaBlend, _shadersWithSamples, _shadersWithSamplesAndImages)
                     : (BlendStateDescription.SinglePremultipliedAlphaBlend, _shapeShaders, _shapeShadersWithImages);
-                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages));
+                ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
+                return new(solid, CreatePipeline(blend, hasDepth ? test : DepthStencilStateDescription.Disabled, hasImages ? shadersWithImages : shaders, constants, hasImages), hasImages);
             }
             catch
             {
@@ -649,23 +750,9 @@ public sealed class VulkanRenderer : IDisposable
         });
     }
 
-    private static void Dispose(Task<Pipelines>[] pipelines)
-    {
-        foreach (var item in pipelines)
-        {
-            try
-            {
-                item.GetAwaiter().GetResult().Dispose();
-            }
-            catch
-            {
-                // These could not be created. A frame that needs them gets the exception.
-            }
-        }
-    }
-
-    // What a frame has, with what is before it. Each one has pipelines of its own: with gradients in its shader, a pixel of a color takes 1 to 5 %
-    // longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to 10 % longer.
+    // What a frame has. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
+    // of a color takes 1 to 5 % longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to
+    // 10 % longer.
     private enum FrameContent
     {
         Colors,
@@ -674,7 +761,7 @@ public sealed class VulkanRenderer : IDisposable
         TileClips,
     }
 
-    private readonly record struct Pipelines(Pipeline? Solid, Pipeline Shape) : IDisposable
+    private sealed record Pipelines(Pipeline? Solid, Pipeline Shape, bool HasImages) : IDisposable
     {
         public void Dispose()
         {

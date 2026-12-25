@@ -25,7 +25,7 @@ Colors are multiplied by their alpha before they are interpolated, in the chosen
 
 ## Shapes that touch
 
-Two different shapes that share an edge leave a line of the background between them: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn with joined edges: `recorder.Layer` with `LayerOptions.JoinsEdges`. Each pixel has 16 samples there, and a shape writes only the ones it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
+Two different shapes that share an edge leave a seam between them, a line of the background: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn without these seams: `recorder.Layer` with `LayerOptions.IsSeamless`. Each pixel has 16 samples there, and a shape writes only the ones it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
 
 ## Layers
 
@@ -54,7 +54,7 @@ using (recorder.Layer(0.5f)) { ... }
 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
 ```
 
-- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `JoinsEdges` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `IsSeamless` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
 - **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
 - **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
 - **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
@@ -86,13 +86,14 @@ Only when the result is the same. The first version has one case: the layer has 
 
 | Modes | How |
 | :--- | :--- |
-| `SourceOver`, `SourceAtop`, `Xor`, `DestinationOver`, `DestinationOut`, `Plus`, `Screen` | The GPU blends, and the coverage multiplies the source. |
-| `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` | The GPU blends with two sources: the second one is $1 - c + c\,F_b$ for the coverage $c$ and the factor $F_b$ of the pixels below. A device without this reads the pixels below. |
-| The others | The shader reads a copy of the pixels below and computes $\alpha_s (1 - \alpha_b)\,C_s + \alpha_s \alpha_b\,B(C_b, C_s)$. This is blended like `SourceOver`, so the coverage and the clips work as always. |
+| `SourceOver`, `SourceAtop`, `Xor`, `DestinationOver`, `DestinationOut`, `Plus`, `Screen`, `Exclusion` | The GPU blends, and the coverage multiplies the source. |
+| `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`, `Multiply` | The GPU blends with two sources: the second one is $1 - c + c\,F_b$ for the coverage $c$ and the factor $F_b$ of the pixels below. For `Multiply`, $F_b = 1 - \alpha_s + S$ for each color. A device without this reads the pixels below. |
+| The others | The shader reads a copy of the pixels below and computes the complete result $(1-c)\,D + c\,B(S,D)$. Nothing is blended after it. |
 
-- **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. So twenty cards of frosted glass beside each other need one end and not twenty.
+- **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. A grid with cells of 32 × 32 pixels remembers where something was drawn, and is only filled when a mode asks for it. So twenty cards of frosted glass beside each other need one end and not twenty.
 - **A frame with a mode at its root** is drawn into a working target. This is known before the first command is recorded, so a swapchain image that cannot be copied is no problem.
-- **`Plus` in a target with floats** can go above 1. It is clipped when the layer is read. Only what is drawn over such pixels in the same layer sees the difference. The coverage multiplies the source before the sum, and the sum is clipped after it, as in Skia.
+- **`Plus` in a target with floats** can go above 1. A second draw with the smaller of two numbers limits the sum at once, so what is drawn later in the same layer sees the limited colors. The coverage multiplies the source before the sum, and the sum is clipped after it, as in Skia. If the last target has floats, only the alpha is limited.
+- **A frame has a limit of 256 ends**, because copies of a picture could need any number. Each one costs a copy, and a target that begins again.
 
 ### Large transparent areas
 
@@ -122,12 +123,14 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Dithering of gradients against bands on targets with 8 bits.
 - [x] Clips by a path, with the case of the shared edge first as a test.
 - [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
-- [x] Groups with joined edges.
-- [ ] Blend modes and masks, each with half-covered edges.
+- [x] Seamless groups.
+- [x] Blend modes and masks, each with half-covered edges.
+- [x] Fewer pipelines in the background, because each kind of content and each format of a page adds some.
+- [ ] The paintings of glyphs with these modes, through layers: `GlyphPainter` still gives such a glyph up, and it is drawn as its outline. It knows the mode only at the end of a group, so it needs an internal way to give it to the open layer. These paintings always blend in linear light.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] Joined edges with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
+- [ ] Seamless layers with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
@@ -232,7 +235,7 @@ What remains, most in `List`, comes from the better formula for two edges in one
 | With a depth, all changed | 0.482 → 0.474 | 0.307 → 0.308 | 0.609 → 0.609 | 0.935 → 0.936 | 0.502 → 0.502 | 0.172 → 0.171 | 0.270 → 0.265 |
 | Without a depth | 0.378 → 0.390 | 0.644 → 0.640 | 0.319 → 0.319 | 0.752 → 0.754 | 0.485 → 0.488 | 0.201 → 0.203 | 0.300 → 0.302 |
 
-**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, without layers in the code → with layers and joined edges, in a process of its own for each case, as the better of 2 rounds:
+**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, without layers in the code → with layers and seamless ones, in a process of its own for each case, as the better of 2 rounds:
 
 | | Instructions without a profile | Cycles | Instructions with a profile | Cycles |
 | :--- | --: | --: | --: | --: |
@@ -274,18 +277,18 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 
 **Memory:** a layer over 3840 × 2160 pixels needs 99 MB, 66 MB for the color and 33 MB for the depth. This is calculated, not measured.
 
-### Joined edges
+### Seamless layers
 
 - **16 samples are 4 draws with 4 samples each.** The plan had a target with 8 or 16 samples, but Vulkan only guarantees 4 of them, and this Mac has no more. So the content is drawn four times, each time with other samples, and the average of each draw is added to the page of the layer. This gives the same picture on every device, and the target with samples needs 32 bytes for each pixel in place of 128.
 - **The samples are those of the tiles**, so a shape and a clip by a path decide at the same places. What is visible of a shape is larger by 1/1024 of a pixel, and what a clip hides is smaller. This is two steps of the coordinates in a tile, so the same edge cannot be rounded into a gap.
 - **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a fifth of a pixel away from the formula.
-- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which join at whole pixels. Their pixels count four times in the limit of a frame.
+- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which meet at whole pixels. Their pixels count four times in the limit of a frame.
 - **Without a depth and without the atlas:** the atlas has a coverage for each pixel and no samples.
-- **A layer in such a layer** is a finished picture with a coverage. If a layer with joined edges is interrupted, because the ones in it need more pages than there are, the shapes before and after it do not join. This needs more than 4 pages for one depth.
+- **A layer in such a layer** is a finished picture with a coverage. If a seamless layer is interrupted, because the ones in it need more pages than there are, there are seams between the shapes before and after it. This needs more than 4 pages for one depth.
 
 **What it costs**, for the map of plan 4 over 3072 × 2048 pixels, the time of the GPU in ms:
 
-| | Map | The same map with joined edges |
+| | Map | The same map, seamless |
 | :--- | --: | --: |
 | Passes | 1 | 25 |
 | With a depth, nothing changed | 0.624 | 13.403 |
@@ -303,6 +306,55 @@ These are 2.1 ns for each pixel, 18 times as much as without a depth. It is no w
 | Without a depth | 0.367 → 0.371 | 0.640 → 0.640 | 0.320 → 0.318 | 0.755 → 0.754 | 0.485 → 0.488 | 0.202 → 0.203 | 0.299 → 0.302 | 0.480 → 0.484 |
 
 `List` without a change is no loss: this case takes 0.23 to 0.51 ms in both versions, and the measurement of the layers has the same spread.
+
+### Blend modes
+
+**Frames without modes do not pay on the GPU.** The time in ms, before and after, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Fading rows | Small groups |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, all changed | 0.471 → 0.470 | 0.307 → 0.306 | 0.609 → 0.607 | 0.934 → 0.935 | 0.502 → 0.502 | 0.176 → 0.176 | 0.268 → 0.268 | 0.469 → 0.469 | 0.487 → 0.490 |
+| Without a depth | 0.373 → 0.370 | 0.645 → 0.641 | 0.320 → 0.318 | 0.754 → 0.755 | 0.488 → 0.490 | 0.203 → 0.204 | 0.302 → 0.303 | 0.482 → 0.481 | 0.562 → 0.557 |
+
+**On the CPU, `Board` paid**, because most of its objects are outside of the window, and for each of them the frame asked whether a mode of theirs reaches out of its bounds. Now it asks only in a picture that has such a mode. The instructions of a frame, before → with modes → with this fix, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 763,366 → 763,676 → 763,684 | 707,918 → 708,190 → 708,208 |
+| Icons | 4,792,446 → 4,808,419 → 4,792,678 | 4,165,596 → 4,161,776 → 4,164,150 |
+| Map | 4,651,077 → 4,651,337 → 4,650,721 | 4,285,564 → 4,285,549 → 4,315,344 |
+| Moving shapes | 9,299,420 → 9,307,730 → 9,307,782 | 8,585,805 → 8,587,974 → 8,586,095 |
+| Board | 5,268,053 → 5,382,165 → 5,278,802 | 4,807,243 → 4,857,168 → 4,817,410 |
+
+**`Blended cards`**, a scene with many small modes that read what is below them, 3072 × 2048 pixels, in ms until the GPU is done, for a frame in which nothing changes: 3.86, against 13.11 with Skia Ganesh and 11.16 with Skia Graphite and 4 samples. The frame has 73 passes.
+
+### Pipelines
+
+A renderer had started to create the pipelines for all kinds of content after its first frame, all at once, and `Dispose` waited for them. Now `PipelineSet` creates one in the background: the last one, which can draw everything. A frame whose own pipelines are missing takes these, and gets its own ones, which are faster, some frames later. So nothing is created that no frame needs, except for the last one. A failure in the background no longer makes a frame fail.
+
+`dotnet run -c Release -- pipelines` in the benchmark project measures it, as the median of 12 rounds with a new device each, in ms, before → after:
+
+| New content 100 ms after the first frame | The frame with it | The longest frame after the first one |
+| :--- | --: | --: |
+| nothing new | 0.6 → 0.6 | 0.9 → 1.2 |
+| a gradient | 0.6 → 0.9 | 0.8 → 0.9 |
+| an image | 1.1 → 1.1 | 1.1 → 1.1 |
+| a clip by a path | 0.7 → 0.7 | 0.8 → 0.9 |
+| all three | 1.2 → 1.2 | 1.2 → 1.2 |
+
+In a new process, where the code for it also has to be compiled, the frame with a gradient takes 3.2 → 3.7, with an image 11.8 → 11.7 and with a clip by a path 16.5 → 16.6, as the median of 5 processes.
+
+| One small picture on a new device | Until it is drawn | From the new renderer to the end of its `Dispose` |
+| :--- | --: | --: |
+| only colors | 36 → 37 | 104 → 51 |
+| a gradient | 42 → 43 | 109 → 57 |
+| an image | 67 → 68 | 137 → 84 |
+| a clip by a path | 77 → 76 | 135 → 76 |
+| all three | 74 → 73 | 137 → 73 |
+
+- **The first version** created all pipelines in the background, one after the other. The first clip by a path then stopped an animation for 57 ms, because its pipelines were the last ones.
+- **The first layer and the first use of a blend mode** create their pipelines in their frame, as before.
+- **The next renderer on the same device** takes 0.7 ms for its picture, from the cache of the driver, before and after.
 
 ## Not in this plan
 

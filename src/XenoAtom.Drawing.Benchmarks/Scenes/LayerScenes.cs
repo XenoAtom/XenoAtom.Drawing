@@ -97,18 +97,61 @@ internal sealed class NestedLayersScene : Scene
     }
 }
 
-/// <summary>The map, without lines of the background between shapes that touch.</summary>
-internal sealed class JoinedMapScene : Scene
+/// <summary>24 cards, each with a tint, a group that reads what is below it, and a group that a mask cuts.</summary>
+internal sealed class BlendedCardsScene : Scene
+{
+    private static readonly SceneColor s_background = new ColorRgba8(245, 246, 250);
+    private static readonly SceneColor s_mask = new ColorRgba8(0, 0, 0);
+    private static readonly SceneColor[] s_colors = [new ColorRgba8(90, 140, 250), new ColorRgba8(240, 130, 80), new ColorRgba8(70, 190, 150), new ColorRgba8(190, 120, 235)];
+
+    private GeometryPath[] _icons = [];
+
+    public override string Name => "Blended cards";
+
+    public override void Load(SceneCanvas canvas) => _icons = SceneIcons.Create(40);
+
+    public override void Draw(SceneCanvas canvas, SceneFrame frame)
+    {
+        canvas.FillRect(new(0, 0, Width, Height), s_background, Matrix3x2F64.Identity);
+        for (var i = 0; i < 24; i++)
+        {
+            var place = Matrix3x2F64.CreateTranslation(20 + i % 6 * 500, 20 + i / 6 * 500 - frame.Scroll % 100);
+            canvas.FillRoundedRect(new(0, 0, 460, 460), 24, s_colors[i % 4], place);
+
+            canvas.BeginLayer(1, BlendMode.Multiply);
+            canvas.FillRoundedRect(new(20, 20, 440, 140), 16, s_colors[(i + 1) % 4], place);
+            canvas.EndLayer();
+
+            canvas.BeginLayer(0.9f, BlendMode.Overlay);
+            canvas.FillEllipse(new(40, 60, 240, 260), s_colors[(i + 2) % 4], place);
+            canvas.Fill(_icons[i], s_background, Matrix3x2F64.CreateScale(4) * Matrix3x2F64.CreateTranslation(100, 120) * place);
+            canvas.EndLayer();
+
+            canvas.BeginLayer(0.9f);
+            for (var j = 0; j < 8; j++)
+            {
+                canvas.FillRect(new(220, 220 + j * 28, 440, 240 + j * 28), s_colors[(i + j) % 4], place);
+            }
+            canvas.BeginLayer(1, BlendMode.DestinationIn);
+            canvas.FillEllipse(new(220, 220, 440, 440), s_mask, place);
+            canvas.EndLayer();
+            canvas.EndLayer();
+        }
+    }
+}
+
+/// <summary>The map, without seams between shapes that touch.</summary>
+internal sealed class SeamlessMapScene : Scene
 {
     private readonly MapScene _map = new();
 
-    public override string Name => "Joined map";
+    public override string Name => "Seamless map";
 
     public override void Load(SceneCanvas canvas) => _map.Load(canvas);
 
     public override void Draw(SceneCanvas canvas, SceneFrame frame)
     {
-        canvas.BeginLayerWithJoinedEdges();
+        canvas.BeginSeamlessLayer();
         _map.Draw(canvas, frame);
         canvas.EndLayer();
     }

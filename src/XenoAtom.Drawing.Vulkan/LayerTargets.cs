@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <remarks>As with <see cref="WorkingTargets"/>, a recording clears one before it draws, and reads it before it ends. So all recordings can share them.</remarks>
 internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 {
-    /// <summary>How many samples a pixel has in a layer with joined edges. The shaders have their places.</summary>
+    /// <summary>How many samples a pixel has in a seamless layer. The shaders have their places.</summary>
     public const int SamplesPerPixel = 16;
 
     /// <summary>How many of them are drawn at a time. All devices have so many, and some have no more.</summary>
@@ -34,17 +34,22 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Gets the number of textures.</summary>
     public int Count => _free.Count + _taken.Count;
 
-    /// <summary>Gets where the pages with joined edges are drawn, one after the other. Null without such pages, or without memory for it.</summary>
+    /// <summary>Gets where the seamless pages are drawn, one after the other. Null without such pages, or without memory for it.</summary>
     public WorkingTarget? Samples { get; private set; }
 
     /// <summary>Gets what the average of the samples goes into, if there already is something in the page. Otherwise null.</summary>
     public WorkingTarget? Average { get; private set; }
 
+    /// <summary>
+    /// Gets what has a copy of the pixels below a blend mode, at the same places as in the target. All passes share it. Null if no pass needs it.
+    /// </summary>
+    public WorkingTarget? Copy { get; private set; }
+
     /// <summary>Says that a frame begins, whether it has layers or not. All textures are free.</summary>
     public void BeginFrame()
     {
         _frame++;
-        (Samples, Average) = (null, null);
+        (Samples, Average, Copy) = (null, null, null);
         _free.AddRange(_taken);
         _taken.Clear();
         RemoveOlderThan(WorkingTargets.MaxAge);
@@ -56,14 +61,19 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// </summary>
     /// <param name="plan">The passes of the frame.</param>
     /// <param name="maxSize">The size of its target. No page needs more.</param>
-    /// <returns>Whether all pages have one. If there is no memory for one, its <see cref="LayerPage.Target"/> stays null.</returns>
+    /// <returns>
+    /// Whether all pages have one. If there is no memory for one, its <see cref="LayerPage.Target"/> stays null. Without memory for a copy, the plan
+    /// leaves out what needs it.
+    /// </returns>
     public bool TryTakeAll(LayerPlan plan, Size32 maxSize)
     {
         var passes = plan.Passes;
-        var hasAll = TryTakeSamples(passes, plan.MaxSizeWithSamples);
+        TryTakeCopy(plan, maxSize);
+        var hasSamples = TryTakeSamples(passes, plan.MaxSizeWithSamples);
+        var hasAll = hasSamples;
         for (var i = 0; i < passes.Length; i++)
         {
-            if (passes[i].Page is { } page && page.FirstPass == i && (!page.HasSamples || Samples is not null))
+            if (passes[i].Page is { } page && page.FirstPass == i && (!page.HasSamples || hasSamples))
             {
                 page.Target = TryTake(page.Size, maxSize, TextureSampleCount.Count1);
                 hasAll &= page.Target is not null;
@@ -91,13 +101,13 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         _taken.Clear();
     }
 
-    // All pages with joined edges share these.
+    // All seamless pages share these.
     private bool TryTakeSamples(ReadOnlySpan<LayerPass> passes, Size32 maxSize)
     {
         Size32 size = default, averageSize = default;
         for (var i = 0; i < passes.Length; i++)
         {
-            if (passes[i].Page is { HasSamples: true } page)
+            if (passes[i] is { HasSamples: true, Page: { } page })
             {
                 size = new(Math.Max(size.Width, page.Size.Width), Math.Max(size.Height, page.Size.Height));
                 averageSize = page.FirstPass == i ? averageSize : size;
@@ -117,12 +127,36 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         return true;
     }
 
+    private void TryTakeCopy(LayerPlan plan, Size32 maxSize)
+    {
+        Size32 size = default;
+        var passes = plan.Passes;
+        for (var i = 0; i < passes.Length; i++)
+        {
+            foreach (ref readonly var use in plan.GetUses(passes[i]))
+            {
+                if (use.Way == BlendWay.Copy && !plan.IsFirst(i))
+                {
+                    size = new(Math.Max(size.Width, use.Pixels.Right), Math.Max(size.Height, use.Pixels.Bottom));
+                }
+            }
+        }
+        if (size.Width > 0)
+        {
+            Copy = TryTake(size, maxSize, TextureSampleCount.Count1, hasDepth: false);
+            if (Copy is null)
+            {
+                plan.LeaveOutCopies();
+            }
+        }
+    }
+
     // Null if there is no memory.
-    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, TextureSampleCount sampleCount)
+    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth = true)
     {
         try
         {
-            return Take(size, maxSize, sampleCount);
+            return Take(size, maxSize, sampleCount, hasDepth && sampleCount == TextureSampleCount.Count1);
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
@@ -130,14 +164,14 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
     }
 
-    private WorkingTarget Take(Size32 size, Size32 maxSize, TextureSampleCount sampleCount)
+    private WorkingTarget Take(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth)
     {
         var (best, bestArea) = (-1, (long)size.Width * size.Height * MaxTimesTooLarge + 1);
         for (var i = 0; i < _free.Count; i++)
         {
             var texture = _free[i].Texture;
             var area = (long)texture.Width * texture.Height;
-            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.SampleCount == sampleCount && area < bestArea)
+            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.SampleCount == sampleCount && _free[i].HasDepth == hasDepth && area < bestArea)
             {
                 (best, bestArea) = (i, area);
             }
@@ -151,7 +185,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         else
         {
             RemoveOlderThan(MaxAgeWhileGrowing);
-            result = new(_device, GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height), Format, sampleCount);
+            result = new(_device, GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height), Format, sampleCount, hasDepth);
         }
         result.LastFrame = _frame;
         _taken.Add(result);
