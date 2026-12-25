@@ -1,0 +1,139 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.Intrinsics;
+
+namespace XenoAtom.Drawing.Helpers;
+
+/// <summary>The part of a stroke that somebody sees.</summary>
+/// <remarks>
+/// It takes places of the path in the space of the outline, and compares them with a view that is larger by what the stroke can reach from
+/// there. What is hidden is completely on one side of the view.
+/// </remarks>
+internal readonly struct StrokeView
+{
+    private const double ShortestStep = 1.0 / (1 << 30);
+
+    // From the space of the outline to that of the view.
+    private readonly Matrix3x2F64 _matrix;
+
+    // The view, and the view with the reach around it.
+    private readonly RectF64 _view;
+    private readonly RectF64 _reached;
+    private readonly SizeF64 _reach;
+
+    /// <summary>Whether something can be hidden.</summary>
+    public readonly bool IsLimited;
+
+    /// <param name="view">The view.</param>
+    /// <param name="reach">How far from the path the stroke can be, in the space of the outline.</param>
+    /// <param name="matrix">From the space of the outline to that of the view.</param>
+    public StrokeView(RectF64 view, double reach, in Matrix3x2F64 matrix)
+    {
+        // A circle becomes an ellipse, and this is the half of its size.
+        _reach = new SizeF64(reach * double.Hypot(matrix.M11, matrix.M21), reach * double.Hypot(matrix.M12, matrix.M22));
+        _matrix = matrix;
+        _view = view;
+        _reached = new RectF64(view.Left - _reach.Width, view.Top - _reach.Height, view.Right + _reach.Width, view.Bottom + _reach.Height);
+        IsLimited = true;
+    }
+
+    /// <summary>Returns whether all of a stroke can be seen, if its path is inside of a rectangle.</summary>
+    public bool Contains(RectF64 bounds)
+    {
+        bounds = _matrix.TransformBounds(bounds);
+        return bounds.Left - _reach.Width >= _view.Left && bounds.Top - _reach.Height >= _view.Top
+               && bounds.Right + _reach.Width <= _view.Right && bounds.Bottom + _reach.Height <= _view.Bottom;
+    }
+
+    /// <summary>Returns whether nothing of a stroke can be seen, if its path is inside of a rectangle.</summary>
+    public bool IsHidden(RectF64 bounds)
+    {
+        bounds = _matrix.TransformBounds(bounds);
+        return IsHidden(Vector128.Create(bounds.Left, bounds.Top), Vector128.Create(bounds.Right, bounds.Bottom));
+    }
+
+    /// <summary>Returns whether nothing of a line can be seen.</summary>
+    public bool IsHidden(PointF64 start, PointF64 end)
+    {
+        start = _matrix.Transform(start);
+        end = _matrix.Transform(end);
+        Vector128<double> v0 = Vector128.Create(start.X, start.Y), v1 = Vector128.Create(end.X, end.Y);
+        return IsHidden(Vector128.MinNative(v0, v1), Vector128.MaxNative(v0, v1));
+    }
+
+    /// <summary>Finds the next part of a segment that can be seen.</summary>
+    /// <param name="segment">The segment.</param>
+    /// <param name="t">Where to begin, from 0 to 1.</param>
+    /// <param name="step">The length of the last part of a curve that this method looked at. It is 1 at the start.</param>
+    /// <returns>Until where the segment is hidden, and until where it can be seen from there. Both are 1 if there is no such part.</returns>
+    public (double HiddenEnd, double SeenEnd) FindNext(in StrokeSegment segment, double t, ref double step)
+        => segment.IsCurve ? FindNext(segment.Curve, t, ref step) : FindNext(segment.Start, segment.End, t);
+
+    /// <summary>Finds the next part of a curve that can be seen.</summary>
+    /// <param name="curve">The curve.</param>
+    /// <param name="t">Where to begin, from 0 to 1.</param>
+    /// <param name="step">The length of the last part that this method looked at. It is 1 at the start.</param>
+    /// <returns>Until where the curve is hidden, and until where it can be seen from there. Both are 1 if there is no such part.</returns>
+    public (double HiddenEnd, double SeenEnd) FindNext(in StrokeCurve curve, double t, ref double step)
+    {
+        while (t < 1)
+        {
+            // The control points of the part.
+            var end = Math.Min(1, t + step);
+            var third = (end - t) * (1.0 / 3);
+            PointF64 p0 = curve.GetPoint(t), p3 = curve.GetPoint(end);
+            PointF64 p1 = p0 + curve.GetSpeed(t) * third, p2 = p3 - curve.GetSpeed(end) * third;
+            (p0, p1, p2, p3) = (_matrix.Transform(p0), _matrix.Transform(p1), _matrix.Transform(p2), _matrix.Transform(p3));
+            Vector128<double> v0 = Vector128.Create(p0.X, p0.Y), v1 = Vector128.Create(p1.X, p1.Y), v2 = Vector128.Create(p2.X, p2.Y), v3 = Vector128.Create(p3.X, p3.Y);
+            var min = Vector128.MinNative(Vector128.MinNative(v0, v1), Vector128.MinNative(v2, v3));
+            var max = Vector128.MaxNative(Vector128.MaxNative(v0, v1), Vector128.MaxNative(v2, v3));
+            if (IsHidden(min, max))
+            {
+                t = end;
+                step *= 2;
+                continue;
+            }
+
+            // A part that is larger than the view can still be outside of it for the most part.
+            var size = max - min;
+            if ((size[0] > _reached.Width || size[1] > _reached.Height) && step > ShortestStep)
+            {
+                step *= 0.5;
+                continue;
+            }
+            return (t, end);
+        }
+        return (1, 1);
+    }
+
+    private (double HiddenEnd, double SeenEnd) FindNext(PointF64 start, PointF64 end, double t)
+    {
+        start = _matrix.Transform(start);
+        end = _matrix.Transform(end);
+        double first = t, last = 1;
+        Clip(start.X, end.X, _reached.Left, _reached.Right, ref first, ref last);
+        Clip(start.Y, end.Y, _reached.Top, _reached.Bottom, ref first, ref last);
+        return first < last ? (first, last) : (1, 1);
+
+        static void Clip(double start, double end, double least, double largest, ref double first, ref double last)
+        {
+            var way = end - start;
+            if (way == 0)
+            {
+                if (start < least || start > largest)
+                {
+                    last = -1;
+                }
+                return;
+            }
+            double toLeast = (least - start) / way, toLargest = (largest - start) / way;
+            first = Math.Max(first, Math.Min(toLeast, toLargest));
+            last = Math.Min(last, Math.Max(toLeast, toLargest));
+        }
+    }
+
+    private bool IsHidden(Vector128<double> min, Vector128<double> max)
+        => Vector128.LessThanAny(max, Vector128.Create(_reached.Left, _reached.Top)) || Vector128.GreaterThanAny(min, Vector128.Create(_reached.Right, _reached.Bottom));
+}

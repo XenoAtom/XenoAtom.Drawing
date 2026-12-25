@@ -195,9 +195,10 @@ internal readonly struct StrokeCurve
         return t;
     }
 
+    /// <summary>Gets the length between two parameters that are in the same part.</summary>
     // Gauss-Legendre with 8 places, which come in pairs around the middle.
     [SkipLocalsInit]
-    private double GetLength(double start, double end)
+    public double GetLength(double start, double end)
     {
         var middle = Vector128.Create((start + end) * 0.5);
         var half = (end - start) * 0.5;

@@ -60,7 +60,7 @@ struct LineCounter : ILineSink
 
 - A sink that is a struct is the fastest: the compiler makes code for it alone.
 - A path that is needed only once can go from the builder to the flattener or the stroker, without `Build`.
-- With a `view`, a piece of a curve outside of it can become a single line. A long curve that is partly in the view can get other lines there than without a view, within the same tolerance.
+- With a `view`, a piece of a curve outside of it can become a single line. A long curve that is partly in the view can get other lines there than without a view, within the same tolerance. The stroker has a view too, see below.
 
 ## Strokes
 
@@ -72,6 +72,7 @@ struct LineCounter : ILineSink
 - A contour without a length is a dot with round caps, a square with square caps, and nothing without caps.
 - The tolerance is the same promise for each edge of the outline. Where two edges cross, the corner between them can be farther from its place, because both can be wrong.
 - Fill the outline with `FillRule.NonZero`. It overlaps itself, for example where a stroke crosses itself, but never turns its direction.
+- With a `view`, the stroker leaves out dashes, lines and parts of curves whose stroke does not reach it. In the view, the outline stays the same: its edges are on the same lines, except for rounding errors, and each point has the same winding. Outside of it, the outline is closed in any way. The place of a dash is computed, so a dash that starts a million dashes before the view costs nothing.
 
 ## Points and lengths
 
@@ -97,7 +98,7 @@ They keep the time and the memory small for any input. Nothing hangs or throws b
 | :--- | :--- |
 | Lines of a curve | 65,536: enough for the tolerance up to a size of a billion times the tolerance |
 | Lines on each side of the stroke of a curve | Enough up to a size, or a width, of a hundred million times the tolerance |
-| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid |
+| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid. With a view, only those near it count, and the whole contour can have $10^{12}$ times the pattern |
 | Limit of a miter | About 1.4 million times the width |
 | Path with a stroke | Coordinates up to $10^{70}$ and a width above $10^{-60}$, after the matrix. Otherwise there is no outline |
 

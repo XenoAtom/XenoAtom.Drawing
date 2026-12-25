@@ -24,9 +24,17 @@ namespace XenoAtom.Drawing.Helpers;
 /// The left side is the one with the smaller y for a line in the direction of x. The outline goes along the left side, and comes back on the
 /// right one.
 /// </para>
+/// <para>
+/// A view hides pieces. Because the outline is a sum, it can stop at the rib before them, and go on at the rib after them, and nothing changes
+/// where somebody sees it. A closed contour starts in the middle of such a part. That one is left out at first, and is the last one in a second
+/// round.
+/// </para>
 /// </remarks>
 internal partial struct StrokeOutline
 {
+    /// <summary>The longest miter, in radii of the stroke, for any limit.</summary>
+    public const double LargestMiter = 1.5e6;
+
     // The cosine of a 16th of a circle.
     private const double LeastArcCos = 0.92387953251128674;
 
@@ -47,6 +55,7 @@ internal partial struct StrokeOutline
     private readonly double _miterCos;
     private readonly LineJoin _join;
     private readonly LineCap _cap;
+    private readonly StrokeView _view;
 
     private readonly StrokeLists _lists;
 
@@ -57,6 +66,13 @@ internal partial struct StrokeOutline
 
     // Where the last segment ended, for the next one.
     private PointF64 _end;
+
+    // The start of the contour, what is at the start of this part of it, and whether some of it is hidden.
+    private PointF64 _start;
+    private LineCap _startCap;
+    private bool _isClosed;
+    private bool _isCut;
+    private bool _isSecondRound;
 
     // The last rib, and the piece before it. After a cusp, the rib can be a little behind the end of the segment.
     private PointF64 _point;
@@ -80,12 +96,13 @@ internal partial struct StrokeOutline
     private int _firstCrossedSide;
     private bool _isFirstLine;
 
-    public StrokeOutline(in StrokeSpace space, in Stroke stroke)
+    public StrokeOutline(in StrokeSpace space, in Stroke stroke, StrokeLists lists)
     {
         double radius = space.Radius, tolerance = space.Tolerance;
         _radius = radius;
         _join = stroke.Join;
         _cap = stroke.Cap;
+        _view = space.View;
         _smallTolerance = tolerance * SmallPart;
 
         // The direction of a shorter line can be a rounding error. It would turn the corner of a closed contour into a long miter, if the end
@@ -110,7 +127,7 @@ internal partial struct StrokeOutline
         _arcSin = Math.Sqrt(vers * (2 - vers));
         _arcEnd = 1 - vers * (1 + 1e-6);
 
-        _lists = StrokeLists.Rent();
+        _lists = lists;
     }
 
     /// <summary>Gets how many lines a circle has.</summary>
@@ -119,15 +136,19 @@ internal partial struct StrokeOutline
     /// <summary>Gets the square of a distance from a control point to an end that counts as nothing.</summary>
     public readonly double Shortest2 => _shortest2;
 
-    public void Free()
-    {
-        _lists.Return();
-    }
+    /// <summary>Gets whether the second round has everything that it needs.</summary>
+    public bool IsDone { get; private set; }
 
     /// <summary>Starts a contour.</summary>
-    public void Begin(PointF64 start)
+    public void Begin(PointF64 start, bool isClosed)
     {
         _lists.Clear();
+        _start = start;
+        _startCap = _cap;
+        _isClosed = isClosed;
+        _isCut = false;
+        _isSecondRound = false;
+        IsDone = false;
         _bendSide = 0;
         _innerSide = 0;
         _crossedSide = 0;
@@ -137,6 +158,15 @@ internal partial struct StrokeOutline
         _hasPiece = false;
     }
 
+    /// <summary>Starts an open contour at a point in its middle. Everything before is hidden.</summary>
+    /// <param name="point">The point.</param>
+    /// <param name="tangent">The direction in which the contour arrives there.</param>
+    public void BeginHidden(PointF64 point, SizeF64 tangent)
+    {
+        Begin(point, false);
+        SkipTo(point, tangent);
+    }
+
     /// <summary>Ends an open contour, with a cap at each end.</summary>
     /// <param name="dotTangent">The direction of the cap if nothing has a length.</param>
     public void EndOpen(SizeF64 dotTangent)
@@ -144,18 +174,25 @@ internal partial struct StrokeOutline
         if (!_hasPiece)
         {
             AddDot(dotTangent);
-            return;
         }
+        else if (_hasRib)
+        {
+            EndPart(_cap);
+        }
+    }
 
+    // Ends a part of the contour that is not closed. The left side becomes the whole outline.
+    private void EndPart(LineCap endCap)
+    {
         EndBend();
         var normal = GetNormal(_tangent);
         var firstNormal = GetNormal(_firstTangent);
         PointF64 firstLeft = _lists.Left[0], firstRight = _lists.Right[0];
-        if (_cap == LineCap.Round)
+        if (endCap == LineCap.Round)
         {
             AddArc(ref _lists.Left, _point, normal, -normal, true);
         }
-        else if (_cap == LineCap.Square)
+        else if (endCap == LineCap.Square)
         {
             var length = _tangent * _radius;
             if (_isLine)
@@ -168,22 +205,21 @@ internal partial struct StrokeOutline
                 _lists.Left.Add(_lists.Left.Peek() + length);
                 _lists.Left.Add(_lists.Right.Peek() + length);
             }
-
-            length = _firstTangent * _radius;
-            if (_isFirstLine)
-            {
-                _lists.Left[0] -= length;
-                _lists.Right[0] -= length;
-            }
+        }
+        if (_startCap == LineCap.Square && _isFirstLine)
+        {
+            var length = _firstTangent * _radius;
+            _lists.Left[0] -= length;
+            _lists.Right[0] -= length;
         }
 
         _lists.Left.AddReversed(_lists.Right.AsSpan());
         _lists.Right.Clear();
-        if (_cap == LineCap.Round)
+        if (_startCap == LineCap.Round)
         {
             AddArc(ref _lists.Left, firstRight + firstNormal, -firstNormal, firstNormal, true);
         }
-        else if (_cap == LineCap.Square && !_isFirstLine)
+        else if (_startCap == LineCap.Square && !_isFirstLine)
         {
             var length = _firstTangent * _radius;
             _lists.Left.Add(firstRight - length);
@@ -193,12 +229,18 @@ internal partial struct StrokeOutline
 
     /// <summary>Ends a closed contour, whose last segment ends where the first one starts.</summary>
     /// <param name="dotTangent">The direction of the cap if nothing has a length.</param>
-    public void EndClosed(SizeF64 dotTangent)
+    /// <returns><c>false</c> if the contour needs a second round: add its segments again until <see cref="IsDone"/>.</returns>
+    public bool EndClosed(SizeF64 dotTangent)
     {
         if (!_hasPiece)
         {
             AddDot(dotTangent);
-            return;
+            return true;
+        }
+        if (_isCut)
+        {
+            BeginSecondRound();
+            return false;
         }
 
         // A bend that is the whole contour, and turns around a single point: a circle that is smaller than the width. Its second triangles
@@ -247,6 +289,7 @@ internal partial struct StrokeOutline
             }
         }
         _lists.Right.AsSpan().Reverse();
+        return true;
 
         // The last point takes the place of the first one, because the contour is closed.
         static void RemoveFirst(ref UnsafeList<PointF64> list)
@@ -256,9 +299,34 @@ internal partial struct StrokeOutline
         }
     }
 
+    // The rib at the start is the one that EndClosed uses.
+    private void BeginSecondRound()
+    {
+        if (IsSmooth(_firstTangent))
+        {
+            _point = _start;
+            _tangent = _firstTangent;
+            if (_hasRib)
+            {
+                EndBend();
+                var normal = GetNormal(_firstTangent);
+                _lists.Left.Peek() = _start + normal;
+                _lists.Right.Peek() = _start - normal;
+            }
+        }
+        _end = _start;
+        _isSecondRound = true;
+    }
+
     /// <summary>Gives the outline to a sink, after the end of a contour. A closed contour has two outlines.</summary>
     public readonly void Write<TSink>(in StrokeSpace space, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
+        var start = 0;
+        foreach (var end in _lists.PartEnds.AsSpan())
+        {
+            Write(_lists.Parts.AsSpan()[start..end], space, ref sink);
+            start = end;
+        }
         Write(_lists.Left.AsSpan(), space, ref sink);
         Write(_lists.Right.AsSpan(), space, ref sink);
     }
@@ -290,9 +358,55 @@ internal partial struct StrokeOutline
             return;
         }
         var tangent = chord * (1 / Math.Sqrt(length2));
+        if (_view.IsLimited && _view.IsHidden(_end, end))
+        {
+            SkipSegment(end, tangent, tangent);
+            return;
+        }
         StartSegment(tangent, true);
         AddPiece(end, tangent, true);
         _end = end;
+    }
+
+    // ---- What a view hides ----
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SkipSegment(PointF64 end, SizeF64 startTangent, SizeF64 endTangent)
+    {
+        if (!_hasPiece)
+        {
+            _firstTangent = startTangent;
+        }
+        SkipTo(end, endTangent);
+        _end = end;
+    }
+
+    // Ends this part of the contour at the last rib. The next one can start at a point behind it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SkipTo(PointF64 point, SizeF64 tangent)
+    {
+        if (_hasRib)
+        {
+            // The start of a closed contour is in the middle of a part. And a part can be only a rib, if the next piece is hidden too.
+            if ((!_isClosed || _isCut) && (_lists.Left.Count > 1 || _lists.Right.Count > 1))
+            {
+                EndPart(LineCap.Butt);
+                _lists.Parts.AddRange(_lists.Left.AsSpan());
+                _lists.PartEnds.Add(_lists.Parts.Count);
+            }
+            _lists.Left.Clear();
+            _lists.Right.Clear();
+            _bendSide = 0;
+            _innerSide = 0;
+            _crossedSide = 0;
+            _hasRib = false;
+        }
+        _startCap = LineCap.Butt;
+        _isCut = true;
+        _hasPiece = true;
+        IsDone = _isSecondRound;
+        _point = point;
+        _tangent = tangent;
     }
 
     // ---- The pieces ----
@@ -301,19 +415,31 @@ internal partial struct StrokeOutline
     {
         if (!_hasRib)
         {
-            var normal = GetNormal(tangent);
-            _lists.Left.Add(_point + normal);
-            _lists.Right.Add(_point - normal);
-            _tangent = tangent;
-            _firstTangent = tangent;
-            _isFirstLine = isLine;
-            _hasRib = true;
+            if (!_hasPiece)
+            {
+                _tangent = tangent;
+                _firstTangent = tangent;
+                _isFirstLine = isLine;
+            }
+            else if (!IsSmooth(tangent))
+            {
+                _tangent = tangent;
+            }
+            StartPart();
         }
         else if (!IsSmooth(tangent))
         {
             AddOuterJoin(tangent, isLine);
             _tangent = tangent;
         }
+    }
+
+    private void StartPart()
+    {
+        var normal = GetNormal(_tangent);
+        _lists.Left.Add(_point + normal);
+        _lists.Right.Add(_point - normal);
+        _hasRib = true;
     }
 
     // Whether a direction is so near to the last one that the same rib is good for both. A thin stroke does not show a large angle either, but
@@ -518,6 +644,10 @@ internal partial struct StrokeOutline
     // A contour without a length.
     private void AddDot(SizeF64 tangent)
     {
+        if (_view.IsLimited && _view.IsHidden(_point, _point))
+        {
+            return;
+        }
         SizeF64 along = tangent * _radius, normal = GetNormal(tangent);
         if (_cap == LineCap.Round)
         {

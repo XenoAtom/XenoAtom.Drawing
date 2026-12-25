@@ -85,4 +85,10 @@ internal struct StrokeSegment
 
     /// <summary>The curve, if <see cref="IsCurve"/>.</summary>
     public StrokeCurve Curve;
+
+    /// <summary>Gets the point at a parameter from 0 to 1.</summary>
+    public readonly PointF64 GetPoint(double t) => IsCurve ? Curve.GetPoint(t) : Start + (End - Start) * t;
+
+    /// <summary>Gets the direction in which the segment goes on from a parameter.</summary>
+    public readonly SizeF64 GetTangent(double t) => IsCurve ? Curve.GetTangent(t, false) : StrokeSpace.Normalize(End - Start);
 }

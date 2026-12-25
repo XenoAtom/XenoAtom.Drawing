@@ -40,7 +40,7 @@ public static class PathFlattener
     // Enough for the lines of most contours, so that a sink gets them in one call.
     private const int BufferLength = CurveFlattener.MaxLineCount * 2;
 
-    private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+    internal static readonly RectF64 Everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
     /// <summary>Gives the lines of a path to a sink.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
@@ -53,7 +53,7 @@ public static class PathFlattener
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
     public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Flatten(path, matrix, tolerance, s_everything, ref sink);
+        => Flatten(path, matrix, tolerance, Everything, ref sink);
 
     /// <summary>Gives the lines of a path to a sink, with less work for what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
@@ -84,7 +84,7 @@ public static class PathFlattener
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
     public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Flatten(builder, matrix, tolerance, s_everything, ref sink);
+        => Flatten(builder, matrix, tolerance, Everything, ref sink);
 
     /// <summary>Gives the lines of a path that is still in its builder to a sink, with less work for what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>

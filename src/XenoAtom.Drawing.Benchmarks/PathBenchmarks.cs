@@ -90,6 +90,45 @@ public class StrokeBenchmarks
     }
 }
 
+/// <summary>Makes the outline of large drawings, all of it and only for a view of 2000 × 1000 pixels in its middle.</summary>
+public class StrokeViewBenchmarks
+{
+    private GeometryPath _path = GeometryPath.Empty;
+    private Stroke _stroke;
+    private RectF64 _view;
+
+    [Params("LargeChart", "LargeMap", "LargeCircle")]
+    public string Path { get; set; } = "";
+
+    [Params("Solid", "Dashed")]
+    public string Style { get; set; } = "";
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _path = PathData.Create(Path);
+        _stroke = Style == "Solid" ? new(2) : new(2) { Dashes = [4, 2] };
+        var center = Path == "LargeCircle" ? new PointF64(_path.Bounds.Left, _path.Bounds.Center.Y) : _path.Bounds.Center;
+        _view = new RectF64(center - new SizeF64(1000, 500), new SizeF64(2000, 1000));
+    }
+
+    [Benchmark(Baseline = true)]
+    public double Everything()
+    {
+        var sink = new SumSink();
+        PathStroker.Stroke(_path, _stroke, Matrix3x2F64.Identity, PathFlattener.DefaultTolerance, ref sink);
+        return sink.Sum;
+    }
+
+    [Benchmark]
+    public double View()
+    {
+        var sink = new SumSink();
+        PathStroker.Stroke(_path, _stroke, Matrix3x2F64.Identity, PathFlattener.DefaultTolerance, _view, ref sink);
+        return sink.Sum;
+    }
+}
+
 /// <summary>The cheapest sink that still needs all lines.</summary>
 internal struct SumSink : ILineSink
 {
@@ -163,6 +202,9 @@ internal static class PathData
         "Text32" => CreateText(32),
         "Cubics" => CreateCubics(),
         "Polyline" => CreatePolyline(),
+        "LargeChart" => CreateLargeChart(),
+        "LargeMap" => CreateLargeMap(),
+        "LargeCircle" => new PathBuilder().AddEllipse(new(0, 0, 200_000, 200_000)).Build(),
         _ => throw new ArgumentException($"There is no path {name}.", nameof(name)),
     };
 
@@ -195,6 +237,38 @@ internal static class PathData
             }
         }
         return result.Detach();
+    }
+
+    // 100,000 points, one every two pixels.
+    private static GeometryPath CreateLargeChart()
+    {
+        var random = new Random(1);
+        var builder = new PathBuilder().MoveTo(new(0, 500));
+        for (var i = 1; i < 100_000; i++)
+        {
+            builder.LineTo(new(i * 2, random.Next(400, 600)));
+        }
+        return builder.Build();
+    }
+
+    // 2000 closed contours of 20 curves, spread over 20,000 × 20,000 pixels.
+    private static GeometryPath CreateLargeMap()
+    {
+        var random = new Random(1);
+        var builder = new PathBuilder();
+        for (var i = 0; i < 2000; i++)
+        {
+            var corner = new PointF64(random.Next(20_000), random.Next(20_000));
+            builder.MoveTo(corner);
+            for (var j = 0; j < 20; j++)
+            {
+                builder.CubicTo(Next(), Next(), Next());
+            }
+            builder.Close();
+
+            PointF64 Next() => corner + new SizeF64(random.Next(200), random.Next(200));
+        }
+        return builder.Build();
     }
 
     // 1000 curves in a box of 300 pixels.

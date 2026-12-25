@@ -506,6 +506,8 @@ public sealed class PathStrokerTests
         {
             PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
             PathStroker.Stroke(path, dashed, skew, Tolerance, ref sink);
+            PathStroker.Stroke(path, stroke, skew, Tolerance, new RectF64(0, 0, 100, 100), ref sink);
+            PathStroker.Stroke(path, dashed, Matrix3x2F64.Identity, Tolerance, new RectF64(0, 0, 100, 100), ref sink);
         }
     }
 

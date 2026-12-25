@@ -33,6 +33,17 @@ internal partial struct StrokeOutline
     [SkipLocalsInit]
     public void AddCurve(in StrokeCurve curve)
     {
+        // From the start to hiddenEnd, nobody sees the curve. From there to seenEnd, somebody can.
+        double hiddenEnd = 0, seenEnd = 1, viewStep = 1;
+        if (_view.IsLimited)
+        {
+            (hiddenEnd, seenEnd) = _view.FindNext(curve, 0, ref viewStep);
+            if (hiddenEnd >= 1)
+            {
+                SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
+                return;
+            }
+        }
         StartSegment(curve.StartTangent, false);
 
         // Between two ribs, the curve bends only to one side.
@@ -59,6 +70,22 @@ internal partial struct StrokeOutline
         double before = 0, density = densities[0];
         for (var i = 1; i <= pieceCount; i++)
         {
+            if (t0 >= seenEnd && seenEnd < 1)
+            {
+                (hiddenEnd, seenEnd) = _view.FindNext(curve, t0, ref viewStep);
+                if (hiddenEnd >= 1)
+                {
+                    SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
+                    return;
+                }
+            }
+            var isHidden = hiddenEnd > t0;
+            if (isHidden)
+            {
+                // To the last rib that is still hidden, or one before it.
+                i = Math.Max(i, GetPieceIndex(densities[..sampleCount], pieceCount / sum, hiddenEnd) - 1);
+            }
+
             var target = 1.0;
             if (i < pieceCount)
             {
@@ -73,6 +100,24 @@ internal partial struct StrokeOutline
                 {
                     continue;
                 }
+            }
+
+            if (isHidden && target <= hiddenEnd)
+            {
+                rib = GetRib(curve, target, out var isTurning);
+                SkipTo(rib.Point, isTurning ? -rib.Tangent : rib.Tangent);
+                if (IsDone)
+                {
+                    return;
+                }
+                rib.Tangent = _tangent;
+                StartPart();
+                t0 = target;
+                while (stops[stop] <= t0)
+                {
+                    stop++;
+                }
+                continue;
             }
 
             while (t0 < target)
@@ -113,6 +158,19 @@ internal partial struct StrokeOutline
             }
         }
         _end = curve.End;
+    }
+
+    // The last piece that ends before a place, from the same densities as in AddCurve.
+    private static int GetPieceIndex(ReadOnlySpan<float> densities, double piecesPerDensity, double t)
+    {
+        var place = t * densities.Length;
+        var sample = Math.Min((int)place, densities.Length - 1);
+        var part = densities[sample] * (place - sample);
+        for (var i = 0; i < sample; i++)
+        {
+            part += densities[i];
+        }
+        return (int)(part * piecesPerDensity);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
