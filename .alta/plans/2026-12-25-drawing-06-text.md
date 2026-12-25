@@ -255,7 +255,7 @@ Left out of it:
   - [x] Groups with a blend mode, and groups inside of an outline, whose edge has to cut the whole group once. They are layers of plan 8. The recorder leaves out a layer that changes nothing, but not one that an outline cuts. The modes mix the numbers of the frame, and the gradients of a font change in linear light in every frame.
   - [x] Transparent text: a glyph with several parts is drawn in a layer with the opacity of the text, so its parts are not seen through each other. The painting is recorded once and opaque, and a single command, such as a bitmap, gets the opacity itself. So a text that fades records and decodes nothing again. The tests compare transparent glyphs whose parts overlap with `ReferenceGlyphPainter`.
 - [x] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
-- [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
+- [x] **Bands of edges**, after these scenes: tried in two versions and not kept, see [the results](#results-the-bands-of-edges). The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. They had to help both `Dashboard` and a scene of text, and to cost no other scene anything.
 - [x] `doc/text.md` with pictures, and the review.
 
 ### Results: the atlas
@@ -360,6 +360,29 @@ When everything changes, it is 1 to 4 %. An unchanged `Map` takes 5 % longer, an
 |---|--:|--:|--:|--:|--:|--:|
 | `Editor` | 0.303-0.336 | 0.302-0.312 | 0.295-0.312 | 0.163-0.185 | 0.174-0.183 | 0.157-0.172 |
 | `Page` | 0.633-0.698 | 0.619-0.652 | 0.615-0.650 | 0.268-0.282 | 0.261-0.272 | 0.265-0.268 |
+
+### Results: the bands of edges
+
+They are not in the code. No version helped `Dashboard` and a scene of text without a loss elsewhere.
+
+- **First version:** after the edges of a tile are four numbers with a bit for each edge that crosses the band. The shader visits the bits of its band.
+- **Second version:** each band has a list of its own edges, one after the other, so the shader reads them like a small tile.
+
+The time of the GPU in ms when everything changes, on an Apple M4 Pro, as the better of two rounds. Each version has its own frames without bands from the same rounds:
+
+| Version | Bands for tiles | `Dashboard` | `Icons` | `Map` | `Moving shapes` | `Editor` | `Page` |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | none | 0.468 | 0.610 | 0.936 | 0.501 | 0.176 | 0.268 |
+| First | from 3 edges on | 0.487 | 0.566 | 0.970 | 0.502 | 0.174 | 0.265 |
+| First | from 5 edges on | 0.486 | 0.574 | 0.989 | 0.509 | 0.169 | 0.265 |
+| First | from 9 edges on | 0.485 | 0.589 | 1.035 | 0.511 | 0.184 | 0.260 |
+| Second | none | 0.474 | 0.608 | 0.932 | 0.501 | 0.178 | 0.269 |
+| Second | from 3 edges on | 0.439 | 0.534 | 0.951 | 0.500 | 0.191 | 0.275 |
+| Second | from 6 edges on | 0.442 | 0.539 | 0.973 | 0.503 | 0.187 | 0.266 |
+
+- **The second version helps** `Dashboard` by 7 % and `Icons` by 11 to 12 %. That is far from the half of the 0.21 ms that plan 4 had hoped for.
+- **It costs** `Map` 2 to 4 %. Without a depth, unchanged frames lose too: `Dashboard` 2 %, `Icons` 2 to 3 %, `List` 5 %, and `Map` 6 % with bands from 6 edges on.
+- **Text gains nothing** that both rounds show. In `Editor` and `Page`, the rounds differ by more than the versions. Small glyphs are images in the atlas, and a new image is made once.
 
 ## Tests
 
