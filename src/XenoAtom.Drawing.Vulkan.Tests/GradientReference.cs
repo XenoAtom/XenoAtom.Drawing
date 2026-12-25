@@ -52,7 +52,8 @@ internal static class GradientReference
                 double a = way.LengthSquared - growth * growth, b = SizeF64.Dot(toPoint, way) + radial.StartRadius * growth, c = toPoint.LengthSquared - radial.StartRadius * radial.StartRadius;
                 if (Math.Abs(a) < 1e-9 * way.LengthSquared)
                 {
-                    return Accept(c / (2 * b));
+                    // The circles touch each other. All of them go through that point, and none through another one of the line across it.
+                    return b != 0 ? Accept(c / (2 * b)) : c != 0 ? double.NaN : growth > 0 ? 1 : -radial.StartRadius / growth;
                 }
                 var root = Math.Sqrt(b * b - a * c);
                 double first = Accept((b + root) / a), second = Accept((b - root) / a);

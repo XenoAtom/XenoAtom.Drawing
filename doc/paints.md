@@ -42,7 +42,13 @@ Two stops at the same offset are a hard change from the first color to the secon
 - **The points are in the space of the shape**, not relative to its size. The matrix of a call moves the shape and its gradient together.
 - `Transform` is a matrix for the gradient alone. It goes from the space of the gradient to the one of the shape.
 - `Spread` says what is before the start and after the end: `Pad` goes on with the first and the last color, `Repeat` starts again, and `Reflect` goes back and forth. The start and the end are the offsets 0 and 1, also if the first and the last stop are at other ones.
-- The angles of a `SweepGradient` are in radians from the direction of x, clockwise if y points down. A point has an angle from 0 to 2π, and no other one.
+- The angles of a `SweepGradient` are in radians from the direction of x, clockwise if y points down. A point has an angle from 0 to 2π, and no other one. So a gradient that turns once, but starts somewhere else, needs `Repeat`.
+- CSS counts from the top, so an angle there is 90° larger. `from 90deg` is a gradient that starts at 0, which is the default here. The default of CSS starts at the top:
+
+```csharp
+var fromTop = new SweepGradient(center, -0.5 * Math.PI, 1.5 * Math.PI, stops) { Spread = GradientSpread.Repeat };
+```
+
 
 ```csharp
 var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect };

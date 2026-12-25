@@ -192,6 +192,14 @@ public sealed class PaintTests
         Assert.IsFalse(new RadialGradient(new(5, 5), 9, new(7, 5), 1, Colors.Red, Colors.Transparent).IsOpaque);
         Assert.IsFalse(new RadialGradient(new(5, 5), 1, new(9, 5), 5, Colors.Red, Colors.Blue).IsOpaque); // They touch
         Assert.IsFalse(new RadialGradient(new(5, 5), 1, new(50, 5), 5, Colors.Red, Colors.Blue).IsOpaque);
+
+        // By rounding, some circles that touch seem to be in each other.
+        for (var i = 1; i < 1000; i++)
+        {
+            var x = i * 0.1;
+            Assert.IsFalse(new RadialGradient(new(x, 5), 0, new(x + 20, 5), 20, Colors.Red, Colors.Blue).IsOpaque, $"{x}");
+            Assert.IsFalse(new RadialGradient(new(x + 20, 5), 20, new(x, 5), 0, Colors.Red, Colors.Blue).IsOpaque, $"{x}, turned");
+        }
     }
 
     [TestMethod]
