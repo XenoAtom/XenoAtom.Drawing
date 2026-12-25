@@ -92,7 +92,7 @@ Chosen for the types that were not measured: `Point32` and `Size32` have two `in
 - [ ] **The benchmark project** `src/XenoAtom.Drawing.Benchmarks/`. BenchmarkDotNet 0.15.8 stopped with `GetRuntimeVersion not implemented` on this .NET 11: find a way (the in-process toolchain, or a newer version).
 - [x] Points, sizes, insets.
 - [x] Rectangles and rounded rectangles.
-- [ ] Matrices. `TryInvert` compares relative to the size of the elements.
+- [x] Matrices. `TryInvert` compares relative to the size of the elements.
 - [ ] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
 - [ ] Batch kernels, with equal results for `Vector128`, wider vectors and scalar code.
 - [ ] Machine code and benchmarks of the final types, with the numbers in this plan.

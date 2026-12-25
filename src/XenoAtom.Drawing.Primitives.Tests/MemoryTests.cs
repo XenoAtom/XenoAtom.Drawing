@@ -1,0 +1,32 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace XenoAtom.Drawing.Tests;
+
+/// <summary>What an array of values looks like for a batch kernel or a GPU.</summary>
+[TestClass]
+public sealed class MemoryTests
+{
+    [TestMethod]
+    public void Memory_HasTheNumbersInOrder()
+    {
+        CheckMemory<PointF64, double>([new(1, 2), new(3, 4)], [1, 2, 3, 4]);
+        CheckMemory<PointF32, float>([new(1, 2), new(3, 4)], [1, 2, 3, 4]);
+        CheckMemory<Point32, int>([new(1, 2), new(3, 4)], [1, 2, 3, 4]);
+        CheckMemory<SizeF64, double>([new(1, 2), new(3, 4)], [1, 2, 3, 4]);
+        CheckMemory<SizeF32, float>([new(1, 2), new(3, 4)], [1, 2, 3, 4]);
+        CheckMemory<Size32, int>([new(1, 2), new(3, 4)], [1, 2, 3, 4]);
+        CheckMemory<InsetsF64, double>([new(1, 2, 3, 4)], [1, 2, 3, 4]);
+        CheckMemory<RectF64, double>([new(1, 2, 3, 4)], [1, 2, 3, 4]);
+        CheckMemory<RectF32, float>([new(1, 2, 3, 4)], [1, 2, 3, 4]);
+        CheckMemory<Rect32, int>([new(1, 2, 3, 4)], [1, 2, 3, 4]);
+        CheckMemory<Matrix3x2F64, double>([new(1, 2, 3, 4, 5, 6)], [1, 2, 3, 4, 5, 6]);
+        CheckMemory<Matrix3x2F32, float>([new(1, 2, 3, 4, 5, 6)], [1, 2, 3, 4, 5, 6]);
+
+        static void CheckMemory<T, TScalar>(T[] values, TScalar[] expected) where T : unmanaged where TScalar : unmanaged
+        {
+            Assert.AreEqual(expected.Length * Unsafe.SizeOf<TScalar>(), values.Length * Unsafe.SizeOf<T>(), typeof(T).Name);
+            CollectionAssert.AreEqual(expected, MemoryMarshal.Cast<T, TScalar>(values).ToArray(), typeof(T).Name);
+        }
+    }
+}
