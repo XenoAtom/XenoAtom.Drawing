@@ -54,7 +54,7 @@ using (recorder.Layer(0.5f)) { ... }
 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
 ```
 
-- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `IsSeamless` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `IsSeamless` is for [shapes that touch](#shapes-that-touch). [Effects](#the-design-of-the-effects) add a blur and a color matrix.
 - **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
 - **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
 - **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
@@ -116,6 +116,62 @@ A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pi
 
 The scenes of plan 4 before and after, because they must not get slower, and a frame without layers does not pay for them. The memory of a layer over a whole 4K target, and whether a page needs its depth. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
 
+## The design of the effects
+
+### For the user
+
+```csharp
+// The shadow of a card, without a layer
+recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25f), Offset = new SizeF64(0, 4), Blur = 16 });
+
+// A layer that is blurred when it is finished, and one without its colors
+using (recorder.Layer(new LayerOptions { Blur = 16 })) { ... }
+using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0) })) { ... }
+
+// Frosted glass: what the picture has drawn until now, blurred, inside of the card
+recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) });
+recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
+```
+
+- **`Blur` is the same length everywhere:** twice the standard deviation, as `box-shadow` of CSS. `blur(8px)` of CSS is a `Blur` of 16, and the docs say so.
+- **A layer has at most one blur and one color matrix, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
+- **The drop shadow of any shape** is the picture in a layer with a blur and a matrix that gives all pixels one color, moved, and then the picture itself. The docs show it. It needs no option of its own.
+- **A mask by luminance** is a layer with `DestinationIn` and `ColorMatrix.LuminanceToAlpha`.
+- **A color matrix works on colors that are not multiplied by their alpha**, in the numbers that the frame mixes, as the blend modes do. A pixel without alpha stays empty, or a matrix could color everything around the layer.
+- **The backdrop is a draw call and no option of a layer**, other than the plan for layers said. Below a layer with an opacity, nothing of the frame can be seen, so an option there would need rules of its own. As a call, it is simple: it reads what the picture, or the layer around it, has drawn before, and replaces it inside of a rounded rectangle. A clip gives it any other shape.
+- **At the edge of the target**, or of the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Beside the card, it does see the pixels, as real glass does.
+- **A matrix that turns or scales** changes the blur with the shape. If it skews, or scales a turned layer in one direction, the blur is the closest one along the axes of the pixels.
+
+### The blur
+
+A blur with a standard deviation $\sigma$ in pixels goes through smaller copies, each with half the size of the one before it. The smallest one is blurred along x and then along y, and the last draw makes it large again.
+
+- **How many copies:** as many as leave a standard deviation of at least 1.4 pixels in the smallest one. So the kernel has 11 to 23 pixels, which are 6 to 12 reads of the texture, however large the blur is.
+- **The kernels:** the weights 1 3 3 1 to make a copy, a normal distribution up to 3.5 standard deviations, and a cubic B-spline to make it large. Each of them adds its variance, and the normal distribution gets what is left of $\sigma^2$. So nothing jumps when an animation goes from one number of copies to the next.
+- **How exact it is**, computed for standard deviations from 1 to 70 pixels and each place on the grid of the smallest copy, as the largest error in one direction, in steps of 255:
+
+| Kernels to make smaller and larger | A sharp edge | Any picture |
+| :--- | --: | --: |
+| 1 3 3 1 and B-spline | 0.14 | 0.7 |
+| 1 3 3 1 and linear | 1.5 | 2.9 |
+| the mean of 2 × 2 pixels and linear, as usual | 3.5 | 16.4 |
+
+The last column is what can flicker when small bright points move.
+
+### In the frame
+
+- **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.
+- **The steps have a pipeline of their own**, without blending and a depth. The code for the last draw is in the pipelines for frames with effects, the ones of the shadows, so other frames do not pay.
+- **A blurred layer is larger than what can be seen of it**: what is outside of the window, or of the clip around it, also reaches in. If this gives a layer more than twice the pixels of the target, it is drawn with half the size, or less.
+- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end.
+- **The reach** of a blur is 3.5 standard deviations. `PictureLayerStyle` has the blur, so `FrameBuilder` and plan 10 can read it.
+
+### Tests
+
+- The blur of random pictures against a convolution in `double`: sizes, places on the grid, matrices, clips, and what is outside of the window.
+- An animation of the size, and a layer that moves by a part of a pixel: no pixel changes by more than the exact result does, and one step.
+- Tiny limits, no memory, wrong numbers, and no allocations.
+
 ## Steps
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
@@ -128,7 +184,10 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Fewer pipelines in the background, because each kind of content and each format of a page adds some.
 - [ ] The paintings of glyphs with these modes, through layers: `GlyphPainter` still gives such a glyph up, and it is drawn as its outline. It knows the mode only at the end of a group, so it needs an internal way to give it to the open layer. These paintings always blend in linear light.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
-- [ ] Shadows by formula, blur, backdrop blur, color matrix.
+- [ ] Large transparent areas with a pipeline of their own.
+- [ ] Shadows by a formula.
+- [ ] Blur and color matrix of a layer.
+- [ ] The backdrop.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [ ] Seamless layers with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
