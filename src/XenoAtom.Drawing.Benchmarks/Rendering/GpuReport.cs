@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using BenchmarkDotNet.Environments;
 using SkiaSharp;
+using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -228,6 +229,11 @@ internal sealed class GpuReport
         };
         var driver = $"{adapter.DriverName} {adapter.DriverInfo}".Trim(); // Empty if it is too old
         return $"{adapter.DeviceName}, {kind}{(driver.Length == 0 ? "" : $", driver {driver}")}, Vulkan {adapter.ApiVersion}";
+            foreach (var scene in Scene.CreateAll().Where(scene => scene.MissingInSkia is not null && _result.Scenes.Any(time => time.Scene == scene.Name)))
+            {
+                AddLine();
+                AddLine($"**{scene.Name}:** {scene.MissingInSkia}, so it does less work than ours, and its time is no target.");
+            }
     }
 
     private static (string Version, string Commit) GetVersion(Type type)

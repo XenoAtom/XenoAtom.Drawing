@@ -14,6 +14,9 @@ internal abstract class Scene
     /// <summary>Gets a short name.</summary>
     public abstract string Name { get; }
 
+    /// <summary>Gets what Skia leaves out in this scene, so that its time is no target, or null if it does the same work.</summary>
+    public virtual string? MissingInSkia => null;
+
     /// <summary>Makes the paths and pictures again, as if the scene was new.</summary>
     /// <param name="canvas">What draws the scene. It makes the pictures.</param>
     public abstract void Load(SceneCanvas canvas);
