@@ -185,7 +185,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     {
         // Left and top in the lower half, right and bottom in the upper one: a point is at the right side of all four edges.
         var value = Vector128.Create(point.X, point.Y, point.X, point.Y);
-        var isInside = Vector128.ConditionalSelect(LowerHalf, Vector128.GreaterThanOrEqual(value, _edges), Vector128.LessThan(value, _edges));
+        var isInside = VectorHelper.Combine(Vector128.GreaterThanOrEqual(value, _edges), Vector128.LessThan(value, _edges));
         return VectorHelper.IsAllTrue(isInside);
     }
 
@@ -217,7 +217,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
         }
 
         // No edge is NaN here, so the fast minimum and maximum are exact.
-        return left.IsEmpty ? right : new(Vector128.ConditionalSelect(LowerHalf, Vector128.MinNative(left._edges, right._edges), Vector128.MaxNative(left._edges, right._edges)));
+        return left.IsEmpty ? right : new(VectorHelper.Combine(Vector128.MinNative(left._edges, right._edges), Vector128.MaxNative(left._edges, right._edges)));
     }
 
     /// <summary>Moves all edges to the outside.</summary>
@@ -335,12 +335,6 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(RectF32 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.Left, value.Top, value.Right, value.Bottom], destination, out charsWritten, format);
 
-    private static Vector128<float> LowerHalf
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Vector128.Create(-1, -1, 0, 0).AsSingle();
-    }
-
     // Whether left < right and top < bottom, in both halves.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> IsInOrder(Vector128<float> edges)
@@ -351,7 +345,7 @@ public readonly struct RectF32 : IEquatable<RectF32>, ISpanFormattable, ISpanPar
     private static Vector128<float> Overlap(RectF32 left, RectF32 right, out Vector128<float> edges)
     {
         // The second and the third comparison are only there for NaN: the fast minimum and maximum can lose it.
-        edges = Vector128.ConditionalSelect(LowerHalf, Vector128.MaxNative(left._edges, right._edges), Vector128.MinNative(left._edges, right._edges));
+        edges = VectorHelper.Combine(Vector128.MaxNative(left._edges, right._edges), Vector128.MinNative(left._edges, right._edges));
         return IsInOrder(edges) & IsInOrder(left._edges) & IsInOrder(right._edges);
     }
 

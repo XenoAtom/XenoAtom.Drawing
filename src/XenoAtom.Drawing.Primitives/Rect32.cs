@@ -169,7 +169,7 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     {
         // Left and top in the lower half, right and bottom in the upper one: a point is at the right side of all four edges.
         var value = Vector128.Create(point.X, point.Y, point.X, point.Y);
-        var isInside = Vector128.ConditionalSelect(LowerHalf, Vector128.GreaterThanOrEqual(value, _edges), Vector128.LessThan(value, _edges));
+        var isInside = VectorHelper.Combine(Vector128.GreaterThanOrEqual(value, _edges), Vector128.LessThan(value, _edges));
         return VectorHelper.IsAllTrue(isInside);
     }
 
@@ -200,7 +200,7 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
             return left.IsEmpty ? default : left;
         }
 
-        return left.IsEmpty ? right : new(Vector128.ConditionalSelect(LowerHalf, Vector128.MinNative(left._edges, right._edges), Vector128.MaxNative(left._edges, right._edges)));
+        return left.IsEmpty ? right : new(VectorHelper.Combine(Vector128.MinNative(left._edges, right._edges), Vector128.MaxNative(left._edges, right._edges)));
     }
 
     /// <summary>Moves all edges to the outside.</summary>
@@ -298,12 +298,6 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFormat(Rect32 value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format) => ValueText.TryFormat([value.Left, value.Top, value.Right, value.Bottom], destination, out charsWritten, format);
 
-    private static Vector128<int> LowerHalf
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Vector128.Create(-1, -1, 0, 0);
-    }
-
     // Whether left < right and top < bottom, in both halves.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> IsInOrder(Vector128<int> edges)
@@ -313,7 +307,7 @@ public readonly struct Rect32 : IEquatable<Rect32>, ISpanFormattable, ISpanParsa
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> Overlap(Rect32 left, Rect32 right, out Vector128<int> edges)
     {
-        edges = Vector128.ConditionalSelect(LowerHalf, Vector128.Max(left._edges, right._edges), Vector128.Min(left._edges, right._edges));
+        edges = VectorHelper.Combine(Vector128.Max(left._edges, right._edges), Vector128.Min(left._edges, right._edges));
         return IsInOrder(edges);
     }
 

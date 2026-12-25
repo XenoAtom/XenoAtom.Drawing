@@ -29,6 +29,13 @@ internal static class VectorHelper
     }
 
     /// <summary>
+    /// Takes the lower half of one vector and the upper half of another one. <see cref="Vector128.ConditionalSelect"/> with a constant
+    /// would do the same, but without AVX its instruction only works with one certain register, and the JIT moves values to the stack for it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<T> Combine<T>(Vector128<T> lower, Vector128<T> upper) => upper.AsDouble().WithElement(0, lower.AsDouble().ToScalar()).As<double, T>();
+
+    /// <summary>
     /// Finds out whether a comparison is true in all lanes. Its bits are compared as integers, because a true lane is NaN.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
