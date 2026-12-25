@@ -1,6 +1,6 @@
 ---
 title: "Drawing 4: the renderer, first slice"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: Record a picture, turn its paths into tiles, draw it with Vulkan, and keep its data on the GPU. Solid colors only. The comparison with Skia at its end decides whether the architecture stands.
 ---
@@ -94,7 +94,7 @@ flowchart LR
 - [x] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
 - [x] **The three ways to get coverage** once more, in the real renderer on Vulkan, with the upload: edges in the shader, bytes from the CPU, the atlas.
 - [x] **The comparison with Skia** on this Mac: the same scenes, the same quality of the edges, time of the CPU with the upload, and time until the GPU is done, for a first frame, a frame where nothing changed, a scroll, and a frame where all changed. Median and spread of repeated runs.
-- [ ] `doc/drawing.md` and `doc/vulkan.md`, and the review.
+- [x] `doc/drawing.md` and `doc/vulkan.md`, and the review.
 
 ## Results
 
@@ -128,7 +128,8 @@ A shape takes 10 ns to record on this Mac, and about 84 bytes. Skia takes 25 ns 
 - **The view** goes to the flattener and to the stroker. For a long dashed line of which a part is visible, the tiles take 164 µs instead of 708. A stroke in a view gives the same pixels as the whole one: 300 random strokes, with dashes, curves and widths beyond the view, in all 1.5 million pixels.
 - **The pattern of the samples** is a permutation of 16 rows and columns that a search found. For a straight edge at any angle, its mean error is 0.025 and the worst one 0.12. For random polygons that cross themselves, 8 of 20,480 pixels are more than 0.002 away from the exact picture, and the worst one 0.17.
 - **Limits:** a tile with more than 255 edges becomes 256 bytes of coverage, in the place of 32 edges, by the CPU in one pass over its edges. So there is no atlas for it. A shape with more than 4 million edges in the view is not drawn.
-- **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.2 µs with 192 pixels, 7.7 µs with 768 pixels; 0.75 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; 114 µs for a chart of 10,000 lines.
+- **Time** of one thread on this Mac, with the lines of the curves, without allocations: 0.36 µs for a star of 48 lines and 48 pixels, 2.5 µs with 192 pixels, 10.4 µs with 768 pixels; 0.8 µs for a circle of 100 pixels; 22 µs for 75 glyphs of 32 pixels; about 145 µs for a chart of 10,000 lines.
+- **Without the profile of the JIT**, as with NativeAOT, calls stay in the hot loops that a profile removes. The small methods of `TileBuilder` are now always inlined, which helps in both cases, and `Star768` takes 12.5 µs instead of 13.6 there. The flattener still takes 1.8 times as long for text (17.7 and 9.9 µs), and dashes take 1.6 times as long (255 and 158 µs), mostly in the stroker. Measure with `DOTNET_TieredPGO=0` too, and with the case `Mix`, which has all kinds of paths.
 
 ### The shader, and the ways to get coverage
 
@@ -302,6 +303,14 @@ Two ideas, not tried yet. What they could give is an estimate. The bands are a s
 
 1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. Perhaps half of the 0.21 ms, so 0.46 to 0.48 for the frame. The CPU has room for it in this scene, but not in `Icons` and `Map`, where it is the slower one: only tiles with many edges should get bands.
 2. **The compute shader for new tiles too,** which visits each edge once for each row that it crosses, and not once for each pixel. Perhaps 0.42 to 0.46. It needs a counter for each of the 16 samples, or another rule for overlaps, so it is much more work.
+
+### What is built in another way than planned
+
+- **There is no list of passes.** One pass and the conversion did not need it. Plan 8 adds it with the layers, and the working target is the place to start from.
+- **Flattened lines are not kept** for other scales, because the threads make new tiles fast enough (see "Threads").
+- **The atlas** holds single tiles, not whole small paths. The bytes of a tile with more than 255 edges are in the buffer of the edges.
+- **Pipelines** are created at the first frame that has their format, because the renderer does not know the framebuffers before.
+- **More draws than the depth has values** are drawn without depth. The pass is not split.
 
 ### The review
 
