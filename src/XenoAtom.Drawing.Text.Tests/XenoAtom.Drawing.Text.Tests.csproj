@@ -14,7 +14,7 @@
   <ItemGroup>
     <!-- The files of Unicode, which the generator of the tables reads too -->
     <None Include="..\..\eng\unicode\data\*.br" LinkBase="Unicode\Data" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Shaping\*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Layout\*.txt;Shaping\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

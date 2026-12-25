@@ -350,6 +350,10 @@ public sealed class TextLayoutTests
         Assert.AreEqual(plainPlaces[^1].X + 4 * 4, places[^1].X, Tolerance);
         Assert.AreEqual(plainPlaces[0].X + 4, places[0].X, Tolerance);
 
+        // Letters that join stay together. A space between words can still be wider.
+        Assert.AreEqual(Build("\u0628\u0628 \u0628", s_arabic).Width, Build("\u0628\u0628 \u0628", s_arabic with { LetterSpacing = 5 }).Width, Tolerance);
+        Assert.AreEqual(Build("\u0628\u0628 \u0628", s_arabic).Width + 7, Build("\u0628\u0628 \u0628", s_arabic with { WordSpacing = 7 }).Width, Tolerance);
+
         // A character of several clusters of the font stays together.
         const string syllable = "\u0915\u094D\u200D\u0937";
         var devanagari = new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Devanagari), 16));

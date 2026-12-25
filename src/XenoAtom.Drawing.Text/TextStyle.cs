@@ -48,6 +48,7 @@ public sealed record TextStyle
     public string? Language { get; init; }
 
     /// <summary>Gets the space that is added after each character. It can be negative. Ligatures such as "fi" are off when it is not 0.</summary>
+    /// <remarks>Scripts whose letters join, such as Arabic, get no space, because it would tear the words apart.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not a finite number.</exception>
     public double LetterSpacing
     {

@@ -129,7 +129,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         // The text around stays the same: letters that join still join when the line ends between them.
         var shaped = shaper.Shape(
             Text[paragraph.Start..paragraph.End], start - paragraph.Start, end - start, item.Font!, (item.Level & 1) != 0, item.Script, item.Language);
-        GetAdvances(shaped, item.Font!, start, end, advances);
+        GetAdvances(shaped, item.Font!, item.Script, start, end, advances);
         return shaped;
     }
 
@@ -202,6 +202,14 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
 
     public static bool IsLineBreak(CharacterProperties properties) =>
         !properties.IsTrailingUnit && properties.LineBreak is LineBreakClass.BK or LineBreakClass.CR or LineBreakClass.LF or LineBreakClass.NL;
+
+    /// <summary>
+    /// Tests whether the letters of a script hang together, so that a space between them would tear a word apart. These are the scripts of CSS,
+    /// and historic ones of the same kind.
+    /// </summary>
+    private static bool IsCursive(UnicodeScript script) => script is UnicodeScript.Arabic or UnicodeScript.Syriac or UnicodeScript.Mongolian or UnicodeScript.Nko
+        or UnicodeScript.HanifiRohingya or UnicodeScript.Mandaic or UnicodeScript.PhagsPa or UnicodeScript.Adlam or UnicodeScript.Manichaean
+        or UnicodeScript.PsalterPahlavi or UnicodeScript.Sogdian or UnicodeScript.Chorasmian or UnicodeScript.OldUyghur;
 
     private static int FindParagraphEnd(ReadOnlySpan<CharacterProperties> properties, int start)
     {
@@ -420,7 +428,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
 
     private void AddItem(int start, int end, Font font, ShapedText shaped)
     {
-        GetAdvances(shaped, font, start, end, _advances.AsSpan(start, end - start));
+        GetAdvances(shaped, font, _script, start, end, _advances.AsSpan(start, end - start));
         Items.Add(new TextItem
         {
             Start = start, End = end, Kind = TextItemKind.Text, Level = _level, Script = _script, Font = font, Shaped = shaped, Language = _style.Style.Language,
@@ -502,7 +510,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     }
 
     /// <summary>Gets the space of each unit of a shaped text, with what the styles add.</summary>
-    private void GetAdvances(ShapedText shaped, Font font, int start, int end, Span<double> advances)
+    private void GetAdvances(ShapedText shaped, Font font, UnicodeScript script, int start, int end, Span<double> advances)
     {
         var scale = font.Size / shaped.Instance.PartsPerEm;
         var parts = shaped.Advances;
@@ -515,7 +523,8 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         for (var i = FindStyle(start); i < styles.Length && styles[i].Start < end; i++)
         {
             var style = styles[i].Style.Style;
-            if (style.LetterSpacing == 0 && style.WordSpacing == 0)
+            var letterSpacing = IsCursive(script) ? 0 : style.LetterSpacing;
+            if (letterSpacing == 0 && style.WordSpacing == 0)
             {
                 continue;
             }
@@ -527,7 +536,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
                 var next = Math.Min(GetClusterEnd(place), end);
                 if (parts[(place - start)..(next - start)].ContainsAnyExcept(0))
                 {
-                    advances[next - 1 - start] += style.LetterSpacing + (content.Text[place] is ' ' or '\u00A0' ? style.WordSpacing : 0);
+                    advances[next - 1 - start] += letterSpacing + (content.Text[place] is ' ' or '\u00A0' ? style.WordSpacing : 0);
                 }
                 place = next;
             }
