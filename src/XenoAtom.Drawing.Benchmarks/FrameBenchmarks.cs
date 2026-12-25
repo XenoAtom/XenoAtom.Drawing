@@ -21,6 +21,7 @@ public class FrameBenchmarks
         var scene = Scenes.Scene.CreateAll().First(scene => scene.Name == Scene);
         scene.Load(_canvas);
         scene.Draw(_canvas, default);
+        _cache.ResetAtlas(1 << 14);
         _builder = new(_cache);
     }
 
@@ -33,6 +34,7 @@ public class FrameBenchmarks
         }
         _builder.Build(_canvas.Recorder.Content, Matrix3x2F64.Identity, new(0, 0, Scenes.Scene.Width, Scenes.Scene.Height), hasDepth: true);
         _cache.OnUploaded();
+        _cache.OnAtlasWritten();
         return _builder.Instances.Count;
     }
 }

@@ -190,6 +190,7 @@ internal sealed partial class TileCache(TileBatch batch)
 
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
+    private bool _wasAtlasFull;
     private int _atlasDemand;
     private int _atlasInUse;
 
@@ -230,11 +231,17 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets whether there were not enough slots for a shape since the last reset.</summary>
     public bool IsAtlasFull { get; private set; }
 
-    /// <summary>Gets how many slots the last frame would have used, if all of them had been there.</summary>
+    /// <summary>
+    /// Gets how many slots the last frame would have used, if all of them had been there. As long as <see cref="IsAtlasCounted"/> is false,
+    /// some images of glyphs are missing.
+    /// </summary>
     public int AtlasDemand { get; private set; }
 
-    /// <summary>Gets how many slots the last frame used.</summary>
+    /// <summary>Gets how many slots the last frame used, with the same exception.</summary>
     public int AtlasInUse { get; private set; }
+
+    /// <summary>Gets whether the atlas was full during the whole last frame. Only then, each glyph is counted.</summary>
+    public bool IsAtlasCounted { get; private set; }
 
     /// <summary>Gets the tiles that the GPU must still write into their slots, with the places of their edges.</summary>
     public ReadOnlySpan<GpuAtlasTile> NewAtlasTiles => _newAtlasTiles.AsSpan();
@@ -267,10 +274,8 @@ internal sealed partial class TileCache(TileBatch batch)
         AtlasDemand = _atlasDemand + (int)((_imageDemand + _shelves.FreeArea) / PixelsPerSlot);
         AtlasInUse = _atlasInUse + (int)(_imagesInUse / PixelsPerSlot);
         (_atlasDemand, _atlasInUse, _imageDemand, _imagesInUse) = (0, 0, 0, 0);
-        if (AtlasCapacity == 0 || _strikes.Count > MaxStrikes)
-        {
-            IsAtlasFull = true;
-        }
+        IsAtlasFull |= AtlasCapacity == 0 || _strikes.Count > MaxStrikes;
+        (IsAtlasCounted, _wasAtlasFull) = (_wasAtlasFull && IsAtlasFull, IsAtlasFull);
         if (_frame % MaxAge != 0)
         {
             return false;

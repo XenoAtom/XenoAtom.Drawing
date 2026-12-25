@@ -263,7 +263,7 @@ public sealed class VulkanRenderer : IDisposable
     private void MakeRoomInAtlas()
     {
         _framesOfAtlas++;
-        if (!_cache.IsAtlasFull)
+        if (!_cache.IsAtlasCounted)
         {
             return;
         }

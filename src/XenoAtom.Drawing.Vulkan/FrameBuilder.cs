@@ -278,11 +278,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
         var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
-        AddTilesOrWait(new() { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count }, isReady);
-    }
-
-    private void AddTilesOrWait(in WaitingTiles tiles, bool isReady)
-    {
+        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
         if (isReady)
         {
             AddTiles(tiles);

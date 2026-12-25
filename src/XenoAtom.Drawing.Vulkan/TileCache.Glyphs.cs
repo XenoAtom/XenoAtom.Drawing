@@ -61,8 +61,8 @@ internal sealed partial class TileCache
     /// <summary>Gets whether some images need <see cref="MakeTiles"/>.</summary>
     public bool HasWaitingImages => _waitingImages.Count > 0;
 
-    /// <summary>Gets the number of small glyphs that the cache knows.</summary>
-    public int ImageCount => _images.Count;
+    /// <summary>Gets a number that changes when all images lose their places.</summary>
+    public int Generation { get; private set; }
 
     /// <summary>Gets whether so much of the atlas belongs to what the last frame did not draw that it is worth to start again.</summary>
     /// <param name="share">How much: a number from 0 to 1.</param>
@@ -211,6 +211,7 @@ internal sealed partial class TileCache
         _images.Clear();
         _waitingImages.Clear();
         _shelves = default;
+        Generation++;
     }
 
     /// <summary>What makes the tiles of a glyph.</summary>

@@ -48,6 +48,7 @@ foreach (var run in layout.Runs)
 
 - A gradient goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
+- A renderer can round the places of small glyphs to parts of a pixel. [The one for Vulkan](vulkan.md#what-stays-on-the-gpu) does.
 - Glyphs with a picture of their own, such as emoji, are not drawn yet.
 
 ## Clips

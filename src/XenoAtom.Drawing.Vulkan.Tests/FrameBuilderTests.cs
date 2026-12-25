@@ -185,6 +185,67 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void RunsThatComeBack_HaveTheImagesOfTheirGlyphs()
+    {
+        var random = new RandomNumbers(7);
+        var cache = new TileCache(new());
+        cache.ResetAtlas(1 << 14);
+        var builder = new FrameBuilder(cache);
+        var (imageCount, keptCount) = (0, 0);
+        for (var i = 0; i < 300; i++)
+        {
+            // Some glyphs are empty, and some positions do not exist.
+            var glyphs = Enumerable.Range(0, 1 + random.NextInt(20)).Select(_ => random.NextInt(6) == 0 ? 1000u : 0).ToArray();
+            var run = new GlyphRun(s_font, random.Next(5, 60), glyphs, [.. glyphs.Select((_, j) => random.NextInt(20) == 0 ? new PointF64(double.NaN, 0) : new(j * random.Next(5, 10), random.Next(-3, 3)))]);
+            var scale = Matrix3x2F64.CreateScale(random.NextInt(2) == 0 ? 1 : random.Next(0.5, 1));
+            var clip = random.NextInt(3) == 0 ? new RectF64(random.Next(0, 20), random.Next(0, 20), random.Next(30, 60), random.Next(30, 60)) : new RectF64(-1000, -1000, 1000, 1000);
+            var fraction = new PointF64(random.NextInt(8) / 8.0, random.NextInt(8) / 8.0);
+            for (var frame = 0; frame < 5; frame++)
+            {
+                // The first frames look at each glyph, and the later ones only copy the run.
+                var matrix = scale * Matrix3x2F64.CreateTranslation(random.NextInt(60) + fraction.X, random.NextInt(60) + fraction.Y);
+                var actual = Build(run, matrix, clip);
+                CollectionAssert.AreEqual(Build(run.Slice(0, run.Count - 1), run.Slice(run.Count - 1, 1), matrix, clip), actual, $"Run {i}, frame {frame}");
+                imageCount += actual.Length;
+                keptCount += frame > 1 ? actual.Length : 0;
+            }
+        }
+        Assert.IsGreaterThan(1000, imageCount);
+        Assert.IsGreaterThan(500, keptCount);
+
+        // Where the images are that can be seen, with their places in the atlas.
+        (Rect32, uint)[] Build(params object[] arguments)
+        {
+            var (matrix, clip) = ((Matrix3x2F64)arguments[^2], (RectF64)arguments[^1]);
+            var recorder = new PictureRecorder();
+            using (recorder.Clip(clip))
+            {
+                foreach (var run in arguments[..^2])
+                {
+                    recorder.DrawGlyphs((GlyphRun)run, Colors.Red, matrix);
+                }
+            }
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            var pixels = Rect32.Intersect(clip.RoundOut(), s_view);
+            var images = new List<(Rect32, uint)>();
+            foreach (var instance in builder.Instances)
+            {
+                if (instance.Draw >> 24 == (uint)GpuInstanceKind.Image)
+                {
+                    var draw = builder.Draws[(int)(instance.Draw & 0xFFFFFF)];
+                    var rect = Rect32.FromSize(draw.X + (int)(instance.Place & 0xFFFF), draw.Y + (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16));
+                    if (!Rect32.Intersect(rect, pixels).IsEmpty)
+                    {
+                        images.Add((rect, instance.First));
+                    }
+                }
+            }
+            return [.. images];
+        }
+    }
+
+    [TestMethod]
     public void PaintsWithoutAPlace_EndTheFrame()
     {
         var recorder = new PictureRecorder();
