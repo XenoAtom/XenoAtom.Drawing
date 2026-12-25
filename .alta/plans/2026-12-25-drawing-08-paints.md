@@ -45,6 +45,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 ## Steps
 
+- [ ] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePaint` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
 - [ ] Gradients, with golden images of the reference and a comparison with Skia.
 - [ ] Clips by a path, with the case of the shared edge first as a test.
 - [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.

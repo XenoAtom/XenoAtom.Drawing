@@ -63,6 +63,52 @@ public sealed class StrokeViewTests
     }
 
     [TestMethod]
+    public void ALineThatGrazesTheView_SkipsDashesEvenWithALargeTolerance()
+    {
+        // Only a few dashes reach the corner of the enlarged view. The tolerance alone spans a hundred million.
+        var path = GeometryPath.Parse("M0 0L4000000000 4000000000");
+        var stroke = new Stroke(2) { Dashes = [1, 1], Join = LineJoin.Bevel };
+        var point = new PointF64(1.8e9, 2.2e9);
+        var sink = new LineRecorder();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, 2e8, new RectF64(point, point), ref sink);
+        Assert.IsLessThan(0.5, watch.Elapsed.TotalSeconds);
+    }
+
+    [TestMethod]
+    public void WideDashesWithoutCaps_DoNotPayForRoundCaps()
+    {
+        var path = GeometryPath.Parse("M0 0H10000");
+        var stroke = new Stroke(100000) { Dashes = [1, 1] };
+        Assert.AreEqual(5000, GetOutline(path, stroke, null).Contours.Count);
+        Assert.IsFalse(path.StrokeContains(new(1.5, 0), stroke));
+    }
+
+    [TestMethod]
+    [DataRow("M0 0L100 0 200 .5 200 100")]
+    [DataRow("M0 0L100 0 200 .5Q200 50 210 100")]
+    public void AHiddenMiter_DoesNotMoveTheEdgeBeforeIt(string text)
+    {
+        var path = GeometryPath.Parse(text);
+        var view = new RectF64(140, -2, 160, 2);
+        var stroke = new Stroke(2);
+        var expected = GetEdgesIn(GetEdges(GetOutline(path, stroke, null)), view);
+        var actual = GetEdgesIn(GetEdges(GetOutline(path, stroke, view)), view);
+        Assert.AreEqual(2, expected.Length);
+        AssertNear(expected, actual, 1e-12, "Edge before the miter");
+    }
+
+    [TestMethod]
+    public void ASmallNegativeOffset_CanStartInALongGap()
+    {
+        var path = GeometryPath.Parse("M0 0H10");
+        var stroke = new Stroke(1) { Dashes = [2, double.MaxValue], DashOffset = -1 };
+        Assert.IsTrue(path.StrokeContains(new(2, 0), stroke));
+        Assert.IsFalse(path.StrokeContains(new(0.5, 0), stroke));
+        Assert.IsFalse(path.StrokeContains(new(4, 0), stroke));
+    }
+
+    [TestMethod]
     public void TheEdgesBehindAHiddenPart_AreExactlyTheSame()
     {
         // Lines that nearly go on in the same direction use the rib of the one before, also if that one is hidden.

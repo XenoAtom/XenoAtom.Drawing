@@ -33,13 +33,17 @@ internal static class PathData
     }
 
     /// <summary>Gets the smallest rectangle around the lines and the curves.</summary>
-    /// <returns><c>false</c> if a point is not finite. The rectangle is empty then.</returns>
-    public static bool TryGetBounds(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, out RectF64 bounds)
+    /// <param name="verbs">The verbs.</param>
+    /// <param name="points">The points of all verbs.</param>
+    /// <param name="bounds">Gets the rectangle.</param>
+    /// <param name="controlBounds">Gets the smallest rectangle around the points, which can be larger.</param>
+    /// <returns><c>false</c> if a point is not finite. Both rectangles are empty then.</returns>
+    public static bool TryGetBounds(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, out RectF64 bounds, out RectF64 controlBounds)
     {
-        bounds = RectF64.FromPoints(points);
+        bounds = controlBounds = RectF64.FromPoints(points);
         if (!bounds.IsFinite)
         {
-            bounds = default;
+            bounds = controlBounds = default;
             return false;
         }
         if (!MemoryMarshal.AsBytes(verbs).ContainsAnyInRange((byte)PathVerb.Quadratic, (byte)PathVerb.Cubic))

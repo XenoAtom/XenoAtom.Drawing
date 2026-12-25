@@ -164,7 +164,8 @@ internal readonly struct StrokeCurve
         {
             var middle = (start + end) * 0.5;
             double first = GetLength(start, middle), second = GetLength(middle, end);
-            if (Math.Abs(first + second - length) > accuracy && waitingCount < MaxDepth && count + 2 * waitingCount + 4 <= MaxPartCount)
+            if (waitingCount < MaxDepth && count + 2 * waitingCount + 4 <= MaxPartCount
+                && (Math.Abs(first + second - length) > accuracy || (length > accuracy && CanTurnBack(start, end))))
             {
                 waiting[waitingCount++] = (end, second);
                 (end, length) = (middle, first);
@@ -180,6 +181,15 @@ internal readonly struct StrokeCurve
             start = end;
             (end, length) = waiting[--waitingCount];
         }
+    }
+
+    // Both sets of samples can miss a short way back. The derivative stays between its three control vectors.
+    private bool CanTurnBack(double start, double end)
+    {
+        var first = GetSpeed(start);
+        var middle = first + GetBend(start) * ((end - start) * 0.5);
+        var last = end == 1 ? EndSpeed : GetSpeed(end);
+        return SizeF64.Dot(first, last) < 0 || SizeF64.Dot(first, middle) < 0 || SizeF64.Dot(middle, last) < 0;
     }
 
     /// <summary>Finds the parameter at a distance from the start of a part.</summary>

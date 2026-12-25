@@ -13,13 +13,13 @@ namespace XenoAtom.Drawing;
 /// line that closes a contour does. Lengths are right up to about a billionth.
 /// </para>
 /// <para>
-/// To make one takes about as long as to find the lines of the path. Keep it to ask more than once. A path that is not finite has no length.
+/// To make one takes a little longer than to find the lines of the path. Keep it to ask more than once. A path that is not finite has no length.
 /// </para>
 /// </remarks>
 public sealed class PathMeasure
 {
-    // In parts of the size of a curve.
-    private const double LengthAccuracy = 1e-9;
+    // The difference between two estimates can be much smaller than the error near a slow end.
+    private const double LengthAccuracy = 1e-11;
     private const double PointAccuracy = 1e-12;
 
     private readonly Piece[] _pieces;
@@ -41,9 +41,22 @@ public sealed class PathMeasure
             return;
         }
 
-        // Half of the numbers, because the width of a huge path can be infinite.
-        var bounds = RectF64.FromPoints(points) * 0.5;
-        var size = Math.Max(bounds.Width, bounds.Height);
+        // The size of a step, not the distance between contours. A difference that overflows gets the smallest scale.
+        double size = 0;
+        var next = 0;
+        foreach (var verb in path.Verbs)
+        {
+            var end = next + PathData.GetPointCount(verb);
+            if (verb == PathVerb.Move)
+            {
+                next++;
+            }
+            for (; next < end; next++)
+            {
+                var step = points[next] - points[next - 1];
+                size = Math.Max(size, Math.Max(Math.Abs(step.Width), Math.Abs(step.Height)));
+            }
+        }
         if (size == 0)
         {
             return;
@@ -74,10 +87,10 @@ public sealed class PathMeasure
                     piece.Start = part.End;
                 }
             }
-            else if (way.LengthSquared > 0)
+            else if (way != default)
             {
-                total += way.Length;
-                pieces.Add(piece with { Verb = PathVerb.Line, EndDistance = total });
+                total += StrokeRuler.LengthOf(way);
+                pieces.Add(piece with { EndDistance = total });
             }
             index += count;
 
@@ -94,7 +107,7 @@ public sealed class PathMeasure
     /// <summary>Gets the path.</summary>
     public GeometryPath Path { get; }
 
-    /// <summary>Gets the length of all contours together.</summary>
+    /// <summary>Gets the length of all contours together. It is infinite if it is too large for a <see cref="double"/>.</summary>
     public double Length { get; }
 
     /// <summary>Finds the point at a distance from the start, and the direction of the path there.</summary>
@@ -115,7 +128,7 @@ public sealed class PathMeasure
         var t = GetParameter(index, distance);
         ref readonly var piece = ref _pieces[index];
         point = GetPoint(piece, t);
-        direction = TryGetCurve(piece, out var curve, out var way) ? curve.GetTangent(t, false) : way * (1 / way.Length);
+        direction = TryGetCurve(piece, out var curve, out var way) ? curve.GetTangent(t, false) : StrokeSpace.Normalize(way);
         return true;
     }
 
@@ -192,18 +205,35 @@ public sealed class PathMeasure
     {
         ref readonly var piece = ref _pieces[index];
         var startDistance = index == 0 ? 0 : _pieces[index - 1].EndDistance;
-        if (distance <= startDistance)
-        {
-            return piece.Start;
-        }
+        // A short last step can end at the same distance at which it starts.
         if (distance >= piece.EndDistance)
         {
             return piece.End;
         }
+        if (distance <= startDistance)
+        {
+            return piece.Start;
+        }
         var length = piece.EndDistance - startDistance;
-        return TryGetCurve(piece, out var curve, out _)
-            ? curve.GetParameter(piece.Start, piece.End, length, distance - startDistance, length * PointAccuracy)
-            : (distance - startDistance) / length;
+        if (TryGetCurve(piece, out var curve, out _))
+        {
+            return curve.GetParameter(piece.Start, piece.End, length, distance - startDistance, length * PointAccuracy);
+        }
+
+        // A curve with all controls at one end covers a line, but not at a constant speed. They can also be so near that the square of the
+        // distance is 0.
+        var part = (distance - startDistance) / length;
+        if (piece.Verb is PathVerb.Line or PathVerb.Close)
+        {
+            return part;
+        }
+        var control = Path.Points[piece.From + 1];
+        var atStart = StrokeRuler.LengthOf(control - Path.Points[piece.From]) < StrokeRuler.LengthOf(Path.Points[piece.To] - control);
+        if (piece.Verb == PathVerb.Quadratic)
+        {
+            return atStart ? Math.Sqrt(part) : 1 - Math.Sqrt(1 - part);
+        }
+        return atStart ? Math.Cbrt(part) : 1 - Math.Cbrt(1 - part);
     }
 
     // Gets the curve of a piece, or the way from the start to the end if it is a line, or a curve that covers the same points as one. Both have
@@ -211,15 +241,26 @@ public sealed class PathMeasure
     private bool TryGetCurve(in Piece piece, out StrokeCurve curve, out SizeF64 way)
     {
         var points = Path.Points;
-        var start = Scale(points[piece.From]);
-        way = Scale(points[piece.To]) - start;
+        var origin = points[piece.From];
+        var start = origin * _scale;
+        if (start.IsFinite)
+        {
+            origin = default;
+        }
+        else
+        {
+            // A small step can be very far from the origin.
+            start = default;
+        }
+        var end = Scale(points[piece.To], origin);
+        way = end - start;
         switch (piece.Verb)
         {
             case PathVerb.Quadratic:
-                return StrokeCurve.TryCreate(start, Scale(points[piece.From + 1]), Scale(points[piece.To]), 0, out curve);
+                return StrokeCurve.TryCreate(start, Scale(points[piece.From + 1], origin), end, 0, out curve);
 
             case PathVerb.Cubic:
-                return StrokeCurve.TryCreate(start, Scale(points[piece.From + 1]), Scale(points[piece.From + 2]), Scale(points[piece.To]), 0, out curve);
+                return StrokeCurve.TryCreate(start, Scale(points[piece.From + 1], origin), Scale(points[piece.From + 2], origin), end, 0, out curve);
 
             default:
                 curve = default;
@@ -227,14 +268,20 @@ public sealed class PathMeasure
         }
     }
 
-    private PointF64 Scale(PointF64 point) => new(point.X * _scale, point.Y * _scale);
+    private PointF64 Scale(PointF64 point, PointF64 origin) => (PointF64)((point - origin) * _scale);
+
+    private static PointF64 Lerp(PointF64 from, PointF64 to, double t)
+    {
+        var point = PointF64.Lerp(from, to, t);
+        return point.IsFinite ? point : from * (1 - t) + (SizeF64)(to * t);
+    }
 
     // Computed from the points of the path, so that it is exact at both ends.
     private PointF64 GetPoint(in Piece piece, double t) => piece.Verb switch
     {
         PathVerb.Quadratic => GetQuadratic(Path.Points[piece.From..], t, t),
         PathVerb.Cubic => GetCubic(Path.Points[piece.From..], t, t, t),
-        _ => PointF64.Lerp(Path.Points[piece.From], Path.Points[piece.To], t),
+        _ => Lerp(Path.Points[piece.From], Path.Points[piece.To], t),
     };
 
     private void AddPiece(PathBuilder builder, in Piece piece, double t0, double t1, bool closes)
@@ -266,10 +313,10 @@ public sealed class PathMeasure
 
     // The control points of a part of a curve are what its construction gives with the start in some steps and the end in the others.
     private static PointF64 GetQuadratic(ReadOnlySpan<PointF64> points, double a, double b)
-        => PointF64.Lerp(PointF64.Lerp(points[0], points[1], a), PointF64.Lerp(points[1], points[2], a), b);
+        => Lerp(Lerp(points[0], points[1], a), Lerp(points[1], points[2], a), b);
 
     private static PointF64 GetCubic(ReadOnlySpan<PointF64> points, double a, double b, double c)
-        => PointF64.Lerp(GetQuadratic(points, a, b), GetQuadratic(points[1..], a, b), c);
+        => Lerp(GetQuadratic(points, a, b), GetQuadratic(points[1..], a, b), c);
 
     // A line, or a part of a curve.
     private struct Piece

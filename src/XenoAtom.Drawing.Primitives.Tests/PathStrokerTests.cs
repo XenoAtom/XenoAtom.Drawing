@@ -577,6 +577,34 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void FiniteDashes_CanHaveASumThatOverflows()
+    {
+        var path = GeometryPath.Parse("M0 0H10");
+        var stroke = new Stroke(1) { Dashes = [2, double.MaxValue, double.MaxValue, 2] };
+        var outline = PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance);
+        Assert.AreEqual(2, outline.Bounds.Width);
+    }
+
+    [TestMethod]
+    public void TheSmallestWidth_IsALimitOnTheWidthNotTheRadius()
+    {
+        var path = GeometryPath.Parse("M0 0H1");
+        const double width = 1.5e-60;
+        var outline = PathStroker.Stroke(path, new Stroke(width), Matrix3x2F64.Identity, Tolerance);
+        Assert.AreEqual(width, outline.Bounds.Height);
+    }
+
+    [TestMethod]
+    [DataRow(double.Epsilon, 1e308)]
+    [DataRow(1e308, double.Epsilon)]
+    public void ASubnormalWidthOrScale_CanGiveAVisibleStroke(double width, double scale)
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(width, 0)).Build();
+        var outline = PathStroker.Stroke(path, new Stroke(width), Matrix3x2F64.CreateScale(scale), 1e-20);
+        Assert.AreEqual(width * scale, outline.Bounds.Height);
+    }
+
+    [TestMethod]
     public void AShortLine_KeepsUnitTangentsForItsRoundCaps()
     {
         var path = new PathBuilder().MoveTo(default).LineTo(new(1.6e-162, 0)).Build();

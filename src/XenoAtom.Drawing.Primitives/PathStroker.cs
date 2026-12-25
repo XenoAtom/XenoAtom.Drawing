@@ -30,9 +30,10 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Some limits keep the time and the memory small. A curve has enough lines for the tolerance up to a size, or a width, of about a hundred
-/// million times the tolerance. A contour that would have more than 262,144 dashes and gaps is solid. With a view, only those count that are
-/// near it. There is no outline if a point, the width or the matrix is not finite, if a coordinate is larger than 10⁷⁰, or if the width is
-/// smaller than 10⁻⁶⁰, both after the matrix.
+/// million times the tolerance. A contour that would have more than 262,144 dashes and gaps is solid. Round caps can lower that limit.
+/// With a view, only the patterns near it count, up to 10¹² patterns in the whole contour. There is no outline if a point, the width or the
+/// matrix is not finite. In the space of the stroke, the largest absolute coordinate plus the radius must not exceed 10⁷⁰ and the width
+/// must be above 10⁻⁶⁰. For an uneven scale, the larger scale counts in both directions.
 /// </para>
 /// </remarks>
 public static class PathStroker

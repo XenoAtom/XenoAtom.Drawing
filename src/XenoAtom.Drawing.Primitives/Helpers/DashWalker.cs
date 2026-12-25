@@ -16,7 +16,10 @@ internal struct DashWalker
     // With more dashes and gaps than this in the view, a contour is solid. Nobody sees them, and they would take forever. Wide round caps count
     // for more.
     private const double MaxDashesPerContour = 1 << 18;
-    private const double SmallCircleLineCount = 32;
+    private const double SmallCapLineCount = 32;
+
+    // Longer dashes end here, so that their sum is finite. A program can use the largest number for a gap that never ends.
+    private const double LongestDash = 1e300;
 
     // Behind more patterns than this, not enough digits are left for the place of a dash.
     private const double MaxPatternsPerContour = 1e12;
@@ -84,20 +87,19 @@ internal struct DashWalker
         for (var i = 0; i < count; i++)
         {
             var dash = dashes[i < dashes.Length ? i : i - dashes.Length];
-            if (!(dash >= 0))
+            if (!(dash >= 0 && dash <= double.MaxValue))
             {
                 return false;
             }
-            sum += dash;
+            sum += Math.Min(dash, LongestDash);
             lists.DashEnds.Add(sum);
         }
-        if (!(sum > 0 && sum <= double.MaxValue))
+        if (sum == 0)
         {
             return false;
         }
 
-        var offset = Math.IEEERemainder(stroke.DashOffset, sum);
-        lists.Dashes = new DashWalker(lists, sum, offset < 0 ? offset + sum : offset, space);
+        lists.Dashes = new DashWalker(lists, sum, Math.IEEERemainder(stroke.DashOffset, sum), space);
         return true;
     }
 
@@ -124,16 +126,17 @@ internal struct DashWalker
         }
 
         // The pattern at the end counts as a whole one.
-        var maxPatternCount = MaxDashesPerContour / (_lists.DashEnds.Count * Math.Max(1, outline.CircleLineCount / SmallCircleLineCount));
+        var maxPatternCount = MaxDashesPerContour / (_lists.DashEnds.Count * Math.Max(1, outline.CapLineCount / SmallCapLineCount));
         if (patternCount > maxPatternCount && !(_lists.View.IsLimited && CountSeenPatterns(verbs, points, space, outline.Shortest2) <= maxPatternCount))
         {
             return false;
         }
 
-        // Where the offset is in the dashes. A dash without a length is there if it is exactly at the offset.
-        _pattern = 0;
-        _index = FindIndex(_offset);
-        if (Ends[_index] == _offset && _offset > (_index > 0 ? Ends[_index - 1] : 0))
+        // Where the offset is in the dashes. A dash without a length is there if it is exactly at the offset. A negative offset is in the
+        // pattern before the first one: added to a long gap, it would lose its digits.
+        _pattern = _offset < 0 ? -1 : 0;
+        _index = FindIndex(_offset < 0 ? _sum + _offset : _offset);
+        if (GetEnd(_pattern, _index) == 0 && Ends[_index] > (_index > 0 ? Ends[_index - 1] : 0))
         {
             Advance();
         }
@@ -250,7 +253,7 @@ internal struct DashWalker
         if (_isBehind)
         {
             _isBehind = false;
-            TrySkipTo(_position - _shortest, out _);
+            TrySkipTo(_position - Math.Min(_shortest, _sum * _scale), out _);
             if (IsDash && !_isWaiting)
             {
                 outline.BeginHidden(point, _hiddenTangent);
@@ -330,8 +333,8 @@ internal struct DashWalker
                 }
                 CatchUp(segment.Start, ref outline);
 
-                // A little less far than possible, because of rounding errors.
-                if (hiddenEnd > t0 && !_isDrawing && TrySkipTo(_position + ruler.GetDistance(hiddenEnd) - _tolerance, out var start))
+                // A little less far than possible, because of rounding errors. A large tolerance can be millions of patterns: one is enough.
+                if (hiddenEnd > t0 && !_isDrawing && TrySkipTo(_position + ruler.GetDistance(hiddenEnd) - Math.Min(_tolerance, _sum * _scale), out var start))
                 {
                     t0 = Math.Clamp(ruler.GetParameter(start - _position), t0, 1);
                 }

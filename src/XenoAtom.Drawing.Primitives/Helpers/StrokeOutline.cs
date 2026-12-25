@@ -128,8 +128,8 @@ internal partial struct StrokeOutline
         _lists = lists;
     }
 
-    /// <summary>Gets how many lines a circle has.</summary>
-    public readonly double CircleLineCount => 2 * Math.PI / Math.Acos(_arcCos);
+    /// <summary>Gets how many lines the two round caps of a dash have together, or 0 for other caps.</summary>
+    public readonly double CapLineCount => _cap == LineCap.Round ? 2 * Math.PI / Math.Acos(_arcCos) : 0;
 
     /// <summary>Gets the square of a distance from a control point to an end that counts as nothing.</summary>
     public readonly double Shortest2 => _shortest2;
@@ -586,7 +586,8 @@ internal partial struct StrokeOutline
         _tangent = tangent;
         _chord = chord;
         _crossedSide = crossedSide;
-        _isLine = isLine;
+        // The edges of a line that starts with the rib of a slightly different direction are not parallel to it. A miter would move them.
+        _isLine = isLine && turn == 0;
     }
 
     // The last rib of a bend is reached: go back along the ends of the ribs, and again through the crossings.
@@ -663,7 +664,11 @@ internal partial struct StrokeOutline
         }
     }
 
+    // The compiler has to be told for these two. Lines and curves share the methods that call them, and after many lines, it takes the calls for
+    // curves for rare ones and does not inline them. Curves were up to 60 % slower then.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly SizeF64 GetNormal(SizeF64 tangent) => new(tangent.Height * _radius, -tangent.Width * _radius);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly ref UnsafeList<PointF64> GetSide(int side) => ref side > 0 ? ref _lists.Left : ref _lists.Right;
 }

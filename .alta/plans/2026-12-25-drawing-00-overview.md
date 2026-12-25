@@ -35,7 +35,7 @@ flowchart LR
 Each step is one plan. Tick it here when its own plan is `done`.
 
 - [x] 1. [Values](2026-12-25-drawing-01-values.md): points, sizes, rectangles, matrices and colors that stay in registers.
-- [ ] 2. [Paths](2026-12-25-drawing-02-paths.md): paths, flattening, strokes, dashes, hit testing, and the exact reference that judges them.
+- [x] 2. [Paths](2026-12-25-drawing-02-paths.md): paths, flattening, strokes, dashes, hit testing, and the exact reference that judges them.
 - [x] 3. [XenoAtom.Graphics 1.1](2026-12-25-drawing-03-graphics.md): blending with two sources, arrays of textures, the age of a swapchain image, macOS as a place to develop.
 - [ ] 4. [Renderer, first slice](2026-12-25-drawing-04-renderer.md): recording, tiles, formula shapes, data that stays on the GPU. **It decides whether the architecture stands.**
 - [x] 5. [HarfBuzz binding](2026-12-25-drawing-05-harfbuzz.md) in XenoAtom.Interop.

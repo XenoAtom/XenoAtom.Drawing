@@ -50,6 +50,13 @@ internal struct StrokeSpace
         var turned = double.Hypot(matrix.M11 * 0.5 + matrix.M22 * 0.5, matrix.M12 * 0.5 - matrix.M21 * 0.5);
         var mirrored = double.Hypot(matrix.M11 * 0.5 - matrix.M22 * 0.5, matrix.M12 * 0.5 + matrix.M21 * 0.5);
         var scale = turned + mirrored;
+        if (scale < 1e-300)
+        {
+            // Half of a subnormal can be 0. Here the sums cannot overflow.
+            turned = double.Hypot(matrix.M11 + matrix.M22, matrix.M12 - matrix.M21);
+            mirrored = double.Hypot(matrix.M11 - matrix.M22, matrix.M12 + matrix.M21);
+            scale = (turned + mirrored) * 0.5;
+        }
         var other = Math.Min(turned, mirrored);
         if (other <= scale * 1e-12)
         {
@@ -68,7 +75,7 @@ internal struct StrokeSpace
             space.Across = new SizeF64(1, 0);
         }
         space.Scale = scale;
-        space.Radius = stroke.Width * 0.5 * scale;
+        space.Radius = stroke.Width * scale * 0.5;
 
         // Also with the longest miter, which is about a million times the radius.
         bounds = RectF64.FromPoints(points);
@@ -79,7 +86,7 @@ internal struct StrokeSpace
         bounds = space.Before.TransformBounds(bounds);
         var size = space.Radius + Math.Max(Math.Max(Math.Abs(bounds.Left), Math.Abs(bounds.Right)), Math.Max(Math.Abs(bounds.Top), Math.Abs(bounds.Bottom)));
         space.Tolerance = Math.Max(tolerance, size * 1e-15);
-        return space.Radius > SmallestSize && size <= LargestSize && (!space.HasAfter || space.After.IsFinite);
+        return space.Radius > SmallestSize * 0.5 && size <= LargestSize && (!space.HasAfter || space.After.IsFinite);
     }
 
     /// <summary>Gives a direction the length 1, also a tiny one whose square is 0.</summary>
