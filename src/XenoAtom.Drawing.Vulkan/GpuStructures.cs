@@ -35,17 +35,39 @@ internal enum GpuInstanceKind : uint
     /// <summary>A tile with the coverage of its pixels.</summary>
     Coverage = 2,
 
+    /// <summary>A tile whose coverage is in the atlas.</summary>
+    Atlas = 3,
+
     /// <summary>A formula, in a rectangle of whole pixels.</summary>
-    Shape = 3,
+    Shape = 4,
 
     /// <summary>A formula whose sides are not horizontal and vertical.</summary>
-    TurnedShape = 4,
+    TurnedShape = 5,
+}
+
+/// <summary>A tile whose coverage the GPU computes and keeps in the atlas.</summary>
+/// <param name="data">The <see cref="GpuInstance.Data"/> of the tile.</param>
+/// <param name="first">Its first edge.</param>
+/// <param name="slot">Its place in the atlas.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuAtlasTile(uint data, uint first, uint slot)
+{
+    public readonly uint Data = data;
+    public readonly uint First = first;
+    public readonly uint Slot = slot;
+    public readonly uint Reserved;
 }
 
 /// <summary>A quad: a rectangle, a tile or a shape.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuInstance
 {
+    private const uint FlagEvenOdd = 2;
+    private const uint FlagBox = 4;
+
+    // The coverage of a single edge is as fast as a texture.
+    private const int MinAtlasEdges = 2;
+
     /// <summary>The largest number of draws in a frame.</summary>
     public const int MaxDraws = 1 << 24;
 
@@ -54,7 +76,7 @@ internal readonly struct GpuInstance
 
     /// <summary>
     /// The size of a rectangle. For a tile, its winding number, or its <see cref="TileBox"/> if that is 0 (16 bits), the number of edges (8) and the
-    /// flags (8).
+    /// flags (8). For a tile in the atlas, its box and its slot (16 bits each).
     /// </summary>
     public readonly uint Data;
 
@@ -117,11 +139,21 @@ internal readonly struct GpuInstance
     public static GpuInstance CreateShape(int x, int y, int width, int height, int shape, bool isTurned, int draw)
         => new((uint)x | ((uint)y << 16), (uint)width | ((uint)height << 16), (uint)shape, (uint)draw | ((uint)(isTurned ? GpuInstanceKind.TurnedShape : GpuInstanceKind.Shape) << 24));
 
+    /// <summary>Gets whether this is a tile that takes the GPU so long that its coverage is worth a place in the atlas.</summary>
+    public bool IsWorthAtlas => Draw >> 24 == (uint)GpuInstanceKind.Edges && ((Data >> 24 & (uint)TileFlags.MayOverlap) != 0 || (Data >> 16 & 0xFF) >= MinAtlasEdges);
+
+    /// <summary>Creates the same tile, but with its coverage in the atlas.</summary>
+    public GpuInstance WithSlot(int slot)
+    {
+        var box = (Data >> 24 & FlagBox) != 0 ? Data & 0xFFFF : TileBox.All.Value;
+        return new(Place, box | ((uint)slot << 16), 0, (uint)GpuInstanceKind.Atlas << 24);
+    }
+
     public static GpuInstance CreateTile(in PathTile tile, FillRule fillRule, int firstEdge, int draw)
     {
         const int size = TileBuilder.TileSize;
         var hasCoverage = (tile.Flags & TileFlags.HasCoverage) != 0;
-        var flags = (uint)(tile.Flags & TileFlags.MayOverlap) | (fillRule == FillRule.EvenOdd ? 2u : 0) | (tile.Winding == 0 ? 4u : 0);
+        var flags = (uint)(tile.Flags & TileFlags.MayOverlap) | (fillRule == FillRule.EvenOdd ? FlagEvenOdd : 0) | (tile.Winding == 0 ? FlagBox : 0);
         var kind = hasCoverage ? GpuInstanceKind.Coverage : GpuInstanceKind.Edges;
         return new(
             (uint)tile.Column * size | ((uint)tile.Row * size << 16),

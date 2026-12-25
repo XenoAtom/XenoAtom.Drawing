@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Graphics;
@@ -14,27 +15,34 @@ public sealed class VulkanRenderer : IDisposable
     // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
     private const int MaxKeptEdges = 1 << 23;
 
+    // To fill an atlas again costs time, so it does not happen in each frame.
+    private const int MinFramesOfAtlas = 60;
+
     private readonly GraphicsDevice _device;
     private readonly TileCache _cache = new(new());
     private readonly FrameBuilder _frame;
     private readonly EdgeStore _edges;
+    private readonly AtlasStore? _atlas;
+    private readonly Texture _noAtlas;
     private readonly Shader[] _shapeShaders;
     private readonly Shader[] _solidShaders;
     private readonly ResourceLayout _layout;
     private readonly Dictionary<OutputDescription, Pipelines> _pipelines = [];
     private readonly int _maxEdges;
+    private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
+    private int _framesOfAtlas;
     private bool _hasFailed;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device.</param>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
-    public VulkanRenderer(GraphicsDevice device) : this(device, EdgeStore.DefaultMinCapacity)
+    public VulkanRenderer(GraphicsDevice device) : this(device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity)
     {
     }
 
-    /// <summary>Creates a renderer for a test, with little place for edges.</summary>
-    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity)
+    /// <summary>Creates a renderer for a test, with little place for edges and for tiles.</summary>
+    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
@@ -42,6 +50,10 @@ public sealed class VulkanRenderer : IDisposable
         _maxEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
         _frame = new(_cache, maxBufferSize);
         _edges = new(device, minEdgeCapacity);
+        _minAtlasCapacity = minAtlasCapacity;
+        _atlas = AtlasStore.IsSupported(device) ? new(device, minAtlasCapacity) : null;
+        _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
+        _noAtlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled));
         _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
         _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
@@ -49,10 +61,14 @@ public sealed class VulkanRenderer : IDisposable
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
+            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
 
         Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => device.CreateShader(new ShaderDescription(stage, code));
     }
+
+    /// <summary>Gets the number of tiles in the atlas.</summary>
+    internal int AtlasCount => _cache.AtlasCount;
 
     /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
     /// <param name="commands">The command buffer, which is recording.</param>
@@ -88,6 +104,8 @@ public sealed class VulkanRenderer : IDisposable
         }
         _pipelines.Clear();
         _edges.Dispose();
+        _atlas?.Dispose();
+        _noAtlas.Dispose();
         _layout.Dispose();
         foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders])
         {
@@ -116,6 +134,7 @@ public sealed class VulkanRenderer : IDisposable
             ForgetTiles();
         }
         MakeRoomForEdges();
+        MakeRoomInAtlas();
         _frame.Build(content, options.Transform, view, hasDepth: maxDraws > 0);
         if (_frame.Draws.Count > maxDraws && maxDraws > 0)
         {
@@ -133,6 +152,7 @@ public sealed class VulkanRenderer : IDisposable
         if (_frame.Draws.Count > 0)
         {
             _edges.AddReader(commands.CurrentRecording);
+            _atlas?.AddReader(commands.CurrentRecording);
             Draw(commands, framebuffer, depthScale);
         }
         _hasFailed = false;
@@ -149,10 +169,30 @@ public sealed class VulkanRenderer : IDisposable
         }
     }
 
+    // Starts again with a free atlas when there were too few slots, if a larger one is possible, or if many of them belong to tiles that nobody
+    // draws any more.
+    private void MakeRoomInAtlas()
+    {
+        _framesOfAtlas++;
+        if (_atlas is null || !_cache.IsAtlasFull)
+        {
+            return;
+        }
+        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, _minAtlasCapacity, AtlasStore.MaxCapacity);
+        var isMostlyOld = _cache.AtlasCount - _cache.AtlasInUse > _cache.AtlasCapacity / 4;
+        if (capacity > _cache.AtlasCapacity || (isMostlyOld && _framesOfAtlas >= MinFramesOfAtlas))
+        {
+            _atlas.Replace(capacity);
+            _cache.ResetAtlas(capacity);
+            _framesOfAtlas = 0;
+        }
+    }
+
     private void ForgetTiles()
     {
         _cache.Clear();
         _edges.Replace(_edges.Capacity, []);
+        _atlas?.Replace(_cache.AtlasCapacity);
     }
 
     private void UploadEdges()
@@ -167,6 +207,11 @@ public sealed class VulkanRenderer : IDisposable
         _edges.Upload(_cache.EdgeCount, newEdges);
         _lastNewEdges = newEdges.Length;
         _cache.OnUploaded();
+        if (!_cache.NewAtlasTiles.IsEmpty)
+        {
+            _atlas!.Write(_cache.NewAtlasTiles, _edges);
+            _cache.OnAtlasWritten();
+        }
     }
 
     private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale)
@@ -194,7 +239,7 @@ public sealed class VulkanRenderer : IDisposable
         {
             commands.SetPipeline(pipeline);
             commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / framebuffer.Width, 2f / framebuffer.Height, depthScale, instances.Length - 1));
-            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer);
+            commands.SetGraphicsResources(0, Write(instances), draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas);
             commands.Draw(4, (uint)instances.Length, 0, 0);
         }
 

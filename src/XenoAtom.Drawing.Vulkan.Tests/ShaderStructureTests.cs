@@ -22,6 +22,9 @@ public sealed class ShaderStructureTests
         Check<GpuInstance>(solid[0]);
         Check<GpuDraw>(solid[1]);
         Check<GpuClip>(solid[2]);
+        var atlas = ReadBuffers(CompiledShaders.Shaders.Atlas_comp);
+        Check<GpuAtlasTile>(atlas[0]);
+        Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), atlas[1].Stride);
     }
 
     private static void Check<T>((int Stride, int[] Offsets) buffer) where T : unmanaged
@@ -70,8 +73,8 @@ public sealed class ShaderStructureTests
             }
         }
 
-        // A variable points to a block, whose only member is an array of the elements.
-        return bindings.ToDictionary(binding => binding.Value, binding =>
+        // A variable points to a block, whose only member is an array of the elements, or to an image.
+        return bindings.Where(binding => types.ContainsKey(types[variables[binding.Key]][0])).ToDictionary(binding => binding.Value, binding =>
         {
             var array = types[types[variables[binding.Key]][0]][0];
             return (strides[array], offsets.TryGetValue(types[array][0], out var members) ? members.Values.ToArray() : []);

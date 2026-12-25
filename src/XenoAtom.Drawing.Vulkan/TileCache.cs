@@ -35,6 +35,15 @@ internal struct CachedTiles
 
     /// <summary>Whether more than one frame drew them.</summary>
     public bool IsReused;
+
+    /// <summary>How many tiles have a slot of the atlas, or -1 if nobody has looked yet which ones are worth it.</summary>
+    public int AtlasCount;
+
+    /// <summary>Whether the tiles follow a second time, with their slots.</summary>
+    public bool IsInAtlas;
+
+    /// <summary>The last frame that wanted the slots.</summary>
+    public long LastAtlasFrame;
 }
 
 /// <summary>A part of the edges that moves to another buffer.</summary>
@@ -140,8 +149,14 @@ internal readonly struct TilePlacement
 /// where in this buffer, but it knows no object of the GPU.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A place in the buffer is written once. New edges come after all others, and once the buffer is full, the ones that are still of use move
 /// to another buffer. So it does not matter when the GPU draws a frame, and whether it does.
+/// </para>
+/// <para>
+/// The coverage of tiles that come back is kept too, in the slots of an atlas, if it takes the GPU long to compute it from the edges. When all
+/// slots are used, the atlas starts again with none.
+/// </para>
 /// </remarks>
 internal sealed class TileCache(PathTiler tiler)
 {
@@ -159,7 +174,10 @@ internal sealed class TileCache(PathTiler tiler)
     private UnsafeList<int> _newIndices = new();
     private UnsafeList<GpuInstance> _instances = new();
     private UnsafeList<EdgeCopy> _copies = new();
+    private UnsafeList<GpuAtlasTile> _newAtlasTiles = new();
     private long _frame;
+    private int _atlasDemand;
+    private int _atlasInUse;
 
     /// <summary>Gets how many edges the buffer on the GPU has.</summary>
     public int EdgeCount { get; private set; }
@@ -170,14 +188,61 @@ internal sealed class TileCache(PathTiler tiler)
     /// <summary>Gets the number of paths and strokes that have tiles.</summary>
     public int Count => _entries.Count;
 
-    /// <summary>Gets the instances of some tiles.</summary>
-    public ReadOnlySpan<GpuInstance> GetInstances(in CachedTiles tiles) => _instances.AsSpan().Slice(tiles.FirstInstance, tiles.SolidCount + tiles.TileCount);
+    /// <summary>Gets the rectangles that are completely inside of a shape.</summary>
+    public ReadOnlySpan<GpuInstance> GetSolids(in CachedTiles tiles) => _instances.AsSpan().Slice(tiles.FirstInstance, tiles.SolidCount);
+
+    /// <summary>Gets the tiles of a shape.</summary>
+    /// <param name="tiles">What <c>GetTiles</c> gave.</param>
+    /// <param name="canUseAtlas">Whether some of them can be tiles with a slot of the atlas. A clip cannot cut the pixels of these.</param>
+    public ReadOnlySpan<GpuInstance> GetInstances(ref CachedTiles tiles, bool canUseAtlas)
+    {
+        var first = tiles.FirstInstance + tiles.SolidCount;
+        var isInAtlas = canUseAtlas && tiles.IsReused && TryAddToAtlas(ref tiles);
+        return _instances.AsSpan().Slice(isInAtlas ? first + tiles.TileCount : first, tiles.TileCount);
+    }
+
+    /// <summary>Gets the number of slots of the atlas.</summary>
+    public int AtlasCapacity { get; private set; }
+
+    /// <summary>Gets the number of slots that have a tile.</summary>
+    public int AtlasCount { get; private set; }
+
+    /// <summary>Gets whether there were not enough slots for a shape since the last reset.</summary>
+    public bool IsAtlasFull { get; private set; }
+
+    /// <summary>Gets how many slots the last frame would have used, if all of them had been there.</summary>
+    public int AtlasDemand { get; private set; }
+
+    /// <summary>Gets how many slots the last frame used.</summary>
+    public int AtlasInUse { get; private set; }
+
+    /// <summary>Gets the tiles that the GPU must still write into their slots, with the places of their edges.</summary>
+    public ReadOnlySpan<GpuAtlasTile> NewAtlasTiles => _newAtlasTiles.AsSpan();
+
+    /// <summary>Starts again with an atlas in which all slots are free.</summary>
+    /// <param name="capacity">The number of its slots.</param>
+    public void ResetAtlas(int capacity)
+    {
+        AtlasCapacity = capacity;
+        AtlasCount = 0;
+        IsAtlasFull = false;
+        _newAtlasTiles.Clear();
+        foreach (ref var entry in _entries.AsSpan())
+        {
+            entry.IsInAtlas = false;
+        }
+    }
+
+    /// <summary>Says that the new tiles are in the atlas.</summary>
+    public void OnAtlasWritten() => _newAtlasTiles.Clear();
 
     /// <summary>Says that a frame begins.</summary>
     /// <returns>Whether so much is old that <see cref="Compact"/> is worth it.</returns>
     public bool BeginFrame()
     {
         _frame++;
+        (AtlasDemand, AtlasInUse) = (_atlasDemand, _atlasInUse);
+        (_atlasDemand, _atlasInUse) = (0, 0);
         if (_frame % MaxAge != 0)
         {
             return false;
@@ -206,7 +271,10 @@ internal sealed class TileCache(PathTiler tiler)
         _shapes.Clear();
         _entries.Clear();
         _instances.Clear();
+        _newAtlasTiles.Clear();
         EdgeCount = 0;
+        AtlasCount = 0;
+        IsAtlasFull = false;
     }
 
     /// <summary>
@@ -244,7 +312,7 @@ internal sealed class TileCache(PathTiler tiler)
 
             _newIndices.Add(count);
             var entry = old;
-            var ownInstances = instances.Slice(entry.FirstInstance, entry.SolidCount + entry.TileCount);
+            var ownInstances = instances.Slice(entry.FirstInstance, entry.SolidCount + 2 * entry.TileCount);
             ownInstances.CopyTo(instances[instanceCount..]);
             entry.FirstInstance = instanceCount;
             instanceCount += ownInstances.Length;
@@ -272,7 +340,7 @@ internal sealed class TileCache(PathTiler tiler)
 
     /// <summary>Gets the tiles of the inside of a path.</summary>
     /// <returns>The tiles, until the next call.</returns>
-    public ref readonly CachedTiles GetTiles(GeometryPath path, FillRule fillRule, in TilePlacement placement)
+    public ref CachedTiles GetTiles(GeometryPath path, FillRule fillRule, in TilePlacement placement)
     {
         ref var tiles = ref Find(ref _paths, new(path, fillRule, null, placement), placement, out var isNew);
         if (isNew)
@@ -284,7 +352,7 @@ internal sealed class TileCache(PathTiler tiler)
 
     /// <summary>Gets the tiles of the stroke of a path.</summary>
     /// <returns>The tiles, until the next call.</returns>
-    public ref readonly CachedTiles GetTiles(GeometryPath path, in Stroke stroke, in TilePlacement placement)
+    public ref CachedTiles GetTiles(GeometryPath path, in Stroke stroke, in TilePlacement placement)
     {
         ref var tiles = ref Find(ref _paths, new(path, FillRule.NonZero, stroke, placement), placement, out var isNew);
         if (isNew)
@@ -296,7 +364,7 @@ internal sealed class TileCache(PathTiler tiler)
 
     /// <summary>Gets the tiles of a shape that is not a path.</summary>
     /// <returns>The tiles, until the next call.</returns>
-    public ref readonly CachedTiles GetTiles(in PictureContent content, in PictureCommand command, RectF64 bounds, in TilePlacement placement)
+    public ref CachedTiles GetTiles(in PictureContent content, in PictureCommand command, RectF64 bounds, in TilePlacement placement)
     {
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
         ref var tiles = ref Find(ref _shapes, new(content, command, new(null, FillRule.NonZero, stroke, placement)), placement, out var isNew);
@@ -353,6 +421,7 @@ internal sealed class TileCache(PathTiler tiler)
             FirstEdge = EdgeCount + _tiles.Edges.Count,
             Region = placement.GetRegion(),
             LastFrame = _frame,
+            AtlasCount = -1,
         });
         return ref _entries.UnsafeGetRefAt(_entries.Count - 1);
     }
@@ -369,7 +438,9 @@ internal sealed class TileCache(PathTiler tiler)
             result.Origin = origin;
             result.SolidCount = spans.Length;
             result.TileCount = tiles.Length;
-            _instances.UnsafeSetCount(result.FirstInstance + spans.Length + tiles.Length);
+
+            // There is a second place for each tile, for the one with a slot.
+            _instances.UnsafeSetCount(result.FirstInstance + spans.Length + 2 * tiles.Length);
             var instances = _instances.AsSpan()[result.FirstInstance..];
             for (var i = 0; i < spans.Length; i++)
             {
@@ -385,6 +456,58 @@ internal sealed class TileCache(PathTiler tiler)
         }
         _tiles.Tiles.Clear();
         _tiles.Spans.Clear();
+    }
+
+    // Gives slots to the tiles that are worth it, if there are enough.
+    private bool TryAddToAtlas(ref CachedTiles tiles)
+    {
+        var source = _instances.AsSpan().Slice(tiles.FirstInstance + tiles.SolidCount, 2 * tiles.TileCount);
+        var withSlots = source[tiles.TileCount..];
+        source = source[..tiles.TileCount];
+        if (tiles.AtlasCount < 0)
+        {
+            tiles.AtlasCount = 0;
+            foreach (ref readonly var tile in source)
+            {
+                tiles.AtlasCount += tile.IsWorthAtlas ? 1 : 0;
+            }
+        }
+
+        if (tiles.LastAtlasFrame != _frame)
+        {
+            tiles.LastAtlasFrame = _frame;
+            _atlasDemand += tiles.AtlasCount;
+            _atlasInUse += tiles.IsInAtlas ? tiles.AtlasCount : 0;
+        }
+        if (tiles.IsInAtlas)
+        {
+            return true;
+        }
+        if (tiles.AtlasCount > AtlasCapacity - AtlasCount)
+        {
+            IsAtlasFull = true;
+            return false;
+        }
+        if (tiles.AtlasCount == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < source.Length; i++)
+        {
+            ref readonly var tile = ref source[i];
+            if (tile.IsWorthAtlas)
+            {
+                _newAtlasTiles.Add(new(tile.Data, (uint)tiles.FirstEdge + tile.First, (uint)AtlasCount));
+                withSlots[i] = tile.WithSlot(AtlasCount++);
+            }
+            else
+            {
+                withSlots[i] = tile;
+            }
+        }
+        tiles.IsInAtlas = true;
+        return true;
     }
 
     private void KeepIndices<TKey>(ref UnsafeDictionary<TKey, int> indices, ref UnsafeDictionary<TKey, int> other) where TKey : struct, IEquatable<TKey>

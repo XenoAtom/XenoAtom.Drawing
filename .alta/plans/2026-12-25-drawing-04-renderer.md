@@ -85,7 +85,7 @@ flowchart LR
 - [x] The shaders and a first path on the screen of a test (a texture that is read back). Golden images: within 1 of 255 of the reference for area, in the float target. The samples have their own budget: write down the pattern, and the mean and the worst error.
 - [x] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
 - [x] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
-- [ ] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
+- [x] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
 - [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
 - [x] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
 - [ ] Scenes: a dashboard, a list that scrolls with a clip, icons, a large map, thousands of moving shapes. They stay in the repository as code or small files, and every later plan measures with them. Text joins them in plan 6.
@@ -170,6 +170,29 @@ One formula draws all shapes: a rounded rectangle, without a smaller one in it, 
 - **The instances** stay in memory of the CPU, and each frame copies the ones that it draws, 16 bytes per tile.
 - A path much larger than the view has tiles for the view and a quarter of its size on each side.
 - **Limits:** every list of a frame fits into the largest buffer that a shader can read. What comes after is not drawn.
+
+### The atlas
+
+`TileCache` decides which tiles have a slot, and `AtlasStore` owns the texture: 1 byte per pixel, 4096 pixels wide, 1 to 16 MB.
+
+- **It keeps tiles, not small paths.** The plan wanted finished coverage for paths below about 100 pixels. What costs time is not the size of a path but the edges of a tile, so each tile decides for itself: the ones that may overlap, or that have at least 2 edges. A large path has cheap tiles and expensive ones.
+- **A compute shader fills it** in a submission of the renderer, from the edges, with the same code as the shader for the pixels. A path gets its slots in the second frame that draws it, so what changes in every frame never does this work.
+- **Where a clip cuts pixels**, the tiles of the shape use their edges, which are always there.
+- **A full atlas starts again** with another texture, if a larger one is possible, or if a quarter of its slots belongs to tiles that nobody draws any more, but not more than once in 60 frames. What has no slot uses its edges.
+- **The coverage has 8 bits**, so a pixel of a kept tile differs by up to half a step from the first frame.
+
+Time of the GPU for one frame in milliseconds, the fastest tenth of 800:
+
+| | Dashboard | List | Icons | Map | Moving shapes |
+|---|--:|--:|--:|--:|--:|
+| Without the atlas | 0.460 | 0.246 | 0.554 | 0.877 | 0.490 |
+| Only tiles that may overlap | 0.305 | | 0.295 | 0.691 | 0.423 |
+| Also tiles with 5 edges or more | 0.302 | | 0.279 | 0.681 | 0.426 |
+| With 3 edges or more | 0.299 | | 0.269 | 0.621 | 0.414 |
+| **With 2 edges or more** | 0.295 | 0.231 | 0.266 | 0.594 | 0.410 |
+| All | 0.293 | 0.233 | 0.265 | 0.586 | 0.413 |
+
+The missing numbers were disturbed by other work. The depth is worth more than the atlas: without it, `Dashboard` takes 0.523 and `List` 0.654.
 
 ## The gate
 

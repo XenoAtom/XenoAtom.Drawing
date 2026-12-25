@@ -132,6 +132,7 @@ public sealed class ClipRenderingTests
         using var target = new GpuTarget(Width, Height);
         using var targetWithDepth = new GpuTarget(Width, Height, hasDepth: true, depthFormat: format);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rendererWithDepth = new VulkanRenderer(GpuTarget.Device);
         var random = new RandomNumbers(3);
         for (var i = 0; i < 20; i++)
         {
@@ -170,7 +171,7 @@ public sealed class ClipRenderingTests
             }
             var background = new RgbaFloat(0.2f, 0.4f, 0.6f, 1);
             var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), background);
-            Compare(targetWithDepth.Draw(commands => renderer.Render(commands, targetWithDepth.Framebuffer, recorder, default), background), expected, 0.0001);
+            Compare(targetWithDepth.Draw(commands => rendererWithDepth.Render(commands, targetWithDepth.Framebuffer, recorder, default), background), expected, 0.0001);
         }
 
         PointF64 Next() => new(random.Next(-20, Width + 20), random.Next(-20, Height + 20));

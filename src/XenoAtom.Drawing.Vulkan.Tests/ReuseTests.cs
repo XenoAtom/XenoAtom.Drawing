@@ -13,6 +13,7 @@ public sealed class ReuseTests
 
     // The buffer has so little place that it changes after a few frames.
     private const int MinCapacity = 1 << 10;
+    private const int MinAtlasCapacity = 1 << 9;
 
     private static readonly GeometryPath[] s_paths = [.. Enumerable.Range(0, 30).Select(CreatePath)];
 
@@ -22,7 +23,7 @@ public sealed class ReuseTests
     public void ManyFrames_AreTheSameAsWithANewRenderer(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var random = new RandomNumbers(1);
         for (var frame = 0; frame < 60; frame++)
         {
@@ -30,19 +31,27 @@ public sealed class ReuseTests
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
             CheckSame(DrawAlone(target, picture), pixels, $"Frame {frame}");
         }
+        Assert.AreNotEqual(0, renderer.AtlasCount);
     }
 
     [TestMethod]
-    public void RecordingSubmittedLate_ReadsItsOwnData()
+    [DataRow(1)]
+    [DataRow(3)]
+    public void RecordingSubmittedLate_ReadsItsOwnData(int framesOfAPicture)
     {
+        // No shape comes back later, so the buffers and the textures keep their sizes and take turns, but not the ones that a recording waits
+        // for. The coverage of a picture is in the atlas from its second frame on.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var random = new RandomNumbers(2);
         var waiting = new List<(CommandBuffer Commands, Picture Picture)>();
-        for (var frame = 0; frame < 200; frame++)
+        Picture picture = null!;
+        for (var frame = 0; frame < 200 * framesOfAPicture; frame++)
         {
-            // No shape comes back, so the buffers keep their size and take turns, but not the ones that a recording waits for.
-            var picture = CreatePicture(random, frame, isAllNew: true);
+            if (frame % framesOfAPicture == 0)
+            {
+                picture = CreatePicture(random, frame, isAllNew: true);
+            }
             if (frame % 20 == 0)
             {
                 var commands = GpuTarget.Device.CreateCommandBuffer();
@@ -55,11 +64,13 @@ public sealed class ReuseTests
             }
         }
 
+        Assert.AreEqual(framesOfAPicture > 1, renderer.AtlasCount > 0);
+
         // In another order, and twice.
         waiting.Reverse();
-        foreach (var (commands, picture) in (ReadOnlySpan<(CommandBuffer, Picture)>)[.. waiting, .. waiting])
+        foreach (var (commands, latePicture) in (ReadOnlySpan<(CommandBuffer, Picture)>)[.. waiting, .. waiting])
         {
-            CheckSame(DrawAlone(target, picture), target.Submit<Vector4>(commands), "Late");
+            CheckSame(DrawAlone(target, latePicture), target.Submit<Vector4>(commands), "Late");
         }
         waiting.ForEach(item => item.Commands.Dispose());
     }
@@ -68,7 +79,7 @@ public sealed class ReuseTests
     public void DroppedRecording_LeavesItsData()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         using var dropped = GpuTarget.Device.CreateCommandBuffer();
         var random = new RandomNumbers(3);
         for (var frame = 0; frame < 30; frame++)
@@ -91,6 +102,31 @@ public sealed class ReuseTests
             target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, picture, default));
         }
         CheckSame(target.Submit<Vector4>(target.Commands), DrawAlone(target, picture), "Picture");
+    }
+
+    [TestMethod]
+    public void TilesOfTheAtlas_HaveTheCoverageOfTheirEdges()
+    {
+        // The first frame computes the coverage, the second one keeps it, and the third one reads it.
+        using var target = new GpuTarget(Width, Height);
+        for (var i = 0; i < s_paths.Length; i++)
+        {
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            var recorder = new PictureRecorder();
+            var fillRule = i % 2 == 0 ? FillRule.NonZero : FillRule.EvenOdd;
+            recorder.Fill(s_paths[i], fillRule, Colors.White, Matrix3x2F64.CreateTranslation(i * 0.13, i * 0.07));
+            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(0, renderer.AtlasCount);
+            for (var frame = 0; frame < 2; frame++)
+            {
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                Assert.AreNotEqual(0, renderer.AtlasCount);
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    Assert.AreEqual(expected[j].X, pixels[j].X, 0.51 / 255, $"Path {i}, frame {frame}, pixel {j % Width}, {j / Width}");
+                }
+            }
+        }
     }
 
     [TestMethod]
@@ -123,7 +159,7 @@ public sealed class ReuseTests
     {
         // After some frames, the lists have their sizes, also when all tiles are new in each frame.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var recorder = new PictureRecorder();
         var commands = target.Commands;
         long allocated = 0;
@@ -184,11 +220,14 @@ public sealed class ReuseTests
         return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
     }
 
+    // The coverage of tiles that come back has 8 bits, and a pixel can have several of them.
     private static void CheckSame(Vector4[] expected, Vector4[] actual, string message)
     {
         for (var i = 0; i < expected.Length; i++)
         {
-            Assert.AreEqual(expected[i], actual[i], $"{message}, pixel {i % Width}, {i / Width}");
+            var difference = Vector4.Abs(expected[i] - actual[i]);
+            var error = Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
+            Assert.IsLessThanOrEqualTo(1.5 / 255, error, $"{message}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
         }
     }
 

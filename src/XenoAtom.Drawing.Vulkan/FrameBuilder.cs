@@ -143,8 +143,8 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
-            ref readonly var tiles = ref stroke is null ? ref _cache.GetTiles(path, command.FillRule, placement) : ref _cache.GetTiles(path, stroke.GetValueOrDefault(), placement);
-            AddTiles(tiles, placement, command.Color, clip);
+            ref var tiles = ref stroke is null ? ref _cache.GetTiles(path, command.FillRule, placement) : ref _cache.GetTiles(path, stroke.GetValueOrDefault(), placement);
+            AddTiles(ref tiles, placement, command.Color, clip);
         }
     }
 
@@ -156,7 +156,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var placement = new TilePlacement(bounds, stroke, transform, _clips[clip].Pixels);
         if (!placement.Visible.IsEmpty)
         {
-            AddTiles(_cache.GetTiles(content, command, bounds, placement), placement, command.Color, clip);
+            AddTiles(ref _cache.GetTiles(content, command, bounds, placement), placement, command.Color, clip);
         }
     }
 
@@ -223,27 +223,29 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         }
     }
 
-    private void AddTiles(in CachedTiles tiles, in TilePlacement placement, Color color, int clip)
+    private void AddTiles(ref CachedTiles tiles, in TilePlacement placement, Color color, int clip)
     {
-        var instances = _cache.GetInstances(tiles);
-        if (instances.IsEmpty || instances.Length > _maxInstances - Math.Max(Instances.Count, Solids.Count))
+        var count = tiles.SolidCount + tiles.TileCount;
+        if (count == 0 || count > _maxInstances - Math.Max(Instances.Count, Solids.Count))
         {
             return;
         }
 
         var origin = new Point32(tiles.Origin.X + placement.X, tiles.Origin.Y + placement.Y);
         var draw = AddDraw(color, origin, clip);
-        foreach (ref readonly var instance in instances[..tiles.SolidCount])
+        foreach (ref readonly var instance in _cache.GetSolids(tiles))
         {
             AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, color, clip);
         }
 
-        instances = instances[tiles.SolidCount..];
-        var count = Instances.Count;
+        // The atlas only has whole pixels.
+        var visible = _clips[clip].Pixels;
+        var region = tiles.Region.Offset(new(placement.X, placement.Y));
+        var instances = _cache.GetInstances(ref tiles, canUseAtlas: _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
+        count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
         var result = Instances.AsSpan()[count..];
-        var visible = _clips[clip].Pixels;
-        if (visible.Contains(tiles.Region.Offset(new(placement.X, placement.Y))))
+        if (visible.Contains(region))
         {
             GpuInstance.PlaceAll(instances, result, tiles.FirstEdge, draw);
         }

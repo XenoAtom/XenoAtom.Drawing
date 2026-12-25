@@ -4,7 +4,6 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using XenoAtom.Collections;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -60,7 +59,7 @@ internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDispo
                     _commands.CopyBuffer(_page.Buffer, (uint)copy.From * s_edgeSize, page.Buffer, (uint)copy.To * s_edgeSize, (uint)copy.Count * s_edgeSize);
                 }
                 _commands.End();
-                _page.AddReader(_commands.CurrentRecording);
+                _page.Readers.Add(_commands.CurrentRecording);
                 _device.Submit(_commands);
             }
             catch
@@ -82,7 +81,7 @@ internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDispo
     public void Upload(int first, ReadOnlySpan<TileEdge> edges) => _device.UpdateBuffer(_page.Buffer, (uint)first * s_edgeSize, edges);
 
     /// <summary>Says that a recording reads the buffer.</summary>
-    public void AddReader(RecordingToken recording) => _page.AddReader(recording);
+    public void AddReader(RecordingToken recording) => _page.Readers.Add(recording);
 
     /// <inheritdoc />
     public void Dispose()
@@ -103,7 +102,7 @@ internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDispo
         for (var i = _freePages.Count - 1; i >= 0; i--)
         {
             var page = _freePages[i];
-            if (result is null && page.Capacity == capacity && !page.HasReaders)
+            if (result is null && page.Capacity == capacity && !page.Readers.HasAny())
             {
                 result = page;
                 _freePages.RemoveAt(i);
@@ -119,42 +118,10 @@ internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDispo
 
     private sealed class Page(GraphicsDevice device, int capacity)
     {
-        private UnsafeList<RecordingToken> _readers = new();
+        public ReaderList Readers = new();
 
         public readonly DeviceBuffer Buffer = device.CreateBuffer(new BufferDescription((uint)capacity * s_edgeSize, BufferUsage.StructuredBufferReadOnly));
 
         public readonly int Capacity = capacity;
-
-        public bool HasReaders
-        {
-            get
-            {
-                RemoveReleasedReaders();
-                return _readers.Count > 0;
-            }
-        }
-
-        public void AddReader(RecordingToken recording)
-        {
-            if (_readers.Count == 0 || _readers[_readers.Count - 1] != recording)
-            {
-                RemoveReleasedReaders();
-                _readers.Add(recording);
-            }
-        }
-
-        private void RemoveReleasedReaders()
-        {
-            var count = 0;
-            var readers = _readers.AsSpan();
-            foreach (var reader in readers)
-            {
-                if (!reader.IsReleased)
-                {
-                    readers[count++] = reader;
-                }
-            }
-            _readers.UnsafeSetCount(count);
-        }
     }
 }

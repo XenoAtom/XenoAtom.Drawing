@@ -45,7 +45,7 @@ void main()
         {
             size = ivec2(instance.Data & 0xFFFFu, instance.Data >> 16);
         }
-        else if (((instance.Data >> 24) & FlagBox) != 0)
+        else if (kind == KindAtlas || ((instance.Data >> 24) & FlagBox) != 0)
         {
             first = ivec2(instance.Data & 0xFu, (instance.Data >> 4) & 0xFu);
             size = ivec2((instance.Data >> 8) & 0xFu, (instance.Data >> 12) & 0xFu) + 1 - first;

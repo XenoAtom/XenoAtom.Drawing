@@ -6,6 +6,7 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 public sealed class TileCacheTests
 {
     private static readonly Rect32 s_view = new(0, 0, 1000, 800);
+    private static readonly Matrix3x2F64 s_scale = Matrix3x2F64.CreateScale(1.5);
 
     private readonly TileCache _cache = new(new());
 
@@ -176,6 +177,85 @@ public sealed class TileCacheTests
         Assert.AreEqual(1, _cache.Count);
     }
 
+    [TestMethod]
+    public void TilesOfTheSecondFrame_GetSlots()
+    {
+        _cache.ResetAtlas(100);
+        var path = CreatePath(1);
+        Assert.IsEmpty(DrawWithAtlas(path));
+        var first = DrawWithAtlas(path);
+        Assert.IsNotEmpty(first);
+        Assert.HasCount(_cache.AtlasCount, first);
+        Assert.HasCount(_cache.AtlasCount, first.Distinct());
+        Assert.AreEqual(_cache.AtlasCount, _cache.NewAtlasTiles.Length);
+        _cache.OnAtlasWritten();
+
+        // They keep them, also when their edges move, and another shape gets others.
+        Assert.AreSequenceEqual(first, DrawWithAtlas(path));
+        Draw(CreatePath(3), Matrix3x2F64.Identity, out _);
+        DrawWithAtlas(path);
+        _cache.BeginFrame();
+        _cache.Compact(int.MaxValue);
+        Assert.AreSequenceEqual(first, DrawWithAtlas(path, isNewFrame: false));
+        Assert.AreEqual(0, _cache.NewAtlasTiles.Length);
+        DrawWithAtlas(CreatePath(2));
+        var second = DrawWithAtlas(CreatePath(2), s_scale);
+        Assert.IsEmpty(second);
+        var other = CreatePath(4);
+        DrawWithAtlas(other);
+        second = DrawWithAtlas(other);
+        Assert.IsNotEmpty(second);
+        Assert.IsEmpty(first.Intersect(second));
+    }
+
+    [TestMethod]
+    public void FullAtlas_StartsAgain()
+    {
+        var paths = Enumerable.Range(0, 20).Select(CreatePath).ToArray();
+        _cache.ResetAtlas(60);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            _cache.BeginFrame();
+            foreach (var path in paths)
+            {
+                DrawWithAtlas(path, isNewFrame: false);
+            }
+            Assert.AreEqual(frame > 0, _cache.IsAtlasFull);
+        }
+        _cache.OnAtlasWritten();
+        _cache.BeginFrame();
+        Assert.IsInRange(1, 60, _cache.AtlasCount);
+        Assert.AreEqual(_cache.AtlasCount, _cache.AtlasInUse);
+        Assert.IsGreaterThan(60, _cache.AtlasDemand);
+
+        var demand = _cache.AtlasDemand;
+        _cache.ResetAtlas(demand);
+        foreach (var path in paths)
+        {
+            Assert.IsNotEmpty(DrawWithAtlas(path, isNewFrame: false));
+        }
+        Assert.IsFalse(_cache.IsAtlasFull);
+        Assert.AreEqual(demand, _cache.AtlasCount);
+        Assert.AreEqual(demand, _cache.NewAtlasTiles.Length);
+        _cache.BeginFrame();
+        _cache.BeginFrame();
+        Assert.AreEqual(0, _cache.AtlasInUse);
+    }
+
+    // Draws a path, and gets the slots of its tiles.
+    private uint[] DrawWithAtlas(GeometryPath path, Matrix3x2F64? matrix = null, bool isNewFrame = true)
+    {
+        if (isNewFrame)
+        {
+            _cache.BeginFrame();
+        }
+        ref var tiles = ref _cache.GetTiles(path, FillRule.NonZero, new TilePlacement(path.Bounds, null, matrix ?? Matrix3x2F64.Identity, s_view));
+        _cache.OnUploaded();
+        var instances = _cache.GetInstances(ref tiles, canUseAtlas: true).ToArray();
+        Assert.HasCount(tiles.TileCount, instances);
+        return [.. instances.Where(instance => instance.Draw >> 24 == (uint)GpuInstanceKind.Atlas).Select(instance => instance.Data >> 16)];
+    }
+
     // Draws a path, and describes its tiles without the places of its data.
     private string Draw(GeometryPath path, in Matrix3x2F64 matrix, out Point32 origin, FillRule fillRule = FillRule.NonZero, Stroke? stroke = null, bool isNewFrame = true)
     {
@@ -184,16 +264,17 @@ public sealed class TileCacheTests
             _cache.BeginFrame();
         }
         var placement = new TilePlacement(path.Bounds, stroke, matrix, s_view);
-        var tiles = stroke is null ? _cache.GetTiles(path, fillRule, placement) : _cache.GetTiles(path, stroke.Value, placement);
+        ref var tiles = ref stroke is null ? ref _cache.GetTiles(path, fillRule, placement) : ref _cache.GetTiles(path, stroke.Value, placement);
         _edges.AddRange(_cache.NewEdges);
         _cache.OnUploaded();
         origin = new(tiles.Origin.X + placement.X, tiles.Origin.Y + placement.Y);
 
-        var instances = _cache.GetInstances(tiles).ToArray();
+        var instances = (GpuInstance[])[.. _cache.GetSolids(tiles), .. _cache.GetInstances(ref tiles, canUseAtlas: false)];
         Assert.IsNotEmpty(instances);
+        var firstEdge = tiles.FirstEdge;
         return string.Join('\n', instances.Select(instance =>
         {
-            var edges = _edges.Skip(tiles.FirstEdge + (int)instance.First).Take((int)(instance.Data >> 16) & 0xFF);
+            var edges = _edges.Skip(firstEdge + (int)instance.First).Take((int)(instance.Data >> 16) & 0xFF);
             var isSolid = instance.Draw >> 24 == (uint)GpuInstanceKind.Solid;
             return $"{instance.Place:X} {instance.Data:X} {instance.Draw:X} {(isSolid ? "" : string.Join(' ', edges.Select(edge => $"{edge.X0},{edge.Y0},{edge.X1},{edge.Y1}")))}";
         }));

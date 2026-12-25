@@ -7,8 +7,12 @@ const uint None = 0xFFFFFFFFu;
 const uint KindSolid = 0;       // A rectangle of whole pixels that is completely inside
 const uint KindEdges = 1;       // A tile with its edges
 const uint KindCoverage = 2;    // A tile with 256 bytes
-const uint KindShape = 3;       // A formula, in a rectangle of whole pixels
-const uint KindTurnedShape = 4; // A formula whose sides are not horizontal and vertical
+const uint KindAtlas = 3;       // A tile whose coverage is in the atlas
+const uint KindShape = 4;       // A formula, in a rectangle of whole pixels
+const uint KindTurnedShape = 5; // A formula whose sides are not horizontal and vertical
+
+// How many tiles the atlas has in a row.
+const uint AtlasColumns = 256;
 
 // The flags of a tile.
 const uint FlagMayOverlap = 1;
@@ -18,7 +22,8 @@ const uint FlagBox = 4; // The winding number is 0, and in its place are the pix
 struct Instance
 {
     uint Place; // The upper left corner in pixels from the origin of the draw: x, and y in the upper 16 bits
-    uint Data;  // The size of a rectangle, or of a tile the winding number or the box (16 bits), the number of edges (8) and the flags (8)
+    uint Data;  // The size of a rectangle, or of a tile the winding number or the box (16 bits), the number of edges (8) and the flags (8).
+                // In the atlas, the box and the slot (16 bits each)
     uint First; // The first edge, or the shape
     uint Draw;  // The draw (24 bits) and the kind (8)
 };

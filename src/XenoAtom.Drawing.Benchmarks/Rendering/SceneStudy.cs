@@ -195,7 +195,7 @@ internal static class SceneStudy
             var tiles = instances.Where(instance => instance.Draw >> 24 == (uint)GpuInstanceKind.Edges).ToArray();
             var counts = tiles.Select(tile => (int)(tile.Data >> 16) & 0xFF).Order().ToArray();
             double Share(long pixels) => pixels / (double)(Scene.Width * Scene.Height);
-            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {instances.Count(instance => instance.Draw >> 24 == 0)} | {instances.Count(instance => instance.Draw >> 24 >= 3)} | {tiles.Length} | {tiles.Count(tile => (tile.Data >> 24 & 1) != 0) * 100.0 / tiles.Length:F0} % | {counts.Average():F1} | {counts[counts.Length * 9 / 10]} | {Share(tiles.Length * 256L):F2} | {Share(counts.Sum() * 256L):F1} |"));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {instances.Count(instance => instance.Draw >> 24 == 0)} | {instances.Count(instance => instance.Draw >> 24 >= (uint)GpuInstanceKind.Shape)} | {tiles.Length} | {tiles.Count(tile => (tile.Data >> 24 & 1) != 0) * 100.0 / tiles.Length:F0} % | {counts.Average():F1} | {counts[counts.Length * 9 / 10]} | {Share(tiles.Length * 256L):F2} | {Share(counts.Sum() * 256L):F1} |"));
         }
     }
 
@@ -205,11 +205,13 @@ internal static class SceneStudy
         return SkiaSceneRenderer.IsSupported ? [.. result, new SkiaSceneRenderer(0), new SkiaSceneRenderer(4), new SkiaSceneRenderer(1)] : result;
     }
 
-    // Each renderer draws a block of frames without waiting for the GPU in between, so that its clock stays high, and what counts is the slower
-    // one of both processors. The blocks take turns, so that the other work of the computer is the same for all.
+    // Each renderer draws a block of frames without waiting for the GPU in between, so what counts is the slower one of both processors. The
+    // blocks take turns, so that the other work of the computer is the same for all. Before each block, some frames that do not count raise the
+    // clock of the GPU, which is low after a renderer that mostly needs the CPU.
     private static string[] Measure((Scene Scene, SceneRenderer Renderer)[] items, FrameKind kind)
     {
         const int warmUp = 2;
+        const double minTimeBefore = 0.015;
         var (blocks, frames) = kind == FrameKind.First ? (5, 6) : (8, 20);
         var pictures = new object[items.Length];
         var submitTimes = new List<double>[items.Length];
@@ -234,8 +236,18 @@ internal static class SceneStudy
                     newPictures[frame] = renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
                 }
 
-                var submitTime = 0L;
                 var start = Stopwatch.GetTimestamp();
+                while (Stopwatch.GetElapsedTime(start).TotalSeconds < minTimeBefore)
+                {
+                    for (var frame = 0; frame < 5; frame++)
+                    {
+                        renderer.Submit(pictures[i], Matrix3x2F64.Identity);
+                    }
+                    renderer.Wait();
+                }
+
+                var submitTime = 0L;
+                start = Stopwatch.GetTimestamp();
                 for (var frame = 0; frame < frames; frame++)
                 {
                     var frameStart = Stopwatch.GetTimestamp();

@@ -47,7 +47,9 @@ internal static class CoverageStudy
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
+            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+        using var atlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled)); // Not used
         using var pipeline = device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone,
             PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], [vertexShader, fragmentShader]), layout, framebuffer.OutputDescription)
@@ -95,12 +97,12 @@ internal static class CoverageStudy
             commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / Width, 2f / Height, 0, 0));
             if (isStatic)
             {
-                commands.SetGraphicsResources(0, instances, draws, clips, shapes, edges);
+                commands.SetGraphicsResources(0, instances, draws, clips, shapes, edges, atlas);
             }
             else
             {
                 commands.SetGraphicsResources(0, commands.WriteTransient(frame.Instances.AsSpan()), commands.WriteTransient(frame.Draws.AsSpan()),
-                    commands.WriteTransient(frame.Clips.AsSpan()), shapes, commands.WriteTransient(cache.NewEdges));
+                    commands.WriteTransient(frame.Clips.AsSpan()), shapes, commands.WriteTransient(cache.NewEdges), atlas);
             }
             commands.Draw(4, (uint)frame.Instances.Count, 0, 0);
             commands.WriteTimestamp(queries, 1, GraphicsPipelineStage.BottomOfPipe);
