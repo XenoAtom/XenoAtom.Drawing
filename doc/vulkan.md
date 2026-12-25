@@ -45,6 +45,8 @@ The renderer cuts each path and each stroke into tiles of 16 × 16 pixels, and k
 
 Another scale, another rotation, another stroke, or another path object with the same points gives new tiles.
 
+Glyphs have tiles too, one set for each glyph of a font. They are found again by the `GlyphSource` object, the number of the glyph, its size on the screen and its place within a pixel. The renderer does not keep a font alive.
+
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
 The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
@@ -90,7 +92,7 @@ Two shapes that share an edge are blended one after the other, as in every rende
 Nothing throws because of the content of a picture. [What draws nothing](drawing.md#what-draws-nothing) is the same for all renderers. This one has four limits of its own:
 
 - What does not fit into the largest buffer that a shader of the device can read is not drawn, and the rest of the picture is. Each device has at least 128 MB, which is enough for 4 million shapes or 8 million tiles in a frame.
-- A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. The ones that nobody sees count too.
+- A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips with round corners, or with a transform that turns them, is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely between the corners of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A frame with more than 65,534 shapes and a depth of 16 bits, or with more than 8 million shapes and another depth, is drawn without the help of the depth.
 

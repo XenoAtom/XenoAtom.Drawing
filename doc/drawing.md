@@ -25,11 +25,30 @@ There is no current color, no current matrix, and nothing to save and to restore
 | Ellipse in a rectangle | `FillEllipse` | `StrokeEllipse` |
 | Line | | `StrokeLine` |
 | Any path | `Fill` | `Stroke` |
+| Glyphs of a text | `DrawGlyphs` | |
 
 - A `Paint` is what fills a shape: a color, or a [gradient](paints.md). A `Color`, a `ColorRgba8` and a gradient become one by themselves.
 - A matrix applies to the shape, to its outline **and** to its paint: a stroke of 2 with a scale of 3 is 6 pixels wide, and a gradient stays where it is on the shape.
 - `Fill` takes a `FillRule` for a path that crosses itself. Without one, it is `NonZero`.
 - A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such, so it does not matter how you made it.
+
+## Text
+
+`DrawGlyphs` draws a [`GlyphRun`](glyphs.md): the glyphs of a font at their places. `XenoAtom.Drawing.Text` makes them from a string, and [its page](text.md) shows how.
+
+```csharp
+foreach (var run in layout.Runs)
+{
+    if (run.Glyphs is { } glyphs)
+    {
+        recorder.DrawGlyphs(glyphs, run.Style.Color, Matrix3x2F64.CreateTranslation(20, 40));
+    }
+}
+```
+
+- A gradient goes over the whole run, not over each glyph.
+- The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
+- Glyphs with a picture of their own, such as emoji, are not drawn yet.
 
 ## Clips
 

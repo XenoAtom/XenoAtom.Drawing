@@ -29,6 +29,9 @@ internal enum PictureCommandKind
 
     /// <summary>Another <see cref="XenoAtom.Drawing.Picture"/>, which has neither a color nor a stroke.</summary>
     Picture,
+
+    /// <summary>A <see cref="GlyphRun"/>, which has no stroke.</summary>
+    Glyphs,
 }
 
 /// <summary>One call of a recorder.</summary>

@@ -116,6 +116,15 @@ internal sealed class TileBatch
         return Add(new() { Shape = _shapes.Count - 1, Stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke), Matrix = matrix, View = view }, 8);
     }
 
+    /// <summary>Adds the outline of a glyph.</summary>
+    /// <param name="source">What gives the outline.</param>
+    /// <param name="glyph">The number of the glyph.</param>
+    /// <param name="matrix">Moves the outline to pixels.</param>
+    /// <param name="view">The pixels that get tiles.</param>
+    /// <returns>The index of its result.</returns>
+    public int Add(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, Rect32 view)
+        => Add(new() { Glyphs = source, Glyph = glyph, Matrix = matrix, View = view }, 40);
+
     private int Add(in Job job, int pointCount)
     {
         if (_chunks.Count == 0 || _costOfChunk >= CostPerChunk)
@@ -215,9 +224,13 @@ internal sealed class TileBatch
     /// <summary>What to do, and where the result is.</summary>
     private struct Job
     {
-        /// <summary>The path, or null for a <see cref="TileBatch.Shape"/>.</summary>
+        /// <summary>The path, or null for a glyph or a <see cref="TileBatch.Shape"/>.</summary>
         public GeometryPath? Path;
 
+        /// <summary>What has the glyph, or null for a path or a shape.</summary>
+        public GlyphSource? Glyphs;
+
+        public uint Glyph;
         public int Shape;
         public FillRule FillRule;
         public Stroke? Stroke;
@@ -336,9 +349,15 @@ internal sealed class TileBatch
                     : _tiler.TryAdd(path, job.FillRule, job.Matrix, job.View, Tiles, out origin);
             }
 
+            _path.Clear();
+            if (job.Glyphs is { } glyphs)
+            {
+                glyphs.TryGetOutline(job.Glyph, _path);
+                return _tiler.TryAdd(_path, job.Matrix, job.View, Tiles, out origin);
+            }
+
             ref readonly var shape = ref batch._shapes.UnsafeGetRefAt(job.Shape);
             var bounds = shape.Rect.Rect;
-            _path.Clear();
             switch (shape.Kind)
             {
                 case PictureCommandKind.Line:

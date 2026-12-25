@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>Turns the commands of a picture into what the shaders read. It knows no object of the GPU.</summary>
 /// <param name="cache">What makes the tiles and keeps them.</param>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer. What does not fit is not drawn.</param>
-internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize)
+internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBuilder.MinBufferSize)
 {
     /// <summary>What every device offers at least for <c>maxBufferSize</c>.</summary>
     public const uint MinBufferSize = 1 << 27;
@@ -142,6 +142,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
                     {
                         Add(picture.Content, transform, clip);
                     }
+                    break;
+                case PictureCommandKind.Glyphs:
+                    AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
                     break;
                 default:
                     AddShape(content, command, transform, clip);
@@ -275,7 +278,11 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
         var draw = AddDraw(content, command, transform, isReady ? cached.Origin + place : default, clip);
-        var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count };
+        AddTilesOrWait(new() { Index = index, Place = place, IsOpaque = content.IsOpaque(command), Clip = clip, Draw = draw, InstanceCount = Instances.Count }, isReady);
+    }
+
+    private void AddTilesOrWait(in WaitingTiles tiles, bool isReady)
+    {
         if (isReady)
         {
             AddTiles(tiles);

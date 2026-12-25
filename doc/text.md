@@ -17,19 +17,20 @@ TextLayout layout = builder
 var size = new SizeF64(layout.Width, layout.Height);
 ```
 
-A layout has all that is needed to draw it. Its places start at the top left corner of the text.
+A layout has all that is needed to draw it. Its places start at the top left corner of the text. With a [`PictureRecorder`](drawing.md) of `XenoAtom.Drawing`:
 
 ```csharp
+var place = Matrix3x2F64.CreateTranslation(20, 40);
 foreach (var run in layout.Runs)
 {
     if (run.Glyphs is { } glyphs)
     {
-        // Draw the GlyphRun with run.Style.Color.
+        recorder.DrawGlyphs(glyphs, run.Style.Color, place);
     }
 }
 foreach (var decoration in layout.Decorations)
 {
-    // Fill decoration.Bounds with decoration.Color.
+    recorder.FillRect(decoration.Bounds, decoration.Color, place);
 }
 ```
 

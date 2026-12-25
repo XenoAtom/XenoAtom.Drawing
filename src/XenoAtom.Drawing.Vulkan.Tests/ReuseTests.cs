@@ -16,6 +16,7 @@ public sealed class ReuseTests
     private const int MinAtlasCapacity = 1 << 9;
 
     private static readonly GeometryPath[] s_paths = [.. Enumerable.Range(0, 30).Select(CreatePath)];
+    private static readonly InventedFont s_font = s_paths.Index().Aggregate(new InventedFont(), (font, item) => font.Add((uint)item.Index, item.Item));
 
     [TestMethod]
     [DataRow(false)]
@@ -225,6 +226,7 @@ public sealed class ReuseTests
         using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
         var recorder = new PictureRecorder();
         var gradient = new LinearGradient(new(0, 0), new(100, 50), Colors.Red, Colors.Blue);
+        var glyphs = new GlyphRun(s_font, 500, [.. Enumerable.Range(0, s_paths.Length).Select(i => (uint)i)], [.. Enumerable.Range(0, s_paths.Length).Select(i => new PointF64(i * 4.3, 90))]);
         var commands = target.Commands;
 
         // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
@@ -252,6 +254,7 @@ public sealed class ReuseTests
                     recorder.FillRect(new(i, i, i + 20, i + 20), Colors.White, matrix);
                     recorder.Fill(s_paths[i], gradient, matrix);
                 }
+                recorder.DrawGlyphs(glyphs, Colors.Black, matrix);
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);
                 commands.End();
@@ -287,7 +290,12 @@ public sealed class ReuseTests
             var matrix = Matrix3x2F64.CreateScale(isAllNew ? 0.5 + frame * 0.001 : i % 4 == 0 ? 0.5 + frame * 0.02 : 0.5)
                          * Matrix3x2F64.CreateTranslation(Math.Floor(random.Next(-20, Width)) + (i % 2) * 0.25, Math.Floor(random.Next(-20, Height)));
             var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), i % 3 == 0 ? 1 : 0.5f);
-            if (i % 3 == 1)
+            if (i == 7)
+            {
+                var glyph = (uint)random.NextInt(s_paths.Length);
+                recorder.DrawGlyphs(new(s_font, 1000, [glyph, glyph], [new(0, 100), new(isAllNew ? 10.5 : 10, 100)]), color, matrix);
+            }
+            else if (i % 3 == 1)
             {
                 recorder.Stroke(path, new Stroke(3) { Dashes = i == 4 ? [10, 5] : [] }, color, matrix);
             }

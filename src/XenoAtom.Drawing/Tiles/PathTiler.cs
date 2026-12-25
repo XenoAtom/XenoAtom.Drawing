@@ -57,6 +57,24 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         return _builder.End(fillRule, isConvex, result);
     }
 
+    /// <summary>Makes the tiles of an outline that is still in its builder, and of which nobody knows the bounds.</summary>
+    /// <param name="outline">The outline, which is filled with the rule <see cref="FillRule.NonZero"/>.</param>
+    /// <param name="matrix">Moves its points to pixels.</param>
+    /// <param name="view">The pixels that get tiles, as far as the limit of a <see cref="TileBuilder"/> goes.</param>
+    /// <param name="result">What gets the tiles.</param>
+    /// <param name="origin">The upper left corner of the view.</param>
+    /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
+    public bool TryAdd(PathBuilder outline, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    {
+        if (!TryBegin(view, view, out origin, out var toUnits, out var unitView, out var isTooLarge, isOutsidePossible: true))
+        {
+            return !isTooLarge;
+        }
+        var sink = new Sink(_builder);
+        PathFlattener.Flatten(outline, matrix * toUnits, Tolerance, unitView, ref sink);
+        return _builder.End(FillRule.NonZero, isConvex: false, result);
+    }
+
     /// <summary>Makes the tiles of a stroke.</summary>
     /// <param name="path">The path.</param>
     /// <param name="stroke">How to draw its outline.</param>
@@ -108,7 +126,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     public static RectF64 GetStrokeBounds(RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix)
         => matrix.TransformBounds(bounds.Inflate(stroke.GetReach(hasCorners: true))).Inflate(2 * PathFlattener.DefaultTolerance);
 
-    private bool TryBegin(RectF64 bounds, Rect32 view, out Point32 origin, out Matrix3x2F64 toUnits, out RectF64 unitView, out bool isTooLarge)
+    private bool TryBegin(RectF64 bounds, Rect32 view, out Point32 origin, out Matrix3x2F64 toUnits, out RectF64 unitView, out bool isTooLarge, bool isOutsidePossible = false)
     {
         (origin, toUnits, unitView, isTooLarge) = (default, default, default, false);
         if (!bounds.IsFinite)
@@ -132,7 +150,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
 
         origin = pixels.TopLeft;
         var grid = new RectF64(origin.X, origin.Y, origin.X + (double)(columns * size), origin.Y + (double)(rows * size));
-        var isClipped = !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
+        var isClipped = isOutsidePossible || !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
         const double scale = TileBuilder.UnitsPerPixel;
         toUnits = new(scale, 0, 0, scale, -scale * origin.X, -scale * origin.Y);
         unitView = isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : s_everything;
