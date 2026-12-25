@@ -120,15 +120,24 @@ Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, wh
 
 | Outline of a stroke | Time | Skia |
 | :--- | ---: | ---: |
-| A line | 80 ns | 134 ns |
-| A rectangle | 140 ns | 85 ns |
-| A rounded rectangle | 860 ns | 1178 ns |
-| A circle, 100 pixels | 1.40 µs | 1.07 µs |
-| 74 glyphs, 32 pixels | 79 µs | 115 µs |
-| 1000 random cubic curves, 300 pixels | 772 µs | 1188 µs |
-| A chart with 10,000 lines, miter joins | 169 µs | 618 µs |
-| A chart with 10,000 lines, round joins and caps | 231 µs | 960 µs |
-| A circle with dashes | 5.5 µs | 11.8 µs |
+| A line | 79 ns | 134 ns |
+| A rectangle | 145 ns | 85 ns |
+| A rounded rectangle | 851 ns | 1178 ns |
+| A circle, 100 pixels | 1.58 µs | 1.07 µs |
+| 74 glyphs, 32 pixels | 80 µs | 115 µs |
+| 1000 random cubic curves, 300 pixels | 757 µs | 1188 µs |
+| A chart with 10,000 lines, miter joins | 175 µs | 618 µs |
+| A chart with 10,000 lines, round joins and caps | 229 µs | 960 µs |
+| A circle with dashes | 6.2 µs | 11.8 µs |
+
+| Outline of a stroke | Everything | A view of 2000 × 1000 pixels |
+| :--- | ---: | ---: |
+| A chart with 100,000 lines | 3.6 ms | 0.92 ms |
+| The same with dashes | 6.7 ms | 1.1 ms |
+| A map with 40,000 cubic curves | 28 ms | 0.27 ms |
+| The same with dashes | 48 ms | 0.35 ms |
+| A circle, 200,000 pixels | 55 µs | 0.77 µs |
+| The same with dashes | 1370 µs | 3.2 µs |
 
 | Is a point inside | Time | Skia |
 | :--- | ---: | ---: |
