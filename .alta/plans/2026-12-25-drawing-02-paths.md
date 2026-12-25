@@ -80,7 +80,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 
 NativeAOT has no profile of the JIT, so small methods stayed calls in the hot loops. The JIT behaves the same with `DOTNET_TieredPGO=0`. Now the methods that most segments need are always inlined, and what is rare is a method of its own that is not. The machine code showed the calls, and only what helped in a measurement stayed.
 
-**Results on an Apple M4 Pro (ARM64), macOS.** The first column is the JIT with a profile before all changes, which is the goal. The others are before → after:
+**Results on an Apple M4 Pro (ARM64), macOS.** The first column is the JIT with a profile before all changes, which is the goal. The others are before → after. The rows come from several runs, which differ by up to 3 %:
 
 | Case | JIT with a profile, before | JIT without a profile | NativeAOT |
 | :--- | ---: | ---: | ---: |
@@ -91,12 +91,12 @@ NativeAOT has no profile of the JIT, so small methods stayed calls in the hot lo
 | `Stroke Text32` | 95 µs | 103 → 96 µs | 109 → 95 µs |
 | `Stroke Polyline` | 304 µs | 372 → 285 µs | 386 → 276 µs |
 | `Dashes Rect` | 1.23 µs | 1.57 → 1.20 µs | 1.53 → 1.20 µs |
-| `Dashes Circle` | 3.73 µs | 4.41 → 4.18 µs | 4.58 → 4.10 µs |
+| `Dashes Circle` | 3.73 µs | 4.41 → 3.82 µs | 4.58 → 3.73 µs |
 | `View Polyline` | 114 µs | 147 → 109 µs | 154 → 110 µs |
 | `Contains Text32`, 16 points | 56 µs | 71 → 35 µs | 79 → 36 µs |
 | `Contains Polyline`, 16 points | 163 µs | 179 → 127 µs | 169 → 125 µs |
 
-The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 39.2 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests.
+The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 40.7 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests.
 
 **How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths, tiles, colors and files in turns, so that the profile is that of a mix. From the folder `src`:
 
