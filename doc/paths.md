@@ -61,6 +61,7 @@ struct LineCounter : ILineSink
 
 - A sink that is a struct is the fastest: the compiler makes code for it alone.
 - A path that is needed only once can go from the builder to the flattener or the stroker, without `Build`.
+- A curve and its reverse get the same points, also with a `view`. So two shapes with a common edge have no gap there. This includes the arcs of `ArcTo` and of SVG path data.
 - With a `view`, a piece of a curve outside of it can become a single line. A long curve that is partly in the view can get other lines there than without a view, within the same tolerance. The stroker has a view too, see below.
 
 ## Strokes

@@ -30,7 +30,7 @@ public enum SvgOutcome
 /// <summary>What became of a file of the suite.</summary>
 /// <param name="Name">The name, without its extension.</param>
 /// <param name="Outcome">The result.</param>
-/// <param name="Text">What differs, or what the reader does not understand.</param>
+/// <param name="Text">How much differs, see <c>SvgComparison</c>, or what the reader does not understand.</param>
 public sealed record SvgResult(string Name, SvgOutcome Outcome, string Text);
 
 /// <summary>Files of the test suite of resvg, and the pictures that resvg draws of them. <c>Suite/readme.md</c> says which.</summary>
@@ -44,7 +44,7 @@ public static class SvgSuite
     public static List<SvgResult> Run(SvgRenderer render, string? output)
     {
         var folder = Path.Combine(AppContext.BaseDirectory, "Svg", "Suite");
-        var differences = File.ReadLines(Path.Combine(folder, "differences.txt")).Where(line => !line.StartsWith('#')).Select(line => line.Split(": ", 2)).ToDictionary(parts => parts[0], parts => parts[1]);
+        var differences = File.ReadLines(Path.Combine(folder, "differences.txt")).Where(line => !line.StartsWith('#')).Select(line => line.Split(": ", 3)).ToDictionary(parts => parts[0], parts => parts[1]);
         using var archive = ZipFile.OpenRead(Path.Combine(folder, "resvg.zip"));
         var results = new List<SvgResult>();
         var batch = new List<(string Name, Bitmap Expected, Point32 Place)>();
@@ -64,7 +64,8 @@ public static class SvgSuite
             }
             catch (SvgNotSupportedException ex)
             {
-                results.Add(new(name, ex.IsWaiting ? SvgOutcome.Waiting : SvgOutcome.NotSupported, ex.Message));
+                results.Add(differences.ContainsKey(name) ? new(name, SvgOutcome.Different, $"in the list of differences, but not drawn: {ex.Message}")
+                    : new(name, ex.IsWaiting ? SvgOutcome.Waiting : SvgOutcome.NotSupported, ex.Message));
                 continue;
             }
 
@@ -87,15 +88,7 @@ public static class SvgSuite
         }
         Finish();
 
-        for (var i = 0; i < results.Count; i++)
-        {
-            if (differences.Remove(results[i].Name, out var reason))
-            {
-                results[i] = results[i].Outcome == SvgOutcome.Different ? results[i] with { Outcome = SvgOutcome.Explained, Text = reason }
-                    : new(results[i].Name, SvgOutcome.Different, $"It is in the list of differences, but it is {results[i].Outcome}");
-            }
-        }
-        results.AddRange(differences.Keys.Select(name => new SvgResult(name, SvgOutcome.Different, "It is in the list of differences, but not in the suite")));
+        results.AddRange(differences.Keys.Except(results.Select(result => result.Name)).Select(name => new SvgResult(name, SvgOutcome.Different, "in the list of differences, but not in the suite")).ToArray());
         results.Sort((left, right) => string.CompareOrdinal(left.Name, right.Name));
         if (output is not null)
         {
@@ -109,7 +102,9 @@ public static class SvgSuite
             foreach (var (name, expected, place) in batch)
             {
                 var comparison = new SvgComparison(expected, pixels.AsSpan(place.Y * TargetLength + place.X), TargetLength);
-                results.Add(new(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString()));
+                results.Add(!differences.TryGetValue(name, out var numbers) ? new(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString())
+                    : !comparison.IsSame && comparison.IsAs(numbers) ? new(name, SvgOutcome.Explained, comparison.ToString())
+                    : new(name, SvgOutcome.Different, $"{comparison}, but {numbers} in the list of differences"));
                 if (output is not null && !comparison.IsEqual)
                 {
                     comparison.Save(Path.Combine(output, name.Replace('/', '_') + ".png"));

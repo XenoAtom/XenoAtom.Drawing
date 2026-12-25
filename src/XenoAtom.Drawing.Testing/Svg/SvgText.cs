@@ -136,6 +136,10 @@ internal static partial class SvgText
             color = style.CurrentColor;
             return true;
         }
+        if (text[..Math.Max(0, text.IndexOf('('))].ToLowerInvariant() is "hwb" or "lab" or "lch" or "oklab" or "oklch" or "color" or "color-mix" or "light-dark" or "var")
+        {
+            throw new SvgNotSupportedException("a function for colors");
+        }
         var match = Function.Match(text);
         if (!match.Success || match.Length != text.Length)
         {

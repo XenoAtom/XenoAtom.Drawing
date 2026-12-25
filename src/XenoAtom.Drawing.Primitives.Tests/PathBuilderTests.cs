@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
@@ -128,6 +129,41 @@ public sealed class PathBuilderTests
             // Close to half of the ellipse, its center moves a lot when the points are rounded.
             var sensitivity = 1 / Math.Max(1e-4, Math.Abs(Math.Cos(sweep / 2))) / Math.Min(1, Math.Abs(sweep));
             CheckArc(path.Transform(inverse), start, sweep, 1e-10 * sensitivity, $"Round {round}: {radius}, {rotation}, {start}, {sweep}");
+        }
+    }
+
+    [TestMethod]
+    public void AnArcAndItsReverse_HaveTheSamePoints()
+    {
+        // Two shapes with a common edge would have a gap otherwise. SVG path data is where such shapes come from most often.
+        var random = new RandomNumbers(5);
+        for (var round = 0; round < 2000; round++)
+        {
+            // Whole numbers give ends on a vertical or a horizontal line, and pieces whose ends have the same X up to rounding.
+            double size = round % 2 == 0 ? 8 : 1000, degrees = round % 3 == 0 ? random.NextInt(8) * 45 : random.Next(-400, 400);
+            PointF64 Next() => round % 3 == 0 ? new(random.NextInt(5) * size / 4, random.NextInt(5) * size / 4) : new(random.Next(-size, size), random.Next(-size, size));
+            PointF64 start = Next(), end = Next();
+            if (start == end)
+            {
+                continue;
+            }
+            // Some are too small, and grow.
+            var radius = new SizeF64(random.Next(0.2, 2) * size, round % 4 == 0 ? size : random.Next(0.2, 2) * size);
+            bool isLarge = round % 5 < 2, isClockwise = round % 7 < 3;
+
+            var points = Create(start, end, isClockwise);
+            var reverse = Create(end, start, !isClockwise);
+            Array.Reverse(reverse);
+            Assert.IsTrue(points.AsSpan().SequenceEqual(reverse), $"Round {round}: {string.Join(' ', points)} and {string.Join(' ', reverse)}");
+
+            PointF64[] Create(PointF64 from, PointF64 to, bool isClockwise)
+            {
+                var path = new PathBuilder().MoveTo(from).ArcTo(radius, Math.IEEERemainder(degrees, 360) * (Math.PI / 180), isLarge, isClockwise, to).Build();
+                var text = string.Create(CultureInfo.InvariantCulture, $"M{from.X:R} {from.Y:R}A{radius.Width:R} {radius.Height:R} {degrees:R} {(isLarge ? 1 : 0)} {(isClockwise ? 1 : 0)} {to.X:R} {to.Y:R}");
+                var parsed = GeometryPath.Parse(text);
+                Assert.IsTrue(path.Verbs.SequenceEqual(parsed.Verbs) && path.Points.SequenceEqual(parsed.Points), $"Round {round}: {text}");
+                return path.Points.ToArray();
+            }
         }
     }
 

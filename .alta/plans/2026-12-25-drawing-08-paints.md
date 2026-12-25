@@ -488,7 +488,7 @@ If nothing changes, the times are too noisy for this table, so `List` and `Icons
 - **The formula:** the rows of the rectangle are parts of a normal distribution, and a sum of Gauss and Legendre with 7 nodes goes over the rows with corners. Beside a flat corner it goes over the columns. A pixel shows the average of its area, which is one more small blur.
 - **A shadow reaches 3 standard deviations.** What is left there, 0.2 %, is taken from the whole curve, so that no edge can be seen.
 - **An inner shadow** is what the shadow leaves of the color, in a clip with the shape.
-- **The code is only in the pipelines for frames with shadows** (`HasShadows`, a constant).
+- **Shadows have a pipeline of their own**, the one that can draw everything (`BlendWay.Effect`). A menu or a card in nearly every frame has a shadow, and its code must not make the shader of all other shapes larger. Only the edge of a shadow needs it, not its middle.
 
 **Frames without shadows do not pay on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
 
@@ -500,6 +500,29 @@ If nothing changes, the times are too noisy for this table, so `List` and `Icons
 | Map | 4,654,587 → 4,655,427 | 4,293,349 → 4,319,884 |
 | Moving shapes | 9,330,959 → 9,324,817 | 8,610,273 → 8,644,108 |
 | Board | 5,298,653 → 5,302,472 | 4,838,169 → 4,839,410 |
+
+**One small shadow does not make the other shapes slower.** The time of the GPU in ms, as the median of 4 rounds in turns: without a shadow, with one of 200 × 100 pixels and the shader with shadows for all shapes, and with the pipeline of its own.
+
+| | Without | One shader | Own pipeline | No depth: without | One shader | Own pipeline |
+| :--- | --: | --: | --: | --: | --: | --: |
+| Dashboard | 0.252 | 0.270 | 0.264 | 0.328 | 0.370 | 0.342 |
+| List | 0.218 | 0.238 | 0.230 | 0.608 | 0.660 | 0.621 |
+| Icons | 0.253 | 0.269 | 0.264 | 0.276 | 0.304 | 0.286 |
+| Map | 0.610 | 0.654 | 0.619 | 0.737 | 0.806 | 0.753 |
+| Editor | 0.141 | 0.163 | 0.162 | 0.168 | 0.196 | 0.189 |
+| Page | 0.242 | 0.256 | 0.253 | 0.262 | 0.292 | 0.274 |
+
+What is left of the difference is the shadow itself, with its change of the pipeline: 0.01 to 0.02 ms. `Editor` and `Page` with a depth take the same time both ways. All others gain in each round, and a frame without a shadow loses nothing.
+
+**Skia is faster with many shadows on this Mac.** `Shadows` has 48 cards of 330 × 290 with two shadows each, and one of 1,472 × 1,050 pixels with a wide shadow, at 3,072 × 2,048 pixels. It takes 0.83 ms of the GPU in one pass, in three rounds that differ by 0.002. The whole frame, in ms, as the median and the range of its rounds:
+
+| | First | Same | Scroll | Changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 0.92 (0.92-0.94) | 0.90 (0.89-0.91) | 0.89 (0.88-0.89) | 0.87 (0.85-0.89) |
+| Skia Ganesh | 0.30 (0.29-0.35) | 0.25 (0.25-0.27) | 0.25 (0.25-0.27) | 5.66 (5.29-6.59) |
+| Skia Graphite, 4 samples | 0.27 (0.26-0.27) | 0.23 (0.23-0.24) | 0.24 (0.24-0.24) | 0.24 (0.23-0.25) |
+
+Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. Whether other GPUs show the same gap is not known: the next run on Windows measures this scene. If they do, a shadow with four equal corners can keep one corner in the atlas.
 
 ## Not in this plan
 

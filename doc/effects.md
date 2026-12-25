@@ -17,7 +17,7 @@ recorder.FillRoundedRect(card, Colors.White);
 - **A matrix changes the whole shadow**, with its blur and its offset. In a picture that is drawn twice as large, the shadow is twice as soft.
 - **The shadow is also there where the shape hides it.** A card that is transparent needs a [`ClipOut`](drawing.md#clips) around its shadow.
 
-A shadow needs no layer and no texture. Each pixel gets its color from a formula, so a large blur takes hardly longer than a small one. The middle of a shadow that is much larger than its blur has one color, and is as fast as a rectangle.
+A shadow needs no layer and no texture. Each pixel gets its color from a formula, which takes the same time for a large blur and for a small one. The middle of a shadow that is much larger than its blur has one color, and is as fast as a rectangle.
 
 **How exact it is:** a pixel differs from the real blur by less than one step of 255, except for a few beside long and thin corners, where it can be one and a half. A shadow ends at 3 standard deviations, which is 1.5 times its `Blur`, where 0.2 % of it is left. As a gradient, a shadow has a fine pattern on targets with 8 and 10 bits, so that it shows [no bands](paints.md#no-bands).
 
