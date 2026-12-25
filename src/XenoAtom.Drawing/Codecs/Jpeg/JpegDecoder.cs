@@ -39,9 +39,10 @@ internal static class JpegDecoder
             throw Truncated();
         }
 
-        var coefficients = isDirect ? null : DecodeCoefficients(data, reader, cancellationToken);
         var isGray = reader.Colors == JpegColors.Gray;
-        using var writer = new RowWriter(size, isGray ? RowLayout.Gray8 : RowLayout.Rgbx8, orientation, options.Format);
+        var profile = options.GetProfile(reader.GetProfile(data), isGray);
+        var coefficients = isDirect ? null : DecodeCoefficients(data, reader, cancellationToken);
+        using var writer = new RowWriter(size, isGray ? RowLayout.Gray8 : RowLayout.Rgbx8, orientation, options.Format, profile);
         using var output = new JpegOutput(reader, size, scale, writer);
         if (coefficients is null)
         {

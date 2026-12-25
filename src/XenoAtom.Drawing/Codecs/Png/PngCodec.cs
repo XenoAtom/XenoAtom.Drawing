@@ -36,6 +36,7 @@ internal sealed class PngCodec : IBitmapCodec
             Orientation = header.Orientation,
             BitsPerColor = header.ColorType == PngColorType.Palette ? 8 : header.BitDepth,
             HasAlpha = header.HasAlpha,
+            Profile = header.Profile,
             IsGray = header.ColorType is PngColorType.Gray or PngColorType.GrayAlpha,
         };
         return true;

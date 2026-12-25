@@ -3,6 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using System.Globalization;
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Codecs;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -28,6 +31,13 @@ public sealed class BitmapDecodeOptions
     /// <summary>Gets whether to leave the pixels as they are stored, even if the file says that they are not upright.</summary>
     /// <value>The default is <c>false</c>: the image is turned.</value>
     public bool IgnoreOrientation { get; init; }
+
+    /// <summary>Gets whether to take the numbers of an image for sRGB if its <see cref="BitmapInfo.Profile"/> cannot be converted.</summary>
+    /// <value>
+    /// The default is <c>false</c>: such an image is refused, because its colors would be wrong and nobody would know. With <c>true</c>, the
+    /// colors are usually close enough to recognize the image.
+    /// </value>
+    public bool IgnoreUnsupportedProfile { get; init; }
 
     /// <summary>
     /// Gets the size that is enough. A codec that can decode a smaller image in less time then does so. The result is never smaller than this,
@@ -88,6 +98,78 @@ public sealed class BitmapDecodeOptions
             field = value;
         }
     } = 512L << 20;
+
+    /// <summary>
+    /// Makes the bitmap that these options want of pixels with 8 bits for each color: turns it upright, and converts its colors. A codec can use
+    /// it as its last step.
+    /// </summary>
+    /// <param name="info">What the file says about the image. Its orientation, its profile and whether it is gray matter here.</param>
+    /// <param name="size">
+    /// The size of the decoded image before it is turned. This is <see cref="BitmapInfo.StoredSize"/>, unless the codec has decoded a smaller
+    /// one.
+    /// </param>
+    /// <param name="pixels">
+    /// Red, green, blue and alpha, as the file has them: the colors are not multiplied by the alpha, and not converted. The top row is the first.
+    /// </param>
+    /// <param name="stride">The number of bytes from the start of a row to the start of the next one.</param>
+    /// <returns>The bitmap. It is <see cref="BitmapAlpha.Opaque"/> if all pixels are.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the stride is shorter than a row.</exception>
+    /// <exception cref="ArgumentException">There are too few pixels.</exception>
+    /// <exception cref="BitmapDecodeException">
+    /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
+    /// </exception>
+    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<byte> pixels, int stride) => CreateBitmap(info, size, RowLayout.Rgba8, pixels, stride);
+
+    /// <summary>
+    /// Makes the bitmap that these options want of pixels with 16 bits for each color. Numbers with 10 or 12 bits have to be scaled to the whole
+    /// range before.
+    /// </summary>
+    /// <param name="info">What the file says about the image. Its orientation, its profile and whether it is gray matter here.</param>
+    /// <param name="size">The size of the decoded image before it is turned.</param>
+    /// <param name="pixels">Red, green, blue and alpha, as the file has them. The top row is the first.</param>
+    /// <param name="stride">The number of elements from the start of a row to the start of the next one.</param>
+    /// <returns>The bitmap. It is <see cref="BitmapAlpha.Opaque"/> if all pixels are.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the stride is shorter than a row.</exception>
+    /// <exception cref="ArgumentException">There are too few pixels.</exception>
+    /// <exception cref="BitmapDecodeException">
+    /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
+    /// </exception>
+    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int stride)
+        => CreateBitmap(info, size, RowLayout.Rgba16, MemoryMarshal.AsBytes(pixels), checked(stride * 2));
+
+    private Bitmap CreateBitmap(BitmapInfo info, Size32 size, RowLayout layout, ReadOnlySpan<byte> pixels, int stride)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
+        ThrowIfTooLarge(size, UprightBitmapBuilder.GetMemory(size, Format));
+        var rowLength = size.Width * layout.BytesPerPixel;
+        BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels));
+
+        var profile = GetProfile(info.Profile, info.IsGray);
+        using var writer = new RowWriter(size, layout, IgnoreOrientation ? BitmapOrientation.Normal : info.Orientation, Format, profile);
+        for (var y = 0; y < size.Height; y++)
+        {
+            pixels.Slice(y * stride, rowLength).CopyTo(writer.GetRow());
+            writer.EndRow();
+        }
+        return writer.ToBitmap();
+    }
+
+    /// <summary>Gets the profile with which to convert an image: its own, or sRGB if that one is not supported and this does not matter.</summary>
+    /// <exception cref="BitmapDecodeException">The profile is not supported, and this matters.</exception>
+    internal ColorProfile GetProfile(ColorProfile profile, bool isGray)
+    {
+        profile = profile.ForImage(isGray);
+        if (profile.IsSupported)
+        {
+            return profile;
+        }
+        return IgnoreUnsupportedProfile ? ColorProfile.Srgb : throw new BitmapDecodeException(BitmapDecodeError.Unsupported,
+            $"The colors of the image cannot be converted. Its profile is \"{profile.Name}\". Set {nameof(BitmapDecodeOptions)}.{nameof(IgnoreUnsupportedProfile)} to take its numbers for sRGB.");
+    }
 
     /// <summary>Refuses an image that is too large. A codec calls it before it allocates memory.</summary>
     /// <param name="storedSize">The size of the image in the file.</param>

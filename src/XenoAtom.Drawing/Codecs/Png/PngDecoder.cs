@@ -39,7 +39,8 @@ internal static class PngDecoder
         }
 
         var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : header.Orientation;
-        using var writer = new RowWriter(size, layout, orientation, options.Format);
+        var profile = options.GetProfile(header.Profile, layout.IsGray);
+        using var writer = new RowWriter(size, layout, orientation, options.Format, profile);
         DecodeRows(data[..end], header, writer, cancellationToken);
         return writer.ToBitmap();
     }

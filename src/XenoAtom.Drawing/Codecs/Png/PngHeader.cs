@@ -4,6 +4,8 @@
 
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using XenoAtom.Drawing.Helpers;
 
@@ -18,6 +20,21 @@ internal sealed class PngHeader
     private const uint IEND = 0x49454E44;
     private const uint tRNS = 0x74524E53;
     private const uint eXIf = 0x65584966;
+    private const uint cICP = 0x63494350;
+    private const uint iCCP = 0x69434350;
+    private const uint sRGB = 0x73524742;
+    private const uint gAMA = 0x67414D41;
+    private const uint cHRM = 0x6348524D;
+
+    // More than any usual ICC profile has, also one with large tables.
+    private const int MaxProfileLength = 8 << 20;
+
+    // What each chunk about colors says.
+    private ColorProfile? _cicpProfile;
+    private ColorProfile? _iccProfile;
+    private ColorProfile? _srgbProfile;
+    private double? _gamma;
+    private ColorMatrix? _primaries;
 
     public static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -44,6 +61,19 @@ internal sealed class PngHeader
     public bool HasAlpha { get; private set; }
 
     public BitmapOrientation Orientation { get; private set; } = BitmapOrientation.Normal;
+
+    /// <summary>
+    /// Gets what the colors mean. Several chunks can tell it. The one that wins is the first one here that can be converted: cICP, iCCP, sRGB,
+    /// and then gAMA with cHRM.
+    /// </summary>
+    public ColorProfile Profile
+    {
+        get
+        {
+            ColorProfile?[] profiles = [_cicpProfile, _iccProfile?.ForImage(ColorType is PngColorType.Gray or PngColorType.GrayAlpha), _srgbProfile, CreateGammaProfile()];
+            return Array.Find(profiles, static profile => profile is { IsSupported: true }) ?? Array.Find(profiles, static profile => profile is not null) ?? ColorProfile.Srgb;
+        }
+    }
 
     /// <summary>Gets the position of the first chunk with pixels.</summary>
     public int DataStart { get; private set; }
@@ -196,6 +226,23 @@ internal sealed class PngHeader
             case eXIf:
                 Orientation = ExifReader.ReadOrientation(content);
                 break;
+            case cICP when content.Length == 4:
+                // The colors are always red, green and blue, and use all values. Anything else is for video.
+                _cicpProfile = content[2] == 0 && content[3] == 1 ? ColorProfile.FromCicp(content[0], content[1])
+                    : ColorProfile.CreateUnsupported($"H.273 matrix {content[2]}, range {content[3]}");
+                break;
+            case iCCP:
+                _iccProfile = ReadIccProfile(content);
+                break;
+            case sRGB:
+                _srgbProfile = ColorProfile.Srgb;
+                break;
+            case gAMA when content.Length == 4 && BinaryPrimitives.ReadUInt32BigEndian(content) is > 0 and var gamma:
+                _gamma = 100_000.0 / gamma;
+                break;
+            case cHRM when content.Length == 32:
+                _primaries = ReadPrimaries(content);
+                break;
             default:
                 if (isCritical)
                 {
@@ -281,6 +328,56 @@ internal sealed class PngHeader
         }
 
         // Anything else is wrong, but the image can be shown without it.
+    }
+
+    private ColorProfile? CreateGammaProfile()
+    {
+        if (_gamma is null && _primaries is null)
+        {
+            return null;
+        }
+        var curve = _gamma is { } gamma ? ToneCurve.CreateGamma(gamma) : ToneCurve.Srgb;
+        var name = (_gamma is null ? "sRGB" : string.Create(CultureInfo.InvariantCulture, $"Gamma {_gamma:0.###}")) + (_primaries is { IsCloseToIdentity: false } ? " with other primaries" : "");
+        return ColorProfile.Create(name, [curve, curve, curve], _primaries);
+    }
+
+    // The chromaticities of white, red, green and blue. Without sense, they count as if they were not there.
+    private static ColorMatrix? ReadPrimaries(ReadOnlySpan<byte> content)
+    {
+        var matrix = ColorMatrix.ToSrgb(Read(content), Read(content[8..]), Read(content[16..]), Read(content[24..]));
+        return matrix.IsUsable ? matrix : null;
+
+        static (double X, double Y) Read(ReadOnlySpan<byte> content)
+            => (BinaryPrimitives.ReadInt32BigEndian(content) / 100_000.0, BinaryPrimitives.ReadInt32BigEndian(content[4..]) / 100_000.0);
+    }
+
+    // A name that ends with a 0, the method of the compression, which is always 0, and the compressed profile.
+    private static ColorProfile ReadIccProfile(ReadOnlySpan<byte> content)
+    {
+        var end = content.IndexOf((byte)0);
+        if (end >= 0 && end + 2 < content.Length && content[end + 1] == 0)
+        {
+            try
+            {
+                using var stream = new ZLibStream(new MemoryStream(content[(end + 2)..].ToArray()), CompressionMode.Decompress);
+                var profile = new MemoryStream();
+                Span<byte> buffer = stackalloc byte[4096];
+                while (stream.Read(buffer) is > 0 and var count)
+                {
+                    if (profile.Length + count > MaxProfileLength)
+                    {
+                        return ColorProfile.CreateUnsupported($"ICC profile with more than {MaxProfileLength >> 20} MiB");
+                    }
+                    profile.Write(buffer[..count]);
+                }
+                return ColorProfile.FromIcc(profile.GetBuffer().AsSpan(0, (int)profile.Length));
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException)
+            {
+                // It counts as a damaged profile.
+            }
+        }
+        return ColorProfile.FromIcc(default);
     }
 
     private static string GetName(uint type)

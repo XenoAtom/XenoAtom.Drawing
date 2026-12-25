@@ -25,6 +25,10 @@ internal sealed class RowWriter : RowSink, IDisposable
 
     // 16-bit samples that become 8-bit ones first.
     private readonly byte[]? _narrow;
+
+    // Only if the colors are not those of sRGB, or if the bitmap has linear light or the luminance of colors.
+    private readonly SampleConverter? _converter;
+    private readonly Color[]? _colors;
     private bool _isOpaque = true;
 
     /// <summary>Allocates the bitmap.</summary>
@@ -32,23 +36,24 @@ internal sealed class RowWriter : RowSink, IDisposable
     /// <param name="layout">How the decoder writes a row.</param>
     /// <param name="orientation">How to turn the image.</param>
     /// <param name="format">The format of the bitmap.</param>
-    /// <exception cref="BitmapDecodeException">There is no conversion to the format, or one bitmap cannot have so many pixels.</exception>
-    public RowWriter(Size32 storedSize, RowLayout layout, BitmapOrientation orientation, BitmapFormat format)
+    /// <param name="profile">What the samples mean. It has to be supported.</param>
+    /// <exception cref="BitmapDecodeException">One bitmap cannot have so many pixels.</exception>
+    public RowWriter(Size32 storedSize, RowLayout layout, BitmapOrientation orientation, BitmapFormat format, ColorProfile profile)
     {
-        if (!CanConvert(layout, format))
-        {
-            throw new BitmapDecodeException(BitmapDecodeError.Unsupported, $"An image with the samples {layout} cannot be converted to {format} yet.");
-        }
-
         _width = storedSize.Width;
         _layout = layout;
         _format = format;
         _builder = new(storedSize, orientation, format);
-        if (!(layout is RowLayout.Rgba8 or RowLayout.Rgbx8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) && !(layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
+        if (!profile.IsSrgb || !CanConvertDirectly(layout, format))
+        {
+            _converter = new(layout, profile);
+            _colors = ArrayPool<Color>.Shared.Rent(_width);
+        }
+        if (_converter is not null || !(layout is RowLayout.Rgba8 or RowLayout.Rgbx8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb || layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
         {
             _source = ArrayPool<byte>.Shared.Rent(_width * layout.BytesPerPixel);
         }
-        if (layout.Is16Bit && format != BitmapFormat.Rgb10Srgb)
+        if (_converter is null && layout.Is16Bit && format != BitmapFormat.Rgb10Srgb)
         {
             _narrow = ArrayPool<byte>.Shared.Rent(_width * layout.Channels);
         }
@@ -65,6 +70,10 @@ internal sealed class RowWriter : RowSink, IDisposable
         {
             ArrayPool<byte>.Shared.Return(_narrow);
         }
+        if (_colors is not null)
+        {
+            ArrayPool<Color>.Shared.Return(_colors);
+        }
     }
 
     /// <inheritdoc />
@@ -74,29 +83,40 @@ internal sealed class RowWriter : RowSink, IDisposable
     public override void EndRow()
     {
         var row = _builder.GetRow();
-        if (_source is not null)
+        if (_converter is not null)
         {
-            Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), row);
+            var colors = _colors.AsSpan(0, _width);
+            _converter.Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), colors);
+            _isOpaque = _isOpaque && (!_layout.HasAlpha || ColorKernels.IsOpaque(colors));
+            ColorKernels.Write(colors, _format, _format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque, row);
         }
-        if (_format == BitmapFormat.Bgra8Srgb && !_layout.IsGray)
+        else
         {
-            PixelKernels.SwapRedBlue(row, row);
-        }
-        if (_isOpaque && _layout.HasAlpha && _format.HasAlpha)
-        {
-            _isOpaque = PixelKernels.IsOpaque8(row);
+            if (_source is not null)
+            {
+                Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), row);
+            }
+            if (_format == BitmapFormat.Bgra8Srgb && !_layout.IsGray)
+            {
+                PixelKernels.SwapRedBlue(row, row);
+            }
+            if (_isOpaque && _layout.HasAlpha && _format.HasAlpha)
+            {
+                _isOpaque = PixelKernels.IsOpaque8(row);
+            }
         }
         _builder.EndRow();
     }
 
     /// <summary>Gets the bitmap, after all rows were written. It is opaque if all pixels are, even if the file has an alpha.</summary>
-    public Bitmap ToBitmap() => _builder.ToBitmap(_isOpaque ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+    public Bitmap ToBitmap() => _builder.ToBitmap(_isOpaque || !_format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
 
-    private static bool CanConvert(RowLayout layout, BitmapFormat format) => format switch
+    // Whether the numbers of sRGB can stay, or only have to be rounded.
+    private static bool CanConvertDirectly(RowLayout layout, BitmapFormat format) => format switch
     {
         BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb => true,
         BitmapFormat.Gray8Srgb => layout is RowLayout.Gray8 or RowLayout.Gray16,
-        BitmapFormat.Rgb10Srgb => layout is RowLayout.Rgb8 or RowLayout.Rgba8 or RowLayout.Rgbx8 or RowLayout.Rgb16 or RowLayout.Rgba16,
+        BitmapFormat.Rgb10Srgb => !layout.IsGray,
         _ => false,
     };
 

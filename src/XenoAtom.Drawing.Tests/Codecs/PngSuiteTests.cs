@@ -1,6 +1,8 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Codecs;
 using XenoAtom.Drawing.Codecs.Png;
+using XenoAtom.Drawing.Tests.Colors;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
@@ -48,8 +50,9 @@ public sealed class PngSuiteTests
     }
 
     [TestMethod]
-    public void Bitmaps_HaveTheRoundedSamples()
+    public void Bitmaps_HaveTheColorsOfTheSamples()
     {
+        var (plainCount, convertedCount) = (0, 0);
         foreach (var line in s_lines.Where(line => !line.EndsWith("refused", StringComparison.Ordinal)))
         {
             var name = line.Split(' ')[0];
@@ -62,7 +65,17 @@ public sealed class PngSuiteTests
             var bitmap = Bitmap.Decode(data, options);
             var expected = GetRgba8(sink);
             Assert.AreEqual(header.Size, bitmap.Size, name);
-            Assert.IsTrue(bitmap.Pixels.SequenceEqual(expected), name);
+            if (GetGamma(data) is { } gamma)
+            {
+                // The file says what its numbers mean. No file has other primaries than sRGB.
+                AssertConverted(sink, gamma, bitmap, name);
+                convertedCount++;
+            }
+            else
+            {
+                Assert.IsTrue(bitmap.Pixels.SequenceEqual(expected), name);
+                plainCount++;
+            }
             var isOpaque = !expected.Where((_, i) => i % 4 == 3).Any(alpha => alpha != 255);
             Assert.AreEqual(isOpaque ? BitmapAlpha.Opaque : BitmapAlpha.Straight, bitmap.Alpha, name);
 
@@ -71,6 +84,41 @@ public sealed class PngSuiteTests
             Assert.AreSame(BitmapCodecs.Png, info.Codec, name);
             Assert.IsTrue(info.HasAlpha || isOpaque, name);
             Assert.AreEqual(name[3..5] is "n0" or "i0" or "n4" or "i4" or "a4", info.IsGray && name != "PngSuite.png", name);
+        }
+        Assert.IsGreaterThan(10, plainCount);
+        Assert.IsGreaterThan(100, convertedCount);
+    }
+
+    // The number in the chunk gAMA, unless a chunk before it in the order of the format says more.
+    private static double? GetGamma(byte[] data)
+    {
+        if (data.IndexOf("sRGB"u8) >= 0)
+        {
+            return null;
+        }
+        var position = data.IndexOf("gAMA"u8);
+        return position < 0 ? null : BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(position + 4)) / 100_000.0;
+    }
+
+    private static void AssertConverted(SampleSink sink, double gamma, Bitmap bitmap, string name)
+    {
+        var channels = sink.Layout.Channels;
+        var samples = sink.Layout.Is16Bit
+            ? MemoryMarshal.Cast<byte, ushort>(sink.Samples).ToArray().Select(sample => sample / 65535.0).ToArray()
+            : sink.Samples.Select(sample => sample / 255.0).ToArray();
+        var color = new double[4];
+        for (var y = 0; y < bitmap.Height; y++)
+        {
+            for (var x = 0; x < bitmap.Width; x++)
+            {
+                var pixel = samples.AsSpan((y * bitmap.Width + x) * channels, channels);
+                for (var channel = 0; channel < 3; channel++)
+                {
+                    color[channel] = Math.Pow(pixel[channels < 3 ? 0 : channel], 1 / gamma);
+                }
+                color[3] = channels is 2 or 4 ? pixel[^1] : 1;
+                ColorReference.AssertNearest(color, bitmap, x, y, name);
+            }
         }
     }
 

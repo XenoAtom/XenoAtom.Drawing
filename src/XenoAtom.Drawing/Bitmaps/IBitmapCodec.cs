@@ -45,7 +45,7 @@ public interface IBitmapCodec
     /// What the caller wants, and its limits. Call <see cref="BitmapDecodeOptions.ThrowIfTooLarge"/> before memory is allocated.
     /// </param>
     /// <param name="cancellationToken">Stops the work. Look at it every few rows.</param>
-    /// <returns>The bitmap, as the options want it.</returns>
+    /// <returns>The bitmap, as the options want it. <see cref="BitmapDecodeOptions.CreateBitmap(BitmapInfo, Size32, ReadOnlySpan{byte}, int)"/> makes it of plain pixels.</returns>
     /// <exception cref="BitmapDecodeException">The file is damaged, has something that the codec does not support, or is over a limit.</exception>
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>
     Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken);
