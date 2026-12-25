@@ -1,0 +1,547 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using static XenoAtom.Interop.harfbuzz;
+
+namespace XenoAtom.Drawing.Text.Shaping;
+
+/// <summary>Gets the paintings of color glyphs from HarfBuzz: layers and graphs of the table <c>COLR</c>, and bitmaps.</summary>
+/// <remarks>
+/// HarfBuzz gives everything in the units of the scale of the font, with y pointing up. What a damaged font makes of it, such as a gradient
+/// without a length, is left out here, so that a painter only gets what it can draw. The graph of a font can contain itself. HarfBuzz ends
+/// that, version 15 after 16,384 steps, but each step can have several calls and a large outline. So there are limits for these here.
+/// </remarks>
+internal static unsafe class PaintingReader
+{
+    /// <summary>Most color lines have fewer stops than this.</summary>
+    private const int StopsOnStack = 16;
+
+    // The largest glyphs of the color font of Noto need 16,603 calls, a depth of 10 and 80,582 points.
+
+    /// <summary>How many calls a painting can have.</summary>
+    public const int MaximumCalls = 32_768;
+
+    /// <summary>How many transforms, clips and groups can be open at the same time.</summary>
+    public const int MaximumDepth = 64;
+
+    /// <summary>How many points the outlines of a painting can have together.</summary>
+    public const int MaximumPoints = 262_144;
+
+    // One for the process, which nothing frees.
+    private static readonly hb_paint_funcs_t s_functions = CreateFunctions();
+
+    /// <summary>Tests whether a font has a painting for a glyph. It can still be damaged.</summary>
+    public static bool HasPainting(hb_font_t font, uint glyph)
+    {
+        var face = hb_font_get_face(font);
+        if (hb_ot_color_glyph_has_paint(face, glyph) || hb_ot_color_glyph_get_layers(face, glyph, 0, null, null) > 0)
+        {
+            return true;
+        }
+
+        var bitmap = hb_ot_color_glyph_reference_png(font, glyph);
+        var hasBitmap = hb_blob_get_length(bitmap) > 0;
+        hb_blob_destroy(bitmap);
+        return hasBitmap;
+    }
+
+    /// <summary>Draws a glyph that has a painting.</summary>
+    /// <param name="font">The font.</param>
+    /// <param name="glyph">The glyph.</param>
+    /// <param name="scale">What to multiply the units of the font with.</param>
+    /// <param name="palette">The number of the palette. The first one is used for a number that the font does not have.</param>
+    /// <param name="painter">What draws it.</param>
+    /// <returns><see langword="false"/> if the painting is over a limit. The painter does not get the rest of it then, nor the last pops.</returns>
+    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter)
+    {
+        var sink = new Sink { Painter = painter, Scale = scale };
+
+        // With an opaque color of the text, the alpha that comes back is the one of the painting.
+        hb_font_paint_glyph(font, glyph, s_functions, Unsafe.AsPointer(ref sink), (uint)palette, HB_COLOR(0, 0, 0, 255));
+        if (sink.Error is { } error)
+        {
+            ExceptionDispatchInfo.Throw(error);
+        }
+        if (sink.HasSpace && !sink.IsTooLarge)
+        {
+            painter.PopTransform();
+        }
+        return !sink.IsTooLarge;
+    }
+
+    private static hb_paint_funcs_t CreateFunctions()
+    {
+        var functions = hb_paint_funcs_create();
+        hb_paint_funcs_set_push_transform_func(functions, new(&PushTransform), null, default);
+        hb_paint_funcs_set_pop_transform_func(functions, new(&PopTransform), null, default);
+        hb_paint_funcs_set_push_clip_glyph_func(functions, new(&PushClipGlyph), null, default);
+        hb_paint_funcs_set_push_clip_rectangle_func(functions, new(&PushClipRectangle), null, default);
+        hb_paint_funcs_set_pop_clip_func(functions, new(&PopClip), null, default);
+        hb_paint_funcs_set_push_group_func(functions, new(&PushGroup), null, default);
+        hb_paint_funcs_set_pop_group_func(functions, new(&PopGroup), null, default);
+        hb_paint_funcs_set_color_func(functions, new(&Fill), null, default);
+        hb_paint_funcs_set_linear_gradient_func(functions, new(&FillLinear), null, default);
+        hb_paint_funcs_set_radial_gradient_func(functions, new(&FillRadial), null, default);
+        hb_paint_funcs_set_sweep_gradient_func(functions, new(&FillSweep), null, default);
+        hb_paint_funcs_set_image_func(functions, new(&DrawImage), null, default);
+        hb_paint_funcs_make_immutable(functions);
+        return functions;
+    }
+
+    /// <summary>What the functions below work on. It is on the stack of the caller, so its address stays the same.</summary>
+    private struct Sink
+    {
+        public IGlyphPainter Painter;
+        public double Scale;
+
+        /// <summary>What the painter has thrown. An exception must not go through the native code.</summary>
+        public Exception? Error;
+
+        /// <summary>Whether the painter is in the space of HarfBuzz. A bitmap does not need it.</summary>
+        public bool HasSpace;
+
+        /// <summary>Where the outlines are read, one after the other.</summary>
+        public PathBuilder? Outline;
+
+        /// <summary>Whether a limit was reached.</summary>
+        public bool IsTooLarge;
+
+        private int _calls;
+        private int _points;
+
+        /// <summary>How many transforms, clips and groups are open.</summary>
+        private int _depth;
+
+        /// <summary>How deep the first transform is that has no inverse, or 0. Everything inside of it has no area.</summary>
+        private int _flatDepth;
+
+        /// <summary>Counts a push.</summary>
+        /// <returns>Whether the painter gets it.</returns>
+        public bool Push()
+        {
+            _depth++;
+            IsTooLarge |= _depth > MaximumDepth;
+            return Call();
+        }
+
+        /// <summary>Counts a pop.</summary>
+        /// <inheritdoc cref="Push"/>
+        public bool Pop()
+        {
+            if (_flatDepth == _depth)
+            {
+                _flatDepth = 0;
+            }
+            _depth--;
+            return Call();
+        }
+
+        /// <summary>Counts something that is drawn.</summary>
+        /// <inheritdoc cref="Push"/>
+        public bool Draw() => Call() && _flatDepth == 0;
+
+        /// <summary>Counts the points of an outline.</summary>
+        /// <inheritdoc cref="Push"/>
+        public bool AddPoints(int count)
+        {
+            _points += count;
+            IsTooLarge |= _points > MaximumPoints;
+            return !IsTooLarge;
+        }
+
+        /// <summary>Goes into the space of HarfBuzz before the first step.</summary>
+        public void Start()
+        {
+            if (!HasSpace)
+            {
+                HasSpace = true;
+                Painter.PushTransform(Matrix3x2F64.CreateScale(Scale, -Scale));
+            }
+        }
+
+        public void PushTransform(in Matrix3x2F64 matrix)
+        {
+            var isFlat = !matrix.TryInvert(out _);
+            if (isFlat && _flatDepth == 0)
+            {
+                _flatDepth = _depth;
+            }
+            Painter.PushTransform(isFlat ? Matrix3x2F64.Identity : matrix);
+        }
+
+        private bool Call()
+        {
+            _calls++;
+            IsTooLarge |= _calls > MaximumCalls;
+            return Error is null && !IsTooLarge;
+        }
+    }
+
+    private static GlyphColor GetColor(bool isTextColor, hb_color_t color)
+    {
+        var alpha = hb_color_get_alpha(color);
+        return isTextColor
+            ? GlyphColor.FromText(alpha / 255f)
+            : new GlyphColor(Color.FromSrgb(hb_color_get_red(color), hb_color_get_green(color), hb_color_get_blue(color), alpha));
+    }
+
+    /// <summary>Reads the colors of a gradient in the order of their offsets.</summary>
+    /// <param name="line">What HarfBuzz gives.</param>
+    /// <param name="buffer">Memory for the stops, if it is enough.</param>
+    /// <param name="colors">The colors.</param>
+    /// <returns><see langword="false"/> if nothing can be drawn with them.</returns>
+    private static bool TryGetColors(hb_color_line_t* line, Span<GlyphColorStop> buffer, out GlyphColorLine colors)
+    {
+        colors = default;
+        var count = (int)hb_color_line_get_color_stops(line, 0, null, null);
+        if (count <= 0)
+        {
+            return false;
+        }
+
+        var stops = count <= buffer.Length ? buffer[..count] : new GlyphColorStop[count];
+        for (var i = 0; i < count; i++)
+        {
+            hb_color_stop_t stop;
+            var length = 1u;
+            hb_color_line_get_color_stops(line, (uint)i, &length, &stop);
+            if (length != 1 || !float.IsFinite(stop.offset))
+            {
+                return false;
+            }
+
+            // The axes of a variable font can change the order. Two with the same offset keep theirs.
+            var place = i;
+            while (place > 0 && stops[place - 1].Offset > stop.offset)
+            {
+                stops[place] = stops[place - 1];
+                place--;
+            }
+            stops[place] = new GlyphColorStop(stop.offset, GetColor(stop.is_foreground, stop.color));
+        }
+
+        var spread = hb_color_line_get_extend(line) switch
+        {
+            hb_paint_extend_t.HB_PAINT_EXTEND_REPEAT => GradientSpread.Repeat,
+            hb_paint_extend_t.HB_PAINT_EXTEND_REFLECT => GradientSpread.Reflect,
+            _ => GradientSpread.Pad,
+        };
+        if (spread != GradientSpread.Pad && stops[0].Offset == stops[^1].Offset)
+        {
+            return false; // Nothing to repeat.
+        }
+        colors = new GlyphColorLine(stops, spread);
+        return true;
+    }
+
+    private static BlendMode GetMode(hb_paint_composite_mode_t mode) => mode switch
+    {
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_CLEAR => BlendMode.Clear,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC => BlendMode.Source,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST => BlendMode.Destination,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST_OVER => BlendMode.DestinationOver,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC_IN => BlendMode.SourceIn,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST_IN => BlendMode.DestinationIn,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC_OUT => BlendMode.SourceOut,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST_OUT => BlendMode.DestinationOut,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SRC_ATOP => BlendMode.SourceAtop,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DEST_ATOP => BlendMode.DestinationAtop,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_XOR => BlendMode.Xor,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_PLUS => BlendMode.Plus,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SCREEN => BlendMode.Screen,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_OVERLAY => BlendMode.Overlay,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DARKEN => BlendMode.Darken,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_LIGHTEN => BlendMode.Lighten,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_COLOR_DODGE => BlendMode.ColorDodge,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_COLOR_BURN => BlendMode.ColorBurn,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HARD_LIGHT => BlendMode.HardLight,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_SOFT_LIGHT => BlendMode.SoftLight,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_DIFFERENCE => BlendMode.Difference,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_EXCLUSION => BlendMode.Exclusion,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_MULTIPLY => BlendMode.Multiply,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_HUE => BlendMode.Hue,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_SATURATION => BlendMode.Saturation,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_COLOR => BlendMode.Color,
+        hb_paint_composite_mode_t.HB_PAINT_COMPOSITE_MODE_HSL_LUMINOSITY => BlendMode.Luminosity,
+        _ => BlendMode.SourceOver,
+    };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushTransform(hb_paint_funcs_t functions, void* data, float xx, float yx, float xy, float yy, float dx, float dy, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Push())
+        {
+            return;
+        }
+        try
+        {
+            sink.Start();
+            sink.PushTransform(new Matrix3x2F64(xx, yx, xy, yy, dx, dy));
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PopTransform(hb_paint_funcs_t functions, void* data, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Pop())
+        {
+            return;
+        }
+        try
+        {
+            sink.Painter.PopTransform();
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushClipGlyph(hb_paint_funcs_t functions, void* data, uint glyph, hb_font_t font, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Push())
+        {
+            return;
+        }
+        try
+        {
+            sink.Start();
+            var outline = (sink.Outline ??= new PathBuilder()).Clear();
+            OutlineReader.Read(font, glyph, 1, 1, outline);
+            var path = outline.Build();
+            if (sink.AddPoints(path.Points.Length))
+            {
+                sink.Painter.PushClip(path.IsFinite ? path : GeometryPath.Empty);
+            }
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushClipRectangle(hb_paint_funcs_t functions, void* data, float left, float bottom, float right, float top, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Push())
+        {
+            return;
+        }
+        try
+        {
+            sink.Start();
+            var rect = new RectF64(left, bottom, right, top); // Its smaller y comes first, which is the lower side here.
+            sink.Painter.PushClip(rect.IsFinite && !rect.IsEmpty ? rect : default);
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PopClip(hb_paint_funcs_t functions, void* data, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Pop())
+        {
+            return;
+        }
+        try
+        {
+            sink.Painter.PopClip();
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushGroup(hb_paint_funcs_t functions, void* data, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Push())
+        {
+            return;
+        }
+        try
+        {
+            sink.Start();
+            sink.Painter.PushGroup();
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PopGroup(hb_paint_funcs_t functions, void* data, hb_paint_composite_mode_t mode, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Pop())
+        {
+            return;
+        }
+        try
+        {
+            sink.Painter.PopGroup(GetMode(mode));
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Fill(hb_paint_funcs_t functions, void* data, hb_bool_t isTextColor, hb_color_t color, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Draw())
+        {
+            return;
+        }
+        try
+        {
+            sink.Start();
+            sink.Painter.Fill(GetColor(isTextColor, color));
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FillLinear(
+        hb_paint_funcs_t functions, void* data, hb_color_line_t* line, float x0, float y0, float x1, float y1, float x2, float y2, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Draw())
+        {
+            return;
+        }
+        try
+        {
+            // The colors are the same in the direction from the first to the third point, so only the way across it counts.
+            var start = new PointF64(x0, y0);
+            var way = new PointF64(x1, y1) - start;
+            var across = new SizeF64(y0 - (double)y2, x2 - (double)x0);
+            var length = SizeF64.Dot(way, across) / across.LengthSquared;
+            var end = start + across * length;
+            if (length != 0 && end.IsFinite && end != start && TryGetColors(line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            {
+                sink.Start();
+                sink.Painter.FillLinear(start, end, colors);
+            }
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FillRadial(
+        hb_paint_funcs_t functions, void* data, hb_color_line_t* line, float x0, float y0, float radius0, float x1, float y1, float radius1, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Draw())
+        {
+            return;
+        }
+        try
+        {
+            var (center0, center1) = (new PointF64(x0, y0), new PointF64(x1, y1));
+            var hasLength = center0.IsFinite && center1.IsFinite && radius0 >= 0 && radius1 >= 0 && float.IsFinite(radius0) && float.IsFinite(radius1)
+                && (center0 != center1 || radius0 != radius1);
+            if (hasLength && TryGetColors(line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            {
+                sink.Start();
+                sink.Painter.FillRadial(center0, radius0, center1, radius1, colors);
+            }
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FillSweep(hb_paint_funcs_t functions, void* data, hb_color_line_t* line, float x, float y, float startAngle, float endAngle, void* user)
+    {
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Draw())
+        {
+            return;
+        }
+        try
+        {
+            var center = new PointF64(x, y);
+            var hasLength = center.IsFinite && float.IsFinite(startAngle) && float.IsFinite(endAngle) && startAngle != endAngle;
+            if (hasLength && TryGetColors(line, stackalloc GlyphColorStop[StopsOnStack], out var colors))
+            {
+                sink.Start();
+                sink.Painter.FillSweep(center, startAngle, endAngle, colors);
+            }
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static hb_bool_t DrawImage(
+        hb_paint_funcs_t functions, void* data, hb_blob_t image, uint width, uint height, hb_tag_t format, float slant, hb_glyph_extents_t* extents, void* user)
+    {
+        // A bitmap is a painting of its own and not a part of a graph.
+        ref var sink = ref Unsafe.AsRef<Sink>(data);
+        if (!sink.Draw() || sink.HasSpace || extents is null)
+        {
+            return false;
+        }
+        try
+        {
+            var length = 0u;
+            var bytes = hb_blob_get_data(image, &length);
+            var file = new ReadOnlySpan<byte>(bytes, (int)Math.Min(length, int.MaxValue));
+            var (left, top) = (extents->x_bearing * sink.Scale, -extents->y_bearing * sink.Scale);
+            var bounds = new RectF64(left, top, left + extents->width * sink.Scale, top - extents->height * sink.Scale);
+            if (file.IsEmpty || bounds.IsEmpty)
+            {
+                return false;
+            }
+
+            if (format.Value == HB_PAINT_IMAGE_FORMAT_PNG)
+            {
+                sink.Painter.DrawBitmap(GlyphBitmap.FromFile(file, bounds));
+                return true;
+            }
+            if (format.Value == HB_PAINT_IMAGE_FORMAT_BGRA && width - 1 < 1 << 14 && height - 1 < 1 << 14 && file.Length == width * height * 4)
+            {
+                sink.Painter.DrawBitmap(GlyphBitmap.FromPixels(file, new Size32((int)width, (int)height), bounds));
+                return true;
+            }
+        }
+        catch (Exception e)
+        {
+            sink.Error = e;
+        }
+        return false;
+    }
+}

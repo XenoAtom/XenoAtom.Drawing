@@ -29,14 +29,15 @@ internal static unsafe class OutlineReader
         return hasOutline;
     }
 
-    /// <summary>Adds an outline to a path, with y pointing down.</summary>
+    /// <summary>Adds an outline to a path.</summary>
     /// <param name="font">The font.</param>
     /// <param name="glyph">The glyph.</param>
-    /// <param name="scale">What to multiply the units of the font with.</param>
+    /// <param name="scaleX">What to multiply x with.</param>
+    /// <param name="scaleY">What to multiply y with, which points up in the font.</param>
     /// <param name="builder">The path.</param>
-    public static void Read(hb_font_t font, uint glyph, double scale, PathBuilder builder)
+    public static void Read(hb_font_t font, uint glyph, double scaleX, double scaleY, PathBuilder builder)
     {
-        var sink = new Sink { Builder = builder, Scale = scale };
+        var sink = new Sink { Builder = builder, ScaleX = scaleX, ScaleY = scaleY };
         hb_font_draw_glyph(font, glyph, s_functions, Unsafe.AsPointer(ref sink));
         if (sink.Error is { } error)
         {
@@ -61,7 +62,8 @@ internal static unsafe class OutlineReader
     {
         /// <summary>The path, or <see langword="null"/> to find the bounds.</summary>
         public PathBuilder? Builder;
-        public double Scale;
+        public double ScaleX;
+        public double ScaleY;
 
         /// <summary>What the path has thrown. An exception must not go through the native code.</summary>
         public Exception? Error;
@@ -73,7 +75,7 @@ internal static unsafe class OutlineReader
         public bool HasPoints;
         public bool IsFinite;
 
-        public readonly PointF64 ToPoint(float x, float y) => new(x * Scale, -y * Scale);
+        public readonly PointF64 ToPoint(float x, float y) => new(x * ScaleX, y * ScaleY);
 
         public void Include(float x, float y)
         {

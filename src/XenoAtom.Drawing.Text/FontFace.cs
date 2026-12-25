@@ -32,6 +32,7 @@ public sealed unsafe class FontFace
 
     private readonly hb_face_t _face;
     private readonly FontAxis[] _axes;
+    private FontPalette[]? _palettes;
     private readonly bool _hasTracking;
     private readonly FontInstance _defaultInstance;
     private UnsafeDictionary<FontInstanceKey, WeakReference<FontInstance>> _instances = new();
@@ -55,7 +56,7 @@ public sealed unsafe class FontFace
             _axes = ReadAxes();
             _hasTracking = HasTable(s_tracking);
             hb_face_make_immutable(_face);
-            _defaultInstance = GetInstance([], 0);
+            _defaultInstance = GetInstance([], 0, 0);
         }
         catch
         {
@@ -206,6 +207,10 @@ public sealed unsafe class FontFace
     /// <summary>Gets the axes of a variable font. Other fonts have none.</summary>
     public ReadOnlySpan<FontAxis> Axes => _axes;
 
+    /// <summary>Gets the palettes of a color font. Its glyphs have the colors of the first one, unless <see cref="Font.WithPalette"/> chooses another.</summary>
+    /// <remarks>Fonts without colors have none, and neither have fonts whose glyphs are bitmaps.</remarks>
+    public ReadOnlySpan<FontPalette> Palettes => _palettes ??= ReadPalettes();
+
     /// <summary>Tests whether the font has a glyph for a character.</summary>
     /// <param name="codePoint">The character, as a code point of Unicode.</param>
     /// <returns><see langword="true"/> if the font has a glyph. It is <see langword="false"/> for a number that is not a character.</returns>
@@ -251,10 +256,11 @@ public sealed unsafe class FontFace
     /// <summary>Gets how many instances the face remembers, with those that nobody uses any more.</summary>
     internal int InstanceCount => _instances.Count;
 
-    /// <summary>Gets the instance for a place on the axes. The same place gives the same instance while somebody uses it.</summary>
+    /// <summary>Gets the instance for a place on the axes and a palette. The same ones give the same instance while somebody uses it.</summary>
     /// <param name="variations">The places that somebody chose. The last one of an axis counts.</param>
     /// <param name="size">The size, which is also the place on the axis for the optical size, unless somebody chose another one.</param>
-    internal FontInstance GetInstance(ReadOnlySpan<FontVariation> variations, double size)
+    /// <param name="palette">The number of the palette.</param>
+    internal FontInstance GetInstance(ReadOnlySpan<FontVariation> variations, double size, int palette)
     {
         var coordinates = _axes.Length == 0 ? [] : new float[_axes.Length];
         for (var i = 0; i < coordinates.Length; i++)
@@ -271,7 +277,7 @@ public sealed unsafe class FontFace
             coordinates[i] = (float)Math.Clamp(value, axis.Minimum, axis.Maximum) + 0f; // -0 becomes 0
         }
 
-        var key = new FontInstanceKey(coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0);
+        var key = new FontInstanceKey(coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0, palette);
         lock (_instancesLock)
         {
             ref var reference = ref _instances.GetValueRefOrAddDefault(key, out _);
@@ -322,6 +328,22 @@ public sealed unsafe class FontFace
             axes[i] = new FontAxis(new OpenTypeTag(info.tag), GetName(info.name_id, info.name_id), info.min_value, info.default_value, info.max_value, isHidden);
         }
         return axes;
+    }
+
+    private FontPalette[] ReadPalettes()
+    {
+        var palettes = new FontPalette[hb_ot_color_palette_get_count(_face)];
+        for (var i = 0; i < palettes.Length; i++)
+        {
+            var name = hb_ot_color_palette_get_name_id(_face, (uint)i);
+            var flags = hb_ot_color_palette_get_flags(_face, (uint)i);
+            palettes[i] = new FontPalette(
+                GetName(name, name),
+                (flags & hb_ot_color_palette_flags_t.HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_LIGHT_BACKGROUND) != 0,
+                (flags & hb_ot_color_palette_flags_t.HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_DARK_BACKGROUND) != 0);
+        }
+        GC.KeepAlive(this);
+        return palettes;
     }
 
     private bool HasTable(OpenTypeTag tag)

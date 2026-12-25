@@ -7,7 +7,7 @@ using static XenoAtom.Interop.harfbuzz;
 namespace XenoAtom.Drawing.Text.Shaping;
 
 /// <summary>
-/// A face at one place on its axes. All fonts with the same place share it, whatever their size: the numbers it gives are parts of
+/// A face at one place on its axes, with one palette. All fonts with the same ones share it, whatever their size: the numbers it gives are parts of
 /// a unit of the font. It is immutable, and several threads can use it.
 /// </summary>
 internal sealed unsafe class FontInstance : GlyphSource
@@ -20,6 +20,8 @@ internal sealed unsafe class FontInstance : GlyphSource
 
     private readonly hb_font_t _font;
     private Metrics? _metrics;
+
+    private readonly bool _hasColor;
 
     // What is known of the glyphs, because somebody asked for them.
     private readonly GlyphInfo[]?[] _pages;
@@ -40,6 +42,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             hb_font_set_ptem(_font, key.PointSize);
         }
         hb_font_make_immutable(_font);
+        _hasColor = face.HasColor;
         _pages = new GlyphInfo[]?[(face.GlyphCount + PageLength - 1) / PageLength];
     }
 
@@ -69,26 +72,38 @@ internal sealed unsafe class FontInstance : GlyphSource
     public override GlyphKind GetKind(uint glyph) => GetInfo(glyph).Kind;
 
     /// <inheritdoc />
-    public override RectF64 GetBounds(uint glyph)
-    {
-        var bounds = GetInfo(glyph).Bounds;
-        var scale = 1.0 / PartsPerEm;
-        return bounds.IsEmpty ? default : new RectF64(bounds.Left * scale, -bounds.Bottom * scale, bounds.Right * scale, -bounds.Top * scale);
-    }
+    public override RectF64 GetBounds(uint glyph) => GetInfo(glyph).Bounds;
 
     /// <inheritdoc />
     public override bool TryGetOutline(uint glyph, PathBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (GetInfo(glyph).Kind != GlyphKind.Outline)
+        if (!GetInfo(glyph).HasOutline)
         {
             return false;
         }
 
-        OutlineReader.Read(_font, glyph, 1.0 / PartsPerEm, builder);
+        OutlineReader.Read(_font, glyph, Scale, -Scale, builder);
         GC.KeepAlive(this);
         return true;
     }
+
+    /// <inheritdoc />
+    public override bool TryPaint(uint glyph, IGlyphPainter painter)
+    {
+        ArgumentNullException.ThrowIfNull(painter);
+        if (GetInfo(glyph).Kind != GlyphKind.Painting)
+        {
+            return false;
+        }
+
+        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter); // It has read the glyph before, so it is not over a limit.
+        GC.KeepAlive(this);
+        return true;
+    }
+
+    /// <summary>Gets what goes from the units of HarfBuzz to the space of a glyph.</summary>
+    private double Scale => 1.0 / PartsPerEm;
 
     private GlyphInfo GetInfo(uint glyph)
     {
@@ -103,9 +118,21 @@ internal sealed unsafe class FontInstance : GlyphSource
         if (!Volatile.Read(ref info.IsKnown))
         {
             // Several threads can do this at the same time, but they write the same.
-            info.Kind = OutlineReader.TryMeasure(_font, glyph, out var bounds) ? GlyphKind.Outline : GlyphKind.Empty;
-            info.Bounds = bounds;
+            var hasOutline = OutlineReader.TryMeasure(_font, glyph, out var parts);
+            var bounds = parts.IsEmpty ? default : new RectF64(parts.Left * Scale, -parts.Bottom * Scale, parts.Right * Scale, -parts.Top * Scale);
+            var kind = hasOutline ? GlyphKind.Outline : GlyphKind.Empty;
+            if (_hasColor && PaintingReader.HasPainting(_font, glyph))
+            {
+                var painting = new PaintingBounds();
+                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting) && !painting.Bounds.IsEmpty)
+                {
+                    (kind, bounds) = (GlyphKind.Painting, painting.Bounds);
+                }
+            }
             GC.KeepAlive(this);
+            info.Bounds = bounds;
+            info.Kind = kind;
+            info.HasOutline = hasOutline;
             Volatile.Write(ref info.IsKnown, true);
         }
         return info;
@@ -155,9 +182,12 @@ internal sealed unsafe class FontInstance : GlyphSource
     /// <summary>What a glyph shows.</summary>
     private struct GlyphInfo
     {
-        /// <summary>The place of its control points, in parts of a unit of the font, with y pointing up.</summary>
-        public RectF32 Bounds;
+        /// <summary>The place of its control points or of its painting, in the space of the glyph.</summary>
+        public RectF64 Bounds;
         public GlyphKind Kind;
+
+        /// <summary>Whether it has an outline, which a painting can have too.</summary>
+        public bool HasOutline;
 
         /// <summary>Whether the other fields are set. It is written last.</summary>
         public bool IsKnown;

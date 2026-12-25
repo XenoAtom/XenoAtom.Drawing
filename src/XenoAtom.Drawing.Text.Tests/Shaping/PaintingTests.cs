@@ -1,0 +1,641 @@
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Text.Shaping;
+using XenoAtom.Drawing.Text.Unicode;
+using static XenoAtom.Drawing.Testing.InventedFont;
+
+namespace XenoAtom.Drawing.Text.Tests.Shaping;
+
+using Paint = InventedFont.Paint; // Here, because XenoAtom.Drawing has a Paint too.
+
+[TestClass]
+public sealed class PaintingTests
+{
+    // The glyph that gets a painting, and three whose outlines it uses.
+    private const uint Painted = 1;
+    private static readonly byte[] s_letters = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+    private static readonly uint[] s_shapes = [.. "HOg".Select(letter => GetGlyph(TestFonts.NotoSans, letter.ToString()))];
+
+    // The palette, and the box of a painting as InventedFont has it.
+    private static readonly ColorRgba8[] s_palette = [new(230, 40, 30), new(20, 90, 220), new(250, 210, 20), new(10, 160, 80, 128)];
+    private static readonly Rect32 s_box = new(-200, -400, 1200, 1200);
+    private static readonly Color s_text = Color.FromSrgb(90, 0, 140);
+
+    [TestMethod]
+    [DataRow(TestFonts.EmojiLayers)]
+    [DataRow(TestFonts.EmojiBitmaps)]
+    public void Emoji_ArePaintings(string name)
+    {
+        var source = GetSource(name);
+        foreach (var text in (string[])["😀", "👨‍👩‍👧", "1️⃣"])
+        {
+            var glyph = GetGlyph(name, text);
+            Assert.AreEqual(GlyphKind.Painting, source.GetKind(glyph), text);
+            var bounds = source.GetBounds(glyph);
+            Assert.IsTrue(bounds.Width is > 0.8 and < 1.4 && bounds.Height is > 0.8 and < 1.4, $"{text}: {bounds}");
+            Assert.IsTrue(bounds.Top < -0.7 && bounds.Bottom is > 0 and < 0.4, $"{text}: {bounds}");
+        }
+        Assert.ThrowsExactly<ArgumentNullException>(() => source.TryPaint(0, null!));
+    }
+
+    [TestMethod]
+    [DataRow("😀")]
+    [DataRow("👨‍👩‍👧")]
+    [DataRow("1️⃣")]
+    [DataRow("❤️")]
+    [DataRow("👍")]
+    [DataRow("🇫🇷")]
+    public void Emoji_LookTheSame_AsLayersAndAsBitmaps(string text)
+    {
+        // Both fonts were made from the same pictures, with the same size and place. A bitmap only has an empty border.
+        var layers = Draw(TestFonts.EmojiLayers, text);
+        var bitmap = Draw(TestFonts.EmojiBitmaps, text);
+        var difference = 0.0;
+        for (var i = 0; i < layers.Length; i++)
+        {
+            var (a, b) = (layers[i].ToPremultiplied(), bitmap[i].ToPremultiplied());
+            difference += (Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Z - b.Z) + Math.Abs(a.W - b.W)) / 4;
+        }
+        Assert.IsLessThan(0.02, difference / layers.Length);
+
+        static Color[] Draw(string name, string text)
+        {
+            const int Width = 136, Height = 128, Baseline = 101; // The bitmap has this size at 109 pixels per em, so its pixels are those of the picture.
+            var source = GetSource(name);
+            var glyph = GetGlyph(name, text);
+            var picture = new ReferenceGlyphPainter(new(0, -Baseline, Width, Height - Baseline), Matrix3x2F64.CreateScale(109), s_text);
+            Assert.IsTrue(source.TryPaint(glyph, new BitmapReader(picture)));
+            return [.. Enumerable.Range(0, Width * Height).Select(i => picture[i % Width, i / Width - Baseline])];
+        }
+    }
+
+    [TestMethod]
+    public void AllGlyphs_GiveWhatTheirKindSays()
+    {
+        foreach (var name in TestFonts.All)
+        {
+            var source = GetSource(name);
+            var count = ShapingCase.GetFace(name).GlyphCount;
+            var paintings = 0;
+            for (var glyph = 0u; glyph < count + 2; glyph++)
+            {
+                paintings += CheckPainting(source, glyph) ? 1 : 0;
+            }
+            Assert.AreEqual(name is TestFonts.EmojiLayers or TestFonts.EmojiBitmaps, paintings > 0, name);
+        }
+    }
+
+    public static IEnumerable<object[]> Graphs
+    {
+        get
+        {
+            (double, int, float)[] stops = [(0, 0, 1), (0.4, 2, 0.5f), (1, 1, 1)];
+            var solid = new Solid(0, 1);
+            var letter = new Shape(s_shapes[0], solid);
+            var round = new Shape(s_shapes[1], new Solid(1, 0.75f));
+            yield return ["one color", letter];
+            yield return ["color of the text", new Shape(s_shapes[2], new Solid(TextColor, 0.5f))];
+            yield return ["alpha in the palette", new Shape(s_shapes[2], new Solid(3, 0.5f))];
+            yield return ["everything", solid];
+            yield return ["layers", new Layers(letter, round, new Layers(new Shape(s_shapes[2], new Solid(2, 1))))];
+            foreach (var spread in Enum.GetValues<GradientSpread>())
+            {
+                yield return [$"linear {spread}", new Linear(new(100, 100), new(500, 300), new(0, 400), spread, stops)];
+                yield return [$"radial {spread}", new Radial(new(400, 300), 50, new(500, 350), 300, spread, stops)];
+                yield return [$"sweep {spread}", new Sweep(new(400, 300), 45, 200, spread, stops)];
+            }
+            yield return ["radial cone", new Radial(new(100, 100), 200, new(700, 700), 50, GradientSpread.Pad, stops)];
+            yield return ["stops outside", new Linear(new(300, 0), new(600, 0), new(300, 100), GradientSpread.Pad, (-0.5, 0, 1), (1.5, 1, 1))];
+            yield return ["two stops in one place", new Linear(new(0, 0), new(800, 0), new(0, 100), GradientSpread.Pad, (0, 0, 1), (0.5, 2, 1), (0.5, 1, 1), (1, 3, 1))];
+            yield return ["transform", new Transformed(new(0.5, 0.25, -0.25, 0.75, 200, 50), new Shape(s_shapes[1], new Linear(new(0, 0), new(0, 700), new(100, 0), GradientSpread.Pad, stops)))];
+            yield return ["transform in a shape", new Shape(s_shapes[1], new Transformed(new(1, 0, 0.5, 1, 0, 0), new Radial(new(200, 300), 0, new(200, 300), 400, GradientSpread.Pad, stops)))];
+            foreach (var mode in Enum.GetValues<BlendMode>().Where(mode => mode is <= BlendMode.Multiply or BlendMode.SoftLight))
+            {
+                yield return [$"blend {mode}", new Composite(round, mode, letter)];
+            }
+            yield return ["blend in a blend", new Composite(new Composite(round, BlendMode.SourceOut, letter), BlendMode.Xor, new Shape(s_shapes[2], new Solid(2, 1)))];
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Graphs))]
+    public void Graph_LooksAsInTheInventedFont(string name, Paint paint)
+    {
+        // The same graph goes through a real table and HarfBuzz, and through the few lines of the invented font.
+        var expected = new InventedFont([.. s_palette.Select(color => (Color)color)]);
+        var letters = GetSource(TestFonts.NotoSans);
+        foreach (var shape in s_shapes)
+        {
+            var outline = new PathBuilder();
+            letters.TryGetOutline(shape, outline);
+            expected.Add(shape, new PathBuilder().AddPath(outline.Build(), Matrix3x2F64.CreateScale(1000, -1000)).Build());
+        }
+        expected.Add(Painted, paint);
+        var actual = CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, paint)));
+        Assert.AreEqual(GlyphKind.Painting, actual.GetKind(Painted));
+
+        const int Size = 24;
+        var pixels = new Rect32(-4, -24, 20, 8);
+        var pictures = new[] { expected, actual }.Select(source =>
+        {
+            var picture = new ReferenceGlyphPainter(pixels, Matrix3x2F64.CreateScale(Size), s_text);
+            Assert.IsTrue(source.TryPaint(Painted, picture));
+            return picture;
+        }).ToArray();
+        var hasColor = false;
+        for (var y = pixels.Top; y < pixels.Bottom; y++)
+        {
+            for (var x = pixels.Left; x < pixels.Right; x++)
+            {
+                var difference = pictures[0][x, y].ToPremultiplied() - pictures[1][x, y].ToPremultiplied();
+                Assert.IsLessThan(0.02f, difference.Length(), $"{name}, pixel {x}, {y}: {pictures[0][x, y]} and {pictures[1][x, y]}");
+                hasColor |= pictures[1][x, y].A > 0;
+            }
+        }
+        Assert.AreEqual(name is not "blend Clear", hasColor, name);
+    }
+
+    [TestMethod]
+    public void Layers_OfVersion0()
+    {
+        var source = CreateSource(ColorTables.CreateLayers((int)Painted, ((int)s_shapes[0], 1), ((int)s_shapes[2], TextColor)));
+        Assert.AreEqual(GlyphKind.Painting, source.GetKind(Painted));
+        Assert.AreEqual(GlyphKind.Outline, source.GetKind(s_shapes[0]));
+
+        // Two outlines, so the bounds are those of both.
+        var expected = RectF64.Union(source.GetBounds(s_shapes[0]), source.GetBounds(s_shapes[2]));
+        var bounds = source.GetBounds(Painted);
+        Assert.IsTrue(bounds.Inflate(1e-6).Contains(expected) && expected.Inflate(1e-6).Contains(bounds), $"{bounds} and {expected}");
+
+        var painter = new Recorder();
+        Assert.IsTrue(source.TryPaint(Painted, painter));
+        CollectionAssert.AreEqual(new[] { new GlyphColor(s_palette[1]), GlyphColor.FromText(1) }, painter.Colors);
+    }
+
+    [TestMethod]
+    public void Bounds_AreThoseOfTheFills_WithoutABox()
+    {
+        var paint = new Transformed(Matrix3x2F64.CreateScale(0.5, 0.5), new Shape(s_shapes[0], new Solid(0, 1)));
+        var source = CreateSource(ColorTables.CreateGraphs(null, ((int)Painted, paint)));
+        var (letter, bounds) = (source.GetBounds(s_shapes[0]), source.GetBounds(Painted));
+        Assert.AreEqual(letter.Width / 2, bounds.Width, 1e-3);
+        Assert.AreEqual(letter.Top / 2, bounds.Top, 1e-3);
+        Assert.AreEqual(0, bounds.Bottom, 1e-3);
+    }
+
+    [TestMethod]
+    public void Painting_CanHaveAnOutlineToo()
+    {
+        var source = CreateSource(ColorTables.CreateGraphs(s_box, ((int)s_shapes[0], new Solid(0, 1))));
+        Assert.AreEqual(GlyphKind.Painting, source.GetKind(s_shapes[0]));
+        Assert.IsTrue(source.TryGetOutline(s_shapes[0], new PathBuilder()));
+    }
+
+    [TestMethod]
+    public void NothingToDraw_LeavesTheOutline()
+    {
+        // No area, no length, no colors, and no clip around the fill.
+        var stops = new[] { (0.5, 0, 1f), (0.5, 1, 1f) };
+        Paint[] paints =
+        [
+            new Transformed(new(1, 1, 1, 1, 0, 0), new Shape(s_shapes[1], new Solid(0, 1))),
+            new Transformed(new(0, 0, 0, 0, 0, 0), new Layers(new Solid(0, 1), new Transformed(Matrix3x2F64.Identity, new Solid(1, 1)))),
+            new Linear(new(5, 5), new(5, 5), new(9, 9), GradientSpread.Pad, stops),
+            new Linear(new(0, 0), new(100, 0), new(50, 0), GradientSpread.Pad, stops),
+            new Radial(new(5, 5), 10, new(5, 5), 10, GradientSpread.Pad, stops),
+            new Sweep(new(5, 5), 90, 90, GradientSpread.Pad, stops),
+            new Sweep(new(5, 5), 0, 90, GradientSpread.Repeat, stops),
+            new Linear(new(0, 0), new(100, 0), new(0, 50), GradientSpread.Pad),
+            new Layers(),
+        ];
+        foreach (var paint in paints)
+        {
+            var source = CreateSource(ColorTables.CreateGraphs(s_box, ((int)s_shapes[0], paint)));
+            Assert.AreEqual(GlyphKind.Outline, source.GetKind(s_shapes[0]), paint.ToString());
+            Assert.AreEqual(GetSource(TestFonts.NotoSans).GetBounds(s_shapes[0]), source.GetBounds(s_shapes[0]));
+            Assert.IsFalse(source.TryPaint(s_shapes[0], new Recorder()));
+        }
+        Assert.AreEqual(GlyphKind.Outline, CreateSource(ColorTables.CreateGraphs(null, ((int)s_shapes[0], new Solid(0, 1)))).GetKind(s_shapes[0]));
+    }
+
+    [TestMethod]
+    public void ATransformWithoutInverse_HidesOnlyWhatIsInside()
+    {
+        var hidden = new Transformed(new(1, 1, 1, 1, 0, 0), new Transformed(Matrix3x2F64.CreateScale(2), new Solid(1, 1)));
+        var source = CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, new Layers(new Solid(0, 1), hidden, new Solid(2, 1)))));
+        var painter = new Recorder();
+        Assert.IsTrue(source.TryPaint(Painted, painter));
+        CollectionAssert.AreEqual(new[] { new GlyphColor(s_palette[0]), new GlyphColor(s_palette[2]) }, painter.Colors);
+        painter.CheckBalance();
+    }
+
+    [TestMethod]
+    public void AGraphThatContainsItself_Ends()
+    {
+        var again = new OtherGlyph(Painted);
+        foreach (var paint in (Paint[])[new Layers(new Solid(0, 1), again), new Layers(new Solid(0, 1), again, again, again), new Composite(again, BlendMode.SourceOver, new Layers(new Solid(0, 1), again))])
+        {
+            var source = CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, paint)));
+            Assert.IsTrue(CheckPainting(source, Painted));
+        }
+
+        // Each of 40 glyphs has the next one twice: 2^40 fills without a limit.
+        var glyphs = Enumerable.Range(1, 40).Select(glyph => (glyph, (Paint)new Layers(new Solid(0, 1), new OtherGlyph((uint)glyph + 1), new OtherGlyph((uint)glyph + 1)))).ToArray();
+        CheckPainting(CreateSource(ColorTables.CreateGraphs(s_box, glyphs)), Painted);
+    }
+
+    [TestMethod]
+    public void Limits_AreForTheWholePainting()
+    {
+        // The letter H has 12 points, so the calls reach their limit first. HarfBuzz has a transform before and after each outline.
+        var letter = new Shape(s_shapes[0], new Solid(0, 1));
+        var calls = CountCalls(new Layers(letter, letter)) - CountCalls(letter);
+        Assert.IsTrue(IsPainting(Repeat(letter, PaintingReader.MaximumCalls / calls - 200)));
+        Assert.IsFalse(IsPainting(Repeat(letter, PaintingReader.MaximumCalls / calls + 200)));
+
+        // With the glyph that has the most points, they reach theirs first.
+        var letters = GetSource(TestFonts.NotoSans);
+        var (points, glyph) = Enumerable.Range(0, ShapingCase.GetFace(TestFonts.NotoSans).GlyphCount).Max(glyph =>
+        {
+            var outline = new PathBuilder();
+            letters.TryGetOutline((uint)glyph, outline);
+            return (outline.Build().Points.Length, (uint)glyph);
+        });
+        var shape = new Shape(glyph, new Solid(0, 1));
+        Assert.IsLessThan(PaintingReader.MaximumCalls, (PaintingReader.MaximumPoints / points + 200) * calls);
+        Assert.IsTrue(IsPainting(Repeat(shape, PaintingReader.MaximumPoints / points - 200)));
+        Assert.IsFalse(IsPainting(Repeat(shape, PaintingReader.MaximumPoints / points + 200)));
+
+        Assert.IsTrue(IsPainting(Nest(new Solid(0, 1), 40)));
+        Assert.IsFalse(IsPainting(Nest(letter, 63)));
+
+        // A glyph that is over a limit is its outline.
+        bool IsPainting(Paint paint)
+        {
+            var source = CreateSource(ColorTables.CreateGraphs(s_box, ((int)s_shapes[0], paint)));
+            var isPainting = CheckPainting(source, s_shapes[0]);
+            Assert.AreEqual(isPainting ? GlyphKind.Painting : GlyphKind.Outline, source.GetKind(s_shapes[0]));
+            Assert.IsTrue(source.TryGetOutline(s_shapes[0], new PathBuilder()));
+            return isPainting;
+        }
+
+        static int CountCalls(Paint paint)
+        {
+            var painter = new Recorder();
+            CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, paint))).TryPaint(Painted, painter);
+            return painter.Calls;
+        }
+
+        static Paint Repeat(Paint paint, int count) => new Layers([.. Enumerable.Range(0, count / 100).Select(_ => new Layers([.. Enumerable.Repeat(paint, 100)]))]);
+
+        static Paint Nest(Paint paint, int depth) => depth == 0 ? paint : new Transformed(Matrix3x2F64.CreateTranslation(1, 0), Nest(paint, depth - 1));
+    }
+
+    [TestMethod]
+    public void Palettes_AreOtherSources()
+    {
+        ColorRgba8[] dark = [new(1, 2, 3), new(4, 5, 6), new(7, 8, 9), new(10, 11, 12)];
+        var graphs = ColorTables.CreateGraphs(s_box, ((int)Painted, new Shape(s_shapes[0], new Solid(1, 1))));
+        var names = FontBuilder.CreateNames((1, FontBuilder.English, "Letters"), (300, FontBuilder.English, "Night"));
+        var letters = FontBuilder.WithTable(FontBuilder.WithTable(FontBuilder.WithTable(s_letters, "COLR", graphs), "name", names),
+            "CPAL", ColorTables.CreatePalettes([1, 2], [0xFFFF, 300], s_palette, dark));
+        var face = FontFace.Load(letters);
+        Assert.AreEqual(2, face.Palettes.Length);
+        Assert.AreEqual(("", true, false), (face.Palettes[0].Name, face.Palettes[0].IsForLightBackground, face.Palettes[0].IsForDarkBackground));
+        Assert.AreEqual(("Night", false, true), (face.Palettes[1].Name, face.Palettes[1].IsForLightBackground, face.Palettes[1].IsForDarkBackground));
+        Assert.AreEqual("Night", face.Palettes[1].ToString());
+
+        var font = new Font(face, 10, [], [new("tnum", 1)]);
+        var night = font.WithPalette(1);
+        Assert.AreEqual((0, 1), (font.Palette, night.Palette));
+        Assert.AreNotSame(font.Instance, night.Instance);
+        Assert.AreNotEqual(font, night);
+        Assert.AreEqual(night, font.WithSize(12).WithPalette(1).WithSize(10));
+        Assert.AreSame(night.Instance, night.WithSize(12).Instance);
+        Assert.AreSame(font, font.WithPalette(0));
+        Assert.AreEqual(font, night.WithPalette(0));
+        Assert.EndsWith("tnum=1, palette 1", night.ToString());
+        CollectionAssert.AreEqual(new[] { new GlyphColor(s_palette[1]) }, GetColors(font.Instance));
+        CollectionAssert.AreEqual(new[] { new GlyphColor(dark[1]) }, GetColors(night.Instance));
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => font.WithPalette(2));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => font.WithPalette(-1));
+        var plain = new Font(ShapingCase.GetFace(TestFonts.NotoSans), 10);
+        Assert.IsTrue(plain.Face.Palettes.IsEmpty);
+        Assert.AreSame(plain, plain.WithPalette(0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => plain.WithPalette(1));
+
+        static List<GlyphColor> GetColors(GlyphSource source)
+        {
+            var painter = new Recorder();
+            Assert.IsTrue(source.TryPaint(Painted, painter));
+            return painter.Colors;
+        }
+    }
+
+    [TestMethod]
+    public void Palettes_WithoutFlagsAndNames()
+    {
+        var face = CreateFace(ColorTables.CreateLayers((int)Painted, ((int)s_shapes[0], 0)), ColorTables.CreatePalettes(s_palette, s_palette, s_palette));
+        Assert.AreEqual(3, face.Palettes.Length);
+        foreach (var palette in face.Palettes)
+        {
+            Assert.AreEqual(("", false, false), (palette.Name, palette.IsForLightBackground, palette.IsForDarkBackground));
+        }
+    }
+
+    [TestMethod]
+    public void Layout_KeepsThePalette_WithLetterSpacing()
+    {
+        // Letter spacing turns ligatures off, which takes a font of its own.
+        var face = CreateFace(ColorTables.CreateLayers((int)Painted, ((int)s_shapes[0], 0)), ColorTables.CreatePalettes(s_palette, s_palette));
+        var font = new Font(face, 10).WithPalette(1);
+        using var builder = new TextLayoutBuilder();
+        foreach (var spacing in new[] { 0.0, 2 })
+        {
+            var layout = builder.Append("HOg", new TextStyle(font) { LetterSpacing = spacing }).Build();
+            Assert.AreSame(font.Instance, layout.Runs[0].Glyphs!.Source);
+        }
+    }
+
+    [TestMethod]
+    public void BitmapsOfApple_AreTheLargestOne()
+    {
+        var face = ShapingCase.GetFace(TestFonts.NotoSans);
+        var (small, large) = (CreateFile(10, 5), CreateFile(80, 40));
+        foreach (var isLargeFirst in new[] { true, false })
+        {
+            (int, int, int, byte[]) first = (10, 1, -2, small), second = (80, 8, -16, large);
+            var bitmaps = ColorTables.CreateBitmaps(face.GlyphCount, (int)Painted, isLargeFirst ? [second, first] : [first, second]);
+            var source = new Font(FontFace.Load(FontBuilder.WithTable(s_letters, "sbix", bitmaps)), 10).Instance;
+            Assert.AreEqual(GlyphKind.Painting, source.GetKind(Painted));
+            Assert.AreEqual(GlyphKind.Outline, source.GetKind(s_shapes[0]));
+
+            // 80 pixels are the size of the font: 0.1 to the right, 0.2 below the baseline, 1 wide, 0.5 high.
+            var bounds = source.GetBounds(Painted);
+            Assert.AreEqual(0.1, bounds.Left, 1e-3);
+            Assert.AreEqual(-0.3, bounds.Top, 1e-3);
+            Assert.AreEqual(1.1, bounds.Right, 1e-3);
+            Assert.AreEqual(0.2, bounds.Bottom, 1e-3);
+
+            var painter = new Recorder();
+            Assert.IsTrue(source.TryPaint(Painted, painter));
+            Assert.AreEqual(1, painter.Calls);
+            CollectionAssert.AreEqual(large, painter.File);
+        }
+
+        static byte[] CreateFile(int width, int height)
+            => new Bitmap(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [.. Enumerable.Repeat((byte)255, width * height * 4)]).Encode(new PngEncodeOptions());
+    }
+
+    [TestMethod]
+    public void AnExceptionOfThePainter_ComesBack()
+    {
+        foreach (var name in (string[])[TestFonts.EmojiLayers, TestFonts.EmojiBitmaps])
+        {
+            var source = GetSource(name);
+            var glyph = GetGlyph(name, "😀");
+            var all = new Recorder();
+            source.TryPaint(glyph, all);
+            for (var count = 0; count < all.Calls; count++)
+            {
+                var painter = new Recorder { CallsBeforeError = count };
+                Assert.ThrowsExactly<NotSupportedException>(() => source.TryPaint(glyph, painter));
+                Assert.AreEqual(count + 1, painter.Calls, "Nothing is called after an error.");
+            }
+            Assert.IsTrue(CheckPainting(source, glyph));
+        }
+    }
+
+    [TestMethod]
+    public void Threads_CanPaintAtTheSameTime()
+    {
+        var expected = Read(FontFace.Load(TestFonts.GetPath(TestFonts.EmojiLayers)));
+        for (var round = 0; round < 5; round++)
+        {
+            var face = FontFace.Load(TestFonts.GetPath(TestFonts.EmojiLayers));
+            Parallel.For(0, 8, _ => CollectionAssert.AreEqual(expected, Read(face)));
+        }
+
+        static (GlyphKind, RectF64, int)[] Read(FontFace face)
+        {
+            var source = new Font(face, 10).Instance;
+            return [.. Enumerable.Range(0, face.GlyphCount).Select(glyph =>
+            {
+                var painter = new Recorder();
+                source.TryPaint((uint)glyph, painter);
+                return (source.GetKind((uint)glyph), source.GetBounds((uint)glyph), painter.Calls);
+            })];
+        }
+    }
+
+    [TestMethod]
+    [DataRow(TestFonts.EmojiLayers)]
+    [DataRow(TestFonts.EmojiBitmaps)]
+    public void DamagedFonts_KeepTheRulesOfAPainter(string name)
+    {
+        var bytes = File.ReadAllBytes(TestFonts.GetPath(name));
+        var random = new Random(20261225);
+        var paintings = 0;
+        for (var round = 0; round < 200; round++)
+        {
+            var damaged = (byte[])bytes.Clone();
+            for (var i = random.Next(1, 200); i > 0; i--)
+            {
+                damaged[random.Next(200, damaged.Length)] = (byte)random.Next(256);
+            }
+
+            FontFace face;
+            try
+            {
+                face = FontFace.Load(damaged);
+            }
+            catch (InvalidDataException)
+            {
+                continue;
+            }
+            var source = new Font(face, 10).Instance;
+            for (var glyph = 0u; glyph < face.GlyphCount; glyph++)
+            {
+                paintings += CheckPainting(source, glyph) ? 1 : 0;
+            }
+        }
+        Assert.IsGreaterThan(200, paintings);
+    }
+
+    /// <summary>Paints a glyph with a painter that checks the rules.</summary>
+    /// <returns>Whether it is a painting.</returns>
+    private static bool CheckPainting(GlyphSource source, uint glyph)
+    {
+        var painter = new Recorder();
+        var isPainting = source.GetKind(glyph) == GlyphKind.Painting;
+        Assert.AreEqual(isPainting, source.TryPaint(glyph, painter));
+        painter.CheckBalance();
+        Assert.AreEqual(isPainting, painter.Draws > 0);
+        Assert.IsTrue(source.GetBounds(glyph).IsFinite);
+        Assert.IsTrue(source.GetKind(glyph) != GlyphKind.Empty || source.GetBounds(glyph) == default);
+        Assert.IsTrue(!isPainting || !source.GetBounds(glyph).IsEmpty);
+        return isPainting;
+    }
+
+    private static GlyphSource GetSource(string name) => new Font(ShapingCase.GetFace(name), 10).Instance;
+
+    private static GlyphSource CreateSource(byte[] paintings) => new Font(CreateFace(paintings, ColorTables.CreatePalettes(s_palette)), 10).Instance;
+
+    /// <summary>Gives the letters the tables <c>COLR</c> and <c>CPAL</c>.</summary>
+    private static FontFace CreateFace(byte[] paintings, byte[] palettes)
+        => FontFace.Load(FontBuilder.WithTable(FontBuilder.WithTable(s_letters, "COLR", paintings), "CPAL", palettes));
+
+    private static uint GetGlyph(string name, string text)
+    {
+        using var shaper = new TextShaper();
+        var glyphs = shaper.Shape(text, 0, text.Length, new Font(ShapingCase.GetFace(name), 10), isRightToLeft: false, UnicodeScript.Common, null).Glyphs;
+        Assert.AreEqual(1, glyphs.Length, text);
+        return glyphs[0].Id;
+    }
+
+    /// <summary>Reads the files of the bitmaps for a painter that only takes pixels.</summary>
+    private sealed class BitmapReader(IGlyphPainter painter) : IGlyphPainter
+    {
+        public void PushTransform(in Matrix3x2F64 matrix) => painter.PushTransform(matrix);
+        public void PopTransform() => painter.PopTransform();
+        public void PushClip(GeometryPath outline) => painter.PushClip(outline);
+        public void PushClip(RectF64 rect) => painter.PushClip(rect);
+        public void PopClip() => painter.PopClip();
+        public void PushGroup() => painter.PushGroup();
+        public void PopGroup(BlendMode mode) => painter.PopGroup(mode);
+        public void Fill(GlyphColor color) => painter.Fill(color);
+        public void FillLinear(PointF64 start, PointF64 end, in GlyphColorLine colors) => painter.FillLinear(start, end, colors);
+        public void FillRadial(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, in GlyphColorLine colors)
+            => painter.FillRadial(startCenter, startRadius, endCenter, endRadius, colors);
+        public void FillSweep(PointF64 center, double startAngle, double endAngle, in GlyphColorLine colors) => painter.FillSweep(center, startAngle, endAngle, colors);
+
+        public void DrawBitmap(in GlyphBitmap bitmap)
+        {
+            Assert.AreEqual(GlyphBitmapFormat.File, bitmap.Format);
+            var file = Bitmap.Decode(bitmap.Data).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight);
+            Assert.AreEqual(file.Width * 4, file.Stride);
+
+            // The pixels of a glyph are multiplied as fonts have it: the encoded numbers.
+            var pixels = file.Pixels.ToArray();
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = i % 4 == 3 ? pixels[i] : (byte)(pixels[i] * pixels[i | 3] / 255);
+            }
+            painter.DrawBitmap(GlyphBitmap.FromPixels(pixels, file.Size, bitmap.Bounds));
+        }
+    }
+
+    /// <summary>Checks the rules of a painter, and counts.</summary>
+    private sealed class Recorder : IGlyphPainter
+    {
+        private readonly Stack<string> _open = [];
+
+        public int CallsBeforeError { get; init; } = int.MaxValue;
+        public int Calls { get; private set; }
+        public int Draws { get; private set; }
+        public List<GlyphColor> Colors { get; } = [];
+        public byte[]? File { get; private set; }
+
+        public void CheckBalance() => Assert.IsEmpty(_open);
+
+        public void PushTransform(in Matrix3x2F64 matrix)
+        {
+            Push("transform");
+            Assert.IsTrue(matrix.IsFinite && matrix.TryInvert(out _), matrix.ToString());
+        }
+
+        public void PopTransform() => Pop("transform");
+
+        public void PushClip(GeometryPath outline)
+        {
+            Push("clip");
+            Assert.IsTrue(outline.IsFinite);
+        }
+
+        public void PushClip(RectF64 rect)
+        {
+            Push("clip");
+            Assert.IsTrue(rect.IsFinite);
+        }
+
+        public void PopClip() => Pop("clip");
+
+        public void PushGroup() => Push("group");
+
+        public void PopGroup(BlendMode mode)
+        {
+            Pop("group");
+            Assert.IsTrue(Enum.IsDefined(mode));
+        }
+
+        public void Fill(GlyphColor color)
+        {
+            Draw();
+            Colors.Add(color);
+        }
+
+        public void FillLinear(PointF64 start, PointF64 end, in GlyphColorLine colors)
+        {
+            Draw();
+            Assert.IsTrue(start.IsFinite && end.IsFinite && start != end);
+            Check(colors);
+        }
+
+        public void FillRadial(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, in GlyphColorLine colors)
+        {
+            Draw();
+            Assert.IsTrue(startCenter.IsFinite && endCenter.IsFinite && double.IsFinite(startRadius + endRadius) && startRadius >= 0 && endRadius >= 0);
+            Check(colors);
+        }
+
+        public void FillSweep(PointF64 center, double startAngle, double endAngle, in GlyphColorLine colors)
+        {
+            Draw();
+            Assert.IsTrue(center.IsFinite && double.IsFinite(startAngle) && double.IsFinite(endAngle) && startAngle != endAngle);
+            Check(colors);
+        }
+
+        public void DrawBitmap(in GlyphBitmap bitmap)
+        {
+            Draw();
+            Assert.IsTrue(bitmap.Bounds.IsFinite && !bitmap.Bounds.IsEmpty && !bitmap.Data.IsEmpty);
+            File = bitmap.Data.ToArray();
+        }
+
+        private static void Check(in GlyphColorLine colors)
+        {
+            Assert.IsFalse(colors.Stops.IsEmpty);
+            for (var i = 1; i < colors.Stops.Length; i++)
+            {
+                Assert.IsLessThanOrEqualTo(colors.Stops[i].Offset, colors.Stops[i - 1].Offset);
+            }
+            Assert.IsTrue(colors.Spread == GradientSpread.Pad || colors.Stops[0].Offset < colors.Stops[^1].Offset);
+        }
+
+        private void Draw()
+        {
+            Count();
+            Draws++;
+        }
+
+        private void Push(string name)
+        {
+            Count();
+            _open.Push(name);
+        }
+
+        private void Pop(string name)
+        {
+            Count();
+            Assert.IsTrue(_open.TryPop(out var last) && last == name, $"The last push is {last}, not {name}.");
+        }
+
+        private void Count()
+        {
+            if (Calls++ == CallsBeforeError)
+            {
+                throw new NotSupportedException();
+            }
+        }
+    }
+}

@@ -17,7 +17,7 @@ internal sealed class ResolvedStyle
         var font = style.Font;
 
         // Letters with a space between them cannot be one glyph. What the user chose comes last, so it counts.
-        ShapingFont = style.LetterSpacing == 0 ? font : new Font(font.Face, font.Size, font.Variations, [.. s_noLigatures, .. font.Features]);
+        ShapingFont = style.LetterSpacing == 0 ? font : font.WithFeaturesBefore(s_noLigatures);
         _metrics = font.Metrics;
     }
 
