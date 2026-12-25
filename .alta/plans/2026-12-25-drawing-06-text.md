@@ -251,6 +251,7 @@ Left out of it:
 - [ ] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
 - [ ] Color glyphs, when plans 7 and 8 are merged: the paintings of `TryPaint`, recorded once as pictures.
 - [ ] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
+- [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
 - [ ] `doc/text.md` with pictures, and the review.
 
 ## Tests
