@@ -1,6 +1,6 @@
 ---
 title: "Drawing 7: images"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: A Bitmap in memory, managed PNG and JPEG codecs without native code, a place for other formats, and drawing of images with mipmaps, filters and patterns.
 ---
@@ -49,7 +49,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. The codecs need pl
 - [x] A texture of the application (`XenoAtom.Graphics.Texture`) as an image source, for video or a 3D view, made by `XenoAtom.Drawing.Vulkan`. The docs say who owns it, when it may change, and what happens when the device is lost. The CPU renderer refuses it, unless it comes with a bitmap to use instead.
 - [x] Benchmarks of the codecs against SkiaSharp and ImageSharp: numbers in this plan. The target is no more than twice the time of libjpeg-turbo in SkiaSharp.
 - [x] `doc/images.md` for bitmaps, codecs and colors.
-- [ ] `doc/images.md` for the drawing of images, and its review.
+- [x] `doc/images.md` for the drawing of images, and its review.
 
 ## Tests
 
@@ -130,9 +130,10 @@ The second part is images on the GPU. `ImageCache` decides which image is in whi
 | Images up to 256 pixels share textures, which begin with 512 × 512 pixels and grow to 2048 × 2048. The smallest level has 4 to 7 pixels in the longer direction, and an image begins at a multiple of its size in this level | No two images have a pixel together in any level, so there are no gutters: the shader clamps |
 | A place in a shared texture is written once. When less than a quarter of what was given is still in use, the texture leaves, and its images get a place in another one when they are drawn again | A recording that waits never sees other pixels. The library keeps a disposed texture alive as long as a recording needs it |
 | A `WritableBitmap` has up to three textures that take turns, more only while recordings need them | A frame on its way keeps its pixels, and nobody waits for the GPU. Each texture gets what has changed since its own revision |
+| `Render` locks a `WritableBitmap` only when its revision is new | It would otherwise wait for a thread that writes the next frame of a video, although the last one is on the GPU |
 | The budget is 256 MB. Over it, the textures that were not drawn for the longest time leave, but never those of the frame | A frame that needs more is drawn, and the next one is below the budget again |
 | The cache does not keep a bitmap alive | It looks every 120 frames for the ones that are gone |
-| An image that is larger than a texture can be becomes a smaller one, halved on the processor | It can still be drawn |
+| An image that is larger than a texture can be, or than 65,535 pixels, becomes a smaller one, halved on the processor | It can still be drawn. The shaders have two sizes in 32 bits |
 | Without memory for its texture, an image is not drawn, and the next frame tries again | A frame without one image is better than none |
 
 ### Numbers of the upload
@@ -172,13 +173,87 @@ An image is one of the paints of plan 8: `GpuImage` has the 64 bytes of a `GpuPa
 | The nine parts are one shape. The shader finds the part of each pixel | Nine rectangles would have seams, where the edges of two lie in one pixel. It takes 10 paints |
 | `ImageOptions.Scale` says how many pixels are in a unit in the corners | An image for a display with a scale of 2 has corners with twice the pixels |
 | The shader clamps to the pixels that a level may read. A pixel of a smaller level that has a part of a neighbor is not among them | No gutters, and a source rectangle never shows what is beside it. When a level has no such pixel, the one before is used |
-| `Clamp` uses the filter of the hardware. `Repeat`, `Mirror`, `None` and `Cubic` read the pixels one by one | An image in a shared texture cannot use the modes of a sampler |
+| `Clamp` uses the filter of the hardware where all four pixels belong to the image, and reads the pixels one by one at its edge. The shader asks for it before the other modes, because almost every image only clamps. `Repeat`, `Mirror`, `None` and `Cubic` always do that | An image in a shared texture cannot use the modes of a sampler. At the edge, a sampler also reads the pixel beside the image, with a share of 0: Lavapipe made NaN of a NaN there |
+| A new shared texture is cleared once, in all levels | Its memory can hold anything until an image is written. A texture with one image needs no clear, because the upload writes all of it |
+| An image with its own size on whole pixels is read without a filter, which the processor decides for each image. Not with `Cubic` | It is the most common image of a user interface, and both linear filters give the same pixels. `Cubic` also cuts a color off at its alpha, which changes pixels that are brighter than it |
 | `Cubic` is the curve of Catmull and Rom, and `LinearMipmap` when the image gets smaller | It goes through the pixels, so an image with its own size does not change |
-| Frames with paints have shaders of their own, with the array of textures. Frames with colors only keep theirs | Reading an array needs a feature of the device, and nobody else should pay for it |
+| Frames with an image have shaders of their own, with the array of textures. Frames with colors or gradients keep theirs | Reading an array needs a feature of the device, and the code for images made a pixel of a gradient 3 to 10 % slower |
+| The first frame only waits for the pipelines that it needs. Another thread creates the others at once | All three sets one after the other made the first frame of a process 56 ms longer. Created later, they would stop an animation |
+| Attributes in the source say what is inlined into the loop over the commands. What is rare or large is a call, and so is the loop itself | The JIT only inlines so much into a method, and decided anew with each change of the loop. With images or gradients in it, it no longer inlined the method for shapes, and frames without any image took 15 to 30 % longer |
+| A frame without a clip in tiles asks one counter, not each clip. The common formula has a way of its own, and its memory is not cleared before it is computed | The clips by a path made each shape 5 to 7 % more expensive, also in frames without such a clip |
+| One check in front of all that is not a plain shape drops what is outside of the window. Paths have their own in the loop, whose bounds the search for their tiles uses again | Of a map or a long page, most is not visible, and the methods behind the check are large. With one check for all, the bounds of each visible path were moved to pixels twice |
 | The array has at most 256 textures, or what the device allows. A frame with more is drawn with several draw calls, and a device without an index for each pixel has an array of one | Tests draw the same picture with arrays of 1, 2, 3 and 7, and on a device without the features |
 | `TextureImage` in `XenoAtom.Drawing.Vulkan` is a texture of the application. A renderer that cannot read it draws its `Fallback`, or throws before it records anything | A disposed texture or one of another device is a fault of the program, not of the content |
 
 **Tests.** `ExactImage` computes the color of each pixel with `double`, straight from the definitions. 1,360 random images, in all formats, filters and tile modes, with turned and scaled matrices, source rectangles and nine parts, are within 0.009 in linear light. Of that, 0.0045 is the rounding of a stored number, and the rest is the filter of the hardware, whose shares have 8 bits. An image with its own size keeps all its bytes.
+
+### Numbers of the drawing
+
+Apple M4 Pro, 3072 × 2048 pixels, against `main` without images. Other programs were running, with a load of 4 to 6.
+
+| What | Before | With images |
+| :--- | ---: | ---: |
+| A pixel of a color | 0.023 ns | 0.023 ns |
+| A pixel of a gradient, the best of 3 runs for each of 12 kinds | 0.040 to 0.086 ns | 0.040 to 0.085 ns |
+| Creating a renderer, 5 runs | 22 to 24 ms | 26 to 40 ms |
+| Its first frame, with a gradient, 5 runs | 76 to 79 ms | 60 to 108 ms, 3 of them up to 65 |
+
+A frame with 5,000 draws of 500 icons of 64 × 64 pixels takes 0.5 to 0.6 ms of the processor, with the recording, and 1.6 to 7.3 ms of the GPU, whose clock changes when it has little to do. The first frame of a process with an image takes 112 to 119 ms.
+
+The time of the GPU for images of several sizes, in ms, 2 runs. The first column is the state before the edges were read pixel by pixel, which could give a wrong color there. A part of the gain comes from plan 8, whose shader ends early for a pixel that is completely inside.
+
+| What | Filter of the hardware everywhere | Edges by pixel | Clamping asked first | A kind of its own for one pixel |
+| :--- | ---: | ---: | ---: | ---: |
+| 5,000 icons at their own size | 1.58, 1.68 | 1.35, 1.63 | 1.13, 1.13 | 0.87, 0.87 |
+| 200 images of 300 × 300 at their own size | 1.40, 1.40 | 1.23, 1.22 | 1.10, 1.10 | 0.96, 0.92 |
+| The same, 1.5 times as large | 2.96, 2.96 | 2.77, 2.76 | 2.68, 2.68 | 2.86, 2.86 |
+| The same, 0.4 times as large | 1.38, 1.38 | 1.60, 1.60 | 1.45, 1.45 | 1.67, 1.67 |
+| 1.5 times as large, with `Cubic` | 8.15, 8.15 | 8.10, 8.10 | 7.37, 7.37 | 8.20, 8.19 |
+
+The third column is what the shader does. The last one would make images at their own size another 13 to 23 % faster, but all others 7 to 15 % slower than now, so it was left out.
+
+**The loop over the commands** (`FrameBuilder.Add`). Time alone cannot decide a difference of 5 %: the same program took 475 µs in one process and 543 in another. So the instructions of a frame were counted (`proc_pid_rusage` of macOS), each scene in a process of its own, because the profile of one scene shapes the code of the next. `FrameBenchmarks.Build`, against the state before the clips by a path (`36687b0`):
+
+| Scene | With the clips | Now | With the clips, no profile | Now, no profile |
+| :--- | ---: | ---: | ---: | ---: |
+| Dashboard | +5.4 % | −1.4 to −1.3 % | +7.5 % | 0.0 % |
+| Moving shapes | +5.2 % | −1.5 to −1.1 % | +6.7 % | +0.1 % |
+| Map | +4.9 % | −20.7 to −20.4 % | +5.9 % | −17.2 % |
+| Board | +6.2 % | −3.6 to −3.5 % | +6.1 % | −1.3 % |
+| Icons | +4.8 % | +3.0 % | +4.3 % | +6.6 % |
+
+Each change of the loop is counted with these five scenes, with and without a profile. Icons is 5,000 small paths that are all visible, so no check can save anything there. The other four did not show that it had become slower.
+
+The times of the same benchmark in µs, 2 runs, each scene in a process of its own and nothing else measured beside it:
+
+| Scene | Before the clips | With the clips | Now | Before, no profile | With the clips, no profile | Now, no profile |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dashboard | 29.3–29.7 | 31.2–31.7 | 28.1–28.3 | 34.3 | 36.6 | 31.5–31.8 |
+| Moving shapes | 416–429 | 428 | 405–406 | 497–498 | 507–511 | 494–497 |
+| Map | 328–445 | 319–326 | 219–223 | 317–319 | 325–326 | 237–240 |
+| Board | 247–248 | 268–270 | 216–221 | 252–254 | 266–267 | 243–245 |
+| Icons | 228–229 | 208 | 252–264 | 229–231 | 229–271 | 257–258 |
+
+With NativeAOT, 10,000 moving shapes take 0.46 instead of 0.54 ms, measured before the clips came.
+
+**The scenes of plan 4, which have no image.** Time of the processor for a frame in ms, before the images (`abf8a05`) and with images, text, clips and layers (`f62ccaa`). Each scene in a process of its own, only our renderer, 3 rounds. A range is the medians of the rounds.
+
+| Scene | Same picture | Scrolled | Changed | Same picture, no profile | Scrolled, no profile | Changed, no profile |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dashboard | 0.06 → 0.05–0.06 | 0.06 → 0.05–0.06 | 0.26–0.27 → 0.25–0.26 | 0.07 → 0.06 | 0.07 → 0.06 | 0.29–0.30 → 0.27–0.28 |
+| List | 0.05–0.06 → 0.06 | 0.06 → 0.06 | 0.13 → 0.13–0.14 | 0.06–0.07 → 0.06 | 0.06–0.07 → 0.06 | 0.14–0.16 → 0.15 |
+| Icons | 0.23–0.27 → 0.30–0.31 | 0.24–0.25 → 0.29–0.30 | 0.97–0.99 → 1.06–1.10 | 0.33–0.34 → 0.29–0.31 | 0.29–0.33 → 0.28–0.29 | 1.14–1.17 → 1.10–1.13 |
+| Map | 0.35–0.39 → 0.35–0.38 | 0.40–0.44 → 0.34–0.41 | 1.35–1.37 → 1.32–1.33 | 0.49–0.51 → 0.37–0.39 | 0.52–0.53 → 0.42–0.45 | 1.55–1.57 → 1.41–1.44 |
+| Moving shapes | 0.47 → 0.48 | 0.65 → 0.68–0.69 | 1.06–1.08 → 1.02–1.03 | 0.65 → 0.56 | 0.87–0.90 → 0.82 | 1.26–1.32 → 1.16–1.18 |
+
+Without a profile, as with NativeAOT, no scene is slower, and most are faster. With a profile, two are:
+
+- Moving shapes that scroll take 0.68 to 0.69 instead of 0.65 ms.
+- Icons takes 0.30 to 0.31 instead of 0.23 to 0.27 ms for the same picture, and about 10 % longer when everything changes.
+
+**Icons.** A frame needs 12 % more instructions than before the images with a profile, and 1.4 % more without. Before the images, the JIT put all the code for paths into the loop when it had a profile. Now each visible path costs a call, the check against the window, the questions about clips and the clipping of its color. This code stays out of the loop, because that keeps plain shapes fast.
+
+The instructions do not explain the time. Moving the bounds only once saved 9 % of them with a profile, but the scene did not get faster. `FrameBenchmarks.Build` takes 10 to 16 % longer than before the clips with a profile, for 3 % more instructions, and 11 to 12 % longer without, for 6.6 % more. The cause is not known. One program also took 229 µs in one process and 271 in another, so one run says little. Plan 10 looks at the cycles when the loop is final.
 
 ## Not in this plan
 
