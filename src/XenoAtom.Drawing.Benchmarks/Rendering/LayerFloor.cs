@@ -25,11 +25,15 @@ internal sealed class LayerFloor : IDisposable
     private readonly DeviceBuffer _nothing;
     private readonly CommandBuffer _commands;
 
-    public LayerFloor(GraphicsDevice device, Color color, int maxLayers)
+    /// <param name="device">The device to draw with.</param>
+    /// <param name="color">The color of each layer.</param>
+    /// <param name="maxLayers">How many layers one draw has.</param>
+    /// <param name="format">The format of the target. A conversion to sRGB can cost as much as the rest.</param>
+    public LayerFloor(GraphicsDevice device, Color color, int maxLayers, PixelFormat format = PixelFormat.R8_G8_B8_A8_UNorm_SRgb)
     {
         _device = device;
         _maxLayers = maxLayers;
-        _texture = device.CreateTexture(TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
+        _texture = device.CreateTexture(TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, format, TextureUsage.RenderTarget));
         _noAtlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled));
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, _texture));
         _shaders =

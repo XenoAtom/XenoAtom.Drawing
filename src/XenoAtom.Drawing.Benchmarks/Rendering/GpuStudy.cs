@@ -76,7 +76,12 @@ internal static class GpuStudy
         var start = Stopwatch.GetTimestamp();
 
         // All other parts get the same load
-        report.Clock = Start(options with { Parts = [ClockPart], Skia = [] }, report.Gpu, out var clockProblem)?.Clock;
+        var clockResult = Start(options with { Parts = [ClockPart], Skia = [] }, report.Gpu, out var clockProblem);
+        report.Clock = clockResult?.Clock;
+        if (clockResult is not null)
+        {
+            report.Add(ClockPart, clockResult);
+        }
         if (report.Clock is null)
         {
             report.Notes.Add($"The clock of the GPU could not be checked, so the numbers of light frames cannot be trusted: {clockProblem}");
@@ -126,10 +131,15 @@ internal static class GpuStudy
             }
             else
             {
-                report.Add(result);
+                report.Add(parts[i], result);
             }
             Console.WriteLine(result is null ? problem : string.Create(CultureInfo.InvariantCulture, $"{Stopwatch.GetElapsedTime(partStart).TotalSeconds:F0} s"));
             File.WriteAllText(file, report.Format()); // After each part, so that something is left if the run is stopped
+        }
+        Console.WriteLine(report.Others);
+        if (report.OthersWarning is { } warning)
+        {
+            Console.WriteLine($"WARNING: {warning}");
         }
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Done after {Stopwatch.GetElapsedTime(start).TotalMinutes:F1} minutes, on {report.Gpu}: {file}"));
         return 0;
@@ -176,6 +186,7 @@ internal static class GpuStudy
     private static int RunPart(Options options)
     {
         var result = new GpuResult();
+        var start = OtherPrograms.TryCount(out var problem);
         try
         {
             var manager = GraphicsManager.Create(new GraphicsManagerOptions(options.IsDebug));
@@ -197,6 +208,8 @@ internal static class GpuStudy
             {
                 MeasureScene(SceneRenderer.CreateAll(device, options.Skia, result.Notes.Add), part, options, result);
             }
+            result.Others = start is null ? null : OtherPrograms.TryGetUseSince(start, out problem);
+            result.OthersProblem = problem;
         }
         catch (Exception exception)
         {
@@ -423,6 +436,12 @@ internal sealed class GpuResult
 
     /// <summary>Gets or sets whether the clock was steady, from the part that checks it.</summary>
     public ClockCheck? Clock { get; set; }
+
+    /// <summary>Gets or sets what other programs used meanwhile, or null if this is not known.</summary>
+    public OtherUse? Others { get; set; }
+
+    /// <summary>Gets or sets why it is not known.</summary>
+    public string? OthersProblem { get; set; }
 
     /// <summary>Gets sentences about what does not run.</summary>
     public List<string> Notes { get; init; } = [];

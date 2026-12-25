@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
@@ -104,6 +105,15 @@ public sealed class BlendingTests
         using var floatTarget = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         using var floatRenderer = new VulkanRenderer(GpuTarget.Device);
+
+        // The limits below have room for a device that mixes with the alpha of the shader, or with the nearest one of 16 bits. This is what another
+        // device adds. A number with 8 bits only shows it up to its own step, which is this much light in dark colors.
+        const double step = 1 / 12.92 / 255;
+        var directAlpha = MeasureAlphaError(PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        var workingAlpha = MeasureAlphaError(PixelFormat.R16_G16_B16_A16_Float);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The largest error of an alpha: {directAlpha:F6} with 8 bits, and {workingAlpha:F6} with 16"));
+        Assert.IsLessThan(1.0 / 255 + step, directAlpha);
+        Assert.IsLessThan(1.0 / 2048 + 1e-6, workingAlpha);
         var random = new RandomNumbers(1);
         for (var i = 0; i < 10; i++)
         {
@@ -124,10 +134,24 @@ public sealed class BlendingTests
                 // Without the working target, each layer rounds again, and dark light has large steps.
                 var isDirect = !isPrecise && (blendSpace == BlendSpace.EncodedSrgb) == (format == PixelFormat.R8_G8_B8_A8_UNorm);
                 var error = (isDirect ? 4 : 1.1) / 255;
+
+                // A wrong alpha only shows in dark light: it is far less than a step of the numbers of sRGB in light colors, or when they are mixed.
+                var lightError = blendSpace == BlendSpace.Linear ? Math.Max(0, isDirect ? directAlpha - step : workingAlpha - 1.0 / 4096) : 0;
                 for (var j = 0; j < pixels.Length; j++)
                 {
-                    var difference = Vector3.Abs(pixels[j] - expected[j]);
-                    Assert.IsLessThan(error, Math.Max(difference.X, Math.Max(difference.Y, difference.Z)), $"Picture {i}, {blendSpace}, pixel {j % Width}, {j / Width}: {pixels[j] * 255} and not {expected[j] * 255}");
+                    var difference = Math.Max(GetDifference(pixels[j].X, expected[j].X), Math.Max(GetDifference(pixels[j].Y, expected[j].Y), GetDifference(pixels[j].Z, expected[j].Z)));
+                    Assert.IsLessThan(error, difference, $"Picture {i}, {blendSpace}, pixel {j % Width}, {j / Width}: {pixels[j] * 255} and not {expected[j] * 255}");
+                }
+
+                // How far a number is from all that the light can be.
+                double GetDifference(double actual, double expected)
+                {
+                    if (lightError == 0)
+                    {
+                        return Math.Abs(actual - expected);
+                    }
+                    var light = ExactImage.Decode(expected);
+                    return Math.Max(0, Math.Max(actual - ExactImage.Encode(light + lightError), ExactImage.Encode(light - lightError) - actual));
                 }
             }
         }
@@ -274,6 +298,25 @@ public sealed class BlendingTests
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, twoTargets, new PictureRecorder(), default));
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, integerTarget, new PictureRecorder(), default));
         commands.End();
+    }
+
+    // Black over white leaves 1 - alpha of the light. How far this is off is the error of the alpha: a device brings it to the precision of the
+    // target before it mixes. Vulkan asks for no more, and lets the device take the next number at either side.
+    private static double MeasureAlphaError(PixelFormat format)
+    {
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(1, 1, 1));
+        for (var i = 0; i < Width * Height; i++)
+        {
+            recorder.FillRect(RectF64.FromSize(i % Width, i / Width, 1, 1), Color.FromLinear(0, 0, 0, GetAlpha(i)));
+        }
+        var pixels = Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        return pixels.Select((pixel, i) => Math.Abs(ExactImage.Decode(pixel.X) - (1 - (double)GetAlpha(i)))).Max();
+
+        // The last step of 8 bits, where the numbers of sRGB show the smallest differences of the light.
+        static float GetAlpha(int i) => 1 - (i + 0.5f) / (Width * Height) / 255;
     }
 
     private static float GetLargest(Vector3 value) => Math.Max(Math.Max(value.X, value.Y), value.Z);

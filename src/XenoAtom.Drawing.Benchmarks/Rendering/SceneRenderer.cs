@@ -13,13 +13,16 @@ internal abstract class SceneRenderer : IDisposable
 
     protected abstract GpuClock Clock { get; }
 
-    /// <summary>Creates ours, with and without a depth, and each Skia that runs with this device.</summary>
+    /// <summary>Creates ours, with a depth, without one, and with a target like the one of Skia, and each Skia that runs with this device.</summary>
     /// <param name="device">The device that all of them share, except where Skia only has Metal.</param>
     /// <param name="skiaSamples">What <see cref="SkiaSceneRenderer"/> gets.</param>
     /// <param name="reportMissing">Gets a sentence for each Skia that does not run.</param>
     public static SceneRenderer[] CreateAll(GraphicsDevice device, int[] skiaSamples, Action<string> reportMissing)
     {
-        var renderers = new List<SceneRenderer> { new VulkanSceneRenderer(device, hasDepth: true), new VulkanSceneRenderer(device, hasDepth: false) };
+        var renderers = new List<SceneRenderer>
+        {
+            new VulkanSceneRenderer(device, hasDepth: true), new VulkanSceneRenderer(device, hasDepth: false), new VulkanSceneRenderer(device, hasDepth: true, BlendSpace.EncodedSrgb),
+        };
         foreach (var samples in skiaSamples)
         {
             try
