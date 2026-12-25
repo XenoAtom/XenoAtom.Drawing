@@ -29,7 +29,11 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
     /// <summary>Gets what should be at <see cref="Position"/>, after an error.</summary>
     public string? Expected { get; private set; }
 
-    private readonly bool IsAtEnd => Position >= _text.Length;
+    private readonly bool IsAtEnd
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Position >= _text.Length;
+    }
 
     /// <summary>Reads everything.</summary>
     /// <returns><c>false</c> if there is an error.</returns>

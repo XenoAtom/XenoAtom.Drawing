@@ -304,34 +304,9 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="interpolation"/> is not a value of the enumeration.</exception>
     /// <remarks>A color counts as much as its alpha, as in <see cref="Lerp(Color, Color, float)"/>, which is much faster than the other spaces.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Color Lerp(Color from, Color to, float amount, ColorInterpolation interpolation)
-    {
-        if (interpolation == ColorInterpolation.Linear)
-        {
-            return Lerp(from, to, amount);
-        }
-        if (interpolation is not (ColorInterpolation.Srgb or ColorInterpolation.Oklab))
-        {
-            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "The interpolation is not a value of the enumeration.");
-        }
-
-        // The way to the other space and back is not exact.
-        if (amount == 0 || from == to)
-        {
-            return from;
-        }
-        if (amount == 1)
-        {
-            return to;
-        }
-
-        var isOklab = interpolation == ColorInterpolation.Oklab;
-        var (alpha, weight) = LerpAlpha(from.A, to.A, amount);
-        var (x0, y0, z0) = isOklab ? ColorSpaces.ToOklab(from.R, from.G, from.B) : ColorSpaces.ToSrgb(from.R, from.G, from.B);
-        var (x1, y1, z1) = isOklab ? ColorSpaces.ToOklab(to.R, to.G, to.B) : ColorSpaces.ToSrgb(to.R, to.G, to.B);
-        var (x, y, z) = (x0 + (x1 - x0) * weight, y0 + (y1 - y0) * weight, z0 + (z1 - z0) * weight);
-        return FromValues(isOklab ? ColorSpaces.FromOklab(x, y, z) : ColorSpaces.FromSrgb(x, y, z), alpha);
-    }
+        => interpolation == ColorInterpolation.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, amount, interpolation);
 
     /// <inheritdoc cref="IEquatable{T}.Equals(T)"/>
     /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
@@ -446,6 +421,32 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         return format.IsEmpty && color == value
             ? ColorText.TryFormatHex(color, destination, out charsWritten, isUpper: false)
             : ColorText.TryFormatLinear(value, destination, out charsWritten, format);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Color LerpInOtherSpace(Color from, Color to, float amount, ColorInterpolation interpolation)
+    {
+        if (interpolation is not (ColorInterpolation.Srgb or ColorInterpolation.Oklab))
+        {
+            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "The interpolation is not a value of the enumeration.");
+        }
+
+        // The way to the other space and back is not exact.
+        if (amount == 0 || from == to)
+        {
+            return from;
+        }
+        if (amount == 1)
+        {
+            return to;
+        }
+
+        var isOklab = interpolation == ColorInterpolation.Oklab;
+        var (alpha, weight) = LerpAlpha(from.A, to.A, amount);
+        var (x0, y0, z0) = isOklab ? ColorSpaces.ToOklab(from.R, from.G, from.B) : ColorSpaces.ToSrgb(from.R, from.G, from.B);
+        var (x1, y1, z1) = isOklab ? ColorSpaces.ToOklab(to.R, to.G, to.B) : ColorSpaces.ToSrgb(to.R, to.G, to.B);
+        var (x, y, z) = (x0 + (x1 - x0) * weight, y0 + (y1 - y0) * weight, z0 + (z1 - z0) * weight);
+        return FromValues(isOklab ? ColorSpaces.FromOklab(x, y, z) : ColorSpaces.FromSrgb(x, y, z), alpha);
     }
 
     private static Color FromValues((double R, double G, double B) values, float alpha) => new(Vector128.Create((float)values.R, (float)values.G, (float)values.B, alpha));

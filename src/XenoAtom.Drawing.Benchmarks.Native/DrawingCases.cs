@@ -33,6 +33,9 @@ internal static class DrawingCases
         yield return ("Colors to sRGB", () => { Color.ToSrgb(colors, result8); return result8[1].R; });
         yield return ("Color from sRGB", () => FromSrgbOneByOne(colors8, result));
         yield return ("Color to sRGB", () => ToSrgbOneByOne(colors, result8));
+        yield return ("Color from Oklab", () => FromOklab(colors, result));
+        yield return ("Color to Oklab", () => ToOklab(colors));
+        yield return ("Color from sRGB float", () => FromSrgbF32(colors, result));
         foreach (var interpolation in (ColorInterpolation[])[ColorInterpolation.Linear, ColorInterpolation.Srgb, ColorInterpolation.Oklab])
         {
             yield return ($"Lerp {interpolation}", () => Lerp(colors, result, interpolation));
@@ -101,6 +104,35 @@ internal static class DrawingCases
         for (var i = 0; i < colors.Length && i < result.Length; i++)
         {
             result[i] = (ColorRgba8)colors[i];
+        }
+        return result[1].R;
+    }
+
+    private static double FromOklab(Color[] colors, Color[] result)
+    {
+        for (var i = 0; i < colors.Length && i < result.Length; i++)
+        {
+            // The numbers do not matter, only that they differ.
+            result[i] = Color.FromOklab(colors[i].R, colors[i].G * 0.3f, colors[i].B * 0.3f);
+        }
+        return result[1].R;
+    }
+
+    private static double ToOklab(Color[] colors)
+    {
+        var sum = 0f;
+        foreach (var color in colors)
+        {
+            sum += color.ToOklab().Lightness;
+        }
+        return sum;
+    }
+
+    private static double FromSrgbF32(Color[] colors, Color[] result)
+    {
+        for (var i = 0; i < colors.Length && i < result.Length; i++)
+        {
+            result[i] = Color.FromSrgbF32(colors[i].R, colors[i].G, colors[i].B);
         }
         return result[1].R;
     }
