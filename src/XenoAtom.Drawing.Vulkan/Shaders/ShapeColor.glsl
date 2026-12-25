@@ -1,4 +1,5 @@
 // The color of a pixel of a shape. Shape.frag and the ones with images or with subpixels include it.
+#include "Rounding.glsl"
 #include "Shared.glsl"
 
 layout(set = 0, binding = 3, std430) readonly buffer ShapeBuffer { Shape Shapes[]; };
@@ -159,7 +160,8 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
     float coverage = 1, coverageOfByte = 1;
     if (kind == KindEdges)
     {
-        coverage = GetCoverageOfEdges(InTile.y, InTile.z, tileBox);
+        // As in the atlas, or a tile would change as soon as its coverage is kept.
+        coverage = RoundTo8Bits(GetCoverageOfEdges(InTile.y, InTile.z, tileBox));
     }
     else if (kind >= KindShape)
     {

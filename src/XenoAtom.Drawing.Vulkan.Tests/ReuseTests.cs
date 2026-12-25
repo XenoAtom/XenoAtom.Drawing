@@ -149,6 +149,7 @@ public sealed class ReuseTests
     {
         // The first frame computes the coverage, the second one keeps it, and the third one reads it.
         using var target = new GpuTarget(Width, Height);
+        var (edgeCount, differenceCount) = (0, 0);
         for (var i = 0; i < s_paths.Length; i++)
         {
             using var renderer = new VulkanRenderer(GpuTarget.Device);
@@ -163,10 +164,15 @@ public sealed class ReuseTests
                 Assert.AreNotEqual(0, renderer.AtlasCount);
                 for (var j = 0; j < pixels.Length; j++)
                 {
-                    Assert.AreEqual(expected[j].X, pixels[j].X, 0.51 / 255, $"Path {i}, frame {frame}, pixel {j % Width}, {j / Width}");
+                    Assert.AreEqual(expected[j].X, pixels[j].X, 1.01 / 255, $"Path {i}, frame {frame}, pixel {j % Width}, {j / Width}");
+                    edgeCount += expected[j].X is > 0 and < 1 ? 1 : 0;
+                    differenceCount += Math.Abs(expected[j].X - pixels[j].X) > 1e-5 ? 1 : 0;
                 }
             }
         }
+
+        // Two shaders can round their sums differently, which only matters for a coverage in the middle between two steps.
+        Assert.IsLessThanOrEqualTo(edgeCount / 1000, differenceCount);
     }
 
     [TestMethod]
@@ -381,15 +387,18 @@ public sealed class ReuseTests
         return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
     }
 
-    // The coverage of tiles that come back has 8 bits, and a pixel can have several of them.
+    // The coverage of tiles is the same when they come back. It has 8 bits, and what lies in the middle between two steps can go to either side.
     private static void CheckSame(Vector4[] expected, Vector4[] actual, string message)
     {
+        var differenceCount = 0;
         for (var i = 0; i < expected.Length; i++)
         {
             var difference = Vector4.Abs(expected[i] - actual[i]);
             var error = Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W));
             Assert.IsLessThanOrEqualTo(1.5 / 255, error, $"{message}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+            differenceCount += error > 1e-5 ? 1 : 0;
         }
+        Assert.IsLessThanOrEqualTo(expected.Length / 1000, differenceCount, message);
     }
 
     private static GeometryPath CreatePath(int seed)

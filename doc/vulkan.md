@@ -161,7 +161,7 @@ Colors outside of sRGB, such as the ones of Display P3, stay as they are in a ta
 
 ## The quality of the edges
 
-An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the exact area of the shape in it, up to half a step of 8 bits, with these exceptions:
+An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the area of the shape in it. For a path it is rounded to 8 bits, whether it comes from the edges or from the atlas, so a picture that does not change has the same pixels in every frame. These are the exceptions from the exact area:
 
 - Curves become short lines, a fifth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to about 0.2. The lines of glyphs are finer: a twentieth of a pixel for text up to 64 pixels, and from there it grows with the size to the fifth at 256 pixels.
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.

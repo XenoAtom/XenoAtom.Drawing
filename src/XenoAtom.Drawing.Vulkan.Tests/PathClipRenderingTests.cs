@@ -198,7 +198,8 @@ public sealed class PathClipRenderingTests
     [DataRow(true)]
     public void ClippedShapes_AreTheSameInOneDrawAndInTiles(bool hasDepth)
     {
-        // A clip as the shape of a white rectangle has the coverage of its path. The rectangle is divided by the tiles, with and without a depth.
+        // A clip as the shape of a white rectangle has the coverage of its path, but not rounded to 8 bits. The rectangle is divided by the tiles, with
+        // and without a depth.
         using var target = new GpuTarget(Width, Height, hasDepth);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         for (var i = 0; i < 12; i++)
@@ -211,12 +212,12 @@ public sealed class PathClipRenderingTests
             {
                 using var clip = recorder.Clip(path, rule, matrix);
                 recorder.FillRect(s_view, s_white);
-            }), 0.0001, $"Clip {i}");
+            }), AtlasError, $"Clip {i}");
             CheckSame([.. expected.Select(pixel => Vector4.One - pixel)], Draw(target, renderer, recorder =>
             {
                 using var clip = recorder.ClipOut(path, rule, matrix);
                 recorder.FillRect(s_view, s_white);
-            }), 0.0001, $"Outside of clip {i}");
+            }), AtlasError, $"Outside of clip {i}");
         }
     }
 
