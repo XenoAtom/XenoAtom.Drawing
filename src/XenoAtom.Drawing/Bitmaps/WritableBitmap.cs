@@ -20,7 +20,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// </remarks>
 [DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
-public sealed class WritableBitmap
+public sealed class WritableBitmap : ImageSource
 {
     // How many changes are remembered apart from each other. One of an older revision gets the whole bitmap.
     internal const int HistoryLength = 16;
@@ -72,8 +72,8 @@ public sealed class WritableBitmap
         Stride = size.Width * format.BytesPerPixel;
     }
 
-    /// <summary>Gets the width and the height in pixels.</summary>
-    public Size32 Size => _size;
+    /// <inheritdoc />
+    public override Size32 Size => _size;
 
     /// <summary>Gets the number of pixels in a row.</summary>
     public int Width => _size.Width;
@@ -86,6 +86,8 @@ public sealed class WritableBitmap
 
     /// <summary>Gets what the alpha of the pixels means.</summary>
     public BitmapAlpha Alpha { get; }
+
+    internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
     public int Stride { get; }

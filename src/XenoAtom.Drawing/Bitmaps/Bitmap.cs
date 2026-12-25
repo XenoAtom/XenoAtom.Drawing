@@ -19,7 +19,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// </remarks>
 [DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
-public sealed partial class Bitmap
+public sealed partial class Bitmap : ImageSource
 {
     private readonly byte[] _pixels;
     private readonly Size32 _size;
@@ -101,8 +101,8 @@ public sealed partial class Bitmap
         return new(pixels, size, format, alpha);
     }
 
-    /// <summary>Gets the width and the height in pixels.</summary>
-    public Size32 Size => _size;
+    /// <inheritdoc />
+    public override Size32 Size => _size;
 
     /// <summary>Gets the number of pixels in a row.</summary>
     public int Width => _size.Width;
@@ -115,6 +115,8 @@ public sealed partial class Bitmap
 
     /// <summary>Gets what the alpha of the pixels means.</summary>
     public BitmapAlpha Alpha { get; }
+
+    internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
     public int Stride { get; }
