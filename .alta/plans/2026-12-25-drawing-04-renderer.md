@@ -86,7 +86,7 @@ flowchart LR
 - [x] Formula shapes, clips, and the order of draws with depth. An edge with a coverage of 0.4 over a background shows the other 0.6.
 - [x] Data that stays on the GPU, the table per frame, the budget. Tests with recordings that are submitted late, or dropped.
 - [x] The atlas for small paths that stay, filled by the GPU. Finished coverage cannot be intersected with a clip exactly, so an entry keeps the way to its edges, for the tiles where a clip meets it.
-- [ ] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
+- [x] Linear blending into sRGB formats, the float working target with one conversion at the end, and the option for encoded blending, which then counts for layers too. The docs say what 8 bits cost: 32 black layers with an opacity of 1/255 over white change nothing, and a float target gives 241.
 - [x] Vulkan in the CI: Lavapipe and the validation layers, as in the CI of XenoAtom.Graphics.
 - [ ] Scenes: a dashboard, a list that scrolls with a clip, icons, a large map, thousands of moving shapes. They stay in the repository as code or small files, and every later plan measures with them. Text joins them in plan 6.
 - [x] **The Skia to compare with**, before the renderer is tuned. Strike2D (`~/code/Stackrift/Strike2D`, read only) builds Ganesh and has Graphite turned off, so find out which backends SkiaSharp 4.159 really runs here: Ganesh or Graphite, Metal or Vulkan. Write down the choice.
@@ -213,6 +213,21 @@ Time of the GPU for one frame in milliseconds, the fastest tenth of 800:
 | All | 0.293 | 0.233 | 0.265 | 0.586 | 0.413 |
 
 The missing numbers were disturbed by other work. The depth is worth more than the atlas: without it, `Dashboard` takes 0.523 and `List` 0.654.
+
+### Blending
+
+| Target | Linear light (the default) | Numbers of sRGB |
+|---|---|---|
+| Formats with sRGB | direct | through a working target |
+| `R8_G8_B8_A8_UNorm`, `B8_G8_R8_A8_UNorm`, `R10_G10_B10_A2_UNorm`, `R16_G16_B16_A16_UNorm`, `R5_G6_B5_UNorm` | through a working target | direct |
+| Formats with floats | direct | through a working target |
+
+- **The working target** has 16-bit floats and a depth of its own. It is cleared, drawn and converted in each recording, so all recordings share it, also late ones. `RenderOptions.IsPrecise` takes this way for every target with 8 bits.
+- **It costs** 0.15 to 0.3 ms of the GPU for 3072 × 2048 pixels, and 12 bytes per pixel.
+- **What is below the picture** is mixed with the finished picture, by the GPU, in the numbers that the target has. In a target without sRGB, only that is not linear.
+- **32 black layers** with an opacity of 1/255 over white: 255 in a target with 8 bits, 240 in one with 16-bit floats, and 241 with 32 bits, which is exact. The half floats of this GPU round down.
+- A color outside of sRGB stays in a target with floats. For all others it is clipped before it is multiplied by the share of the pixel.
+- There is one pass, and the one that converts. A list of passes comes with plan 8, when there is something to put into it.
 
 ## The gate
 

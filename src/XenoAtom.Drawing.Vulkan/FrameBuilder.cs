@@ -2,7 +2,9 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -35,6 +37,10 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     private UnsafeList<GpuInstance> _otherInstances = new();
     private int _laterInstances;
     private bool _hasDepth;
+    private bool _isEncoded;
+    private bool _isClipped;
+    private Color _lastColor;
+    private Vector4 _lastValues;
 
     /// <summary>Rectangles of whole pixels with an opaque color. They need a target with a depth, and hide what is below them.</summary>
     public UnsafeList<GpuInstance> Solids = new();
@@ -51,7 +57,9 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
     /// <param name="matrix">Moves the picture to pixels.</param>
     /// <param name="view">The pixels of the target.</param>
     /// <param name="hasDepth">Whether the target has a depth.</param>
-    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth)
+    /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false)
     {
         Solids.Clear();
         Instances.Clear();
@@ -62,7 +70,8 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
         _clipIndices.Clear();
         _waiting.Clear();
         _laterInstances = 0;
-        _hasDepth = hasDepth;
+        (_hasDepth, _isEncoded, _isClipped) = (hasDepth, isEncoded, isClipped);
+        (_lastColor, _lastValues) = (default, default);
         AddClip(view, view, GpuShape.None);
         Add(content, matrix, 0);
         if (_waiting.Count > 0)
@@ -285,7 +294,7 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
         var (color, clip, draw) = (item.Color, item.Clip, item.Draw);
         var origin = new Point32(tiles.Origin.X + item.Place.X, tiles.Origin.Y + item.Place.Y);
-        Draws.UnsafeGetRefAt(draw) = new(color.ToPremultiplied(), origin, clip);
+        Draws.UnsafeGetRefAt(draw) = new(GetValues(color), origin, clip);
         foreach (ref readonly var instance in _cache.GetSolids(tiles))
         {
             AddSolid(Rect32.FromSize((int)(instance.Place & 0xFFFF), (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16)), origin, draw, color, clip);
@@ -310,8 +319,34 @@ internal sealed class FrameBuilder(TileCache cache, uint maxBufferSize = FrameBu
 
     private int AddDraw(Color color, Point32 origin, int clip)
     {
-        Draws.Add(new(color.ToPremultiplied(), origin, clip));
+        Draws.Add(new(GetValues(color), origin, clip));
         return Draws.Count - 1;
+    }
+
+    // What the target gets, multiplied by the alpha.
+    private Vector4 GetValues(Color color)
+    {
+        if (!_isEncoded && !_isClipped)
+        {
+            return color.ToPremultiplied();
+        }
+        if (color != _lastColor)
+        {
+            _lastColor = color;
+            var values = color.ToLinear();
+            if (_isClipped)
+            {
+                // The GPU would do it too late, after the color is multiplied by the share of a pixel.
+                values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
+            }
+            if (_isEncoded)
+            {
+                var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
+                values = new(red, green, blue, values.W);
+            }
+            _lastValues = new(values.AsVector3() * values.W, values.W);
+        }
+        return _lastValues;
     }
 
     // Whole pixels, from the origin of their draw.
