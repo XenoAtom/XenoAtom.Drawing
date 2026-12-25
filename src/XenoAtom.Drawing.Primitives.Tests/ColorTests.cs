@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
@@ -161,12 +162,28 @@ public sealed class ColorTests
         Assert.AreEqual("result", Assert.ThrowsExactly<ArgumentException>(() => Color.FromSrgb(AsColors8(colors)[..2], colors)).ParamName);
         Assert.AreEqual("result", Assert.ThrowsExactly<ArgumentException>(() => Color.ToSrgb(colors.AsSpan(0, 2), AsColors8(colors))).ParamName);
 
+        // One byte in common, at the end of each one.
+        var bytes = new byte[20];
+        Assert.ThrowsExactly<ArgumentException>(() => Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(bytes.AsSpan(15, 4)), MemoryMarshal.Cast<byte, Color>(bytes)));
+        Assert.ThrowsExactly<ArgumentException>(() => Color.ToSrgb(MemoryMarshal.Cast<byte, Color>(bytes), MemoryMarshal.Cast<byte, ColorRgba8>(bytes.AsSpan(15, 4))));
+        Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(bytes.AsSpan(16, 4)), MemoryMarshal.Cast<byte, Color>(bytes));
+
         // Side by side is no overlap, and neither is nothing.
         Color.FromSrgb(AsColors8(colors)[..4], colors.AsSpan(1));
         Color.FromSrgb([], []);
         Color.ToSrgb([], []);
 
-        static Span<ColorRgba8> AsColors8(Color[] colors) => System.Runtime.InteropServices.MemoryMarshal.Cast<Color, ColorRgba8>(colors);
+        static Span<ColorRgba8> AsColors8(Color[] colors) => MemoryMarshal.Cast<Color, ColorRgba8>(colors);
+    }
+
+    [TestMethod]
+    public void ManyColors_CanHaveMoreThanTwoGigabytes()
+    {
+        // The spans claim more memory than there is, and nothing touches it. A source with colors could really be in there, so it is empty.
+        var color = new Color[1];
+        Color.FromSrgb([], MemoryMarshal.CreateSpan(ref color[0], 1 << 27));
+        var color8 = new ColorRgba8[1];
+        Color.ToSrgb([], MemoryMarshal.CreateSpan(ref color8[0], 1 << 29));
     }
 
     [TestMethod]
@@ -304,6 +321,17 @@ public sealed class ColorTests
     [DataRow(77f, 1f, 0f, "#000000")]
     public void Hsl_GivesTheColorsOfSrgb(float hue, float saturation, float lightness, string expected)
         => Assert.AreEqual(expected, ((ColorRgba8)Color.FromHsl(hue, saturation, lightness)).ToString());
+
+    [TestMethod]
+    public void Hue_RepeatsAfterWholeTurns()
+    {
+        // Every float of this size is a whole number, and its remainder is exact.
+        const float hue = 1e30f;
+        Assert.AreEqual(Color.FromHsl(hue % 360, 1, 0.5f), Color.FromHsl(hue, 1, 0.5f));
+        Assert.AreEqual(Color.FromHsl(-hue % 360, 1, 0.5f), Color.FromHsl(-hue, 1, 0.5f));
+        Assert.AreEqual(Color.FromOklch(0.5f, 0.2f, hue % 360), Color.FromOklch(0.5f, 0.2f, hue));
+        Assert.AreNotEqual(Color.FromHsl(0, 0, 0.5f), Color.FromHsl(hue, 1, 0.5f));
+    }
 
     [TestMethod]
     public void OtherSpaces_GoThereAndBack()
@@ -575,6 +603,10 @@ public sealed class ColorTests
         Assert.AreEqual("#ABCDEF", new ColorRgba8(0xAB, 0xCD, 0xEF).ToString("X", null));
         Assert.AreEqual("#abcdef", new ColorRgba8(0xAB, 0xCD, 0xEF).ToString("x", null));
         Assert.ThrowsExactly<FormatException>(() => new ColorRgba8(1, 2, 3).ToString("F2", null));
+
+        // Longer than every buffer that the implementation tries first.
+        var zeros = new string('0', 499);
+        Assert.AreEqual($"color(srgb-linear 0.5{zeros} 0.0{zeros} 1.0{zeros} / 0.5{zeros})", Color.FromLinear(0.5f, 0, 1, 0.5f).ToString("F500", null));
         Assert.ThrowsExactly<ArgumentNullException>(() => Color.Parse(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => ColorRgba8.Parse(null!));
     }

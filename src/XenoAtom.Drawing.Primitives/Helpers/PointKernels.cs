@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics.Arm;
 
 namespace XenoAtom.Drawing.Helpers;
 
-/// <summary>Loops over many points. Vectors of all sizes, and no vectors at all, give the same bits.</summary>
+/// <summary>Loops over many points. Vectors of all sizes, and no vectors at all, give the same numbers. Only the sign of a zero in the bounds can differ.</summary>
 internal static class PointKernels
 {
     /// <summary>What a loop does with each point. It is a struct, so that the JIT makes a loop of its own for each one.</summary>

@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// A value is always valid. A radius that is negative or <c>NaN</c> is 0, and one with a side of 0 is a sharp corner. When corners are too
 /// large to fit beside each other, all radii shrink by the same factor until they do: the rule of CSS. So a huge radius gives the shape of a
-/// pill.
+/// pill. Radii above 10³⁰⁰ count as equal.
 /// </remarks>
 [DebuggerDisplay("{Rect}, TopLeft = {TopLeftRadius}, TopRight = {TopRightRadius}, BottomRight = {BottomRightRadius}, BottomLeft = {BottomLeftRadius}")]
 public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormattable, ISpanParsable<RoundedRectF64>
@@ -181,7 +181,7 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The shape. With finite numbers, it is exact at both ends, and when both shapes are equal.</returns>
+    /// <returns>The shape. If the numbers and their difference are finite, it is exact at both ends, and when both shapes are equal.</returns>
     public static RoundedRectF64 Lerp(in RoundedRectF64 from, in RoundedRectF64 to, double amount) => new(
         RectF64.Lerp(from._rect, to._rect, amount),
         SizeF64.Lerp(from._topLeft, to._topLeft, amount),

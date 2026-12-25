@@ -39,6 +39,7 @@ public readonly struct SizeF64 : IEquatable<SizeF64>, ISpanFormattable, ISpanPar
     public double Height => _height;
 
     /// <summary>Gets whether this size has no area: a side is zero, negative or <c>NaN</c>.</summary>
+    /// <remarks>The way from one point to another can be empty here without being zero, such as a horizontal one. Compare it with <see cref="Zero"/>.</remarks>
     public bool IsEmpty
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -79,7 +80,7 @@ public readonly struct SizeF64 : IEquatable<SizeF64>, ISpanFormattable, ISpanPar
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
-    /// <returns>The value. With finite numbers, it is exact at both ends, and when both values are equal.</returns>
+    /// <returns>The value. If the numbers and their difference are finite, it is exact at both ends, and when both values are equal.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static SizeF64 Lerp(SizeF64 from, SizeF64 to, double amount)
     {
