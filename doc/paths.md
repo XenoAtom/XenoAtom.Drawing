@@ -33,6 +33,7 @@ GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale
 - A path has any number of **contours**. `MoveTo` starts one, and `Close` joins its end with its start. What follows `Close` without a `MoveTo` starts at the same point again.
 - To fill a path, every contour counts as closed. For a stroke, an open contour has two ends.
 - `ArcTo` is the arc of SVG, from the current point to another one. `ArcAround` takes a center and angles. Arcs become cubic curves, which are at most $4.25 \cdot 10^{-6}$ of the radius away: a hundredth of a pixel for a radius of 2000 pixels.
+- `AddRect`, `AddRoundedRect` and `AddEllipse` add the outline that SVG has for these shapes, clockwise. A rectangle starts at the left end of its upper edge, and an ellipse at its right end. That is where the dashes of a stroke start.
 - `Bounds` is exact for curves: their control points can be outside. It has no space for a stroke.
 - `Shape` finds a simple shape also when lines made it, or when a transform kept it. A renderer has a faster way for these.
 - Two paths are equal if they are the same object. `GeometryPath.ContentComparer` compares the verbs and the points, for a cache.

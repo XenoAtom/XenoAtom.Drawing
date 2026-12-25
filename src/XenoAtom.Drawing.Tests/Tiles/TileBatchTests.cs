@@ -55,11 +55,13 @@ public sealed class TileBatchTests
         recorder.FillEllipse(new(10, 20, 200, 90), color);
         recorder.StrokeRoundedRect(new(new RectF64(10, 20, 200, 90), 12), dashes, color);
         recorder.FillRoundedRect(new(new RectF64(10, 20, 200, 90), new SizeF64(3, 4), new SizeF64(5, 6), new SizeF64(7, 8), new SizeF64(9, 10)), color);
+        recorder.StrokeEllipse(new(10, 20, 200, 90), dashes, color);
         var ellipse = new RectF64(10, 20, 200, 90);
         PathBuilder[] paths =
         [
             new PathBuilder().MoveTo(new(10, 20)).LineTo(new(200, 90)), new PathBuilder().AddRect(ellipse), new PathBuilder().AddRect(ellipse), new PathBuilder().AddEllipse(ellipse),
             new PathBuilder().AddRoundedRect(new(ellipse, 12)), new PathBuilder().AddRoundedRect(new(ellipse, new SizeF64(3, 4), new SizeF64(5, 6), new SizeF64(7, 8), new SizeF64(9, 10))),
+            new PathBuilder().AddEllipse(ellipse),
         ];
         var matrix = Matrix3x2F64.CreateRotation(0.1);
         var batch = new TileBatch();
@@ -76,7 +78,7 @@ public sealed class TileBatchTests
         {
             var expected = new TileList();
             var path = paths[i].Build();
-            _ = i is 0 or 2 or 4 ? new PathTiler().TryAdd(path, dashes, matrix, s_view, expected, out var origin) : new PathTiler().TryAdd(path, FillRule.NonZero, matrix, s_view, expected, out origin);
+            _ = i is 0 or 2 or 4 or 6 ? new PathTiler().TryAdd(path, dashes, matrix, s_view, expected, out var origin) : new PathTiler().TryAdd(path, FillRule.NonZero, matrix, s_view, expected, out origin);
             Assert.AreNotEqual(0, expected.Edges.Count);
             Check(expected, origin, batch.GetResult(i));
         }
