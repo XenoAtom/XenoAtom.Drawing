@@ -147,8 +147,9 @@ internal sealed class TileBatch
     /// <summary>Makes the tiles of all shapes, and returns when they are done.</summary>
     /// <param name="maxEdges">How many edges there can be. The shapes after them are left out.</param>
     /// <param name="keptPixels">
-    /// If this is not null, only the tiles that touch these pixels are kept. They are the same ones as without it, up to the last bit, because the
-    /// lines are cut and rounded for the whole view. These are whole rows of tiles, or a part of one row, and all shapes have one grid.
+    /// If this is not null, only the tiles that touch these pixels are kept. If the pixels are some columns of several rows, tiles beside them can
+    /// stay too, and their edges count. All of them are the same ones as without it, up to the last bit, because the lines are cut and rounded for
+    /// the whole view. All shapes must have one grid.
     /// </param>
     public void Run(long maxEdges = long.MaxValue, Rect32? keptPixels = null)
     {
@@ -359,7 +360,8 @@ internal sealed class TileBatch
             }
         }
 
-        // Removes the tiles of a shape that do not touch some pixels. All tiles are in the order of their rows, and so are their edges.
+        // Removes tiles of a shape that do not touch some pixels, from its start and from its end. All tiles are in the order of their rows, and so are
+        // their edges, so the rest stays in one piece. If the pixels are some columns of several rows, it can have tiles beside them.
         private void Keep(Rect32 pixels, ref Job job)
         {
             const int shift = 4, last = TileBuilder.TileSize - 1;

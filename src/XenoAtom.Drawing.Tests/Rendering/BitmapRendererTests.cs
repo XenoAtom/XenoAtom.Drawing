@@ -94,6 +94,58 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void PixelsBesideSlantedEdges_KeepTheirBytes()
+    {
+        // A tile has pixels beside the shape too, and there its edges add up to almost nothing. A color behind an alpha of 0 must survive that.
+        const int width = 64, height = 48;
+        var random = new RandomNumbers(6);
+        var before = new ColorRgba8(250, 120, 60, 0);
+        var pixels = new ColorRgba8[width * height];
+        var points = new PointF64[3];
+        var count = 0;
+        for (var i = 0; i < 300; i++)
+        {
+            foreach (ref var point in points.AsSpan())
+            {
+                point = new(random.Next(-5, width + 5), random.Next(-5, height + 5));
+            }
+            _recorder.Clear();
+            _recorder.Fill(new PathBuilder().AddPolygon(points).Build(), FillRule.NonZero, Color.FromSrgb(10, 200, 30));
+            pixels.AsSpan().Fill(before);
+            _renderer.Render(_recorder, new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(width, height), width * 4, Rgba, BitmapAlpha.Straight), default);
+            for (var pixel = 0; pixel < pixels.Length; pixel++)
+            {
+                if (IsBeside(pixel % width, pixel / width))
+                {
+                    Assert.AreEqual(before, pixels[pixel], $"Triangle {i}, pixel {pixel % width}, {pixel / width}");
+                    count++;
+                }
+            }
+        }
+        Assert.IsGreaterThan(100_000, count);
+
+        // Whether a whole pixel is at the other side of one of the edges. The lines are rounded, so not if it almost touches one.
+        bool IsBeside(int x, int y)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var (from, to, other) = (points[i], points[(i + 1) % 3], points[(i + 2) % 3]);
+                double normalX = to.Y - from.Y, normalY = from.X - to.X;
+                if (normalX * (other.X - from.X) + normalY * (other.Y - from.Y) > 0)
+                {
+                    (normalX, normalY) = (-normalX, -normalY);
+                }
+                var nearest = normalX * (x + (normalX > 0 ? 0 : 1) - from.X) + normalY * (y + (normalY > 0 ? 0 : 1) - from.Y);
+                if (nearest > Math.Sqrt(normalX * normalX + normalY * normalY) / 256)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
     public void OpaquePixelsOfSomebodyElse_CanHaveAnyAlpha(BlendSpace blendSpace)
@@ -202,10 +254,12 @@ public sealed class BitmapRendererTests
     [DataRow(2)]
     [DataRow(3)]
     [DataRow(4)]
+    [DataRow(5)]
     public void LittleMemory_GivesTheSamePixels(int limit)
     {
         // Each of the four limits divides the area into two parts first, then into more and more of them, down to single cells. Every byte is the
-        // same, also where contours overlap, and in curves and dashes that go through many parts.
+        // same, also where contours overlap, and in curves and dashes that go through many parts. The last case has too many shapes for the whole
+        // area, and then too many edges for each half of it.
         DrawRandomShapes(new(3), 300);
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
         _renderer.Render(_recorder, target, default);
@@ -215,15 +269,24 @@ public sealed class BitmapRendererTests
         var frame = new CellFrame(new TileBatch(TileBuilder.MaxEdgesPerTile, 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), CellLimits.Default);
         Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, isLimited: false));
         var edgeCount = Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length);
+
+        // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
+        var half = new CellFrame(new TileBatch(TileBuilder.MaxEdgesPerTile, 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), CellLimits.Default);
+        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, isLimited: false));
+        Assert.IsLessThan(frame.Items.Count, half.Items.Count);
+        Assert.IsGreaterThan(50, half.Batch.Count);
+        Assert.IsTrue(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
+
         foreach (var divisor in (int[])[1, 2, 5, 20])
         {
-            var limits = CellLimits.Default;
+            var limits = CellLimits.Default with { Divisions = int.MaxValue };
             limits = limit switch
             {
                 1 => limits with { Items = Math.Max(frame.Items.Count / divisor, 200) }, // Fewer than this are in each cell
                 2 => limits with { Edges = edgeCount / divisor },
                 3 => limits with { RowItems = Math.Max((frame.RowItems.Count - 1) / divisor, 200) },
-                _ => limits with { Entries = 800 / divisor },
+                4 => limits with { Entries = 800 / divisor },
+                _ => limits with { Items = frame.Items.Count, Edges = edgeCount / 2 / divisor },
             };
             target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
             new BitmapRenderer(limits).Render(_recorder, target, default);
@@ -261,11 +324,78 @@ public sealed class BitmapRendererTests
     {
         for (var i = 0; i < 100; i++)
         {
-            _recorder.FillRect(new(0, 0, 20, 20), Color.FromSrgb((byte)i, 0, 0));
+            _recorder.FillRect(new(0, 0, 19, 19), Color.FromSrgb((byte)i, 0, 0)); // The pixels beside it are why the ones below it count
         }
         var target = new WritableBitmap(new(20, 20), Rgba, BitmapAlpha.Straight);
         new BitmapRenderer(CellLimits.Default with { Items = 50 }).Render(_recorder, target, default);
-        Assert.AreEqual(new ColorRgba8(49, 0, 0), GetPixel(target.ToBitmap(), 19, 19));
+        Assert.AreEqual(new ColorRgba8(49, 0, 0), GetPixel(target.ToBitmap(), 18, 18));
+    }
+
+    [TestMethod]
+    [Timeout(300_000)]
+    public void ManyShapesBelowACover_AreNotDrawn()
+    {
+        // A million rectangles in every pixel, and three million commands. If they counted, each of the 32,000 cells would become a part of its own
+        // and go through all of them.
+        _recorder.Draw(CreateMany(new(0, 0, 4000, 4000), Color.FromSrgb(200, 100, 50, 60), 20));
+        _recorder.FillRect(new(0, 0, 4000, 4000), Color.FromSrgb(10, 20, 30));
+        _recorder.FillRect(new(8, 8, 20, 20), Color.FromSrgb(40, 50, 60));
+        var target = new WritableBitmap(new(3840, 2160), Rgba, BitmapAlpha.Straight);
+        _renderer.Render(_recorder, target, default);
+        var bitmap = target.ToBitmap();
+        Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 0, 0));
+        Assert.AreEqual(new ColorRgba8(40, 50, 60), GetPixel(bitmap, 10, 10));
+        Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 3839, 2159));
+    }
+
+    [TestMethod]
+    [Timeout(300_000)]
+    public void ManyShapesInOnePlace_LeaveTheOthersAsTheyAre()
+    {
+        // A million rectangles in one place, and a few below them and in others.
+        _recorder.FillRect(new(0, 0, 200, 200), Color.FromSrgb(10, 20, 30));
+        _recorder.Draw(CreateMany(new(100, 100, 101, 101), Color.FromSrgb(200, 100, 50, 1), 20));
+        _recorder.FillRect(new(150, 20, 170, 40), Color.FromSrgb(40, 50, 60));
+        var target = new WritableBitmap(new(200, 200), Rgba, BitmapAlpha.Straight);
+        _renderer.Render(_recorder, target, default);
+        var bitmap = target.ToBitmap();
+        Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 99, 100));
+        Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 100, 100));
+        Assert.AreEqual(new ColorRgba8(40, 50, 60), GetPixel(bitmap, 160, 30));
+    }
+
+    [TestMethod]
+    [DataRow(3, false)]
+    [DataRow(64, true)]
+    public void Divisions_AreLimited(int divisions, bool isDivided)
+    {
+        // After three divisions, the first part has 64 x 32 pixels. It has too many shapes in its first cell, so it leaves out the one beside them. With
+        // more divisions, this one is in another part. The part below has few shapes.
+        for (var i = 0; i < 60; i++)
+        {
+            _recorder.FillRect(new(0, 0, 10, 10), Color.FromSrgb(200, 100, 50, 60));
+        }
+        _recorder.FillRect(new(40, 0, 50, 10), Colors.White);
+        _recorder.FillRect(new(40, 40, 50, 50), Colors.White);
+        var target = new WritableBitmap(new(128, 128), Rgba, BitmapAlpha.Straight);
+        new BitmapRenderer(CellLimits.Default with { Items = 50, Divisions = divisions }).Render(_recorder, target, default);
+        Assert.AreEqual(isDivided ? new ColorRgba8(255, 255, 255) : default, GetPixel(target.ToBitmap(), 45, 5));
+        Assert.AreEqual(new ColorRgba8(255, 255, 255), GetPixel(target.ToBitmap(), 45, 45));
+    }
+
+    // A picture that draws a rectangle very often.
+    private static Picture CreateMany(RectF64 rect, Color color, int levels)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(rect, color);
+        var picture = recorder.Finish();
+        for (var i = 0; i < levels; i++)
+        {
+            recorder.Draw(picture);
+            recorder.Draw(picture);
+            picture = recorder.Finish();
+        }
+        return picture;
     }
 
     [TestMethod]

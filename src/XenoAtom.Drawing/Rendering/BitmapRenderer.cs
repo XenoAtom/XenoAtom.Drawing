@@ -17,12 +17,18 @@ namespace XenoAtom.Drawing;
 /// not read. So if the first thing in a picture fills all of it, do not clear the target before.
 /// </para>
 /// <para>
-/// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. The colors are computed with floats, and are rounded once, at the
-/// end.
+/// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. Only where the contours of a path overlap, single pixels can differ
+/// by up to three of the 16 samples that decide there. The colors are computed with floats, and are rounded once, at the end.
 /// </para>
 /// <para>
 /// A picture that is too large for the memory of a frame, about 1 GB, is drawn in parts, one after the other. This takes longer, but every
-/// byte is the same. Of a million shapes and more in the same place, the ones after them are left out.
+/// byte is the same. It is divided 64 times at most, and not below 16 × 16 pixels. What does not fit into a part then is left out, for example the
+/// last ones of more than a million shapes in the same place. These are the same ones each time. What is below an opaque rectangle that covers the
+/// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
+/// </para>
+/// <para>
+/// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
+/// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
 /// This renderer is not finished. So far it draws fills and strokes with one color, and pictures of them. With a clip, a gradient, an image, text or
@@ -33,8 +39,10 @@ public sealed class BitmapRenderer
 {
     private const int TileSize = TileBuilder.TileSize;
 
+    private readonly CellLimits _limits;
     private readonly CellFrame _frame;
     private readonly CellPainter _painter;
+    private int _divisionsLeft;
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -44,6 +52,7 @@ public sealed class BitmapRenderer
     /// <summary>Creates a renderer that takes another amount of memory at most.</summary>
     internal BitmapRenderer(CellLimits limits)
     {
+        _limits = limits;
         _frame = new(new TileBatch(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), limits);
         _painter = new(limits.Entries);
     }
@@ -112,6 +121,7 @@ public sealed class BitmapRenderer
     private void Render(in PictureContent content, WritableBitmap target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(target);
+        _divisionsLeft = _limits.Divisions;
         try
         {
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
@@ -148,6 +158,7 @@ public sealed class BitmapRenderer
         {
             throw new ArgumentException("The target has no pixels.", nameof(target));
         }
+        _divisionsLeft = _limits.Divisions;
         try
         {
             Draw(content, new(Point32.Zero, target.Size), target, options);
@@ -187,8 +198,9 @@ public sealed class BitmapRenderer
 
     private void DrawHalves(in PictureContent content, Rect32 view, Rect32 visible, BitmapSpan target, in RenderOptions options)
     {
-        // Fewer rows first: a row of cells is written from its start to its end.
-        var (first, second) = Halve(view, isBeside: view.Height <= TileSize);
+        // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
+        _divisionsLeft--;
+        var (first, second) = Halve(view, isBeside: view.Height <= TileSize || (_frame.IsFull && view.Width > view.Height));
         Draw(content, first, visible, target, options);
         Draw(content, second, visible, target, options);
     }
@@ -205,9 +217,12 @@ public sealed class BitmapRenderer
         return (new(area.Left, area.Top, area.Right, row), new(area.Left, row, area.Right, area.Bottom));
     }
 
-    // One cell is always drawn. What needs more memory than there can be is left out in it.
+    // One cell is always drawn, and so is each part that cannot be divided any more. What needs more memory than there can be is left out in it.
     private bool TryBuild(in PictureContent content, Rect32 view, Rect32 visible, BitmapFormat format, in RenderOptions options)
-        => _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, isLimited: view.Width <= TileSize && view.Height <= TileSize);
+    {
+        var isLimited = _divisionsLeft == 0 || (view.Width <= TileSize && view.Height <= TileSize);
+        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, isLimited);
+    }
 
     private void DrawRows(BitmapSpan target, in RenderOptions options)
     {

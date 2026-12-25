@@ -17,6 +17,10 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
     private const int TileSize = TileBuilder.TileSize;
     private const int MaxBytesPerPixel = 8;
 
+    // A pixel with less alpha counts as not touched: the areas of slanted edges beside a pixel add up to almost 0, but not exactly. With 10 bits,
+    // even white over black is still rounded to 0 there.
+    private const float MinAlpha = 1 / 32768f;
+
     private readonly Span<byte> _pixels = target.Pixels;
     private readonly int _stride = target.Stride;
     private readonly Size32 _size = target.Size;
@@ -105,7 +109,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
         var (touched, opaque) = (0u, 0u);
         for (var i = 0; i < colors.Length; i++)
         {
-            touched |= (colors[i].W > 0 ? 1u : 0) << i;
+            touched |= (colors[i].W > MinAlpha ? 1u : 0) << i;
             opaque |= (colors[i].W >= 1 ? 1u : 0) << i;
         }
         if (touched == 0)

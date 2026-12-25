@@ -56,14 +56,18 @@ internal struct CellRowItem
 }
 
 /// <summary>How much memory a frame can take. An area that needs more is divided, and drawn in parts.</summary>
-/// <param name="Items">How many things that are drawn.</param>
+/// <param name="Items">How many things that are drawn, without the ones below an opaque rectangle over the whole area.</param>
 /// <param name="Edges">How many edges in tiles.</param>
 /// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
 /// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
-internal readonly record struct CellLimits(int Items, int Edges, int RowItems, int Entries)
+/// <param name="Divisions">
+/// How often the area of a picture is divided. A small picture can draw others so often that each part needs too much, down to a single cell, and
+/// every division goes through all commands again.
+/// </param>
+internal readonly record struct CellLimits(int Items, int Edges, int RowItems, int Entries, int Divisions)
 {
-    /// <summary>Each one is about 200 MB.</summary>
-    public static CellLimits Default => new(1 << 20, 1 << 25, 1 << 23, 1 << 24);
+    /// <summary>Each amount of memory is about 200 MB.</summary>
+    public static CellLimits Default => new(1 << 20, 1 << 25, 1 << 23, 1 << 24, 64);
 }
 
 /// <summary>Turns the commands of a picture into what each row of cells of a <see cref="BitmapRenderer"/> draws.</summary>
@@ -114,6 +118,9 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     /// <summary>Gets a rectangle around all pixels that the frame can change.</summary>
     public Rect32 Bounds { get; private set; }
 
+    /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
+    public bool IsFull => Items.Count >= limits.Items;
+
     /// <summary>Gets what makes the tiles.</summary>
     public TileBatch Batch => _batch;
 
@@ -133,7 +140,10 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     /// <summary>Builds a part of a frame. The pixels do not depend on how the frame is divided.</summary>
     /// <param name="content">What to draw.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
-    /// <param name="view">The pixels to draw: whole rows of cells, or a part of one row. The left and the upper side are multiples of the size of a cell.</param>
+    /// <param name="view">
+    /// The pixels to draw: whole cells, except at the right and the lower side of the target. With some columns of several rows, the edges beside
+    /// them can count for the limit too.
+    /// </param>
     /// <param name="visible">
     /// All pixels that are drawn, before, now or after this. The lines of paths are cut and rounded for them. <see cref="CanSee"/> must be true.
     /// </param>
@@ -157,7 +167,7 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
         {
             Add(content, matrix);
         }
-        if (Items.Count >= limits.Items && !isLimited)
+        if (IsFull && !isLimited)
         {
             return false;
         }
@@ -168,13 +178,18 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     /// <summary>Forgets the frame, but keeps the memory of its lists.</summary>
     public void Clear()
     {
+        ClearItems();
+        RowItems.Clear();
+        _rows.Clear();
+        Bounds = Rect32.Empty;
+    }
+
+    private void ClearItems()
+    {
         Items.Clear();
         Shapes.Clear();
         Rects.Clear();
-        RowItems.Clear();
-        _rows.Clear();
         _batch.Clear();
-        Bounds = Rect32.Empty;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -183,7 +198,7 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
-            if (_commandsLeft == 0 || Items.Count >= limits.Items)
+            if (_commandsLeft == 0)
             {
                 break;
             }
@@ -193,13 +208,16 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
             {
                 throw new NotImplementedException();
             }
-            if (command.Kind < PictureCommandKind.Path)
+            if (command.Kind <= PictureCommandKind.Path)
             {
-                AddShape(content, command, transform);
-            }
-            else if (command.Kind == PictureCommandKind.Path)
-            {
-                AddPath(content, command, transform);
+                if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
+                {
+                    AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command);
+                }
+                else if (!IsFull)
+                {
+                    AddShapeOrPath(content, command, transform);
+                }
             }
             else if (command.Kind == PictureCommandKind.Picture)
             {
@@ -220,19 +238,19 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     private bool IsOutside(RectF64 bounds) => RectF64.Intersect(bounds, _viewRect).IsEmpty;
 
     [SkipLocalsInit]
-    private void AddShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private void AddShapeOrPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
+        if (command.Kind == PictureCommandKind.Path)
+        {
+            AddPath(content, command, transform);
+            return;
+        }
         ShapeFormula formula;
         bool isFormula;
         if (command.Kind == PictureCommandKind.Line)
         {
             var (from, to) = content.GetLine(command.Shape);
             isFormula = ShapeFormula.TryCreate(from, to, content.GetStroke(command.Stroke), transform, out formula);
-        }
-        else if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
-        {
-            AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command);
-            return;
         }
         else
         {
@@ -286,6 +304,15 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command)
     {
         if (IsOutside(rect))
+        {
+            return;
+        }
+        if (rect.Contains(_viewRect) && content.IsOpaque(command))
+        {
+            // Nobody sees what is below it.
+            ClearItems();
+        }
+        else if (IsFull)
         {
             return;
         }
