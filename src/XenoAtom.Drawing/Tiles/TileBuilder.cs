@@ -430,6 +430,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         return !_isTooLarge;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // Large, but with one caller, a loop over the tiles
     private void AddTile(TileList result, int column, int row, int lastRun, int winding, FillRule fillRule, bool isConvex)
     {
         ref var single = ref _runs.UnsafeGetRefAt(lastRun - 1);
@@ -476,7 +477,18 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
                 length--;
                 _heights.Add(-(int)((Unsafe.Add(ref source, length) >> 16) & 0xFFFF));
             }
-            MemoryMarshal.CreateReadOnlySpan(ref source, length).CopyTo(MemoryMarshal.CreateSpan(ref edge, length));
+            if (length <= 4)
+            {
+                // Most runs are that short, and a call takes longer than the copy.
+                for (var j = 0; j < length; j++)
+                {
+                    Unsafe.Add(ref edge, j) = Unsafe.Add(ref source, j);
+                }
+            }
+            else
+            {
+                MemoryMarshal.CreateReadOnlySpan(ref source, length).CopyTo(MemoryMarshal.CreateSpan(ref edge, length));
+            }
             edge = ref Unsafe.Add(ref edge, length);
         }
         edge = ref AddClosingEdges(ref edge);
@@ -507,6 +519,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
 
     // An outline that comes from the left has an edge at the left side from the bottom to where it comes in, and one that goes there an edge from
     // where it leaves to the bottom. Two of them make a single edge, which leaves out the rows below both.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref ulong AddClosingEdges(ref ulong edge)
     {
         var heights = _heights.AsSpan();
@@ -582,12 +595,17 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         result.Spans.Add(new(column, row, width));
     }
 
-    private bool IsOverLimit => _edges.Count > MaxEdges || _runs.Count > MaxEdges;
+    private bool IsOverLimit
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _edges.Count > MaxEdges || _runs.Count > MaxEdges;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // NativeAOT has no profile that tells it
     private bool IsInView(PointF64 point) => point.X >= 0 && point.Y >= 0 && point.X < _right && point.Y < _bottom;
 
     // A matrix whose numbers almost cancel each other can move a point far out of the bounds that it gives.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private (int X, int Y) ClampToGrid(int x, int y) => (Math.Clamp(x, -TileUnits, ((_columns + 1) << TileShift) - 1), Math.Clamp(y, 0, ((_rows + 1) << TileShift) - 1));
 
     private void OpenRun(PointF64 point)
@@ -738,6 +756,10 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         public bool CrossesRightSide;
 
         /// <summary>Gets whether the curve only goes up or only down, or only left or only right, so that it cannot cross itself.</summary>
-        public readonly bool IsSimple => (Directions & 0b0011) == 0 || (Directions & 0b1100) == 0 || (Directions & 0b0101) == 0 || (Directions & 0b1010) == 0;
+        public readonly bool IsSimple
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => (Directions & 0b0011) == 0 || (Directions & 0b1100) == 0 || (Directions & 0b0101) == 0 || (Directions & 0b1010) == 0;
+        }
     }
 }
