@@ -62,7 +62,16 @@ internal static class GpuStudy
         }
         var file = Path.GetFullPath(options.File ?? report.DefaultFileName);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        Console.WriteLine($"Measures {report.AdapterName} and writes {file}");
+        Console.WriteLine($"Measures {report.Gpu}");
+        if (report.Warning is not null)
+        {
+            Console.WriteLine($"WARNING: {report.Warning}");
+        }
+        foreach (var other in report.OtherGpus)
+        {
+            Console.WriteLine($"Not measured, choose it with --adapter: {other}");
+        }
+        Console.WriteLine($"Writes {file}");
         var start = Stopwatch.GetTimestamp();
 
         // A Skia that ends its process must not take our numbers with it. So each one first draws something alone.
@@ -71,7 +80,7 @@ internal static class GpuStudy
         {
             var name = SkiaSceneRenderer.GetName(samples);
             Console.Write($"{name}: ");
-            var result = Start(options with { Parts = [Scene.CreateAll()[DashboardIndex].Name], Skia = [samples], IsQuick = true, Images = null }, out var problem);
+            var result = Start(options with { Parts = [Scene.CreateAll()[DashboardIndex].Name], Skia = [samples], IsQuick = true, Images = null }, report.Gpu, out var problem);
             if (result is null)
             {
                 report.Notes.Add($"{name} does not run here: {problem}");
@@ -94,12 +103,12 @@ internal static class GpuStudy
         {
             var partStart = Stopwatch.GetTimestamp();
             Console.Write($"{i + 1} of {parts.Length}, {parts[i]}: ");
-            var result = Start(options with { Parts = [parts[i]] }, out var problem);
+            var result = Start(options with { Parts = [parts[i]] }, report.Gpu, out var problem);
             if (result is null && skia.Count > 0)
             {
                 report.Notes.Add($"{parts[i]} is measured without Skia, because the first try failed: {problem}");
                 Console.Write($"{problem}. Again without Skia: ");
-                result = Start(options with { Parts = [parts[i]], Skia = [] }, out problem);
+                result = Start(options with { Parts = [parts[i]], Skia = [] }, report.Gpu, out problem);
             }
             if (result is null)
             {
@@ -112,12 +121,12 @@ internal static class GpuStudy
             Console.WriteLine(result is null ? problem : string.Create(CultureInfo.InvariantCulture, $"{Stopwatch.GetElapsedTime(partStart).TotalSeconds:F0} s"));
             File.WriteAllText(file, report.Format()); // After each part, so that something is left if the run is stopped
         }
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Done after {Stopwatch.GetElapsedTime(start).TotalMinutes:F1} minutes: {file}"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Done after {Stopwatch.GetElapsedTime(start).TotalMinutes:F1} minutes, on {report.Gpu}: {file}"));
         return 0;
     }
 
-    // Runs one part in another process with the same program.
-    private static GpuResult? Start(Options options, out string problem)
+    // Runs one part in another process with the same program. It must find the same GPU behind the number.
+    private static GpuResult? Start(Options options, string gpu, out string problem)
     {
         var resultFile = Path.Combine(Path.GetTempPath(), $"xenoatom-drawing-gpu-{Guid.NewGuid():N}.json");
         var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
@@ -140,6 +149,10 @@ internal static class GpuStudy
                 return null;
             }
             var result = File.Exists(resultFile) ? JsonSerializer.Deserialize<GpuResult>(File.ReadAllText(resultFile), s_json) : null;
+            if (result is { Error: null } && result.Gpu != gpu)
+            {
+                result.Error = $"it ran on another GPU: {result.Gpu}";
+            }
             problem = result?.Error ?? $"the process ended with the code 0x{process.ExitCode:X8}";
             return process.ExitCode == 0 && result is { Error: null } ? result : null;
         }
@@ -157,6 +170,7 @@ internal static class GpuStudy
         {
             var manager = GraphicsManager.Create(new GraphicsManagerOptions(options.IsDebug));
             var device = manager.Adapters[int.Parse(options.Adapter!, CultureInfo.InvariantCulture)].CreateDevice();
+            result.Gpu = GpuReport.Describe(device.Adapter);
             var part = options.Parts.Single();
             if (part == LayersPart)
             {
@@ -382,6 +396,9 @@ internal sealed class GpuResult
 {
     /// <summary>Gets or sets why there are no numbers.</summary>
     public string? Error { get; set; }
+
+    /// <summary>Gets or sets the GPU that the process used.</summary>
+    public string? Gpu { get; set; }
 
     /// <summary>Gets sentences about what does not run.</summary>
     public List<string> Notes { get; init; } = [];

@@ -13,13 +13,22 @@ cd src/XenoAtom.Drawing.Benchmarks
 dotnet run -c Release -- gpu
 ```
 
-It takes a few minutes, shows its progress, and at the end the place of the file, such as `gpu-nvidia-geforce-rtx-5080.md`. Put this file into `doc/benchmarks/`, and add a row to the table above.
+4. Look at the first line that the command writes. It names the GPU that is measured, and its driver:
+
+```text
+Measures NVIDIA GeForce RTX 5080, a GPU with memory of its own, driver NVIDIA 591.44, Vulkan 1.4.325
+Not measured, choose it with --adapter: 1: AMD Radeon(TM) Graphics, a GPU that shares the memory of the processor, driver ...
+```
+
+If this is the wrong GPU, stop with Ctrl+C and choose the other one with `--adapter`. If it says *a driver in software and not a GPU*, the driver of the GPU is missing or too old. The file has the same line at its top, and a warning if no GPU was used.
+
+It takes a few minutes, shows its progress, and at the end the place of the file, such as `gpu-nvidia-geforce-rtx-5080.md`. Put this file into `doc/benchmarks/`.
 
 | After `gpu` | Meaning |
 | :--- | :--- |
 | `../../doc/benchmarks/my-gpu.md` | Where to write the file. It must end with `.md` |
 | `Dashboard "Moving shapes"` | Only these parts. A wrong name shows all of them |
-| `--adapter nvidia` | Which GPU, if there are several: a part of its name, or its number in the file. Without it, a GPU with memory of its own comes first |
+| `--adapter nvidia` | Which GPU, if there are several: its number, or a part of its name. Without it, a GPU with memory of its own comes first |
 | `--images pictures` | Also writes the pictures of all scenes to this folder |
 | `--quick` | Draws everything only a few times, to see that it runs. The numbers mean nothing |
 | `--debug` | Turns on the validation layer of Vulkan, if the Vulkan SDK is installed |

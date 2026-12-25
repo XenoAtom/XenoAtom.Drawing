@@ -11,6 +11,7 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// <summary>The file that <see cref="GpuStudy"/> writes. The page beside the numbers in the repository says how to read it.</summary>
 internal sealed class GpuReport
 {
+    private readonly string _name;
     private readonly List<string> _computer;
     private readonly GpuResult _result = new();
     private readonly bool _isQuick;
@@ -19,28 +20,32 @@ internal sealed class GpuReport
     {
         _isQuick = isQuick;
         var adapter = manager.Adapters[adapterIndex];
-        AdapterName = adapter.DeviceName;
+        _name = adapter.DeviceName;
+        Gpu = Describe(adapter);
+        Warning = adapter.Kind == GraphicsAdapterKind.Cpu ? "This is not a GPU. It is a driver in software, so the processor did all the work, and the numbers say nothing about a GPU." : null;
+        OtherGpus = [.. DescribeAdapters(manager).Where((_, i) => i != adapterIndex)];
         _computer =
         [
-            $"GPU: {Describe(adapter)}",
-            $"Driver: {adapter.DriverName} {adapter.DriverInfo}",
             OperatingSystem.IsMacOS() ? "Skia: on Metal, without the driver for Vulkan that ours needs" : "Skia: on Vulkan, with the device and the queue of ours",
             // The system, the processor, the memory and the SDK
             .. HostEnvironmentInfo.GetCurrent().ToFormattedString(),
             $"{RuntimeInformation.FrameworkDescription}, SkiaSharp {GetVersion(typeof(SKCanvas)).Version}, XenoAtom.Graphics {GetVersion(typeof(GraphicsDevice)).Version}",
             $"Commit: {GetVersion(typeof(GpuReport)).Commit}",
         ];
-        if (manager.Adapters.Length > 1)
-        {
-            _computer.AddRange(DescribeAdapters(manager).Select(text => $"All GPUs: {text}"));
-        }
     }
 
-    public string AdapterName { get; }
+    /// <summary>Gets the GPU that is measured, with its driver.</summary>
+    public string Gpu { get; }
+
+    /// <summary>Gets why the numbers are worth nothing, or null.</summary>
+    public string? Warning { get; }
+
+    /// <summary>Gets the GPUs of this computer that are not measured, each with the number that chooses it.</summary>
+    public IReadOnlyList<string> OtherGpus { get; }
 
     /// <summary>Gets a name with only letters, digits and hyphens before the extension.</summary>
     public string DefaultFileName
-        => $"gpu-{string.Join('-', new string([.. AdapterName.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries))}.md";
+        => $"gpu-{string.Join('-', new string([.. _name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries))}.md";
 
     /// <summary>Gets sentences about what does not run.</summary>
     public List<string> Notes => _result.Notes;
@@ -67,8 +72,21 @@ internal sealed class GpuReport
     public string Format()
     {
         var text = new StringBuilder();
-        AddLine($"# The GPU: {AdapterName}");
+        AddLine($"# The GPU: {_name}");
         AddLine();
+        AddLine($"**Measured on {Gpu}.**");
+        AddLine();
+        if (Warning is not null)
+        {
+            AddLine("> [!WARNING]");
+            AddLine($"> {Warning}");
+            AddLine();
+        }
+        if (OtherGpus.Count > 0)
+        {
+            AddLine($"Not measured, but also in this computer: {string.Join("; ", OtherGpus)}. The option `--adapter` with the number chooses another one.");
+            AddLine();
+        }
         AddLine($"Written by `dotnet run -c Release -- gpu` on {DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}. Each number is the median of several blocks, and the range of all blocks follows in brackets.");
         if (_isQuick)
         {
@@ -173,16 +191,18 @@ internal sealed class GpuReport
         }
     }
 
-    private static string Describe(GraphicsAdapter adapter)
+    /// <summary>Gets the name of a GPU, what kind it is, and its driver.</summary>
+    public static string Describe(GraphicsAdapter adapter)
     {
-        var memory = adapter.Kind switch
+        var kind = adapter.Kind switch
         {
-            GraphicsAdapterKind.DiscreteGpu => "with memory of its own",
-            GraphicsAdapterKind.IntegratedGpu => "which shares the memory of the processor",
-            GraphicsAdapterKind.Cpu => "a driver in software",
+            GraphicsAdapterKind.DiscreteGpu => "a GPU with memory of its own",
+            GraphicsAdapterKind.IntegratedGpu => "a GPU that shares the memory of the processor",
+            GraphicsAdapterKind.Cpu => "a driver in software and not a GPU",
             _ => adapter.Kind.ToString(),
         };
-        return $"{adapter.DeviceName}, {memory}, Vulkan {adapter.ApiVersion}";
+        var driver = $"{adapter.DriverName} {adapter.DriverInfo}".Trim(); // Empty if it is too old
+        return $"{adapter.DeviceName}, {kind}{(driver.Length == 0 ? "" : $", driver {driver}")}, Vulkan {adapter.ApiVersion}";
     }
 
     private static (string Version, string Commit) GetVersion(Type type)
