@@ -27,6 +27,11 @@ public sealed class ShaderStructureTests
         var atlas = ReadBuffers(CompiledShaders.Shaders.Atlas_comp);
         Check<GpuAtlasTile>(atlas[0]);
         Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), atlas[1].Stride);
+        foreach (var image in new[] { ReadBuffers(CompiledShaders.Shaders.ImageRead8_comp), ReadBuffers(CompiledShaders.Shaders.ImageReduce16_comp) })
+        {
+            Check<GpuImageJob>(image[0]);
+            Check<GpuImageBlock>(image[1]);
+        }
     }
 
     private static void Check<T>((int Stride, int[] Offsets) buffer) where T : unmanaged

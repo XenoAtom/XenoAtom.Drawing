@@ -117,6 +117,53 @@ Files: a JPEG of the photo has 255,536 bytes (SkiaSharp 231,721, with Huffman co
 - Of the 4.5 ms for a JPEG, the bits take 1.6, the inverse transform 1.0, and enlarging and converting the colors 1.5. The transform took 1.7 before: both passes in one method had more variables than the JIT allows (512), so it kept all vectors in memory. Each pass is a method of its own now. The rest is spread over all instructions.
 - Half floats are read two pixels at a time. Loading one pixel into a part of a register made each wait for the one before: 3.6 against 0.7 ns per pixel.
 
+## What the second part decided
+
+The second part is images on the GPU. `ImageCache` decides which image is in which texture, and knows no object of the GPU. `ImageStore` has the textures, and `ImageWriter` lets compute shaders write them.
+
+| Decision | Reason |
+| :--- | :--- |
+| Compute shaders convert the pixels and make the mipmaps, for every format. The processor only copies the bytes | The table below. They are as exact as the processor, and the fastest way in all but one case: with 4,096 × 4,096 pixels of 8 bits that need no conversion, the driver takes the same time within the spread. Its mipmaps are wrong where a size is odd |
+| A texture has pixels that are multiplied by their alpha: 8 bits encoded for sRGB, or 16 bits in linear light for `Rgb10Srgb` and `RgbaF16Linear` | Filters then need no more work in the shader. Bitmaps that are opaque or `Premultiplied` keep their bytes |
+| A level is half as large as the one before, rounded down, and a pixel is the mean of the area that it covers there | With an odd size, a pixel covers a bit more than two. Two pixels each would shift the image |
+| The shader decodes sRGB itself when it makes a level | The texture unit of this Mac decodes with few bits, and dark colors were up to 0.7 steps of 255 away instead of 0.5 |
+| Images up to 256 pixels share textures, which begin with 512 × 512 pixels and grow to 2048 × 2048. The smallest level has 4 to 7 pixels in the longer direction, and an image begins at a multiple of its size in this level | No two images have a pixel together in any level, so there are no gutters: the shader clamps |
+| A place in a shared texture is written once. When less than a quarter of what was given is still in use, the texture leaves, and its images get a place in another one when they are drawn again | A recording that waits never sees other pixels. The library keeps a disposed texture alive as long as a recording needs it |
+| A `WritableBitmap` has up to three textures that take turns, more only while recordings need them | A frame on its way keeps its pixels, and nobody waits for the GPU. Each texture gets what has changed since its own revision |
+| The budget is 256 MB. Over it, the textures that were not drawn for the longest time leave, but never those of the frame | A frame that needs more is drawn, and the next one is below the budget again |
+| The cache does not keep a bitmap alive | It looks every 120 frames for the ones that are gone |
+| An image that is larger than a texture can be becomes a smaller one, halved on the processor | It can still be drawn |
+| Without memory for its texture, an image is not drawn, and the next frame tries again | A frame without one image is better than none |
+
+### Numbers of the upload
+
+`dotnet run -c Release -- images`, Apple M4 Pro, median of 15 in ms from the call until the GPU is done, with all levels. The error is the largest one in all smaller levels, in steps of 255:
+
+| Images | Format | Processor | Driver | Compute | Error: processor, driver, compute |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| 1,024 of 64 × 64 | `Rgba8Srgb`, opaque | 24.38 | 3.97 | 1.45 | 1.1, 1.0, 1.1 |
+| 1,024 of 64 × 64 | `Rgba8Srgb`, straight | 34.28 | 14.18 | 1.38 | 1.0, 1.1, 1.0 |
+| 1,024 of 64 × 64 | `Bgra8Srgb`, premultiplied | 26.08 | 4.59 | 1.38 | 1.0, 1.1, 1.0 |
+| 1,024 of 64 × 64 | `Gray8Srgb`, opaque | 25.25 | 4.00 | 0.51 | 1.0, 0.9, 1.0 |
+| 1,024 of 64 × 64 | `Rgb10Srgb`, opaque | 43.58 | 23.22 | 1.10 | 0.0, 0.0, 0.1 |
+| 1,024 of 64 × 64 | `RgbaF16Linear`, straight | 34.90 | 14.93 | 1.41 | 0.1, 0.1, 0.2 |
+| 1 of 2,047 × 1,365 | `Rgba8Srgb`, opaque | 8.71 | 1.25 | 0.60 | 1.0, 15.4, 1.0 |
+| 1 of 2,047 × 1,365 | `Rgba8Srgb`, straight | 14.24 | 7.48 | 0.59 | 1.0, 108.0, 1.0 |
+| 1 of 2,047 × 1,365 | `Bgra8Srgb`, premultiplied | 8.40 | 3.20 | 1.12 | 1.0, 108.0, 1.0 |
+| 1 of 2,047 × 1,365 | `Gray8Srgb`, opaque | 8.31 | 2.00 | 0.54 | 1.0, 14.0, 1.0 |
+| 1 of 2,047 × 1,365 | `Rgb10Srgb`, opaque | 22.68 | 14.98 | 0.81 | 0.1, 14.8, 0.4 |
+| 1 of 2,047 × 1,365 | `RgbaF16Linear`, straight | 17.36 | 9.63 | 1.80 | 0.1, 107.4, 0.4 |
+| 1 of 4,096 × 4,096 | `Rgba8Srgb`, opaque | 44.72 | 9.39 | 8.37 | not measured |
+| 1 of 4,096 × 4,096 | `Rgba8Srgb`, straight | 79.85 | 43.86 | 9.70 | not measured |
+| 1 of 4,096 × 4,096 | `Bgra8Srgb`, premultiplied | 44.55 | 7.94 | 9.83 | not measured |
+| 1 of 4,096 × 4,096 | `Gray8Srgb`, opaque | 44.21 | 8.89 | 2.85 | not measured |
+| 1 of 4,096 × 4,096 | `Rgb10Srgb`, opaque | 129.08 | 88.94 | 7.70 | not measured |
+| 1 of 4,096 × 4,096 | `RgbaF16Linear`, straight | 98.03 | 56.99 | 13.45 | not measured |
+
+"Processor" is one thread with the vectors of the library, "driver" converts on the processor and lets `vkCmdBlitImage` make the levels.
+
+Still to do in this step: the array of textures, and its test on a device with few of them. Both come with the drawing.
+
 ## Not in this plan
 
 Animated images, WebP, AVIF, GIF, HEIF, raw photos, editing.

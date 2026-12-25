@@ -1,0 +1,226 @@
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+[TestClass]
+public sealed class ImageCacheTests
+{
+    private const int MaxTextureSize = 4096;
+
+    [TestMethod]
+    public void SmallImages_ShareAPageWithoutTouching()
+    {
+        var random = new RandomNumbers(1);
+        var cache = new ImageCache(MaxTextureSize);
+        var bitmaps = new List<Bitmap>();
+        var places = new Dictionary<ImagePage, List<Rect32>>();
+        cache.BeginFrame();
+        for (var i = 0; i < 1500; i++)
+        {
+            // Many icons, and some of all sizes.
+            var size = random.NextInt(4) > 0 ? new Size32(16 << random.NextInt(3), 16 << random.NextInt(3)) : new(1 + random.NextInt(256), 1 + random.NextInt(256));
+            var bitmap = CreateBitmap(size);
+            bitmaps.Add(bitmap);
+            ref var image = ref cache[cache.GetImage(bitmap, isFloat: i % 5 == 0, isLive: false)];
+            Assert.AreEqual(size, image.Size);
+            Assert.IsTrue(image.Page!.IsShared);
+            Assert.AreEqual(i % 5 == 0, image.Page.IsFloat);
+            Assert.IsLessThanOrEqualTo(image.Page.Levels, image.Levels);
+
+            // Also in the smallest level, no pixel belongs to two images.
+            var level = image.Levels - 1;
+            Assert.AreEqual(new Point32(image.Place.X >> level << level, image.Place.Y >> level << level), image.Place);
+            var pixels = (1 << level) - 1;
+            var place = new Rect32(image.Place.X, image.Place.Y, image.Place.X + (size.Width + pixels & ~pixels), image.Place.Y + (size.Height + pixels & ~pixels));
+            Assert.IsTrue(new Rect32(Point32.Zero, image.Page.Size).Contains(place), place.ToString());
+            if (!places.TryGetValue(image.Page, out var others))
+            {
+                places.Add(image.Page, others = []);
+            }
+            foreach (var other in others)
+            {
+                Assert.IsTrue(Rect32.Intersect(place, other).IsEmpty, $"{place} and {other}");
+            }
+            others.Add(place);
+        }
+        cache.EndFrame();
+
+        Assert.AreEqual(bitmaps.Count, cache.Count);
+        Assert.AreEqual(bitmaps.Count, cache.NewImages.Length);
+        Assert.HasCount(places.Count, cache.Pages);
+        Assert.AreEqual(512, cache.Pages[0].Size.Width);
+
+        // The images of a page follow each other.
+        var orders = new List<long>();
+        foreach (var index in cache.NewImages)
+        {
+            orders.Add(cache[index].Page!.Order);
+        }
+        CollectionAssert.AreEqual(orders.Order().ToArray(), orders);
+        cache.OnUploaded();
+
+        // They have their places in the next frame too.
+        var count = cache.Pages.Count;
+        cache.BeginFrame();
+        foreach (var bitmap in bitmaps)
+        {
+            cache.GetImage(bitmap, isFloat: false, isLive: false);
+        }
+        Assert.IsTrue(cache.NewImages.IsEmpty);
+        Assert.HasCount(count, cache.Pages);
+    }
+
+    [TestMethod]
+    public void LargeAndLiveImages_HaveTheirOwnPage()
+    {
+        var cache = new ImageCache(1024);
+        var (large, live, huge) = (CreateBitmap(new(257, 3)), new WritableBitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), CreateBitmap(new(5001, 3)));
+        cache.BeginFrame();
+        var indices = new[] { cache.GetImage(large, false, false), cache.GetImage(live, false, true), cache.GetImage(huge, false, false), cache.GetImage(live, false, true) };
+        cache.EndFrame();
+        Assert.AreEqual(indices[1], indices[3]);
+        Assert.HasCount(3, cache.Pages);
+        CollectionAssert.AreEqual(new[] { indices[0], indices[2] }, cache.NewImages.ToArray());
+        CollectionAssert.AreEqual(new[] { indices[1] }, cache.LiveImages.ToArray());
+        Assert.IsFalse(cache.Pages.Any(page => page.IsShared));
+
+        // All levels down to one pixel, and never more pixels than a texture can have.
+        Assert.AreEqual((new Size32(257, 3), 9), (cache[indices[0]].Size, cache[indices[0]].Levels));
+        Assert.AreEqual((new Size32(8, 8), 4), (cache[indices[1]].Size, cache[indices[1]].Levels));
+        Assert.AreEqual((new Size32(625, 1), 10), (cache[indices[2]].Size, cache[indices[2]].Levels));
+
+        // Without room for a shared page, a small image has its own too.
+        cache = new ImageCache(100);
+        cache.BeginFrame();
+        ref var small = ref cache[cache.GetImage(CreateBitmap(new(99, 100)), false, false)];
+        Assert.IsFalse(small.Page!.IsShared);
+        Assert.AreEqual(new Size32(99, 100), small.Page.Size);
+    }
+
+    [TestMethod]
+    public void TooManyBytes_OldestPagesLeave()
+    {
+        // Three images fit, with their levels.
+        var bitmaps = Enumerable.Range(0, 5).Select(_ => CreateBitmap(new(300, 300))).ToArray();
+        var cache = new ImageCache(MaxTextureSize, 3 * ImagePage.GetBytes(new(300, 300), 9, isFloat: false));
+        Draw(0, 1);
+        Draw(1, 2);
+        Assert.HasCount(3, cache.Pages);
+        Assert.IsEmpty(cache.OldPages);
+
+        Draw(3);
+        Assert.HasCount(1, cache.OldPages);
+        AssertCached(false, true, true, true, false);
+
+        // What a frame needs stays, even if it is too much.
+        Draw(0, 1, 2, 3, 4);
+        AssertCached(true, true, true, true, true);
+        Draw(4);
+        Assert.HasCount(3, cache.Pages);
+        Assert.IsLessThanOrEqualTo(3 * ImagePage.GetBytes(new(300, 300), 9, isFloat: false), cache.Bytes);
+
+        void Draw(params int[] indices)
+        {
+            cache.BeginFrame();
+            foreach (var index in indices)
+            {
+                var image = cache.GetImage(bitmaps[index], false, false);
+                Assert.AreEqual(bitmaps[index].Id, cache[image].Id);
+            }
+            cache.EndFrame();
+            foreach (var index in indices)
+            {
+                Assert.IsNotNull(cache[cache.GetImage(bitmaps[index], false, false)].Page);
+            }
+            cache.OnUploaded();
+        }
+
+        void AssertCached(params bool[] expected)
+        {
+            var count = cache.Count;
+            Assert.AreEqual(expected.Count(isCached => isCached), count);
+            cache.BeginFrame();
+            for (var i = 0; i < expected.Length; i++)
+            {
+                if (expected[i])
+                {
+                    cache.GetImage(bitmaps[i], false, false);
+                }
+            }
+            Assert.IsTrue(cache.NewImages.IsEmpty);
+            Assert.AreEqual(count, cache.Count);
+        }
+    }
+
+    [TestMethod]
+    public void LostImages_LeaveWithTheirPages()
+    {
+        var cache = new ImageCache(MaxTextureSize);
+        cache.BeginFrame();
+        var kept = CreateBitmap(new(64, 64));
+        AddLost(cache, 63, new(64, 64)); // More than a half of the first page
+        cache.GetImage(kept, false, false);
+        AddLost(cache, 1, new(300, 300));
+        cache.EndFrame();
+        cache.OnUploaded();
+        Assert.HasCount(2, cache.Pages);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        for (var i = 0; i < 200; i++)
+        {
+            cache.BeginFrame();
+            cache.EndFrame();
+        }
+        Assert.AreEqual(0, cache.Count);
+        Assert.HasCount(0, cache.Pages);
+        Assert.HasCount(2, cache.OldPages);
+
+        // The one that is still there gets a place in a new page.
+        cache.BeginFrame();
+        cache.GetImage(kept, false, false);
+        Assert.AreEqual(1, cache.NewImages.Length);
+        Assert.HasCount(1, cache.Pages);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void AddLost(ImageCache cache, int count, Size32 size)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                cache.GetImage(CreateBitmap(size), false, false);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void SameImages_AllocateNothing()
+    {
+        var bitmaps = Enumerable.Range(1, 300).Select(i => CreateBitmap(new(i, 20))).ToArray();
+        var cache = new ImageCache(MaxTextureSize);
+        for (var i = 0; i < 3; i++)
+        {
+            Draw();
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 300; i++)
+        {
+            Draw();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Draw()
+        {
+            cache.BeginFrame();
+            foreach (var bitmap in bitmaps)
+            {
+                cache.GetImage(bitmap, false, false);
+            }
+            cache.EndFrame();
+            cache.OnUploaded();
+        }
+    }
+
+    private static Bitmap CreateBitmap(Size32 size) => Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (_, _) => { });
+}

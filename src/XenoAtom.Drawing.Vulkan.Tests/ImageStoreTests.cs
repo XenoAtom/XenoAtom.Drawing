@@ -1,0 +1,399 @@
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Compares all levels of the textures with exact numbers.</summary>
+[TestClass]
+public sealed class ImageStoreTests
+{
+    private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
+    [
+        .. from format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.RgbaF16Linear } from alpha in Enum.GetValues<BitmapAlpha>() select (format, alpha),
+        (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque),
+    ];
+
+    private static GraphicsDevice Device => GpuDevice.Instance;
+
+    [TestMethod]
+    public void AllFormats_AreRightInAllLevels()
+    {
+        var random = new Random(1);
+        var bitmaps = new List<Bitmap>();
+        foreach (var (format, alpha) in s_formats)
+        {
+            foreach (var size in new Size32[] { new(1, 1), new(2, 1), new(1, 7), new(3, 3), new(16, 16), new(17, 31), new(64, 48), new(255, 129), new(256, 256), new(257, 5), new(333, 270) })
+            {
+                bitmaps.Add(TestImages.CreateRandom(random, size, format, alpha));
+            }
+        }
+
+        // The large ones in many parts too.
+        foreach (var maxLength in new[] { ImageWriter.DefaultMaxLength, 1 << 19 })
+        {
+            using var images = new Images(4096, maxLength);
+            images.Draw([.. bitmaps]);
+            Assert.IsTrue(images.Cache.NewImages.IsEmpty);
+            foreach (var bitmap in bitmaps)
+            {
+                images.Check(bitmap, bitmap);
+            }
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void NewImages_LeaveTheOthersInTheirPage()
+    {
+        var random = new Random(2);
+        using var images = new Images(4096);
+        var bitmaps = new List<Bitmap>();
+        for (var frame = 0; frame < 12; frame++)
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                bitmaps.Add(TestImages.CreateRandom(random, new(1 + random.Next(100), 1 + random.Next(100)), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight));
+            }
+            images.Draw([.. bitmaps]);
+        }
+        foreach (var bitmap in bitmaps)
+        {
+            images.Check(bitmap, bitmap);
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void ImageLargerThanATexture_IsSmaller()
+    {
+        // The device can have it, but the cache thinks that it cannot.
+        foreach (var (format, alpha) in s_formats)
+        {
+            using var images = new Images(100);
+            var bitmap = TestImages.CreateSmooth(new Random(3), new(357, 201), format == BitmapFormat.RgbaF16Linear ? BitmapFormat.Rgba8Srgb : format, alpha).ConvertTo(format);
+            var live = new WritableBitmap(bitmap);
+            images.Draw(bitmap, live);
+            Assert.AreEqual(new Size32(89, 50), images.Get(bitmap).Size);
+
+            // Two levels of the whole image are the largest one here.
+            var expected = Reduce(Reduce(ReadExact(bitmap), bitmap.Size), new(178, 100));
+            foreach (var source in new ImageSource[] { bitmap, live })
+            {
+                var pixels = images.ReadLevel(source, 0);
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    AssertNear(expected[i], pixels[i], 1.2, $"{format}, {alpha}, pixel {i}");
+                }
+            }
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    [DataRow(75)]
+    [DataRow(76)]
+    public void WritableBitmap_HasItsNewPixels(int width)
+    {
+        var random = new Random(4);
+        foreach (var (format, alpha) in s_formats)
+        {
+            using var images = new Images(4096);
+            var size = new Size32(width, 53);
+            var bitmap = new WritableBitmap(TestImages.CreateRandom(random, size, format, alpha));
+            for (var frame = 0; frame < 25; frame++)
+            {
+                images.Draw(bitmap);
+                images.Check(bitmap, bitmap.ToBitmap());
+                Assert.IsLessThanOrEqualTo(3, images.Get(bitmap).Page!.Textures.Count);
+
+                // Nothing, one area, or several ones. Some leave only a few pixels at a side.
+                for (var i = random.Next(3); i > 0; i--)
+                {
+                    var isLarge = random.Next(2) == 0;
+                    var (x, y) = (random.Next(isLarge ? 3 : size.Width), random.Next(size.Height));
+                    var area = Rect32.FromSize(x, y, isLarge ? size.Width - x - random.Next(2) : 1 + random.Next(size.Width - x), 1 + random.Next(size.Height - y));
+                    var part = TestImages.CreateRandom(random, area.Size, format, alpha);
+                    bitmap.Write(area, part.Pixels, part.Stride);
+                }
+            }
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void AreaAlmostAsWideAsTheBitmap_IsCopied()
+    {
+        // The rows of a batch begin at a multiple of 4 bytes. So with one byte for each pixel, the ones of a smaller area can be as long as the
+        // ones of the bitmap, but they do not begin at the same place.
+        using var images = new Images(4096);
+        var random = new Random(8);
+        var size = new Size32(76, 5);
+        var bitmap = new WritableBitmap(TestImages.CreateRandom(random, size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque));
+        images.Draw(bitmap);
+        for (var left = 0; left < 4; left++)
+        {
+            for (var right = 73; right <= 76; right++)
+            {
+                var area = new Rect32(left, 1, right, 5);
+                var part = TestImages.CreateRandom(random, area.Size, bitmap.Format, bitmap.Alpha);
+                bitmap.Write(area, part.Pixels, part.Stride);
+                images.Draw(bitmap);
+                images.Check(bitmap, bitmap.ToBitmap());
+            }
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void RecordingOnItsWay_KeepsThePixelsOfAWritableBitmap()
+    {
+        var random = new Random(5);
+        using var images = new Images(4096);
+        var size = new Size32(40, 30);
+        var bitmap = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var waiting = new List<(CommandBuffer Commands, Texture Staging, Bitmap Expected)>();
+        for (var frame = 0; frame < 8; frame++)
+        {
+            var part = TestImages.CreateRandom(random, new(10, 10), bitmap.Format, bitmap.Alpha);
+            bitmap.Write(Rect32.FromSize(random.Next(30), random.Next(20), 10, 10), part.Pixels, part.Stride);
+            images.Draw(bitmap);
+            var (commands, staging) = images.RecordCopy(bitmap);
+            images.Store.AddReader(images.Cache, commands.CurrentRecording);
+            commands.End();
+            waiting.Add((commands, staging, bitmap.ToBitmap()));
+        }
+
+        waiting.Reverse();
+        foreach (var (commands, staging, expected) in waiting)
+        {
+            Device.Submit(commands).Wait();
+            var pixels = Images.Read(staging, 0, Point32.Zero, size, isFloat: false);
+            var exact = ReadExact(expected);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                AssertNear(exact[i], pixels[i], 0.01, $"Pixel {i}");
+            }
+            commands.Dispose();
+            staging.Dispose();
+        }
+
+        // Nobody needs so many textures any more.
+        Assert.IsGreaterThan(3, images.Get(bitmap).Page!.Textures.Count);
+        bitmap.Write().Dispose();
+        images.Draw(bitmap);
+        Assert.HasCount(3, images.Get(bitmap).Page!.Textures);
+        images.Check(bitmap, bitmap.ToBitmap());
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void OldPages_LoseTheirTextures()
+    {
+        using var images = new Images(4096, maxBytes: 1);
+        var bitmaps = Enumerable.Range(0, 3).Select(i => TestImages.CreateRandom(new Random(i), new(300, 20), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque)).ToArray();
+        foreach (var bitmap in (Bitmap[])[.. bitmaps, .. bitmaps])
+        {
+            images.Draw(bitmap);
+            images.Check(bitmap, bitmap);
+            Assert.HasCount(1, images.Cache.Pages);
+            Assert.IsEmpty(images.Cache.OldPages);
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void SameImages_AllocateNothing()
+    {
+        using var images = new Images(4096);
+        var random = new Random(6);
+        var bitmaps = Enumerable.Range(1, 40).Select(i => (ImageSource)TestImages.CreateRandom(random, new(i * 10, 20), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)).ToArray();
+        var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
+        ImageSource[] sources = [.. bitmaps, live];
+        for (var i = 0; i < 20; i++)
+        {
+            Draw(i);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 50; i++)
+        {
+            Draw(i);
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Draw(int i)
+        {
+            using (var writer = live.Write(new(i, i, i + 9, i + 7)))
+            {
+                writer.GetRow(0).Fill((byte)i);
+            }
+            images.Draw(sources);
+            Device.WaitForIdle();
+        }
+    }
+
+    // Colors in linear light that are multiplied by their alpha, straight from the definitions.
+    private static Vector4D[] ReadExact(Bitmap bitmap)
+    {
+        var result = new Vector4D[bitmap.Width * bitmap.Height];
+        for (var i = 0; i < result.Length; i++)
+        {
+            var pixel = bitmap.Pixels.Slice(i * bitmap.Format.BytesPerPixel, bitmap.Format.BytesPerPixel);
+            var color = bitmap.Format switch
+            {
+                BitmapFormat.Rgba8Srgb => new Vector4D(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0),
+                BitmapFormat.Bgra8Srgb => new(Decode(pixel[2] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[0] / 255.0), pixel[3] / 255.0),
+                BitmapFormat.Gray8Srgb => new(Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), 1),
+                BitmapFormat.Rgb10Srgb => ReadRgb10(MemoryMarshal.Read<uint>(pixel)),
+                _ => ReadF16(MemoryMarshal.Cast<byte, Half>(pixel)),
+            };
+            var alpha = bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color.W;
+            var scale = bitmap.Alpha == BitmapAlpha.Straight ? alpha : 1;
+            result[i] = new(color.X * scale, color.Y * scale, color.Z * scale, alpha);
+        }
+        return result;
+
+        static Vector4D ReadRgb10(uint bits) => new(Decode((bits & 1023) / 1023.0), Decode((bits >> 10 & 1023) / 1023.0), Decode((bits >> 20 & 1023) / 1023.0), 1);
+
+        static Vector4D ReadF16(ReadOnlySpan<Half> values) => new(Clean(values[0]), Clean(values[1]), Clean(values[2]), Math.Clamp(Clean(values[3]), 0, 1));
+
+        static double Clean(Half value) => Half.IsNaN(value) ? 0 : Math.Clamp((double)value, -65504, 65504);
+    }
+
+    // The mean of the area that each pixel covers.
+    private static Vector4D[] Reduce(Vector4D[] pixels, Size32 size)
+    {
+        var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
+        var result = new Vector4D[next.Width * next.Height];
+        var (scaleX, scaleY) = ((double)size.Width / next.Width, (double)size.Height / next.Height);
+        for (var i = 0; i < result.Length; i++)
+        {
+            var (top, left) = (i / next.Width * scaleY, i % next.Width * scaleX);
+            var sum = default(Vector4D);
+            for (var y = (int)top; y < Math.Min(size.Height, top + scaleY); y++)
+            {
+                for (var x = (int)left; x < Math.Min(size.Width, left + scaleX); x++)
+                {
+                    var share = (Math.Min(x + 1, left + scaleX) - Math.Max(x, left)) * (Math.Min(y + 1, top + scaleY) - Math.Max(y, top)) / (scaleX * scaleY);
+                    var pixel = pixels[y * size.Width + x];
+                    sum = new(sum.X + pixel.X * share, sum.Y + pixel.Y * share, sum.Z + pixel.Z * share, sum.W + pixel.W * share);
+                }
+            }
+            result[i] = sum;
+        }
+        return result;
+    }
+
+    private static double Decode(double value) => value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+
+    private static double Encode(double value) => value <= 0.0031308 ? value * 12.92 : 1.055 * Math.Pow(value, 1 / 2.4) - 0.055;
+
+    // The tolerance is in steps of 255 of the encoded numbers. Larger numbers than 1 have a relative one.
+    private static void AssertNear(Vector4D expected, Vector4D actual, double tolerance, string message)
+    {
+        var error = Math.Max(Math.Max(GetError(expected.X, actual.X), GetError(expected.Y, actual.Y)), Math.Max(GetError(expected.Z, actual.Z), Math.Abs(expected.W - actual.W) * 255));
+        Assert.IsTrue(error <= tolerance, $"{message}: {actual} instead of {expected}, which is {error} steps");
+
+        static double GetError(double expected, double actual) => 255 * Math.Abs(GetSteps(expected) - GetSteps(actual)) / Math.Max(1, Math.Abs(expected));
+
+        static double GetSteps(double value) => Math.Abs(value) > 1 ? value : Math.CopySign(Encode(Math.Abs(value)), value);
+    }
+
+    private readonly record struct Vector4D(double X, double Y, double Z, double W);
+
+    /// <summary>A cache and a store that work together as in the renderer.</summary>
+    private sealed class Images(int maxTextureSize, int maxLength = ImageWriter.DefaultMaxLength, long maxBytes = ImageCache.DefaultMaxBytes) : IDisposable
+    {
+        public ImageCache Cache { get; } = new(maxTextureSize, maxBytes);
+
+        public ImageStore Store { get; } = new(Device, maxLength);
+
+        public void Draw(params ImageSource[] sources)
+        {
+            Cache.BeginFrame();
+            foreach (var source in sources)
+            {
+                GetIndex(source);
+            }
+            Cache.EndFrame();
+            Store.Upload(Cache);
+        }
+
+        public ref CachedImage Get(ImageSource source) => ref Cache[GetIndex(source)];
+
+        /// <summary>Compares each level with the one before, as it is in the texture. So the roundings do not add up.</summary>
+        public void Check(ImageSource source, Bitmap expected)
+        {
+            var image = Get(source);
+            Assert.AreEqual(expected.Size, image.Size);
+            var isFloat = image.Page!.IsFloat;
+            var exact = ReadExact(expected);
+            var size = expected.Size;
+            for (var level = 0; level < image.Levels; level++)
+            {
+                var pixels = ReadLevel(source, level);
+                Assert.HasCount(exact.Length, pixels);
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    // Half a step is the rounding. A device can cut the last bit of a number with 16 bits, which is a quarter of a step. Without
+                    // an alpha to multiply, the first level has the bytes of the bitmap.
+                    var tolerance = isFloat ? 0.26 : level == 0 && expected.Alpha != BitmapAlpha.Straight ? 0.001 : 0.52;
+                    AssertNear(exact[i], pixels[i], tolerance, $"{expected}, level {level}, pixel {i % size.Width}, {i / size.Width}");
+                }
+                exact = Reduce(pixels, size);
+                size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
+            }
+        }
+
+        public Vector4D[] ReadLevel(ImageSource source, int level)
+        {
+            var image = Get(source);
+            var (commands, staging) = RecordCopy(source);
+            using (commands)
+            using (staging)
+            {
+                commands.End();
+                Device.Submit(commands).Wait();
+                var size = new Size32(Math.Max(1, image.Size.Width >> level), Math.Max(1, image.Size.Height >> level));
+                return Read(staging, level, new(image.Place.X >> level, image.Place.Y >> level), size, image.Page!.IsFloat);
+            }
+        }
+
+        public (CommandBuffer Commands, Texture Staging) RecordCopy(ImageSource source)
+        {
+            var texture = Get(source).Page!.Texture!.Texture;
+            var staging = Device.CreateTexture(TextureDescription.Texture2D(texture.Width, texture.Height, texture.MipLevels, 1, texture.Format, TextureUsage.Staging));
+            var commands = Device.CreateCommandBuffer();
+            commands.Begin();
+            commands.CopyTexture(texture, staging);
+            return (commands, staging);
+        }
+
+        public static unsafe Vector4D[] Read(Texture staging, int level, Point32 place, Size32 size, bool isFloat)
+        {
+            var mapped = Device.Map(staging, MapMode.Read, (uint)level);
+            var result = new Vector4D[size.Width * size.Height];
+            for (var i = 0; i < result.Length; i++)
+            {
+                var pixel = (byte*)mapped.Data + (place.Y + i / size.Width) * mapped.RowPitch + (place.X + i % size.Width) * (isFloat ? 8 : 4);
+                var halves = (Half*)pixel;
+                result[i] = isFloat
+                    ? new((double)halves[0], (double)halves[1], (double)halves[2], (double)halves[3])
+                    : new(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0);
+            }
+            Device.Unmap(staging, (uint)level);
+            return result;
+        }
+
+        public void Dispose()
+        {
+            Cache.Clear();
+            ImageStore.DisposeOldPages(Cache);
+            Store.Dispose();
+        }
+
+        private int GetIndex(ImageSource source)
+            => source is Bitmap bitmap ? Cache.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: false) : Cache.GetImage(source, ImageTexture.NeedsFloat(((WritableBitmap)source).Format), isLive: true);
+    }
+}
