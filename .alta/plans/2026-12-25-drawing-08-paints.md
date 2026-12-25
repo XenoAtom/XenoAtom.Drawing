@@ -121,7 +121,7 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Gradients, with golden images of the reference and a comparison with Skia.
 - [x] Dithering of gradients against bands on targets with 8 bits.
 - [x] Clips by a path, with the case of the shared edge first as a test.
-- [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
+- [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
 - [ ] Groups with joined edges.
 - [ ] Blend modes and masks, each with half-covered edges.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
@@ -221,6 +221,57 @@ So the vertex shader decides. The version for each pixel was measured in more sc
 | Without a depth | 0.371 → 0.435 → 0.373 | 0.623 → 0.681 → 0.643 | 0.317 → 0.320 → 0.319 | 0.743 → 0.790 → 0.754 | 0.483 → 0.495 → 0.488 | 0.202 → 0.205 → 0.202 | 0.301 → 0.303 → 0.302 |
 
 What remains, most in `List`, comes from the better formula for two edges in one pixel. Clips without a grid have it too, and `List` has a rounded one.
+
+### Layers
+
+**Frames without layers do not pay on the GPU.** The time in ms, before and after the layers, as the fastest of 4 rounds in turns. `Dashboard` ran alone in 10 rounds, with the old version twice, because it varies the most: without a depth, its two old versions already are 0.378 and 0.373.
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page |
+| :--- | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, all changed | 0.482 → 0.474 | 0.307 → 0.308 | 0.609 → 0.609 | 0.935 → 0.936 | 0.502 → 0.502 | 0.172 → 0.171 | 0.270 → 0.265 |
+| Without a depth | 0.378 → 0.390 | 0.644 → 0.640 | 0.319 → 0.319 | 0.752 → 0.754 | 0.485 → 0.488 | 0.201 → 0.203 | 0.300 → 0.302 |
+
+**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, in a process of its own for each case, with the cycles as the better of 2 rounds:
+
+| | Instructions without a profile | Cycles | Instructions with a profile | Cycles |
+| :--- | --: | --: | --: | --: |
+| Dashboard | +0.5 % | +1.1 % | +0.5 % | +2.4 % |
+| List | +0.6 % | +0.6 % | +0.5 % | +6.2 % |
+| Icons | +0.7 % | −1.9 % | +0.6 % | +6.7 % |
+| Map | +0.7 % | −0.3 % | +1.0 % | +3.1 % |
+| Moving shapes | +0.4 % | +0.1 % | +2.7 % | +1.2 % |
+| Board | +1.0 % | +0.4 % | +2.9 % | +1.7 % |
+
+The instructions are the same in both rounds, and the cycles are not: one version alone moves by up to 6 % with a profile. The loop over the shapes has changed since then, so this is measured again.
+
+**The scenes with layers**, 3072 × 2048 pixels, the time of the GPU in ms with the number of passes:
+
+| | Fading rows | Small groups | Nested layers |
+| :--- | --: | --: | --: |
+| Passes | 2 | 2 | 5 |
+| With a depth, nothing changed | 0.528 | 0.511 | 1.044 |
+| With a depth, all changed | 0.480 | 0.494 | 1.007 |
+| Without a depth | 0.669 | 0.600 | 1.118 |
+
+**Against Skia**, a frame in which nothing changes, in ms until the GPU is done (a target without a depth in brackets):
+
+| | XenoAtom | Skia Ganesh | Skia Graphite, 4 samples |
+| :--- | --: | --: | --: |
+| Fading rows | 0.44 (0.53) | 4.79 | 4.95 |
+| Small groups | 0.51 (0.61) | 29.27 | 31.75 |
+| Nested layers | 1.10 (1.17) | 0.52 | 0.47 |
+
+Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia: each of their pixels goes through the shader for shapes, and a page has 16-bit floats with a depth. The step for large transparent areas has to look at this scene.
+
+**A page keeps its depth.** Without one, the three scenes are 8 to 15 % slower. A depth that is not stored is not faster than one that is, so XenoAtom.Graphics needs no change for it. The times with a depth in the target and everything changed, as the fastest of 3 rounds:
+
+| Depth of the pages | Fading rows | Small groups | Nested layers |
+| :--- | --: | --: | --: |
+| Stored | 0.467 | 0.490 | 1.004 |
+| Not stored | 0.469 | 0.487 | 1.004 |
+| None | 0.522 | 0.531 | 1.152 |
+
+**Memory:** a layer over 3840 × 2160 pixels needs 99 MB, 66 MB for the color and 33 MB for the depth. This is calculated, not measured.
 
 ## Not in this plan
 
