@@ -1,6 +1,6 @@
 ---
 title: "Drawing 1: values that stay in registers"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: Points, sizes, rectangles, rounded rectangles, insets, matrices and colors, with batch kernels. The machine code of the JIT is checked by tests, for x64 and ARM64.
 ---
@@ -135,22 +135,42 @@ The short way for a translation saves one multiplication: 15 to 17 % of the time
 
 The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
 
-Instructions of a method that does only this operation, with loads, stores and return. ARM64 is the code of the JIT, x64 is cross-compiled. None uses the stack, which the tests check with the JIT on all platforms:
+Instructions of a method that does only this operation, with loads, stores and return. ARM64 is the code of the JIT, x64 is cross-compiled by crossgen, and x64 without AVX is what the compiler of NativeAOT gives by default for Linux and Windows. None uses the stack, which the tests check with the JIT on all platforms:
 
-| Operation | ARM64 | x64 | x64 without AVX |
+| Operation | ARM64 | x64 | x64, NativeAOT without AVX |
 | :--- | ---: | ---: | ---: |
 | `PointF64.Lerp` | 22 | 21 | 25 |
 | `RectF64.Contains` of a point | 20 | 14 | 16 |
-| `RectF64.Intersect` | 14 | 19 | 25 |
-| `RectF64.RoundOut` | 24 | 27 | 35 |
+| `RectF64.Intersect` | 14 | 19 | 21 |
+| `RectF64.RoundOut` | 24 | 27 | 25 |
 | `Matrix3x2F64` product | 23 | 30 | 31 |
 | `Matrix3x2F64.Transform` of a point | 10 | 12 | 15 |
 | `Color.Lerp` in linear light | 36 | 38 | 46 |
 | `Color.ToPremultiplied` | 5 | 6 | 8 |
-| `ColorRgba8` to `Color` | 21 | 18 | |
-| `Color` to `ColorRgba8` | 46 | 59 | |
+| `ColorRgba8` to `Color` | 21 | 18 | 18 |
+| `Color` to `ColorRgba8` | 46 | 59 | 56 |
 
 ARM64 is tested on Linux in the CI, and on macOS on the computer of the developer. The cross compiler gives the same stack accesses, calls and numbers of instructions for both, for all 144 methods.
+
+**NativeAOT.** `ilc` of the package `runtime.osx-arm64.microsoft.dotnet.ilcompiler` compiles for x64 on this Mac (`--targetos`, `--targetarch:x64`, `--codegenopt:JitDisasm=...`) and takes two seconds. It is better evidence than crossgen, which replaces `MinNative` and `MaxNative` by several instructions and does not inline the tables of colors. In its code, no loop of a kernel uses the stack. Of the 144 methods, only those do that get a struct with vectors by value on Linux, and the two with a limit for a branch that is rarely taken.
+
+## The review
+
+`gpt-6.3-astra` reviewed the package in one round. Fixed, each with a test that fails without the fix:
+
+- `Matrix3x2F64.Transform` to `PointF32` did not refuse a result that overlaps with the points, and read points that it had already written over.
+- The methods for many colors failed for spans above 2 GB, which linear colors reach at 134 million pixels.
+- `TryInvert` returned `true` for an infinite scale.
+- `Color.FromHsl` and `Color.FromOklch` lost a hue of many turns, such as 1e30.
+- The test of long texts could not fail for a color.
+
+Documented instead, because the code would cost time where it is used most, for numbers that no drawing has:
+
+- `Lerp` is exact only if the difference of both ends is finite, so not from the smallest to the largest `double`. The other formula made `Color.Lerp` take 1.35 instead of 0.96 ns in the measurement of the reviewer, together with an exact weight for an alpha below 10⁻³⁸.
+- The sign of a zero can differ between one point and many. Bounds that begin at exactly 0 would need a second pass over all points.
+- Radii above 10³⁰⁰ count as equal.
+
+Not taken: an inverse for a matrix whose two scales differ by a factor of 10⁴⁰⁰, a text with the sign of zero for a color, and a rounded corner that decides about the last bit of a point on its arc.
 
 ## Steps
 
@@ -165,7 +185,7 @@ ARM64 is tested on Linux in the CI, and on macOS on the computer of the develope
 - [x] Batch kernels for colors, with equal results too.
 - [x] Machine code and benchmarks of the final types, with the numbers in this plan.
 - [x] `doc/primitives.md`.
-- [ ] The review.
+- [x] The review.
 
 ## Tests
 
