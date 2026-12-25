@@ -9,8 +9,7 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-// The images of a frame. Each one is among the paints, and has a place in the array of textures. The loop over the commands calls the methods here
-// without inlining: the JIT only inlines so much into a method, and with images in it, a frame of 10,000 other shapes took 25 % longer.
+// The images of a frame. Each one is among the paints, and has a place in the array of textures.
 internal sealed partial class FrameBuilder
 {
     // A matrix that cannot be inverted belongs to a shape without an inside. Whatever is in it, it gets one color.
