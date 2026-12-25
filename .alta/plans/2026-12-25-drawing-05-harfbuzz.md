@@ -1,6 +1,6 @@
 ---
 title: "Drawing 5: HarfBuzz in XenoAtom.Interop"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: A generated binding for HarfBuzz 15 in the same form as the other libraries of XenoAtom.Interop, tested on Alpine, macOS, Windows and Linux.
 ---
@@ -35,11 +35,11 @@ XenoAtom.Interop ships no binaries. The resolver looks for `libharfbuzz.so.0` on
 - [x] The tests run on this Mac (Homebrew has HarfBuzz 15.0.0) and in the Alpine harness for x64 and ARM64.
 - [x] A table in this plan: which functions of the binding the binaries of HarfBuzzSharp lack, for each platform. The tests also run once with these binaries, on this Mac and in the CI for Windows and Linux.
 - [x] Readme and workflows, made by the generator. The review.
-- [ ] The orchestrator merges, pushes, and publishes `harfbuzz/1.0.0` with a tag. NuGet trusts the workflow by its file name, and the owner has added the policy for `ci_publish_harfbuzz.yml`: keep the name that the generator gives.
+- [x] Merged, and published as `harfbuzz/1.0.0`. The package works in a new project on macOS.
 
 ## Results
 
-524 functions, net8.0 like the other libraries. 71 tests pass on macOS ARM64 with HarfBuzzSharp 15.0.0.100 and with Homebrew 15.0.0, and on Alpine 3.25 for ARM64 and x64 with 15.1.0.
+524 functions, net8.0 like the other libraries. 71 tests pass on macOS ARM64 with HarfBuzzSharp 15.0.0.100 and with Homebrew 15.0.0, and on Alpine 3.25 for ARM64 and x64 with 15.1.0. In the CI they also pass on Windows x64 and ARM64 and on Linux x64 and ARM64, where the one test that needs the C headers is skipped.
 
 **Missing in HarfBuzzSharp 15.0.0.100.** All 17 binaries (Windows, macOS, Linux, musl, Android) lack the same two functions, which came with 15.1. The draw and paint functions are complete everywhere.
 
