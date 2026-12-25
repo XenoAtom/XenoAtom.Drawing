@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace XenoAtom.Drawing.Benchmarks;
 
 /// <summary>What the program measures. Each case returns a number that depends on its work.</summary>
@@ -63,7 +65,7 @@ internal static class Cases
         }
 
         Matrix3x2F64 translation = Matrix3x2F64.CreateTranslation(10.5, 20.25), scale = Matrix3x2F64.CreateScale(1.5) * translation, rotation = Matrix3x2F64.CreateRotation(0.3, new(100, 50));
-        foreach (var count in (int[])[4, 12])
+        foreach (var count in (int[])[4, 12, 1000])
         {
             var points = CreatePoints(count, new(0, 0, 1000, 1000));
             var result = new PointF64[count];
@@ -73,8 +75,15 @@ internal static class Cases
                 yield return ($"{name} {count} F64", () => Transform(matrix, points, result));
                 yield return ($"{name} {count} F32", () => Transform(matrix, points, result32));
             }
-            yield return ($"Bounds {count}", () => RectF64.FromPoints(points).Left);
+            yield return ($"Bounds {count}", () => GetBounds(points));
         }
+
+        var colors8 = new ColorRgba8[1000];
+        var colors = new Color[1000];
+        new Random(1).NextBytes(MemoryMarshal.AsBytes(colors8.AsSpan()));
+        Color.FromSrgb(colors8, colors);
+        yield return ("Colors from sRGB", () => FromSrgb(colors8, colors));
+        yield return ("Colors to sRGB", () => ToSrgb(colors, colors8));
     }
 
     private static double Flatten(GeometryPath path)
@@ -146,6 +155,29 @@ internal static class Cases
             matrix.Transform(points, result);
         }
         return result[0].X;
+    }
+
+    private static double GetBounds(PointF64[] points)
+    {
+        var sum = 0.0;
+        for (var i = 0; i < 100; i++)
+        {
+            sum += RectF64.FromPoints(points).Left;
+        }
+        return sum;
+    }
+
+    private static double FromSrgb(ColorRgba8[] colors, Color[] result)
+    {
+        Color.FromSrgb(colors, result);
+        return result[0].R;
+    }
+
+    // The colors stay the same: the way there and back is exact.
+    private static double ToSrgb(Color[] colors, ColorRgba8[] result)
+    {
+        Color.ToSrgb(colors, result);
+        return result[0].R;
     }
 
     private static PointF64[] CreatePoints(int count, RectF64 bounds)
