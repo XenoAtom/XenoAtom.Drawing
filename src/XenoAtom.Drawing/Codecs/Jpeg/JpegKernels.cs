@@ -12,7 +12,7 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
 
-/// <summary>Brings rows of samples to the width of the image, and makes colors of them.</summary>
+/// <summary>Brings rows of samples to the width of the image and makes colors of them, and the other way round.</summary>
 /// <remarks>
 /// All results are those of libjpeg, bit by bit. Rows that get wider or higher have one more sample at each end: the sample i is at i + 1. At the
 /// ends of the image, these are copies of the first and the last one.
@@ -223,6 +223,122 @@ internal static class JpegKernels
         Vector128Helper.ZipUpper(rg0, bx0).AsByte().StoreUnsafe(ref target, 16);
         Vector128Helper.ZipLower(rg1, bx1).AsByte().StoreUnsafe(ref target, 32);
         Vector128Helper.ZipUpper(rg1, bx1).AsByte().StoreUnsafe(ref target, 48);
+    }
+
+    /// <summary>Makes the brightness and the two differences of colors, as JFIF defines them.</summary>
+    /// <param name="source">Four bytes for each pixel. The last one does not matter.</param>
+    /// <param name="isRedFirst">Whether red is the first byte, and not blue.</param>
+    /// <param name="y">The brightness.</param>
+    /// <param name="cb">The difference to blue, plus 128.</param>
+    /// <param name="cr">The difference to red, plus 128.</param>
+    public static void RgbxToYCbCr(ReadOnlySpan<byte> source, bool isRedFirst, Span<byte> y, Span<byte> cb, Span<byte> cr)
+    {
+        var width = source.Length / 4;
+        y = y[..width];
+        cb = cb[..width];
+        cr = cr[..width];
+        var x = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            ref var from = ref Unsafe.As<byte, uint>(ref MemoryMarshal.GetReference(source));
+            for (; x + 16 <= width; x += 16)
+            {
+                var (y0, cb0, cr0) = Convert(Vector128.LoadUnsafe(ref from, (nuint)x), Vector128.LoadUnsafe(ref from, (nuint)x + 4), isRedFirst);
+                var (y1, cb1, cr1) = Convert(Vector128.LoadUnsafe(ref from, (nuint)x + 8), Vector128.LoadUnsafe(ref from, (nuint)x + 12), isRedFirst);
+                Vector128.Narrow(y0, y1).StoreUnsafe(ref MemoryMarshal.GetReference(y), (nuint)x);
+                Vector128.Narrow(cb0, cb1).StoreUnsafe(ref MemoryMarshal.GetReference(cb), (nuint)x);
+                Vector128.Narrow(cr0, cr1).StoreUnsafe(ref MemoryMarshal.GetReference(cr), (nuint)x);
+            }
+        }
+        for (; x < width; x++)
+        {
+            var pixel = source.Slice(4 * x, 4);
+            var (red, green, blue) = isRedFirst ? (pixel[0], pixel[1], pixel[2]) : (pixel[2], pixel[1], pixel[0]);
+            y[x] = (byte)((19595 * red + 38470 * green + 7471 * blue + 32768) >> 16);
+            cb[x] = (byte)((-11059 * red - 21709 * green + 32768 * blue + DifferenceOffset) >> 16);
+            cr[x] = (byte)((32768 * red - 27439 * green - 5329 * blue + DifferenceOffset) >> 16);
+        }
+
+        // Eight pixels. The factor of green in the brightness is too large for 16 bits with a sign, so it is split.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector128<ushort> Y, Vector128<ushort> Cb, Vector128<ushort> Cr) Convert(Vector128<uint> lower, Vector128<uint> upper, bool isRedFirst)
+        {
+            var mask = Vector128.Create(0xFFu);
+            var first = Vector128.Narrow(lower & mask, upper & mask).AsInt16();
+            var green = Vector128.Narrow(lower >>> 8 & mask, upper >>> 8 & mask).AsInt16();
+            var third = Vector128.Narrow(lower >>> 16 & mask, upper >>> 16 & mask).AsInt16();
+            var (red, blue) = isRedFirst ? (first, third) : (third, first);
+
+            var (a0, a1) = Vector128Helper.MultiplyAdd(red, green, 19595, 22086);
+            var (b0, b1) = Vector128Helper.MultiplyAdd(blue, green, 7471, 16384);
+            var half = Vector128.Create(32768);
+            var y = Vector128.Narrow((a0 + b0 + half).AsUInt32() >>> 16, (a1 + b1 + half).AsUInt32() >>> 16);
+
+            var offset = Vector128.Create(DifferenceOffset);
+            (a0, a1) = Vector128Helper.MultiplyAdd(red, green, -11059, -21709);
+            var cb = Vector128.Narrow((a0 + (Vector128.WidenLower(blue) << 15) + offset).AsUInt32() >>> 16, (a1 + (Vector128.WidenUpper(blue) << 15) + offset).AsUInt32() >>> 16);
+            (a0, a1) = Vector128Helper.MultiplyAdd(blue, green, -5329, -27439);
+            var cr = Vector128.Narrow((a0 + (Vector128.WidenLower(red) << 15) + offset).AsUInt32() >>> 16, (a1 + (Vector128.WidenUpper(red) << 15) + offset).AsUInt32() >>> 16);
+            return (y, cb, cr);
+        }
+    }
+
+    // 128, and a little less than a half for rounding, so that the largest difference is 255 and not 256.
+    private const int DifferenceOffset = (128 << 16) + 32767;
+
+    /// <summary>Halves the width. The averages are rounded down and up in turn, so that the whole gets neither darker nor brighter.</summary>
+    public static void HalveWidth(ReadOnlySpan<byte> source, Span<byte> target)
+    {
+        var width = source.Length / 2;
+        target = target[..width];
+        var x = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var round = Vector128.Create(0x0001_0000u).AsUInt16();
+            for (; x + 16 <= width; x += 16)
+            {
+                var (sum0, sum1) = AddPairs(source, x);
+                Vector128.Narrow((sum0 + round) >>> 1, (sum1 + round) >>> 1).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
+            }
+        }
+        for (; x < width; x++)
+        {
+            target[x] = (byte)((source[2 * x] + source[2 * x + 1] + (x & 1)) >> 1);
+        }
+    }
+
+    /// <summary>Makes one row with half the width of two rows, with the averages of four samples.</summary>
+    public static void HalveBoth(ReadOnlySpan<byte> source, ReadOnlySpan<byte> below, Span<byte> target)
+    {
+        var width = source.Length / 2;
+        below = below[..source.Length];
+        target = target[..width];
+        var x = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var round = Vector128.Create(0x0002_0001u).AsUInt16();
+            for (; x + 16 <= width; x += 16)
+            {
+                var (sum0, sum1) = AddPairs(source, x);
+                var (sum2, sum3) = AddPairs(below, x);
+                Vector128.Narrow((sum0 + sum2 + round) >>> 2, (sum1 + sum3 + round) >>> 2).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
+            }
+        }
+        for (; x < width; x++)
+        {
+            target[x] = (byte)((source[2 * x] + source[2 * x + 1] + below[2 * x] + below[2 * x + 1] + 1 + (x & 1)) >> 2);
+        }
+    }
+
+    // The sums of 16 pairs, from the pair x on.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (Vector128<ushort>, Vector128<ushort>) AddPairs(ReadOnlySpan<byte> source, int x)
+    {
+        ref var from = ref MemoryMarshal.GetReference(source);
+        var a = Vector128.LoadUnsafe(ref from, (nuint)(2 * x)).AsUInt16();
+        var b = Vector128.LoadUnsafe(ref from, (nuint)(2 * x + 16)).AsUInt16();
+        var mask = Vector128.Create((ushort)0xFF);
+        return ((a & mask) + (a >>> 8), (b & mask) + (b >>> 8));
     }
 
     /// <summary>Puts red, green and blue together, and 255 as the fourth byte.</summary>

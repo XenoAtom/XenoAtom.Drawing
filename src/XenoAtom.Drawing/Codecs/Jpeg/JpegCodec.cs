@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
@@ -39,4 +40,17 @@ internal sealed class JpegCodec : IBitmapCodec
     }
 
     public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken) => JpegDecoder.Decode(data, options, cancellationToken);
+
+    public bool CanEncode => true;
+
+    public void Encode(Bitmap bitmap, BitmapEncodeOptions? options, IBufferWriter<byte> destination, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (options is not (null or JpegEncodeOptions))
+        {
+            throw new ArgumentException($"The codec for JPEG needs {nameof(JpegEncodeOptions)}, not {options.GetType().Name}.", nameof(options));
+        }
+        JpegEncoder.Encode(bitmap, (JpegEncodeOptions?)options ?? JpegEncodeOptions.Default, destination, cancellationToken);
+    }
 }

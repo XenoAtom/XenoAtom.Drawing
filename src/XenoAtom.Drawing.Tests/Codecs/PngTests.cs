@@ -121,16 +121,17 @@ public sealed class PngTests
     public void Encode_RefusesOptionsOfAnotherFormat()
     {
         var bitmap = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [1]);
-        Assert.ThrowsExactly<ArgumentException>(() => bitmap.Encode(new WrongOptions()));
+        Assert.ThrowsExactly<ArgumentException>(() => bitmap.Encode(new WrongOptions(BitmapCodecs.Png)));
+        Assert.ThrowsExactly<ArgumentException>(() => bitmap.Encode(new WrongOptions(BitmapCodecs.Jpeg)));
         Assert.ThrowsExactly<ArgumentNullException>(() => bitmap.Encode(null!));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PngEncodeOptions { CompressionLevel = 10 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PngEncodeOptions { CompressionLevel = -1 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PngEncodeOptions { Filter = (PngFilter)6 });
     }
 
-    private sealed class WrongOptions : BitmapEncodeOptions
+    private sealed class WrongOptions(IBitmapCodec codec) : BitmapEncodeOptions
     {
-        public override IBitmapCodec Codec => BitmapCodecs.Png;
+        public override IBitmapCodec Codec => codec;
     }
 
     [TestMethod]

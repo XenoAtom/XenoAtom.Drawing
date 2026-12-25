@@ -77,6 +77,21 @@ internal static class Vector128Helper
         return (Vector128.WidenLower(a) * factorA + Vector128.WidenLower(b) * factorB, Vector128.WidenUpper(a) * factorA + Vector128.WidenUpper(b) * factorB);
     }
 
+    /// <summary>Multiplies, and gives the upper 16 bits of the products.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> MultiplyHigh(Vector128<ushort> a, Vector128<ushort> b)
+    {
+        if (AdvSimd.Arm64.IsSupported)
+        {
+            return AdvSimd.Arm64.UnzipOdd(AdvSimd.MultiplyWideningLower(a.GetLower(), b.GetLower()).AsUInt16(), AdvSimd.MultiplyWideningUpper(a, b).AsUInt16());
+        }
+        if (Sse2.IsSupported)
+        {
+            return Sse2.MultiplyHigh(a, b);
+        }
+        return Vector128.Narrow(Vector128.WidenLower(a) * Vector128.WidenLower(b) >>> 16, Vector128.WidenUpper(a) * Vector128.WidenUpper(b) >>> 16);
+    }
+
     /// <summary>Exchanges the rows and the columns of a block of 8 × 8 numbers.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transpose(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,

@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>How to write a bitmap. The type says in which format, such as <see cref="PngEncodeOptions"/>.</summary>
+/// <summary>How to write a bitmap. The type says in which format, such as <see cref="PngEncodeOptions"/> or <see cref="JpegEncodeOptions"/>.</summary>
 /// <remarks>A codec of an application can have its own type.</remarks>
 public abstract class BitmapEncodeOptions
 {

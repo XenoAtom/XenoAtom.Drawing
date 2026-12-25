@@ -268,6 +268,24 @@ internal static class PixelKernels
         static uint Widen(uint value) => (value * 1023 + 127) / 255;
     }
 
+    /// <summary>Rounds colors with 10 bits to 8 bits, with 255 as the alpha.</summary>
+    public static void Rgb10ToRgba8(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        var from = MemoryMarshal.Cast<byte, uint>(source);
+        for (var i = 0; i < from.Length; i++)
+        {
+            var color = from[i];
+            var pixel = destination.Slice(i * 4, 4);
+            pixel[3] = 255;
+            pixel[2] = Narrow(color >> 20 & 1023);
+            pixel[1] = Narrow(color >> 10 & 1023);
+            pixel[0] = Narrow(color & 1023);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static byte Narrow(uint value) => (byte)((value * 255 + 511) / 1023);
+    }
+
     /// <summary>Packs colors with 16 bits into 10 bits each.</summary>
     /// <param name="source">The colors.</param>
     /// <param name="channels">3 for colors, 4 for colors and an alpha, which is ignored.</param>
