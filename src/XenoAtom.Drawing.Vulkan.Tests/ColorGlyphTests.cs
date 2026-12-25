@@ -158,11 +158,13 @@ public sealed class ColorGlyphTests
     [TestMethod]
     public void TransparentText_IsTransparentEverywhere()
     {
-        // The two parts of the glyph do not touch. One has the color of the text, and the other one its own.
+        // The three parts of the glyph do not touch. One has the color of the text, and the others have their own, one of them a gradient.
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var font = new InventedFont(Colors.Red).Add(1, new PathBuilder().AddRect(new(0, 0, 400, 1000)).Build()).Add(2, new PathBuilder().AddRect(new(600, 0, 1000, 1000)).Build())
-            .Add(10, new Layers(new Shape(1, new Solid(0, 1)), new Shape(2, new Solid(TextColor, 0.5f))));
+            .Add(3, new PathBuilder().AddRect(new(420, 0, 580, 1000)).Build())
+            .Add(10, new Layers(new Shape(1, new Solid(0, 1)), new Shape(2, new Solid(TextColor, 0.5f)),
+                new Shape(3, new Linear(new(0, 0), new(1000, 0), new(0, 1000), GradientSpread.Pad, (0, 0, 1), (1, 0, 0)))));
         var run = new GlyphRun(font, 50, [10], [new(20, 80)]);
         Paint[] paints = [Color.FromLinear(0, 0, 1, 0.5f), new Paint(new LinearGradient(new(0, 0), new(1, 0), Color.FromLinear(0, 0, 1), Colors.White)).MultiplyOpacity(0.5f)];
         foreach (var paint in paints)
@@ -170,9 +172,10 @@ public sealed class ColorGlyphTests
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, paint);
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
-            var (own, text) = (pixels[60 * Width + 30], pixels[60 * Width + 60]);
+            var (own, text, gradient) = (pixels[60 * Width + 30], pixels[60 * Width + 60], pixels[60 * Width + 45]);
             Assert.IsLessThan(0.003f, Vector4.Distance(new(0.5f, 0, 0, 0.5f), own), $"{own}");
             Assert.IsLessThan(0.003f, Vector4.Distance(new(0, 0, 0.25f, 0.25f), text), $"{text}");
+            Assert.IsLessThan(0.006f, Vector4.Distance(new(0.245f, 0, 0, 0.245f), gradient), $"{gradient}");
         }
     }
 
@@ -239,7 +242,8 @@ public sealed class ColorGlyphTests
         Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
         Assert.AreNotSame(layers, paintings.Get(font, 10, Colors.Blue), "A part has the color of the text.");
         Assert.AreSame(bitmap, paintings.Get(font, 11, Colors.Blue));
-        Assert.AreNotSame(bitmap, paintings.Get(font, 11, Colors.Blue.WithAlpha(0.5f)));
+        Assert.AreSame(bitmap, paintings.Get(font, 11, Colors.Blue.WithAlpha(0.5f)), "The alpha belongs to where it is drawn.");
+        Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red.WithAlpha(0.5f)));
         Assert.IsGreaterThan(1000, paintings.Size);
 
         // All were drawn in the last frame, so they stay.
@@ -247,10 +251,10 @@ public sealed class ColorGlyphTests
         Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
         for (var i = 1; i <= 20; i++)
         {
-            Assert.IsNotNull(paintings.Get(font, 11, Colors.Blue.WithAlpha(i / 32f)));
+            Assert.IsNotNull(paintings.Get(font, 10, Color.FromLinear(0, 0, i / 32f)));
         }
 
-        // Now the text in blue is old.
+        // Now the bitmap and the text in many colors are old.
         paintings.BeginFrame();
         var size = paintings.Size;
         Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
@@ -258,6 +262,44 @@ public sealed class ColorGlyphTests
         Assert.IsLessThan(size, paintings.Size);
         Assert.AreSame(layers, paintings.Get(font, 10, Colors.Red));
         Assert.AreNotSame(bitmap, paintings.Get(font, 11, Colors.Red));
+    }
+
+    [TestMethod]
+    public void TextThatFades_RecordsEachGlyphOnce()
+    {
+        var font = CreateFont();
+        var run = new GlyphRun(font, 20, [1, 10, 11, 1, 11], [new(10, 50), new(30, 50), new(60, 50), new(90, 50), new(110, 50)]);
+        var recorder = new PictureRecorder();
+        var cache = new TileCache(new());
+        cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        var images = new ImageCache(4096);
+        var builder = new FrameBuilder(cache, images: images);
+        const int frames = 100;
+        var framesWithNewTiles = 0;
+        for (var frame = 1; frame <= frames / 2; frame++)
+        {
+            Build(frame);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = frames / 2 + 1; frame <= frames; frame++)
+        {
+            Build(frame);
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(3, font.PaintingCount, "The bitmap, and the layers: in black, which finds that a part has the color of the text, and in red");
+        Assert.AreEqual(1, images.Count);
+        Assert.AreEqual(1, framesWithNewTiles);
+
+        void Build(int frame)
+        {
+            recorder.Clear();
+            recorder.DrawGlyphs(run, Colors.Red.WithAlpha((float)frame / frames));
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            framesWithNewTiles += cache.NewEdges.IsEmpty ? 0 : 1;
+            cache.OnUploaded();
+            cache.OnAtlasWritten();
+        }
     }
 
     [TestMethod]
