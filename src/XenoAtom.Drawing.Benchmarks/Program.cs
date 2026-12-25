@@ -14,6 +14,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 //                                           --images <folder> writes the pictures of the docs instead
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
+// dotnet run -c Release -- pipelines        what the creation of the pipelines costs: the longest frame of an animation, and a renderer for one picture.
+//                                           --once image does it for one kind of content, once, as in a program that has just started
 // dotnet run -c Release -- --filter *Rect*  benchmarks
 if (args is ["layouts", .. var rest])
 {
@@ -42,6 +44,12 @@ if (args is ["scenes", .. var sceneArguments])
 if (args is ["paints", .. var paintArguments])
 {
     PaintStudy.Run(paintArguments);
+    return;
+}
+
+if (args is ["pipelines", .. var pipelineArguments])
+{
+    PipelineStudy.Run(pipelineArguments);
     return;
 }
 

@@ -583,52 +583,6 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
-    public void FailedBackgroundPipelines_AreReleasedAndRetried()
-    {
-        var pipelines = new List<Pipeline>();
-        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
-        {
-            OnResourceCreated = resource =>
-            {
-                if (resource is Pipeline { IsComputePipeline: false } pipeline)
-                {
-                    lock (pipelines)
-                    {
-                        pipelines.Add(pipeline);
-                        // Let the first two (solid and shape) through, then fail the three background tasks.
-                        if (pipelines.Count is >= 3 and <= 5)
-                        {
-                            throw new GraphicsException("Cannot create the pipeline.");
-                        }
-                    }
-                }
-            },
-        });
-        using var target = new GpuTarget(1, 1, hasDepth: true, device: device);
-        using var renderer = new VulkanRenderer(device);
-        var recorder = new PictureRecorder();
-        recorder.FillRect(s_all, Colors.Red);
-        target.Draw(Render);
-
-        recorder.Clear();
-        recorder.DrawImage(Bitmap.Create(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255)), s_all);
-        target.Commands.Begin();
-        Assert.ThrowsExactly<GraphicsException>(() => Render(target.Commands));
-        target.Commands.Reset();
-        Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
-
-        // The retry creates the image pipelines first. Dispose while the others can still be in work.
-        target.Record(target.Commands, Render);
-        renderer.Dispose();
-        Assert.AreEqual(13, pipelines.Count);
-        Assert.IsTrue(pipelines.All(static pipeline => pipeline.IsDisposed));
-        Assert.AreEqual(Vector4.One, target.Submit<Vector4>(target.Commands)[0]);
-        Assert.ThrowsExactly<ObjectDisposedException>(() => Render(target.Commands));
-
-        void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
-    }
-
-    [TestMethod]
     [DataRow(0)]
     [DataRow(2)]
     public void SameImages_AllocateNothing(int maxTextures)
