@@ -379,6 +379,45 @@ public sealed class BlendModeRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AfterAFrameWithAMode_TheCallerDrawsToAllPixels(bool isInLayer)
+    {
+        // A shape that reads a copy of some pixels may only change these. A pipeline of the caller that has the scissor test comes after it.
+        using var target = new GpuTarget(Width, Height);
+        using var white = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        white.Draw(_ => { }, RgbaFloat.White);
+        using var vertexShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert));
+        using var fragmentShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag));
+        using var layout = GpuTarget.Device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+        using var pipeline = GpuTarget.Device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            BlendStateDescription.SingleOverrideBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
+            new ShaderSetDescription([], [vertexShader, fragmentShader]), layout, target.Framebuffer.OutputDescription)
+        {
+            PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
+        });
+
+        var recorder = new PictureRecorder();
+        using (isInLayer ? recorder.Layer(0.5f) : default)
+        {
+            recorder.FillRect(s_view, s_below);
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Darken });
+            recorder.FillEllipse(new(12, 12, 28, 28), Colors.Orange);
+        }
+        var pixels = target.Draw(commands =>
+        {
+            renderer.Render(commands, target.Framebuffer, recorder, default);
+            commands.SetPipeline(pipeline);
+            commands.PushConstant(ShaderStages.Fragment, (int)ColorConversion.None);
+            commands.SetGraphicsResources(0, white.Framebuffer.ColorTargets[0].Target);
+            commands.Draw(4, 1, 0, 0);
+        });
+        Assert.AreEqual(BlendWay.Copy, renderer.Layers.GetUses(renderer.Layers.Passes[^(isInLayer ? 2 : 1)])[^1].Way);
+        Assert.AreEqual(Width * Height, pixels.Count(pixel => pixel == Vector4.One));
+    }
+
+    [TestMethod]
     public void RandomPathsWithAMode_ChangeNothingBesideThem()
     {
         using var target = new GpuTarget(Width, Height);
