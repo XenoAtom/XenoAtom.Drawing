@@ -132,6 +132,94 @@ public sealed partial class Bitmap
         return _pixels.AsSpan(y * Stride, Stride);
     }
 
+    /// <summary>Converts the pixels to another format. Their alpha keeps its meaning.</summary>
+    /// <param name="format">The format of the result.</param>
+    /// <returns>The new bitmap, or this one if it has the format already.</returns>
+    /// <remarks>Colors that the format does not have are clipped, and gray is the luminance of the colors.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The format does not exist.</exception>
+    /// <exception cref="ArgumentException">
+    /// The format has no alpha, but this bitmap has. Say with <see cref="ConvertTo(BitmapFormat, BitmapAlpha)"/> that it can be lost. Or one
+    /// bitmap cannot have so many pixels in this format.
+    /// </exception>
+    public Bitmap ConvertTo(BitmapFormat format) => ConvertTo(format, Alpha);
+
+    /// <summary>Converts the pixels to another format and another kind of alpha.</summary>
+    /// <param name="format">The format of the result.</param>
+    /// <param name="alpha">
+    /// What the alpha of the result means. <see cref="BitmapAlpha.Opaque"/> drops the alpha: each pixel shows its color as if nothing of it were
+    /// transparent.
+    /// </param>
+    /// <returns>The new bitmap, or this one if it has the format and the alpha already.</returns>
+    /// <remarks>
+    /// Colors that the format does not have are clipped, and gray is the luminance of the colors. Colors that are
+    /// <see cref="BitmapAlpha.Premultiplied"/> lose precision where the alpha is small if the format has 8 bits, so convert to them last.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The format or the kind of alpha does not exist.</exception>
+    /// <exception cref="ArgumentException">
+    /// The format has no alpha, but <paramref name="alpha"/> says it has, or one bitmap cannot have so many pixels in this format.
+    /// </exception>
+    public Bitmap ConvertTo(BitmapFormat format, BitmapAlpha alpha)
+    {
+        var length = BitmapMemory.GetLength(_size, format, alpha);
+        if (format == Format && (alpha == Alpha || Alpha == BitmapAlpha.Opaque))
+        {
+            // Every pixel of an opaque bitmap has the full alpha, which means the same for all kinds.
+            return alpha == Alpha ? this : new(_pixels, _size, format, alpha);
+        }
+
+        var pixels = GC.AllocateUninitializedArray<byte>(length);
+        if (!TryConvertDirectly(pixels, format, alpha))
+        {
+            var stride = pixels.Length / Height;
+            var pool = ArrayPool<Color>.Shared;
+            var colors = pool.Rent(Width);
+            for (var y = 0; y < Height; y++)
+            {
+                var row = colors.AsSpan(0, Width);
+                ColorKernels.Read(GetRow(y), Format, Alpha, row);
+                ColorKernels.Write(row, format, alpha, pixels.AsSpan(y * stride, stride));
+            }
+            pool.Return(colors);
+        }
+        return new(pixels, _size, format, alpha);
+    }
+
+    // The conversions that need no linear light.
+    private bool TryConvertDirectly(Span<byte> pixels, BitmapFormat format, BitmapAlpha alpha)
+    {
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha != Alpha && Alpha == BitmapAlpha.Premultiplied || alpha == BitmapAlpha.Premultiplied && Alpha == BitmapAlpha.Straight)
+        {
+            return false;
+        }
+
+        switch (Format)
+        {
+            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb when Format != format:
+                PixelKernels.SwapRedBlue(_pixels, pixels);
+                break;
+            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb:
+                _pixels.CopyTo(pixels);
+                break;
+            case BitmapFormat.Gray8Srgb:
+                PixelKernels.Gray8ToRgba8(_pixels, pixels);
+                return true;
+            case BitmapFormat.Rgb10Srgb:
+                PixelKernels.Rgb10ToRgba8(_pixels, pixels);
+                if (format == BitmapFormat.Bgra8Srgb)
+                {
+                    PixelKernels.SwapRedBlue(pixels, pixels);
+                }
+                return true;
+            default:
+                return false;
+        }
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            PixelKernels.FillAlpha(pixels, format);
+        }
+        return true;
+    }
+
     /// <inheritdoc />
     public override string ToString() => $"{nameof(Bitmap)} {Width} × {Height}, {Format}, {Alpha}";
 }

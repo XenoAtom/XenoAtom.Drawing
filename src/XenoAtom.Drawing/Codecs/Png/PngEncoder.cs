@@ -22,9 +22,8 @@ internal static class PngEncoder
         {
             BitmapFormat.Gray8Srgb => (PngColorType.Gray, 8),
             BitmapFormat.Rgb10Srgb => (PngColorType.Rgb, 16),
-            BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb when bitmap.Alpha == BitmapAlpha.Opaque => (PngColorType.Rgb, 8),
-            BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb when bitmap.Alpha == BitmapAlpha.Straight => (PngColorType.Rgba, 8),
-            _ => throw new NotSupportedException($"A bitmap with the format {bitmap.Format} and the alpha {bitmap.Alpha} cannot be written as PNG yet."),
+            BitmapFormat.RgbaF16Linear => (bitmap.Alpha == BitmapAlpha.Opaque ? PngColorType.Rgb : PngColorType.Rgba, 16),
+            _ => (bitmap.Alpha == BitmapAlpha.Opaque ? PngColorType.Rgb : PngColorType.Rgba, 8),
         };
         var bytesPerPixel = (colorType switch { PngColorType.Gray => 1, PngColorType.Rgb => 3, _ => 4 }) * bitDepth / 8;
 
@@ -52,6 +51,9 @@ internal static class PngEncoder
         var above = pool.Rent(length);
         var best = pool.Rent(length + 1);
         var next = pool.Rent(length + 1);
+
+        // A file has no linear light, and its colors are not multiplied by the alpha.
+        var colors = bitmap.Format.IsLinear || bitmap.Alpha == BitmapAlpha.Premultiplied ? new Color[bitmap.Width] : null;
         try
         {
             above.AsSpan(0, length).Clear();
@@ -70,7 +72,7 @@ internal static class PngEncoder
                         cancellationToken.ThrowIfCancellationRequested();
                     }
 
-                    ReadRow(bitmap, y, colorType, row.AsSpan(0, length));
+                    ReadRow(bitmap, y, colorType, colors, row.AsSpan(0, length));
                     if (options.Filter == PngFilter.Adaptive)
                     {
                         var smallest = long.MaxValue;
@@ -107,16 +109,30 @@ internal static class PngEncoder
     }
 
     // Writes the samples of a row as the file has them.
-    private static void ReadRow(Bitmap bitmap, int y, PngColorType colorType, Span<byte> row)
+    private static void ReadRow(Bitmap bitmap, int y, PngColorType colorType, Color[]? colors, Span<byte> row)
     {
         var pixels = bitmap.GetRow(y);
+        if (colors is not null)
+        {
+            ColorKernels.Read(pixels, bitmap.Format, bitmap.Alpha, colors);
+            if (bitmap.Format.IsLinear)
+            {
+                Write16(colors, colorType == PngColorType.Rgba ? 4 : 3, row);
+            }
+            else
+            {
+                ColorKernels.Write(colors, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, row);
+            }
+            return;
+        }
+
         switch (bitmap.Format)
         {
             case BitmapFormat.Rgb10Srgb:
-                var colors = MemoryMarshal.Cast<byte, uint>(pixels);
-                for (var x = 0; x < colors.Length; x++)
+                var packed = MemoryMarshal.Cast<byte, uint>(pixels);
+                for (var x = 0; x < packed.Length; x++)
                 {
-                    var color = colors[x];
+                    var color = packed[x];
                     var samples = row.Slice(x * 6, 6);
                     BinaryPrimitives.WriteUInt16BigEndian(samples, Widen(color & 1023));
                     BinaryPrimitives.WriteUInt16BigEndian(samples[2..], Widen(color >> 10 & 1023));
@@ -136,6 +152,26 @@ internal static class PngEncoder
 
         // 10 bits become 16, rounded.
         static ushort Widen(uint value) => (ushort)((value * 65535 + 511) / 1023);
+    }
+
+    // Encodes colors for sRGB with 16 bits.
+    private static void Write16(ReadOnlySpan<Color> colors, int channels, Span<byte> row)
+    {
+        for (var x = 0; x < colors.Length; x++)
+        {
+            var (red, green, blue) = colors[x].ToSrgbF32();
+            var samples = row.Slice(x * channels * 2, channels * 2);
+            BinaryPrimitives.WriteUInt16BigEndian(samples, Round(red));
+            BinaryPrimitives.WriteUInt16BigEndian(samples[2..], Round(green));
+            BinaryPrimitives.WriteUInt16BigEndian(samples[4..], Round(blue));
+            if (channels == 4)
+            {
+                BinaryPrimitives.WriteUInt16BigEndian(samples[6..], Round(colors[x].A));
+            }
+        }
+
+        // NaN becomes 0.
+        static ushort Round(float value) => (ushort)(Math.Clamp(value, 0.0, 1.0) * 65535 + 0.5);
     }
 
     private static void WriteChunk(IBufferWriter<byte> destination, ReadOnlySpan<byte> type, ReadOnlySpan<byte> content)

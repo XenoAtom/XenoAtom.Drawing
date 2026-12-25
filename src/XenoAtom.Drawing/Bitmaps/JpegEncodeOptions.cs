@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing;
 /// <summary>How to write a JPEG file. It is small, but its pixels are not exactly those of the bitmap.</summary>
 /// <remarks>
 /// JPEG has no transparency, so the bitmap has to be <see cref="BitmapAlpha.Opaque"/>. <see cref="BitmapFormat.Gray8Srgb"/> becomes a file
-/// with gray only. The colors have 8 bits, also those of <see cref="BitmapFormat.Rgb10Srgb"/>.
+/// with gray only. The colors have 8 bits, also those of <see cref="BitmapFormat.Rgb10Srgb"/> and <see cref="BitmapFormat.RgbaF16Linear"/>.
 /// </remarks>
 public sealed class JpegEncodeOptions : BitmapEncodeOptions
 {

@@ -4,10 +4,16 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>How to write a PNG file. All pixels stay exactly as they are, whatever the options.</summary>
+/// <summary>How to write a PNG file. The options never change a pixel.</summary>
 /// <remarks>
+/// <para>
 /// A bitmap that is <see cref="BitmapAlpha.Opaque"/> gets no alpha in the file. <see cref="BitmapFormat.Gray8Srgb"/> becomes gray with 8 bits,
-/// and <see cref="BitmapFormat.Rgb10Srgb"/> colors with 16 bits.
+/// and <see cref="BitmapFormat.Rgb10Srgb"/> colors with 16 bits. All these pixels stay exactly as they are.
+/// </para>
+/// <para>
+/// <see cref="BitmapFormat.RgbaF16Linear"/> becomes sRGB with 16 bits, so colors that sRGB does not have are clipped. Colors that are
+/// <see cref="BitmapAlpha.Premultiplied"/> are divided by their alpha, because a file does not have them multiplied.
+/// </para>
 /// </remarks>
 public sealed class PngEncodeOptions : BitmapEncodeOptions
 {

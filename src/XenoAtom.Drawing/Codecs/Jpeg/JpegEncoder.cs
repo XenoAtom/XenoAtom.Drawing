@@ -21,13 +21,14 @@ internal static class JpegEncoder
         {
             throw new NotSupportedException($"JPEG has no transparency, but the bitmap has the alpha {bitmap.Alpha}. Draw it over a color first, or create an opaque bitmap from its pixels.");
         }
-        if (bitmap.Format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Gray8Srgb or BitmapFormat.Rgb10Srgb))
-        {
-            throw new NotSupportedException($"A bitmap with the format {bitmap.Format} cannot be written as JPEG yet.");
-        }
         if (bitmap.Width > MaxSize || bitmap.Height > MaxSize)
         {
             throw new NotSupportedException($"The bitmap has {bitmap.Width} × {bitmap.Height} pixels. JPEG allows {MaxSize} × {MaxSize}.");
+        }
+
+        if (bitmap.Format.IsLinear)
+        {
+            bitmap = bitmap.ConvertTo(BitmapFormat.Rgba8Srgb);
         }
 
         var isGray = bitmap.Format == BitmapFormat.Gray8Srgb;
