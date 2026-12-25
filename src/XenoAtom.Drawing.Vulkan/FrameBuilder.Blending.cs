@@ -133,6 +133,15 @@ internal sealed partial class FrameBuilder
         }
     }
 
+    // The last draws have an effect, so they need the shader that can draw everything. The ones of the blend modes can do so too.
+    private void AddEffect(Rect32 pixels, int group, int firstDraw)
+    {
+        if (!_isBlended)
+        {
+            Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Effect, FirstDraw = firstDraw, EndDraw = Draws.Count, Pixels = pixels, Group = group });
+        }
+    }
+
     // A pattern against bands is for the last target, and must not go through a formula.
     private GpuPaintTarget GetPaintTarget(BlendMode mode)
         => mode != BlendMode.SourceOver && BlendUse.GetWay(mode, HasSecondColor) == BlendWay.Copy ? Paints.Target & ~GpuPaintTarget.Dithered : Paints.Target;
