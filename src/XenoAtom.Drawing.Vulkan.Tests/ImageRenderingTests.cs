@@ -479,13 +479,15 @@ public sealed class ImageRenderingTests
     }
 
     // Draws something, and the same shape in white. Each pixel has the color of the reference, multiplied by what the shape covers.
+    // The weight of a text depends on its color, so it is not corrected here.
     private static void Check(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw, Action<PictureRecorder> drawWhite, Func<PointF64, Vector4D> reference, double opacity, string message)
     {
+        var options = new RenderOptions { TextWeightCorrection = 0 };
         var (recorder, white) = (new PictureRecorder(), new PictureRecorder());
         draw(recorder);
         drawWhite(white);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
-        var coverage = target.Draw(commands => renderer.Render(commands, target.Framebuffer, white, default));
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        var coverage = target.Draw(commands => renderer.Render(commands, target.Framebuffer, white, options));
         for (var i = 0; i < pixels.Length; i++)
         {
             if (IsRight(i, 0, 0) || IsRight(i, -1e-3, -1e-3) || IsRight(i, 1e-3, -1e-3) || IsRight(i, -1e-3, 1e-3) || IsRight(i, 1e-3, 1e-3))
