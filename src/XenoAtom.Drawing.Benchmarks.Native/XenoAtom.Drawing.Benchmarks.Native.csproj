@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Times the paths with the JIT and with NativeAOT. BenchmarkDotNet is not made for NativeAOT, so this program does not use it. -->
+    <!-- Times the work of the processor with the JIT and with NativeAOT. BenchmarkDotNet is not made for NativeAOT, so this program does not use it. -->
     <RootNamespace>XenoAtom.Drawing.Benchmarks</RootNamespace>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
@@ -8,7 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\XenoAtom.Drawing.Benchmarks\BenchmarkImages.cs" />
     <Compile Include="..\XenoAtom.Drawing.Benchmarks\PathData.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Benchmarks\TileShapes.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -18,6 +20,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
   </ItemGroup>
 </Project>

@@ -30,6 +30,9 @@ internal sealed partial class FrameBuilder
     private int _clipsLeft;
     private int _looksLeft;
 
+    /// <summary>Gets whether a clip of the frame has tiles. All others are formulas.</summary>
+    public bool HasTileClips => _tileClips.Count > 0;
+
     private void BeginClips(Rect32 view)
     {
         _clips.Clear();

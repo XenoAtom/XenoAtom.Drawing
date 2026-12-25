@@ -12,7 +12,7 @@ public sealed class GlyphFitTests
     [TestMethod]
     public void SmallAndCapitalLetters_HaveWholePixels()
     {
-        for (var size = 5.0; size <= 14; size += 0.125)
+        for (var size = 8.0; size <= 14; size += 0.125)
         {
             var fit = new GlyphFit(XHeight, CapHeight, size);
             foreach (var height in new[] { XHeight, CapHeight })
@@ -24,7 +24,7 @@ public sealed class GlyphFitTests
                     Assert.AreEqual(0, bounds.Bottom, 1e-9);
                     var pixels = -bounds.Top * size;
                     Assert.AreEqual(Math.Round(pixels), pixels, 1e-9, $"Size {size}, height {height}");
-                    Assert.IsLessThan(height == XHeight ? 0.6 + 1e-9 : 0.7, Math.Abs(pixels - height * size));
+                    Assert.IsLessThan(0.6 + 1e-9, Math.Abs(pixels - height * size), $"Size {size}, height {height}");
                     Assert.AreEqual(outline.Build().Bounds.Left, bounds.Left, 1e-9);
                     Assert.AreEqual(outline.Build().Bounds.Right, bounds.Right, 1e-9);
                 }
@@ -77,7 +77,7 @@ public sealed class GlyphFitTests
     {
         var letter = new PathBuilder().AddRect(new(0.1, -XHeight, 0.3, 0));
         double[] none = [0, -0.5, 0.01, 2, 1e300, double.NaN, double.PositiveInfinity, double.NegativeInfinity];
-        foreach (var fit in none.Select(x => new GlyphFit(x, CapHeight, 12)).Concat(none.Append(20).Where(size => size is not (0.01 or 2)).Select(size => new GlyphFit(XHeight, CapHeight, size))).Append(default))
+        foreach (var fit in none.Select(x => new GlyphFit(x, CapHeight, 12)).Concat(none.Concat([4, 20]).Select(size => new GlyphFit(XHeight, CapHeight, size))).Append(default))
         {
             Assert.IsTrue(fit.IsNone);
             Assert.IsFalse(fit.TryFit(letter, new()));
@@ -92,13 +92,15 @@ public sealed class GlyphFitTests
     }
 
     [TestMethod]
-    public void Change_GetsSmallerUntilTheLargestSize()
+    [DataRow(4.01, 8)]
+    [DataRow(14, 19.99)]
+    public void Change_GetsSmallerTowardBothEnds(double from, double to)
     {
-        // A flat letter, and a round one, whose curves go beyond its heights. At the end, both are as they were.
+        // A flat letter, and a round one, whose curves go beyond its heights. At the ends, both are as they were.
         const double beyond = 0.012;
-        for (var size = 14.0; size < GlyphFit.MaxSize; size += 0.01)
+        for (var size = from; size <= to; size += 0.01)
         {
-            var (fit, strength) = (new GlyphFit(XHeight, CapHeight, size), (GlyphFit.MaxSize - size) / 6);
+            var (fit, strength) = (new GlyphFit(XHeight, CapHeight, size), Math.Min(Math.Min((size - GlyphFit.MinSize) / 4, (GlyphFit.MaxSize - size) / 6), 1));
             var flat = Fit(fit, new PathBuilder().AddRect(new(0.1, -XHeight, 0.3, 0)));
             Assert.IsLessThan(0.6 * strength + 1e-9, Math.Abs(-flat.Top - XHeight) * size, $"Size {size}");
             var round = Fit(fit, new PathBuilder().AddEllipse(new(0.05, -XHeight - beyond, 0.55, beyond)));

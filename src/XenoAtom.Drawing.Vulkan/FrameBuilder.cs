@@ -30,9 +30,6 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // The middle of a formula, and the four parts around it.
     private const int MaxInstancesPerFormula = 5;
 
-    // In pixels. Small glyphs are moved and get other heights, so they can be seen a little outside of their bounds.
-    private const double MarginOfObjects = 2;
-
     private readonly TileCache _cache = cache;
     private readonly ImageCache _images = images ?? new(4096);
     private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
@@ -166,11 +163,20 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
+    // A picture that is not in the commands: a glyph with colors.
+    private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
+    {
+        if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        {
+            Add(picture.Content, transform, clip);
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         // Of a large map or a long page, most is outside of the window. The methods below are large, so it does not get there.
-        if (RectF64.Intersect(transform.TransformBounds(GetBounds(content, command)).Inflate(MarginOfObjects), _clips[clip].Rect).IsEmpty)
+        if (RectF64.Intersect(transform.TransformBounds(GetBounds(content, command)).Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty)
         {
             return;
         }
@@ -450,14 +456,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // What a draw has instead of a color.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int glyphsLeft = 0)
     {
         var index = command.IsImage ? AddImage(content, command, transform)
             : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
             : Paints.Add(content.GetSource(command), transform);
         if (Paints.IsFull)
         {
-            _commandsLeft = 0; // This was the last one that has a place
+            // Finish this draw, including its glyphs, but never exceed the command budget.
+            _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
         }
         return new(index, 0, 0, -command.Opacity);
     }
