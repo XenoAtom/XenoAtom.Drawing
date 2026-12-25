@@ -44,6 +44,91 @@ public sealed class TileBatchTests
     }
 
     [TestMethod]
+    public void SharedGrid_IsTheOneOfATiler()
+    {
+        var random = new RandomNumbers(5);
+        var (batch, tiler, expected) = (new TileBatch(TileBuilder.MaxEdgesPerTile, 3, costPerHelper: 1, hasSharedGrid: true), new PathTiler(hasSharedGrid: true), new TileList());
+        var items = Enumerable.Range(0, 100).Select(_ => (Path: CreatePath(random), Matrix: Matrix3x2F64.CreateTranslation(random.Next(-50, 300), random.Next(-50, 200)))).ToArray();
+        foreach (var (path, matrix) in items)
+        {
+            batch.Add(path, FillRule.NonZero, null, matrix, s_view);
+        }
+        batch.Run();
+        for (var i = 0; i < items.Length; i++)
+        {
+            expected.Clear();
+            Assert.IsTrue(tiler.TryAdd(items[i].Path, FillRule.NonZero, items[i].Matrix, s_view, expected, out var origin));
+            Check(expected, origin, batch.GetResult(i));
+        }
+    }
+
+    [TestMethod]
+    public void KeptPixels_HaveTheSameTiles()
+    {
+        // Some rows, or a part of one row: the tiles in there with their edges, bit by bit, and the spans that touch it. The last two are some columns
+        // of several rows, where others beside them can be kept too.
+        var random = new RandomNumbers(6);
+        var (batch, all) = (new TileBatch(TileBuilder.MaxEdgesPerTile, 3, costPerHelper: 1, hasSharedGrid: true), new TileBatch(TileBuilder.MaxEdgesPerTile, 0, costPerHelper: 1, hasSharedGrid: true));
+        for (var i = 0; i < 60; i++)
+        {
+            var path = CreatePath(random);
+            var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 4)) * Matrix3x2F64.CreateTranslation(random.Next(-100, 300), random.Next(-100, 200));
+            batch.Add(path, FillRule.NonZero, null, matrix, s_view);
+            all.Add(path, FillRule.NonZero, null, matrix, s_view);
+        }
+        all.Run();
+        foreach (var pixels in (Rect32[])[s_view, new(0, 0, 400, 16), new(0, 16, 400, 160), new(0, 160, 400, 300), new(64, 80, 128, 96), new(384, 288, 400, 300), new(0, 0, 208, 300), new(208, 160, 304, 240)])
+        {
+            batch.Run(keptPixels: pixels);
+            var hasOthers = pixels is { Width: < 400, Height: > 16 };
+            var (tileCount, spanCount) = (0, 0);
+            for (var i = 0; i < all.Count; i++)
+            {
+                TileBatchResult expected = all.GetResult(i), result = batch.GetResult(i);
+                Assert.AreEqual(expected.Origin, result.Origin);
+                int index = 0, spanIndex = 0;
+                foreach (var tile in expected.Tiles)
+                {
+                    if (!Touches(tile.Column, tile.Row, 1))
+                    {
+                        continue;
+                    }
+                    while (hasOthers && (result.Tiles[index].Column, result.Tiles[index].Row) != (tile.Column, tile.Row))
+                    {
+                        index++;
+                    }
+                    var kept = result.Tiles[index++];
+                    Assert.AreEqual((tile.Column, tile.Row, tile.Winding, tile.Flags, tile.EdgeCount, tile.Box), (kept.Column, kept.Row, kept.Winding, kept.Flags, kept.EdgeCount, kept.Box));
+                    Assert.IsTrue(expected.Edges.Slice(tile.FirstEdge - expected.FirstEdge, tile.EdgeCount).SequenceEqual(result.Edges.Slice(kept.FirstEdge - result.FirstEdge, kept.EdgeCount)));
+                }
+                foreach (var span in expected.Spans)
+                {
+                    if (Touches(span.Column, span.Row, span.Width))
+                    {
+                        while (hasOthers && !span.Equals(result.Spans[spanIndex]))
+                        {
+                            spanIndex++;
+                        }
+                        Assert.AreEqual(span, result.Spans[spanIndex++]);
+                    }
+                }
+                if (!hasOthers)
+                {
+                    Assert.AreEqual((index, spanIndex), (result.Tiles.Length, result.Spans.Length));
+                }
+                (tileCount, spanCount) = (tileCount + index, spanCount + spanIndex);
+
+                bool Touches(int column, int row, int width)
+                {
+                    var origin = all.GetResult(i).Origin;
+                    return !Rect32.Intersect(pixels, Rect32.FromSize(origin.X + column * 16, origin.Y + row * 16, width * 16, 16)).IsEmpty;
+                }
+            }
+            Assert.AreNotEqual(0, tileCount + spanCount);
+        }
+    }
+
+    [TestMethod]
     public void Shapes_HaveTheTilesOfTheirPaths()
     {
         var recorder = new PictureRecorder();
