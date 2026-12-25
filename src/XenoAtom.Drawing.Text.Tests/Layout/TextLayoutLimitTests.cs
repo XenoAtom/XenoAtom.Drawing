@@ -60,6 +60,19 @@ public sealed class TextLayoutLimitTests
     }
 
     [TestMethod]
+    public void LargeSizes_KeepRepresentableWidthsFinite()
+    {
+        using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        var style = new TextStyle(s_latin.Font.WithSize(1e305));
+        var layout = builder.Append("aaaaaa", style).Build(new TextLayoutOptions { Ellipsis = "…", MaxWidth = 2e305, MaxLines = 1 });
+        Assert.IsTrue(double.IsFinite(layout.Width));
+        Assert.IsGreaterThan(0, layout.Lines[0].ContentEnd);
+        layout = builder.Clear().Append("a\tb", style).Build();
+        Assert.IsTrue(double.IsFinite(layout.Width));
+        Assert.IsGreaterThan(0, layout.Runs[1].Width);
+    }
+
+    [TestMethod]
     public void HugeAndTinyNumbers_DoNotHangOrThrow()
     {
         const string Text = "To office \u05D0\u05D1 a\tb \u65E5\u672C co\u00ADop\nAV";

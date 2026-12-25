@@ -106,6 +106,7 @@ if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bo
 
 - `FontCollection.System` reads the names of all installed fonts when it is used for the first time. That takes some tenths of a second, so an application that shows text at its start can do it on another thread. It does not see fonts that are installed later.
 - Installed fonts are different on each computer, and a container of Linux often has none. An application that must look the same everywhere brings its fonts and uses `FromFolder` or `FromFaces`.
+- `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files up to eight folders deep. A damaged face in a collection file does not prevent loading its other faces.
 - In `Combine`, the first collection that has the family gives the font.
 - The name of a family can be in any language that the font has, and in upper or lower case. `system-ui`, `sans-serif`, `serif`, `monospace` and `emoji` give a usual font of that kind.
 - The style is matched as in CSS: the width counts first, then the slant, then the weight. A variable font gets its axes `wght`, `wdth`, `slnt` and `ital` set. A font without a bold or italic face stays as it is: no style is imitated. `font.Face.Style` says what a face is.
@@ -114,8 +115,9 @@ if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bo
 **Text**
 
 - Places in the text count UTF-16 units, as a `string` does. What a reader takes for one character can have several ones: a letter with an accent, or a family of emoji. A caret never stands inside of it, and it has the style of its first unit.
-- A line break starts a new line: `\n`, `\r\n`, `\r`, and the separators of Unicode. A text that ends with one has an empty line after it.
-- When the font of a style does not have a character, the builder takes one from its `FontCollection`, by default `FontCollection.System`. The system fonts are only read when a character is missing. Without a font for it, glyph 0 shows that something is missing.
+- A line break starts a new line: `\n`, `\r\n`, `\r`, and the separators of Unicode, including the paragraph controls U+001C through U+001E. A text that ends with one has an empty line after it.
+- When the font of a style does not have a character, the builder looks for one in its `FontCollection`, by default `FontCollection.System`. It also looks for a color font for emoji, including when a font has the parts of a sequence but not the whole picture.
+- Private-use characters stay with the chosen font. Glyph 0 stands for a missing character.
 - The same Han character looks different in Chinese, Japanese and Korean. `TextStyle.Language` says which one is meant. Without it, a paragraph with Kana is Japanese, one with Hangul is Korean, and any other one is simplified Chinese.
 - An inline box is one character, `U+FFFC`. `TextLayout.Boxes` says where to draw what belongs there.
 
@@ -124,6 +126,7 @@ if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bo
 - A line ends where Unicode allows it (UAX #14), and has as much text as fits. A word that is longer than a line is cut, unless `Wrapping` is `WrapWholeWords`. Each line has at least one character, also when it is too wide.
 - Spaces at the end of a line hang over it. They do not count for `Width` and for the alignment, but a caret can stand between them.
 - A soft hyphen is shown where a line ends at it.
+- An ellipsis takes the style of the last character shown, or the first character of the line if only the ellipsis fits.
 - `TextAlignment.Justify` makes the spaces between words wider, except in the last line of a paragraph. Chinese, Japanese and Thai have no such spaces and stay as they are.
 - With `LineHeight` 0, a line is as high as its largest font asks for. A font that was only taken for a missing character counts too, so such a line can be higher than the others. Set a `LineHeight` for even lines.
 - Thai, Lao, Khmer and Burmese have no spaces between words, and finding the words needs a dictionary. Until there is one, a line can end between any two characters. It never ends after a vowel that is written before its consonant, but a vowel after its consonant can still start one.

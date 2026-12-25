@@ -12,8 +12,9 @@ internal sealed class FontEntry
     private static readonly OpenTypeTag s_slant = new("slnt");
     private static readonly OpenTypeTag s_italic = new("ital");
 
-    /// <summary>How far an oblique font leans when nobody says it, in degrees. It is the angle of CSS.</summary>
+    // CSS angles are clockwise, the opposite of the OpenType slnt axis.
     private const double ObliqueAngle = 14;
+    private const double ItalicFallbackAngle = 11;
 
     private readonly string? _path;
     private readonly int _index;
@@ -33,7 +34,8 @@ internal sealed class FontEntry
         FamilyName = face.FamilyName;
         FamilyNames = face.ReadFamilyNames();
         HasColor = face.HasColor;
-        Style = face.Style;
+        Style = face.ReadStyle(out var angle);
+        MinimumAngle = MaximumAngle = -angle;
         var weight = (double)Style.Weight;
         (MinimumWeight, MaximumWeight, MinimumWidth, MaximumWidth) = (weight, weight, Style.Width, Style.Width);
         (HasUpright, HasItalic, HasOblique) = (Style.Slant == FontSlant.Upright, Style.Slant == FontSlant.Italic, Style.Slant == FontSlant.Oblique);
@@ -54,8 +56,10 @@ internal sealed class FontEntry
             }
             else if (axis.Tag == s_slant)
             {
-                HasOblique |= axis.Minimum < 0;
-                HasUpright |= axis.Maximum >= 0;
+                MinimumAngle = -axis.Maximum;
+                MaximumAngle = -axis.Minimum;
+                HasOblique |= MaximumAngle > 0;
+                HasUpright |= MinimumAngle <= 0 && MaximumAngle >= 0;
             }
         }
     }
@@ -83,6 +87,17 @@ internal sealed class FontEntry
     public bool HasItalic { get; }
 
     public bool HasOblique { get; }
+
+    public double MinimumAngle { get; }
+
+    public double MaximumAngle { get; }
+
+    public double GetAngle(FontSlant slant) => slant switch
+    {
+        FontSlant.Oblique => ObliqueAngle,
+        FontSlant.Italic when !HasItalic => ItalicFallbackAngle,
+        _ => 0,
+    };
 
     /// <summary>Tests whether the font may have a character. It is <see langword="false"/> only when the font has none of the 256 characters around it.</summary>
     public bool MayHaveCharacter(int codePoint)
@@ -130,7 +145,7 @@ internal sealed class FontEntry
                 axis.Tag == s_weight ? (double)style.Weight
                 : axis.Tag == s_width ? style.Width
                 : axis.Tag == s_italic ? (style.Slant == FontSlant.Upright || (style.Slant == FontSlant.Oblique && HasOblique) ? 0 : 1)
-                : axis.Tag == s_slant ? (style.Slant == FontSlant.Upright || (style.Slant == FontSlant.Italic && HasItalic) ? 0 : -ObliqueAngle)
+                : axis.Tag == s_slant ? -GetAngle(style.Slant)
                 : null;
             if (value is { } place)
             {

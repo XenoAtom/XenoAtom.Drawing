@@ -159,6 +159,19 @@ A label of 20 units takes 0.59 µs. 23 kinds of hostile texts of 131,072 units t
 - `TextShaper` and `ShapedText` stay internal. `TextLayout` gives the runs, and nobody needs the shaper alone yet.
 - Colored glyphs have a place, but `GetKind` says `Empty` or `Outline` for them. `TryPaint` comes with the color glyphs of the second part.
 
+**What the review found.** The second round, on the layout and `FontCollection`, had 17 findings. All were right and are fixed with tests. The ones to remember:
+
+- U+001C to U+001E end a paragraph for UAX #9, but not a line for UAX #14. They end both now. Before, a layout repeated the rest of the text for each of them.
+- A font can have the parts of an emoji sequence and not its picture. So each sequence is checked, not the text as a whole.
+- The ellipsis has the style of the last character that is shown, so its width changes while the line is fitted.
+- A damaged first font of a collection file hid the others.
+- Oblique fonts are matched by their angle, as in CSS: from 14 degrees for `Oblique` and from 11 for `Italic`, first the steeper ones.
+
+Two of its fixes went further here:
+
+- **Tabs.** A place just before a stop, by rounding, goes to the next stop too, not only the exact stop.
+- **Equal places.** Where two runs meet, both sides are different sums, and their rounding grows with the number of characters. The tolerance follows that. Four rounding steps were too few, and a part of the distance from the origin is too much for a line that is far away.
+
 ## Second part: from glyphs to pixels
 
 - [ ] Drawing of a `GlyphRun` in `PictureRecorder`, with the rules for a renderer in `doc/glyphs.md`.

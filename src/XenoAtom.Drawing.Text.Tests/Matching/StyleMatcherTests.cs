@@ -49,6 +49,38 @@ public sealed class StyleMatcherTests
     }
 
     [TestMethod]
+    public void Find_MatchesTheSlantRangeBeforeTheWeight()
+    {
+        var shallow = Create(400, axes: [("slnt", -5, 0, 0)]);
+        var exact = Create(700, axes: [("slnt", -14, 0, 0)]);
+        var steeper = Create(400, axes: [("slnt", -20, -18, -16)]);
+        var style = new FontStyle(FontWeight.Regular, FontSlant.Oblique);
+        Assert.AreSame(exact, StyleMatcher.Find([shallow, steeper, exact], style));
+        Assert.AreSame(steeper, StyleMatcher.Find([shallow, steeper], style));
+        var fixedAngle = Create(400, slant: FontSlant.Oblique); // 12 degrees
+        Assert.AreSame(exact, StyleMatcher.Find([fixedAngle, exact], style));
+    }
+
+    [TestMethod]
+    public void Find_PrefersUprightToTheOppositeSlant()
+    {
+        var reverse = Create(400, axes: [("slnt", 5, 10, 20)]);
+        var upright = Create(700);
+        var italic = Create(400, slant: FontSlant.Italic);
+        Assert.AreSame(upright, StyleMatcher.Find([reverse, upright], new FontStyle(FontWeight.Regular, FontSlant.Oblique)));
+        Assert.AreSame(upright, StyleMatcher.Find([reverse, upright], new FontStyle(FontWeight.Regular, FontSlant.Italic)));
+        Assert.AreSame(italic, StyleMatcher.Find([reverse, italic], default));
+    }
+
+    [TestMethod]
+    public void Find_MatchesVeryWideAxes()
+    {
+        var first = Create(400, axes: [("wdth", 900, 1000, 1100)]);
+        var other = Create(400, axes: [("wdth", 1500, 1700, 2000)]);
+        Assert.AreSame(other, StyleMatcher.Find([first, other], new FontStyle(FontWeight.Regular, FontSlant.Upright, 1700)));
+    }
+
+    [TestMethod]
     public void Find_LooksAtTheWidthThenTheSlantThenTheWeight()
     {
         var narrow = Create(400, 3);
@@ -92,6 +124,15 @@ public sealed class StyleMatcherTests
         var variations = entry.GetVariations(entry.GetFace()!, new FontStyle(FontWeight.Regular, slant));
         Assert.AreEqual(1, variations.Length);
         Assert.AreEqual(new FontVariation(tag, expected), variations[0]);
+    }
+
+    [TestMethod]
+    public void GetVariations_DistinguishesObliqueFromAnItalicFallback()
+    {
+        var entry = Create(400, axes: [("slnt", -20, 0, 0)]);
+        var face = entry.GetFace()!;
+        Assert.AreEqual(-14, entry.GetVariations(face, new FontStyle(FontWeight.Regular, FontSlant.Oblique))[0].Value);
+        Assert.AreEqual(-11, entry.GetVariations(face, new FontStyle(FontWeight.Regular, FontSlant.Italic))[0].Value);
     }
 
     [TestMethod]

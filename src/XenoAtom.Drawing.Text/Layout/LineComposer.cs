@@ -238,6 +238,11 @@ internal sealed class LineComposer(TextAnalysis analysis)
             return lastCluster;
         }
 
+        return FirstCharacterEnd(start, hardEnd);
+    }
+
+    private int FirstCharacterEnd(int start, int hardEnd)
+    {
         // Not even one character fits. The spaces and the line break after it still hang over the end of its line.
         var end = FindNext(start, hardEnd, TextBoundaries.Cluster);
         while (end < hardEnd && FindNext(end, hardEnd, TextBoundaries.Cluster) is var next && FindContentEnd(end, next) == end)
@@ -285,9 +290,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
             {
                 if (isInWord || KeepsWords)
                 {
-                    // Nothing fits, so take what seemed to fit. A line must have some text, or there is no end.
-                    Measure(start, firstEnd, hardEnd);
-                    return firstEnd;
+                    // A ligature can have room for several characters whose separate glyphs do not fit.
+                    end = KeepsWords ? FindNext(start, firstEnd, TextBoundaries.Line) : FirstCharacterEnd(start, firstEnd);
+                    Measure(start, end, hardEnd);
+                    return end;
                 }
                 isInWord = true;
                 i = -1;
@@ -310,6 +316,8 @@ internal sealed class LineComposer(TextAnalysis analysis)
         var end = start;
         if (limit > start)
         {
+            var styles = analysis.Content.Styles.AsSpan();
+            var style = analysis.FindStyle(start);
             var room = maximum - GetAdded(_options.Ellipsis!, start, _paragraph.Level).Width;
             var boundaries = analysis.Boundaries;
             var advances = analysis.Advances;
@@ -319,12 +327,18 @@ internal sealed class LineComposer(TextAnalysis analysis)
             for (var i = start; i < limit;)
             {
                 x += text[i] == '\t' ? GetTabAdvance(x) : advances[i];
-                if (x > room && !TextAnalysis.IsSpace(properties[i]))
+                if (x > maximum && !TextAnalysis.IsSpace(properties[i]))
                 {
                     break;
                 }
+                if ((boundaries[i] & TextBoundaries.Cluster) != 0 && style + 1 < styles.Length && styles[style + 1].Start <= i)
+                {
+                    // A smaller font can make room for more text, even if the first ellipsis did not fit.
+                    style = analysis.FindStyle(i);
+                    room = maximum - GetAdded(_options.Ellipsis!, i, _paragraph.Level).Width;
+                }
                 i++;
-                if ((boundaries[i] & TextBoundaries.Cluster) != 0)
+                if (x <= room && (boundaries[i] & TextBoundaries.Cluster) != 0)
                 {
                     end = i;
                 }
@@ -334,17 +348,40 @@ internal sealed class LineComposer(TextAnalysis analysis)
         for (var i = 0; ; i++)
         {
             end = FindContentEnd(start, end); // No space between the text and the ellipsis.
-            Measure(start, end, end);
-            _added = GetAdded(_options.Ellipsis!, Math.Max(end - 1, start), _paragraph.Level);
-            _width += _added.Width;
+            MeasureWithEllipsis(end);
             if (_width <= maximum || end == start)
             {
-                return end;
+                break;
             }
             for (var steps = i < SingleSteps ? 1L : 1L << (i - SingleSteps); steps > 0 && end > start; steps--)
             {
                 end = FindPrevious(end, start, TextBoundaries.Cluster);
             }
+        }
+
+        // A cut inside a ligature may leave more room than its carets suggested.
+        for (var i = 0; i < SingleSteps && end < limit; i++)
+        {
+            var next = FindNext(end, limit, TextBoundaries.Cluster);
+            if ((CanCutAt(start) && CanCutAt(next)) || FindContentEnd(end, next) == end)
+            {
+                break;
+            }
+            MeasureWithEllipsis(next);
+            if (_width > maximum)
+            {
+                MeasureWithEllipsis(end);
+                break;
+            }
+            end = next;
+        }
+        return end;
+
+        void MeasureWithEllipsis(int stop)
+        {
+            Measure(start, stop, stop);
+            _added = GetAdded(_options.Ellipsis!, FindPrevious(stop, start, TextBoundaries.Cluster), _paragraph.Level);
+            _width += _added.Width;
         }
     }
 
@@ -422,7 +459,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         }
 
         var (shaped, font) = analysis.ShapeOther(text, style, isRightToLeft);
-        return _lastAdded = new AddedText(text, style, isRightToLeft, shaped, font, shaped.Width * font.Size / shaped.Instance.PartsPerEm);
+        return _lastAdded = new AddedText(text, style, isRightToLeft, shaped, font, shaped.Width * (font.Size / shaped.Instance.PartsPerEm));
     }
 
     private double GetTabAdvance(double x)
@@ -430,11 +467,17 @@ internal sealed class LineComposer(TextAnalysis analysis)
         if (_tabWidth == 0)
         {
             var (space, font) = analysis.ShapeOther(" ", analysis.Content.Styles[0].Style, isRightToLeft: false);
-            var width = 8.0 * space.Width * font.Size / space.Instance.PartsPerEm;
+            var width = 8.0 * space.Width * (font.Size / space.Instance.PartsPerEm);
             _tabWidth = width > 0 ? width : 4 * font.Size;
         }
+        if (!double.IsFinite(x))
+        {
+            return 0;
+        }
+
+        // At a stop, x can be a little before it because of rounding. The tab goes to the next one then.
         var advance = (Math.Floor(x / _tabWidth) + 1) * _tabWidth - x;
-        return advance > 0 && double.IsFinite(advance) ? advance : 0;
+        return advance > _tabWidth * 1e-9 ? Math.Min(advance, _tabWidth) : _tabWidth;
     }
 
     /// <summary>Finds the end of a line without the spaces at its end.</summary>
@@ -511,7 +554,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
             MergeLastRun(firstRun);
         }
 
-        var (ascent, descent) = GetExtents(start);
+        var (ascent, height) = GetExtents(start);
         var top = _lines.Count > 0 ? _lines[_lines.Count - 1].Top + _lines[_lines.Count - 1].Height : 0;
         var shownEnd = end;
         while (shownEnd > start && TextAnalysis.IsLineBreak(analysis.Properties[shownEnd - 1]))
@@ -525,7 +568,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
             ShownEnd = shownEnd,
             Top = top,
             Width = _width,
-            Height = ascent + descent,
+            Height = height,
             Baseline = top + ascent,
             IsRightToLeft = isRightToLeft,
             HasEllipsis = hasEllipsis,
@@ -751,7 +794,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
     }
 
     /// <summary>Gets the space of the line above and below its baseline.</summary>
-    private (double Ascent, double Descent) GetExtents(int start)
+    private (double Ascent, double Height) GetExtents(int start)
     {
         var (ascent, descent) = (0.0, 0.0);
         var hasHeight = _options.LineHeight > 0;
@@ -767,6 +810,8 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 Add(font.Metrics);
             }
         }
+        // Keep a given height exactly. The sum of the adjusted ascent and descent can lose it to rounding.
+        var height = hasHeight ? _options.LineHeight : ascent + descent;
         if (hasHeight)
         {
             var rest = _options.LineHeight - ascent - descent;
@@ -778,11 +823,15 @@ internal sealed class LineComposer(TextAnalysis analysis)
             if (piece.Kind == TextItemKind.Box)
             {
                 var box = analysis.FindBox(piece.Start);
-                ascent = Math.Max(ascent, box.Baseline);
-                descent = Math.Max(descent, box.Size.Height - box.Baseline);
+                if (box.Baseline > ascent || box.Size.Height - box.Baseline > descent)
+                {
+                    ascent = Math.Max(ascent, box.Baseline);
+                    descent = Math.Max(descent, box.Size.Height - box.Baseline);
+                    height = ascent + descent;
+                }
             }
         }
-        return (ascent, descent);
+        return (ascent, height);
 
         void Add(in FontMetrics metrics)
         {

@@ -111,12 +111,14 @@ internal sealed unsafe class FontInstance : GlyphSource
         return info;
     }
 
-    public FontStyle ReadStyle()
+    public FontStyle ReadStyle() => ReadStyle(out _);
+
+    public FontStyle ReadStyle(out float angle)
     {
         var weight = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WEIGHT);
         var width = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WIDTH);
         var isItalic = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_ITALIC) > 0;
-        var angle = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_SLANT_ANGLE);
+        angle = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_SLANT_ANGLE);
         GC.KeepAlive(this);
         return new FontStyle(
             (FontWeight)Math.Clamp((int)MathF.Round(weight), 1, 1000),

@@ -31,21 +31,25 @@ public sealed class FontCollection
     public static FontCollection System { get; } = new(new Lazy<FontSet>(static () => FontSet.Load(SystemFonts.GetFiles())));
 
     /// <summary>Creates a collection of fonts that are loaded.</summary>
-    /// <param name="faces">The fonts. Of two that are equally right, the first one is found.</param>
+    /// <param name="faces">The fonts. Of two that are equally right, the first one is found. Faces without supported glyph data are skipped.</param>
     /// <returns>The collection.</returns>
     /// <exception cref="ArgumentNullException">A font is <see langword="null"/>.</exception>
     public static FontCollection FromFaces(params ReadOnlySpan<FontFace> faces)
     {
         var fonts = new FontEntry[faces.Length];
+        var count = 0;
         for (var i = 0; i < faces.Length; i++)
         {
             ArgumentNullException.ThrowIfNull(faces[i], nameof(faces));
-            fonts[i] = new FontEntry(faces[i], path: null);
+            if (FontSet.CanUse(faces[i]))
+            {
+                fonts[count++] = new FontEntry(faces[i], path: null);
+            }
         }
-        return new FontCollection(new Lazy<FontSet>(new FontSet(fonts)));
+        return new FontCollection(new Lazy<FontSet>(new FontSet(fonts.AsSpan(0, count))));
     }
 
-    /// <summary>Creates a collection of the fonts in a folder and in the folders in it.</summary>
+    /// <summary>Creates a collection from the TrueType and OpenType files in a folder and up to eight levels of subfolders.</summary>
     /// <param name="path">The path of the folder.</param>
     /// <returns>The collection. Files that are no fonts are left out.</returns>
     /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>

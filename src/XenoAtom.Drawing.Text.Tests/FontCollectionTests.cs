@@ -63,11 +63,22 @@ public sealed class FontCollectionTests
         {
             Assert.IsTrue(collection.TryGetFont(kind, 16, out var font), kind);
             Assert.AreEqual(family, font.Face.FamilyName);
+            Assert.IsTrue(collection.TryGetFont(kind.ToUpperInvariant(), 16, out var upper));
+            Assert.AreSame(font.Face, upper.Face);
         }
 
         // A family can have such a name.
         Assert.IsTrue(FontCollection.FromFaces(Create("Noto Serif"), Create("serif")).TryGetFont("serif", 16, out var named));
         Assert.AreEqual("serif", named.Face.FamilyName);
+    }
+
+    [TestMethod]
+    public void FromFaces_SkipsFacesThatCannotBeDrawn()
+    {
+        var empty = FontFace.Load(FontBuilder.WithoutTables(CreateData("No glyphs"), "glyf"));
+        var collection = FontCollection.FromFaces(empty, Create("Visible"));
+        Assert.IsFalse(collection.TryGetFont("No glyphs", 16, out _));
+        CollectionAssert.AreEqual(new[] { "Visible" }, collection.GetFamilyNames());
     }
 
     [TestMethod]
@@ -134,7 +145,7 @@ public sealed class FontCollectionTests
         try
         {
             var collection = Load(folder.FullName);
-            CollectionAssert.AreEqual(new[] { "First", "Inside", "Second" }, collection.GetFamilyNames());
+            CollectionAssert.AreEqual(new[] { "First", "Inside", "Second", "Survivor" }, collection.GetFamilyNames());
             UseEach(collection);
 
             // A font of a file is only in memory while somebody uses it. Windows does not delete a file that is in use.
@@ -156,6 +167,8 @@ public sealed class FontCollectionTests
         {
             var inside = Directory.CreateDirectory(Path.Combine(folder, "a", "b")).FullName;
             File.WriteAllBytes(Path.Combine(folder, "both.TTC"), FontBuilder.CreateCollection(CreateData("First"), CreateData("Second")));
+            File.WriteAllBytes(Path.Combine(folder, "damaged.ttc"), FontBuilder.CreateCollection(
+                FontBuilder.WithoutTables(CreateData("Broken"), "maxp"), CreateData("Survivor")));
             File.WriteAllBytes(Path.Combine(inside, "inside.otf"), CreateData("Inside"));
             File.WriteAllBytes(Path.Combine(folder, "other.dat"), CreateData("Not the name of a font"));
             File.WriteAllBytes(Path.Combine(folder, "empty.ttf"), []);

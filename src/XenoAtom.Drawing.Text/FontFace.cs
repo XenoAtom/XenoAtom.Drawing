@@ -92,7 +92,7 @@ public sealed unsafe class FontFace
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        return Load(FontData.Create(path), index);
+        return Load(path, index, out _);
     }
 
     /// <summary>Loads the first font of a stream.</summary>
@@ -139,10 +139,13 @@ public sealed unsafe class FontFace
     public static FontFace Load(ReadOnlyMemory<byte> data, int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        return Load(FontData.Create(data), index);
+        return Load(FontData.Create(data), index, out _);
     }
 
-    private static FontFace Load(hb_blob_t blob, int index)
+    // A collection can have a damaged first face. Give the caller the count even if the face fails to load.
+    internal static FontFace Load(string path, int index, out int faceCount) => Load(FontData.Create(path), index, out faceCount);
+
+    private static FontFace Load(hb_blob_t blob, int index, out int faceCount)
     {
         try
         {
@@ -157,6 +160,7 @@ public sealed unsafe class FontFace
             {
                 throw new InvalidDataException("A collection cannot have more than 65,536 fonts.");
             }
+            faceCount = count;
             if (index >= count)
             {
                 throw new ArgumentOutOfRangeException(nameof(index), index, $"The data has only this number of fonts: {count}.");
@@ -190,6 +194,8 @@ public sealed unsafe class FontFace
 
     /// <summary>Gets the weight, the slant and the width. For a variable font, these are the ones without a <see cref="FontVariation"/>.</summary>
     public FontStyle Style => _defaultInstance.ReadStyle();
+
+    internal FontStyle ReadStyle(out float angle) => _defaultInstance.ReadStyle(out angle);
 
     /// <summary>Gets the size of the square in which the glyphs are designed, usually 1000 or 2048.</summary>
     public int UnitsPerEm { get; }

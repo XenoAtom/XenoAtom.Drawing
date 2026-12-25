@@ -49,16 +49,19 @@ internal sealed class FontSet
             {
                 try
                 {
-                    var face = FontFace.Load(file, i);
-                    count = face.FaceCount;
-                    // The font of last resort has a picture for each block of Unicode, so it would hide that a character is missing.
-                    if (face.HasDrawableGlyphs && face.PostScriptName != "LastResort")
+                    var face = FontFace.Load(file, i, out count);
+                    if (CanUse(face))
                     {
                         fonts.Add(new FontEntry(face, file));
                     }
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+                catch (InvalidDataException)
                 {
+                    // Another face in the same file may still work.
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+                {
+                    break; // The file disappeared or changed.
                 }
             }
         }
@@ -68,6 +71,9 @@ internal sealed class FontSet
     /// <summary>Gets the fonts of a family.</summary>
     /// <returns>The fonts. It is empty when there is no such family.</returns>
     public ReadOnlySpan<FontEntry> GetFamily(string name) => _families.TryGetValue(GetKey(name), out var fonts) ? fonts : [];
+
+    // The font of last resort has a picture for each block of Unicode, so it would hide that a character is missing.
+    internal static bool CanUse(FontFace face) => face.HasDrawableGlyphs && face.PostScriptName != "LastResort";
 
     private static string GetKey(string name) => name.ToUpperInvariant();
 }

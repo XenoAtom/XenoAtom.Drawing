@@ -125,7 +125,7 @@ public sealed class TextLayout
         return Locate(position).Line;
     }
 
-    /// <summary>Gets the area of a selected text.</summary>
+    /// <summary>Gets the area of a selected text. An empty range selects nothing, even inside a character.</summary>
     /// <param name="range">The text. Its end can be before its start. A character that is in it in part counts as a whole.</param>
     /// <returns>
     /// Rectangles with the height of their lines, from top to bottom and from left to right. A line can have several ones, when it has text of
@@ -136,18 +136,19 @@ public sealed class TextLayout
     {
         ThrowIfOutside(range.Start, nameof(range));
         ThrowIfOutside(range.End, nameof(range));
-        var start = GetClusterStart(Math.Min(range.Start, range.End));
-        var end = Math.Max(range.Start, range.End);
-        end = GetClusterStart(end) == end ? end : GetClusterEnd(end);
-        if (start == end)
+        if (range.Start == range.End)
         {
             return [];
         }
+        var start = GetClusterStart(Math.Min(range.Start, range.End));
+        var end = Math.Max(range.Start, range.End);
+        end = GetClusterStart(end) == end ? end : GetClusterEnd(end);
 
         var result = new UnsafeList<RectF64>();
         for (var i = FindLine(start); i < LineArray.Length && LineArray[i].Range.Start < end; i++)
         {
             ref readonly var line = ref LineArray[i];
+            var rounding = GetRounding(line);
             var isOpen = false; // Whether the last rectangle can grow.
             foreach (ref readonly var run in RunArray.AsSpan(line.FirstRun, line.RunCount))
             {
@@ -162,7 +163,7 @@ public sealed class TextLayout
                 var before = Sum(run.Range.Start, first);
                 var width = Sum(first, last);
                 var left = run.IsRightToLeft ? run.Left + run.Width - before - width : run.Left + before;
-                if (isOpen && IsSamePlace(result[result.Count - 1].Right, left))
+                if (isOpen && Math.Abs(result[result.Count - 1].Right - left) <= rounding)
                 {
                     ref var previous = ref result[result.Count - 1];
                     previous = new RectF64(previous.Left, previous.Top, left + width, previous.Bottom);
@@ -286,10 +287,23 @@ public sealed class TextLayout
         var other = new TextPosition(position.Index);
         var (line, x) = Locate(position);
         var (otherLine, otherX) = Locate(other);
-        return line == otherLine && IsSamePlace(x, otherX) ? other : position;
+        return line == otherLine && Math.Abs(x - otherX) <= GetRounding(LineArray[line]) ? other : position;
     }
 
-    private static bool IsSamePlace(double left, double right) => Math.Abs(left - right) <= 1e-9 * Math.Max(1, Math.Abs(left));
+    /// <summary>
+    /// Gets how much two sums for the same place in a line can differ. Each character can add a rounding step. A fixed part of the distance from
+    /// the origin would be too much: far away, a whole word fits in it.
+    /// </summary>
+    private double GetRounding(in TextLine line)
+    {
+        var runs = RunArray.AsSpan(line.FirstRun, line.RunCount);
+        if (runs.IsEmpty)
+        {
+            return 0;
+        }
+        var largest = Math.Max(Math.Abs(runs[0].Left), Math.Abs(runs[^1].Left + runs[^1].Width));
+        return (line.Range.Length + 1) * (Math.BitIncrement(largest) - largest);
+    }
 
     /// <summary>Finds the last line that starts before a unit of the text, or with it.</summary>
     private int FindLine(int index)
@@ -359,5 +373,5 @@ public sealed class TextLayout
         return sum;
     }
 
-    private static bool IsLineBreak(char character) => character is >= '\n' and <= '\r' or '\u0085' or '\u2028' or '\u2029';
+    private static bool IsLineBreak(char character) => character is >= '\n' and <= '\r' or >= '\u001C' and <= '\u001E' or '\u0085' or '\u2028' or '\u2029';
 }

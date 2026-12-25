@@ -52,6 +52,15 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void OverwideLine_KeepsOnlyOneCharacter_WhenReshapingMakesItTooWide()
+    {
+        var style = WithLigatureCarets(1, 2);
+        Assert.AreEqual(2, Build("ffi", style).GetCaret(new TextPosition(2)).Left, Tolerance);
+        var layout = Build("ffi", style, new TextLayoutOptions { MaxWidth = 10 });
+        AssertTexts(["f", "f", "i"], GetLines(layout));
+    }
+
+    [TestMethod]
     public void Words_AreCutOnlyWhenTheyAreLongerThanALine()
     {
         var word = Build("office", s_latin).Width;
@@ -107,6 +116,17 @@ public sealed class TextLayoutTests
         Assert.AreEqual(s_latin.Font.Metrics.LineHeight, empty.Height, Tolerance);
         Assert.AreEqual(new RectF64(0, 0, 0, empty.Height), empty.GetCaret(default));
         Assert.AreEqual(new TextHit(default, default, false), empty.HitTest(new PointF64(5, 5)));
+    }
+
+    [TestMethod]
+    [DataRow('\u001C')]
+    [DataRow('\u001D')]
+    [DataRow('\u001E')]
+    public void ParagraphSeparators_DoNotRepeatTheRestOfTheText(char separator)
+    {
+        var layout = Build($"a{separator}b{separator}c", s_latin);
+        AssertTexts([$"a{separator}", $"b{separator}", "c"], GetLines(layout));
+        Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(2, true)));
     }
 
     [TestMethod]
@@ -180,6 +200,20 @@ public sealed class TextLayoutTests
         layout = Build($"\u05D0\t{Shalom}", s_latin, options with { MaxWidth = 300 });
         Assert.AreEqual(250, layout.GetCaret(new TextPosition(2)).Left, Tolerance);
 
+        // The third stop divided by the distance rounds to just below three.
+        layout = Build("\t\t\t\ta", s_latin, options with { TabWidth = 15.2 });
+        Assert.AreEqual(60.8, layout.GetCaret(new TextPosition(4)).Left, Tolerance);
+
+        // Whatever the distance is, a tab goes from each stop to the next one.
+        for (var width = 0.1; width < 40; width += 0.1)
+        {
+            layout = Build(new string('\t', 40), s_latin, options with { TabWidth = width });
+            for (var i = 1; i <= 40; i++)
+            {
+                Assert.AreEqual(i * width, layout.GetCaret(new TextPosition(i)).Left, 1e-6, $"{width}, {i}");
+            }
+        }
+
         // Eight spaces, when nobody says it.
         Assert.AreEqual(Build("        ", s_latin).GetCaret(new TextPosition(8)).Left, Build("\t", s_latin).GetCaret(new TextPosition(1)).Left, Tolerance);
     }
@@ -220,6 +254,33 @@ public sealed class TextLayoutTests
                 Assert.AreEqual(end, layout.GetCaret(new TextPosition(line.ContentEnd + 1)).Left);
             }
         }
+    }
+
+    [TestMethod]
+    public void Ellipsis_UsesTheWidthOfTheReshapedLigature()
+    {
+        var style = WithLigatureCarets(500, 900);
+        var width = Build("ff", style).Width + Build("…", style).Width;
+        var layout = Build("ffi more", style, new TextLayoutOptions { MaxLines = 1, MaxWidth = width + 0.01, Ellipsis = "…" });
+        Assert.AreEqual(2, layout.Lines[0].ContentEnd);
+        Assert.AreEqual(width, layout.Width, Tolerance);
+    }
+
+    [TestMethod]
+    public void Ellipsis_FitsWithTheStyleOfTheLastShownCharacter()
+    {
+        using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        var large = new TextStyle(s_latin.Font.WithSize(64));
+        var width = Build("W", large).Width + Build("ii", s_latin).Width + Build("…", s_latin).Width + 0.1;
+        var options = new TextLayoutOptions { Ellipsis = "…", MaxWidth = width, Wrapping = TextWrapping.NoWrap };
+        var layout = builder.Append("W", large).Append("iiiiiiiiii", s_latin).Build(options);
+        Assert.AreEqual(3, layout.Lines[0].ContentEnd);
+        Assert.AreSame(s_latin, layout.Runs[^1].Style);
+
+        layout = builder.Clear().Append("e", s_latin).Append("\u0301", large).Append(" rest of the text", s_latin)
+            .Build(options with { MaxWidth = Build("é…", s_latin).Width + 0.1 });
+        Assert.AreEqual(2, layout.Lines[0].ContentEnd);
+        Assert.AreSame(s_latin, layout.Runs[^1].Style);
     }
 
     [TestMethod]
@@ -286,6 +347,46 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Styles_HaveOneCaretBetweenThem()
+    {
+        // Both sides of a place come from other sums, whose rounding grows with the length of the runs.
+        using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        foreach (var (style, words) in new[] { (s_latin, "The quick brown fox jumps over the lazy dog. "), (new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Hebrew), 16)), Shalom + " ") })
+        {
+            foreach (var alignment in new[] { TextAlignment.Left, TextAlignment.Center, TextAlignment.Right })
+            {
+                builder.Clear();
+                var ends = new List<int>();
+                for (var i = 0; i < 12; i++)
+                {
+                    var text = string.Concat(Enumerable.Repeat(words, 10 * i + 1));
+                    builder.Append(text, style with { Font = style.Font.WithSize(11.3 + 0.7 * (i % 2)) });
+                    ends.Add((ends.Count > 0 ? ends[^1] : 0) + text.Length);
+                }
+                var layout = builder.Build(new TextLayoutOptions { MaxWidth = 1000, Wrapping = TextWrapping.NoWrap, Alignment = alignment });
+                Assert.AreEqual(1, layout.GetSelection(new TextRange(0, ends[^1])).Length);
+                foreach (var end in ends[..^1])
+                {
+                    var left = layout.GetCaret(new TextPosition(end)).Left;
+                    Assert.AreEqual(left, layout.GetCaret(new TextPosition(end, true)).Left, 1e-6);
+                    Assert.AreEqual(new TextPosition(end), layout.HitTest(new PointF64(left - 0.01, 1)).Position, $"{alignment}, {end}, {left}");
+                    Assert.AreEqual(new TextPosition(end), layout.HitTest(new PointF64(left + 0.01, 1)).Position, $"{alignment}, {end}, {left}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void DirectionChange_KeepsBothCaretsFarFromTheOrigin()
+    {
+        var layout = Build("abc" + Shalom, s_latin, new TextLayoutOptions { MaxWidth = 1e12, Alignment = TextAlignment.Right });
+        var before = new TextPosition(3, true);
+        var left = layout.GetCaret(before).Left;
+        Assert.AreEqual(before, layout.HitTest(new PointF64(left - 0.1, 1)).Position);
+        Assert.AreEqual(2, layout.GetSelection(new TextRange(2, 5)).Length);
+    }
+
+    [TestMethod]
     public void HitTest_FindsTheNearestCaret()
     {
         var layout = Build("abc def", s_latin, new TextLayoutOptions { MaxWidth = 40 });
@@ -327,6 +428,7 @@ public sealed class TextLayoutTests
 
         // A caret does not stand inside of a character, and a selection has all of it.
         Assert.AreEqual(layout.GetCaret(new TextPosition(6)), layout.GetCaret(new TextPosition(7)));
+        Assert.IsEmpty(layout.GetSelection(new TextRange(7, 7)));
         CollectionAssert.AreEqual(layout.GetSelection(new TextRange(6, 8)), layout.GetSelection(new TextRange(7, 8)));
         CollectionAssert.AreEqual(layout.GetSelection(new TextRange(6, 8)), layout.GetSelection(new TextRange(6, 7)));
     }
@@ -358,6 +460,18 @@ public sealed class TextLayoutTests
         const string syllable = "\u0915\u094D\u200D\u0937";
         var devanagari = new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Devanagari), 16));
         CollectionAssert.AreEqual(GetPlaces(Build(syllable, devanagari)), GetPlaces(Build(syllable, devanagari with { LetterSpacing = 9 })));
+    }
+
+    [TestMethod]
+    public void Spacing_UsesOnlyTheFirstStyleOfACharacter()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var style = new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Devanagari), 16)) { LetterSpacing = 3 };
+        const string syllable = "\u0915\u094D\u0915";
+        var whole = Build(syllable, style);
+        Assert.AreEqual(new TextRange(0, 3), whole.GetCharacter(0));
+        var split = builder.Append(syllable.AsSpan(0, 2), style).Append(syllable.AsSpan(2), style with { LetterSpacing = 30 }).Build();
+        Assert.AreEqual(whole.Width, split.Width, Tolerance);
     }
 
     [TestMethod]
@@ -449,6 +563,34 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Fallback_ChecksEachEmojiSequence()
+    {
+        const string family = "\U0001F468\u200D\U0001F469\u200D\U0001F467";
+        var parts = FontFace.Load(FontBuilder.WithoutTables(File.ReadAllBytes(TestFonts.GetPath(TestFonts.EmojiLayers)), "GSUB"));
+        var whole = ShapingCase.GetFace(TestFonts.EmojiBitmaps);
+        using var builder = new TextLayoutBuilder(FontCollection.FromFaces(parts, whole));
+        var layout = builder.Append("\U0001F468" + family, s_latin).Build();
+        Assert.AreSame(parts, layout.Runs[0].Font.Face);
+        Assert.AreSame(whole, layout.Runs[^1].Font.Face);
+        Assert.AreEqual(2, GetGlyphs(layout).Length);
+
+        layout = builder.Clear().Append(family, new TextStyle(new Font(parts, 16))).Build();
+        Assert.AreSame(whole, layout.Runs[0].Font.Face);
+    }
+
+    [TestMethod]
+    public void Fallback_DoesNotExtendIntoPrivateUse()
+    {
+        var icons = FontFace.Load(FontBuilder.WithTable(File.ReadAllBytes(TestFonts.GetPath(TestFonts.Thai)), "cmap",
+            FontBuilder.CreateCharacters((0xE000, 5), (0xE001, 6), ('a', 7))));
+        using var builder = new TextLayoutBuilder(FontCollection.FromFaces(icons));
+        var layout = builder.Append("a\uE000", s_arabic).Build();
+        Assert.AreSame(icons, layout.Runs[0].Font.Face);
+        Assert.AreSame(s_arabic.Font.Face, layout.Runs[^1].Font.Face);
+        Assert.AreEqual(0U, GetGlyphs(layout)[^1]);
+    }
+
+    [TestMethod]
     public void Fallback_ShowsWhatNoFontHas()
     {
         using var builder = new TextLayoutBuilder(FontCollection.Empty);
@@ -509,6 +651,14 @@ public sealed class TextLayoutTests
         lines = builder.Build().Lines;
         Assert.AreEqual(s_latin.Font.Metrics.LineHeight, lines[1].Baseline - lines[0].Baseline, Tolerance);
         Assert.AreEqual(large.Font.Metrics.LineHeight, lines[2].Height, Tolerance);
+    }
+
+    [TestMethod]
+    public void LineHeight_IsNotLostAgainstMuchLargerFontMetrics()
+    {
+        var layout = Build("a\nb", s_latin, new TextLayoutOptions { LineHeight = 1e-18 });
+        Assert.AreEqual(1e-18, layout.Lines[0].Height);
+        Assert.AreEqual(2e-18, layout.Height);
     }
 
     [TestMethod]
@@ -578,6 +728,14 @@ public sealed class TextLayoutTests
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCharacter(index));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetWord(index));
         }
+    }
+
+    private static TextStyle WithLigatureCarets(int first, int second)
+    {
+        // GDEF with two caret positions for ffi (glyph 256).
+        var carets = Convert.FromHexString($"0001000000000000000C000000060001000C00010001010000020006000A0001{first:X4}0001{second:X4}");
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        return new TextStyle(new Font(FontFace.Load(FontBuilder.WithTable(data, "GDEF", carets)), 1000));
     }
 
     private static void AssertTexts(string[] expected, string[] actual) =>
