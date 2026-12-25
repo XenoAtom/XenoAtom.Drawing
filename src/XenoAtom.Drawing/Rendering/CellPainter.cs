@@ -1,0 +1,272 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Draws the rows of cells of a <see cref="CellFrame"/>. Each thread needs one of its own.</summary>
+/// <remarks>
+/// <para>
+/// First it looks at the items of a row from the topmost one down, and puts each at the front of the lists of its cells. An opaque item that
+/// covers a whole cell closes it: nobody sees what is below. So a list has only what can be seen, and in the order in which it is drawn.
+/// </para>
+/// <para>
+/// Then it finishes one cell after the other. As long as items cover the whole cell, it is one color. Its pixels are needed only from the first
+/// item on that does not.
+/// </para>
+/// </remarks>
+/// <param name="maxEntries">How many items the cells of a row can have together. A row with more is drawn in parts.</param>
+internal sealed class CellPainter(int maxEntries)
+{
+    private const int TileSize = TileBuilder.TileSize;
+    private const int TileShift = 4;
+
+    // An item that covers a cell completely has no tile.
+    private const int WholeCell = -1;
+
+    // The pixels of a cell, and how much of them an item covers.
+    private readonly float[] _cell = new float[TileBlendKernels.CellLength];
+    private readonly float[] _coverage = new float[TileSize * TileSize];
+
+    // For each cell of the row, the first entry of its list, or -1, and whether it is closed.
+    private UnsafeList<int> _first = new();
+    private UnsafeList<bool> _isClosed = new();
+    private UnsafeList<Entry> _entries = new();
+    private int _openCount;
+
+    // The cells that are drawn.
+    private int _firstColumn;
+    private int _columnCount;
+
+    /// <summary>Draws a row of cells.</summary>
+    /// <param name="frame">The frame.</param>
+    /// <param name="row">The row, from 0 for the first one of the frame.</param>
+    /// <param name="target">What gets the pixels.</param>
+    public void DrawRow(CellFrame frame, int row, in CellTarget target)
+    {
+        var top = frame.GetTopItem(row);
+        if (top >= 0)
+        {
+            DrawCells(frame, top, row + frame.FirstRow, frame.FirstColumn, frame.ColumnCount, target);
+        }
+    }
+
+    private void DrawCells(CellFrame frame, int top, int row, int firstColumn, int columnCount, in CellTarget target)
+    {
+        (_firstColumn, _columnCount) = (firstColumn, columnCount);
+        _entries.Clear();
+        _first.UnsafeSetCount(columnCount);
+        _first.AsSpan().Fill(-1);
+        _isClosed.UnsafeSetCount(columnCount);
+        _isClosed.AsSpan().Clear();
+        _openCount = columnCount;
+        for (var i = top; i >= 0 && _openCount > 0;)
+        {
+            if (_entries.Count > maxEntries - columnCount && columnCount > 1)
+            {
+                var half = columnCount / 2;
+                DrawCells(frame, top, row, firstColumn, half, target);
+                DrawCells(frame, top, row, firstColumn + half, columnCount - half, target);
+                return;
+            }
+            ref readonly var rowItem = ref frame.RowItems.UnsafeGetRefAt(i);
+            ref readonly var item = ref frame.Items.UnsafeGetRefAt(rowItem.Item);
+            switch (item.Kind)
+            {
+                case CellItemKind.Tiles:
+                    AddTiles(frame, rowItem, item);
+                    break;
+                case CellItemKind.Rect:
+                    AddRect(frame, rowItem.Item, item, row);
+                    break;
+                default:
+                    AddShape(frame, rowItem.Item, item, row);
+                    break;
+            }
+            i = rowItem.Next;
+        }
+
+        // Cells beside each other often have the same color, such as the background.
+        var (start, count, last) = (0, 0, default(Vector4));
+        for (var column = 0; column < columnCount; column++)
+        {
+            var isOneColor = DrawCell(frame, column, row, target, out var color);
+            if (isOneColor && count > 0 && column == start + count && color == last)
+            {
+                count++;
+                continue;
+            }
+            if (isOneColor)
+            {
+                if (count > 0)
+                {
+                    target.Fill(firstColumn + start, row, count, last);
+                }
+                (start, count, last) = (column, 1, color);
+            }
+        }
+        if (count > 0)
+        {
+            target.Fill(firstColumn + start, row, count, last);
+        }
+    }
+
+    // The columns count from the first one that is drawn, here and in all lists.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Add(int column, int item, int tile, bool closes)
+    {
+        ref var isClosed = ref _isClosed.UnsafeGetRefAt(column);
+        if (isClosed)
+        {
+            return;
+        }
+        ref var first = ref _first.UnsafeGetRefAt(column);
+        _entries.Add(new() { Next = first, Item = item, Tile = tile });
+        first = _entries.Count - 1;
+        if (closes)
+        {
+            isClosed = true;
+            _openCount--;
+        }
+    }
+
+    private void AddTiles(CellFrame frame, in CellRowItem rowItem, in CellItem item)
+    {
+        var result = frame.Batch.GetResult(item.Index);
+        var origin = (result.Origin.X >> TileShift) - _firstColumn;
+        foreach (ref readonly var span in result.Spans.Slice(rowItem.FirstSpan, rowItem.SpanCount))
+        {
+            int first = origin + span.Column, end = Math.Min(first + span.Width, _columnCount);
+            for (var column = Math.Max(first, 0); column < end; column++)
+            {
+                Add(column, rowItem.Item, WholeCell, item.IsOpaque);
+            }
+        }
+        for (var i = rowItem.FirstTile; i < rowItem.FirstTile + rowItem.TileCount; i++)
+        {
+            var column = origin + result.Tiles[i].Column;
+            if ((uint)column < (uint)_columnCount)
+            {
+                Add(column, rowItem.Item, i, closes: false);
+            }
+        }
+    }
+
+    private void AddRect(CellFrame frame, int index, in CellItem item, int row)
+    {
+        // Along the sides, a cell is covered partly.
+        var rect = frame.Rects[item.Index];
+        var (first, end) = GetColumns(item.Pixels);
+        var isWholeRow = rect.Top <= row * (double)TileSize && rect.Bottom >= (row + 1.0) * TileSize;
+        for (var column = first; column < end; column++)
+        {
+            var left = (_firstColumn + column) * (double)TileSize;
+            var isWhole = isWholeRow && rect.Left <= left && rect.Right >= left + TileSize;
+            Add(column, index, isWhole ? WholeCell : 0, isWhole && item.IsOpaque);
+        }
+    }
+
+    private void AddShape(CellFrame frame, int index, in CellItem item, int row)
+    {
+        ref readonly var shape = ref frame.Shapes.UnsafeGetRefAt(item.Index);
+        var (first, end) = GetColumns(item.Pixels);
+        for (var column = first; column < end; column++)
+        {
+            if (_isClosed[column])
+            {
+                continue;
+            }
+            var part = shape.GetPart((_firstColumn + column) * TileSize, row * TileSize);
+            if (part != CellPart.None)
+            {
+                Add(column, index, part == CellPart.All ? WholeCell : 0, part == CellPart.All && item.IsOpaque);
+            }
+        }
+    }
+
+    // The columns that some pixels touch.
+    private (int First, int End) GetColumns(Rect32 pixels)
+        => (Math.Max((pixels.Left >> TileShift) - _firstColumn, 0), Math.Min(((pixels.Right + TileSize - 1) >> TileShift) - _firstColumn, _columnCount));
+
+    // Writes a cell, or returns true if it has one opaque color, which the caller writes. Then it can write several at once.
+    private bool DrawCell(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
+    {
+        color = default;
+        var i = _first[column];
+        if (i < 0)
+        {
+            return false;
+        }
+
+        for (; i >= 0; i = _entries[i].Next)
+        {
+            ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
+            if (entry.Tile != WholeCell)
+            {
+                break;
+            }
+            ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
+            color = item.IsOpaque ? item.Color : color * (1 - item.Color.W) + item.Color;
+        }
+        var isOpaque = _isClosed[column];
+        if (i < 0 && isOpaque)
+        {
+            return true;
+        }
+
+        var cell = _cell.AsSpan();
+        TileBlendKernels.Fill(cell, color);
+        for (; i >= 0; i = _entries[i].Next)
+        {
+            ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
+            ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
+            if (entry.Tile == WholeCell)
+            {
+                TileBlendKernels.Blend(cell, item.Color);
+                continue;
+            }
+            var box = GetCoverage(frame, item, entry.Tile, (_firstColumn + column) * TileSize, row * TileSize);
+            TileBlendKernels.Blend(cell, _coverage, item.Color, box);
+        }
+        target.Write(_firstColumn + column, row, cell, isOpaque);
+        return false;
+    }
+
+    // How much of each pixel of a cell an item covers, and the pixels that it can touch.
+    private TileBox GetCoverage(CellFrame frame, in CellItem item, int tileIndex, int left, int top)
+    {
+        if (item.Kind == CellItemKind.Tiles)
+        {
+            var result = frame.Batch.GetResult(item.Index);
+            ref readonly var tile = ref result.Tiles[tileIndex];
+            CellCoverage.Compute(tile, result.Edges, result.FirstEdge, item.FillRule, _coverage);
+            return tile.Box;
+        }
+
+        var pixels = item.Pixels;
+        var box = new TileBox(Math.Max(pixels.Left - left, 0), Math.Max(pixels.Top - top, 0), Math.Min(pixels.Right - left, TileSize) - 1, Math.Min(pixels.Bottom - top, TileSize) - 1);
+        if (item.Kind == CellItemKind.Shape)
+        {
+            frame.Shapes.UnsafeGetRefAt(item.Index).Compute(left, top, box, _coverage);
+        }
+        else
+        {
+            CellCoverage.Compute(frame.Rects[item.Index], left, top, box, _coverage);
+        }
+        return box;
+    }
+
+    // What an item does in a cell. The next one is drawn over it.
+    private struct Entry
+    {
+        public int Next;
+        public int Item;
+
+        /// <summary>The index of the tile in the result of the item, 0 if it has no tiles, or <see cref="WholeCell"/>.</summary>
+        public int Tile;
+    }
+}

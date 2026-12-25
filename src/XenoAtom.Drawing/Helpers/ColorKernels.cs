@@ -151,6 +151,88 @@ internal static class ColorKernels
         }
     }
 
+    /// <summary>Reads pixels as the numbers of sRGB from 0 to 1, and not as linear light. The colors do not depend on the alpha afterwards.</summary>
+    /// <param name="row">The pixels.</param>
+    /// <param name="format">Their format.</param>
+    /// <param name="alpha">What their alpha means.</param>
+    /// <param name="colors">The result, as many as there are pixels.</param>
+    public static void ReadEncoded(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors)
+    {
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.Premultiplied)
+        {
+            Read(row, format, alpha, colors);
+            foreach (ref var color in colors)
+            {
+                var (red, green, blue) = color.ToSrgbF32();
+                color = Color.FromLinear(red, green, blue, color.A);
+            }
+            return;
+        }
+
+        var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        var pixels = MemoryMarshal.Cast<byte, uint>(row);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var bits = format == BitmapFormat.Bgra8Srgb ? SwapRedBlue(pixels[i]) : pixels[i];
+            result[i] = Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalar(bits).AsByte())).AsInt32()) / 255;
+        }
+    }
+
+    /// <summary>Writes pixels whose colors are the numbers of sRGB, and not linear light. What is outside of 0 to 1 is clipped, and NaN is 0.</summary>
+    /// <param name="colors">The colors, not multiplied by their alpha. They are used for intermediate results, and contain anything afterwards.</param>
+    /// <param name="format">The format of the pixels.</param>
+    /// <param name="alpha">What to do with the alpha. With <see cref="BitmapAlpha.Opaque"/>, it is lost.</param>
+    /// <param name="row">The pixels.</param>
+    public static void WriteEncoded(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row)
+    {
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.Premultiplied)
+        {
+            foreach (ref var color in colors)
+            {
+                color = Color.FromSrgbF32(color.R, color.G, color.B, color.A);
+            }
+            Write(colors, format, alpha, row);
+            return;
+        }
+
+        var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        var pixels = MemoryMarshal.Cast<byte, uint>(row);
+        var i = 0;
+        for (; i + 4 <= source.Length; i += 4)
+        {
+            var four = source.Slice(i, 4);
+            var values = Vector128.Narrow(Vector128.Narrow(GetSteps(four[0]), GetSteps(four[1])), Vector128.Narrow(GetSteps(four[2]), GetSteps(four[3])));
+            values.AsUInt32().CopyTo(pixels[i..]);
+        }
+        for (; i < source.Length; i++)
+        {
+            var values = Vector128.Narrow(GetSteps(source[i]), Vector128<int>.Zero);
+            pixels[i] = Vector128.Narrow(values, values).AsUInt32().ToScalar();
+        }
+        if (format == BitmapFormat.Bgra8Srgb)
+        {
+            foreach (ref var pixel in pixels)
+            {
+                pixel = SwapRedBlue(pixel);
+            }
+        }
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            PixelKernels.FillAlpha(row, format);
+        }
+    }
+
+    // The nearest of 255 steps.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> GetSteps(Vector128<float> numbers)
+    {
+        numbers &= Vector128.GreaterThan(numbers, Vector128<float>.Zero);
+        return Vector128.ConvertToInt32Native(Vector128.MinNative(numbers, Vector128<float>.One) * 255 + Vector128.Create(0.5f));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint SwapRedBlue(uint pixel) => (pixel & 0xFF00FF00) | BitOperations.RotateLeft(pixel & 0x00FF00FF, 16);
+
     // The light that the eye sees: the second row of the matrix from the primaries of sRGB to XYZ.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float GetLuminance(Vector128<float> color)

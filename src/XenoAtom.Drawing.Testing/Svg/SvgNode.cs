@@ -20,12 +20,20 @@ internal sealed class SvgNode
     /// <summary>Gets the attribute <c>pathLength</c>: the length that the dashes assume.</summary>
     public double? PathLength { get; init; }
 
+    public Bitmap? Image { get; init; }
+
+    /// <summary>Gets where the image can be seen.</summary>
+    public RectF64 ImageRect { get; init; }
+
+    /// <summary>Gets the matrix from the pixels of the image to the space of the node.</summary>
+    public Matrix3x2F64 ImageTransform { get; init; }
+
     public IReadOnlyList<SvgNode> Children { get; init; } = [];
 
     /// <summary>Gets the bounds of all shapes without their strokes, after a matrix, or <c>null</c> if there are none.</summary>
     public RectF64? GetBounds(in Matrix3x2F64 matrix)
     {
-        var bounds = Path is { IsEmpty: false } ? Path.Transform(matrix).Bounds : (RectF64?)null;
+        var bounds = Path is { IsEmpty: false } ? Path.Transform(matrix).Bounds : Image is not null ? matrix.TransformBounds(ImageRect) : (RectF64?)null;
         foreach (var child in Children)
         {
             if (child.GetBounds(child.Transform * matrix) is { } other)

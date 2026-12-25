@@ -3,6 +3,14 @@ namespace XenoAtom.Drawing.Testing.Svg;
 /// <summary>Draws the picture of a reader with the public API.</summary>
 internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recorder)
 {
+    private static readonly Dictionary<string, BlendMode> s_blendModes = new()
+    {
+        ["normal"] = BlendMode.SourceOver, ["multiply"] = BlendMode.Multiply, ["screen"] = BlendMode.Screen, ["overlay"] = BlendMode.Overlay, ["darken"] = BlendMode.Darken,
+        ["lighten"] = BlendMode.Lighten, ["color-dodge"] = BlendMode.ColorDodge, ["color-burn"] = BlendMode.ColorBurn, ["hard-light"] = BlendMode.HardLight,
+        ["soft-light"] = BlendMode.SoftLight, ["difference"] = BlendMode.Difference, ["exclusion"] = BlendMode.Exclusion, ["hue"] = BlendMode.Hue,
+        ["saturation"] = BlendMode.Saturation, ["color"] = BlendMode.Color, ["luminosity"] = BlendMode.Luminosity, ["plus-lighter"] = BlendMode.Plus,
+    };
+
     /// <summary>Draws a node.</summary>
     /// <param name="node">The node.</param>
     /// <param name="matrix">The matrix from the space around it.</param>
@@ -10,27 +18,54 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
     {
         using var view = node.View is { } rect ? recorder.Clip(rect, matrix) : default;
         var space = node.Transform * matrix;
-        var opacity = 1.0;
-        if (node.Style is { } style)
+        if (node.Style is not { } style)
         {
-            foreach (var effect in (ReadOnlySpan<string>)["clip-path", "mask", "mix-blend-mode", "isolation", "filter", "background-color"])
+            DrawChildren(node, space);
+            return;
+        }
+        if (style.GetText("filter") != "none")
+        {
+            throw new SvgNotSupportedException("filter", isWaiting: true);
+        }
+
+        var opacity = style.Get("opacity", 1.0, SvgText.TryParseShare);
+        var mode = GetBlendMode(style);
+        var (clip, mask) = (style.GetText("clip-path"), style.GetText("mask"));
+
+        // The modes in a group with an effect do not see what is below the group
+        var isGroup = style.GetWord("isolation", "auto", "isolate") == "isolate" || ((clip != "none" || mask != "none") && HasBlendMode(node));
+        using var layer = opacity < 1 || mode != BlendMode.SourceOver || isGroup ? recorder.Layer(new LayerOptions { Opacity = (float)opacity, BlendMode = mode }) : default;
+        DrawClipped(node, clip, space, () => DrawMasked(node, mask, space, () =>
+        {
+            if (IsVisible(style))
             {
-                if (style.GetText(effect) != "none")
+                DrawImage(node, style, space);
+                if (node.Path is { } path)
                 {
-                    throw new SvgNotSupportedException(effect, isWaiting: effect == "filter");
+                    DrawShape(node, style, path, space);
                 }
             }
-            opacity = style.Get("opacity", 1.0, SvgText.TryParseShare);
-            using var layer = opacity < 1 ? recorder.Layer((float)opacity) : default;
-            if (node.Path is { } path && style.GetWord("visibility", "visible", "hidden", "collapse") == "visible")
-            {
-                DrawShape(node, style, path, space);
-            }
             DrawChildren(node, space);
-        }
-        else
+        }));
+    }
+
+    private static BlendMode GetBlendMode(SvgStyle style) => s_blendModes[style.GetWord("mix-blend-mode", ["normal", .. s_blendModes.Keys])];
+
+    private static bool HasBlendMode(SvgNode node) => node.Children.Any(child => (child.Style is { } style && GetBlendMode(style) != BlendMode.SourceOver) || HasBlendMode(child));
+
+    private void DrawImage(SvgNode node, SvgStyle style, in Matrix3x2F64 matrix)
+    {
+        if (node.Image is { } image)
         {
-            DrawChildren(node, space);
+            // resvg enlarges images with a cubic curve too
+            var filter = style.GetWord("image-rendering", "auto", "optimizeQuality", "optimizeSpeed", "smooth", "high-quality", "crisp-edges", "pixelated") switch
+            {
+                "optimizeSpeed" or "crisp-edges" or "pixelated" => ImageFilter.Nearest,
+                "smooth" => ImageFilter.Linear,
+                _ => ImageFilter.Cubic,
+            };
+            using var view = recorder.Clip(node.ImageRect, matrix);
+            recorder.DrawImage(image, new RectF64(0, 0, image.Width, image.Height), new ImageOptions { Filter = filter }, node.ImageTransform * matrix);
         }
     }
 
@@ -52,12 +87,28 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         {
             throw new SvgNotSupportedException("paint-order");
         }
-
-        if (GetPaint(node, style, "fill", "black") is { } fill)
+        if (style.GetText("vector-effect") != "none")
         {
-            recorder.Fill(path, style.GetWord("fill-rule", "nonzero", "evenodd") == "evenodd" ? FillRule.EvenOdd : FillRule.NonZero, fill, matrix);
+            throw new SvgNotSupportedException("vector-effect");
         }
-        if (GetPaint(node, style, "stroke", "none") is { } paint)
+
+        var fill = GetPaint(node, style, "fill", "black", out var pattern);
+        if (pattern is not null)
+        {
+            DrawPattern(pattern, node, path, GetRule(style, "fill-rule"), GetOpacity(style, "fill"), matrix);
+        }
+        else if (fill is { } paint)
+        {
+            recorder.Fill(path, GetRule(style, "fill-rule"), paint, matrix);
+        }
+
+        var line = GetPaint(node, style, "stroke", "none", out pattern);
+        if (pattern is not null)
+        {
+            var outline = PathStroker.Stroke(path, GetStroke(node, style, path), Matrix3x2F64.Identity, tolerance: 0.01);
+            DrawPattern(pattern, node, outline, FillRule.NonZero, GetOpacity(style, "stroke"), matrix);
+        }
+        else if (line is { } paint)
         {
             recorder.Stroke(path, GetStroke(node, style, path), paint, matrix);
         }
@@ -69,7 +120,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         bool TryParseLength(string text, SvgStyle style, out double value) => SvgText.TryParseLength(text, style.FontSize, whole, out value);
         var dashes = style.Get("stroke-dasharray", [], (string text, SvgStyle style, out double[] values) =>
         {
-            var parts = text.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            var parts = text.Trim() == "none" ? [] : text.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             values = new double[parts.Length];
             for (var i = 0; i < parts.Length; i++)
             {
@@ -99,7 +150,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
                 "miter" => LineJoin.Miter,
                 var other => throw new SvgNotSupportedException($"the join '{other}'"),
             },
-            MiterLimit = style.Get("stroke-miterlimit", 4.0, (string text, SvgStyle style, out double value) => SvgText.TryParseNumber(text, style, out value) && value >= 1),
+            MiterLimit = style.Get("stroke-miterlimit", 4.0, (string text, SvgStyle style, out double value) => SvgText.TryParseNumber(text, style, out value) && value >= 0),
             Dashes = dashes,
             DashOffset = offset,
         };

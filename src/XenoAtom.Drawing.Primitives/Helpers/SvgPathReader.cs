@@ -197,7 +197,7 @@ internal ref struct SvgPathReader(ReadOnlySpan<char> text, PathBuilder builder)
             // Not directly into the builder, because the points can be infinite although all numbers are finite.
             Span<PointF64> points = stackalloc PointF64[Arc.MaxCurveCount * 3];
             points = points[..(arc.CurveCount * 3)];
-            arc.GetCurves(end, points);
+            arc.GetCurves(points);
             foreach (var point in points)
             {
                 if (!point.IsFinite)
