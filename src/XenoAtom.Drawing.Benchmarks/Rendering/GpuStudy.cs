@@ -208,7 +208,7 @@ internal static class GpuStudy
             {
                 MeasureScene(SceneRenderer.CreateAll(device, options.Skia, result.Notes.Add), part, options, result);
             }
-            result.Others = start is null ? null : OtherPrograms.TryCount(out problem)?.GetUseSince(start);
+            result.Others = start is null ? null : OtherPrograms.TryGetUseSince(start, out problem);
             result.OthersProblem = problem;
         }
         catch (Exception exception)

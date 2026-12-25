@@ -115,22 +115,14 @@ internal sealed partial class OtherPrograms
 
     /// <summary>Counts, or returns null if this fails: it must never take the result of a measurement away.</summary>
     /// <param name="problem">Why it failed.</param>
-    public static OtherPrograms? TryCount(out string? problem)
-    {
-        problem = null;
-        try
-        {
-            return new();
-        }
-        catch (Exception exception)
-        {
-            problem = exception.Message;
-            return null;
-        }
-    }
+    public static OtherPrograms? TryCount(out string? problem) => Try(static () => new OtherPrograms(), out problem);
 
-    /// <summary>Gets what all programs except this one used since an earlier count.</summary>
-    public OtherUse GetUseSince(OtherPrograms start)
+    /// <summary>Counts again, and gets what all programs except this one used in between, or null if this fails.</summary>
+    /// <param name="start">The earlier count.</param>
+    /// <param name="problem">Why it failed.</param>
+    public static OtherUse? TryGetUseSince(OtherPrograms start, out string? problem) => Try(() => new OtherPrograms().GetUseSince(start), out problem);
+
+    private OtherUse GetUseSince(OtherPrograms start)
     {
         var own = Environment.ProcessId;
         var seconds = _time - start._time;
@@ -141,9 +133,9 @@ internal sealed partial class OtherPrograms
             Add(cores, id, name, time - (start._programs.TryGetValue(id, out var before) && before.Name == name ? before.Seconds : 0));
         }
 
-        // The GPU that this program used the most is the one that it measured.
+        // The GPU that this program used the most is the one that it measured. It used none if the driver is software.
         var gpu = new Dictionary<string, double>();
-        var used = _gpu.Where(use => use.Key.Id == own).Select(use => (use.Key.Gpu, Seconds: use.Value - start._gpu.GetValueOrDefault(use.Key))).MaxBy(use => use.Seconds);
+        var used = _gpu.Where(use => use.Key.Id == own).Select(use => (use.Key.Gpu, Seconds: use.Value - start._gpu.GetValueOrDefault(use.Key))).OrderByDescending(use => use.Seconds).FirstOrDefault();
         foreach (var ((name, id), time) in _gpu.Where(use => use.Key.Gpu == used.Gpu))
         {
             Add(gpu, id, _programs.TryGetValue(id, out var program) ? program.Name : "?", time - start._gpu.GetValueOrDefault((name, id)));
@@ -159,6 +151,20 @@ internal sealed partial class OtherPrograms
             {
                 CollectionsMarshal.GetValueRefOrAddDefault(programs, name, out _) += time;
             }
+        }
+    }
+
+    private static T? Try<T>(Func<T> function, out string? problem) where T : class
+    {
+        problem = null;
+        try
+        {
+            return function();
+        }
+        catch (Exception exception)
+        {
+            problem = exception.Message;
+            return null;
         }
     }
 
