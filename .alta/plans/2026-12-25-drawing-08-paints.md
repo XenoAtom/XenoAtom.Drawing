@@ -43,6 +43,70 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 - **Blur** of a layer, with a quality that does not flicker when the radius is animated: a chain of smaller sizes. Blur of what is below (backdrop): it takes a copy of what was drawn before it, never of what comes later, although opaque parts are drawn first.
 - Drop shadow of any shape, color matrix, opacity masks by alpha and by luminance.
 
+## The design of the layers
+
+A proposal. Nothing of it is built yet.
+
+### For the user
+
+```csharp
+using (recorder.Layer(0.5f)) { ... }
+using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
+```
+
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing. Later steps add a filter, a filter for what is below, and joined edges.
+- **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
+- **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
+- **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
+- **A mask is a layer** with `DestinationIn` as the last thing in another layer. For a mask by luminance, it has a filter that turns the luminance into the alpha. So a mask needs no type of its own, and `doc/layers.md` shows both.
+- **A picture is a group of its own:** blend modes see what the picture has drawn, and not what was in the target before. Only this gives the same result with and without a working target.
+
+### What the recorder keeps
+
+- A command `Layer` with its options, its bounds and the number of commands in it, which follow it. A clip in the layer has no parent outside.
+- A layer without content is removed, unless its mode changes empty pixels. A picture knows whether it has layers, so a frame without them pays nothing.
+
+### The frame
+
+- **A layer is a rectangle of whole pixels in a page**, a texture with 16-bit floats and a depth. Many small layers share a page. The content is recorded with a matrix that is moved by whole pixels to this place. So tiles, clips, paints and the depth work as they do now, the tiles are found again in the cache, and all layers of a page are one draw call.
+- **A page belongs to a depth of nesting.** A layer only reads layers that are one level deeper, so no page is read and written at once.
+- **A target is drawn in segments.** It has one, unless something reads what is below it. Each segment has a range of draws, and says what it reads: layers, and the segment before it.
+- **The time of a segment** is counted back from the end: one before the earliest segment that reads it. Segments of the same page and time are one pass. Without blend modes that read the target, a frame has as many passes as layers are nested, plus one, however many layers there are. The target is entered once, at the end.
+- **Instances stay in the order of their draws.** A pass writes its ranges one after the other into its buffer. A frame without layers has one range, as now.
+- **A finished layer is a draw like all others:** a rectangle of whole pixels, whose paint is a layer. So all clips work for it, and it has no code in the shader for colors. Its place in the page is read without a filter.
+- **The pattern against bands** is added when a layer with a gradient or a blur reaches the last target. Less than half a step does not change colors that the target has exactly.
+
+### When a layer is removed
+
+Only when the result is the same. The first version has one case: the layer has one command, a shape or an image, and its mode is one where a shape with less coverage is the same as a paint with less alpha. Then the opacity goes to the paint. Runs of glyphs stay, because glyphs can overlap. Shapes whose pixels do not touch come next, if a scene shows that they are worth it.
+
+### Blend modes
+
+| Modes | How |
+| :--- | :--- |
+| `SourceOver`, `SourceAtop`, `Xor`, `DestinationOver`, `DestinationOut`, `Plus`, `Screen` | The GPU blends, and the coverage multiplies the source. |
+| `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` | The GPU blends with two sources: the second one is $1 - c + c\,F_b$ for the coverage $c$ and the factor $F_b$ of the pixels below. A device without this reads the pixels below. |
+| The others | The shader reads a copy of the pixels below and computes $\alpha_s (1 - \alpha_b)\,C_s + \alpha_s \alpha_b\,B(C_b, C_s)$. This is blended like `SourceOver`, so the coverage and the clips work as always. |
+
+- **A mode that reads what is below ends the segment** of its target, and copies only its own pixels. If nothing was drawn over these pixels since the last end, it takes part in that one. So twenty cards of frosted glass beside each other need one end and not twenty.
+- **A frame with a mode at its root** is drawn into a working target. This is known before the first command is recorded, so a swapchain image that cannot be copied is no problem.
+- **`Plus` in a target with floats** can go above 1. It is clipped when the layer is read. Only what is drawn over such pixels in the same layer sees the difference.
+
+### Large transparent areas
+
+A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pipeline without the code for shapes when its area is above a threshold. Finished layers are such rectangles. Each one splits the draw call of its pass. The threshold is where the saved 0.005 ns per pixel are more than this costs. I expect about 512 × 512 pixels, and measure it. A test draws areas above and below the threshold on top of each other, transparent and opaque, and compares them with the same frame without the threshold.
+
+### Memory and limits
+
+- **Pages come from a pool.** Their coordinates are pixels, so a page can be larger than needed, and its size is only known when the frame is built. A page is used again in the same frame after its last reader. What no frame has used for 120 frames is freed, as with the working targets.
+- **If the layers beside each other need more than four times the area of the target**, the segment of their parent ends, and their pages are free again. This is the other case in which a target is entered twice.
+- **A frame has a limit for the area of all its layers** (64 times the target), and one for their nesting (64). What is above is not drawn. Pictures that draw copies of each other make this necessary.
+- XenoAtom.Graphics always stores the depth at the end of a pass. On GPUs that work in tiles, this costs 4 bytes per pixel for nothing. If the measurement shows it, an option there is a proposal for that library.
+
+### What is measured
+
+The scenes of plan 4 before and after, because they must not get slower. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
+
 ## Steps
 
 - [x] **The base for paints that are not one color**, first and on its own, because plan 7 builds `ImagePattern` on it. A `Paint` stays a small value: a color, or a reference to an object that never changes. A frame has a table of paints beside the one of draws, and the shader gets the color of a pixel from the paint and its matrix. A shape with one color costs no more than before, on the CPU and on the GPU: the scenes of plan 4 prove it. The linear gradient with two stops is the first user. Merge it before the other gradients.
