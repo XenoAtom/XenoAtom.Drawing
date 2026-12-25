@@ -36,7 +36,7 @@ GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale
 - `Bounds` is exact for curves: their control points can be outside. It has no space for a stroke.
 - `Shape` finds a simple shape also when lines made it, or when a transform kept it. A renderer has a faster way for these.
 - Two paths are equal if they are the same object. `GeometryPath.ContentComparer` compares the verbs and the points, for a cache.
-- A path with a point that is infinite or `NaN` draws nothing. `IsFinite` tells it.
+- A path with a point that is infinite or `NaN` draws nothing. `IsFinite` tells it. A `MoveTo` at the end, with nothing after it, does not count.
 
 ## Lines instead of curves
 
@@ -56,31 +56,52 @@ struct LineCounter : ILineSink
 }
 ```
 
-**The tolerance is a promise.** No point of a curve is farther from its lines, and no point of the lines is farther from the curve. It counts after the matrix, so for a matrix that gives pixels it is a part of a pixel. `PathFlattener.DefaultTolerance` is 0.2 pixels. A test proves the promise for random and for degenerate curves, by dividing each curve until its control points leave no doubt.
+**The tolerance is a promise.** The lines follow the curve in order. No point of a curve is farther from its lines, and no point of the lines is farther from the curve. It counts after the matrix, so for a matrix that gives pixels it is a part of a pixel. `PathFlattener.DefaultTolerance` is 0.2 pixels. A test proves the promise for random and for degenerate curves, by dividing each curve until its control points leave no doubt.
 
 - A sink that is a struct is the fastest: the compiler makes code for it alone.
 - A path that is needed only once can go from the builder to the flattener or the stroker, without `Build`.
-- With a `view`, a piece of a curve outside of it becomes a single line. Nothing changes inside.
+- With a `view`, a piece of a curve outside of it can become a single line. A long curve that is partly in the view can get other lines there than without a view, within the same tolerance.
 
 ## Strokes
 
-- The width is in the space of the path. A matrix that scales the path makes its line wider too, and an uneven scale makes it wider in one direction only.
-- A **miter** longer than `MiterLimit` times the width becomes a bevel, as in SVG.
-- `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps.
+- The width is in the space of the path. A matrix that scales the path makes its line wider too, and an uneven scale makes it wider in one direction only. A width of 0, a negative one, an infinite one and `NaN` draw nothing. There is no width that means "one pixel".
+- A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG.
+- `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps, and a square with square caps. The line is solid if a length is negative, if all are 0, or if a number is not finite.
+- Where a curve turns back on the spot, at a cusp, the stroke is round with any join.
+- A line shorter than 1/1024 of the tolerance has no direction: it makes no corner. So a contour whose end misses its start by a rounding error has no spike there.
 - A contour without a length is a dot with round caps, a square with square caps, and nothing without caps.
 - The tolerance is the same promise for each edge of the outline. Where two edges cross, the corner between them can be farther from its place, because both can be wrong.
 - Fill the outline with `FillRule.NonZero`. It overlaps itself, for example where a stroke crosses itself, but never turns its direction.
 
+## Points and lengths
+
+```csharp
+bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
+
+var measure = new PathMeasure(leaf);
+measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 direction);
+GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
+```
+
+- `Contains` asks the curves themselves, not lines beside them. Edges belong to a path as they do to a rectangle: the left and the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
+- Both work in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.
+- The distance of a `PathMeasure` goes through all contours, one after the other. The way between two contours does not count, and the line that closes one does.
+- At a corner, the direction is the one after it. Lengths are right up to about a billionth.
+- `GetPart` keeps curves as curves. With a growing end, it draws a line little by little.
+
 ## Limits
 
-They keep the time and the memory small for any input. Nothing hangs or throws because a number is huge, tiny, infinite or `NaN`.
+They keep the time and the memory small for any input. Nothing hangs or throws because a number of a path or a stroke is huge, tiny, infinite or `NaN`. Only a tolerance that is not finite and above 0 throws.
 
 | What | Limit |
 | :--- | :--- |
 | Lines of a curve | 65,536: enough for the tolerance up to a size of a billion times the tolerance |
 | Lines on each side of the stroke of a curve | Enough up to a size, or a width, of a hundred million times the tolerance |
-| Dashes and gaps of a contour | 262,144. With more, the line is solid |
-| Size of a path with a stroke | $10^{70}$. A larger one has no outline |
+| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid |
+| Limit of a miter | About 1.4 million times the width |
+| Path with a stroke | Coordinates up to $10^{70}$ and a width above $10^{-60}$, after the matrix. Otherwise there is no outline |
+
+A `double` has about 16 digits. So a coordinate above $10^{13}$ times the tolerance has a rounding error that counts.
 
 ## Speed
 
@@ -107,5 +128,13 @@ Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, wh
 | A chart with 10,000 lines, miter joins | 169 µs | 618 µs |
 | A chart with 10,000 lines, round joins and caps | 231 µs | 960 µs |
 | A circle with dashes | 5.5 µs | 11.8 µs |
+
+| Is a point inside | Time | Skia |
+| :--- | ---: | ---: |
+| A rectangle | 8 ns | 14 ns |
+| A circle | 23 ns | 112 ns |
+| 74 glyphs, 32 pixels | 3.2 µs | 4.2 µs |
+| 1000 random cubic curves | 16 µs | 33 µs |
+| A chart with 10,000 lines | 8.7 µs | 18 µs |
 
 The outline of Skia still has curves, which have to become lines, and it has a method of its own for a rectangle. Neither the flattener nor the stroker allocates memory once they have run a few times.
