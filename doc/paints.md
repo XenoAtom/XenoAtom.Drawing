@@ -9,10 +9,10 @@ recorder.FillRect(card, new LinearGradient(card.TopLeft, card.BottomLeft, Colors
 
 A paint is a small value. A source is an object that never changes, and all threads can use it. Keep one that you draw again: a paint only refers to it, and an equal gradient is another object.
 
-`WithOpacity` makes any paint more transparent:
+`MultiplyOpacity` makes any paint more transparent. It multiplies, so two calls with 0.5 give 0.25:
 
 ```csharp
-recorder.FillEllipse(circle, new Paint(gradient).WithOpacity(0.5f));
+recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
 ```
 
 ## Gradients

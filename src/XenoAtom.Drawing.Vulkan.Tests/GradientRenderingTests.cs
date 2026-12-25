@@ -34,7 +34,7 @@ public sealed class GradientRenderingTests
 
             // A path that covers everything has the same matrix as its paint.
             var recorder = new PictureRecorder();
-            recorder.Fill(new PathBuilder().AddRect(new(-1000, -1000, 1000, 1000)).Build(), new Paint(gradient).WithOpacity(opacity), matrix);
+            recorder.Fill(new PathBuilder().AddRect(new(-1000, -1000, 1000, 1000)).Build(), new Paint(gradient).MultiplyOpacity(opacity), matrix);
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
             Check(pixels, 0.002, $"Gradient {i}, {gradient.Interpolation}, {gradient.Spread}", GetReference(gradient, matrix, opacity), maxOthers: gradient.Spread == GradientSpread.Repeat ? 3 : 0);
         }
@@ -55,7 +55,7 @@ public sealed class GradientRenderingTests
             var gradient = CreateGradient(random, i);
             var opacity = i % 5 == 0 ? 0.5f : 1;
             var recorder = new PictureRecorder();
-            recorder.FillRect(s_all, new Paint(gradient).WithOpacity(opacity));
+            recorder.FillRect(s_all, new Paint(gradient).MultiplyOpacity(opacity));
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
             Assert.IsTrue(gradient.Transform.TryInvert(out var toGradient));
             var (count, first) = (0, "");
@@ -145,7 +145,7 @@ public sealed class GradientRenderingTests
         var builder = new FrameBuilder(new(new()));
         var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
         Assert.AreEqual((1, 0), Count(gradient));
-        Assert.AreEqual((0, 1), Count(new Paint(gradient).WithOpacity(0.5f)));
+        Assert.AreEqual((0, 1), Count(new Paint(gradient).MultiplyOpacity(0.5f)));
         Assert.AreEqual((0, 1), Count(new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Transparent)));
 
         // What lies below an opaque one cannot be seen, and what lies above it can.
@@ -154,7 +154,7 @@ public sealed class GradientRenderingTests
         var recorder = new PictureRecorder();
         recorder.FillRect(s_all, Colors.White);
         recorder.FillRect(new(0, 0, Width, 50), gradient);
-        recorder.FillRect(new(0, 40, Width, 80), new Paint(gradient).WithOpacity(0.5f));
+        recorder.FillRect(new(0, 40, Width, 80), new Paint(gradient).MultiplyOpacity(0.5f));
         recorder.FillRect(new(0, 45, Width, 47), Colors.Black);
         var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
         var reference = GetReference(gradient, Matrix3x2F64.Identity);
@@ -279,7 +279,7 @@ public sealed class GradientRenderingTests
                 for (var i = 0; i < 3; i++)
                 {
                     // Each has a paint of its own, and the index of the first one is 0.
-                    recorder.FillRect(s_all, new Paint(visible).WithOpacity(tiny));
+                    recorder.FillRect(s_all, new Paint(visible).MultiplyOpacity(tiny));
                     recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Colors.White.WithAlpha(tiny), Colors.Red.WithAlpha(tiny)) { Interpolation = interpolation });
                     recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Colors.White.WithAlpha(tiny), Colors.Transparent) { Interpolation = interpolation });
                 }
