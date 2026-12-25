@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -35,9 +36,6 @@ namespace XenoAtom.Drawing;
 /// </example>
 public sealed class PictureRecorder
 {
-    // No miter is longer: larger paths have no outline.
-    private const double MaxMiterLength = 1e70;
-
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
     private UnsafeList<PictureCommand> _commands = new();
@@ -187,7 +185,7 @@ public sealed class PictureRecorder
     /// <param name="transform">The matrix from the space of the points to the one of the picture.</param>
     public void StrokeLine(PointF64 from, PointF64 to, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
     {
-        if (TryAddStrokeBounds(RectF64.FromPoints(from, to), GetReach(stroke, hasCorners: false), stroke, paint, transform))
+        if (TryAddStrokeBounds(RectF64.FromPoints(from, to), stroke.GetReach(hasCorners: false), stroke, paint, transform))
         {
             Add(PictureCommandKind.Line, AddNumbers([from.X, from.Y, to.X, to.Y]), AddStroke(stroke), paint, transform);
         }
@@ -285,7 +283,7 @@ public sealed class PictureRecorder
         {
             StrokeRoundedRect(roundedRect, stroke, paint, transform);
         }
-        else if (!path.IsEmpty && path.IsFinite && TryAddStrokeBounds(path.Bounds, GetReach(stroke, hasCorners: true), stroke, paint, transform))
+        else if (!path.IsEmpty && path.IsFinite && TryAddStrokeBounds(path.Bounds, stroke.GetReach(hasCorners: true), stroke, paint, transform))
         {
             Add(PictureCommandKind.Path, AddObject(path), AddStroke(stroke), paint, transform);
         }
@@ -386,17 +384,6 @@ public sealed class PictureRecorder
                 return;
             }
         }
-    }
-
-    // How far a stroke can be from its path.
-    private static double GetReach(in Stroke stroke, bool hasCorners)
-    {
-        var factor = stroke.Cap == LineCap.Square ? Math.Sqrt(2) : 1;
-        if (hasCorners && stroke.Join == LineJoin.Miter && stroke.MiterLimit > factor)
-        {
-            factor = stroke.MiterLimit;
-        }
-        return Math.Min(stroke.Width * 0.5 * factor, Math.Max(stroke.Width, MaxMiterLength));
     }
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
