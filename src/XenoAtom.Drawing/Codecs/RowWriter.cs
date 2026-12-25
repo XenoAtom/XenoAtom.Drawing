@@ -44,7 +44,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         _layout = layout;
         _format = format;
         _builder = new(storedSize, orientation, format);
-        if (!(layout == RowLayout.Rgba8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) && !(layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
+        if (!(layout is RowLayout.Rgba8 or RowLayout.Rgbx8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) && !(layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
         {
             _source = ArrayPool<byte>.Shared.Rent(_width * layout.BytesPerPixel);
         }
@@ -96,7 +96,7 @@ internal sealed class RowWriter : RowSink, IDisposable
     {
         BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb => true,
         BitmapFormat.Gray8Srgb => layout is RowLayout.Gray8 or RowLayout.Gray16,
-        BitmapFormat.Rgb10Srgb => layout is RowLayout.Rgb8 or RowLayout.Rgba8 or RowLayout.Rgb16 or RowLayout.Rgba16,
+        BitmapFormat.Rgb10Srgb => layout is RowLayout.Rgb8 or RowLayout.Rgba8 or RowLayout.Rgbx8 or RowLayout.Rgb16 or RowLayout.Rgba16,
         _ => false,
     };
 
@@ -111,7 +111,7 @@ internal sealed class RowWriter : RowSink, IDisposable
                     PixelKernels.Rgb8ToRgba8(source, target);
                     PixelKernels.Rgba8ToRgb10(target, target);
                     break;
-                case RowLayout.Rgba8:
+                case RowLayout.Rgba8 or RowLayout.Rgbx8:
                     PixelKernels.Rgba8ToRgb10(source, target);
                     break;
                 default:

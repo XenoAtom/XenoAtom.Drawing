@@ -11,6 +11,9 @@ internal enum RowLayout
     GrayAlpha8,
     Rgb8,
     Rgba8,
+
+    /// <summary>The fourth byte is always 255.</summary>
+    Rgbx8,
     Gray16,
     GrayAlpha16,
     Rgb16,

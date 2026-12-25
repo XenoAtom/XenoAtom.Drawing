@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Collections.Immutable;
+using XenoAtom.Drawing.Codecs.Jpeg;
 using XenoAtom.Drawing.Codecs.Png;
 
 namespace XenoAtom.Drawing;
@@ -13,10 +14,13 @@ public static class BitmapCodecs
     /// <summary>The number of bytes from which a codec has to know its files.</summary>
     internal const int HeaderLength = 64;
 
-    private static ImmutableArray<IBitmapCodec> s_all = [PngCodec.Instance];
+    private static ImmutableArray<IBitmapCodec> s_all = [PngCodec.Instance, JpegCodec.Instance];
 
     /// <summary>Gets the codec for PNG.</summary>
     public static IBitmapCodec Png => PngCodec.Instance;
+
+    /// <summary>Gets the codec for JPEG.</summary>
+    public static IBitmapCodec Jpeg => JpegCodec.Instance;
 
     /// <summary>Gets all codecs, in the order in which they are asked: the ones registered last come first.</summary>
     public static ImmutableArray<IBitmapCodec> All => s_all;
