@@ -1,0 +1,168 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing.Vulkan;
+
+/// <summary>The pipelines for a target. An item can draw all that the ones before it can, but takes longer for each pixel.</summary>
+/// <remarks>
+/// <para>
+/// To create an item takes longer than a frame. So a frame only creates the one that it needs. Then a thread of the thread pool creates the last one,
+/// which can draw everything, or the first gradient or image would stop an animation. A frame whose own item is missing takes a later one, and the
+/// other thread creates the missing one for the frames after it. So nothing is created that no frame needs, except for the last item.
+/// </para>
+/// <para>One thread at a time can use a set.</para>
+/// </remarks>
+/// <typeparam name="T">The type of an item, which has the pipelines for a kind of frame.</typeparam>
+/// <param name="create">Creates an item. Two threads can call it at the same time, for two items.</param>
+/// <param name="count">The number of items.</param>
+internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposable where T : class, IDisposable
+{
+    private const int None = -1;
+
+    private readonly object _lock = new();
+    private readonly T?[] _items = new T?[count];
+    private readonly bool[] _isRequested = new bool[count]; // Only once, also if it fails
+    private readonly Queue<int> _requests = new();
+    private int _inFrame = None; // What a frame creates now
+    private int _inBackground = None; // What the other thread creates now
+    private bool _hasThread;
+    private bool _isStopped;
+
+    /// <summary>Gets an item, or a later one if it is not there yet. If there is none, this call creates the item, and never waits for another one.</summary>
+    /// <remarks>If this fails, the next call tries it again.</remarks>
+    public T Get(int index)
+    {
+        if (Volatile.Read(ref _items[index]) is { } item)
+        {
+            return item;
+        }
+        for (var i = index + 1; i < _items.Length; i++)
+        {
+            if (Volatile.Read(ref _items[i]) is { } later)
+            {
+                Request(index);
+                return later;
+            }
+        }
+        item = Create(index);
+        Request(_items.Length - 1);
+        return item;
+    }
+
+    /// <summary>Lets the other thread begin no more items.</summary>
+    public void Stop()
+    {
+        lock (_lock)
+        {
+            _isStopped = true;
+        }
+    }
+
+    /// <summary>Disposes all items. This waits for the one that the other thread creates now, but it begins no more.</summary>
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _isStopped = true;
+            while (_inBackground != None)
+            {
+                Monitor.Wait(_lock);
+            }
+        }
+        foreach (ref var item in _items.AsSpan())
+        {
+            item?.Dispose();
+            item = null;
+        }
+    }
+
+    private T Create(int index)
+    {
+        lock (_lock)
+        {
+            while (_inBackground == index)
+            {
+                Monitor.Wait(_lock);
+            }
+            if (_items[index] is { } ready)
+            {
+                return ready;
+            }
+            _inFrame = index;
+        }
+        T? item = null;
+        try
+        {
+            item = create(index);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _items[index] = item;
+                _inFrame = None;
+            }
+        }
+        return item;
+    }
+
+    private void Request(int index)
+    {
+        if (_isRequested[index])
+        {
+            return;
+        }
+        _isRequested[index] = true;
+        lock (_lock)
+        {
+            if (_items[index] is not null)
+            {
+                return;
+            }
+            _requests.Enqueue(index);
+            if (_hasThread)
+            {
+                return;
+            }
+            _hasThread = true;
+        }
+        Task.Run(CreateRequested);
+    }
+
+    private void CreateRequested()
+    {
+        while (true)
+        {
+            int index;
+            lock (_lock)
+            {
+                if (_isStopped || !_requests.TryDequeue(out index))
+                {
+                    _hasThread = false;
+                    return;
+                }
+                if (_items[index] is not null || index == _inFrame)
+                {
+                    continue;
+                }
+                _inBackground = index;
+            }
+            T? item = null;
+            try
+            {
+                item = create(index);
+            }
+            catch
+            {
+                // A frame that needs it takes a later one, or creates it itself and gets the exception if this fails again.
+            }
+            lock (_lock)
+            {
+                _items[index] = item;
+                _inBackground = None;
+                Monitor.PulseAll(_lock);
+            }
+        }
+    }
+}

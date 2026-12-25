@@ -26,7 +26,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 }
 ```
 
-`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. It draws over what the framebuffer has. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that.
+`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. It draws over what the framebuffer has. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that. All renderers have the same `RenderOptions`, so they are in `XenoAtom.Drawing`.
 
 A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
 
@@ -68,7 +68,7 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 - The textures have up to 256 MB. Beyond that, the images that nobody has drawn for the longest time leave, but never those of the frame.
 - The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
 
-**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. A thread of the thread pool creates the other pipelines meanwhile, so the first gradient or image does not stop an animation.
+**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
 
 ## Layers
 
