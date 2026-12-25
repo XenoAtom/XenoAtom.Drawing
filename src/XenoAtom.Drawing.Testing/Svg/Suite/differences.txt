@@ -1,0 +1,14 @@
+# The files whose pictures are not the ones of resvg, and why. One line per file: name, what differs, and which side the specification supports.
+paint-servers/linearGradient/gradientTransform=none-via-href: resvg takes the matrix of the other gradient. SVG 2 supports us: `none` is a value, so nothing is taken from there.
+paint-servers/linearGradient/invalid-gradientTransform: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/radialGradient/fr=0.5: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
+paint-servers/radialGradient/invalid-gradientTransform: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/radialGradient/negative-r: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
+painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
+painting/fill/invalid-FuncIRI-with-a-fallback-color: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
+painting/fill/rgba-0-127-0-50percent: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
+painting/stroke-width/negative: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
+painting/stroke/control-points-clamping-1: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
+painting/stroke/line-as-curve-1: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+painting/stroke/line-as-curve-2: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+structure/symbol/with-transform: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.
