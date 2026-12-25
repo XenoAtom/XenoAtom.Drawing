@@ -20,7 +20,7 @@ public sealed class MachineCodeTests
     public void Values_StayInRegisters_InTheHighestTier() => Check(["tiered"]);
 
     [TestMethod]
-    [OSCondition(ConditionMode.Exclude, OperatingSystems.OSX)]
+    [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX.")]
     public void Values_StayInRegisters_WithoutAvx() => Check([], ("DOTNET_TieredCompilation", "0"), ("DOTNET_EnableAVX", "0"));
 
     private static void Check(string[] arguments, params (string, string)[] environment)
