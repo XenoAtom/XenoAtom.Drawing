@@ -62,7 +62,7 @@ Coverage and blending are two things: with a coverage $c$, a source $S$ and the 
 
 ### The base for paints that are not one color
 
-- **`Paint`** has 24 bytes: a color, and a reference to a `PaintSource` or `null`. With a source, the color is white and its alpha is the opacity (`Paint.MultiplyOpacity`), which layers can use later. `Gradient` and `LinearGradient` are sources, and so will be the image paint of plan 7. A source has two answers for the recorder and the renderer: whether it leaves a mark, and whether it is opaque.
+- **`Paint`** has 24 bytes: a color, and a reference to a `PaintSource` or `null`. With a source, the color is white and its alpha is the opacity (`Paint.MultiplyOpacity`), which layers can use later. `Gradient` and `LinearGradient` are sources, and so will be the `ImagePattern` of plan 7. A source has two answers for the recorder and the renderer: whether it leaves a mark, and whether it is opaque.
 - **A command** still has 36 bytes. The source is one of the objects of the picture, as a path is. Its index and the opacity are in the place of the color, and a negative alpha says so.
 - **The space** of a source is the one of the shape, so the matrix of a call moves both. A gradient has a matrix of its own before that.
 - **On the GPU**, a frame has a table of paints beside the one of draws (`PaintTable`, `GpuPaint`, 64 bytes): the matrix from pixels to the space of the paint, the flags, and two vectors that each kind uses as it likes. The code is in files of its own: a new kind needs a case in `PaintTable.Add` and one in `GetColorOfPaint` of `Paint.glsl`. `ToTarget` there brings a color from linear light, sRGB or Oklab to what the target gets, with its clipping.
