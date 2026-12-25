@@ -195,6 +195,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     }
 
     /// <summary>Gets the pixels of a shape for which it is worth to make tiles, if they can be drawn again at another place.</summary>
+    /// <remarks>The lines of a curve depend on it, so all renderers take this one.</remarks>
     /// <param name="bounds">All pixels of the shape.</param>
     /// <param name="visible">The ones that somebody can see.</param>
     public static Rect32 GetRegion(Rect32 bounds, Rect32 visible)

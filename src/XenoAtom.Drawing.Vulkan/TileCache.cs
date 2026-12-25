@@ -161,27 +161,7 @@ internal readonly struct TilePlacement
     private static Matrix3x2F64 WithoutMove(in Matrix3x2F64 transform) => new(transform.M11, transform.M12, transform.M21, transform.M22, 0, 0);
 
     /// <summary>The pixels for which it is worth to make tiles.</summary>
-    public Rect32 GetRegion()
-    {
-        const int smallSize = 256, maxSize = 1 << 15;
-        if (!CanBeKept)
-        {
-            return Visible;
-        }
-        if (Bounds.Width <= smallSize && Bounds.Height <= smallSize)
-        {
-            return Bounds;
-        }
-        long area = (long)Bounds.Width * Bounds.Height, visibleArea = (long)Visible.Width * Visible.Height;
-        if (area <= 2 * visibleArea && Bounds.Width <= maxSize && Bounds.Height <= maxSize)
-        {
-            return Bounds;
-        }
-
-        // With a margin, so that a small move finds its tiles.
-        int marginX = Visible.Width / 4, marginY = Visible.Height / 4;
-        return Rect32.Intersect(Bounds, new(Visible.Left - marginX, Visible.Top - marginY, Visible.Right + marginX, Visible.Bottom + marginY));
-    }
+    public Rect32 GetRegion() => PathTiler.GetRegion(Bounds, Visible);
 }
 
 /// <summary>
