@@ -387,14 +387,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // What a draw has instead of a color.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int glyphsLeft = 0)
     {
         var index = command.IsImage ? AddImage(content, command, transform)
             : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
             : Paints.Add(content.GetSource(command), transform);
         if (Paints.IsFull)
         {
-            _commandsLeft = 0; // This was the last one that has a place
+            // Finish this draw, including its glyphs, but never exceed the command budget.
+            _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
         }
         return new(index, 0, 0, -command.Opacity);
     }

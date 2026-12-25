@@ -23,10 +23,14 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal readonly struct GlyphFit
 {
+    /// <summary>The size of a font in pixels up to which nothing changes. Nobody reads such a text, but its weight matters when a page is small.</summary>
+    public const double MinSize = 4;
+
     /// <summary>The size of a font in pixels from which on nothing changes.</summary>
     public const double MaxSize = 20;
 
-    // Up to this size, the heights are on whole pixels. Then the change gets smaller, or a text that grows would jump.
+    // Between these sizes, the heights are on whole pixels. Beyond them, the change gets smaller, or a text that grows would jump.
+    private const double MinFullSize = 8;
     private const double MaxFullSize = 14;
 
     // As parts of the size: how far round letters go beyond the flat ones, and how much two flat ones differ.
@@ -54,11 +58,11 @@ internal readonly struct GlyphFit
     /// <param name="size">The size of the font in pixels.</param>
     public GlyphFit(double xHeight, double capHeight, double size)
     {
-        if (!(size > 0 && size < MaxSize && xHeight is > 4 * Overshoot and < 2))
+        if (!(size > MinSize && size < MaxSize && xHeight is > 4 * Overshoot and < 2))
         {
             return;
         }
-        var strength = Math.Min((MaxSize - size) / (MaxSize - MaxFullSize), 1);
+        var strength = Math.Min(Math.Min((size - MinSize) / (MinFullSize - MinSize), (MaxSize - size) / (MaxSize - MaxFullSize)), 1);
         _roundness = 1 - strength;
 
         // A larger x is easier to read, so it is rounded up more often.

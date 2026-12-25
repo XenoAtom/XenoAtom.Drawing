@@ -277,6 +277,17 @@ public sealed class PictureRecorderTests
         Assert.AreEqual(new RectF64(-10, 0, 35, 30), glyphs.OuterBounds);
     }
 
+    [TestMethod]
+    public void GlyphsWithASquareOfTheirOwn_HaveRoomToo()
+    {
+        // An icon of 24 units, whose run has the size 1.
+        var icons = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 24_000, 24_000)).Build());
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new(icons, 1, [1], [new(0, 24)]), Colors.Red);
+        var picture = recorder.Finish();
+        Assert.AreEqual(new RectF64(0, 0, 24, 24), picture.Bounds);
+        Assert.AreEqual(new RectF64(-24, -24, 48, 48), picture.OuterBounds);
+    }
 
     [TestMethod]
     public void AMiterWithoutALimit_HasFiniteBounds()

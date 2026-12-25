@@ -303,7 +303,19 @@ public sealed class VulkanRenderer : IDisposable
         }
         _hasFailed = false;
 
-        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text);
+        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth)
+        {
+            try
+            {
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text);
+            }
+            catch
+            {
+                // A glyph source can throw before the batch runs. Release the fonts of its queued jobs even if there is no next frame.
+                _cache.Clear();
+                throw;
+            }
+        }
     }
 
     private void ThrowIfTargetIsAnImage(Framebuffer framebuffer)

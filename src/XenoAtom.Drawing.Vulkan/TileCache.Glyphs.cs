@@ -61,15 +61,19 @@ internal sealed partial class TileCache
     // An animation of the size gives a new number in each frame.
     private const int MaxStrikes = 1 << 14;
 
+    // Missing and oversized glyphs take no pixels, but their keys still take memory. Limit the table even within one frame.
+    private const int MaxImages = 1 << 18;
+    private static readonly GlyphImage s_useTiles = new() { Place = GlyphImage.NoPlace, Size = GlyphImage.LargeSize };
+
     /// <summary>Gets whether some images need <see cref="MakeTiles"/>.</summary>
     public bool HasWaitingImages => _waitingImages.Count > 0;
 
-    /// <summary>Gets a number that changes when all images lose their places.</summary>
+    /// <summary>Gets a number that changes when a kept run can have an image that lost its place.</summary>
     public int Generation { get; private set; }
 
     /// <summary>Gets whether so much of the atlas belongs to what the last frame did not draw that it is worth to start again.</summary>
     /// <param name="share">How much: a number from 0 to 1.</param>
-    public bool IsAtlasOld(double share) => AtlasTaken - AtlasInUse > AtlasCapacity * share || _strikes.Count > MaxStrikes;
+    public bool IsAtlasOld(double share) => AtlasTaken - AtlasInUse > AtlasCapacity * share || _strikes.Count > MaxStrikes || _images.Count >= MaxImages;
 
     // The slots that images take from tiles, which are whole rows.
     private int SlotsOfImages => (_shelves.Height + TileBuilder.TileSize - 1) / TileBuilder.TileSize * AtlasStore.Columns;
@@ -98,7 +102,13 @@ internal sealed partial class TileCache
     /// <returns>The image, until the next call.</returns>
     public ref readonly GlyphImage GetImage(uint strike, GlyphSource source, uint glyph, uint fraction, in Matrix3x2F64 matrix, GlyphLook look = default)
     {
-        ref var index = ref _imageIndices.GetValueRefOrAddDefault(new(strike, glyph, fraction), out var exists);
+        var key = new ImageKey(strike, glyph, fraction);
+        if (_images.Count >= MaxImages && !_imageIndices.ContainsKey(key))
+        {
+            IsAtlasFull = true;
+            return ref s_useTiles;
+        }
+        ref var index = ref _imageIndices.GetValueRefOrAddDefault(key, out var exists);
         if (!exists)
         {
             index = _images.Count;
@@ -196,20 +206,34 @@ internal sealed partial class TileCache
         const int size = TileBuilder.TileSize;
         const int columns = (byte.MaxValue + size) / size, rows = GlyphShelves.MaxHeight / size;
         Span<GpuInstance> tiles = stackalloc GpuInstance[columns * rows];
-        foreach (var (index, job, placeOfPart) in _waitingImages.AsSpan())
+        var lostImage = false;
+        var waiting = _waitingImages.AsSpan();
+        for (var i = 0; i < waiting.Length; i++)
         {
+            var (index, job, placeOfPart) = waiting[i];
             ref var image = ref _images.UnsafeGetRefAt(index);
             var result = _batch.GetResult(job);
             tiles.Fill(GpuInstance.CreateTile(new(0, 0, 0, TileFlags.None, 0, 0, TileBox.All), FillRule.NonZero, 0, 0));
             var firstEdge = EdgeCount + _newEdges.Count;
             var place = new Point32((int)(placeOfPart & 0xFFFF), (int)(placeOfPart >> 16));
             int width = (int)(image.Size & 0xFFFF), height = (int)(image.Size >> 16);
-            if (result.IsLeftOut || result.Edges.Length > maxNewEdges - _newEdges.Count)
+            if (placeOfPart == image.Place)
             {
-                // Nothing of it is visible in this frame. The next ones try it with tiles.
-                image.Place = GlyphImage.NoPlace;
+                // All colors have to fit. Otherwise write empty tiles for the whole glyph, not a colored part of it.
+                var remaining = maxNewEdges - _newEdges.Count;
+                for (var j = i; j < waiting.Length && waiting[j].Image == index; j++)
+                {
+                    var part = j == i ? result : _batch.GetResult(waiting[j].Job);
+                    if (part.IsLeftOut || part.Edges.Length > remaining)
+                    {
+                        image.Place = GlyphImage.NoPlace;
+                        lostImage = true;
+                        break;
+                    }
+                    remaining -= part.Edges.Length;
+                }
             }
-            else
+            if (image.Place != GlyphImage.NoPlace)
             {
                 var count = _newEdges.Count;
                 _newEdges.UnsafeSetCount(count + result.Edges.Length);
@@ -230,6 +254,11 @@ internal sealed partial class TileCache
                     _newAtlasTiles.Add(new(tiles[y / size * columns + x / size], 0, new(place.X + x, place.Y + y), Math.Min(size, width - x), Math.Min(size, height - y)));
                 }
             }
+        }
+        if (lostImage)
+        {
+            // A run kept before the tiles were made must look up its images again and retry the missing ones with tiles.
+            Generation++;
         }
         _waitingImages.Clear();
     }

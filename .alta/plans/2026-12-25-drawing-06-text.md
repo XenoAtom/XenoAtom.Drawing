@@ -300,7 +300,7 @@ Nothing helps a gray in the middle, whose background can be either.
 **Small sizes.** `GlyphFit` moves the heights of x and H to whole pixels, and flattens round letters to them. Then the tops of small letters are nearly as sharp as with FreeType light, and no width changes.
 
 - A glyph only changes if its outline has one of these heights and stands on the baseline. So Arabic, Devanagari, Japanese, Korean, Thai and Hebrew glyphs stay as they are, and in pictures from 11 to 14 pixels no script looks worse. `e`, `a` and `s` keep their openings, and accents stay apart, also in bold.
-- The fit is complete up to 14 pixels and fades out until 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less.
+- The fit is complete from 8 to 14 pixels and fades out until 4 and 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less. Without an end below, a page that is drawn very small would get too dark, because each letter would be at least a pixel high.
 
 ## Tests
 
