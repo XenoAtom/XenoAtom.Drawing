@@ -36,6 +36,9 @@ internal struct ShapeFormula
     /// <summary>Whether its sides are neither horizontal nor vertical.</summary>
     public bool IsTurned;
 
+    /// <summary>Gets whether a part of its edge is a curve.</summary>
+    public readonly bool HasCurves => Shape.RadiusX != Vector4.Zero;
+
     /// <summary>Creates the inside of a rounded rectangle.</summary>
     /// <param name="rect">The rectangle.</param>
     /// <param name="matrix">Moves it to pixels.</param>

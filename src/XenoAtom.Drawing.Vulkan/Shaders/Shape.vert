@@ -14,6 +14,9 @@ layout(push_constant) uniform Constants
     uint LastInstance; // The first instance of the draw call plus the last one, because opaque ones are drawn from the last to the first
 };
 
+// Whether a pixel of the target has several samples. The sides of a turned shape must be beyond all samples of the pixels that it touches.
+layout(constant_id = 2) const bool HasSamples = false;
+
 layout(location = 0) flat out vec4 OutColor;
 layout(location = 1) flat out uvec4 OutTile; // The kind, the data, the first edge, the shape or the place in the atlas, and whether the clip cuts pixels (1 bit) with the weight of the draw
 layout(location = 2) flat out ivec2 OutCorner;
@@ -36,7 +39,7 @@ void main()
         // The sides, and all pixels that they touch.
         Shape shape = Shapes[instance.First];
         mat2 toShape = mat2(shape.Matrix.xy, shape.Matrix.zw);
-        vec2 margin = vec2(length(shape.Matrix.xz), length(shape.Matrix.yw)) * 0.75;
+        vec2 margin = vec2(length(shape.Matrix.xz), length(shape.Matrix.yw)) * (HasSamples ? 1.5 : 0.75);
         position = vec2(shape.Origin) + inverse(toShape) * ((shape.HalfSize + margin) * vec2(vertex * 2 - 1) - shape.Offset);
     }
     else

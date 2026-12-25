@@ -25,7 +25,7 @@ Colors are multiplied by their alpha before they are interpolated, in the chosen
 
 ## Shapes that touch
 
-Two different shapes that share an edge leave a line of the background between them: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn with joined edges: `recorder.Layer` with an option that gives it a target with 8 or 16 samples, where each shape writes only the samples it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
+Two different shapes that share an edge leave a line of the background between them: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn with joined edges: `recorder.Layer` with `LayerOptions.JoinsEdges`. Each pixel has 16 samples there, and a shape writes only the ones it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
 
 ## Layers
 
@@ -54,7 +54,7 @@ using (recorder.Layer(0.5f)) { ... }
 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
 ```
 
-- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. Later steps add a filter, a filter for what is below, and joined edges.
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `JoinsEdges` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
 - **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
 - **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
 - **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
@@ -121,12 +121,13 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Gradients, with golden images of the reference and a comparison with Skia.
 - [x] Dithering of gradients against bands on targets with 8 bits.
 - [x] Clips by a path, with the case of the shared edge first as a test.
-- [ ] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
-- [ ] Groups with joined edges.
+- [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
+- [x] Groups with joined edges.
 - [ ] Blend modes and masks, each with half-covered edges.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
+- [ ] Joined edges with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
@@ -221,6 +222,87 @@ So the vertex shader decides. The version for each pixel was measured in more sc
 | Without a depth | 0.371 → 0.435 → 0.373 | 0.623 → 0.681 → 0.643 | 0.317 → 0.320 → 0.319 | 0.743 → 0.790 → 0.754 | 0.483 → 0.495 → 0.488 | 0.202 → 0.205 → 0.202 | 0.301 → 0.303 → 0.302 |
 
 What remains, most in `List`, comes from the better formula for two edges in one pixel. Clips without a grid have it too, and `List` has a rounded one.
+
+### Layers
+
+**Frames without layers do not pay on the GPU.** The time in ms, before and after the layers, as the fastest of 4 rounds in turns. `Dashboard` ran alone in 10 rounds, with the old version twice, because it varies the most: without a depth, its two old versions already are 0.378 and 0.373.
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page |
+| :--- | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, all changed | 0.482 → 0.474 | 0.307 → 0.308 | 0.609 → 0.609 | 0.935 → 0.936 | 0.502 → 0.502 | 0.172 → 0.171 | 0.270 → 0.265 |
+| Without a depth | 0.378 → 0.390 | 0.644 → 0.640 | 0.319 → 0.319 | 0.752 → 0.754 | 0.485 → 0.488 | 0.201 → 0.203 | 0.300 → 0.302 |
+
+**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, without layers in the code → with layers and joined edges, in a process of its own for each case, as the better of 2 rounds:
+
+| | Instructions without a profile | Cycles | Instructions with a profile | Cycles |
+| :--- | --: | --: | --: | --: |
+| Dashboard | +0.7 % | +0.4 % | +0.8 % | −0.6 % |
+| List | +0.8 % | −0.7 % | +0.9 % | −0.3 % |
+| Icons | +0.9 % | −2.9 % | −0.2 % | +1.8 % |
+| Map | +0.8 % | +1.3 % | +0.6 % | −0.3 % |
+| Moving shapes | +0.7 % | +4.1 % | +0.6 % | −0.8 % |
+| Board | +1.1 % | −0.2 % | +1.2 % | +0.7 % |
+
+Without a profile, the cycles of two rounds are within 1 %, with one within 2 %, except for one round of `Icons` that was 17 % slower. The 4 % of `Moving shapes` are 7 cycles for a shape. An earlier measurement of the same code had 0 and 3 % there.
+
+**The scenes with layers**, 3072 × 2048 pixels, the time of the GPU in ms with the number of passes:
+
+| | Fading rows | Small groups | Nested layers |
+| :--- | --: | --: | --: |
+| Passes | 2 | 2 | 5 |
+| With a depth, nothing changed | 0.528 | 0.511 | 1.044 |
+| With a depth, all changed | 0.480 | 0.494 | 1.007 |
+| Without a depth | 0.669 | 0.600 | 1.118 |
+
+**Against Skia**, a frame in which nothing changes, in ms until the GPU is done (a target without a depth in brackets):
+
+| | XenoAtom | Skia Ganesh | Skia Graphite, 4 samples |
+| :--- | --: | --: | --: |
+| Fading rows | 0.44 (0.53) | 4.79 | 4.95 |
+| Small groups | 0.51 (0.61) | 29.27 | 31.75 |
+| Nested layers | 1.10 (1.17) | 0.52 | 0.47 |
+
+Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia: each of their pixels goes through the shader for shapes, and a page has 16-bit floats with a depth. The step for large transparent areas has to look at this scene.
+
+**A page keeps its depth.** Without one, the three scenes are 8 to 15 % slower. A depth that is not stored is not faster than one that is, so XenoAtom.Graphics needs no change for it. The times with a depth in the target and everything changed, as the fastest of 3 rounds:
+
+| Depth of the pages | Fading rows | Small groups | Nested layers |
+| :--- | --: | --: | --: |
+| Stored | 0.467 | 0.490 | 1.004 |
+| Not stored | 0.469 | 0.487 | 1.004 |
+| None | 0.522 | 0.531 | 1.152 |
+
+**Memory:** a layer over 3840 × 2160 pixels needs 99 MB, 66 MB for the color and 33 MB for the depth. This is calculated, not measured.
+
+### Joined edges
+
+- **16 samples are 4 draws with 4 samples each.** The plan had a target with 8 or 16 samples, but Vulkan only guarantees 4 of them, and this Mac has no more. So the content is drawn four times, each time with other samples, and the average of each draw is added to the page of the layer. This gives the same picture on every device, and the target with samples needs 32 bytes for each pixel in place of 128.
+- **The samples are those of the tiles**, so a shape and a clip by a path decide at the same places. What is visible of a shape is larger by 1/1024 of a pixel, and what a clip hides is smaller. This is two steps of the coordinates in a tile, so the same edge cannot be rounded into a gap.
+- **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a fifth of a pixel away from the formula.
+- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which join at whole pixels. Their pixels count four times in the limit of a frame.
+- **Without a depth and without the atlas:** the atlas has a coverage for each pixel and no samples.
+- **A layer in such a layer** is a finished picture with a coverage. If a layer with joined edges is interrupted, because the ones in it need more pages than there are, the shapes before and after it do not join. This needs more than 4 pages for one depth.
+
+**What it costs**, for the map of plan 4 over 3072 × 2048 pixels, the time of the GPU in ms:
+
+| | Map | The same map with joined edges |
+| :--- | --: | --: |
+| Passes | 1 | 25 |
+| With a depth, nothing changed | 0.624 | 13.403 |
+| With a depth, all changed | 0.933 | 13.480 |
+| Without a depth | 0.754 | 13.411 |
+
+These are 2.1 ns for each pixel, 18 times as much as without a depth. It is no way to draw a whole window in each frame, and the docs say so. Four draws of the map would only take about 3 ms. Most of the rest must be memory: each of the four writes 32 bytes for each pixel, reads them again for the average, and adds this to 8 bytes. That is 2 GB for a frame, by calculation. A GPU that works in tiles could build the average before it writes anything, if XenoAtom.Graphics had a target for it in a pass and samples that are not stored. This would leave less than half of the memory traffic. It is not tried.
+
+**Frames without such layers do not pay.** The time in ms, before and after, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Fading rows |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.267 → 0.268 | 0.234 → 0.256 | 0.269 → 0.268 | 0.605 → 0.606 | 0.429 → 0.429 | 0.157 → 0.157 | 0.256 → 0.257 | 0.404 → 0.400 |
+| With a depth, all changed | 0.470 → 0.472 | 0.308 → 0.308 | 0.609 → 0.608 | 0.932 → 0.931 | 0.502 → 0.501 | 0.174 → 0.175 | 0.261 → 0.259 | 0.468 → 0.470 |
+| Without a depth | 0.367 → 0.371 | 0.640 → 0.640 | 0.320 → 0.318 | 0.755 → 0.754 | 0.485 → 0.488 | 0.202 → 0.203 | 0.299 → 0.302 | 0.480 → 0.484 |
+
+`List` without a change is no loss: this case takes 0.23 to 0.51 ms in both versions, and the measurement of the layers has the same spread.
 
 ## Not in this plan
 

@@ -40,7 +40,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 4. [Renderer, first slice](2026-12-25-drawing-04-renderer.md): recording, tiles, formula shapes, data that stays on the GPU. **It decides whether the architecture stands.**
 - [x] 5. [HarfBuzz binding](2026-12-25-drawing-05-harfbuzz.md) in XenoAtom.Interop.
 - [ ] 6. [Text](2026-12-25-drawing-06-text.md): fonts, shaping, paragraphs, glyph atlas, LCD text, color glyphs.
-- [ ] 7. [Images](2026-12-25-drawing-07-images.md): bitmaps, PNG and JPEG, sampling, mipmaps.
+- [x] 7. [Images](2026-12-25-drawing-07-images.md): bitmaps, PNG and JPEG, sampling, mipmaps.
 - [ ] 8. [Paints, clips, layers and effects](2026-12-25-drawing-08-paints.md).
 - [ ] 9. [CPU renderer](2026-12-25-drawing-09-cpu.md): the same pictures without a driver.
 - [ ] 10. [Ready to use](2026-12-25-drawing-10-ready.md): partial redraws, comparison with Skia, samples, documentation.

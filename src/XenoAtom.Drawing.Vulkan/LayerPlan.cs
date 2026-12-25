@@ -51,7 +51,11 @@ internal sealed class LayerPlan
     // How many times the pixels of the target all layers of a frame can have. Copies of a picture could draw the same ones again and again.
     private const int MaxTargetsPerFrame = 64;
 
-    private readonly LevelPages[] _levels = new LevelPages[MaxDepth + 1];
+    // How often the content of a layer with joined edges is drawn. Its pixels count so many times.
+    private const int DrawsWithSamples = LayerTargets.SamplesPerPixel / LayerTargets.SamplesPerDraw;
+
+    // For each depth the pages of normal layers, and then the ones with samples.
+    private readonly LevelPages[] _levels = new LevelPages[2 * (MaxDepth + 1)];
     private readonly List<LayerPage> _pages = [];
     private UnsafeList<Segment> _segments = new();
     private UnsafeList<Run> _runs = new();
@@ -67,11 +71,15 @@ internal sealed class LayerPlan
     // The segments from the first pass to the last one: a lower key comes first.
     private UnsafeList<(long Key, int Segment)> _order = new();
     private Size32 _pageSize;
+    private Size32 _pageSizeWithSamples;
     private long _pixelsLeft;
     private int _pageCount;
 
     /// <summary>Gets or sets how many pages there can be for layers of a depth, before the layers around them are interrupted. Tests have less.</summary>
     public int MaxPagesPerLevel { get; set; } = 4;
+
+    /// <summary>Gets or sets how large a layer with joined edges can be. The target with its samples needs 32 bytes for each pixel. Tests have less.</summary>
+    public Size32 MaxSizeWithSamples { get; set; } = new(2048, 1024);
 
     /// <summary>Gets whether a layer was drawn.</summary>
     public bool HasLayers => _segments.Count > 1;
@@ -98,6 +106,7 @@ internal sealed class LayerPlan
             _pages[_pageCount - 1].Target = null;
         }
         _pageSize = target;
+        _pageSizeWithSamples = new(Math.Min(target.Width, MaxSizeWithSamples.Width), Math.Min(target.Height, MaxSizeWithSamples.Height));
         _pixelsLeft = (long)target.Width * target.Height * MaxTargetsPerFrame;
         Open(null, 0);
     }
@@ -105,12 +114,13 @@ internal sealed class LayerPlan
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>
     /// <param name="draw">The number of draws until now.</param>
+    /// <param name="hasSamples">Whether it has joined edges. Then it is at most as large as <see cref="MaxSizeWithSamples"/>.</param>
     /// <param name="page">Where it goes.</param>
     /// <param name="place">The upper left corner of its place there.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
-    public bool TryBeginLayer(Size32 size, int draw, out LayerPage page, out Point32 place)
+    public bool TryBeginLayer(Size32 size, int draw, bool hasSamples, out LayerPage page, out Point32 place)
     {
-        var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
+        var (level, pixels) = (_open.Count, (long)size.Width * size.Height * (hasSamples ? DrawsWithSamples : 1));
         if (level > MaxDepth || pixels > _pixelsLeft)
         {
             (page, place) = (null!, default);
@@ -118,18 +128,19 @@ internal sealed class LayerPlan
         }
         _pixelsLeft -= pixels;
 
-        ref var pages = ref _levels[level];
-        if (!TryFindPlace(pages.Last, size, out page, out place))
+        ref var pages = ref _levels[2 * level + (hasSamples ? 1 : 0)];
+        var maxSize = hasSamples ? _pageSizeWithSamples : _pageSize;
+        if (!TryFindPlace(pages.Last, size, maxSize, out page, out place))
         {
-            if (pages.Count == MaxPagesPerLevel)
+            if (pages.Count == (hasSamples ? GetMaxPagesWithSamples() : MaxPagesPerLevel))
             {
                 // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones.
                 Interrupt(level - 1, draw);
-                Array.Clear(_levels, level, _levels.Length - level);
+                Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
             }
-            page = AddPage(pages.Last);
+            page = AddPage(pages.Last, hasSamples);
             pages = new() { Last = page, Count = pages.Count + 1 };
-            page.TryAdd(size, _pageSize, out place);
+            page.TryAdd(size, maxSize, out place);
         }
         Open(page, draw);
         return true;
@@ -168,11 +179,15 @@ internal sealed class LayerPlan
         AddRanges(drawCount);
     }
 
-    private bool TryFindPlace(LayerPage? last, Size32 size, out LayerPage page, out Point32 place)
+    // These pages are smaller, so there can be more of them for the same number of pixels.
+    private int GetMaxPagesWithSamples()
+        => MaxPagesPerLevel * ((_pageSize.Width - 1) / _pageSizeWithSamples.Width + 1) * ((_pageSize.Height - 1) / _pageSizeWithSamples.Height + 1);
+
+    private static bool TryFindPlace(LayerPage? last, Size32 size, Size32 maxSize, out LayerPage page, out Point32 place)
     {
         for (var candidate = last; candidate is not null; candidate = candidate.Previous)
         {
-            if (candidate.TryAdd(size, _pageSize, out place))
+            if (candidate.TryAdd(size, maxSize, out place))
             {
                 page = candidate;
                 return true;
@@ -182,14 +197,14 @@ internal sealed class LayerPlan
         return false;
     }
 
-    private LayerPage AddPage(LayerPage? previous)
+    private LayerPage AddPage(LayerPage? previous, bool hasSamples)
     {
         if (_pageCount == _pages.Count)
         {
             _pages.Add(new() { Index = _pageCount });
         }
         var page = _pages[_pageCount++];
-        page.Clear(previous);
+        page.Clear(previous, hasSamples);
         return page;
     }
 
