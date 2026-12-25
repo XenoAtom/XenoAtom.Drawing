@@ -76,6 +76,7 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 
 - A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
 - Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
+- A layer with [joined edges](layers.md#shapes-that-share-an-edge) is drawn in parts of at most 2048 × 1024 pixels into a texture with 4 samples for each pixel, one part after the other. All of them share this texture, which needs up to 64 MB. Each part is drawn 4 times with other samples, because some devices have no more than 4 for a pixel, and changes the target 8 times.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
 
 ## Recordings
@@ -160,7 +161,7 @@ An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The cove
 - Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
 - Where the edge of a shape and the edge of a clip meet in one pixel, 16 samples say how much of the one is in the other. Their mean error is 0.02, and the largest 0.13. A clip that is a straight rectangle is exact, and so is a shape in a clip with the same path and matrix.
 
-Two shapes that share an edge are blended one after the other, as in every renderer that does not keep samples: a little of the background shines through between them. Draw one shape a little below the other, or put both into one path.
+Two shapes that share an edge are blended one after the other, as in every renderer that does not keep samples: a little of the background shines through between them. Draw one shape a little below the other, put both into one path, or into a [layer that joins its edges](layers.md#shapes-that-share-an-edge).
 
 ## Limits
 
@@ -170,7 +171,7 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips that are not straight rectangles is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely inside of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A clip by a path needs 8 bytes for each square of 16 × 16 pixels in its bounds, also for the empty ones. If all new ones of a frame need more than 32 MB, what is in the last ones is not drawn in this frame.
-- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. What is deeper or beyond that is not drawn.
+- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. The pixels of a layer with joined edges count four times. What is deeper or beyond that is not drawn.
 - A frame has at most as many gradients, images and layers as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. The frame ends with the last one that fits.
 - A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.
 - An image is not drawn if the GPU has no memory for it, and neither is a layer. The rest of the frame is there, and the next frame tries again.

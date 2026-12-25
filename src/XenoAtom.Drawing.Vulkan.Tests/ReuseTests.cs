@@ -276,6 +276,11 @@ public sealed class ReuseTests
                         recorder.Fill(s_paths[i], Colors.Blue, matrix);
                     }
                 }
+                using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+                {
+                    recorder.Fill(s_paths[3], gradient, matrix);
+                    recorder.FillEllipse(new(10, 10, 50, 50), Colors.Teal, matrix);
+                }
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, recorder, default);
                 commands.End();

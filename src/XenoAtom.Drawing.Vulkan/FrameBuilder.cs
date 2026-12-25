@@ -233,7 +233,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 : ShapeFormula.TryCreate(rect, content.GetStroke(command.Stroke), transform, out formula);
         }
 
-        if (isFormula)
+        // The same curve in a path is several lines, and a formula does not join with these.
+        if (isFormula && !(_joinsEdges && formula.HasCurves))
         {
             AddFormula(formula, content, command, transform, clip);
         }
@@ -445,10 +446,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             return;
         }
 
-        // The atlas only has whole pixels.
+        // The atlas only has whole pixels, and no samples.
         var visible = _clips[clip].Pixels;
         var region = tiles.Region.Offset(item.Place);
-        var instances = _cache.GetInstances(ref tiles, canUseAtlas: _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
+        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_joinsEdges && _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
         var result = Instances.AsSpan()[count..];

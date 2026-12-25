@@ -16,6 +16,8 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(1, default(LayerOptions).Opacity);
         Assert.AreEqual(1, new LayerOptions().Opacity);
         Assert.AreEqual(0, new LayerOptions { Opacity = 0 }.Opacity);
+        Assert.IsFalse(default(LayerOptions).JoinsEdges);
+        Assert.AreEqual(1, new LayerOptions { JoinsEdges = true }.Opacity);
     }
 
     [TestMethod]
@@ -69,6 +71,33 @@ public sealed class LayerRecordingTests
         Assert.AreEqual("Rect, Rect, Rect", GetKinds(recorder.Content));
         Assert.AreEqual(new RectF64(10, 20, 60, 60), recorder.Bounds);
         Assert.AreEqual(1, recorder.Content.Commands[2].Clip);
+    }
+
+    [TestMethod]
+    public void ALayerWithJoinedEdges_IsRecorded()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { JoinsEdges = true, Opacity = 2 }))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+            Assert.IsTrue(recorder.Content.GetLayer(recorder.Content.Commands[0]).JoinsEdges);
+        }
+        using (recorder.Layer(0.5f))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+
+        // A single shape has no other one to join.
+        using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        var content = recorder.Finish().Content;
+        Assert.AreEqual("Layer, Layer, Rect", GetKinds(content));
+        Assert.AreEqual((1f, true), (content.Commands[0].Opacity, content.GetLayer(content.Commands[0]).JoinsEdges));
+        Assert.IsFalse(content.GetLayer(content.Commands[1]).JoinsEdges);
     }
 
     [TestMethod]
@@ -402,6 +431,13 @@ public sealed class LayerRecordingTests
         }
         Assert.AreEqual(new RectF64(0, 0, 150, 150), recorder.Bounds);
         Assert.AreEqual("Layer", GetKinds(recorder.Content));
+
+        using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+        {
+            recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(70, 0), new(30, 100), new(0, 100)).Build(), Colors.Teal);
+            recorder.Fill(new PathBuilder().AddPolygon(new(70, 0), new(100, 0), new(100, 100), new(30, 100)).Build(), Colors.Orange);
+        }
+        Assert.AreEqual("Layer, Layer", GetKinds(recorder.Content));
     }
 
     private static string GetKinds(PictureContent content) => string.Join(", ", content.Commands.ToArray().Select(command => command.Kind));

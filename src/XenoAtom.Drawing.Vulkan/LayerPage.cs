@@ -25,6 +25,11 @@ internal sealed class LayerPage : TexturePage
     /// <summary>The page before this one for layers that are as deep, or null.</summary>
     public LayerPage? Previous;
 
+    /// <summary>
+    /// Whether its layers have joined edges. Then they are drawn into <see cref="LayerTargets.Samples"/>, and the page gets the average of the samples.
+    /// </summary>
+    public bool HasSamples;
+
     /// <summary>The first pass that draws into it, or -1 for none.</summary>
     public int FirstPass;
 
@@ -41,11 +46,12 @@ internal sealed class LayerPage : TexturePage
     public override BindableResource Resource => Target!.Texture;
 
     /// <summary>Starts with an empty page.</summary>
-    public void Clear(LayerPage? previous)
+    public void Clear(LayerPage? previous, bool hasSamples)
     {
         _shelves.Clear();
         Size = default;
         Previous = previous;
+        HasSamples = hasSamples;
         (FirstPass, LastPass) = (-1, -1);
     }
 
