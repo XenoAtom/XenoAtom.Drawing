@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>Reads the segments of one contour of a path, in the space of its stroke.</summary>
@@ -71,6 +73,7 @@ internal ref struct StrokeSegments
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly PointF64 GetPoint(int offset) => _matrix.Transform(_points[_pointIndex + offset]);
 }
 

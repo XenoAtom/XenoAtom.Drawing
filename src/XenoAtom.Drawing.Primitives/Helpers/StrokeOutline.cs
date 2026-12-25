@@ -29,6 +29,11 @@ namespace XenoAtom.Drawing.Helpers;
 /// where somebody sees it. A closed contour starts in the middle of such a part. That one is left out at first, and is the last one in a second
 /// round.
 /// </para>
+/// <para>
+/// What most segments need is always inlined, because NativeAOT has no profile that tells it, and that of the JIT can be wrong: lines and
+/// curves share these methods, and after many lines, it takes the calls for curves for rare ones. Curves were up to 60 % slower then.
+/// <see cref="AddPiece"/> stays a call: inlined, it makes 4 KB more code, and nothing is faster.
+/// </para>
 /// </remarks>
 internal partial struct StrokeOutline
 {
@@ -347,6 +352,7 @@ internal partial struct StrokeOutline
     /// <summary>Adds a line, except if it is too short to have a direction.</summary>
     /// <param name="end">Where it ends.</param>
     /// <param name="isPart">Whether it is a part of a longer line, whose direction is known.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void AddLine(PointF64 end, bool isPart)
     {
         var chord = end - _end;
@@ -409,6 +415,7 @@ internal partial struct StrokeOutline
 
     // ---- The pieces ----
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void StartSegment(SizeF64 tangent, bool isLine)
     {
         if (!_hasRib)
@@ -442,6 +449,7 @@ internal partial struct StrokeOutline
 
     // Whether a direction is so near to the last one that the same rib is good for both. A thin stroke does not show a large angle either, but
     // the piece that follows needs a rib that crosses it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly bool IsSmooth(SizeF64 tangent)
     {
         var turn = Math.Abs(SizeF64.Cross(_tangent, tangent));
@@ -449,6 +457,7 @@ internal partial struct StrokeOutline
     }
 
     // The outer side of a join. Returns whether the first point of the next segment is there too: a miter between two lines needs only one point.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool AddOuterJoin(SizeF64 tangent, bool isLine)
     {
         EndBend();
@@ -590,13 +599,20 @@ internal partial struct StrokeOutline
         _isLine = isLine && turn == 0;
     }
 
-    // The last rib of a bend is reached: go back along the ends of the ribs, and again through the crossings.
+    // The last rib of a bend is reached, if there is a bend.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void EndBend()
     {
-        if (_bendSide == 0)
+        if (_bendSide != 0)
         {
-            return;
+            TurnBend();
         }
+    }
+
+    // Goes back along the ends of the ribs, and again through the crossings.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void TurnBend()
+    {
         ref var side = ref GetSide(_bendSide);
         if (side.Peek() != _crossing)
         {
@@ -612,6 +628,7 @@ internal partial struct StrokeOutline
 
     // Finds where the inner edges of two pieces meet. Going there directly, and not through the middle of the rib, takes away the part that
     // both pieces cover. It must not take away more, so each piece only gives the half that is nearer to the join.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly bool TryGetInnerCorner(ref UnsafeList<PointF64> side, SizeF64 startTangent, SizeF64 nextChord, SizeF64 nextTangent, int nextCrossedSide, out PointF64 corner)
     {
         corner = default;
@@ -664,8 +681,6 @@ internal partial struct StrokeOutline
         }
     }
 
-    // The compiler has to be told for these two. Lines and curves share the methods that call them, and after many lines, it takes the calls for
-    // curves for rare ones and does not inline them. Curves were up to 60 % slower then.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly SizeF64 GetNormal(SizeF64 tangent) => new(tangent.Height * _radius, -tangent.Width * _radius);
 
