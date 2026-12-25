@@ -35,17 +35,13 @@ There is no current color, no current matrix, and nothing to save and to restore
 
 ## Text
 
-`DrawGlyphs` draws a [`GlyphRun`](glyphs.md): the glyphs of a font at their places. `XenoAtom.Drawing.Text` makes them from a string, and [its page](text.md) shows how.
+`XenoAtom.Drawing.Text` makes a `TextLayout` from a string, and [its page](text.md) shows how. It draws itself to a recorder:
 
 ```csharp
-foreach (var run in layout.Runs)
-{
-    if (run.Glyphs is { } glyphs)
-    {
-        recorder.DrawGlyphs(glyphs, run.Style.Color, Matrix3x2F64.CreateTranslation(20, 40));
-    }
-}
+layout.Draw(recorder, new PointF64(20, 40));
 ```
+
+`DrawGlyphs` draws one [`GlyphRun`](glyphs.md) of it, or of your own: the glyphs of a font at their places. It takes any paint.
 
 - A gradient or an image goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.

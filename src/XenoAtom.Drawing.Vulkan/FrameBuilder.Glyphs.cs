@@ -27,6 +27,7 @@ internal sealed partial class FrameBuilder
     private readonly int[] _seenRuns = new int[1 << 12];
     private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
     private int _keptGlyphs;
+    private uint _textWeight;
 
     private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
@@ -88,7 +89,7 @@ internal sealed partial class FrameBuilder
                 && images.Count <= _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
             {
                 _commandsLeft -= run.Count;
-                Draws.Add(new(color, bounds.TopLeft, clip));
+                Draws.Add(new(color, bounds.TopLeft, clip, _textWeight));
                 var count = Instances.Count;
                 Instances.UnsafeSetCount(count + images.Count);
                 GpuInstance.PlaceAll(images.Instances, Instances.AsSpan()[count..], 0, Draws.Count - 1);
@@ -134,7 +135,7 @@ internal sealed partial class FrameBuilder
             if (draw < 0)
             {
                 draw = Draws.Count;
-                Draws.Add(new(color, first + origin, clip));
+                Draws.Add(new(color, first + origin, clip, _textWeight));
             }
             Instances.Add(GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, draw));
         }
@@ -240,7 +241,7 @@ internal sealed partial class FrameBuilder
         ref readonly var cached = ref _cache[index];
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
-        Draws.Add(new(color, isReady ? cached.Origin + place : default, clip));
+        Draws.Add(new(color, isReady ? cached.Origin + place : default, clip, _textWeight));
         var tiles = new WaitingTiles { Index = index, Place = place, IsOpaque = isOpaque, Clip = clip, Draw = Draws.Count - 1, InstanceCount = Instances.Count };
         if (isReady)
         {

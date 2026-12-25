@@ -15,6 +15,7 @@ layout(location = 0) out vec4 OutColor;
 
 #include "TileCoverage.glsl"
 #include "Paint.glsl"
+#include "TextWeight.glsl"
 
 // The share of a pixel where a linear function is negative. It has this value in the middle and this gradient.
 float GetHalfPlane(float value, vec2 gradient)
@@ -122,7 +123,7 @@ void main()
     vec2 pixel = floor(gl_FragCoord.xy);
     Box box = Box(pixel, vec2(1), vec2(1));
     float share = 1;
-    if (InTile.w != 0)
+    if ((InTile.w & 1u) != 0)
     {
         vec2 end = clamp(InClip.zw, pixel, pixel + 1);
         box.Corner = clamp(InClip.xy, pixel, pixel + 1);
@@ -137,7 +138,7 @@ void main()
 
     uint kind = InTile.x;
     Box tileBox = Box(box.Corner - vec2(InCorner), box.Size, box.Scale);
-    float coverage = 1;
+    float coverage = 1, coverageOfByte = 1;
     if (kind == KindEdges)
     {
         coverage = GetCoverageOfEdges(InTile.y, InTile.z, tileBox);
@@ -148,13 +149,24 @@ void main()
     }
     else if (kind == KindAtlas)
     {
-        share *= texelFetch(Atlas, ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner, 0).r;
+        coverageOfByte = texelFetch(Atlas, ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner, 0).r;
     }
     else if (kind == KindCoverage)
     {
-        // A byte has no mask. Multiply it by the intersection of the clips, not by each clip separately.
-        share *= GetCoverageOfBytes(InTile.z, uvec2(pixel) - InCorner);
+        coverageOfByte = GetCoverageOfBytes(InTile.z, uvec2(pixel) - InCorner);
     }
+
+    vec4 color = GetColor(InColor);
+    uint weight = InTile.w >> 1;
+    if (weight != 0)
+    {
+        // Before the clips: where one cuts a glyph is no edge of the glyph.
+        coverage = GetWeightedCoverage(coverage, color, weight / 255.0);
+        coverageOfByte = GetWeightedCoverage(coverageOfByte, color, weight / 255.0);
+    }
+
+    // A byte has no mask. Multiply it by the intersection of the clips, not by each clip separately.
+    share *= coverageOfByte;
 
     // The clips that are formulas. Where one cuts a pixel that is only partly covered, the samples say what is left of both.
     uint mask = 0xFFFFu;
@@ -193,5 +205,5 @@ void main()
             coverage *= visible;
         }
     }
-    OutColor = GetColor(InColor) * (coverage * share);
+    OutColor = color * (coverage * share);
 }

@@ -9,6 +9,7 @@ public readonly struct RenderOptions
 {
     private readonly bool _hasTransform;
     private readonly Matrix3x2F64 _transform;
+    private readonly double _missingTextWeight;
 
     /// <summary>Gets the options without a change.</summary>
     public static RenderOptions Default => default;
@@ -29,6 +30,25 @@ public readonly struct RenderOptions
 
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
+
+    /// <summary>
+    /// Gets how much the weight of glyphs is corrected where linear light is mixed, from 0 for not at all to 1, the default. Without it, dark text
+    /// is thinner than with <see cref="BlendSpace.EncodedSrgb"/>, which most programs use, and bright text is bolder. With 1, black text on white
+    /// and white text on black have the same weight there. Paths have no correction, also when their shape is that of a text.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not from 0 to 1.</exception>
+    public double TextWeightCorrection
+    {
+        get => 1 - _missingTextWeight;
+        init
+        {
+            if (!(value is >= 0 and <= 1))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The correction must be from 0 to 1.");
+            }
+            _missingTextWeight = 1 - value;
+        }
+    }
 
     /// <summary>
     /// Gets whether the picture is first drawn into a target of the renderer with 16-bit floats, if the framebuffer has none, and converted

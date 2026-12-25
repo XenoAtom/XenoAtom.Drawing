@@ -1,6 +1,6 @@
 # Text
 
-`XenoAtom.Drawing.Text` goes from a string to glyphs with their places, and measures text. It draws nothing and needs no renderer. Its types are in the namespace `XenoAtom.Drawing.Text`.
+`XenoAtom.Drawing.Text` goes from a string to glyphs with their places, and measures text. It needs no renderer. Its types are in the namespace `XenoAtom.Drawing.Text`.
 
 The package is in development.
 
@@ -17,22 +17,22 @@ TextLayout layout = builder
 var size = new SizeF64(layout.Width, layout.Height);
 ```
 
-A layout has all that is needed to draw it. Its places start at the top left corner of the text. With a [`PictureRecorder`](drawing.md) of `XenoAtom.Drawing`:
+A layout is drawn with one call, here to a [`PictureRecorder`](drawing.md) of `XenoAtom.Drawing`. The point is the top left corner of the text:
 
 ```csharp
-var place = Matrix3x2F64.CreateTranslation(20, 40);
-foreach (var run in layout.Runs)
-{
-    if (run.Glyphs is { } glyphs)
-    {
-        recorder.DrawGlyphs(glyphs, run.Style.Color, place);
-    }
-}
-foreach (var decoration in layout.Decorations)
-{
-    recorder.FillRect(decoration.Bounds, decoration.Color, place);
-}
+layout.Draw(recorder, new PointF64(20, 40));
 ```
+
+**A text that scrolls** stays sharp if it moves by whole pixels of the screen. So round its place, here for a renderer that scales by `scaleOfTheScreen`:
+
+```csharp
+double y = Math.Round((40 - scroll) * scaleOfTheScreen) / scaleOfTheScreen;
+layout.Draw(recorder, new PointF64(20, y));
+```
+
+Without this, the lines jump by a pixel, each at another moment, because a renderer can round the place of each glyph. Move everything that scrolls together by the same rounded number, and draw the same `TextLayout` object again: then a frame needs nothing new.
+
+Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.Boxes` has their places. To draw to something else than a recorder, implement `ITextTarget`. To choose the paints yourself, such as a gradient, draw the glyphs of `TextLayout.Runs` one by one.
 
 It also answers the questions of an editor:
 

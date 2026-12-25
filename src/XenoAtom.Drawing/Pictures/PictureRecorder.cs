@@ -34,7 +34,7 @@ namespace XenoAtom.Drawing;
 /// Picture picture = recorder.Finish();
 /// </code>
 /// </example>
-public sealed class PictureRecorder
+public sealed class PictureRecorder : ITextTarget
 {
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
@@ -363,6 +363,10 @@ public sealed class PictureRecorder
         // The size of a rectangle with finite edges can be infinite.
         static bool IsUsable(RectF64 rect) => !rect.IsEmpty && rect.IsFinite && rect.Size.IsFinite;
     }
+
+    void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);
+
+    void ITextTarget.FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => FillRect(rect, color, transform);
 
     /// <summary>Draws another picture.</summary>
     /// <param name="picture">The picture.</param>

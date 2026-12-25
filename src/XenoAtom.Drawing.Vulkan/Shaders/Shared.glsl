@@ -34,7 +34,7 @@ struct Draw
     vec4 Color;   // Multiplied by its alpha. If the alpha is negative, the index of a paint and the opacity: (index, 0, 0, -opacity)
     ivec2 Origin; // In pixels
     uint Clip;
-    uint Reserved;
+    uint Weight;  // For glyphs, how much their weight is corrected, from 0 to 255
 };
 
 struct Clip

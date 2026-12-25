@@ -4,6 +4,7 @@
 
 - A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It never changes.
 - Its `GlyphSource` gives the shape of each glyph: a font with its axes and a palette, without a size.
+- An `ITextTarget` is what a whole text is drawn to: runs and rectangles, each with a color and a matrix.
 
 ```csharp
 // A font whose glyphs are icons, drawn in a square of 24 with the origin at its top left corner.

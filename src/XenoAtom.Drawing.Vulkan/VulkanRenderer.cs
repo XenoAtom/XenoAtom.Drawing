@@ -246,25 +246,25 @@ public sealed class VulkanRenderer : IDisposable
         _images.BeginFrame();
         MakeRoomForEdges();
         MakeRoomInAtlas();
-        Build(content, options.Transform, hasDepth: maxDraws > 0);
+        Build(content, options, hasDepth: maxDraws > 0);
         if (_frame.Draws.Count > maxDraws && maxDraws > 0)
         {
             // Two draws would have the same depth.
             depthScale = 0;
-            Build(content, options.Transform, hasDepth: false);
+            Build(content, options, hasDepth: false);
         }
         if (_cache.EdgeCount + (long)_cache.NewEdges.Length > _maxEdges)
         {
             // All others must leave.
             ForgetTiles();
-            Build(content, options.Transform, hasDepth: depthScale > 0);
+            Build(content, options, hasDepth: depthScale > 0);
         }
         _images.EndFrame();
         _imageStore.Upload(_images);
         if (_images.HasFailedImages)
         {
             // There is no memory for some, so the frame is drawn without them.
-            Build(content, options.Transform, hasDepth: depthScale > 0);
+            Build(content, options, hasDepth: depthScale > 0);
         }
         _frame.CompleteImages();
         ThrowIfTargetIsAnImage(framebuffer);
@@ -288,7 +288,8 @@ public sealed class VulkanRenderer : IDisposable
         }
         _hasFailed = false;
 
-        void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth) => _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped);
+        void Build(in PictureContent content, in RenderOptions options, bool hasDepth)
+            => _frame.Build(content, options.Transform, view, hasDepth, plan.IsEncoded, plan.IsClipped, options.TextWeightCorrection);
     }
 
     private void ThrowIfTargetIsAnImage(Framebuffer framebuffer)

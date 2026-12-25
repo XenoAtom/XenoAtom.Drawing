@@ -1,10 +1,11 @@
 using System.Runtime.CompilerServices;
 using SkiaSharp;
+using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Benchmarks.Scenes;
 
 /// <summary>Draws a scene with Skia. The paths are converted once, and then belong to Skia too.</summary>
-internal sealed class SkiaCanvas : SceneCanvas
+internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
 {
     private readonly ConditionalWeakTable<GeometryPath, SKPath> _paths = [];
     private readonly ConditionalWeakTable<GlyphRun, SKTextBlob> _texts = [];
@@ -12,6 +13,7 @@ internal sealed class SkiaCanvas : SceneCanvas
     private readonly SKPaint _stroke = new() { IsAntialias = true, IsStroke = true };
     private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
     private SKMatrix _root = SKMatrix.Identity;
+    private SceneFont? _font;
 
     public SKCanvas Canvas { get; private set; } = null!;
 
@@ -74,13 +76,21 @@ internal sealed class SkiaCanvas : SceneCanvas
         Canvas.DrawPath(GetPath(path), _roundStroke);
     }
 
-    public override void DrawGlyphs(GlyphRun glyphs, SceneFont font, in SceneColor color, in Matrix3x2F64 matrix)
+    public override void DrawText(TextLayout layout, SceneFont font, in Matrix3x2F64 matrix)
     {
-        SetMatrix(matrix);
-        _fill.Color = color.Skia;
+        _font = font;
+        layout.Draw(this, matrix);
+    }
+
+    void ITextTarget.FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => FillRect(rect, (ColorRgba8)color, transform);
+
+    void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform)
+    {
+        SetMatrix(transform);
+        _fill.Color = new SceneColor((ColorRgba8)color).Skia;
         if (!_texts.TryGetValue(glyphs, out var text))
         {
-            using var skiaFont = new SKFont(font.Skia, (float)glyphs.Size) { Subpixel = true, Hinting = SKFontHinting.None, Edging = SKFontEdging.Antialias, LinearMetrics = true, BaselineSnap = false };
+            using var skiaFont = new SKFont(_font!.Skia, (float)glyphs.Size) { Subpixel = true, Hinting = SKFontHinting.None, Edging = SKFontEdging.Antialias, LinearMetrics = true, BaselineSnap = false };
             using var builder = new SKTextBlobBuilder();
             var buffer = builder.AllocatePositionedRun(skiaFont, glyphs.Count);
             for (var i = 0; i < glyphs.Count; i++)

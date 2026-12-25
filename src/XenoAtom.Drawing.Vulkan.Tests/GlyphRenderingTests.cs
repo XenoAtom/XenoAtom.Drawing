@@ -17,6 +17,9 @@ public sealed class GlyphRenderingTests
 
     private static readonly Rect32 s_view = new(0, 0, Width, Height);
 
+    // TextWeightTests has the correction.
+    private static readonly RenderOptions s_exact = new() { TextWeightCorrection = 0 };
+
     private static readonly (string Font, string Text)[] s_texts =
     [
         (TestFonts.NotoSans, "Hamburgefonstiv 0123456789 (@&%)"),
@@ -91,7 +94,7 @@ public sealed class GlyphRenderingTests
         var gradient = new LinearGradient(new(0, 0), new(120, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, gradient, matrix);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
         var expected = DrawReference([(run, Colors.White, matrix)]);
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -113,7 +116,7 @@ public sealed class GlyphRenderingTests
         var expected = DrawReference([(run, Colors.White, matrix)]);
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
             for (var i = 0; i < pixels.Length; i++)
             {
                 var color = Math.Clamp((int)Math.Floor((i % Width + 0.5 - 3) / 1.5 / 30), 0, 3) switch
@@ -144,7 +147,7 @@ public sealed class GlyphRenderingTests
 
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
             CheckPixels(DrawCutReference(run, matrix, clip), pixels, $"Frame {frame}");
         }
     }
@@ -165,7 +168,7 @@ public sealed class GlyphRenderingTests
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, Colors.White);
             recorder.DrawGlyphs(run, Colors.White, new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()));
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
             Assert.IsTrue(pixels.All(pixel => pixel.X is >= 0 and <= 1), $"Source {i}");
         }
 
@@ -182,7 +185,7 @@ public sealed class GlyphRenderingTests
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(new GlyphRun(new WrongSource(new(0, 0, 1, 1), null), 20, [0], [new(50, 50)]), Colors.White);
         target.Commands.Begin();
-        Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, s_exact));
         target.Commands.End();
         Check(target, renderer, [(run, Colors.White, Matrix3x2F64.Identity)], "After");
     }
@@ -209,7 +212,7 @@ public sealed class GlyphRenderingTests
             recorder.DrawGlyphs(new GlyphRun(source, 20, [0], [new(50, 50)]), Colors.White);
             for (var frame = 0; frame < 3; frame++)
             {
-                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
             }
             return new(source);
         }
@@ -231,7 +234,7 @@ public sealed class GlyphRenderingTests
         {
             recorder.DrawGlyphs(run, color, matrix);
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
         var expected = DrawReference(runs);
         var hasOverlaps = !expected.SequenceEqual(DrawReference(runs, FillRule.EvenOdd));
         CheckPixels(expected, pixels, message, hasOverlaps);

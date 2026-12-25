@@ -60,6 +60,34 @@ public sealed class TextLayout
 
     internal TextRun[] RunArray { get; init; } = [];
 
+    /// <summary>Draws the text with its lines below and through it.</summary>
+    /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
+    /// <param name="position">The place of the top left corner of the layout.</param>
+    /// <remarks>Inline boxes are not drawn: <see cref="Boxes"/> says where they are.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+    public void Draw(ITextTarget target, PointF64 position) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y));
+
+    /// <summary>Draws the text with its lines below and through it.</summary>
+    /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
+    /// <param name="transform">The matrix from the space of the layout to the one of the target.</param>
+    /// <remarks>Inline boxes are not drawn: <see cref="Boxes"/> says where they are.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+    public void Draw(ITextTarget target, in Matrix3x2F64 transform)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        foreach (ref readonly var run in Runs)
+        {
+            if (run.Glyphs is { } glyphs)
+            {
+                target.DrawGlyphs(glyphs, run.Style.Color, transform);
+            }
+        }
+        foreach (ref readonly var line in Decorations)
+        {
+            target.FillRect(line.Bounds, line.Color, transform);
+        }
+    }
+
     /// <summary>Finds what is at a point.</summary>
     /// <param name="point">The point. Outside of the text, the nearest line and the nearest character in it are taken.</param>
     /// <returns>The place for a caret, and the character.</returns>
