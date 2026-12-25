@@ -246,9 +246,9 @@ Left out of it:
 
 - [x] Drawing of a `GlyphRun` in `PictureRecorder`, with the rules for a renderer in `doc/glyphs.md`.
 - [x] The atlas: coverage of glyphs, filled by the GPU with the shader of the tiles. The key of an entry is everything that changes its pixels: the `GlyphSource` by its reference, held weakly, the matrix with the size of the run and without its translation, the position between pixels, the mode (gray, LCD). Four horizontal positions, and one vertical position for text that stands still; decide with pictures of slow scrolling and zooming what happens in motion. Large glyphs, and glyphs with a rotation that changes, are tiles. The atlas has a budget and gives back what is not used. A clip that cuts a glyph uses its edges, as plan 4 has it.
-- [ ] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage in the shader brings back most of the weight that people know. It is an approximation: the right value depends on the background too, which the shader does not know. To match encoded blending, half-covered black needs a coverage of 0.786 on white, but 0.641 on dark gray. So choose the background for which it is calibrated, and say it in the docs. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the width of stems, the contrast and the darkness of a page with encoded blending, for black on white, white on black and gray. Keep the strength as an option, with 0 for none.
-- [ ] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. The first output is the color times its three coverages, the second one the three coverages; the factors are `One` and `InverseSource1Color`, and the alpha of the target stays 1. It is only right when these pixels reach the screen as they are, over something opaque. So it falls back to grayscale by itself: in any layer that is moved by a part of a pixel, scaled, filtered or transparent, over a target without opaque content, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
-- [ ] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
+- [x] **Weight in linear light.** Black text gets thinner and white text bolder than with encoded blending, which users see as wrong. A correction of the coverage in the shader brings back most of the weight that people know. It is an approximation: the right value depends on the background too, which the shader does not know. To match encoded blending, half-covered black needs a coverage of 0.786 on white, but 0.641 on dark gray. So choose the background for which it is calibrated, and say it in the docs. Look at `EnhanceContrast` and the gamma ratios of DirectWrite (in Windows Terminal), and at the mask gamma of Skia. Compare the width of stems, the contrast and the darkness of a page with encoded blending, for black on white, white on black and gray. Keep the strength as an option, with 0 for none.
+- [x] **LCD text.** Coverage per channel from three times the horizontal samples, the filter of FreeType or DirectWrite, blending with two sources. Orders RGB and BGR. The first output is the color times its three coverages, the second one the three coverages; the factors are `One` and `InverseSource1Color`, and the alpha of the target stays 1. It is only right when these pixels reach the screen as they are, over something opaque. So it falls back to grayscale by itself: in any layer that is moved by a part of a pixel, scaled, filtered or transparent, over a target without opaque content, with rotation, or without the feature of the device. The caller says what the screen is; the default is grayscale.
+- [x] **Small sizes.** Compare 11 to 14 pixels at 100 % with FreeType and with the text of the system, in pictures. When horizontal stems are visibly blurred, add an automatic vertical fit: baseline, x-height and cap height on whole pixels.
 - [ ] Color glyphs, when plans 7 and 8 are merged: the paintings of `TryPaint`, recorded once as pictures.
 - [ ] The scene of a text editor and of a page of text join the scenes of plan 4, with the comparison with Skia.
 - [ ] **Bands of edges**, after these scenes. The CPU sorts the edges of a tile into four bands of rows, and a pixel only reads the ones of its band, in tiles with many edges. Plan 4 measured why: in `Dashboard`, where all changed, the edges take 0.21 of 0.57 ms, and Skia with 4 samples needs 0.33 ms for the whole frame. Keep them only if both `Dashboard` and a scene of text gain, and none of the others loses.
@@ -266,7 +266,7 @@ Left out of it:
 | Quarters along the line, whole pixels across it | 100 % | 26 % |
 | Quarters in both directions | 25 % | 26 % |
 
-Zooming looks nearly as without rounding. In a text that scrolls by parts of a pixel, the lines jump by a whole pixel, each at another moment. Quarters in both directions would need four times the images, and the lines of a text that stands still would no longer look the same. So the program rounds its scroll position, which `doc/vulkan.md` asks for anyway.
+Zooming looks nearly as without rounding. In a text that scrolls by parts of a pixel, the lines jump by a whole pixel, each at another moment. Quarters in both directions would need four times the images, and the lines of a text that stands still would no longer look the same. So the program rounds its scroll position, as `doc/text.md` shows.
 
 **Runs that come back.** Looking up 10,000 glyphs took most of the time of an unchanged frame. So the second frame with the same `GlyphRun`, matrix and place within a pixel keeps the list of its images, and later frames copy it. The time of `FrameBuilder` for an unchanged frame, on an Apple M4 Pro:
 
@@ -276,6 +276,31 @@ Zooming looks nearly as without rounding. In a text that scrolls by parts of a p
 | `Editor` | 0.181 ms | 0.022 ms |
 
 A run that is new in each frame is never kept, so a program that makes all of them again does not fill the memory.
+
+### Results: the look of text
+
+**Weight.** `TextWeight.glsl` changes the coverage of a glyph so that the result is at most 5 steps of 255 away from encoded blending, if the background is the opposite of the text. The strength is 1 by default, `TextWeightCorrection` in the `RenderOptions`. The ink of small text against encoded blending:
+
+| Text | Not corrected | Corrected | Skia | Core Text |
+| :--- | ---: | ---: | ---: | ---: |
+| Black on white | 68 % | 100 % | 80 % | 100 % |
+| White on black | 132 % | 100 % | 131 % | 100 % |
+| `#d4d4d4` on `#1e1e1e` | 125 % | 103 % | 123 % | 99 % |
+| Black on gray | 71 % | 104 % | 80 % | 100 % |
+| Blue link on white | 77 % | 83 % | 92 % | 100 % |
+| Gray on white | 88 % | 88 % | 106 % | 100 % |
+| Gray on black | 129 % | 129 % | 106 % | 99 % |
+
+Nothing helps a gray in the middle, whose background can be either.
+
+**LCD.** Each color has the coverage of a pixel around its own place, a third of a pixel beside the next color. So its image is a gray image that is moved, and three of them side by side are the image of a glyph. This filter looks almost the same as the five taps of FreeType. The images of DirectWrite were not compared.
+
+*Deviation:* the renderer cannot see whether a target is opaque. The program says so by its choice of a `SubpixelOrder`, and the docs name the conditions. Text is gray by itself where the renderer knows it: in its own targets, turned or large, cut by a clip in the middle of a pixel, and without the feature of the device.
+
+**Small sizes.** `GlyphFit` moves the heights of x and H to whole pixels, and flattens round letters to them. Then the tops of small letters are nearly as sharp as with FreeType light, and no width changes.
+
+- A glyph only changes if its outline has one of these heights and stands on the baseline. So Arabic, Devanagari, Japanese, Korean, Thai and Hebrew glyphs stay as they are, and in pictures from 11 to 14 pixels no script looks worse. `e`, `a` and `s` keep their openings, and accents stay apart, also in bold.
+- The fit is complete up to 14 pixels and fades out until 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less.
 
 ## Tests
 
