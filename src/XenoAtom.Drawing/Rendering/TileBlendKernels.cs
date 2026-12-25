@@ -47,7 +47,8 @@ internal static class TileBlendKernels
     /// <summary>Draws one color over all pixels.</summary>
     /// <param name="cell">The cell.</param>
     /// <param name="color">The color, multiplied by its alpha.</param>
-    public static void Blend(Span<float> cell, Vector4 color)
+    /// <param name="isOpaque">Whether all pixels of the cell are opaque. Then they stay so, and their alpha is not touched.</param>
+    public static void Blend(Span<float> cell, Vector4 color, bool isOpaque)
     {
         ref var pixels = ref Get(cell);
         var values = color.AsVector128();
@@ -60,7 +61,10 @@ internal static class TileBlendKernels
                 BlendVector(ref pixels, i + row, red, rest);
                 BlendVector(ref pixels, i + row + TileSize, green, rest);
                 BlendVector(ref pixels, i + row + 2 * TileSize, blue, rest);
-                BlendVector(ref pixels, i + row + 3 * TileSize, alpha, rest);
+                if (!isOpaque)
+                {
+                    BlendVector(ref pixels, i + row + 3 * TileSize, alpha, rest);
+                }
             }
         }
     }
@@ -70,7 +74,8 @@ internal static class TileBlendKernels
     /// <param name="coverage">How much of each pixel is covered, column by column.</param>
     /// <param name="color">The color, multiplied by its alpha.</param>
     /// <param name="box">The pixels that can be covered. The coverage of the others is not read, except up to three rows above and below them.</param>
-    public static void Blend(Span<float> cell, ReadOnlySpan<float> coverage, Vector4 color, TileBox box)
+    /// <param name="isOpaque">Whether all pixels of the cell are opaque. Then they stay so, and their alpha is not touched.</param>
+    public static void Blend(Span<float> cell, ReadOnlySpan<float> coverage, Vector4 color, TileBox box, bool isOpaque)
     {
         ref var pixels = ref Get(cell);
         ref var shares = ref MemoryMarshal.GetReference(coverage);
@@ -87,7 +92,10 @@ internal static class TileBlendKernels
                 BlendVector(ref pixels, i, red * share, rest);
                 BlendVector(ref pixels, i + TileSize, green * share, rest);
                 BlendVector(ref pixels, i + 2 * TileSize, blue * share, rest);
-                BlendVector(ref pixels, i + 3 * TileSize, alpha * share, rest);
+                if (!isOpaque)
+                {
+                    BlendVector(ref pixels, i + 3 * TileSize, alpha * share, rest);
+                }
             }
         }
     }
@@ -106,18 +114,67 @@ internal static class TileBlendKernels
         ref var result = ref Unsafe.As<Vector4, float>(ref MemoryMarshal.GetReference(colors));
         for (nuint column = 0; column < TileSize; column++)
         {
-            var i = column * ColumnLength + (nuint)firstRow;
-            var red = Vector128.LoadUnsafe(ref pixels, i).AsUInt32();
-            var green = Vector128.LoadUnsafe(ref pixels, i + TileSize).AsUInt32();
-            var blue = Vector128.LoadUnsafe(ref pixels, i + 2 * TileSize).AsUInt32();
-            var alpha = Vector128.LoadUnsafe(ref pixels, i + 3 * TileSize).AsUInt32();
-            Vector128<uint> redBlue = Vector128Helper.ZipLower(red, blue), greenAlpha = Vector128Helper.ZipLower(green, alpha);
-            Vector128Helper.ZipLower(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, column * 4);
-            Vector128Helper.ZipUpper(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, column * 4 + ColumnLength);
-            (redBlue, greenAlpha) = (Vector128Helper.ZipUpper(red, blue), Vector128Helper.ZipUpper(green, alpha));
-            Vector128Helper.ZipLower(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, column * 4 + 2 * ColumnLength);
-            Vector128Helper.ZipUpper(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, column * 4 + 3 * ColumnLength);
+            ReadColumn(ref pixels, column * ColumnLength + (nuint)firstRow, ref result, column * 4, ColumnLength);
         }
+    }
+
+    /// <summary>Gets the pixels of a cell in blocks of 4 × 4, without their alpha. A block with one color gives it only once.</summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="colors">
+    /// Gets the colors, with anything as alpha. First come the four blocks at the top, from left to right. A block has its rows one after the
+    /// other. There must be space for all 256.
+    /// </param>
+    /// <param name="flatBlocks">Gets a bit for each block with one color, the lowest one for the first block.</param>
+    /// <returns>The number of colors.</returns>
+    public static int ReadBlocks(ReadOnlySpan<float> cell, Span<Vector4> colors, out uint flatBlocks)
+    {
+        ref var pixels = ref MemoryMarshal.GetReference(cell[..CellLength]);
+        ref var result = ref Unsafe.As<Vector4, float>(ref MemoryMarshal.GetReference(colors[..(TileSize * TileSize)]));
+        nuint count = 0;
+        flatBlocks = 0;
+        for (nuint block = 0; block < 16; block++)
+        {
+            var first = (block & 3) * 4 * ColumnLength + (block & ~(nuint)3);
+            Vector128<float> red = Vector128.LoadUnsafe(ref pixels, first), green = Vector128.LoadUnsafe(ref pixels, first + TileSize), blue = Vector128.LoadUnsafe(ref pixels, first + 2 * TileSize);
+            Vector128<float> firstRed = Vector128.Create(red.ToScalar()), firstGreen = Vector128.Create(green.ToScalar()), firstBlue = Vector128.Create(blue.ToScalar());
+            var isFlat = Vector128.Equals(red, firstRed) & Vector128.Equals(green, firstGreen) & Vector128.Equals(blue, firstBlue);
+            for (nuint column = 1; column < 4; column++)
+            {
+                var i = first + column * ColumnLength;
+                isFlat &= Vector128.Equals(Vector128.LoadUnsafe(ref pixels, i), firstRed) & Vector128.Equals(Vector128.LoadUnsafe(ref pixels, i + TileSize), firstGreen)
+                    & Vector128.Equals(Vector128.LoadUnsafe(ref pixels, i + 2 * TileSize), firstBlue);
+            }
+            if (isFlat.AsUInt32() == Vector128<uint>.AllBitsSet)
+            {
+                flatBlocks |= 1u << (int)block;
+                Vector128.Create(firstRed.ToScalar(), firstGreen.ToScalar(), firstBlue.ToScalar(), 1).StoreUnsafe(ref result, count * 4);
+                count++;
+                continue;
+            }
+            for (nuint column = 0; column < 4; column++)
+            {
+                var i = first + column * ColumnLength;
+                ReadColumn(ref pixels, i, ref result, (count + column) * 4, 4 * 4);
+            }
+            count += 16;
+        }
+        return (int)count;
+    }
+
+    // Reads four pixels that are below each other.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ReadColumn(ref float pixels, nuint index, ref float result, nuint first, nuint stride)
+    {
+        var red = Vector128.LoadUnsafe(ref pixels, index).AsUInt32();
+        var green = Vector128.LoadUnsafe(ref pixels, index + TileSize).AsUInt32();
+        var blue = Vector128.LoadUnsafe(ref pixels, index + 2 * TileSize).AsUInt32();
+        var alpha = Vector128.LoadUnsafe(ref pixels, index + 3 * TileSize).AsUInt32();
+        Vector128<uint> redBlue = Vector128Helper.ZipLower(red, blue), greenAlpha = Vector128Helper.ZipLower(green, alpha);
+        Vector128Helper.ZipLower(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, first);
+        Vector128Helper.ZipUpper(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, first + stride);
+        (redBlue, greenAlpha) = (Vector128Helper.ZipUpper(red, blue), Vector128Helper.ZipUpper(green, alpha));
+        Vector128Helper.ZipLower(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, first + 2 * stride);
+        Vector128Helper.ZipUpper(redBlue, greenAlpha).AsSingle().StoreUnsafe(ref result, first + 3 * stride);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

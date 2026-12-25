@@ -30,6 +30,7 @@ internal readonly struct CellShape
 
     private readonly GpuShape _shape;
     private readonly bool _hasInner;
+    private readonly bool _hasSameCorners;
 
     // How far the corners of a cell are from its middle in the space of the shape: the first two corners for x, then for y. The other two are at
     // the opposite places. The larger distances have a pixel more on each side, the smaller ones half a pixel.
@@ -41,6 +42,7 @@ internal readonly struct CellShape
         _shape = shape;
         var inner = shape.HalfSize - shape.Inset;
         _hasInner = Math.Min(inner.X, inner.Y) > 0;
+        _hasSameCorners = shape.RadiusX == new Vector4(shape.RadiusX.X) && shape.RadiusY == new Vector4(shape.RadiusY.X);
         var matrix = shape.Matrix;
         _reach = new(matrix.X + matrix.Z, matrix.X - matrix.Z, matrix.Y + matrix.W, matrix.Y - matrix.W);
     }
@@ -154,23 +156,38 @@ internal readonly struct CellShape
     /// <param name="top">Its first row.</param>
     /// <param name="box">The pixels that are needed.</param>
     /// <param name="coverage">Gets the coverage, column by column, of these pixels, and of up to three rows above and below them.</param>
+    /// <remarks>
+    /// Most cells touch one side or one corner of a shape. What the others would give is known, and left out. This never changes a bit: a pixel
+    /// has the same coverage in each box.
+    /// </remarks>
     public void Compute(int left, int top, TileBox box, Span<float> coverage)
     {
         ref var result = ref MemoryMarshal.GetReference(coverage[..(TileSize * TileSize)]);
         var matrix = _shape.Matrix;
-        var outer = new Sides(matrix, _shape.HalfSize, Vector2.Zero);
-        var inner = new Sides(matrix, _shape.HalfSize - _shape.Inset, _shape.Inset);
-        var firstRow = Vector128.Create(top - _shape.Y + 0.5f) + Vector128.Create(0f, 1, 2, 3);
+        float firstX = left - _shape.X, firstY = top - _shape.Y + 0.5f;
+        int firstRow = box.Top & ~3, lastRow = box.LastRow & ~3;
+
+        // The positions only grow or only shrink along a side of the box, also with the rounding. So the ends are in its corners.
+        float x0 = firstX + box.Left + 0.5f, x1 = firstX + box.LastColumn + 0.5f, y0 = firstY + firstRow, y1 = firstY + 3 + lastRow;
+        var columnsX = Vector128.Create(x0, x0, x1, x1) * matrix.X + Vector128.Create(_shape.Offset.X);
+        var columnsY = Vector128.Create(x0, x0, x1, x1) * matrix.Y + Vector128.Create(_shape.Offset.Y);
+        var rows = Vector128.Create(y0, y1, y0, y1);
+        var range = new Range(columnsX + rows * matrix.Z, columnsY + rows * matrix.W);
+
+        var outer = new Part(this, range, Vector2.Zero);
+        var hasInner = _hasInner && GetPart(left, top, _shape.HalfSize - _shape.Inset, _shape.Inset) != CellPart.None;
+        var inner = hasInner ? new Part(this, range, _shape.Inset) : default;
+        var rowsOfVector = Vector128.Create(firstY) + Vector128.Create(0f, 1, 2, 3);
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
-            var x = left - _shape.X + column + 0.5f;
+            var x = firstX + column + 0.5f;
             Vector128<float> startX = Vector128.Create(matrix.X * x + _shape.Offset.X), startY = Vector128.Create(matrix.Y * x + _shape.Offset.Y);
-            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+            for (var row = firstRow; row <= lastRow; row += 4)
             {
-                var y = firstRow + Vector128.Create((float)row);
+                var y = rowsOfVector + Vector128.Create((float)row);
                 Vector128<float> positionX = startX + y * matrix.Z, positionY = startY + y * matrix.W;
                 var value = GetRoundedRect(positionX, positionY, outer);
-                if (_hasInner)
+                if (hasInner)
                 {
                     value -= GetRoundedRect(positionX, positionY, inner);
                 }
@@ -181,42 +198,77 @@ internal readonly struct CellShape
 
     // How much of each pixel is in a rounded rectangle.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Vector128<float> GetRoundedRect(Vector128<float> x, Vector128<float> y, in Sides sides)
+    private Vector128<float> GetRoundedRect(Vector128<float> x, Vector128<float> y, in Part part)
     {
-        var width = sides.X.Get(x - Vector128.Create(sides.HalfSize.X)) - sides.X.Get(x + Vector128.Create(sides.HalfSize.X));
-        var height = sides.Y.Get(y - Vector128.Create(sides.HalfSize.Y)) - sides.Y.Get(y + Vector128.Create(sides.HalfSize.Y));
-        var coverage = Vector128.MaxNative(width, Vector128<float>.Zero) * Vector128.MaxNative(height, Vector128<float>.Zero);
+        var width = part.HasRight ? part.X.Get(x - Vector128.Create(part.HalfSize.X)) : Vector128<float>.One;
+        if (part.HasLeft)
+        {
+            width = Vector128.MaxNative(width - part.X.Get(x + Vector128.Create(part.HalfSize.X)), Vector128<float>.Zero);
+        }
+        var height = part.HasBottom ? part.Y.Get(y - Vector128.Create(part.HalfSize.Y)) : Vector128<float>.One;
+        if (part.HasTop)
+        {
+            height = Vector128.MaxNative(height - part.Y.Get(y + Vector128.Create(part.HalfSize.Y)), Vector128<float>.Zero);
+        }
+        var coverage = width * height;
+        if (!part.HasCorners)
+        {
+            return coverage;
+        }
 
-        // On which side of the point where the corners meet each pixel is, and the radii of this corner.
-        Vector128<float> isRight = Vector128.GreaterThanOrEqual(x, Vector128.Create(_shape.Split.X)), isBottom = Vector128.GreaterThanOrEqual(y, Vector128.Create(_shape.Split.Y));
-        var radiusX = Vector128.MaxNative(Select(isRight, isBottom, _shape.RadiusX.AsVector128()) - Vector128.Create(sides.Inset.X), Vector128<float>.Zero);
-        var radiusY = Vector128.MaxNative(Select(isRight, isBottom, _shape.RadiusY.AsVector128()) - Vector128.Create(sides.Inset.Y), Vector128<float>.Zero);
-        Vector128<float> sideX = GetSide(isRight), sideY = GetSide(isBottom);
-        var fromCenterX = x * sideX - (Vector128.Create(sides.HalfSize.X) - radiusX);
-        var fromCenterY = y * sideY - (Vector128.Create(sides.HalfSize.Y) - radiusY);
-        var isCorner = Vector128.GreaterThan(Vector128.MinNative(Vector128.MinNative(radiusX, radiusY), Vector128.MinNative(fromCenterX, fromCenterY)), Vector128<float>.Zero);
-        return isCorner == Vector128<float>.Zero ? coverage : CutCorner(coverage, isCorner, fromCenterX, fromCenterY, radiusX, radiusY, sideX, sideY);
+        Vector128<float> fromCenterX, fromCenterY, perRadiusX, perRadiusY, turn;
+        if (_hasSameCorners)
+        {
+            // The corners are the same seen from the middle.
+            (perRadiusX, perRadiusY) = (part.PerRadiusX, part.PerRadiusY);
+            (fromCenterX, fromCenterY) = (Vector128.Abs(x) - part.CenterX, Vector128.Abs(y) - part.CenterY);
+            turn = x ^ y;
+        }
+        else
+        {
+            // On which side of the point where the corners meet each pixel is.
+            Vector128<float> isRight = Vector128.GreaterThanOrEqual(x, Vector128.Create(_shape.Split.X)), isBottom = Vector128.GreaterThanOrEqual(y, Vector128.Create(_shape.Split.Y));
+            (perRadiusX, perRadiusY) = (Select(isRight, isBottom, part.PerRadiusX), Select(isRight, isBottom, part.PerRadiusY));
+            fromCenterX = Vector128.ConditionalSelect(isRight, x, -x) - Select(isRight, isBottom, part.CenterX);
+            fromCenterY = Vector128.ConditionalSelect(isBottom, y, -y) - Select(isRight, isBottom, part.CenterY);
+            turn = isRight ^ isBottom;
+        }
+        var isCorner = Vector128.GreaterThan(Vector128.MinNative(fromCenterX, fromCenterY), Vector128<float>.Zero);
+        if (isCorner == Vector128<float>.Zero)
+        {
+            return coverage;
+        }
+        return Vector128.ConditionalSelect(isCorner, Vector128.MinNative(coverage, GetShareOfCorner(fromCenterX, fromCenterY, perRadiusX, perRadiusY, turn)), coverage);
     }
 
     // In a corner, where the ellipse is a circle with the radius 1. The line that touches it is moved by the mean distance to it in the pixel.
+    // All lengths are multiplied by the distance from the center, which changes no share and needs fewer divisions than the shader has.
+    // Two corners beside each other are mirrored: the sign of the turn says it.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Vector128<float> CutCorner(Vector128<float> coverage, Vector128<float> isCorner, Vector128<float> fromCenterX, Vector128<float> fromCenterY,
-        Vector128<float> radiusX, Vector128<float> radiusY, Vector128<float> sideX, Vector128<float> sideY)
+    private Vector128<float> GetShareOfCorner(Vector128<float> fromCenterX, Vector128<float> fromCenterY, Vector128<float> perRadiusX, Vector128<float> perRadiusY, Vector128<float> turn)
     {
         var matrix = _shape.Matrix;
-        Vector128<float> unitX = fromCenterX / radiusX, unitY = fromCenterY / radiusY;
-        var distance = Vector128.Sqrt(unitX * unitX + unitY * unitY);
-        Vector128<float> normalX = unitX / (radiusX * distance) * sideX, normalY = unitY / (radiusY * distance) * sideY;
-        var gradientX = normalX * matrix.X + normalY * matrix.Y;
-        var gradientY = normalX * matrix.Z + normalY * matrix.W;
-        var scale = Vector128.Create(matrix.X * matrix.W - matrix.Z * matrix.Y) / (radiusX * radiusY);
-        var value = distance - Vector128<float>.One + scale * scale / ((gradientX * gradientX + gradientY * gradientY) * 24);
-        var share = new HalfPlane(gradientX, gradientY).Get(value);
-        return Vector128.ConditionalSelect(isCorner, Vector128.MinNative(coverage, share), coverage);
-    }
+        Vector128<float> unitX = fromCenterX * perRadiusX, unitY = fromCenterY * perRadiusY;
+        var square = unitX * unitX + unitY * unitY;
+        var distance = Vector128.Sqrt(square);
+        Vector128<float> normalX = unitX * perRadiusX, normalY = unitY * perRadiusY ^ (turn & Vector128.Create(-0f));
+        var gradientX = Vector128.Abs(normalX * matrix.X + normalY * matrix.Y);
+        var gradientY = Vector128.Abs(normalX * matrix.Z + normalY * matrix.W);
+        var scale = perRadiusX * perRadiusY * (matrix.X * matrix.W - matrix.Z * matrix.Y);
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetSide(Vector128<float> isPositive) => Vector128.ConditionalSelect(isPositive, Vector128<float>.One, Vector128.Create(-1f));
+        // Next to the center, the numbers can be too small for a division. The pixel is far inside there.
+        var tiny = Vector128.Create(1e-30f);
+        var value = square - distance + scale * scale * square * distance / Vector128.MaxNative((gradientX * gradientX + gradientY * gradientY) * 24, tiny);
+
+        // As in HalfPlane, with one division for both cases.
+        Vector128<float> large = Vector128.MaxNative(gradientX, gradientY), small = Vector128.MinNative(gradientX, gradientY);
+        var fromLine = Vector128.Abs(value);
+        var rest = Vector128.MaxNative((large + small) * 0.5f - fromLine, Vector128<float>.Zero);
+        var isMiddle = Vector128.LessThanOrEqual(fromLine, (large - small) * 0.5f);
+        var share = Vector128.ConditionalSelect(isMiddle, large * 0.5f - value, rest * rest)
+            / Vector128.ConditionalSelect(isMiddle, Vector128.MaxNative(large, tiny), Vector128.MaxNative(large * small * 2, tiny));
+        return Vector128.ConditionalSelect(isMiddle | Vector128.GreaterThan(value, Vector128<float>.Zero), share, Vector128<float>.One - share);
+    }
 
     // The value of one of the four corners.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -225,13 +277,60 @@ internal readonly struct CellShape
             Vector128.ConditionalSelect(isRight, Vector128.Create(corners[2]), Vector128.Create(corners[3])),
             Vector128.ConditionalSelect(isRight, Vector128.Create(corners[1]), Vector128.Create(corners[0])));
 
-    // The four straight sides of a rectangle.
-    private readonly struct Sides(Vector4 matrix, Vector2 halfSize, Vector2 inset)
+    // The smallest and the largest position of the pixels of a box in the space of the shape.
+    private readonly struct Range
     {
-        public readonly HalfPlane X = new(Vector128.Create(matrix.X), Vector128.Create(matrix.Z));
-        public readonly HalfPlane Y = new(Vector128.Create(matrix.Y), Vector128.Create(matrix.W));
-        public readonly Vector2 HalfSize = halfSize;
-        public readonly Vector2 Inset = inset;
+        public readonly float MinX, MaxX, MinY, MaxY;
+
+        public Range(Vector128<float> x, Vector128<float> y)
+        {
+            (MinX, MaxX) = (Math.Min(Math.Min(x[0], x[1]), Math.Min(x[2], x[3])), Math.Max(Math.Max(x[0], x[1]), Math.Max(x[2], x[3])));
+            (MinY, MaxY) = (Math.Min(Math.Min(y[0], y[1]), Math.Min(y[2], y[3])), Math.Max(Math.Max(y[0], y[1]), Math.Max(y[2], y[3])));
+        }
+    }
+
+    // What the pixels of a box need of a rounded rectangle.
+    private readonly struct Part
+    {
+        public readonly HalfPlane X;
+        public readonly HalfPlane Y;
+        public readonly Vector2 HalfSize;
+
+        // The sides that go through a pixel, and whether one is in a round corner. NaN needs all.
+        public readonly bool HasLeft, HasTop, HasRight, HasBottom, HasCorners;
+
+        // For each corner, how far the center of its ellipse is from the middle, and 1 / radius. If all are the same, any of them. Infinity is a
+        // center that no pixel is beyond, for a corner that is not round.
+        public readonly Vector128<float> CenterX, CenterY, PerRadiusX, PerRadiusY;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Part(in CellShape owner, in Range range, Vector2 inset)
+        {
+            ref readonly var shape = ref owner._shape;
+            var halfSize = shape.HalfSize - inset;
+            HalfSize = halfSize;
+            X = new(Vector128.Create(shape.Matrix.X), Vector128.Create(shape.Matrix.Z));
+            Y = new(Vector128.Create(shape.Matrix.Y), Vector128.Create(shape.Matrix.W));
+            HasRight = !(range.MaxX - halfSize.X < -X.Reach);
+            HasLeft = !(range.MinX + halfSize.X > X.Reach);
+            HasBottom = !(range.MaxY - halfSize.Y < -Y.Reach);
+            HasTop = !(range.MinY + halfSize.Y > Y.Reach);
+
+            // Which corners are at the right, and which are at the bottom.
+            Vector128<float> right = Vector128.Create(0u, ~0u, ~0u, 0u).AsSingle(), bottom = Vector128.Create(0u, 0u, ~0u, ~0u).AsSingle();
+            var radiusX = shape.RadiusX.AsVector128() - Vector128.Create(inset.X);
+            var radiusY = shape.RadiusY.AsVector128() - Vector128.Create(inset.Y);
+            var isRound = Vector128.GreaterThan(Vector128.MinNative(radiusX, radiusY), Vector128<float>.Zero);
+            CenterX = Vector128.ConditionalSelect(isRound, Vector128.Create(halfSize.X) - radiusX, Vector128<float>.PositiveInfinity);
+            CenterY = Vector128.ConditionalSelect(isRound, Vector128.Create(halfSize.Y) - radiusY, Vector128<float>.PositiveInfinity);
+            var farX = Vector128.ConditionalSelect(right, Vector128.Create(range.MaxX), Vector128.Create(-range.MinX));
+            var farY = Vector128.ConditionalSelect(bottom, Vector128.Create(range.MaxY), Vector128.Create(-range.MinY));
+            HasCorners = (Vector128.GreaterThan(farX, CenterX) & Vector128.GreaterThan(farY, CenterY)) != Vector128<float>.Zero;
+            if (HasCorners)
+            {
+                (PerRadiusX, PerRadiusY) = (Vector128<float>.One / radiusX, Vector128<float>.One / radiusY);
+            }
+        }
     }
 
     /// <summary>The share of a pixel where a linear function is negative, for all functions with one gradient.</summary>
@@ -252,6 +351,9 @@ internal readonly struct CellShape
             _reach = (large + small) * 0.5f;
             _perCorner = Vector128<float>.One / Vector128.MaxNative(large * small * 2, Vector128.Create(1e-30f));
         }
+
+        /// <summary>Gets the largest value of a pixel that the line touches. Beyond it, the share is exactly 0 or 1.</summary>
+        public float Reach => _reach.ToScalar();
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector128<float> Get(Vector128<float> value)

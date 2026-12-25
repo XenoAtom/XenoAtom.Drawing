@@ -226,13 +226,20 @@ internal sealed class CellPainter(int maxEntries)
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             if (entry.Tile == WholeCell)
             {
-                TileBlendKernels.Blend(cell, item.Color);
+                TileBlendKernels.Blend(cell, item.Color, isOpaque);
                 continue;
             }
             var box = GetCoverage(frame, item, entry.Tile, (_firstColumn + column) * TileSize, row * TileSize);
-            TileBlendKernels.Blend(cell, _coverage, item.Color, box);
+            TileBlendKernels.Blend(cell, _coverage, item.Color, box, isOpaque);
         }
-        target.Write(_firstColumn + column, row, cell, isOpaque);
+        if (isOpaque)
+        {
+            target.Write(_firstColumn + column, row, cell);
+        }
+        else
+        {
+            target.Blend(_firstColumn + column, row, cell);
+        }
         return false;
     }
 
