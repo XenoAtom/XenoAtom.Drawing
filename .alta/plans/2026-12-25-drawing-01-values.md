@@ -38,12 +38,14 @@ Known faults of the prototype, which must not come back: `VectorHelpers.FusedMul
 | `RoundedRectF64` | A rectangle and four elliptic corners, as CSS has them, with the CSS rule for radii that are too large. Uniform radius is the fast case |
 | `InsetsF64` | Left, top, right, bottom |
 | `Matrix3x2F64`, `Matrix3x2F32` | With a cheap way to ask: only a translation, only a scale and a translation, a rotation by quarters. Most of an interface uses the first two |
-| `Color` | Linear light, primaries of sRGB, four `float` in one register, not premultiplied. Made from sRGB, Display P3, Rec. 2020, HSL, Oklab and Oklch. Interpolation in linear light, encoded sRGB, Oklab |
-| `ColorRgba8` | sRGB with 8 bits, in one `uint`. Parses and writes `#rrggbbaa`. Named colors of CSS in `Colors` |
+| `Color` | Linear light, primaries of sRGB, four `float` in one register, not premultiplied. Made from sRGB, Display P3, Rec. 2020, HSL, Oklab and Oklch. Interpolation in linear light, encoded sRGB, Oklab. No public constructor: `Color.FromLinear` says what the numbers are, `Color.FromSrgb` takes bytes, and `Color.FromSrgbF32` the encoded numbers from 0 to 1. With one name for both, an `int` would become a `float` without a word |
+| `ColorRgba8` | sRGB with 8 bits, in one `uint`. Parses and writes `#rrggbbaa`, and `#rrggbb` if it is opaque. It only stores colors, so it has no `Lerp`: it becomes a `Color` by itself. Named colors of CSS in `Colors` |
 
 Each type: `readonly`, equality, hash code, `ToString` and parsing with the invariant culture (`ISpanFormattable`, `ISpanParsable`), a static `Lerp`, deconstruction, conversions that say when they lose precision (`explicit`). No animation: a later library binds it with a struct as type parameter. No conversion to types of XenoAtom.Graphics.
 
 Batch kernels, as overloads beside the methods for one value: `Matrix3x2F64.Transform` of a span of points, `double` to `double` and `double` to `float`, with short ways for translation and scale; `RectF64.FromPoints` of a span; color conversions of spans between linear and sRGB 8 bits.
+
+**The kernels for colors** use tables and are exact in both directions. 256 numbers give the linear light. The way back finds a value and a threshold by the upper bits of the number, and compares once. All $2^{32}$ values of `float` were compared with the exact curve, in a run of 3 seconds that is not part of the tests: no color and no alpha differs. The tests check both sides of all 255 borders. Rec. 2020 has the power 2.4 of a reference display, as CSS Color 4 now says, and not the curve of a camera.
 
 ## The study of the layouts
 
@@ -117,6 +119,16 @@ Many points at once, nanoseconds for all of them, with a loop over the method fo
 | `Transform` to `float`, rotation | 4.1 | 323 | 8.2 | 698 |
 | `RectF64.FromPoints` | 3.7 | 248 | 5.0 | 465 |
 
+Colors, nanoseconds for one of 1000, the same within 2 % in three runs:
+
+| Operation | Many | Loop over one | For comparison |
+| :--- | ---: | ---: | :--- |
+| `Color.FromSrgb`, 8 bits to linear light | 0.51 | 0.72 | |
+| `Color.ToSrgb`, linear light to 8 bits | 1.28 | 1.39 | `MathF.Pow`: 11.2, and not exact |
+| `Color.Lerp` in linear light | | 0.97 | |
+| `Color.Lerp` in Oklab | | 18.2 | |
+| `Color.Lerp` in encoded sRGB | | 68.2 | |
+
 The short way for a translation saves one multiplication: 15 to 17 % of the time to `float` in three runs with 1000 points, and nothing that repeats to `double`. The renderer needs `float`, so it stays.
 
 The benchmarks start without the delay before the JIT counts calls. With it, one in three processes measured a method that was not yet in its highest tier, and gave 14 ns instead of 4.
@@ -129,9 +141,9 @@ The benchmarks start without the delay before the JIT counts calls. With it, one
 - [x] Points, sizes, insets.
 - [x] Rectangles and rounded rectangles.
 - [x] Matrices. `TryInvert` compares relative to the size of the elements.
-- [ ] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
+- [x] Colors. Conversions are checked against published values (CSS Color 4) and have the exact sRGB curve. The 8-bit round trip is exact for all 256 values.
 - [x] Batch kernels for points, with equal results for `Vector128`, wider vectors and scalar code.
-- [ ] Batch kernels for colors, with equal results too.
+- [x] Batch kernels for colors, with equal results too.
 - [ ] Machine code and benchmarks of the final types, with the numbers in this plan.
 - [ ] `doc/primitives.md`, and the review.
 
