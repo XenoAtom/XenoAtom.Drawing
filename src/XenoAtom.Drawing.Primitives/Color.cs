@@ -238,6 +238,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     }
 
     /// <summary>Returns the numbers of Oklab, as <see cref="FromOklab(float, float, float)"/> takes them.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (float Lightness, float A, float B) ToOklab()
     {
         var (lightness, a, b) = ColorSpaces.ToOklab(R, G, B);

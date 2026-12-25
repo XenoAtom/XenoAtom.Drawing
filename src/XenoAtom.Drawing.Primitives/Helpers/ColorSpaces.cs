@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>
@@ -20,6 +22,7 @@ internal static class ColorSpaces
         return size <= 0.04045 ? value / 12.92 : Math.CopySign(Math.Pow((size + 0.055) / 1.055, 2.4), value);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double EncodeSrgb(double value)
     {
         var size = Math.Abs(value);
@@ -28,6 +31,7 @@ internal static class ColorSpaces
 
     public static (double R, double G, double B) FromSrgb(double r, double g, double b) => (DecodeSrgb(r), DecodeSrgb(g), DecodeSrgb(b));
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (double R, double G, double B) ToSrgb(double r, double g, double b) => (EncodeSrgb(r), EncodeSrgb(g), EncodeSrgb(b));
 
     public static (double R, double G, double B) FromDisplayP3(double r, double g, double b)
@@ -83,6 +87,7 @@ internal static class ColorSpaces
         static double Cube(double value) => value * value * value;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (double Lightness, double A, double B) ToOklab(double r, double g, double b)
     {
         var l = Math.Cbrt(0.412221469470763 * r + 0.5363325372617348 * g + 0.0514459932675022 * b);
