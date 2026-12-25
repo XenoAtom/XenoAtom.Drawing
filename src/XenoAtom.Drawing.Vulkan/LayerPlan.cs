@@ -51,7 +51,7 @@ internal sealed class LayerPlan
     // How many times the pixels of the target all layers of a frame can have. Copies of a picture could draw the same ones again and again.
     private const int MaxTargetsPerFrame = 64;
 
-    // How often the content of a layer with joined edges is drawn. Its pixels count so many times.
+    // How often the content of a seamless layer is drawn. Its pixels count so many times.
     private const int DrawsWithSamples = LayerTargets.SamplesPerPixel / LayerTargets.SamplesPerDraw;
 
     // For each depth the pages of normal layers, and then the ones with samples.
@@ -78,7 +78,7 @@ internal sealed class LayerPlan
     /// <summary>Gets or sets how many pages there can be for layers of a depth, before the layers around them are interrupted. Tests have less.</summary>
     public int MaxPagesPerLevel { get; set; } = 4;
 
-    /// <summary>Gets or sets how large a layer with joined edges can be. The target with its samples needs 32 bytes for each pixel. Tests have less.</summary>
+    /// <summary>Gets or sets how large a seamless layer can be. The target with its samples needs 32 bytes for each pixel. Tests have less.</summary>
     public Size32 MaxSizeWithSamples { get; set; } = new(2048, 1024);
 
     /// <summary>Gets whether a layer was drawn.</summary>
@@ -114,7 +114,7 @@ internal sealed class LayerPlan
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>
     /// <param name="draw">The number of draws until now.</param>
-    /// <param name="hasSamples">Whether it has joined edges. Then it is at most as large as <see cref="MaxSizeWithSamples"/>.</param>
+    /// <param name="hasSamples">Whether it is seamless. Then it is at most as large as <see cref="MaxSizeWithSamples"/>.</param>
     /// <param name="page">Where it goes.</param>
     /// <param name="place">The upper left corner of its place there.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>

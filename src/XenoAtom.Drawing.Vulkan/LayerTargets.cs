@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <remarks>As with <see cref="WorkingTargets"/>, a recording clears one before it draws, and reads it before it ends. So all recordings can share them.</remarks>
 internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 {
-    /// <summary>How many samples a pixel has in a layer with joined edges. The shaders have their places.</summary>
+    /// <summary>How many samples a pixel has in a seamless layer. The shaders have their places.</summary>
     public const int SamplesPerPixel = 16;
 
     /// <summary>How many of them are drawn at a time. All devices have so many, and some have no more.</summary>
@@ -34,7 +34,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Gets the number of textures.</summary>
     public int Count => _free.Count + _taken.Count;
 
-    /// <summary>Gets where the pages with joined edges are drawn, one after the other. Null without such pages, or without memory for it.</summary>
+    /// <summary>Gets where the seamless pages are drawn, one after the other. Null without such pages, or without memory for it.</summary>
     public WorkingTarget? Samples { get; private set; }
 
     /// <summary>Gets what the average of the samples goes into, if there already is something in the page. Otherwise null.</summary>
@@ -91,7 +91,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         _taken.Clear();
     }
 
-    // All pages with joined edges share these.
+    // All seamless pages share these.
     private bool TryTakeSamples(ReadOnlySpan<LayerPass> passes, Size32 maxSize)
     {
         Size32 size = default, averageSize = default;

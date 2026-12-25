@@ -14,15 +14,15 @@ namespace XenoAtom.Drawing;
 /// <param name="commandCount">The number of its commands.</param>
 /// <param name="firstClip">Its first clip, in <see cref="PictureLayers.Clips"/>.</param>
 /// <param name="clipCount">The number of its clips.</param>
-/// <param name="joinsEdges">Whether it has <see cref="LayerOptions.JoinsEdges"/>.</param>
-internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, bool joinsEdges)
+/// <param name="isSeamless">Whether it has <see cref="LayerOptions.IsSeamless"/>.</param>
+internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, bool isSeamless)
 {
     public readonly RectF64 Bounds = bounds;
     public readonly int FirstCommand = firstCommand;
     public readonly int CommandCount = commandCount;
     public readonly int FirstClip = firstClip;
     public readonly int ClipCount = clipCount;
-    public readonly bool JoinsEdges = joinsEdges;
+    public readonly bool IsSeamless = isSeamless;
 }
 
 /// <summary>
@@ -37,9 +37,9 @@ internal sealed class PictureLayers
 
     /// <summary>Adds a layer.</summary>
     /// <returns>Its index.</returns>
-    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, bool joinsEdges)
+    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, bool isSeamless)
     {
-        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, joinsEdges));
+        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, isSeamless));
         Append(ref Commands, commands);
         Append(ref Clips, clips);
         return Layers.Count - 1;

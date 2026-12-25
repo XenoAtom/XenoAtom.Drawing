@@ -13,8 +13,8 @@ internal sealed partial class FrameBuilder
 {
     private UnsafeList<GpuInstance> _instancesOfPass = new();
 
-    // Whether what comes next goes into a layer with joined edges.
-    private bool _joinsEdges;
+    // Whether what comes next goes into a seamless layer.
+    private bool _isSeamless;
 
     /// <summary>The passes of the frame, and the pages of its layers.</summary>
     public readonly LayerPlan Layers = new();
@@ -66,10 +66,10 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.JoinsEdges, transform, clip);
+        AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.IsSeamless, transform, clip);
     }
 
-    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool joinsEdges, in Matrix3x2F64 transform, int clip)
+    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
         var bounds = RectF64.Intersect(transform.TransformBounds(outerBounds), _clips[clip].Rect);
         if (bounds.IsEmpty || opacity < Paint.MinAlpha)
@@ -77,13 +77,13 @@ internal sealed partial class FrameBuilder
             return;
         }
         var pixels = bounds.RoundOut();
-        if (!joinsEdges)
+        if (!isSeamless)
         {
-            AddLayer(content, pixels, opacity, joinsEdges, transform, clip);
+            AddLayer(content, pixels, opacity, isSeamless, transform, clip);
             return;
         }
 
-        // The target with samples has a limited size. Whole pixels join without help, so a larger layer is several ones.
+        // The target with samples has a limited size. Whole pixels have no seams, so a larger layer is several ones.
         var size = Layers.MaxSizeWithSamples;
         for (var top = pixels.Top; top < pixels.Bottom; top += size.Height)
         {
@@ -93,7 +93,7 @@ internal sealed partial class FrameBuilder
                 {
                     return;
                 }
-                AddLayer(content, Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height)), opacity, joinsEdges, transform, clip);
+                AddLayer(content, Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height)), opacity, isSeamless, transform, clip);
             }
         }
     }
@@ -109,10 +109,10 @@ internal sealed partial class FrameBuilder
         return TryReserveInnerDraw(clip);
     }
 
-    private void AddLayer(in PictureContent content, Rect32 pixels, float opacity, bool joinsEdges, in Matrix3x2F64 transform, int clip)
+    private void AddLayer(in PictureContent content, Rect32 pixels, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
         var firstDraw = Draws.Count;
-        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, joinsEdges, out var page, out var place))
+        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, isSeamless, out var page, out var place))
         {
             return;
         }
@@ -121,10 +121,10 @@ internal sealed partial class FrameBuilder
         // with samples has no depth.
         var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
         var area = pixels.Offset(way);
-        var (hasDepth, isInJoined, look, target, gradientCount) = (_hasDepth, _joinsEdges, _textLook, Paints.Target, Paints.GradientCount);
-        (_hasDepth, _joinsEdges, _textLook, Paints.Target) = (!joinsEdges, joinsEdges, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
+        var (hasDepth, isInSeamless, look, target, gradientCount) = (_hasDepth, _isSeamless, _textLook, Paints.Target, Paints.GradientCount);
+        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (!isSeamless, isSeamless, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
         Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
-        (_hasDepth, _joinsEdges, _textLook, Paints.Target) = (hasDepth, isInJoined, look, target);
+        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (hasDepth, isInSeamless, look, target);
         Layers.EndLayer(Draws.Count);
 
         if (Draws.Count == firstDraw || Paints.IsFull || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)

@@ -1,4 +1,4 @@
-// The shapes of a layer with joined edges. A pixel has the 16 samples of TileCoverage.glsl, and a shape writes the ones that it covers, with its
+// The shapes of a seamless layer. A pixel has the 16 samples of TileCoverage.glsl, and a shape writes the ones that it covers, with its
 // whole color. So where two shapes share an edge, nothing of what is below them is left. The target only has 4 samples for a pixel, because not
 // every device has more. So the layer is drawn 4 times, with other samples each time.
 

@@ -79,7 +79,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _waiting.Clear();
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
-        (_hasDepth, _isEncoded, _isClipped, _joinsEdges) = (hasDepth, isEncoded, isClipped, false);
+        (_hasDepth, _isEncoded, _isClipped, _isSeamless) = (hasDepth, isEncoded, isClipped, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues) = (default, default);
         Paints.Begin(isEncoded, isClipped, bits);
@@ -233,8 +233,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 : ShapeFormula.TryCreate(rect, content.GetStroke(command.Stroke), transform, out formula);
         }
 
-        // The same curve in a path is several lines, and a formula does not join with these.
-        if (isFormula && !(_joinsEdges && formula.HasCurves))
+        // The same curve in a path is several lines, and a formula would leave a seam beside these.
+        if (isFormula && !(_isSeamless && formula.HasCurves))
         {
             AddFormula(formula, content, command, transform, clip);
         }
@@ -449,7 +449,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         // The atlas only has whole pixels, and no samples.
         var visible = _clips[clip].Pixels;
         var region = tiles.Region.Offset(item.Place);
-        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_joinsEdges && _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
+        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
         var result = Instances.AsSpan()[count..];

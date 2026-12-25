@@ -26,7 +26,7 @@ internal sealed class LayerPage : TexturePage
     public LayerPage? Previous;
 
     /// <summary>
-    /// Whether its layers have joined edges. Then they are drawn into <see cref="LayerTargets.Samples"/>, and the page gets the average of the samples.
+    /// Whether its layers are seamless. Then they are drawn into <see cref="LayerTargets.Samples"/>, and the page gets the average of the samples.
     /// </summary>
     public bool HasSamples;
 

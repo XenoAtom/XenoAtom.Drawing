@@ -41,7 +41,7 @@ public sealed partial class PictureRecorder
     /// <para>
     /// A clip around the layer cuts the finished picture, and not each shape in it. A renderer needs memory and time for the pixels of a layer, so
     /// put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, and neither does one with a single
-    /// shape or image: this gets the opacity itself, and has no other edge to join.
+    /// shape or image: this gets the opacity itself, and has nothing to have a seam with.
     /// </para>
     /// <para>For shapes that do not lie on top of each other, it is faster to give the opacity to their paints.</para>
     /// </remarks>
@@ -49,13 +49,13 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the layer when it is disposed.</returns>
     public RecordingScope Layer(in LayerOptions options)
     {
-        if (options is { Opacity: >= 1, JoinsEdges: false })
+        if (options is { Opacity: >= 1, IsSeamless: false })
         {
             // Its shapes give the same picture without it. A clip that hides nothing has the scope.
             return AddClip(PictureClipKind.None, default, 0, FillRule.NonZero, 0, GetClipBounds());
         }
 
-        _openLayers.Add(new() { Layer = _layer, Opacity = Math.Min(options.Opacity, 1), JoinsEdges = options.JoinsEdges, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
+        _openLayers.Add(new() { Layer = _layer, Opacity = Math.Min(options.Opacity, 1), IsSeamless = options.IsSeamless, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds) = (++_lastLayer, _clips.Count, 0, default, default);
         return new(this, _recording, _layer, 0);
@@ -129,7 +129,7 @@ public sealed partial class PictureRecorder
             }
             else
             {
-                _commands.Add(new(_layers.Add(outerBounds, commands, clips, open.JoinsEdges), open.Opacity, _clip));
+                _commands.Add(new(_layers.Add(outerBounds, commands, clips, open.IsSeamless), open.Opacity, _clip));
                 _layerCount++;
             }
         }
@@ -154,7 +154,7 @@ public sealed partial class PictureRecorder
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            var layer = _layers.Add(open.Opacity >= Paint.MinAlpha ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.JoinsEdges);
+            var layer = _layers.Add(open.Opacity >= Paint.MinAlpha ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.IsSeamless);
             _commands[open.Command] = new(layer, open.Opacity, open.Clip);
             (commandCount, clipCount, firstClip, bounds) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(bounds, RectF64.Union(open.Bounds, open.GlyphBounds)));
         }
@@ -176,7 +176,7 @@ public sealed partial class PictureRecorder
     private struct OpenLayer
     {
         public float Opacity;
-        public bool JoinsEdges;
+        public bool IsSeamless;
 
         /// <summary>The place of its own command. The ones in it follow.</summary>
         public int Command;

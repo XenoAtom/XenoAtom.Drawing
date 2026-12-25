@@ -16,8 +16,8 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(1, default(LayerOptions).Opacity);
         Assert.AreEqual(1, new LayerOptions().Opacity);
         Assert.AreEqual(0, new LayerOptions { Opacity = 0 }.Opacity);
-        Assert.IsFalse(default(LayerOptions).JoinsEdges);
-        Assert.AreEqual(1, new LayerOptions { JoinsEdges = true }.Opacity);
+        Assert.IsFalse(default(LayerOptions).IsSeamless);
+        Assert.AreEqual(1, new LayerOptions { IsSeamless = true }.Opacity);
     }
 
     [TestMethod]
@@ -74,14 +74,14 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
-    public void ALayerWithJoinedEdges_IsRecorded()
+    public void ASeamlessLayer_IsRecorded()
     {
         var recorder = new PictureRecorder();
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true, Opacity = 2 }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = 2 }))
         {
             recorder.FillRect(s_rect, Colors.Red);
             recorder.FillRect(s_rect, Colors.Blue);
-            Assert.IsTrue(recorder.Content.GetLayer(recorder.Content.Commands[0]).JoinsEdges);
+            Assert.IsTrue(recorder.Content.GetLayer(recorder.Content.Commands[0]).IsSeamless);
         }
         using (recorder.Layer(0.5f))
         {
@@ -90,14 +90,14 @@ public sealed class LayerRecordingTests
         }
 
         // A single shape has no other one to join.
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
         {
             recorder.FillRect(s_rect, Colors.Red);
         }
         var content = recorder.Finish().Content;
         Assert.AreEqual("Layer, Layer, Rect", GetKinds(content));
-        Assert.AreEqual((1f, true), (content.Commands[0].Opacity, content.GetLayer(content.Commands[0]).JoinsEdges));
-        Assert.IsFalse(content.GetLayer(content.Commands[1]).JoinsEdges);
+        Assert.AreEqual((1f, true), (content.Commands[0].Opacity, content.GetLayer(content.Commands[0]).IsSeamless));
+        Assert.IsFalse(content.GetLayer(content.Commands[1]).IsSeamless);
     }
 
     [TestMethod]
@@ -432,7 +432,7 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(new RectF64(0, 0, 150, 150), recorder.Bounds);
         Assert.AreEqual("Layer", GetKinds(recorder.Content));
 
-        using (recorder.Layer(new LayerOptions { JoinsEdges = true }))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
         {
             recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(70, 0), new(30, 100), new(0, 100)).Build(), Colors.Teal);
             recorder.Fill(new PathBuilder().AddPolygon(new(70, 0), new(100, 0), new(100, 100), new(30, 100)).Build(), Colors.Orange);

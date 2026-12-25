@@ -97,18 +97,18 @@ internal sealed class NestedLayersScene : Scene
     }
 }
 
-/// <summary>The map, without lines of the background between shapes that touch.</summary>
-internal sealed class JoinedMapScene : Scene
+/// <summary>The map, without seams between shapes that touch.</summary>
+internal sealed class SeamlessMapScene : Scene
 {
     private readonly MapScene _map = new();
 
-    public override string Name => "Joined map";
+    public override string Name => "Seamless map";
 
     public override void Load(SceneCanvas canvas) => _map.Load(canvas);
 
     public override void Draw(SceneCanvas canvas, SceneFrame frame)
     {
-        canvas.BeginLayerWithJoinedEdges();
+        canvas.BeginSeamlessLayer();
         _map.Draw(canvas, frame);
         canvas.EndLayer();
     }

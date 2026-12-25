@@ -25,7 +25,7 @@ Colors are multiplied by their alpha before they are interpolated, in the chosen
 
 ## Shapes that touch
 
-Two different shapes that share an edge leave a line of the background between them: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn with joined edges: `recorder.Layer` with `LayerOptions.JoinsEdges`. Each pixel has 16 samples there, and a shape writes only the ones it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
+Two different shapes that share an edge leave a seam between them, a line of the background: half covered twice shows a quarter of it. Clips do not help, and neither does a better coverage. For drawings of documents and maps, a group can be drawn without these seams: `recorder.Layer` with `LayerOptions.IsSeamless`. Each pixel has 16 samples there, and a shape writes only the ones it covers. The default stays without. The test moves a shared edge over a background with a strong contrast.
 
 ## Layers
 
@@ -54,7 +54,7 @@ using (recorder.Layer(0.5f)) { ... }
 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply })) { ... }
 ```
 
-- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `JoinsEdges` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
+- **A layer is a scope like a clip.** What is recorded in it is one picture, which is then drawn as a whole. `LayerOptions` is a small struct, whose default value changes nothing: an opacity of 1 and `SourceOver`. `IsSeamless` is for [shapes that touch](#shapes-that-touch). Later steps add a filter, and a filter for what is below.
 - **There are no `bounds`.** The recorder knows what is in the layer, and a `Clip` around it cuts it. Bounds given by the user would do the same as a clip, or be wrong.
 - **A clip around a layer counts once**, for the finished layer, and never for its content too: a half covered pixel would become a quarter.
 - **The area of a layer** is what is in it. For the modes that change pixels where the layer is empty (`Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop`), it is everything that the clip around it shows.
@@ -122,12 +122,12 @@ The scenes of plan 4 before and after, because they must not get slower, and a f
 - [x] Dithering of gradients against bands on targets with 8 bits.
 - [x] Clips by a path, with the case of the shared edge first as a test.
 - [x] The schedule for layers, the pool, opacity. A layer is only removed when the result is proven to be the same.
-- [x] Groups with joined edges.
+- [x] Seamless groups.
 - [ ] Blend modes and masks, each with half-covered edges.
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [ ] Shadows by formula, blur, backdrop blur, color matrix.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] Joined edges with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
+- [ ] Seamless layers with less memory traffic: the average of the samples inside of the pass, if XenoAtom.Graphics gets a target for it. Measure it first.
 - [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
@@ -232,7 +232,7 @@ What remains, most in `List`, comes from the better formula for two edges in one
 | With a depth, all changed | 0.482 → 0.474 | 0.307 → 0.308 | 0.609 → 0.609 | 0.935 → 0.936 | 0.502 → 0.502 | 0.172 → 0.171 | 0.270 → 0.265 |
 | Without a depth | 0.378 → 0.390 | 0.644 → 0.640 | 0.319 → 0.319 | 0.752 → 0.754 | 0.485 → 0.488 | 0.201 → 0.203 | 0.300 → 0.302 |
 
-**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, without layers in the code → with layers and joined edges, in a process of its own for each case, as the better of 2 rounds:
+**On the CPU they pay a few instructions for each shape.** This is one frame that is built again, without layers in the code → with layers and seamless ones, in a process of its own for each case, as the better of 2 rounds:
 
 | | Instructions without a profile | Cycles | Instructions with a profile | Cycles |
 | :--- | --: | --: | --: | --: |
@@ -274,18 +274,18 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 
 **Memory:** a layer over 3840 × 2160 pixels needs 99 MB, 66 MB for the color and 33 MB for the depth. This is calculated, not measured.
 
-### Joined edges
+### Seamless layers
 
 - **16 samples are 4 draws with 4 samples each.** The plan had a target with 8 or 16 samples, but Vulkan only guarantees 4 of them, and this Mac has no more. So the content is drawn four times, each time with other samples, and the average of each draw is added to the page of the layer. This gives the same picture on every device, and the target with samples needs 32 bytes for each pixel in place of 128.
 - **The samples are those of the tiles**, so a shape and a clip by a path decide at the same places. What is visible of a shape is larger by 1/1024 of a pixel, and what a clip hides is smaller. This is two steps of the coordinates in a tile, so the same edge cannot be rounded into a gap.
 - **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a fifth of a pixel away from the formula.
-- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which join at whole pixels. Their pixels count four times in the limit of a frame.
+- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which meet at whole pixels. Their pixels count four times in the limit of a frame.
 - **Without a depth and without the atlas:** the atlas has a coverage for each pixel and no samples.
-- **A layer in such a layer** is a finished picture with a coverage. If a layer with joined edges is interrupted, because the ones in it need more pages than there are, the shapes before and after it do not join. This needs more than 4 pages for one depth.
+- **A layer in such a layer** is a finished picture with a coverage. If a seamless layer is interrupted, because the ones in it need more pages than there are, there are seams between the shapes before and after it. This needs more than 4 pages for one depth.
 
 **What it costs**, for the map of plan 4 over 3072 × 2048 pixels, the time of the GPU in ms:
 
-| | Map | The same map with joined edges |
+| | Map | The same map, seamless |
 | :--- | --: | --: |
 | Passes | 1 | 25 |
 | With a depth, nothing changed | 0.624 | 13.403 |

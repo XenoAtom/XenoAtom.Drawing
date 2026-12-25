@@ -35,7 +35,7 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void BeginLayer(float opacity) => _scopes.Push(Recorder.Layer(opacity));
 
-    public override void BeginLayerWithJoinedEdges() => _scopes.Push(Recorder.Layer(new LayerOptions { JoinsEdges = true }));
+    public override void BeginSeamlessLayer() => _scopes.Push(Recorder.Layer(new LayerOptions { IsSeamless = true }));
 
     public override void EndLayer() => _scopes.Pop().Dispose();
 
