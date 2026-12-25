@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -14,9 +15,12 @@ public sealed class ImageRenderingTests
     private const int Width = 160;
     private const int Height = 120;
 
-    // The texture unit mixes pixels with shares of 8 bits, which is up to 1/256 for the two directions. A stored number is rounded by half a
-    // step of 255, which is up to 0.0045 in linear light.
+    // The texture unit mixes pixels with shares of 8 bits, which is up to 1/256 for the two directions if it takes the nearest one. A stored
+    // number is rounded by half a step of 255, which is up to 0.0045 in linear light.
     private const double MaxError = 0.009;
+
+    // What the shares of this device add in each of the two directions, beyond the nearest one and a color with 16 bits.
+    private static readonly Lazy<double> s_shareError = new(() => Math.Max(0, MeasureShareError() - 1.0 / 512 - 1.0 / 4096));
 
     private static readonly RectF64 s_all = new(0, 0, Width, Height);
 
@@ -676,10 +680,37 @@ public sealed class ImageRenderingTests
         bool IsRight(int i, double x, double y)
         {
             var (pixel, expected) = (pixels[i], GetExpected(i, x, y));
-            return Math.Max(Math.Max(Math.Abs(pixel.X - expected.X), Math.Abs(pixel.Y - expected.Y)), Math.Max(Math.Abs(pixel.Z - expected.Z), Math.Abs(pixel.W - expected.W))) <= MaxError;
+            return Math.Max(Math.Max(Math.Abs(pixel.X - expected.X), Math.Abs(pixel.Y - expected.Y)), Math.Max(Math.Abs(pixel.Z - expected.Z), Math.Abs(pixel.W - expected.W))) <= MaxError + 2 * s_shareError.Value;
         }
 
         Vector4D GetExpected(int i, double x, double y) => coverage[i].W == 0 ? default : reference(new(i % Width + 0.5 + x, i / Width + 0.5 + y)) * (coverage[i].W * opacity);
+    }
+
+    // Between a black and a white column, the light is the share itself. The conformance tests of Vulkan let the place in the texture be wrong by
+    // 1/128 of a pixel, and the share is rounded after that.
+    private static double MeasureShareError()
+    {
+        var bitmap = Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
+            }
+        });
+
+        // Turned a little, so that each pixel has another share.
+        var matrix = Matrix3x2F64.CreateRotation(0.1, new(Width / 2, Height / 2));
+        var options = new ImageOptions { Filter = ImageFilter.Linear };
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, s_all, options, matrix);
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var reference = GetReader(new(bitmap), new(0, 0, 40, 30), s_all, options.Filter, matrix);
+        var error = pixels.Select((pixel, i) => pixel.W < 1 ? 0 : Math.Abs(pixel.X - reference(new(i % Width + 0.5, i / Width + 0.5)).X)).Max();
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The largest error of a share: {error * 256:F3} of 1/256"));
+        Assert.IsLessThan(1.0 / 128 + 1.0 / 512 + 1.0 / 4096, error);
+        return error;
     }
 
     private static Bitmap CreateImage(int seed, Size32 size, BitmapFormat format, BitmapAlpha alpha)

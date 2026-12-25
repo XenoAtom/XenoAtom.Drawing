@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using BenchmarkDotNet.Environments;
 using SkiaSharp;
+using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -14,7 +15,9 @@ internal sealed class GpuReport
     private readonly string _name;
     private readonly List<string> _computer;
     private readonly GpuResult _result = new();
+    private readonly List<(string Part, OtherUse Use)> _others = [];
     private readonly bool _isQuick;
+    private string? _othersProblem;
 
     public GpuReport(GraphicsManager manager, int adapterIndex, bool isQuick)
     {
@@ -64,8 +67,24 @@ internal sealed class GpuReport
         return result;
     }
 
-    public void Add(GpuResult result)
+    /// <summary>Gets what other programs used until now, in one sentence.</summary>
+    public string Others => _others.Count == 0 || _othersProblem is not null
+        ? $"What other programs used meanwhile is not known: {_othersProblem?.ReplaceLineEndings(" ") ?? "nothing was measured"}"
+        : $"Meanwhile, other programs used {OtherUse.Sum([.. _others.Select(other => other.Use)])}.";
+
+    /// <summary>Gets a sentence with the parts in which other programs used too much, or null.</summary>
+    public string? OthersWarning => _others.Any(other => other.Use.IsTooMuch)
+        ? $"Other programs used too much of the computer, so these parts must be measured again: {string.Join(", ", _others.Where(other => other.Use.IsTooMuch).Select(other => other.Part))}."
+        : null;
+
+    /// <summary>Adds what the process for a part has measured.</summary>
+    public void Add(string part, GpuResult result)
     {
+        if (result.Others is { } others)
+        {
+            _others.Add((part, others));
+        }
+        _othersProblem ??= result.OthersProblem;
         _result.Notes.AddRange(result.Notes.Except(_result.Notes));
         _result.Layers.AddRange(result.Layers);
         _result.Scenes.AddRange(result.Scenes);
@@ -83,6 +102,19 @@ internal sealed class GpuReport
         {
             AddLine("> [!WARNING]");
             AddLine($"> {Warning}");
+            AddLine();
+        }
+        AddLine(Others);
+        AddLine();
+        if (OthersWarning is not null)
+        {
+            AddLine("> [!WARNING]");
+            AddLine($"> {OthersWarning}");
+            AddLine(">");
+            foreach (var (part, use) in _others.Where(other => other.Use.IsTooMuch))
+            {
+                AddLine($"> - {part}: {use}");
+            }
             AddLine();
         }
         if (OtherGpus.Count > 0)
@@ -197,20 +229,27 @@ internal sealed class GpuReport
             {
                 AddLine($"| {times.Key.Scene} | {(times.Key.IsChanged ? "all" : "nothing")} | {string.Join(" | ", renderers.Select(name => times.FirstOrDefault(time => time.Renderer == name) is { } time ? getTime(time).ToString("F3") : ""))} |");
             }
+            foreach (var scene in Scene.CreateAll().Where(scene => scene.MissingInSkia is not null && _result.Scenes.Any(time => time.Scene == scene.Name)))
+            {
+                AddLine();
+                AddLine($"**{scene.Name}:** {scene.MissingInSkia}, so it does less work than ours, and its time is no target.");
+            }
         }
 
         void AddDecision()
         {
-            if (_result.Layers.FirstOrDefault(time => time.Renderer == PaintStudy.LeastRenderer) is not { } least)
+            if (_result.Layers.FirstOrDefault(time => time.Renderer == PaintStudy.LeastRenderer) is not { } leastLinear)
             {
                 return;
             }
+            var leastEncoded = _result.Layers.First(time => time.Renderer == PaintStudy.LeastEncodedRenderer);
             AddSection("What our large shader costs");
-            AddLine("One transparent color over the whole target, in ns of the GPU for each pixel. The least that is possible is a shader that only writes the color.");
+            AddLine($"One transparent color over the whole target, in ns of the GPU for each pixel. The least that is possible is a shader that only writes the color. Skia and *{VulkanSceneRenderer.EncodedName}* mix the numbers of sRGB in a target without a conversion, so they are compared with the least for such a target.");
             AddLine();
             AddHeader(["", "The first layer", "times the least", "Each further layer", "times the least"], labels: 1);
-            foreach (var time in _result.Layers.Where(time => time.Layer == least.Layer))
+            foreach (var time in _result.Layers.Where(time => time.Layer == leastLinear.Layer))
             {
+                var least = time.Renderer is PaintStudy.LeastEncodedRenderer or VulkanSceneRenderer.EncodedName || time.Renderer.StartsWith("Skia", StringComparison.Ordinal) ? leastEncoded : leastLinear;
                 AddLine(string.Create(CultureInfo.InvariantCulture, $"| {time.Renderer} | {time.First.ToString("F4")} | **{time.First.Median / least.First.Median:F1}** | {time.Further.ToString("F4")} | **{time.Further.Median / least.Further.Median:F1}** |"));
             }
         }

@@ -62,8 +62,8 @@ public static class GpuDevice
 
     private static void Log(DebugLogLevel level, DebugLogKind kind, string message)
     {
-        // Warnings about the drivers that are installed.
-        if (level != DebugLogLevel.Warning || !message.Contains("in ICD", StringComparison.Ordinal))
+        // Warnings of the loader about the drivers that are installed, and on Windows about a computer without any layer.
+        if (level != DebugLogLevel.Warning || !(message.Contains("in ICD", StringComparison.Ordinal) || message.Contains("Registry lookup failed to get layer manifest files", StringComparison.Ordinal)))
         {
             lock (s_messages)
             {

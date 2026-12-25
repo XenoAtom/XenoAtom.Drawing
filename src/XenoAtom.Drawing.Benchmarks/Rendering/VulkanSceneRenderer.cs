@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 internal sealed class VulkanSceneRenderer : SceneRenderer
 {
     private readonly GraphicsDevice _device;
-    private readonly bool _hasDepth;
+    private readonly BlendSpace _blendSpace;
     private readonly RecorderCanvas _canvas = new();
     private readonly VulkanRenderer _renderer;
     private readonly Texture _texture;
@@ -20,12 +20,16 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     private readonly VulkanGpuClock _clock;
     private SubmissionToken _token;
 
-    public VulkanSceneRenderer(GraphicsDevice device, bool hasDepth)
+    /// <param name="device">The device to draw with.</param>
+    /// <param name="hasDepth">Whether there is a depth, so that nothing hidden is drawn.</param>
+    /// <param name="blendSpace">What is mixed. For the numbers of sRGB, the target has no conversion, as the one of Skia.</param>
+    public VulkanSceneRenderer(GraphicsDevice device, bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear)
     {
         _device = device;
-        _hasDepth = hasDepth;
+        _blendSpace = blendSpace;
         _renderer = new(device);
-        var description = TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget);
+        Name = blendSpace == BlendSpace.EncodedSrgb ? EncodedName : hasDepth ? "XenoAtom" : "XenoAtom, no depth";
+        var description = TextureDescription.Texture2D(Scene.Width, Scene.Height, 1, 1, blendSpace == BlendSpace.EncodedSrgb ? PixelFormat.R8_G8_B8_A8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget);
         _texture = device.CreateTexture(description);
         _depth = hasDepth ? device.CreateTexture(description with { Format = PixelFormat.D32_Float_S8_UInt, Usage = TextureUsage.DepthStencil }) : null;
         _framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, _texture));
@@ -34,7 +38,10 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         _clock = new(device, GpuLoad.Layers);
     }
 
-    public override string Name => _hasDepth ? "XenoAtom" : "XenoAtom, no depth";
+    /// <summary>The name of the one that mixes the numbers of sRGB.</summary>
+    public const string EncodedName = "XenoAtom, sRGB numbers";
+
+    public override string Name { get; }
 
     public override SceneCanvas Canvas => _canvas;
 
@@ -45,11 +52,11 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         _canvas.Recorder.Clear();
         scene.Draw(_canvas, frame);
         Begin();
-        _renderer.Render(_commands, _framebuffer, _canvas.Recorder, RenderOptions.Default);
+        _renderer.Render(_commands, _framebuffer, _canvas.Recorder, new RenderOptions { BlendSpace = _blendSpace });
         End();
     }
 
-    public override void Submit(object picture, in Matrix3x2F64 matrix) => Submit((Picture)picture, new RenderOptions { Transform = matrix });
+    public override void Submit(object picture, in Matrix3x2F64 matrix) => Submit((Picture)picture, new RenderOptions { Transform = matrix, BlendSpace = _blendSpace });
 
     public void Submit(Picture picture, in RenderOptions options)
     {

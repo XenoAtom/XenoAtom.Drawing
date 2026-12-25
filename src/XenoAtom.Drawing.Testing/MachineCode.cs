@@ -39,7 +39,10 @@ public sealed partial class MachineCode
     /// </summary>
     public List<string> StackInstructions { get; } = [];
 
-    /// <summary>Gets the instructions that call another method.</summary>
+    /// <summary>
+    /// Gets the instructions that call another method. The JIT for x64 writes its name in three ways: <c>call [Type:Method()]</c>, and where the
+    /// address of the method is too far away for the instruction, <c>call [rax]Type:Method()</c> or <c>call rax ; Type:Method()</c>.
+    /// </summary>
     public List<string> Calls { get; } = [];
 
     /// <summary>Gets whether the method has a loop.</summary>
@@ -79,7 +82,7 @@ public sealed partial class MachineCode
     /// <param name="methods">The methods to print, in the syntax of <c>DOTNET_JitDisasm</c>.</param>
     /// <param name="environment">Other settings, such as <c>DOTNET_EnableAVX2</c>.</param>
     /// <returns>The code of the methods, one entry for each time the JIT compiled one.</returns>
-    /// <exception cref="InvalidOperationException">The program failed.</exception>
+    /// <exception cref="InvalidOperationException">The program failed, or the JIT printed no method.</exception>
     public static List<MachineCode> Run(string assemblyPath, string[] arguments, string methods, params (string Name, string Value)[] environment)
     {
         var file = Path.GetTempFileName();
@@ -113,7 +116,9 @@ public sealed partial class MachineCode
                 throw new InvalidOperationException($"{Path.GetFileName(assemblyPath)} ended with the code {process.ExitCode}.\n{output}\n{error.Result}");
             }
 
-            return Parse(File.ReadAllText(file), RuntimeInformation.ProcessArchitecture, OperatingSystem.IsWindows());
+            var listing = File.ReadAllText(file);
+            var code = Parse(listing, RuntimeInformation.ProcessArchitecture, OperatingSystem.IsWindows());
+            return code.Count > 0 ? code : throw new InvalidOperationException($"The listing has no method. Its {listing.Length} characters begin with:\n{string.Join('\n', listing.Split('\n').Take(20))}");
         }
         finally
         {
@@ -180,10 +185,15 @@ public sealed partial class MachineCode
             var instructions = new List<string>();
             foreach (var line in groups[i + 1].Split('\n').Skip(1))
             {
-                var text = line.Split(';')[0].Trim();
+                // Behind a semicolon is a comment, except for a call through a register: there it is the name of the method.
+                var text = SpacesRegex().Replace(line, " ").Trim();
+                if (!X64CallRegex().IsMatch(text))
+                {
+                    text = text.Split(';')[0].TrimEnd();
+                }
                 if (text.Length > 0 && !DataRegex().IsMatch(text) && !text.StartsWith("align", StringComparison.Ordinal))
                 {
-                    instructions.Add(SpacesRegex().Replace(text, " "));
+                    instructions.Add(text);
                 }
             }
 
@@ -271,7 +281,8 @@ public sealed partial class MachineCode
     [GeneratedRegex(@"^(lea rbp, \[rsp|mov rbp, rsp)")]
     private static partial Regex X64FramePointerRegex();
 
-    [GeneratedRegex(@"^(rex\.jmp|tail\.jmp|call|jmp \[)")]
+    // Another jump has a label, or a register: that is a switch.
+    [GeneratedRegex(@"^(rex\.jmp|tail\.jmp|call|jmp (\[|[^\s:]+:))")]
     private static partial Regex X64CallRegex();
 
     [GeneratedRegex(@"^(push|pop|ret|vzeroupper|(sub|add) rsp, |lea rbp, \[rsp|lea rsp, \[rbp|mov rbp, rsp|mov rsp, rbp)")]
