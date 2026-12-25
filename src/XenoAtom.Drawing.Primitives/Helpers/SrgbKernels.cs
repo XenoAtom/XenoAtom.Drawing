@@ -90,7 +90,9 @@ internal static class SrgbKernels
                 if (SrgbCurve.TryEncode(Vector256.LoadUnsafe(ref source, i * 4), out var values))
                 {
                     var narrow = Sse2.PackSignedSaturate(values.GetLower(), values.GetUpper());
-                    Sse2.PackUnsignedSaturate(narrow, narrow).GetLower().AsUInt32().StoreUnsafe(ref destination, i);
+
+                    // As one number of 8 bytes. A Vector64 has no register on x64, so it would go over the stack.
+                    Unsafe.WriteUnaligned(ref Unsafe.As<uint, byte>(ref Unsafe.Add(ref destination, i)), Sse2.PackUnsignedSaturate(narrow, narrow).AsDouble().ToScalar());
                 }
                 else
                 {

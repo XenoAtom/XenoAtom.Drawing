@@ -26,6 +26,10 @@ public sealed partial class MachineCodeTests
     public void Values_StayInRegisters_WithoutAvx() => Check([], ("DOTNET_TieredCompilation", "0"), ("DOTNET_EnableAVX", "0"));
 
     [TestMethod]
+    [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX-512.")]
+    public void Values_StayInRegisters_WithoutAvx512() => Check([], ("DOTNET_TieredCompilation", "0"), ("DOTNET_EnableAVX512", "0"));
+
+    [TestMethod]
     public void Kernels_StayInRegisters() => CheckKernels();
 
     [TestMethod]
@@ -33,11 +37,19 @@ public sealed partial class MachineCodeTests
     public void Kernels_StayInRegisters_WithoutAvx() => CheckKernels(("DOTNET_EnableAVX", "0"));
 
     [TestMethod]
+    [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX-512.")]
+    public void Kernels_StayInRegisters_WithoutAvx512() => CheckKernels(("DOTNET_EnableAVX512", "0"));
+
+    [TestMethod]
     public void Paths_CallNoSmallMethods() => CheckPaths();
 
     [TestMethod]
     [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX.")]
     public void Paths_CallNoSmallMethods_WithoutAvx() => CheckPaths(("DOTNET_EnableAVX", "0"));
+
+    [TestMethod]
+    [ArchitectureCondition(TestArchitectures.X64, IgnoreMessage = "Only x64 has AVX-512.")]
+    public void Paths_CallNoSmallMethods_WithoutAvx512() => CheckPaths(("DOTNET_EnableAVX512", "0"));
 
     [TestMethod]
     public void StackAndCalls_AreFoundInLoops()
