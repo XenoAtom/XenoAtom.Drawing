@@ -58,6 +58,22 @@ public sealed class ColorProfileTests
     }
 
     [TestMethod]
+    public void CurveTables_FirstUseFromSeveralThreads()
+    {
+        var curve = ToneCurve.CreateGamma(2.2);
+        Parallel.For(0, 8, index =>
+        {
+            var table = index % 2 == 0 ? curve.Table8 : curve.Table16;
+            var max = index % 2 == 0 ? 255 : 65535;
+            Assert.AreEqual(max + 1, table.Length);
+            for (var i = 0; i <= max; i += max / 255)
+            {
+                Assert.AreEqual((Half)Math.Pow(i / (double)max, 2.2), (Half)table[i]);
+            }
+        });
+    }
+
+    [TestMethod]
     public void Cicp_OtherNumbersAreNotSupported()
     {
         for (var i = -1; i < 300; i++)
@@ -140,6 +156,9 @@ public sealed class ColorProfileTests
         var curve = IccBuilder.Curve();
         Assert.AreEqual("Linear gray", ColorProfile.FromIcc(IccBuilder.CreateGray("Linear gray", curve)).Name);
         Assert.AreEqual("Farbe", GetName(IccBuilder.Texts(("deDE", "Farbe"))));
+        Assert.AreEqual("Display 🌈", GetName(IccBuilder.Texts(("enUS", "Display 🌈"))));
+        var prefix = new string('a', 99);
+        Assert.AreEqual(prefix, GetName(IccBuilder.Texts(("enUS", prefix + "🌈"))));
         Assert.AreEqual("Colour", GetName(IccBuilder.Texts(("deDE", "Farbe"), ("enGB", "Colour"), ("enUS", "Color"))));
         Assert.AreEqual("two lines", GetName(IccBuilder.Text("two\r\n lines \u0007")));
         Assert.AreEqual(100, GetName(IccBuilder.Text(new string('x', 3000))).Length);
@@ -402,6 +421,93 @@ public sealed class ColorProfileTests
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => limited.CreateBitmap(info, info.StoredSize, pixels, 28)).Error);
         var unsupported = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(5, 3), Profile = ColorProfile.FromCicp(2, 2) };
         Assert.AreEqual(BitmapDecodeError.Unsupported, Assert.ThrowsExactly<BitmapDecodeException>(() => s_linear.CreateBitmap(unsupported, unsupported.StoredSize, pixels, 28)).Error);
+    }
+
+    [TestMethod]
+    [DataRow(BitmapFormat.Rgba8Srgb)]
+    [DataRow(BitmapFormat.Rgb10Srgb)]
+    [DataRow(BitmapFormat.RgbaF16Linear)]
+    public void CreateBitmap_KeepsAllBitsWithAUsualSrgbProfile(BitmapFormat format)
+    {
+        // The usual file has 1024 rounded points. It means sRGB, so its rounding must not get into the pixels.
+        var points = Enumerable.Range(0, 1024).Select(i => (ushort)Math.Round(ColorReference.Decode(i / 1023.0) * 65535)).ToArray();
+        var profile = ColorProfile.FromIcc(IccBuilder.CreateRgb("sRGB", IccBuilder.SrgbColors, IccBuilder.Curve(points)));
+        Assert.IsTrue(profile.IsSrgb);
+        var samples = new ushort[65536 * 4];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            samples[i] = i % 4 == 3 ? ushort.MaxValue : (ushort)(i / 4);
+        }
+        var options = new BitmapDecodeOptions { Format = format };
+        var without = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(256, 256) };
+        var with = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(256, 256), Profile = profile };
+        TestImages.AssertEqual(options.CreateBitmap(without, without.StoredSize, samples, 1024), options.CreateBitmap(with, with.StoredSize, samples, 1024));
+    }
+
+    [TestMethod]
+    public void CreateBitmap_UsesCurveBetweenByteValues()
+    {
+        // This curve agrees with sRGB at every byte value, but not halfway between 128 and 129.
+        var points = Enumerable.Range(0, 511).Select(i => (ushort)Math.Round(ColorReference.Decode(i / 510.0) * 65535)).ToArray();
+        points[257] = points[256];
+        var profile = ColorProfile.FromIcc(IccBuilder.CreateRgb("Table", IccBuilder.SrgbColors, IccBuilder.Curve(points)));
+        var info = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(1, 1), Profile = profile };
+        ushort[] samples = [128 * 257 + 128, 0, 0, 65535];
+        var result = new BitmapDecodeOptions { Format = BitmapFormat.Rgb10Srgb }.CreateBitmap(info, info.StoredSize, samples, 4);
+        // The linear light at the flat part is itself rounded to a 16-bit ICC entry.
+        var expected = (uint)Math.Round(ColorReference.Encode(points[256] / 65535.0) * 1023);
+        Assert.AreEqual(expected, MemoryMarshal.Read<uint>(result.Pixels) & 1023);
+    }
+
+    [TestMethod]
+    [DataRow(BitmapFormat.Rgba8Srgb, 65407)]
+    [DataRow(BitmapFormat.Bgra8Srgb, 65407)]
+    [DataRow(BitmapFormat.RgbaF16Linear, 65520)]
+    public void CreateBitmap_OpacityFollowsRoundedAlpha(BitmapFormat format, int firstOpaque)
+    {
+        var info = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(1, 2), HasAlpha = true, Profile = ColorProfile.DisplayP3 };
+        var options = new BitmapDecodeOptions { Format = format };
+        ushort[] samples = [0, 0, 0, 65535, 0, 0, 0, (ushort)firstOpaque];
+        var bitmap = options.CreateBitmap(info, info.StoredSize, samples, 4);
+        Assert.AreEqual(1.0, ColorReference.Read(bitmap, 0, 1)[3]);
+        Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
+
+        samples[7]--;
+        var transparent = options.CreateBitmap(info, info.StoredSize, samples, 4);
+        Assert.IsLessThan(1.0, ColorReference.Read(transparent, 0, 1)[3]);
+        Assert.AreEqual(BitmapAlpha.Straight, transparent.Alpha);
+    }
+
+    [TestMethod]
+    [DataRow(8)]
+    [DataRow(13)]
+    public void CreateBitmap_Rounds16BitSamplesToNearestHalf(int transfer)
+    {
+        var info = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(256, 256), HasAlpha = true, Profile = ColorProfile.FromCicp(1, transfer) };
+        var samples = new ushort[65536 * 4];
+        for (var i = 0; i < 65536; i++)
+        {
+            samples[i * 4] = samples[i * 4 + 3] = (ushort)i;
+        }
+        var result = s_linear.CreateBitmap(info, info.StoredSize, samples, 256 * 4);
+        var pixels = MemoryMarshal.Cast<byte, Half>(result.Pixels);
+        for (var i = 0; i < 65536; i++)
+        {
+            var value = i / 65535.0;
+            Assert.AreEqual((Half)(transfer == 8 ? value : ColorReference.Decode(value)), pixels[i * 4], $"red {i}");
+            Assert.AreEqual((Half)value, pixels[i * 4 + 3], $"alpha {i}");
+        }
+    }
+
+    [TestMethod]
+    public void CreateBitmap_StrideCounts16BitSamples()
+    {
+        var info = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(1, 1) };
+        ushort[] samples = [65535, 0, 0, 65535];
+        var options = BitmapDecodeOptions.Default;
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => options.CreateBitmap(info, info.StoredSize, samples, int.MinValue));
+        Assert.ThrowsExactly<ArgumentException>(() => options.CreateBitmap(info, new(1, 2), samples, int.MaxValue));
+        TestImages.AssertEqual(options.CreateBitmap(info, info.StoredSize, samples, 4), options.CreateBitmap(info, info.StoredSize, samples, int.MaxValue));
     }
 
     [TestMethod]

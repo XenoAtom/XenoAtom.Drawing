@@ -7,6 +7,9 @@ namespace XenoAtom.Drawing;
 /// <summary>What the numbers of a channel mean: the way from a stored value, from 0 to 1, to linear light.</summary>
 internal sealed class ToneCurve
 {
+    // The values with 8 and with 10 bits, and between which linear light each one stays the same.
+    private static readonly (double Value, double Low, double High)[] s_srgbLimits = CreateSrgbLimits();
+
     private readonly Func<double, double> _function;
     private float[]? _table8;
     private float[]? _table16;
@@ -62,14 +65,13 @@ internal sealed class ToneCurve
         return double.IsNaN(result) ? 0 : Math.Clamp(result, -1000, 1000);
     }
 
-    /// <summary>Gets whether a value with 8 bits stays the same when it is taken for sRGB.</summary>
+    /// <summary>Gets whether values with 8 and with 10 bits stay the same when they are taken for sRGB.</summary>
     public bool IsCloseToSrgb()
     {
-        for (var i = 0; i < 256; i++)
+        foreach (var (value, low, high) in s_srgbLimits)
         {
-            // Between the middles to both neighbors, with some distance.
-            var value = Evaluate(i / 255.0);
-            if ((i > 0 && value < DecodeSrgb((i - 0.45) / 255)) || (i < 255 && value > DecodeSrgb((i + 0.45) / 255)))
+            var light = Evaluate(value);
+            if (light < low || light > high)
             {
                 return false;
             }
@@ -77,12 +79,34 @@ internal sealed class ToneCurve
         return true;
     }
 
+    private static (double Value, double Low, double High)[] CreateSrgbLimits()
+    {
+        var limits = new List<(double, double, double)>();
+        foreach (var max in (ReadOnlySpan<int>)[255, 1023])
+        {
+            for (var i = 0; i <= max; i++)
+            {
+                // Between the middles to both neighbors, with some distance.
+                limits.Add((i / (double)max, i == 0 ? double.NegativeInfinity : DecodeSrgb((i - 0.45) / max), i == max ? double.PositiveInfinity : DecodeSrgb((i + 0.45) / max)));
+            }
+        }
+        return limits.ToArray();
+    }
+
     private float[] CreateTable(int count)
     {
         var table = new float[count];
         for (var i = 0; i < count; i++)
         {
-            table[i] = (float)Evaluate(i / (count - 1.0));
+            var light = Evaluate(i / (count - 1.0));
+            var nearest = (float)light;
+
+            // The nearest float can be the middle between two halves when the light is only close to it. Its neighbor rounds to the right half.
+            if ((Half)nearest != (Half)light)
+            {
+                nearest = nearest < light ? float.BitIncrement(nearest) : float.BitDecrement(nearest);
+            }
+            table[i] = nearest;
         }
         return table;
     }
