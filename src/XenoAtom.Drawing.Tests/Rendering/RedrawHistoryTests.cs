@@ -221,7 +221,7 @@ public sealed class RedrawHistoryTests
 
         // A kept picture, and what is in it
         Check("picture", new(498, 298, 602, 402), r => r.Draw(GetPicture(Colors.Red), Move(480, 280)), r => r.Draw(GetPicture(Colors.Blue), Move(480, 280)));
-        Check("picture that moves", new(458, 258, 1512, 912), r => r.Draw(GetPicture(Colors.Red), Move(460, 260)), r => r.Draw(GetPicture(Colors.Red), Move(470, 270)), tolerance: 60);
+        Check("picture that moves", new(458, 258, 1472, 872), r => r.Draw(GetPicture(Colors.Red), Move(460, 260)), r => r.Draw(GetPicture(Colors.Red), Move(470, 270)));
         Check("layer", new(498, 298, 602, 402), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.5f, Colors.Blue));
         Check("opacity of a layer", new(448, 248, 652, 452), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.6f, Colors.Red));
 
@@ -253,11 +253,11 @@ public sealed class RedrawHistoryTests
         }
 
         // The area has all of the expected pixels, and not many more.
-        static void Check(string name, Rect32 expected, Action<PictureRecorder> before, Action<PictureRecorder> after, int tolerance = 2)
+        static void Check(string name, Rect32 expected, Action<PictureRecorder> before, Action<PictureRecorder> after)
         {
             var area = GetArea(Record(before), Record(after), default);
             Assert.AreEqual(1, area.Count, $"{name}: {area}");
-            Assert.IsTrue(area[0].Contains(expected) && expected.Inflate(tolerance).Contains(area[0]), $"{name}: {area} instead of {expected}");
+            Assert.IsTrue(area[0].Contains(expected) && expected.Inflate(2).Contains(area[0]), $"{name}: {area} instead of {expected}");
 
             Picture Record(Action<PictureRecorder> record)
             {
