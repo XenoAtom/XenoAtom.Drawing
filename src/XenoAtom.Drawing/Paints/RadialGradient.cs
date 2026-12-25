@@ -23,6 +23,9 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("{StartCenter} {StartRadius}, {EndCenter} {EndRadius}, {Stops.Length} stops")]
 public sealed class RadialGradient : Gradient
 {
+    /// <summary>How far circles in each other are at least apart, as a part of the difference of their radii. Closer ones may touch.</summary>
+    internal const double MinDistance = 1e-6;
+
     /// <summary>Creates a gradient from the center of a circle to its edge.</summary>
     /// <param name="center">The center, in the space of the shape that is filled.</param>
     /// <param name="radius">The radius. If it is negative, nothing is drawn.</param>
@@ -78,7 +81,8 @@ public sealed class RadialGradient : Gradient
         => base.IsVisible && StartCenter.IsFinite && EndCenter.IsFinite && double.IsFinite(StartRadius) && double.IsFinite(EndRadius) && Math.Min(StartRadius, EndRadius) >= 0
            && (Math.Max(StartRadius, EndRadius) > 0 || StartCenter == EndCenter);
 
-    // Only if one circle is inside of the other, each point is on some circle.
+    // Only if one circle is inside of the other, each point is on some circle. If they touch, there is nothing behind that point. A renderer
+    // takes circles that almost touch for that, so this has a margin that is larger.
     /// <inheritdoc />
-    internal override bool IsOpaque => base.IsOpaque && (EndCenter - StartCenter).LengthSquared < (EndRadius - StartRadius) * (EndRadius - StartRadius);
+    internal override bool IsOpaque => base.IsOpaque && (EndCenter - StartCenter).Length < Math.Abs(EndRadius - StartRadius) * (1 - MinDistance);
 }

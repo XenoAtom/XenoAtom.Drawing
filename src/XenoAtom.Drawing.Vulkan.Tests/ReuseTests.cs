@@ -227,6 +227,8 @@ public sealed class ReuseTests
         var recorder = new PictureRecorder();
         var gradient = new LinearGradient(new(0, 0), new(100, 50), Colors.Red, Colors.Blue);
         var glyphs = new GlyphRun(s_font, 500, [.. Enumerable.Range(0, s_paths.Length).Select(i => (uint)i)], [.. Enumerable.Range(0, s_paths.Length).Select(i => new PointF64(i * 4.3, 90))]);
+        GradientStop[] stops = [new(0, Colors.Red), new(0.2, Colors.Lime), new(1, Colors.Blue)];
+        Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops)];
         var commands = target.Commands;
 
         // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
@@ -253,6 +255,7 @@ public sealed class ReuseTests
                     recorder.StrokeLine(new(0, i), new(100, i * 3), new Stroke(3) { Join = LineJoin.Round, Cap = LineCap.Round }, Colors.Red, matrix);
                     recorder.FillRect(new(i, i, i + 20, i + 20), Colors.White, matrix);
                     recorder.Fill(s_paths[i], gradient, matrix);
+                    recorder.FillRect(new(i, 50, i + 20, 70), others[i % 2], matrix);
                 }
                 recorder.DrawGlyphs(glyphs, Colors.Black, matrix);
                 commands.Begin(CommandBufferBeginFlags.OneTime);
