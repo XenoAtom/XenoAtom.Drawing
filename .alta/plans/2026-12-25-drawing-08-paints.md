@@ -460,14 +460,21 @@ The GPU then needs 22 % less time for the largest ones: 47.1 → 36.9.
 
 **`Nested layers`**, the four layers over the whole target, in ms of the GPU, before → after, as the fastest of 3 rounds: 1.043 → 0.960 if nothing changes, 1.011 → 0.937 if everything does, and 1.119 → 1.013 without a depth.
 
-**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the fastest of 4 rounds in turns. The finished layers of the last two scenes are large areas:
+**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the median of 4 rounds in turns, with a steady clock:
 
-| | List | Icons | Map | Moving shapes | Editor | Fading rows |
-| :--- | --: | --: | --: | --: | --: | --: |
-| With a depth, all changed | 0.306 → 0.306 | 0.606 → 0.607 | 0.934 → 0.932 | 0.499 → 0.499 | 0.174 → 0.177 | 0.469 → 0.466 |
-| Without a depth | 0.638 → 0.623 | 0.318 → 0.289 | 0.753 → 0.741 | 0.484 → 0.465 | 0.202 → 0.184 | 0.557 → 0.473 |
+| | With a depth, nothing changed | All changed | Without a depth |
+| :--- | --: | --: | --: |
+| Dashboard | 0.252 → 0.253 | 0.457 → 0.459 | 0.352 → 0.329 |
+| List | 0.218 → 0.218 | 0.294 → 0.295 | 0.627 → 0.607 |
+| Icons | 0.253 → 0.253 | 0.595 → 0.595 | 0.303 → 0.273 |
+| Map | 0.607 → 0.609 | 0.922 → 0.923 | 0.752 → 0.738 |
+| Moving shapes | 0.418 → 0.419 | 0.488 → 0.489 | 0.475 → 0.453 |
+| Editor | 0.140 → 0.140 | 0.154 → 0.153 | 0.185 → 0.168 |
+| Page | 0.240 → 0.241 | 0.246 → 0.244 | 0.285 → 0.263 |
+| Fading rows | 0.382 → 0.383 | 0.463 → 0.464 | 0.471 → 0.463 |
+| Small groups | 0.459 → 0.460 | 0.479 → 0.480 | 0.551 → 0.530 |
 
-If nothing changes, the times are too noisy for this table, so `List` and `Icons` ran alone, 8 times each, beside the old version twice. `List` takes 0.232 with the step, and 0.233 and 0.232 without it. `Icons` takes 0.299, and 0.269 and 0.288 without it, with medians of 0.427 against 0.589 and 0.471: no difference that the noise would let one see.
+With a depth, the step changes nothing in these scenes: the opaque rectangles were already drawn this way. Without a depth, they are now too, and every round shows the gain.
 
 **What is left of the gap in `Nested layers`:** pages with 8 bits for a color in place of 16-bit floats are not faster on this Mac: 0.98 against 0.96 if nothing changes, 0.95 against 0.93 if everything does, and 1.04 against 1.01 without a depth. On the RTX 4070 and the RX 7600 XT the scene takes 0.87 and 1.70 ms, against 0.32 to 0.38 and 0.47 to 0.74 with Skia, before this step. These GPUs may blend 16-bit floats at half the speed, so the test with 8 bits has to be repeated there.
 
@@ -522,7 +529,7 @@ What is left of the difference is the shadow itself, with its change of the pipe
 | Skia Ganesh | 0.30 (0.29-0.35) | 0.25 (0.25-0.27) | 0.25 (0.25-0.27) | 5.66 (5.29-6.59) |
 | Skia Graphite, 4 samples | 0.27 (0.26-0.27) | 0.23 (0.23-0.24) | 0.24 (0.24-0.24) | 0.24 (0.23-0.25) |
 
-Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. Whether other GPUs show the same gap is not known: the next run on Windows measures this scene. If they do, a shadow with four equal corners can keep one corner in the atlas.
+Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. The step "The shader as a whole" of plan 10 does the same for the common case: a shadow with four equal corners and without a turn keeps one blurred corner in the atlas, and what is between is stretched. All others keep the formula.
 
 ## Not in this plan
 
