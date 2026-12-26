@@ -34,7 +34,7 @@ public sealed class BlurDrawingTests
         // cell needs, because a cell is not divided: it would leave out the rest.
         // Every cell is drawn alone, with all that its blurs read, which takes long without SIMD. So all is drawn with half of its size: this is a quarter of the
         // cells, with the same layers and backdrops in each other. In most random pictures, one cell needs nearly as much as all of them. In this one, it does not.
-        LayerDrawingTests.DrawRandomLayers(_recorder, new(169), 300, maxBlur: 20);
+        LayerDrawingTests.DrawRandomLayers(_recorder, new(169), 300, maxBlur: 20, hasGraphs: false);
         var targetSize = new Size32(s_size.Width / 2, s_size.Height / 2);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f), Transform = Matrix3x2F64.CreateScale(0.5) };
         var expected = Render(_renderer, options, targetSize);
@@ -354,23 +354,77 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
+    public void LittleMemory_GivesTheSamePixelsOfGraphs()
+    {
+        // The pictures of one cell have room in some of the scenes, and then the frame in parts has all pixels of the whole one.
+        var targetSize = new Size32(s_size.Width / 2, s_size.Height / 2);
+        var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f), Transform = Matrix3x2F64.CreateScale(0.5) };
+        var limits = CellLimits.Default with { SurfacePixels = 24 << 10, Divisions = int.MaxValue };
+        var (renderer, count) = (new BitmapRenderer(limits), 0);
+        for (var seed = 0; seed < 60; seed++)
+        {
+            LayerDrawingTests.DrawRandomLayers(_recorder, new(seed), 30, maxBlur: 20);
+            var actual = Render(renderer, options, targetSize);
+            if (_result == default && limits.AreReached(_recorder.Content, options.Transform, targetSize))
+            {
+                CheckEqual(Render(_renderer, options, targetSize), actual, $"Scene {seed}", targetSize.Width);
+                count++;
+            }
+        }
+        Assert.IsGreaterThan(5, count);
+    }
+
+    /// <summary>The same graph in each frame: over content that changes, and with other numbers.</summary>
+    [TestMethod]
+    public void GraphsThatMove_AllocateNothing()
+    {
+        _renderer.MaxThreads = 1;
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
+        var blur = new BlurFilter(5) { Input = inversion };
+        var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = blur };
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
+        Assert.AreEqual(0, AllocatedBytes.Count(() => Draw(20), () => Draw(20)));
+
+        void Draw(int count)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                _recorder.Clear();
+                using (_recorder.Layer(new LayerOptions { Filter = shadow }))
+                {
+                    _recorder.FillEllipse(new(20 + frame, 20, 120 + frame, 90), Colors.Red);
+                    using (_recorder.Layer(new LayerOptions { Filter = shadow, Opacity = 0.7 }))
+                    {
+                        _recorder.FillRect(new(40, 40 + frame, 90, 100), Colors.Gold);
+                    }
+                }
+                using (_recorder.Layer(new LayerOptions { Filter = shadow }, [new(inversion, ColorMatrix.CreateInversion(frame * 0.05)), new(shadow, new(frame, 3), frame * 0.5, Colors.Teal)]))
+                {
+                    _recorder.FillRect(new(150, 40, 250, 100), Colors.Gold);
+                }
+                _renderer.Render(target, _recorder);
+            }
+        }
+    }
+
+    [TestMethod]
     public void WithoutMemory_ABlurIsLeftOut()
     {
         // The rest is there, and so is the blur in the next frame of a renderer with enough memory.
-        foreach (var isBackdrop in (bool[])[false, true])
+        foreach (var (isBackdrop, filter) in ((bool, LayerFilter?)[])[(false, null), (true, null), (false, new DropShadowFilter(new(9, 9), 30, Colors.Black))])
         {
             _recorder.Clear();
-            Draw(hasBlur: false, isBackdrop);
+            Draw(hasBlur: false, isBackdrop, filter);
             var expected = Render(_renderer, default);
             _recorder.Clear();
-            Draw(hasBlur: true, isBackdrop);
+            Draw(hasBlur: true, isBackdrop, filter);
             CollectionAssert.AreNotEqual(expected, Render(_renderer, default));
             Assert.AreEqual(default, _result);
-            CheckEqual(expected, Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 200 }), default), $"Backdrop: {isBackdrop}");
+            CheckEqual(expected, Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 200 }), default), $"Backdrop: {isBackdrop}, graph: {filter is not null}");
             Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
         }
 
-        void Draw(bool hasBlur, bool isBackdrop)
+        void Draw(bool hasBlur, bool isBackdrop, LayerFilter? filter)
         {
             _recorder.FillRect(new(10, 10, 200, 150), Colors.White);
             _recorder.FillEllipse(new(30, 30, 90, 90), Colors.Red);
@@ -380,7 +434,7 @@ public sealed class BlurDrawingTests
             }
             else if (hasBlur)
             {
-                using var layer = _recorder.Layer(new LayerOptions { Blur = 30 });
+                using var layer = _recorder.Layer(filter is null ? new() { Blur = 30 } : new() { Filter = filter });
                 _recorder.FillRect(new(30, 30, 90, 90), Colors.Red);
                 _recorder.FillEllipse(new(50, 30, 120, 90), Colors.Blue);
             }

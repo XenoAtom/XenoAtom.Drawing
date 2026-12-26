@@ -81,6 +81,30 @@ public sealed class VectorMathTests
         Assert.AreEqual(Vector128.Create(1, 0, SrgbLines.Encode(Vector128.Create(0.5f), ref lines)[0], 0), mixed);
     }
 
+    /// <summary>The colors of a wide color space, and of a picture with more light than white.</summary>
+    [TestMethod]
+    public void LinesOfSrgb_AreAlsoForLightOutsideOfZeroToOne()
+    {
+        ref var lines = ref SrgbLines.Reference;
+        var largest = 0.0;
+        for (var bits = 0; bits <= BitConverter.SingleToInt32Bits((float)Half.MaxValue); bits += 1009)
+        {
+            var light = BitConverter.Int32BitsToSingle(bits);
+            var (number, result) = (light <= 0.0031308 ? light * 12.92 : 1.055 * Math.Pow(light, 1 / 2.4) - 0.055, GetAll(SrgbLines.EncodeSigned(Vector128.Create(light), ref lines)));
+            Assert.AreEqual(-result, GetAll(SrgbLines.EncodeSigned(Vector128.Create(-light), ref lines)));
+            Assert.IsTrue(light > 1 || result == GetAll(SrgbLines.Encode(Vector128.Create(light), ref lines)), $"{light}");
+            largest = Math.Max(largest, Math.Abs(number - result) / Math.Max(number, 1));
+        }
+        Assert.IsLessThan(0.002 / 255, largest);
+
+        // No index is outside of the table.
+        foreach (var (light, number) in ((float, float)[])[(0, 0), (1, 1), (-1, -1), (65536, 107.1f), (1e30f, 107.1f), (float.PositiveInfinity, 107.1f), (float.NegativeInfinity, -107.1f)])
+        {
+            Assert.AreEqual(number, GetAll(SrgbLines.EncodeSigned(Vector128.Create(light), ref lines)), Math.Abs(number) > 1 ? 0.1f : 0, $"{light}");
+        }
+        Assert.IsTrue(float.IsFinite(GetAll(SrgbLines.EncodeSigned(Vector128.Create(float.NaN), ref lines))));
+    }
+
     [TestMethod]
     public void Turns_AreTheOnesOfTheAngle()
     {

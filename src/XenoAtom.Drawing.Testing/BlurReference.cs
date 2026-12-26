@@ -12,8 +12,8 @@ public static class BlurReference
     /// <param name="area">The pixels that the blur can see.</param>
     /// <param name="visible">The pixels to compute. They are in the area.</param>
     /// <param name="deviation">The standard deviations from left to right and from top to bottom.</param>
-    /// <param name="repeatsEdge">Whether the pixels at the edge of the area go on beyond it. Otherwise, there is nothing.</param>
-    public static Vector4D[] Blur(Vector4[] pixels, int stride, Rect32 area, Rect32 visible, SizeF64 deviation, bool repeatsEdge)
+    /// <param name="edges">What the blur sees outside of the area.</param>
+    public static Vector4D[] Blur(Vector4[] pixels, int stride, Rect32 area, Rect32 visible, SizeF64 deviation, ImageTile edges)
     {
         var (kernelX, kernelY) = (CreateKernel(deviation.Width), CreateKernel(deviation.Height));
         var rows = new Vector4D[visible.Width * area.Height];
@@ -24,10 +24,9 @@ public static class BlurReference
                 var sum = default(Vector4D);
                 for (var i = 0; i < kernelX.Length; i++)
                 {
-                    var column = visible.Left + x + i - kernelX.Length / 2;
-                    if (repeatsEdge || (column >= area.Left && column < area.Right))
+                    if (TryGetPlace(visible.Left + x + i - kernelX.Length / 2, area.Left, area.Right, edges, out var column))
                     {
-                        sum += (Vector4D)pixels[(area.Top + y) * stride + Math.Clamp(column, area.Left, area.Right - 1)] * kernelX[i];
+                        sum += (Vector4D)pixels[(area.Top + y) * stride + column] * kernelX[i];
                     }
                 }
                 rows[y * visible.Width + x] = sum;
@@ -38,15 +37,13 @@ public static class BlurReference
         {
             for (var i = 0; i < kernelY.Length; i++)
             {
-                var row = visible.Top + y + i - kernelY.Length / 2;
-                if (!repeatsEdge && (row < area.Top || row >= area.Bottom))
+                if (!TryGetPlace(visible.Top + y + i - kernelY.Length / 2, area.Top, area.Bottom, edges, out var row))
                 {
                     continue;
                 }
-                row = Math.Clamp(row, area.Top, area.Bottom - 1) - area.Top;
                 for (var x = 0; x < visible.Width; x++)
                 {
-                    result[y * visible.Width + x] += rows[row * visible.Width + x] * kernelY[i];
+                    result[y * visible.Width + x] += rows[(row - area.Top) * visible.Width + x] * kernelY[i];
                 }
             }
         }
@@ -98,24 +95,51 @@ public static class BlurReference
     /// <param name="x">The pixel.</param>
     /// <param name="y"><inheritdoc cref="GetPixel" path="/param[@name='x']"/></param>
     /// <param name="kernel">The weights of <see cref="CreateKernel(double, in Matrix3x2F64)"/>.</param>
-    /// <param name="repeatsEdge">Whether the pixels at the edge of the area go on beyond it. Otherwise, there is nothing.</param>
-    public static Vector4D GetPixel(Vector4[] pixels, int stride, Rect32 area, int x, int y, double[,] kernel, bool repeatsEdge)
+    /// <param name="edges">What the blur sees outside of the area.</param>
+    public static Vector4D GetPixel(Vector4[] pixels, int stride, Rect32 area, int x, int y, double[,] kernel, ImageTile edges)
     {
         var (height, width) = (kernel.GetLength(0), kernel.GetLength(1));
         var sum = default(Vector4D);
         for (var i = 0; i < height; i++)
         {
-            var row = y + i - height / 2;
+            if (!TryGetPlace(y + i - height / 2, area.Top, area.Bottom, edges, out var row))
+            {
+                continue;
+            }
             for (var j = 0; j < width; j++)
             {
-                var column = x + j - width / 2;
-                if (repeatsEdge || area.Contains(new Point32(column, row)))
+                if (TryGetPlace(x + j - width / 2, area.Left, area.Right, edges, out var column))
                 {
-                    sum += (Vector4D)pixels[Math.Clamp(row, area.Top, area.Bottom - 1) * stride + Math.Clamp(column, area.Left, area.Right - 1)] * kernel[i, j];
+                    sum += (Vector4D)pixels[row * stride + column] * kernel[i, j];
                 }
             }
         }
         return sum;
+    }
+
+    /// <summary>Finds the pixel of an area that stands for one that can be outside of it.</summary>
+    /// <param name="place">The column or the row.</param>
+    /// <param name="start">The first one of the area.</param>
+    /// <param name="end">The one after the last one of the area.</param>
+    /// <param name="edges">What is outside of the area.</param>
+    /// <param name="inside">The column or the row in the area.</param>
+    /// <returns><c>false</c> if there is nothing.</returns>
+    public static bool TryGetPlace(int place, int start, int end, ImageTile edges, out int inside)
+    {
+        var length = end - start;
+        inside = place;
+        if (length <= 0 || (edges == ImageTile.None && (place < start || place >= end)))
+        {
+            return false;
+        }
+        var turn = place - start - 2 * length * (int)Math.Floor((place - start) / (2.0 * length)); // From 0 to twice the length
+        inside = edges switch
+        {
+            ImageTile.Repeat => start + turn % length,
+            ImageTile.Mirror => start + (turn < length ? turn : 2 * length - 1 - turn),
+            _ => Math.Clamp(place, start, end - 1),
+        };
+        return true;
     }
 
     // Points of a normal distribution that has this deviation as a sum: the points of a narrow one have less than the curve.

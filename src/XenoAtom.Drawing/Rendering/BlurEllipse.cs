@@ -30,9 +30,15 @@ internal readonly struct BlurEllipse
     /// <summary>Creates the ellipse of a round blur.</summary>
     /// <param name="deviation">The standard deviation in the space of the picture.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
-    public static BlurEllipse Create(double deviation, in Matrix3x2F64 matrix)
+    public static BlurEllipse Create(double deviation, in Matrix3x2F64 matrix) => Create(new SizeF64(deviation, deviation), matrix);
+
+    /// <summary>Creates the ellipse of a blur that has two lengths.</summary>
+    /// <param name="deviations">The standard deviations along both axes of the picture. With 0, nothing moves in this direction.</param>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    public static BlurEllipse Create(SizeF64 deviations, in Matrix3x2F64 matrix)
     {
-        var (rightToRight, rightToDown, downToRight, downToDown) = (deviation * matrix.M11, deviation * matrix.M12, deviation * matrix.M21, deviation * matrix.M22);
+        var (rightToRight, rightToDown) = (deviations.Width * matrix.M11, deviations.Width * matrix.M12);
+        var (downToRight, downToDown) = (deviations.Height * matrix.M21, deviations.Height * matrix.M22);
         var (x, y) = (double.Hypot(rightToRight, downToRight), double.Hypot(rightToDown, downToDown));
         return new(x, y, rightToRight / x * (rightToDown / y) + downToRight / x * (downToDown / y));
     }

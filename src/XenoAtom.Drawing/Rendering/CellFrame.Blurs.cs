@@ -47,13 +47,17 @@ internal struct CellBackdrop
     }
 }
 
-// The blurs. The content of a blurred layer is drawn at once, by a renderer for it alone, and then it is blurred. So the frame has a layer that only shows
-// this picture. What a backdrop reads is in the frame itself: the painter draws it when all rows are there, and then the backdrop gets its picture.
+// The blurs and the graphs of filters. The content of such a layer is drawn at once, by a renderer for it alone, and then it is changed. So the frame has a
+// layer that only shows this picture. What a backdrop reads is in the frame itself: the painter draws it when all rows are there, and then the backdrop gets its picture.
 internal sealed partial class CellFrame
 {
-    private UnsafeList<FilterStep> _steps = new();
+    // How many pixels something takes that has no room.
+    private const int PixelsWithoutRoom = 1 << 12;
 
-    // Draws what is in the blurred layers, one after the other.
+    private UnsafeList<FilterStep> _steps = new();
+    private FilterPlan? _plan;
+
+    // Draws what is in the layers with steps, one after the other.
     private CellRenderer? _inner;
 
     // The pixels of the layer around the next item, or of the target.
@@ -130,11 +134,24 @@ internal sealed partial class CellFrame
         var count = (long)pixels.Width * pixels.Height;
         if (count > _blurredPixelsLeft)
         {
+            // It takes something all the same. So a million of them do not all look for their pixels, only to find no room for them.
+            _blurredPixelsLeft -= Math.Min(_blurredPixelsLeft, PixelsWithoutRoom);
             AddLimit(RenderLimitKinds.LayerPixels);
             return false;
         }
         _blurredPixelsLeft -= count;
         return true;
+    }
+
+    // Whether a graph can still have room. This is known before its passes, which take longer to find than most other things in a frame.
+    private bool CanTakePixels()
+    {
+        if (_blurredPixelsLeft > 0)
+        {
+            return true;
+        }
+        AddLimit(RenderLimitKinds.LayerPixels);
+        return false;
     }
 
     // Finds the pixels of a blurred backdrop that are needed. Each walk comes here for the same ones.
@@ -190,40 +207,44 @@ internal sealed partial class CellFrame
         return true;
     }
 
-    // Draws and blurs what is in a layer, and adds an item that shows it. Returns false if there is no room for it. Then the whole layer must be left
-    // out: a mode such as DestinationIn would take a layer without pixels for a transparent one.
-    private bool TryAddBlur(in PictureContent content, in CellLayer layer, bool isLeftOut, in Matrix3x2F64 transform, Rect32 pixels, out bool hasBlur)
+    // Draws what is in a layer and its steps, and adds an item that shows the last picture. Returns false if there is no room for it. Then the whole layer must
+    // be left out: a mode such as DestinationIn would take a layer without pixels for a transparent one.
+    private bool TryAddSteps(in PictureContent content, in CellLayer layer, bool isLeftOut, in Matrix3x2F64 transform, Rect32 pixels, out bool hasBlur)
     {
         // First all pixels of the layer: what is decided with them is the same in each part of a frame.
         var way = _options.Way;
         var back = new Size32(-way.Width, -way.Height);
         var matrix = transform * Matrix3x2F64.CreateTranslation(back.Width, back.Height);
-        var (bounds, hasMargin, ellipse) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content), BlurEllipse.Create(layer.Deviation, matrix));
-        _steps.Clear();
-        if (layer.Opacity < Paint.MinAlpha || !BlurPlan.TryAddSteps(bounds, hasMargin, pixels.Offset(back), ellipse, _options.Blurs, ref _steps))
+        hasBlur = false;
+        if (layer.Opacity < Paint.MinAlpha)
+        {
+            return true;
+        }
+        if (layer.Steps.HasGraph && !CanTakePixels())
+        {
+            return false;
+        }
+        if (!TryFindSteps(content, layer, matrix, pixels.Offset(back), out var first, out hasBlur))
         {
             hasBlur = false;
             return true;
         }
-        hasBlur = _steps.Count > 1;
-        var options = GetOptions(layer, matrix, transform, _steps[_steps.Count - 1]);
+        var options = GetOptions(content, layer, matrix, transform, first);
         if (!TryTakePixels(options.Cut))
         {
             return false;
         }
         options.MaxBlurredPixels = _blurredPixelsLeft;
+        var isGraph = layer.Steps.HasGraph;
+        _reducedBy |= isGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
 
         LightSurface? surface = null;
         var hasRoom = true;
-        if (!isLeftOut && HasPlace())
+        if (!isLeftOut && HasPlace() && TryFindSteps(content, layer, matrix, Rect32.Intersect(pixels, _view).Offset(back), out first, out _))
         {
-            _steps.Clear();
-            if (BlurPlan.TryAddSteps(bounds, hasMargin, Rect32.Intersect(pixels, _view).Offset(back), ellipse, _options.Blurs, ref _steps))
-            {
-                surface = _shared.Surfaces.TryRent(_steps[_steps.Count - 1].Pixels);
-                hasRoom = surface is not null;
-                LacksMemory |= !hasRoom;
-            }
+            surface = _shared.Surfaces.TryRent(first.Pixels);
+            hasRoom = surface is not null;
+            LacksMemory |= !hasRoom;
         }
 
         // Without a picture, its commands and its clips still count.
@@ -245,25 +266,45 @@ internal sealed partial class CellFrame
             _shared.Surfaces.Return(surface);
             return true;
         }
-        surface = _shared.TryBlur(_steps.AsSpan(), surface);
+        surface = isGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface);
         if (surface is null)
         {
             LacksMemory = true;
             return false;
         }
         _paints.Add(new GpuFilter { Flags = (uint)GpuPaintKind.FilteredLayer, Texture = (uint)Blurs.Count });
-        Blurs.Add(new(_steps[0], surface));
+        Blurs.Add(new(isGraph ? _plan!.LastStep : _steps[0], surface));
         AddPixels(new() { Kind = CellItemKind.Rect, Color = new(0, 0, 0, 1), Paint = _paints.Paints.Length }, pixels, Everything);
         return true;
     }
 
-    // How the content of a blurred layer is drawn: into the pixels of the first step, which can be larger than the ones of the target.
-    private CellFrameOptions GetOptions(in CellLayer layer, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
+    // Finds the steps for some pixels, and the first one, which is the content. Returns false if nothing can be seen.
+    private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, out FilterStep first, out bool hasBlur)
+    {
+        var (bounds, hasMargin) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content));
+        bool isVisible;
+        if (layer.Steps.HasGraph)
+        {
+            _plan ??= new();
+            var graph = content.GetFilterGraph(layer.Steps, out var numbers);
+            isVisible = _plan.TryBuild(graph, numbers, bounds, hasMargin, visible, matrix, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+            _shared.AddListSize(_plan.ListSize);
+            (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
+            return isVisible;
+        }
+        _steps.Clear();
+        isVisible = BlurPlan.TryAddSteps(bounds, hasMargin, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
+        (first, hasBlur) = (isVisible ? _steps[_steps.Count - 1] : default, _steps.Count > 1);
+        return isVisible;
+    }
+
+    // How the content of a layer with steps is drawn: into the pixels of the first one, which can be larger than the ones of the target.
+    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
     {
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
-        var (view, reach) = (_options.Blurs.View, BlurFormula.GetReach(BlurEllipse.Create(layer.Deviation, transform)));
+        var (view, reach) = (_options.Blurs.View, content.GetReach(layer.Steps, layer.InnerBounds, transform));
         view = new(Halve(view.Width + 2 * reach.Width, step.HalvingsX), Halve(view.Height + 2 * reach.Height, step.HalvingsY));
         return _options with
         {

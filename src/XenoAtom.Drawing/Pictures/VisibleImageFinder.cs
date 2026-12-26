@@ -52,7 +52,7 @@ internal static class VisibleImageFinder
                 var inner = content.GetVisible(command, matrix, visible);
                 var isComplete = command.Kind == PictureCommandKind.Picture
                     ? TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, findsAll, depth + 1, ref visitsLeft)
-                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content.GetLayer(command), transform, inner), visitor, findsAll, depth + 1, ref visitsLeft);
+                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content, content.GetLayer(command), transform, inner), visitor, findsAll, depth + 1, ref visitsLeft);
                 if (!isComplete)
                 {
                     return false;
@@ -67,11 +67,11 @@ internal static class VisibleImageFinder
         return true;
     }
 
-    // The blur of a layer brings the colors of what is beside the visible pixels into them.
-    private static RectF64 GetVisibleInLayer(in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
+    // The filter of a layer brings the colors of what is beside the visible pixels into them.
+    private static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
     {
-        var pixels = RectF64.Intersect(visible, transform.TransformBounds(layer.OuterBounds).Inflate(1));
-        SizeF64 reach = layer.Style.Filter.GetReach(transform);
+        var pixels = RectF64.Intersect(visible, transform.TransformBounds(content.GetOuterBounds(layer)).Inflate(1));
+        SizeF64 reach = content.GetReach(layer, transform);
         return pixels.IsEmpty ? default : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
     }
 }

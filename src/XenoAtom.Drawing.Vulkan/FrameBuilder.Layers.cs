@@ -53,6 +53,17 @@ internal sealed partial class FrameBuilder
         var (paints, draws) = (new HashSet<int>(), new List<int>());
         AddLimit(RenderLimitKinds.Memory);
         Images.RemoveLayersWithoutTarget(paints, draws);
+        foreach (ref readonly var pass in Layers.Passes)
+        {
+            foreach (ref readonly var use in Layers.GetUses(pass))
+            {
+                if (use.Second is { Target: null })
+                {
+                    draws.Add(use.FirstDraw);
+                }
+            }
+        }
+        draws.Sort();
         Layers.LeaveOut(draws);
         var count = 0;
         foreach (ref readonly var instance in Instances.AsSpan())

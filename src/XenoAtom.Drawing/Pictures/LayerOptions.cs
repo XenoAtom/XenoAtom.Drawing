@@ -11,12 +11,6 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 {
     private readonly double? _opacity;
 
-    // Always null: a later version has options that are objects, such as a filter. The field is here today because of the callers. Without a reference in it,
-    // this type could be used with stackalloc and as an unmanaged type argument, and the first option that is an object would break such code.
-#pragma warning disable CS0169 // Nobody uses it, on purpose
-    private readonly object? _reference;
-#pragma warning restore CS0169
-
     /// <summary>
     /// Gets what the alpha of the finished layer is multiplied with, from 0 to 1. The default is 1, and more counts as 1. With 0 or <c>NaN</c>,
     /// the layer is empty. Modes that change pixels where the layer is empty still apply.
@@ -90,7 +84,8 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     public ColorMatrix? ColorMatrix { get; init; }
 
     /// <summary>
-    /// Gets whether the alpha of each pixel is multiplied by the brightness of its color, after <see cref="ColorMatrix"/>. The default is <c>false</c>.
+    /// Gets whether the alpha of each pixel is multiplied by the brightness of its color, after <see cref="ColorMatrix"/> or the <see cref="Filter"/>. The
+    /// default is <c>false</c>.
     /// </summary>
     /// <remarks>
     /// With <see cref="BlendMode.DestinationIn"/>, the layer is then a mask that shows what is below its bright parts, as <c>mask-type: luminance</c> of
@@ -106,16 +101,27 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
     public Color? TintColor { get; init; }
 
+    /// <summary>
+    /// Gets the last step of a graph that changes the finished layer, as <c>filter</c> of CSS and the filters of SVG do. The default is <c>null</c>: there is
+    /// none. If a number of a step is infinite or <c>NaN</c>, nothing of the layer is drawn.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Blur"/>, <see cref="ColorMatrix"/> and <see cref="TintColor"/> are the short form of the most common graph, and faster for it. A layer cannot
+    /// have both. With <see cref="LayerFilter.Source"/>, the layer is a group that changes nothing, as with <see cref="IsCutOnce"/>.
+    /// </remarks>
+    public LayerFilter? Filter { get; init; }
+
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
         => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce && Blur.Equals(other.Blur)
-           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor);
+           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor)
+           && ReferenceEquals(Filter, other.Filter);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is LayerOptions other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce, Blur, ColorMatrix, IsLuminanceMask, TintColor);
+    public override int GetHashCode() => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter);
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

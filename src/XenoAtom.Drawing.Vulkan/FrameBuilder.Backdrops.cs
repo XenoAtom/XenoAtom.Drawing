@@ -74,7 +74,8 @@ internal sealed partial class FrameBuilder
         {
             Layers.ReadBelow(level);
             (_places[firstStep + count].Page, _places[firstStep + count].Way) = (Layers.GetPage(level), _way);
-            AddStep(firstStep + count - 1, use.Group);
+            var last = firstStep + count;
+            AddStep(_steps[last - 1], _places[last - 1], _steps[last], _places[last], use.Group);
         }
         FinishSteps(content, filter, use, firstStep, begun, isVisible, hasSlowChanges: filter.Deviation > 0, clip);
     }

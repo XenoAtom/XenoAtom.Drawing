@@ -52,6 +52,9 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     // The light that the eye sees of red, green and blue.
     private static readonly Vector4 s_luminance = new(0.2126f, 0.7152f, 0.0722f, 0);
 
+    // The same, as the formulas of SVG and CSS round it for the saturation and the hue.
+    private static readonly Vector4 s_grayOfSaturation = new(0.213f, 0.715f, 0.072f, 0);
+
     /// <summary>Creates a matrix from 20 numbers in the order that SVG, CSS and Skia have.</summary>
     /// <param name="values">
     /// Four rows, for the new red, green, blue and alpha. Each one has the factors of red, green, blue and alpha, and then its constant.
@@ -73,6 +76,9 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     /// <see cref="LayerOptions.IsLuminanceMask"/>.
     /// </remarks>
     public static ColorMatrix LuminanceToAlpha => new(Vector4.Zero, Vector4.Zero, Vector4.Zero, s_luminance, Vector4.Zero);
+
+    /// <summary>Gets the matrix that makes all colors black and keeps their alpha, as <c>SourceAlpha</c> of SVG.</summary>
+    public static ColorMatrix AlphaOnly => new(Vector4.Zero, Vector4.Zero, Vector4.Zero, Vector4.UnitW, Vector4.Zero);
 
     /// <summary>Gets the factors of red, green, blue and alpha that give the new red.</summary>
     public Vector4 Red { get; } = red;
@@ -96,24 +102,52 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     /// <summary>Gets whether a pixel without a color gets one.</summary>
     internal bool FillsEmpty => Constants.W >= Paint.MinAlpha;
 
-    /// <summary>Creates a matrix that makes colors stronger or weaker.</summary>
+    /// <summary>Creates a matrix that makes colors stronger or weaker, as <c>saturate()</c> of CSS.</summary>
     /// <param name="amount">0 leaves only grays, 1 changes nothing, and more than 1 makes the colors stronger.</param>
-    public static ColorMatrix CreateSaturation(double amount)
+    public static ColorMatrix CreateSaturation(double amount) => CreateMix(s_grayOfSaturation, s_grayOfSaturation, s_grayOfSaturation, (float)amount);
+
+    /// <summary>Creates a matrix that takes the colors away, as <c>grayscale()</c> of CSS.</summary>
+    /// <param name="amount">0 changes nothing, and 1 leaves only grays. Less counts as 0, and more as 1.</param>
+    /// <remarks>
+    /// The grays are the light that the eye sees. The ones of <see cref="CreateSaturation"/> have rounded factors: CSS has both, and they differ by less than one
+    /// step of 8 bits.
+    /// </remarks>
+    public static ColorMatrix CreateGrayscale(double amount) => CreateMix(s_luminance, s_luminance, s_luminance, 1 - GetShare(amount));
+
+    /// <summary>Creates a matrix that gives colors the brown of an old photo, as <c>sepia()</c> of CSS.</summary>
+    /// <param name="amount">0 changes nothing, and 1 leaves only browns. Less counts as 0, and more as 1.</param>
+    public static ColorMatrix CreateSepia(double amount)
+        => CreateMix(new(0.393f, 0.769f, 0.189f, 0), new(0.349f, 0.686f, 0.168f, 0), new(0.272f, 0.534f, 0.131f, 0), 1 - GetShare(amount));
+
+    /// <summary>Creates a matrix that turns the hue of colors, as <c>hue-rotate()</c> of CSS.</summary>
+    /// <param name="degrees">The angle in degrees. With 0, 360 and so on, nothing changes. Red becomes a green with 120, and a blue with 240.</param>
+    /// <remarks>The new colors are as bright as the old ones, by the factors of <see cref="CreateSaturation"/>, but a strong color can leave the range from 0 to 1.</remarks>
+    public static ColorMatrix CreateHueRotation(double degrees)
     {
-        var share = (float)amount;
-        var gray = s_luminance * (1 - share);
-        return new(gray + share * Vector4.UnitX, gray + share * Vector4.UnitY, gray + share * Vector4.UnitZ, Vector4.UnitW, Vector4.Zero);
+        var (sin, cos) = ((float, float))Math.SinCos(double.DegreesToRadians(Math.IEEERemainder(degrees, 360)));
+        var matrix = CreateMix(s_grayOfSaturation, s_grayOfSaturation, s_grayOfSaturation, cos);
+        return new(matrix.Red + new Vector4(-0.213f, -0.715f, 0.928f, 0) * sin, matrix.Green + new Vector4(0.143f, 0.140f, -0.283f, 0) * sin,
+            matrix.Blue + new Vector4(-0.787f, 0.715f, 0.072f, 0) * sin, Vector4.UnitW, Vector4.Zero);
     }
 
-    /// <summary>Creates a matrix that multiplies red, green and blue by a number.</summary>
+    /// <summary>Creates a matrix that replaces colors by the opposite ones, as <c>invert()</c> of CSS.</summary>
+    /// <param name="amount">0 changes nothing, 0.5 makes everything gray, and 1 gives a negative. Less counts as 0, and more as 1.</param>
+    public static ColorMatrix CreateInversion(double amount)
+    {
+        var share = GetShare(amount);
+        return CreateLine(1 - 2 * share, share);
+    }
+
+    /// <summary>Creates a matrix that moves colors away from the middle gray or closer to it, as <c>contrast()</c> of CSS.</summary>
+    /// <param name="factor">0 gives the middle gray, 1 changes nothing, and more than 1 makes light colors lighter and dark ones darker.</param>
+    /// <remarks>The middle is 0.5 in the numbers that the frame mixes. In linear light, this is a light gray.</remarks>
+    public static ColorMatrix CreateContrast(double factor) => CreateLine((float)factor, 0.5f - 0.5f * (float)factor);
+
+    /// <summary>Creates a matrix that multiplies red, green and blue by a number, as <c>brightness()</c> of CSS.</summary>
     /// <param name="factor">0 gives black, 1 changes nothing, and more than 1 makes the colors brighter.</param>
-    public static ColorMatrix CreateBrightness(double factor)
-    {
-        var scale = (float)factor;
-        return new(scale * Vector4.UnitX, scale * Vector4.UnitY, scale * Vector4.UnitZ, Vector4.UnitW, Vector4.Zero);
-    }
+    public static ColorMatrix CreateBrightness(double factor) => CreateLine((float)factor, 0);
 
-    /// <summary>Creates a matrix that multiplies the alpha by a number, and keeps the colors.</summary>
+    /// <summary>Creates a matrix that multiplies the alpha by a number, and keeps the colors, as <c>opacity()</c> of CSS.</summary>
     /// <param name="factor">0 gives nothing, and 1 changes nothing. With more than 1, soft edges get harder.</param>
     /// <remarks>For a layer that only fades, <see cref="LayerOptions.Opacity"/> is faster.</remarks>
     public static ColorMatrix CreateOpacity(double factor) => new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, (float)factor * Vector4.UnitW, Vector4.Zero);
@@ -144,6 +178,15 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
             (row[0], row[1], row[2], row[3], row[4]) = (rows[i].X, rows[i].Y, rows[i].Z, rows[i].W, Constants[i]);
         }
     }
+
+    private static float GetShare(double amount) => (float)Math.Clamp(amount, 0, 1);
+
+    // The colors that three rows give, mixed with the old ones. With a share of 1, only the old ones are left, and this is exactly the identity.
+    private static ColorMatrix CreateMix(Vector4 red, Vector4 green, Vector4 blue, float share)
+        => new(red * (1 - share) + share * Vector4.UnitX, green * (1 - share) + share * Vector4.UnitY, blue * (1 - share) + share * Vector4.UnitZ, Vector4.UnitW, Vector4.Zero);
+
+    private static ColorMatrix CreateLine(float slope, float start)
+        => new(slope * Vector4.UnitX, slope * Vector4.UnitY, slope * Vector4.UnitZ, Vector4.UnitW, new(start, start, start, 0));
 
     private static Vector4 GetRow(ReadOnlySpan<double> values, int start) => values.Length == Length
         ? new((float)values[start], (float)values[start + 1], (float)values[start + 2], (float)values[start + 3])

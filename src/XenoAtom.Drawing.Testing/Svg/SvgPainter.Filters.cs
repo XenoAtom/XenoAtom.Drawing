@@ -1,4 +1,3 @@
-using System.Numerics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -92,27 +91,24 @@ internal sealed partial class SvgPainter
                 {
                     return null;
                 }
-                var amount = (float)(value.EndsWith('%') ? number / 100 : number);
-                var share = Math.Min(amount, 1);
-                return picture => Record(picture, name == "opacity" ? new LayerOptions { Opacity = share } : new LayerOptions
+                var amount = value.EndsWith('%') ? number / 100 : number;
+                return picture => Record(picture, name == "opacity" ? new LayerOptions { Opacity = amount } : new LayerOptions
                 {
                     ColorMatrix = name switch
                     {
                         "brightness" => ColorMatrix.CreateBrightness(amount),
-                        "contrast" => CreateLine(amount, 0.5f - 0.5f * amount),
-                        "invert" => CreateLine(1 - 2 * share, share),
-                        "sepia" => new(Vector4.Lerp(Vector4.UnitX, new(0.393f, 0.769f, 0.189f, 0), share), Vector4.Lerp(Vector4.UnitY, new(0.349f, 0.686f, 0.168f, 0), share),
-                            Vector4.Lerp(Vector4.UnitZ, new(0.272f, 0.534f, 0.131f, 0), share), Vector4.UnitW, Vector4.Zero),
-                        var other => ColorMatrix.CreateSaturation(other == "saturate" ? amount : 1 - share),
+                        "contrast" => ColorMatrix.CreateContrast(amount),
+                        "grayscale" => ColorMatrix.CreateGrayscale(amount),
+                        "invert" => ColorMatrix.CreateInversion(amount),
+                        "sepia" => ColorMatrix.CreateSepia(amount),
+                        _ => ColorMatrix.CreateSaturation(amount),
                     },
                 });
-
-                static ColorMatrix CreateLine(float slope, float start) => new(slope * Vector4.UnitX, slope * Vector4.UnitY, slope * Vector4.UnitZ, Vector4.UnitW, new(start, start, start, 0));
             case "hue-rotate":
                 var unit = value.TrimStart("+-.0123456789".ToCharArray());
                 var scale = unit switch { "deg" => 1, "grad" => 0.9, "rad" => 180 / Math.PI, "turn" => 360, _ => double.NaN };
                 return value is "" or "0" ? picture => picture : SvgText.TryParseNumber(value[..^unit.Length], style, out number) && double.IsFinite(scale)
-                    ? picture => Record(picture, new LayerOptions { ColorMatrix = CreateHueRotation(number * scale) }) : null;
+                    ? picture => Record(picture, new LayerOptions { ColorMatrix = ColorMatrix.CreateHueRotation(number * scale) }) : null;
             case "drop-shadow":
                 var parts = FilterValue.Matches(value).Select(match => match.Value).ToList();
                 var color = style.CurrentColor;
@@ -256,18 +252,11 @@ internal sealed partial class SvgPainter
             case "saturate":
                 return ColorMatrix.CreateSaturation(values is [var amount] ? amount : 1);
             case "hueRotate":
-                return CreateHueRotation(values is [var angle] ? angle : 0);
+                return ColorMatrix.CreateHueRotation(values is [var angle] ? angle : 0);
             case "luminanceToAlpha":
                 return ColorMatrix.LuminanceToAlpha;
             default:
                 return values.Length == 20 ? new(values) : ColorMatrix.Identity;
         }
-    }
-
-    private static ColorMatrix CreateHueRotation(double degrees)
-    {
-        var (sin, cos) = ((float, float))Math.SinCos(double.DegreesToRadians(degrees));
-        Vector4 GetRow(Vector3 unit, Vector3 turn) => new(new Vector3(0.213f, 0.715f, 0.072f) * (1 - cos) + unit * cos + turn * sin, 0);
-        return new(GetRow(Vector3.UnitX, new(-0.213f, -0.715f, 0.928f)), GetRow(Vector3.UnitY, new(0.143f, 0.140f, -0.283f)), GetRow(Vector3.UnitZ, new(-0.787f, 0.715f, 0.072f)), Vector4.UnitW, Vector4.Zero);
     }
 }

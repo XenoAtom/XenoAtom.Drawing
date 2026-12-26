@@ -24,6 +24,9 @@ internal enum FilterStepKind
 
     /// <summary>The blur of each column.</summary>
     BlurColumns,
+
+    /// <summary>Only in a <see cref="FilterPlan"/>: a program changes each pixel for itself, or mixes the ones of two pictures.</summary>
+    Points,
 }
 
 /// <summary>A picture on the way to a finished filter.</summary>
@@ -211,10 +214,13 @@ internal static class BlurPlan
             step.Pixels = pixels;
         }
         return true;
-
-        // A pixel reads the two that it covers, and one more at each side.
-        static Rect32 Halve(Rect32 pixels, bool isHalvedX, bool isHalvedY) => new(
-            isHalvedX ? (pixels.Left - 1) >> 1 : pixels.Left, isHalvedY ? (pixels.Top - 1) >> 1 : pixels.Top,
-            isHalvedX ? (pixels.Right >> 1) + 1 : pixels.Right, isHalvedY ? (pixels.Bottom >> 1) + 1 : pixels.Bottom);
     }
+
+    /// <summary>Gets the pixels of a copy with half of the pixels that can have a color. Each one reads the two that it covers, and one more at each side.</summary>
+    /// <param name="pixels">The pixels of the picture. There is at least one.</param>
+    /// <param name="isHalvedX">Whether the copy has half of the columns.</param>
+    /// <param name="isHalvedY">Whether it has half of the rows.</param>
+    public static Rect32 Halve(Rect32 pixels, bool isHalvedX, bool isHalvedY) => new(
+        isHalvedX ? (pixels.Left - 1) >> 1 : pixels.Left, isHalvedY ? (pixels.Top - 1) >> 1 : pixels.Top,
+        isHalvedX ? (pixels.Right >> 1) + 1 : pixels.Right, isHalvedY ? (pixels.Bottom >> 1) + 1 : pixels.Bottom);
 }

@@ -17,11 +17,14 @@ internal struct CellLayer
     /// <summary>Whether its pixels have samples, so that shapes that share an edge leave no seam between them.</summary>
     public bool IsSeamless;
 
-    /// <summary>The standard deviation of its blur, in the space of the picture, or 0 for none.</summary>
-    public double Deviation;
+    /// <summary>The filter of the layer in the picture. Its blur or its graph is drawn before <see cref="Filter"/>.</summary>
+    public PictureLayerFilter Steps;
 
-    /// <summary>With a blur, the bounds of what is in it before that.</summary>
+    /// <summary>With such steps, the bounds of what is in it before them.</summary>
     public RectF64 InnerBounds;
+
+    /// <summary>Gets whether it has a blur or a graph, for which its content needs a picture.</summary>
+    public readonly bool HasSteps => Steps.Deviation > 0 || Steps.HasGraph;
 }
 
 // The layers. The items of one are between two others: its start, and its end, which is the finished layer. So the painter can give each cell of it
@@ -65,10 +68,10 @@ internal sealed partial class CellFrame
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        var (style, filter) = (layer.Style, layer.Style.Filter);
+        var (style, filter, outerBounds) = (layer.Style, layer.Style.Filter, content.GetOuterBounds(layer));
         if (content.IsOnlyMoved(command))
         {
-            if (!RectF64.Intersect(transform.TransformBounds(layer.OuterBounds), Clips[clip].Rect).IsEmpty)
+            if (!RectF64.Intersect(transform.TransformBounds(outerBounds), Clips[clip].Rect).IsEmpty)
             {
                 Add(content.GetContent(layer), transform, clip);
             }
@@ -77,9 +80,9 @@ internal sealed partial class CellFrame
         var options = new CellLayer
         {
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
-            Deviation = filter.Deviation, InnerBounds = layer.Bounds,
+            Steps = filter, InnerBounds = layer.Bounds,
         };
-        AddLayer(content.GetContent(layer), layer.OuterBounds, options, transform, clip);
+        AddLayer(content.GetContent(layer), outerBounds, options, transform, clip);
     }
 
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
@@ -103,8 +106,8 @@ internal sealed partial class CellFrame
             AddLimit(RenderLimitKinds.Nesting);
             return;
         }
-        var isBlurred = layer.Deviation > 0;
-        if (HasBackdrop(content) && !isBlurred && !pixels.IsEmpty)
+        var hasSteps = layer.HasSteps;
+        if (HasBackdrop(content) && !hasSteps && !pixels.IsEmpty)
         {
             // A layer ends where its content ends, but a backdrop repeats the last pixels, except the transparent ones that are added here.
             pixels = Rect32.Intersect(pixels.Inflate(1), visible);
@@ -112,11 +115,11 @@ internal sealed partial class CellFrame
 
         // A single shape with a mode is mixed directly, as on the GPU. So the clip cuts the shape and not the finished layer, and where both have the same
         // edge, it counts once. Only the shapes of clips in a seamless layer prevent this, because they are made for its samples.
-        var isOneShape = mode != BlendMode.SourceOver && !reachesOut && !isBlurred && layer.Filter == default && (!_isSeamless || Clips[clip].Shape == 0)
+        var isOneShape = mode != BlendMode.SourceOver && !reachesOut && !hasSteps && layer.Filter == default && (!_isSeamless || Clips[clip].Shape == 0)
             && content.Commands is [{ CanHaveOpacityOfLayer: true } shape] && !PictureClip.CanHide(shape.Clip, content.Clips);
 
-        // The samples of a blurred layer are in the picture that is blurred.
-        var isSeamless = layer.IsSeamless && !isBlurred && !isOneShape;
+        // The samples of a layer with steps are in the picture that they read.
+        var isSeamless = layer.IsSeamless && !hasSteps && !isOneShape;
         var area = reachesOut ? visible : pixels;
         var (start, isAdded) = (Items.Count, area.IntersectsWith(_view) && HasPlace());
         if (isAdded)
@@ -131,9 +134,9 @@ internal sealed partial class CellFrame
         if (!pixels.IsEmpty)
         {
             var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
-            if (isBlurred)
+            if (hasSteps)
             {
-                if (!TryAddBlur(content, layer, isLeftOut, transform, pixels, out var hasBlur))
+                if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, out var hasBlur))
                 {
                     Items.UnsafeSetCount(start);
                     return;
@@ -159,7 +162,7 @@ internal sealed partial class CellFrame
         }
 
         // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
-        var isOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0);
+        var isOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (hasSteps || (content.Effects & PictureEffects.Blends) == 0);
         var hasPattern = hasSlowChanges && HasPattern(mode);
         AddWholePixels(new()
         {
@@ -168,8 +171,8 @@ internal sealed partial class CellFrame
             BlendMode = mode,
             IsOpaque = isOpaque,
             HasPattern = hasPattern,
-            // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture of a blur has no edges.
-            ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || isBlurred),
+            // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture after some steps has no edges.
+            ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || hasSteps),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
     }
 

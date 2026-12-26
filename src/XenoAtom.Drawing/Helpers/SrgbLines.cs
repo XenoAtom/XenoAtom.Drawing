@@ -12,7 +12,8 @@ namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>The curve from linear light to the numbers of sRGB, as many short lines. It takes a third of the time of <see cref="VectorMath.EncodeSrgb"/>.</summary>
 /// <remarks>
-/// It is for light from 0 to 1. A result is at most 0.001 of 255 steps beside the exact curve, with the same bits on every CPU, and exact for 0 and 1.
+/// It is for light from 0 to 1, where a result is at most 0.001 of 255 steps beside the exact curve, and for all light of a float with 16 bits. The results have
+/// the same bits on every CPU, and are exact for 0 and 1.
 /// </remarks>
 internal static class SrgbLines
 {
@@ -23,7 +24,11 @@ internal static class SrgbLines
     // The upper bits of a float choose its line: 64 for each power of 2. The lowest one is for dark light, which ends in the piece after it.
     private const int PieceShift = 17;
     private const int LowestPiece = (0x3B4D2E1C >> PieceShift) - 1;
-    private const int LastPiece = 0x3F800000 >> PieceShift; // Only for 1
+    private const int PieceOfOne = 0x3F800000 >> PieceShift; // For light from 0 to 1, only 1 is in it
+    private const int LastPiece = 0x477FFFFF >> PieceShift;
+
+    // The largest float with 16 bits is a little smaller.
+    private const float LargestLight = 65535.996f;
 
     // For each line what to add, and the slope.
     private static readonly float[] s_lines = CreateLines();
@@ -36,10 +41,24 @@ internal static class SrgbLines
     /// <param name="lines"><see cref="Reference"/>, which a loop only needs once.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<float> Encode(Vector128<float> light, ref float lines)
-    {
-        light = Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One);
+        => GetNumbers(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines);
 
-        // From 0 to 1, so each index is one of the table.
+    /// <summary>
+    /// The same for light that can be below 0 or above 1. The curve is symmetric and goes on, until 65536. The time does not depend on the light.
+    /// </summary>
+    /// <param name="light">The light. For NaN, the result is any number.</param>
+    /// <param name="lines"><see cref="Reference"/>, which a loop only needs once.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> EncodeSigned(Vector128<float> light, ref float lines)
+    {
+        Vector128<float> size = Vector128.Abs(light), largest = Vector128.Create(LargestLight);
+        return GetNumbers(Vector128.ConditionalSelect(Vector128.LessThan(size, largest), size, largest), ref lines) | (light & Vector128<float>.NegativeZero);
+    }
+
+    // The light is not negative, and not larger than the largest one, so each index is one of the table.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> GetNumbers(Vector128<float> light, ref float lines)
+    {
         var lowest = Vector128.Create(LowestPiece);
         var indices = (Vector128.Max(light.AsInt32() >> PieceShift, lowest) - lowest).AsUInt64();
         ulong lower = indices.ToScalar(), upper = indices.GetElement(1);
@@ -77,14 +96,19 @@ internal static class SrgbLines
     {
         var lines = new float[(LastPiece - LowestPiece + 1) * 2];
         lines[1] = SlopeOfDark;
-        for (var i = 1; i < LastPiece - LowestPiece; i++)
+        for (var i = 1; i <= LastPiece - LowestPiece; i++)
         {
             double from = GetStart(i), to = GetStart(i + 1);
             var slope = (GetNumber(to) - GetNumber(from)) / (to - from);
             var farthest = Math.Max(Math.Pow(slope / (1.055 / 2.4), -2.4 / 1.4), EndOfDark); // Where the curve has this slope
             (lines[i * 2], lines[i * 2 + 1]) = ((float)((GetNumber(from) - slope * from + GetNumber(farthest) - slope * farthest) / 2), (float)slope);
+            if (i == PieceOfOne - LowestPiece)
+            {
+                // This one goes through 1, without an error of a float.
+                slope = Math.Round(slope * (1 << 20)) / (1 << 20);
+                (lines[i * 2], lines[i * 2 + 1]) = ((float)(1 - slope), (float)slope);
+            }
         }
-        lines[^1] = 1;
         return lines;
 
         static double GetStart(int line) => BitConverter.Int32BitsToSingle((LowestPiece + line) << PieceShift);

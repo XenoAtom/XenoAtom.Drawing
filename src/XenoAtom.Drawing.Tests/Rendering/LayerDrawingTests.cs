@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Testing.Filters;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
 
@@ -428,13 +429,13 @@ public sealed class LayerDrawingTests
 
     // Layers in each other with shapes, clips, pictures and backdrops. Many shapes are opaque, and many are as large as everything. Without a blur, the
     // pictures are the same ones as before there was one.
-    internal static void DrawRandomLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0)
+    internal static void DrawRandomLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0, bool hasGraphs = true)
     {
         recorder.Clear();
-        DrawMoreLayers(recorder, random, count, opaque, maxBlur);
+        DrawMoreLayers(recorder, random, count, opaque, maxBlur, hasGraphs);
     }
 
-    internal static void DrawMoreLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0)
+    internal static void DrawMoreLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0, bool hasGraphs = true)
     {
         var left = count;
         while (left > 0)
@@ -475,6 +476,10 @@ public sealed class LayerDrawingTests
                             IsCutOnce = itemCount % 2 == 0, // Some layers change nothing, and stay
                             Blur = NextBlur(3),
                         };
+                        if (hasGraphs && maxBlur > 0 && random.NextInt(4) == 0)
+                        {
+                            options = options with { Blur = 0, ColorMatrix = null, TintColor = null, Filter = RandomFilters.Create(() => random.Next(0, 1), 4, maxBlur, 20) };
+                        }
                         using (recorder.Layer(options))
                         {
                             AddItems(recorder, depth + 1);

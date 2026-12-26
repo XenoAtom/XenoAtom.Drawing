@@ -22,7 +22,8 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkLumaColorFilter` for a mask | `LayerOptions.IsLuminanceMask` |
 | `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.TintColor` |
 | `SkImageFilters::Blur`, `SkMaskFilter::MakeBlur` | `LayerOptions.Blur`, see [Effects](effects.md) |
-| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `TintColor` for all else |
+| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a [`DropShadowFilter`](effects.md#shadows-of-any-shape) for all else |
+| `SkImageFilters::Compose`, and the `input` of an image filter | The [`Input`](effects.md#several-steps) of a step |
 | `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |
 | A path that is new in each frame | `Fill`, `Stroke` and `Clip` with the `PathBuilder`, see [Shapes](drawing.md#shapes) |
 | `SkPathMeasure`, `SkTrimPathEffect` | `PathMeasure`, with `GetPart` for a part of a path |
@@ -44,7 +45,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 - **Gradients are mixed in Oklab.** With `ColorSpace.EncodedSrgb`, they have the colors that Skia gives them.
 - **A stroke with a width of 0 draws nothing.** In Skia, it is a line of one pixel with any matrix. For this, give the matrix to [the path alone](paths.md#strokes), with a width of 1.
 - **`BlendMode` has no `kModulate`.** `Multiply` is the same where both pictures are opaque.
-- **A layer has one blur, one matrix and one color, in this order.** For another order, or for more of them, put a layer into a layer.
+- **The `Blur`, `ColorMatrix` and `TintColor` of a layer always come in this order.** For another order, or for more steps, use a [`Filter`](effects.md#several-steps).
 
 ## What is left out
 

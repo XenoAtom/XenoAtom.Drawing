@@ -268,6 +268,8 @@ public sealed class ReuseTests
         GradientStop[] stops = [new(0, Colors.Red), new(0.2, Colors.Lime), new(1, Colors.Blue)];
         Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops) { Spread = GradientSpread.Repeat }]; // The last one is rare
         BlendMode[] modes = [BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay, BlendMode.DestinationIn, BlendMode.Luminosity]; // Each way to mix, and one that removes
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
+        var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = inversion };
         var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
         var wave = new PathBuilder();
         var commands = target.Commands;
@@ -350,6 +352,13 @@ public sealed class ReuseTests
                     using var layer = recorder.Layer(new LayerOptions { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), TintColor = i % 2 == 0 ? Colors.Black : null, BlendMode = modes[i % 2] });
                     recorder.Fill(s_paths[i], Colors.Teal, matrix);
                     recorder.DrawBackdrop(new(new RectF64(i * 9, 20, i * 9 + 40, 80), 5), new Backdrop { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f) }, matrix);
+                }
+                for (var i = 0; i < 3; i++)
+                {
+                    // The same steps with other numbers in each frame
+                    using var layer = recorder.Layer(new LayerOptions { Filter = shadow, BlendMode = modes[i % 2] },
+                        [new(shadow, new(i, frame % 7), 1 + i * 9 + frame % 50 * 0.1, Colors.Teal), new(inversion, ColorMatrix.CreateInversion(frame % 10 * 0.1))]);
+                    recorder.Fill(s_paths[i], Colors.Red, matrix);
                 }
                 foreach (var mode in modes)
                 {

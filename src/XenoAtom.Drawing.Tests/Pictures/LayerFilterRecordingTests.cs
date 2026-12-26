@@ -1,4 +1,6 @@
 using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Testing.Filters;
 
 namespace XenoAtom.Drawing.Tests.Pictures;
 
@@ -30,7 +32,7 @@ public sealed class LayerFilterRecordingTests
         Assert.AreEqual("Layer", GetKinds(picture));
         Assert.AreEqual((s_blurred, s_blurred), (picture.Bounds, picture.OuterBounds));
         ref readonly var layer = ref picture.Content.GetLayer(picture.Content.Commands[0]);
-        Assert.AreEqual((s_rect, s_blurred), (layer.Bounds, layer.OuterBounds));
+        Assert.AreEqual((s_rect, s_blurred), (layer.Bounds, picture.Content.GetOuterBounds(layer)));
         Assert.AreEqual(new PictureLayerFilter(4, 0, null), layer.Style.Filter);
         Assert.AreEqual(0.5f, picture.Content.Commands[0].Opacity);
     }
@@ -75,7 +77,7 @@ public sealed class LayerFilterRecordingTests
             Assert.AreEqual(expected, recorder.Bounds);
             var content = recorder.Content;
             ref readonly var layer = ref content.GetLayer(content.Commands[0]);
-            Assert.AreEqual((s_rect.Inflate(3.5), expected), (layer.Bounds, layer.OuterBounds));
+            Assert.AreEqual((s_rect.Inflate(3.5), expected), (layer.Bounds, content.GetOuterBounds(layer)));
             content = content.GetContent(layer);
             Assert.AreEqual(s_rect, content.GetLayer(content.Commands[0]).Bounds);
         }
@@ -113,7 +115,7 @@ public sealed class LayerFilterRecordingTests
         for (var i = 0; i < 3; i++)
         {
             ref readonly var layer = ref content.GetLayer(content.Commands[i]);
-            Assert.AreEqual(s_rect, layer.OuterBounds);
+            Assert.AreEqual(s_rect, content.GetOuterBounds(layer));
             Assert.AreEqual(i == 1 ? matrix : ColorMatrix.LuminanceToAlpha, content.GetColorMatrix(layer.Style.Filter));
             Assert.AreEqual(i == 2 ? Colors.Teal : (Color?)null, layer.Style.Filter.Color);
         }
@@ -125,11 +127,9 @@ public sealed class LayerFilterRecordingTests
         var color = new Vector4(0.2f, 0.5f, 0.8f, 1);
         Assert.AreEqual(color, Apply(ColorMatrix.Identity));
         AssertNear(color, Apply(ColorMatrix.CreateSaturation(1)));
-        var gray = 0.2f * 0.2126f + 0.5f * 0.7152f + 0.8f * 0.0722f;
-        AssertNear(new(gray, gray, gray, 1), Apply(ColorMatrix.CreateSaturation(0)));
-        AssertNear(new(0.4f - gray, 1 - gray, 1.6f - gray, 1), Apply(ColorMatrix.CreateSaturation(2)));
         AssertNear(new(0.1f, 0.25f, 0.4f, 1), Apply(ColorMatrix.CreateBrightness(0.5f)));
-        AssertNear(new(0, 0, 0, gray), Apply(ColorMatrix.LuminanceToAlpha));
+        AssertNear(new(0, 0, 0, 0.2f * 0.2126f + 0.5f * 0.7152f + 0.8f * 0.0722f), Apply(ColorMatrix.LuminanceToAlpha));
+        AssertNear(new(0, 0, 0, 1), Apply(ColorMatrix.AlphaOnly));
         AssertNear(color with { W = 0.25f }, Apply(ColorMatrix.CreateOpacity(0.25)));
         AssertNear(new(0.8f, 0.5f, 0.2f, 1), Apply(new([-1, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0])));
 
@@ -142,6 +142,38 @@ public sealed class LayerFilterRecordingTests
             + new Vector4(Vector4.Dot(matrix.Red, color), Vector4.Dot(matrix.Green, color), Vector4.Dot(matrix.Blue, color), Vector4.Dot(matrix.Alpha, color));
 
         static void AssertNear(Vector4 expected, Vector4 actual) => Assert.IsLessThan(1e-6f, Vector4.Distance(expected, actual), $"{actual} instead of {expected}");
+    }
+
+    public static IEnumerable<(string, Func<double, ColorMatrix>, double)> FunctionsOfCss =>
+    [
+        ("brightness", ColorMatrix.CreateBrightness, 1), ("contrast", ColorMatrix.CreateContrast, 1), ("grayscale", ColorMatrix.CreateGrayscale, 0),
+        ("hue-rotate", ColorMatrix.CreateHueRotation, 0), ("invert", ColorMatrix.CreateInversion, 0), ("opacity", ColorMatrix.CreateOpacity, 1),
+        ("saturate", ColorMatrix.CreateSaturation, 1), ("sepia", ColorMatrix.CreateSepia, 0),
+    ];
+
+    [TestMethod]
+    [DynamicData(nameof(FunctionsOfCss))]
+    public void FunctionsOfCss_HaveTheNumbersOfTheSpecification(string name, Func<double, ColorMatrix> create, double initial)
+    {
+        Assert.AreEqual(ColorMatrix.Identity, create(initial)); // Exactly, so that the recorder finds that nothing changes
+        Assert.IsFalse(create(double.NaN).IsFinite);
+        Span<double> numbers = stackalloc double[ColorMatrix.Length];
+        foreach (var amount in (double[])[0, 0.25, 0.5, 1, .. name is "opacity" ? (double[])[] : [1.8, 30], .. name == "hue-rotate" ? (double[])[-90, 200, 360, 1e6] : []])
+        {
+            create(amount).CopyTo(numbers);
+            var expected = FilterReference.CreateMatrix(name, amount);
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                Assert.AreEqual(expected[i], numbers[i], 1e-6 * Math.Max(1, Math.Abs(expected[i])), $"{name}({amount}), number {i}");
+            }
+        }
+
+        // Less than nothing counts as nothing, where more than all counts as all.
+        if (name is "grayscale" or "invert" or "sepia")
+        {
+            Assert.AreEqual(ColorMatrix.Identity, create(-1));
+            Assert.AreEqual(create(1), create(2));
+        }
     }
 
     [TestMethod]

@@ -71,8 +71,18 @@ vec4 GetColorOfStep(Filter layer)
 // Two equal colors give exactly the same one, which mix does not promise.
 vec4 MixColors(vec4 first, vec4 second, float share) { return first + (second - first) * share; }
 
-// The finished blur has the size of the target again. A cubic B-spline gives a smooth picture without the small pixels. Two of its four pixels in a
-// direction are one read.
+// The places of a cubic B-spline, in the directions with a 1. Two of its four pixels in a direction are one read. The higher share is the one of the far place.
+void GetSpline(vec2 place, vec2 isSmooth, out vec2 near, out vec2 far, out vec2 high)
+{
+    vec2 whole = floor(place - 0.5), share = place - 0.5 - whole, rest = 1 - share;
+    vec2 first = rest * rest * rest / 6, last = share * share * share / 6;
+    high = (1 + 3 * share * (1 + share * rest)) / 6 + last;
+    vec2 low = 1 - high;
+    near = mix(place, whole + 0.5 - RoundPlace(first / low), isSmooth);
+    far = mix(place, whole + 1.5 + RoundPlace(last / high), isSmooth);
+}
+
+// The finished blur has the size of the target again. The spline gives a smooth picture without the small pixels.
 vec4 GetBlurredColor(Filter layer, vec2 pixel)
 {
     vec2 place = pixel * layer.Scale + layer.Offset;
@@ -80,13 +90,26 @@ vec4 GetBlurredColor(Filter layer, vec2 pixel)
     {
         return ReadPixel(layer, place);
     }
-    vec2 whole = floor(place - 0.5), share = place - 0.5 - whole, rest = 1 - share;
-    vec2 first = rest * rest * rest / 6, last = share * share * share / 6;
-    vec2 high = (1 + 3 * share * (1 + share * rest)) / 6 + last, low = 1 - high;
-    vec2 near = mix(place, whole + 0.5 - RoundPlace(first / low), layer.Step), far = mix(place, whole + 1.5 + RoundPlace(last / high), layer.Step);
+    vec2 near, far, high;
+    GetSpline(place, layer.Step, near, far, high);
     return MixColors(
         MixColors(ReadLayer(layer, near), ReadLayer(layer, vec2(far.x, near.y)), high.x),
         MixColors(ReadLayer(layer, vec2(near.x, far.y)), ReadLayer(layer, far), high.x), high.y);
+}
+
+// Changes a color with the matrix that begins at a stop.
+vec4 ApplyMatrix(vec4 color, uint stop, bool isClipped)
+{
+    // A pixel without a color gets the constants of the matrix.
+    vec4 light = color.a < MinAlpha ? vec4(0) : vec4(color.rgb / color.a, color.a), constants = Stops[stop + 4].Color;
+
+    // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a pixel
+    // that nobody could see before, such as at the end of a blur.
+    vec4 visible = vec4(light.rgb * min(color.a * 255, 1), light.a);
+    float alpha = clamp(dot(visible, Stops[stop + 3].Color) + constants.a, 0, 1);
+    light = constants.a >= MinAlpha ? visible : light;
+    light.rgb = vec3(dot(light, Stops[stop].Color), dot(light, Stops[stop + 1].Color), dot(light, Stops[stop + 2].Color)) + constants.rgb;
+    return vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);
 }
 
 // The color of a pixel of the target. The place of the layer around it changes nothing.
@@ -96,17 +119,7 @@ vec4 GetColorOfFilter(Filter layer, vec2 pixel)
     uint stop = layer.FirstStop;
     if ((layer.Count & FilterMatrix) != 0)
     {
-        // A pixel without a color gets the constants of the matrix.
-        vec4 light = color.a < MinAlpha ? vec4(0) : vec4(color.rgb / color.a, color.a), constants = Stops[stop + 4].Color;
-
-        // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a pixel
-        // that nobody could see before, such as at the end of a blur.
-        vec4 visible = vec4(light.rgb * min(color.a * 255, 1), light.a);
-        float alpha = clamp(dot(visible, Stops[stop + 3].Color) + constants.a, 0, 1);
-        light = constants.a >= MinAlpha ? visible : light;
-        light.rgb = vec3(dot(light, Stops[stop].Color), dot(light, Stops[stop + 1].Color), dot(light, Stops[stop + 2].Color)) + constants.rgb;
-        bool isClipped = ((layer.Flags >> 16) & TargetClipped) != 0;
-        color = vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);
+        color = ApplyMatrix(color, stop, ((layer.Flags >> 16) & TargetClipped) != 0);
         stop += 5;
     }
     if ((layer.Count & FilterLuminanceMask) != 0)

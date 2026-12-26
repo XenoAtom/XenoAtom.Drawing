@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -18,6 +19,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     private const int MaxLargeDivisions = 1024;
 
     private readonly BlurRows _blurRows = new(costPerHelper);
+
+    // The pictures of the passes of a filter that somebody still reads.
+    private UnsafeList<LightSurface?> _pictures = new();
 
     /// <summary>Gets how much work there must be for each thread that helps.</summary>
     public int CostPerHelper { get; } = costPerHelper;
@@ -66,7 +70,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>Gets about how many bytes the lists have needed since the last call: the ones of a frame, and the ones of the threads that draw it.</summary>
     public long TakeListSize()
     {
-        var size = _listSize + Rows.TakeListSize();
+        var size = _listSize + Rows.TakeListSize() + _blurRows.TakeListSize();
         _listSize = 0;
         return size;
     }
@@ -90,6 +94,72 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     /// <summary>Gives the frame, or a picture image that is drawn before it, all of its limits.</summary>
     public void BeginPicture() => (DivisionsLeft, LargeDivisionsLeft, GlyphRestartsLeft) = (limits.Divisions, MaxLargeDivisions, MaxGlyphRestarts);
+
+    /// <summary>Draws the passes of a filter.</summary>
+    /// <param name="plan">The passes.</param>
+    /// <param name="content">The content, which goes back to <see cref="Surfaces"/>.</param>
+    /// <returns>The result, or null if there was no place for one of the pictures.</returns>
+    public LightSurface? TryDraw(FilterPlan plan, LightSurface content)
+    {
+        var passes = plan.Passes;
+        _pictures.Clear();
+        _pictures.Add(content);
+        for (var i = 1; i < passes.Length; i++)
+        {
+            ref readonly var pass = ref passes[i];
+            if (pass.Step.Pixels.IsEmpty)
+            {
+                _pictures.Add(null);
+                continue;
+            }
+            var target = Surfaces.TryRent(pass.Step.Pixels);
+            _pictures.Add(target);
+            if (target is null)
+            {
+                ReturnPictures();
+                return null;
+            }
+            var (first, second) = (_pictures[pass.First.Pass], pass.Second.Pass < 0 ? null : _pictures[pass.Second.Pass]);
+            if (pass.Step.Kind == FilterStepKind.Points)
+            {
+                _blurRows.Draw(plan, i, first, second, target);
+            }
+            else
+            {
+                _blurRows.Draw(pass.Step, passes[pass.First.Pass].Step, first!, target);
+            }
+            ReturnIfDone(pass.First.Pass, i);
+            if (pass.Second.Pass >= 0 && pass.Second.Pass != pass.First.Pass)
+            {
+                ReturnIfDone(pass.Second.Pass, i);
+            }
+        }
+        var result = _pictures[plan.Result];
+        _pictures[plan.Result] = null;
+        ReturnPictures();
+        return result;
+
+        void ReturnIfDone(int pass, int reader)
+        {
+            if (_pictures[pass] is { } picture && plan.Passes[pass].LastReader == reader)
+            {
+                _pictures[pass] = null;
+                Surfaces.Return(picture);
+            }
+        }
+
+        void ReturnPictures()
+        {
+            foreach (ref var picture in _pictures.AsSpan())
+            {
+                if (picture is not null)
+                {
+                    Surfaces.Return(picture);
+                    picture = null;
+                }
+            }
+        }
+    }
 
     /// <summary>Draws the steps of a blur.</summary>
     /// <param name="steps">The steps, from the last one to the content.</param>

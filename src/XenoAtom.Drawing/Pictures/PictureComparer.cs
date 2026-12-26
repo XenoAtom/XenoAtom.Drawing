@@ -330,7 +330,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             return false;
         }
         var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
-        return interrupts || after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
+        return interrupts || after.Style.Filter is { Deviation: > 0 } or { HasGraph: true } || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
             ? TryCompareInLayer(pair, before, after, matrix, visible, interrupts)
             : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), matrix, visible, pair.Depth + 1);
     }
@@ -342,16 +342,16 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var first = pair.Before.GetContent(before);
         var second = pair.After.GetContent(after);
         var (filter, depth) = (after.Style.Filter, pair.Depth + 1);
-        if (filter.Deviation > 0)
+        if (filter.Deviation > 0 || filter.HasGraph)
         {
             if (before.Bounds != after.Bounds)
             {
                 return false; // The size of a layer decides how it is blurred
             }
-            visible = RectF64.Intersect(visible, transform.TransformBounds(after.OuterBounds).Inflate(1));
+            visible = RectF64.Intersect(visible, transform.TransformBounds(pair.After.GetOuterBounds(after)).Inflate(1));
         }
 
-        var (area, way, move, reach) = (_area, _way, Way - _way, GetReach(filter, transform));
+        var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform)));
         var inner = visible.Offset(new(move, move)).Inflate(reach);
         if (inner.Left < 0 || inner.Top < 0)
         {
@@ -407,7 +407,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 continue;
             }
             var (filter, pixels, changes) = (content.GetBackdrop(command.Shape), RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area);
-            var reach = GetReach(filter, transform);
+            var reach = ToInsets(filter.GetReach(transform));
             for (var i = 0; i < changes.Count && filter.Deviation > 0; i++)
             {
                 _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach), pixels).RoundOut());
@@ -416,11 +416,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         return true;
     }
 
-    private static InsetsF64 GetReach(in PictureLayerFilter filter, in Matrix3x2F64 matrix)
-    {
-        var reach = filter.GetReach(matrix);
-        return new(reach.Width, reach.Height);
-    }
+    private static InsetsF64 ToInsets(Size32 reach) => new(reach.Width, reach.Height);
 
     private bool HasSamePlace(ref Pair pair, in PictureCommand before, in PictureCommand after)
         => before.HasSameValues(after) && HasSameTransform(pair, before.Transform, after.Transform) && HasSameClip(ref pair, before.Clip, after.Clip);
@@ -498,7 +494,20 @@ internal sealed class PictureComparer : ILiveImageVisitor
         => before with { Filter = before.Filter with { Matrix = 0 } } == after with { Filter = after.Filter with { Matrix = 0 } } && HasSameMatrix(pair, before.Filter, after.Filter);
 
     private static bool HasSameMatrix(in Pair pair, in PictureLayerFilter before, in PictureLayerFilter after)
-        => before.Matrix == 0 || after.Matrix == 0 ? before.Matrix == after.Matrix : pair.Before.GetColorMatrix(before) == pair.After.GetColorMatrix(after);
+    {
+        if (before.Matrix <= 0 || after.Matrix <= 0)
+        {
+            return before.HasGraph && after.HasGraph ? HasSameGraph(pair, before, after) : before.Matrix == after.Matrix;
+        }
+        return pair.Before.GetColorMatrix(before) == pair.After.GetColorMatrix(after);
+    }
+
+    // The same steps with the same numbers.
+    private static bool HasSameGraph(in Pair pair, in PictureLayerFilter before, in PictureLayerFilter after)
+    {
+        var (first, second) = (pair.Before.GetFilterGraph(before, out var numbersBefore), pair.After.GetFilterGraph(after, out var numbersAfter));
+        return ReferenceEquals(first, second) && MemoryMarshal.Cast<double, long>(numbersBefore).SequenceEqual(MemoryMarshal.Cast<double, long>(numbersAfter));
+    }
 
     // Commands that follow each other often have the same clip.
     private bool HasSameClip(ref Pair pair, int before, int after)

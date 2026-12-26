@@ -540,10 +540,12 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void AFailedFilter_DoesNotLeaveStepsInTheNextFrame()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AFailedFilter_DoesNotLeaveStepsInTheNextFrame(bool hasGraph)
     {
         var recorder = new PictureRecorder();
-        using (recorder.Layer(new LayerOptions { Blur = 3 }))
+        using (recorder.Layer(hasGraph ? new LayerOptions { Filter = new BlurFilter(3) } : new LayerOptions { Blur = 3 }))
         {
             recorder.DrawGlyphs(new(new WrongHeight(), 12, [1], [new(30, 30)]), Colors.White);
         }
@@ -556,6 +558,10 @@ public sealed class GlyphRenderingTests
         recorder.Clear();
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, false, area: area);
         Assert.AreEqual(0, Steps(builder).Count);
+        Assert.AreEqual(0, PlanCount(builder));
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_planCount")]
+        static extern ref int PlanCount(FrameBuilder builder);
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_steps")]
         static extern ref XenoAtom.Collections.UnsafeList<FilterStep> Steps(FrameBuilder builder);

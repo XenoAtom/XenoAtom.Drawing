@@ -27,6 +27,9 @@ internal enum BlendWay
 
     /// <summary>Nothing is mixed: a step of a filter, whose shader has the final numbers of a page.</summary>
     Filter,
+
+    /// <summary>The same for the program of a <see cref="FilterPass"/>, which can read two pages.</summary>
+    FilterProgram,
 }
 
 /// <summary>
@@ -47,6 +50,9 @@ internal struct BlendUse
 
     /// <summary>A number that all uses of the same layer have. A layer can need more than one.</summary>
     public int Group;
+
+    /// <summary>For <see cref="BlendWay.FilterProgram"/>, the page of the second picture, or null for none. The first one is among the images.</summary>
+    public LayerPage? Second;
 
     /// <summary>The segment of the plan that has the draws.</summary>
     public int Segment;

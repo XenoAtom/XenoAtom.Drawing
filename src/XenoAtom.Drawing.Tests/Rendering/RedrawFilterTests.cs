@@ -48,6 +48,44 @@ public sealed class RedrawFilterTests
     }
 
     [TestMethod]
+    public void AChangeInALayerWithAGraph_ReachesAsFarAsItsSteps()
+    {
+        var recorder = new PictureRecorder();
+        var gray = new ColorMatrixFilter(s_gray);
+        var shadow = new DropShadowFilter(new(30, 40), Blur, Colors.Black) { Input = gray };
+        Assert.IsTrue(GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Red)).IsEmpty);
+        CheckArea([new(500, 300, 520, 310)], GetArea(Record(gray, Colors.Red), Record(gray, Colors.Blue)));
+
+        // The picture and its shadow. The way between them counts for all sides.
+        var area = GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Blue));
+        CheckArea([new(500, 300, 550 + s_reach, 350 + s_reach)], area, s_reach + 45);
+
+        // Another number changes the whole layer, and so does another graph, also if its steps have the same numbers.
+        var reach = (int)Math.Ceiling(Blur / 2 * PictureLayerFilter.ReachOfBlur);
+        Rect32 all = new(400, 200, 830 + reach, 640 + reach);
+        foreach (var after in (Picture[])[
+            Record(shadow, Colors.Red, new FilterChange(shadow, new(30, 40), Blur, Colors.Teal)), Record(shadow, Colors.Red, new FilterChange(gray, ColorMatrix.CreateSaturation(0.5))),
+            Record(new DropShadowFilter(new(30, 40), Blur, Colors.Black) { Input = gray }, Colors.Red)])
+        {
+            CheckArea([all], GetArea(Record(shadow, Colors.Red), after), reach + 5);
+        }
+
+        // Changes that give the numbers of the steps are none.
+        Assert.IsTrue(GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Red, new FilterChange(gray, s_gray))).IsEmpty);
+
+        Picture Record(LayerFilter filter, Color color, params ReadOnlySpan<FilterChange> changes)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            using (recorder.Layer(new LayerOptions { Filter = filter }, changes))
+            {
+                recorder.FillRect(new(400, 200, 800, 600), Colors.Gold);
+                recorder.FillRect(new(500, 300, 520, 310), color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     public void WhatIsBesideTheTarget_CanBeSeenInABlur()
     {
         var recorder = new PictureRecorder();
@@ -355,6 +393,7 @@ public sealed class RedrawFilterTests
     public void Frames_AllocateNothing()
     {
         var recorder = new PictureRecorder();
+        var shadow = new DropShadowFilter(new(5, 5), Blur, Colors.Black);
         Picture[] pictures = [Record(Colors.Red), Record(Colors.Blue)];
         var history = new RedrawHistory();
         for (var i = 0; i < 2; i++)
@@ -382,6 +421,10 @@ public sealed class RedrawFilterTests
             {
                 recorder.FillRect(new(480, 300, 490, 310), color);
                 recorder.DrawBackdrop(new RectF64(480, 100, 700, 800), new Backdrop { Blur = Blur, ColorMatrix = s_gray });
+            }
+            using (recorder.Layer(new LayerOptions { Filter = shadow }, [new(shadow, new(5, 5), Blur, color)]))
+            {
+                recorder.FillRect(new(480, 300, 490, 310), color);
             }
             recorder.DrawBackdrop(new RectF64(480, 100, 700, 800), new Backdrop { Blur = Blur });
             return recorder.Finish();
