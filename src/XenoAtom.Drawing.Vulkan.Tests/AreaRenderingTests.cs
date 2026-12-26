@@ -244,6 +244,28 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
+    public void BackdropInAClippedPicture_ReadsPastTheClip()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        recorder.DrawBackdrop(new RectF64(40, 30, 180, 160), new Backdrop { Blur = 20 });
+        var picture = recorder.Finish();
+
+        // The clip hides the left half of the glass, not the red below it.
+        recorder.FillRect(new(0, 0, 100, Height), Colors.Red);
+        using (recorder.Clip(new RectF64(100, 30, 180, 160)))
+        {
+            recorder.Draw(picture);
+        }
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(100, 90, 110, 100);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "A blur reads the red through the left edge of the clip");
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void SeamlessLayer_KnowsTheModesBesideTheArea(bool isBackdrop)
@@ -485,6 +507,12 @@ public sealed class AreaRenderingTests
             GpuTarget.Device.Submit(commands).Wait();
             return result;
         }
+    }
+
+    private static uint[] DrawTwice(GpuTarget target, VulkanRenderer renderer, PictureRecorder recorder, RenderOptions options)
+    {
+        target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        return target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
     }
 
     // Some rectangles, small and large ones. Some reach beyond the target.
