@@ -55,6 +55,12 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     public PictureComparer() => Slots = _ownSlots;
 
+    /// <summary>
+    /// Gets whether the pictures are drawn without a GPU: with the <see cref="ImageSource.FallbackBitmap"/> of what only a GPU can read, which never changes,
+    /// whatever the image says of its own pixels.
+    /// </summary>
+    public bool DrawsFallbacks { get; init; }
+
     /// <summary>Gets what the slots showed when they were compared the last time, if this did not get the table of a frame.</summary>
     public FrameSlots Slots { get; private set; }
 
@@ -93,7 +99,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         EndImages();
     }
 
-    void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => GetChanges(image);
+    void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => GetChanges(image, needsAllPixels);
 
     private void Begin(FrameSlots? slots)
     {
@@ -219,7 +225,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 AddBounds(pair, pair.After, command);
                 if (LiveImageFinder.GetImage(pair.After, command) is { } image)
                 {
-                    GetChanges(image); // From now on, its pixels are known
+                    GetChanges(image, needsAllPixels: command.Kind != PictureCommandKind.Image); // From now on, its pixels are known
                 }
                 _hasUnreadImages |= HasLiveImagesInside(pair.After, command);
             }
@@ -250,7 +256,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         if (LiveImageFinder.GetImage(pair.After, after) is { } image)
         {
-            var changes = GetChanges(image);
+            var changes = GetChanges(image, needsAllPixels: after.Kind != PictureCommandKind.Image);
             if (!changes.IsEmpty)
             {
                 if (after.Kind == PictureCommandKind.Image)
@@ -515,11 +521,24 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     private static RectF64 GetVisible(in Pair pair, in PictureContent content, in PictureCommand command) => content.GetVisible(command, pair.Matrix, pair.Visible);
 
-    // The pixels of an image that changed since the last comparison.
+    // The pixels of an image that changed since the last comparison, for a command that can need all pixels of a slot, see FrameSlots.GetDrawn.
+    private Rect32 GetChanges(ImageSource image, bool needsAllPixels)
+        => needsAllPixels && image.IsSlot && !Slots.Get(image).IsWhole ? GetChangesOfHiddenSlot(image) : GetChanges(image);
+
+    // The command draws nothing, so nobody reads what is in the slot. Something only changes if the command has drawn it the last time.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Rect32 GetChangesOfHiddenSlot(ImageSource slot)
+    {
+        ref var live = ref _images.GetValueRefOrAddDefault(slot.Id, out var exists);
+        live.IsHidden |= !exists; // Another command can show a part of it
+        return _lastImages.TryGetValue(slot.Id, out var last) && !last.IsWhole ? Rect32.Empty : new(Point32.Zero, slot.Size);
+    }
+
+    // The same for a command that shows all pixels that there are.
     private Rect32 GetChanges(ImageSource image)
     {
         ref var live = ref _images.GetValueRefOrAddDefault(image.Id, out var exists);
-        if (!exists)
+        if (!exists || live.IsHidden)
         {
             _lastImages.TryGetValue(image.Id, out live);
             if (image.IsSlot)
@@ -529,6 +548,12 @@ internal sealed class PictureComparer : ILiveImageVisitor
             if (image is PictureImage picture)
             {
                 return GetChanges(picture, live); // The same is true for the images in it
+            }
+            if (DrawsFallbacks && image is { CanBeKept: false, FallbackBitmap: { } fallback })
+            {
+                live.Changes = live.ContentId == fallback.Id ? Rect32.Empty : new(Point32.Zero, image.Size);
+                live.ContentId = fallback.Id;
+                return live.Changes;
             }
             live.Changes = image.GetChangesSince(ref live.Revision);
             live.Revision = Slots.GetFirstRevision(image, live.Revision);
@@ -576,6 +601,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             Changes = changes,
             ContentId = state.Content?.Id ?? 0,
             ValidArea = state.ValidArea,
+            IsWhole = shown.IsWhole,
             Visible = GetPixels(slot, shown, state.ValidArea),
             Scale = scale,
             LargestScale = (Math.Max(scale.X, last.Scale.X), Math.Max(scale.Y, last.Scale.Y)),
@@ -598,16 +624,23 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var changes = Rect32.Empty;
         if (image.Picture.HasLiveImages)
         {
-            // In the pixels with which it is drawn, because one of them can cover several of the image
-            var (size, pixels) = (image.Size, image.PixelSize);
+            // In the pixels with which it is drawn, because one of them can cover several of the image. Nobody knows here how large a texture of the device can
+            // be, so each size counts with which a device can draw it.
             var content = image.Picture.Content;
-            var (matrix, area, way) = (image.GetMatrix(pixels), _area, _way);
-            var visible = new Rect32(Point32.Zero, pixels);
-            (_area, _way) = (PixelArea.Empty, 0);
-            changes = TryCompare(content, content, matrix, visible, 0) && TryAddBackdrops(content, matrix, visible, 0) ? GetBounds(_area.Intersect(visible)) : visible;
+            var (area, way) = (_area, _way);
+            for (var size = image.PixelSize; ; size = ImageLevels.GetNextSize(size))
+            {
+                var (matrix, visible) = (image.GetMatrix(size), new Rect32(Point32.Zero, size));
+                (_area, _way) = (PixelArea.Empty, 0);
+                var pixels = TryCompare(content, content, matrix, visible, 0) && TryAddBackdrops(content, matrix, visible, 0) ? GetBounds(_area.Intersect(visible)) : visible;
+                var (scaleX, scaleY) = (image.Size.Width / (double)size.Width, image.Size.Height / (double)size.Height);
+                changes = Rect32.Union(changes, Rect32.Intersect(all, new RectF64(pixels.Left * scaleX, pixels.Top * scaleY, pixels.Right * scaleX, pixels.Bottom * scaleY).RoundOut()));
+                if (Math.Max(size.Width, size.Height) <= MaxTextureSize)
+                {
+                    break;
+                }
+            }
             (_area, _way) = (area, way);
-            var (scaleX, scaleY) = (size.Width / (double)pixels.Width, size.Height / (double)pixels.Height);
-            changes = Rect32.Intersect(all, new RectF64(changes.Left * scaleX, changes.Top * scaleY, changes.Right * scaleX, changes.Bottom * scaleY).RoundOut());
         }
         changes = last.Revision > 0 ? changes : all;
         _images[image.Id] = new() { Revision = 1, Changes = changes, LargestScale = scale };
@@ -740,10 +773,14 @@ internal sealed class PictureComparer : ILiveImageVisitor
         public long Revision;
         public Rect32 Changes;
 
-        // Of a slot: its content, the valid pixels of it, and the pixels of the slot that show them
+        // Of a slot: its content, the valid pixels of it, and the pixels of the slot that show them. If there is a fallback to draw, this one is the content.
         public long ContentId;
         public Rect32 ValidArea;
         public Rect32 Visible;
+
+        // Of a slot: whether it shows all pixels of its content, and whether it was not read, because no command draws it.
+        public bool IsWhole;
+        public bool IsHidden;
 
         // Of a slot, see GetScale: now, and the larger one of now and before. A picture image has only the second one, which never changes.
         public (double X, double Y) Scale;

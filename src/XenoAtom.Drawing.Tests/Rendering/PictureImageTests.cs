@@ -164,22 +164,45 @@ public sealed class PictureImageTests
         CollectionAssert.AreEqual(new[] { large }, Update(both));
         CollectionAssert.AreEqual(Array.Empty<PictureImage>(), Update(both));
 
-        PictureImage[] Update(Picture picture)
+        PictureImage[] Update(Picture picture) => DrawSteps(images, picture, default);
+    }
+
+    [TestMethod]
+    public void WhatAnotherThreadHasCompleted_IsAlsoDrawnAgainInOtherImages()
+    {
+        // This thread has too little stack for the inner image, and the outer one shows what it got. Another thread then only needs the inner one.
+        var inner = new PictureImage(CreatePicture(new(1)), new(0, 0, 90, 90), new(20, 20));
+        var outer = new PictureImage(Record(recorder => recorder.DrawImage(inner, new(0, 0, 20, 20))), new(0, 0, 20, 20), new(20, 20));
+        var images = new LiveImages();
+        CollectionAssert.AreEqual(new[] { inner, outer }, Update(outer, RenderLimitKinds.Nesting));
+        CollectionAssert.AreEqual(Array.Empty<PictureImage>(), Update(outer, RenderLimitKinds.Nesting));
+        CollectionAssert.AreEqual(new[] { inner }, NewThread.Run(0, () => Update(inner, RenderLimitKinds.None)));
+        CollectionAssert.AreEqual(new[] { outer }, Update(outer, RenderLimitKinds.None));
+
+        // Now nothing is missing, so it does not matter who draws.
+        CollectionAssert.AreEqual(Array.Empty<PictureImage>(), NewThread.Run(0, () => Update(outer, RenderLimitKinds.None)));
+        CollectionAssert.AreEqual(Array.Empty<PictureImage>(), Update(outer, RenderLimitKinds.None));
+
+        PictureImage[] Update(PictureImage image, RenderLimitKinds omitted) => DrawSteps(images, Record(recorder => recorder.DrawImage(image, new(0, 0, 30, 30))), new() { OmittedBy = omitted });
+    }
+
+    [TestMethod]
+    public void WhatOnlyAGpuCanRead_IsKeptWithItsFallback()
+    {
+        // The image says that its pixels change in each frame. But this renderer draws a bitmap in its place, which never changes.
+        var slot = new ImageSlot(new(20, 20));
+        var image = new PictureImage(Record(recorder =>
         {
-            try
-            {
-                images.Update(picture.Content, new Rect32(Point32.Zero, s_size), s_options);
-                var steps = images.Steps.ToArray();
-                foreach (var step in steps)
-                {
-                    images.SetDrawn(step.Image, default);
-                }
-                return [.. steps.Select(static step => step.Image)];
-            }
-            finally
-            {
-                images.EndFrame();
-            }
+            recorder.DrawImage(new ImageDrawingTests.GpuOnlyImage(new(20, 20), CreateImage(new(1), new(20, 20))), new(0, 0, 10, 20));
+            recorder.DrawImage(slot, new(10, 0, 20, 20));
+        }), new(0, 0, 20, 20), new(20, 20));
+        var picture = Record(recorder => recorder.DrawImage(image, new(0, 0, 30, 30)));
+        var images = new LiveImages();
+        for (var i = 0; i < 3; i++)
+        {
+            slot.SetContent(new ImageDrawingTests.GpuOnlyImage(new(20, 20), CreateImage(new(i), new(20, 20))));
+            CollectionAssert.AreEqual(new[] { image }, DrawSteps(images, picture, default), $"Content {i}");
+            CollectionAssert.AreEqual(Array.Empty<PictureImage>(), DrawSteps(images, picture, default), $"Content {i}");
         }
     }
 
@@ -496,6 +519,13 @@ public sealed class PictureImageTests
                     return $"; write {area}";
                 }
                 var (index, content) = (random.Next(slots.Length), random.Next(images.Count + 1)); // Sometimes this closes a cycle
+                if (content < images.Count && random.Next(3) == 0)
+                {
+                    var (width, height) = (images[content].Size.Width, images[content].Size.Height);
+                    var valid = new Rect32(0, 0, random.Next(width) + 1, random.Next(height) + 1);
+                    slots[index].SetContent(images[content], valid); // A pattern then draws nothing
+                    return $"; slot {index} = {valid} of {content}";
+                }
                 slots[index].SetContent(content == images.Count ? null : images[content]);
                 return $"; slot {index} = {content}";
             }
@@ -538,6 +568,25 @@ public sealed class PictureImageTests
                 recorder.DrawImage(image, new(10, 10, 130, 90), Matrix3x2F64.CreateRotation(i % 50 * 0.01));
                 renderer.Render(target, recorder, s_options);
             }
+        }
+    }
+
+    // Does what the renderer does with the images of a frame, without pixels. Gets those that it has to draw.
+    private static PictureImage[] DrawSteps(LiveImages images, Picture picture, RenderResult result)
+    {
+        try
+        {
+            images.Update(picture.Content, new Rect32(Point32.Zero, s_size), s_options);
+            var steps = images.Steps.ToArray();
+            foreach (var step in steps)
+            {
+                images.SetDrawn(step.Image, result);
+            }
+            return [.. steps.Select(static step => step.Image)];
+        }
+        finally
+        {
+            images.EndFrame();
         }
     }
 

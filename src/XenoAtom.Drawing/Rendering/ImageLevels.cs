@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
 
@@ -44,7 +45,7 @@ internal readonly struct ImageLevels
         var wanted = scale > 1 ? Math.Min(Math.Log2(scale), levels - 1) : 0;
         while (true)
         {
-            var nextSize = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
+            var nextSize = GetNextSize(size);
             NextPixels = GetNextPixels(Pixels, size, nextSize);
             if (wanted <= Level || NextPixels.IsEmpty)
             {
@@ -76,6 +77,11 @@ internal readonly struct ImageLevels
         return isShared ? Math.Max(1, last - 1) : last + 1;
     }
 
+    /// <summary>Gets the size of the next level. An image that is too large is also drawn with it.</summary>
+    /// <param name="size">The size of a level.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Size32 GetNextSize(Size32 size) => new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
+
     /// <summary>Finds the pixels of a copy of an image that only cover some pixels of it.</summary>
     /// <param name="pixels">The pixels of the image.</param>
     /// <param name="size">The size of the image.</param>
@@ -87,7 +93,7 @@ internal readonly struct ImageLevels
         pixels = GetNextPixels(pixels, size, drawn);
         while ((drawn.Width > copy.Width || drawn.Height > copy.Height) && !pixels.IsEmpty)
         {
-            var next = new Size32(Math.Max(1, drawn.Width / 2), Math.Max(1, drawn.Height / 2));
+            var next = GetNextSize(drawn);
             pixels = GetNextPixels(pixels, drawn, next);
             drawn = next;
         }

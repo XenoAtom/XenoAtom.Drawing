@@ -376,14 +376,17 @@ internal sealed class ImageCache : IPictureImagePixels
         return index;
     }
 
-    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    /// <inheritdoc />
+    public Size32 GetSize(PictureImage image) => Reduce(image.PixelSize, Math.Min(MaxPictureSize, _maxTextureSize));
+
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info, long turn)
     {
-        var (state, isLive) = (default(PictureImageState), image.Picture.HasLiveImages);
+        var (state, isLive, size) = (default(PictureImageState), image.Picture.HasLiveImages, GetSize(image));
         if (_indices.TryGetValue(image.Id, out var index))
         {
             ref var old = ref this[index];
             state = old.State!;
-            state.Update(image, _options, _slots!, canBeKept: !info.HasTexture);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
             var isInPlace = old.Page is { } page && page.IsDrawnByFrames == info.HasTexture && (state.HasPixels || !page.IsShared || !old.IsDrawn);
             if (isInPlace)
             {
@@ -404,10 +407,10 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         else
         {
-            state = new();
-            state.Update(image, _options, _slots!, canBeKept: !info.HasTexture);
+            state = new(drawsFallbacks: false);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
         }
-        var next = Create(image, image.PixelSize, isFloat: true, isLive, info.HasTexture);
+        var next = Create(image, size, isFloat: true, isLive, info.HasTexture);
         next.State = state;
         next.LastFrame = next.Page!.LastFrame = _frame;
         _indices.Add(image.Id, AddImage(next));
@@ -531,7 +534,6 @@ internal sealed class ImageCache : IPictureImagePixels
     // Finds a page. The size can be less than the one of a picture image, which then says itself that it is reduced.
     private CachedImage Create(ImageSource source, Size32 size, bool isFloat, bool isLive, bool isDrawnByFrames = false)
     {
-        var maxSize = source is PictureImage ? Math.Min(MaxPictureSize, _maxTextureSize) : _maxTextureSize;
         var image = new CachedImage { Source = new(source), Id = source.Id, Colors = source.Colors };
         if (ImageLevels.IsShared(size, isLive) && _maxTextureSize >= MinPageSize)
         {
@@ -544,10 +546,7 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         else
         {
-            while (Math.Max(size.Width, size.Height) > maxSize)
-            {
-                size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-            }
+            size = Reduce(size, _maxTextureSize);
 
             // An image that has left its shared page looks as before.
             image.Levels = ImageLevels.GetCount(size, isShared: source is PictureImage { Picture.HasLiveImages: false } && ImageLevels.IsShared(size, isLive: false));
@@ -562,6 +561,15 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         image.Size = size;
         return image;
+    }
+
+    private static Size32 Reduce(Size32 size, int maxLength)
+    {
+        while (Math.Max(size.Width, size.Height) > maxLength)
+        {
+            size = ImageLevels.GetNextSize(size);
+        }
+        return size;
     }
 
     // A call of its own: with this struct on its stack, GetImage would clear it for each image that is there already.
