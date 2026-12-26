@@ -150,7 +150,7 @@ public sealed class GradientKernelsTests
             stops[j] = new(offset, CreateColor(random));
         }
         Array.Sort(stops, static (x, y) => x.Offset.CompareTo(y.Offset));
-        var (spread, interpolation) = ((GradientSpread)(i % 3), (ColorInterpolation)(i / 3 % 3));
+        var (spread, interpolation) = ((GradientSpread)(i % 3), (ColorSpace)(i / 3 % 3));
         return (i % 4) switch
         {
             0 => new LinearGradient(new(0, 0), new(random.Next(0.2, 1), random.Next(-1, 1)), stops) { Spread = spread, Interpolation = interpolation },

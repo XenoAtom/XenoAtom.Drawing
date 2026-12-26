@@ -77,11 +77,11 @@ public sealed class GradientPiecesTests
     public void Pieces_BeginAndEndAtTheStops()
     {
         // Two colors in the numbers of the target, and Oklab in light with the same alpha or a color that only fades, are exact with one.
-        Check(1, false, ColorInterpolation.Linear, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
-        Check(1, true, ColorInterpolation.EncodedSrgb, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
-        Check(1, false, ColorInterpolation.Oklab, new(0, Colors.Red), new(1, Colors.Blue));
-        Check(1, false, ColorInterpolation.Oklab, new(0, Colors.Red.WithAlpha(0.3f)), new(1, Colors.Blue.WithAlpha(0.3f)));
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        Check(1, false, ColorSpace.Linear, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
+        Check(1, true, ColorSpace.EncodedSrgb, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
+        Check(1, false, ColorSpace.Oklab, new(0, Colors.Red), new(1, Colors.Blue));
+        Check(1, false, ColorSpace.Oklab, new(0, Colors.Red.WithAlpha(0.3f)), new(1, Colors.Blue.WithAlpha(0.3f)));
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             Check(1, false, interpolation, new(0, Colors.Teal), new(1, Colors.Transparent));
             Check(1, true, interpolation, new(0, Colors.Teal.WithAlpha(0.7f)), new(1, Colors.Teal.WithAlpha(0.1f)));
@@ -90,10 +90,10 @@ public sealed class GradientPiecesTests
 
             // Two colors at the start and at the end each have a place of their own.
             Check(2, false, interpolation, new(0.5, Colors.Teal), new(0.5, Colors.Red));
-            Check(3, false, ColorInterpolation.Linear, new(0, Colors.Teal), new(0, Colors.Red), new(1, Colors.Blue), new(1, Colors.Lime));
+            Check(3, false, ColorSpace.Linear, new(0, Colors.Teal), new(0, Colors.Red), new(1, Colors.Blue), new(1, Colors.Lime));
         }
 
-        static void Check(int expected, bool isEncoded, ColorInterpolation interpolation, params ReadOnlySpan<GradientStop> stops)
+        static void Check(int expected, bool isEncoded, ColorSpace interpolation, params ReadOnlySpan<GradientStop> stops)
         {
             var gradient = new LinearGradient(default, new(1, 0), stops) { Interpolation = interpolation };
             Assert.AreEqual(expected, GetPieces(gradient, isEncoded).Pieces.Length, $"{interpolation}, {stops.Length} stops");
@@ -116,7 +116,7 @@ public sealed class GradientPiecesTests
 
         static void Check(double start, double end, params ReadOnlySpan<(float Place, double Share)> expected)
         {
-            var gradient = new LinearGradient(default, new(1, 0), [new(start, Color.FromLinear(1, 0, 0)), new(end, Color.FromLinear(0, 0, 1, 0.5))]) { Interpolation = ColorInterpolation.Linear };
+            var gradient = new LinearGradient(default, new(1, 0), [new(start, Color.FromLinear(1, 0, 0)), new(end, Color.FromLinear(0, 0, 1, 0.5))]) { Interpolation = ColorSpace.Linear };
             Assert.AreEqual((start, end), (gradient.Stops[0].Offset, gradient.Stops[1].Offset));
             var pieces = GetPieces(gradient, isEncoded: false);
             foreach (var (place, share) in expected)
@@ -137,7 +137,7 @@ public sealed class GradientPiecesTests
         {
             var place = i % 5 == 0 ? 0 : i % 5 == 1 ? 1 : (float)random.Next(0, 1);
             Color before = CreateColor(random, i), after = CreateColor(random, i + 1);
-            var gradient = new LinearGradient(default, new(1, 0), [new(0, Colors.Red), new(place, before), new(place, Colors.Gold), new(place, after), new(1, Colors.Blue)]) { Interpolation = (ColorInterpolation)(i % 3) };
+            var gradient = new LinearGradient(default, new(1, 0), [new(0, Colors.Red), new(place, before), new(place, Colors.Gold), new(place, after), new(1, Colors.Blue)]) { Interpolation = (ColorSpace)(i % 3) };
             var pieces = GetPieces(gradient, isEncoded);
             Check(place, i % 5 == 1 ? Colors.Blue : after); // The last color at a place wins
             Check(MathF.BitDecrement(place), place == 0 ? Colors.Red : before);
@@ -228,7 +228,7 @@ public sealed class GradientPiecesTests
             stops[i] = new(offset, CreateColor(random, kind));
         }
         Array.Sort(stops, static (left, right) => left.Offset.CompareTo(right.Offset));
-        return new LinearGradient(default, new(1, 0), stops) { Interpolation = (ColorInterpolation)(kind / 3 % 3) };
+        return new LinearGradient(default, new(1, 0), stops) { Interpolation = (ColorSpace)(kind / 3 % 3) };
     }
 
     // All kinds: dark, at the limits, with another alpha or none, and with numbers outside of sRGB.
@@ -263,16 +263,16 @@ public sealed class GradientPiecesTests
             return default;
         }
         double x = value.X / value.W, y = value.Y / value.W, z = value.Z / value.W;
-        if (gradient.Interpolation == ColorInterpolation.Oklab)
+        if (gradient.Interpolation == ColorSpace.Oklab)
         {
             double l = Cube(x + 0.39633778 * y + 0.21580376 * z), m = Cube(x - 0.10556135 * y - 0.06385417 * z), s = Cube(x - 0.08948418 * y - 1.2914855 * z);
             (x, y, z) = (4.0767416 * l - 3.3077116 * m + 0.23096990 * s, -1.2684380 * l + 2.6097574 * m - 0.34131938 * s, -0.0041960761 * l - 0.70341861 * m + 1.7076147 * s);
         }
-        else if (gradient.Interpolation == ColorInterpolation.EncodedSrgb && !isEncoded)
+        else if (gradient.Interpolation == ColorSpace.EncodedSrgb && !isEncoded)
         {
             (x, y, z) = (Decode(x), Decode(y), Decode(z));
         }
-        if (isEncoded && gradient.Interpolation != ColorInterpolation.EncodedSrgb)
+        if (isEncoded && gradient.Interpolation != ColorSpace.EncodedSrgb)
         {
             (x, y, z) = (Encode(x), Encode(y), Encode(z));
         }

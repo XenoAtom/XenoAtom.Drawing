@@ -62,7 +62,7 @@ A stop can also be there, with an offset below 0 or above 1. `Pad` shows its col
 var repeated = new LinearGradient(new(card.Left + 10, 0), new(card.Left + 30, 0), Colors.Teal, Colors.Gold)
 {
     Spread = GradientSpread.Repeat,
-    Interpolation = ColorInterpolation.EncodedSrgb,
+    Interpolation = ColorSpace.EncodedSrgb,
 };
 ```
 
@@ -94,7 +94,7 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new Image
 
 The `Interpolation` of a gradient says what is between two of its colors:
 
-| `ColorInterpolation` | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
+| `ColorSpace` | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
 | :--- | :--- | :--- | :--- |
 | `Oklab`, the default | Numbers that were made so that equal steps look equal | For most gradients: the colors in the middle stay strong | ![Mixed in Oklab](img/interpolation-oklab.png) |
 | `EncodedSrgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-encodedsrgb.png) |

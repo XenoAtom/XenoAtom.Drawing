@@ -74,7 +74,7 @@ internal sealed partial class SvgPainter
         {
             return stops.Count == 0 ? null : stops[0].Color;
         }
-        var interpolation = style.GetWord("color-interpolation", "sRGB", "linearRGB", "auto") == "linearRGB" ? ColorInterpolation.Linear : ColorInterpolation.EncodedSrgb;
+        var interpolation = style.GetWord("color-interpolation", "sRGB", "linearRGB", "auto") == "linearRGB" ? ColorSpace.Linear : ColorSpace.EncodedSrgb;
         var allStops = SplitStops(stops, interpolation);
 
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
@@ -116,7 +116,7 @@ internal sealed partial class SvgPainter
     /// Adds stops between two with different colors and alphas. SVG mixes the colors and the alphas each for themselves, but the library mixes colors that are
     /// multiplied by their alpha. With many small steps, the difference is less than a tenth of a step of 8 bits.
     /// </summary>
-    private static GradientStop[] SplitStops(List<GradientStop> stops, ColorInterpolation interpolation)
+    private static GradientStop[] SplitStops(List<GradientStop> stops, ColorSpace interpolation)
     {
         var result = new List<GradientStop> { stops[0] };
         foreach (var (from, to) in stops.Zip(stops.Skip(1)))

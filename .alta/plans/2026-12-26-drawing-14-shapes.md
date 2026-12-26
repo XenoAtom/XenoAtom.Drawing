@@ -1,6 +1,6 @@
 ---
 title: "Drawing 14: paints and shapes of CSS and SVG"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: Gradients in all color spaces of CSS, borders, parts of images as patterns, sharp edges, strokes that do not scale, and paths that change in each frame without an allocation.
 ---
@@ -16,7 +16,7 @@ Nearly all that CSS and SVG paint is there already: boxes, corners, shadows, gra
 The shader draws polynomials. The processor finds them for any curve of colors with a proven error, so a new way of mixing is one more function there, and no change of a shader.
 
 ```csharp
-public enum ColorInterpolation { Linear, EncodedSrgb, Oklab, Oklch, Lab, Lch, Hsl, Hwb, DisplayP3, A98Rgb, ProPhotoRgb, Rec2020 }
+public enum ColorSpace { Linear, EncodedSrgb, Oklab, Oklch, Lab, Lch, Hsl, Hwb, DisplayP3, A98Rgb, ProPhotoRgb, Rec2020 }
 public enum HueDirection { Shorter, Longer, Increasing, Decreasing }
 
 public abstract class Gradient : PaintSource

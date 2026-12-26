@@ -458,7 +458,7 @@ public sealed class BitmapRendererTests
             stops[i] = new((double)i / (stops.Length - 1), NextColor(random));
         }
         PointF64 start = NextPoint(), end = NextPoint();
-        var (interpolation, spread) = ((ColorInterpolation)random.NextInt(3), random.NextInt(2) == 0 ? GradientSpread.Pad : GradientSpread.Reflect);
+        var (interpolation, spread) = ((ColorSpace)random.NextInt(3), random.NextInt(2) == 0 ? GradientSpread.Pad : GradientSpread.Reflect);
         var transform = random.NextInt(2) == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.Next(0, 6), start);
         switch (random.NextInt(3))
         {

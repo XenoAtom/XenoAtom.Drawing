@@ -201,7 +201,7 @@ internal sealed class DashboardPage : Page
             {
                 var (morning, evening) = (Math.Exp(-Math.Pow((hour - 8.5) / 2.6, 2)), Math.Exp(-Math.Pow((hour - 19) / 3.2, 2)));
                 var load = 0.08 + (day < 5 ? 0.62 * morning + 0.35 * Math.Exp(-Math.Pow((hour - 13) / 5, 2)) : 0.3 * Math.Exp(-Math.Pow((hour - 11) / 4, 2))) + 0.5 * evening + 0.06 * Math.Sin(day * 5 + hour * 2.3);
-                var color = Color.Lerp(Color.Parse("#20285a"), Color.Parse("#b9bcff"), Math.Clamp(load, 0, 1), ColorInterpolation.Oklab);
+                var color = Color.Lerp(Color.Parse("#20285a"), Color.Parse("#b9bcff"), Math.Clamp(load, 0, 1), ColorSpace.Oklab);
                 _recorder.FillRoundedRect(new RoundedRectF64(RectF64.FromSize(left + hour * width, top + day * 15, width - 1.5, 13.5), 2), color);
             }
         }

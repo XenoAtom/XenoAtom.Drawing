@@ -37,7 +37,7 @@ public static class ColorCallers
     public static void ColorLerp(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void ColorLerpInLinearLight(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount, ColorInterpolation.Linear);
+    public static void ColorLerpInLinearLight(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount, ColorSpace.Linear);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool ColorEquality(ref Color left, ref Color right) => left == right;

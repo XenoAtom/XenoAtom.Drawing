@@ -45,8 +45,8 @@ internal sealed class WebShopScene : WebScene, IScrollingPage
     private static readonly WebStyle s_logo = new(26, new(180, 60, 40)) { Family = WebFamily.Condensed, Weight = 900 };
 
     // The text of a slide is light, on a gradient that makes the photo darker.
-    private static readonly LinearGradient s_scrim = new(new(0, 0), new(PageWidth * 0.7, 0), [new(0, new ColorRgba8(8, 16, 28, 200)), new(1, new ColorRgba8(8, 16, 28, 0))]) { Interpolation = ColorInterpolation.EncodedSrgb };
-    private static readonly LinearGradient s_banner = new(new(0, 0), new(0, 1), [new(0, new ColorRgba8(18, 140, 120)), new(1, new ColorRgba8(0, 104, 88))]) { Interpolation = ColorInterpolation.EncodedSrgb, Transform = Matrix3x2F64.CreateScale(1, 36) };
+    private static readonly LinearGradient s_scrim = new(new(0, 0), new(PageWidth * 0.7, 0), [new(0, new ColorRgba8(8, 16, 28, 200)), new(1, new ColorRgba8(8, 16, 28, 0))]) { Interpolation = ColorSpace.EncodedSrgb };
+    private static readonly LinearGradient s_banner = new(new(0, 0), new(0, 1), [new(0, new ColorRgba8(18, 140, 120)), new(1, new ColorRgba8(0, 104, 88))]) { Interpolation = ColorSpace.EncodedSrgb, Transform = Matrix3x2F64.CreateScale(1, 36) };
 
     private object _header = null!;
     private object _departments = null!;

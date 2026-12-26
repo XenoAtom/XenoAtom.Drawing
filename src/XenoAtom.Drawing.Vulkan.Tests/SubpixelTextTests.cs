@@ -76,7 +76,7 @@ public sealed class SubpixelTextTests
         using var painter = CreatePainter(kind);
         var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "M M M M", 30);
         var coverage = Draw(painter, Record(run, Colors.White), Exact(SubpixelOrder.Bgr), s_black);
-        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorSpace.Linear };
         var image = new ImagePattern(new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 255, 255]));
         foreach (var (paint, opacity) in ((Paint, float)[])[(gradient, 1), (image, 1), (new Paint(image).MultiplyOpacity(0.5f), 0.5f)])
         {

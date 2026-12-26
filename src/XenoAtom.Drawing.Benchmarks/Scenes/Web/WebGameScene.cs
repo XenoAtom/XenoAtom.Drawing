@@ -43,8 +43,8 @@ internal sealed class WebGameScene : WebScene
     private static readonly WebStyle s_score = new(30, new(255, 255, 255)) { Family = WebFamily.Mono };
     private static readonly WebStyle s_button = new(14, new(20, 24, 30)) { Weight = 700 };
 
-    private static readonly LinearGradient s_sky = new(new(0, 0), new(0, GameHeight), [new(0, new ColorRgba8(24, 26, 68)), new(0.6, new ColorRgba8(120, 70, 120)), new(1, new ColorRgba8(250, 150, 90))]) { Interpolation = ColorInterpolation.EncodedSrgb };
-    private static readonly RadialGradient s_light = new(new(0, 0), 110, [new(0, new ColorRgba8(255, 190, 90, 130)), new(0.4, new ColorRgba8(255, 140, 50, 60)), new(1, new ColorRgba8(255, 120, 30, 0))]) { Interpolation = ColorInterpolation.EncodedSrgb };
+    private static readonly LinearGradient s_sky = new(new(0, 0), new(0, GameHeight), [new(0, new ColorRgba8(24, 26, 68)), new(0.6, new ColorRgba8(120, 70, 120)), new(1, new ColorRgba8(250, 150, 90))]) { Interpolation = ColorSpace.EncodedSrgb };
+    private static readonly RadialGradient s_light = new(new(0, 0), 110, [new(0, new ColorRgba8(255, 190, 90, 130)), new(0.4, new ColorRgba8(255, 140, 50, 60)), new(1, new ColorRgba8(255, 120, 30, 0))]) { Interpolation = ColorSpace.EncodedSrgb };
 
     private readonly record struct Figure(PointF64 Place, double Speed, double Jump, int Kind, bool Turns);
 

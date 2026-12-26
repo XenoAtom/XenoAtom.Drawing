@@ -28,7 +28,7 @@ public sealed class GradientRenderingTests
             var matrix = i % 2 == 0 ? Matrix3x2F64.Identity : CreateMatrix(random);
             var gradient = new LinearGradient(CreatePoint(random), CreatePoint(random), CreateColor(random), CreateColor(random))
             {
-                Interpolation = (ColorInterpolation)(i % 3),
+                Interpolation = (ColorSpace)(i % 3),
                 Spread = (GradientSpread)(i / 3 % 3),
                 Transform = i % 4 < 2 ? Matrix3x2F64.Identity : CreateMatrix(random),
             };
@@ -348,11 +348,11 @@ public sealed class GradientRenderingTests
                  })
         {
             // A step of 10 bits is a quarter of one of 8 bits. So a gradient is as slow there if it changes a quarter as much.
-            var end = isSlow && max == 1023 ? Color.Lerp(from, to, 0.25, ColorInterpolation.EncodedSrgb) : to;
+            var end = isSlow && max == 1023 ? Color.Lerp(from, to, 0.25, ColorSpace.EncodedSrgb) : to;
             foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
                 var (worst, worstPlain) = ((Pixel: 0f, Block: 0f), (Pixel: 0f, Block: 0f));
-                foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+                foreach (var interpolation in Enum.GetValues<ColorSpace>())
                 {
                     var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, end) { Interpolation = interpolation };
                     var reference = GetReference(gradient, Matrix3x2F64.Identity);
@@ -488,7 +488,7 @@ public sealed class GradientRenderingTests
         for (var i = 0; i < 256; i += 3)
         {
             var color = new ColorRgba8((byte)i, (byte)(255 - i), (byte)(i * 7), 255);
-            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            foreach (var interpolation in Enum.GetValues<ColorSpace>())
             {
                 foreach (var blendSpace in Enum.GetValues<BlendSpace>())
                 {
@@ -516,7 +516,7 @@ public sealed class GradientRenderingTests
         Color first = Colors.Tomato, second = Colors.SeaGreen.WithAlpha(0.4), third = Colors.RoyalBlue;
         PointF64 start = new(40, 30), end = new(60, 36);
         var way = end - start;
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             // Without a repetition, the same colors at the same places, with another start and end
             Check("Both sides", Create(start, end, GradientSpread.Pad, new(-1, first), new(0.5, second), new(2, third)),
@@ -564,7 +564,7 @@ public sealed class GradientRenderingTests
     {
         using var painter = new TestPainter(kind, Width, Height);
         PointF64 center = new(50.5, 40.5);
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             foreach (var spread in Enum.GetValues<GradientSpread>())
             {
@@ -669,7 +669,7 @@ public sealed class GradientRenderingTests
         var visible = new LinearGradient(new(0, 0), new(Width, 0), Colors.White, Colors.Red);
         foreach (var tiny in (float[])[1e-30f, 1.2e-38f, 1e-38f, 1e-40f, float.Epsilon])
         {
-            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            foreach (var interpolation in Enum.GetValues<ColorSpace>())
             {
                 var recorder = new PictureRecorder();
                 for (var i = 0; i < 3; i++)
@@ -694,7 +694,7 @@ public sealed class GradientRenderingTests
         using var rented = RendererPool.Rent(out var renderer);
         foreach (var light in (float[])[1e10f, 1e20f, 1e30f, float.MaxValue])
         {
-            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            foreach (var interpolation in Enum.GetValues<ColorSpace>())
             {
                 var recorder = new PictureRecorder();
                 recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(light, 0, 0), Color.FromLinear(-light, light, light, 0.1f)) { Interpolation = interpolation });
@@ -806,7 +806,7 @@ public sealed class GradientRenderingTests
                 stop = stop with { Offset = first + stop.Offset * length };
             }
         }
-        var (interpolation, spread) = ((ColorInterpolation)(index % 3), (GradientSpread)(index / 3 % 3));
+        var (interpolation, spread) = ((ColorSpace)(index % 3), (GradientSpread)(index / 3 % 3));
         var transform = index % 4 < 2 ? Matrix3x2F64.Identity : CreateMatrix(random);
         PointF64 start = CreatePoint(random), end = CreatePoint(random);
         double radius = random.Next(0, 60), distance = (end - start).Length;
