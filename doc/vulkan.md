@@ -131,7 +131,7 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 - The textures have up to 256 MB. Beyond that, the images that nobody has drawn for the longest time leave, but never those of the frame.
 - The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
 
-**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window. With them, a rectangle of whole pixels that is at least as large as 512 × 512 takes about a third less time with one color, 6 to 20 % less with a gradient, and 35 to 50 % less with an image. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
+**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. [The pipelines of an earlier run](#a-faster-start) save nearly all of it. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window. With them, a rectangle of whole pixels that is at least as large as 512 × 512 takes about a third less time with one color, 6 to 20 % less with a gradient, and 35 to 50 % less with an image. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
 
 ## Drawing only what has changed
 
@@ -257,6 +257,29 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.
 
 The texture is 2D and has `TextureUsage.Sampled` and one sample per pixel. Its format has red, green and blue: 8 bits, `R10_G10_B10_A2_UNorm`, `R5_G6_B5_UNorm`, `R16_G16_B16_A16_Float`, `R11_G11_B10_Float`, or compressed with BC1, BC2, BC3 or BC7.
+
+## A faster start
+
+On an Apple M4 Pro, a program that draws a card with a gradient, a shadow and text needs about 270 ms until its first frame. 91 ms of it are for two pipelines. With the pipelines of an earlier run, this takes about 5 ms. So save them at the end, and give them to the device at the next start:
+
+```csharp
+var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyProgram", "pipelines.bin");
+using var manager = GraphicsManager.Create();
+using var device = manager.GetBestAdapter().CreateDevice(new() { PipelineCacheData = File.Exists(file) ? File.ReadAllBytes(file) : default });
+
+using (var renderer = new VulkanRenderer(device))
+{
+    // Create the swapchain, and draw until the window is closed
+}
+
+Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+File.WriteAllBytes(file + ".new", device.GetPipelineCacheData());
+File.Move(file + ".new", file, overwrite: true); // So there is never half a file
+```
+
+- **A file that does not fit is ignored:** one of another GPU, of another driver or of an older version of XenoAtom.Graphics, and also a damaged one, because the data ends with a hash. The start is then as slow as without a file, and the end writes a new one.
+- **Keep the file where only the user can write.** The hash finds damage, but not a change that somebody makes on purpose, and the driver trusts the data.
+- **The very first start of a new program is the slowest one.** The system and the driver have never seen its shaders, and there is no file yet. It took 2.5 to 3 seconds here, and only once.
 
 ## When the device is lost
 
