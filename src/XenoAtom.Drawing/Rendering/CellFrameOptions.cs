@@ -10,14 +10,16 @@ internal struct CellFrameOptions
     /// <summary>How long a side of a part can be, if it has to be short. A blurred layer that is larger is halved once more, or it is drawn in parts.</summary>
     public const int MaxLengthOfView = 2048;
 
+    /// <summary>How many pixels all blurs of a picture can have at least, however small its target is. The renderer with a GPU counts all layers instead.</summary>
+    public const long MinBlurredPixels = 1 << 26;
+
     // How many pixels the content of a blurred layer can have. As with the GPU, a small target does not make it coarse.
     private const long MinPixelsOfBlur = 1 << 20;
     private const long MaxPixelsOfBlur = 1 << 24;
 
-    // How many blurs of the whole target a picture can have, or as many smaller ones as have the same pixels, and at least so many pixels. A small picture can
-    // draw a blur four million times, and each one takes as long as drawing thousands of shapes.
+    // How many blurs of the whole target a picture can have, or as many smaller ones as have the same pixels. A small picture can draw a blur four million
+    // times, and each one takes as long as drawing thousands of shapes.
     private const int MaxBlursOfTarget = 256;
-    private const long MinBlurredPixels = 1 << 26;
 
     /// <summary>Moves the picture to pixels.</summary>
     public Matrix3x2F64 Matrix;

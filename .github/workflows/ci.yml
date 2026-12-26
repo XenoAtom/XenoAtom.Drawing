@@ -57,11 +57,17 @@ jobs:
         run: dotnet build -c Release
       # The tests of the machine code expect the vectors. On Linux, the tests of the renderer run at the same time as the others, because one project
       # needs most of the time without SIMD, on a single core. Five processes share them, about the same time each. A group has the beginnings of the
-      # names of its classes, and the last process takes all that no group names.
+      # names of its classes or tests, and the last process takes all that no group names.
       # Where two jobs share the tests, both go through all processes: the first job starts the odd ones, and the second one the even ones.
       # A test that needs more than 10 minutes hangs. Its process is stopped, without a dump, and the output names the test. The slowest one needs up to 3.
+      # Lavapipe needs about 19 MB of the normal memory for each pipeline, and the computers for Linux have 16 GB for all processes. So the servers of the
+      # build end first (3.5 GB), and the allocator of Linux has two pools for all threads of a process, not one for nearly each of them (1.6 GB).
       - name: Test
         run: |
+          if [ "$RUNNER_OS" = 'Linux' ]; then
+            dotnet build-server shutdown
+            export MALLOC_ARENA_MAX=2
+          fi
           processes=()
           count=0
           start() {
@@ -75,7 +81,7 @@ jobs:
           if [ "$RUNNER_OS" = 'Linux' ]; then filters+=('FullyQualifiedName!~.Vulkan.Tests.'); fi # The other processes run them
           start ${filters:+--filter "$(IFS='&'; echo "${filters[*]}")"}
           if [ "$RUNNER_OS" = 'Linux' ]; then
-            groups=('Area LargeArea PartOfA' 'Background Bitmap LongRun Reuse' 'Backdrop Gradient Image LayerFilter Redraw' 'Blend ColorGlyph Shadow')
+            groups=('Area LargeArea PartOfA FeaturePairTests.Pairs1' 'Background Bitmap LongRun Reuse FeaturePairTests.Pairs2' 'Backdrop Gradient Image LayerFilter Redraw FeaturePairTests.Pairs3' 'Blend ColorGlyph Shadow FeaturePairTests.Pairs4')
             others=''
             for group in "${groups[@]}"; do
               filter=''

@@ -54,8 +54,11 @@ public sealed class RedrawRenderingTests
 
                 // In the first frame, all tiles come from their edges, and in the second one from the atlas.
                 renderer.ForgetTiles();
+                var result = default(RenderResult);
                 var first = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
-                var after = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+                var after = target.Draw<uint>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options));
+                // A limit that only the whole frame reaches would make the pixels different. A slot that shows itself is missing in each frame.
+                Assert.AreEqual(new RenderResult { OmittedBy = parts.HasFlag(RandomSceneParts.Slots) ? result.OmittedBy & RenderLimitKinds.Nesting : RenderLimitKinds.None }, result);
                 Assert.IsFalse(renderer.IsAtlasFull);
                 if (before is not null && !area.IsEverything)
                 {
@@ -154,7 +157,7 @@ public sealed class RedrawRenderingTests
     }
 
     // Some tiles of an image come from their edges, and others from the atlas, and nobody may see which. So both frames and the image have the same pixels.
-    private static void CheckImage(uint[] fromEdges, uint[] fromAtlas, uint[] image, string message)
+    internal static void CheckImage(uint[] fromEdges, uint[] fromAtlas, uint[] image, string message, int width = Width)
     {
         Check(fromEdges, "the frame from the edges");
         Check(image, "the image");
@@ -169,7 +172,7 @@ public sealed class RedrawRenderingTests
                     count++;
                     if (GetSteps(actual[i], fromAtlas[i]) is var steps && steps > most)
                     {
-                        (most, text) = (steps, $"pixel {i % Width}, {i / Width} is {actual[i]:X8} and not {fromAtlas[i]:X8}");
+                        (most, text) = (steps, $"pixel {i % width}, {i / width} is {actual[i]:X8} and not {fromAtlas[i]:X8}");
                     }
                 }
             }
