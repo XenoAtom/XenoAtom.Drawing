@@ -40,6 +40,59 @@ public sealed class LayerTargetsTests
     }
 
     [TestMethod]
+    public void WithoutTheTextureOfAResult_AllItsReadersAreLeftOut()
+    {
+        // A step reads it, and the target shows the step and the result. Another layer stays.
+        var size = new Size32(64, 64);
+        var plan = new LayerPlan();
+        var images = new ImageBatches(4);
+        using var targets = new LayerTargets(GpuTarget.Device);
+        targets.BeginFrame();
+        images.Begin();
+        plan.Begin(size);
+        var (filter, shown, other) = (plan.AddGroup(), plan.AddGroup(), plan.AddGroup());
+        Assert.IsTrue(plan.TryBeginResult(new(16, 16), 0, isSeamless: false, [], out var resultPage, out _));
+        var result = plan.EndResult(1);
+        Assert.IsTrue(plan.TryBeginResult(new(16, 16), 1, isSeamless: false, [result], out var stepPage, out _));
+        Show(1, resultPage, filter);
+        plan.Read(result);
+        var step = plan.EndResult(2);
+        Show(2, stepPage, filter);
+        plan.Read(step);
+        Show(3, resultPage, shown);
+        plan.Read(result);
+        Assert.IsTrue(plan.TryBeginLayer(new(16, 16), 4, isSeamless: false, out var otherPage, out _));
+        plan.EndLayer(5);
+        Show(5, otherPage, other);
+        plan.Complete(6);
+        Assert.IsTrue(targets.TryTakeAll(plan, size));
+
+        resultPage.Target = null;
+        var (paints, draws) = (new HashSet<int>(), new List<int>());
+        images.RemoveLayersWithoutTarget(paints, draws);
+        plan.LeaveOut(draws);
+        CollectionAssert.AreEqual(new[] { 1, 3 }, draws);
+        CollectionAssert.AreEquivalent(new[] { 1, 3 }, paints.ToArray());
+        var count = 0;
+        foreach (ref readonly var pass in plan.Passes)
+        {
+            foreach (ref readonly var use in plan.GetUses(pass))
+            {
+                Assert.AreEqual(use.Group != other, use.IsLeftOut, $"{use.FirstDraw}");
+                count++;
+            }
+        }
+        Assert.AreEqual(4, count);
+
+        // Each draw has the paint with its number.
+        void Show(int draw, LayerPage page, int group)
+        {
+            images.Add(draw, page, draw, 1);
+            plan.AddUse(new() { Way = BlendWay.Filter, FirstDraw = draw, EndDraw = draw + 1, Group = group });
+        }
+    }
+
+    [TestMethod]
     public void TargetsWithTheSameSize_ShareADepth()
     {
         // As pages do, each one clears it. It lives as long as one of them.

@@ -68,7 +68,9 @@ internal sealed class ImageBatches(int maxTextures)
         _pages.Clear();
     }
 
-    /// <summary>Adds an image. Its draw comes after the ones that were added before.</summary>
+    /// <summary>
+    /// Adds an image. Its draw comes after the ones that were added before, or is the last one of them: a draw can have as many images as an array.
+    /// </summary>
     public void Add(int draw, TexturePage page, int paint, int paintCount) => _uses.Add(new() { Draw = draw, Page = page, Paint = paint, PaintCount = paintCount });
 
     /// <summary>Removes the layers whose page has no texture.</summary>
@@ -101,7 +103,8 @@ internal sealed class ImageBatches(int maxTextures)
         var (firstBatch, batch) = (_batches.Count, new ImageBatch { FirstPage = _pages.Count });
         foreach (var range in draws)
         {
-            for (var i = FindUse(range.First); i < _uses.Count && _uses[i].Draw < range.End; i++)
+            var first = FindUse(range.First);
+            for (var i = first; i < _uses.Count && _uses[i].Draw < range.End; i++)
             {
                 ref var use = ref _uses.UnsafeGetRefAt(i);
                 var page = use.Page;
@@ -111,8 +114,16 @@ internal sealed class ImageBatches(int maxTextures)
                     {
                         batch.EndDraw = use.Draw;
                         _batches.Add(batch);
+
+                        // One call draws it, so the images of it that already have a place come along, if it is not alone in its batch.
+                        var isSplit = i > first && _uses[i - 1].Draw == use.Draw && batch.FirstDraw < use.Draw;
                         batch = new() { FirstDraw = use.Draw, FirstPage = _pages.Count };
                         _stamp++;
+                        if (isSplit)
+                        {
+                            i = FindUse(use.Draw) - 1;
+                            continue;
+                        }
                     }
                     (page.Batch, page.Slot) = (_stamp, batch.PageCount++);
                     _pages.Add(page);

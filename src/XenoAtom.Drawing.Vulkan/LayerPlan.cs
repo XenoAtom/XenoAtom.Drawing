@@ -58,8 +58,16 @@ internal struct LayerPass
 /// before it.
 /// </para>
 /// <para>
-/// A page is only for layers that are equally deep in each other. So no pass reads the page that it draws into. No place in it is used twice, and
-/// the first pass clears it.
+/// The layer around another one shows it once, with one draw. A result is a layer that several draws can read, in any layer that ends later. It is
+/// finished before the first pass that reads it, and its page stays until the last one.
+/// </para>
+/// <para>
+/// No pass reads the page that it draws into. Layers only share one if they are equally deep in each other, and then nothing in them reads another one.
+/// Results have pages of their own, for each number of a result. The number is higher than the ones of all results that it reads. What begins in
+/// a result can be read by it too, so it never has the number of a result around it. Equal graphs have equal numbers, wherever they are.
+/// </para>
+/// <para>
+/// No place in a page is used twice. The first pass clears it, and the later ones keep what is there.
 /// </para>
 /// </remarks>
 internal sealed class LayerPlan
@@ -72,6 +80,9 @@ internal sealed class LayerPlan
 
     // For each depth the pages of normal layers, and then the ones of seamless layers.
     private readonly LevelPages[] _levels = new LevelPages[2 * (MaxDepth + 1)];
+
+    // The same for each number of a result.
+    private UnsafeList<LevelPages> _results = new();
     private readonly List<LayerPage> _pages = [];
     private UnsafeList<Segment> _segments = new();
     private UnsafeList<Run> _runs = new();
@@ -80,6 +91,12 @@ internal sealed class LayerPlan
 
     // The segments that are open: the one of the frame, and one for each layer in the other.
     private UnsafeList<int> _open = new();
+
+    // What the segments read besides the layers that they show once. The ones of a segment are linked, and the last one was added first.
+    private UnsafeList<(int Source, int Next)> _reads = new();
+
+    // With ChecksSources, each result with one of its sources: the first segment of the result, and what stands for the source.
+    private UnsafeList<(int Result, int Source)> _sources = new();
 
     // The segments that have ended, in this order. What a segment needs comes before it.
     private UnsafeList<int> _ended = new();
@@ -102,6 +119,12 @@ internal sealed class LayerPlan
     private UnsafeList<BlendUse> _uses = new();
     private int _groupCount;
     private UnsafeList<BlendUse> _usesOfPasses = new();
+
+    /// <summary>
+    /// Gets or sets whether <see cref="Read"/> finds each caller that did not name a source, and not only one whose result has the same page by chance. The
+    /// tests set it for all their frames.
+    /// </summary>
+    public static bool ChecksSources { get; set; }
 
     /// <summary>
     /// Gets or sets how many pages of a depth to search for a place. When all are full, a normal layer is interrupted to reuse
@@ -156,12 +179,15 @@ internal sealed class LayerPlan
         _passes.Clear();
         _ranges.Clear();
         _open.Clear();
+        _reads.Clear();
+        _sources.Clear();
         _ended.Clear();
         _uses.Clear();
         _groupCount = 0;
         _usesOfPasses.Clear();
         (_interruptsLeft, _longestChain, _endedChain, _chainOfEndedPages) = (MaxInterrupts, 0, 0, 0);
         Array.Clear(_levels);
+        _results.Clear();
         for (; _pageCount > 0; _pageCount--)
         {
             _pages[_pageCount - 1].Target = null;
@@ -180,40 +206,41 @@ internal sealed class LayerPlan
     /// <param name="place">The upper left corner of its place there.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
     public bool TryBeginLayer(Size32 size, int draw, bool isSeamless, out LayerPage page, out Point32 place)
+        => TryBegin(size, draw, isSeamless, number: 0, out page, out place);
+
+    /// <summary>Starts a layer that several draws can read. What is drawn next goes into it, until <see cref="EndResult"/>.</summary>
+    /// <param name="size">Its size.</param>
+    /// <param name="draw">The number of draws until now.</param>
+    /// <param name="isSeamless">Whether it is seamless.</param>
+    /// <param name="sources">
+    /// What <see cref="EndResult"/> gave for the results that it will <see cref="Read"/>. The ones that only begin later, in it, are not known yet and need not
+    /// be here. What the layers in it read does not count.
+    /// </param>
+    /// <param name="page">Where it goes.</param>
+    /// <param name="place">The upper left corner of its place there.</param>
+    /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
+    public bool TryBeginResult(Size32 size, int draw, bool isSeamless, ReadOnlySpan<int> sources, out LayerPage page, out Point32 place)
     {
-        var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
-        if (level > MaxDepth || pixels > _pixelsLeft)
+        var number = 1;
+        foreach (var source in sources)
         {
-            OmittedBy |= level > MaxDepth ? RenderLimitKinds.Nesting : RenderLimitKinds.LayerPixels;
-            (page, place) = (null!, default);
+            number = Math.Max(number, _segments[source].Page!.Number + 1);
+        }
+        while (IsOpen(number))
+        {
+            number++;
+        }
+        if (!TryBegin(size, draw, isSeamless, number, out page, out place))
+        {
             return false;
         }
-        _pixelsLeft -= pixels;
-
-        ref var pages = ref _levels[2 * level + (isSeamless ? 1 : 0)];
-        if (!TryFindPlace(pages.Last, size, _pageSize, out page, out place))
+        if (ChecksSources)
         {
-            if (pages.Count == MaxPagesPerLevel)
+            foreach (var source in sources)
             {
-                if (GetSegment(level - 1).IsSeamless)
-                {
-                    // A break here would lose samples, and a part of the frame can fill its pages at another draw. Keep the textures until the
-                    // seamless layer ends, but stop searching the old pages for a place.
-                    pages = default;
-                }
-                else
-                {
-                    // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones.
-                    Interrupt(level - 1, draw, isSeamless: false, endsPages: true);
-                    Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
-                }
+                _sources.Add((_open[Level], source));
             }
-            page = AddPage(pages.Last);
-            pages = new() { Last = page, Count = pages.Count + 1 };
-            page.TryAdd(size, _pageSize, out place);
         }
-        HasSeamlessLayers |= isSeamless;
-        Open(page, draw, isSeamless);
         return true;
     }
 
@@ -253,12 +280,27 @@ internal sealed class LayerPlan
     /// Says that the last layer that has begun reads what was drawn at a level before its segment began. <see cref="HasDrawsBefore"/> is true for it.
     /// </summary>
     /// <param name="level">How many layers are around it: less than <see cref="Level"/>.</param>
-    public void ReadBelow(int level)
+    public void ReadBelow(int level) => AddRead(GetSegment(level).Previous);
+
+    /// <summary>Says that the next draw of the last layer that has begun, or of the frame, reads a result.</summary>
+    /// <remarks>
+    /// A result can only read what it named as a source, or what began in it. The exception is for a mistake in the code that calls this: no content of a
+    /// frame, such as a file, may lead to it.
+    /// </remarks>
+    /// <param name="result">What <see cref="EndResult"/> gave for it. <see cref="HasDraws"/> was true before it ended.</param>
+    /// <exception cref="InvalidOperationException">It has no draws, or its reader did not name it. The latter is always found if both have the same page.</exception>
+    public void Read(int result)
     {
-        ref var segment = ref GetSegment(Level);
-        segment.Below = GetSegment(level).Previous;
-        segment.Chain = Math.Max(segment.Chain, _segments[segment.Below].Chain + 1);
-        _longestChain = Math.Max(_longestChain, segment.Chain + Level);
+        ref readonly var source = ref _segments[result];
+        if (source.End != SegmentEnd.Result || !(source.HasDraws || source.HasDrawsBefore))
+        {
+            throw new InvalidOperationException("What is read is no result with draws.");
+        }
+        if (source.Page == GetSegment(Level).Page || (ChecksSources && !IsKnown(result)))
+        {
+            throw new InvalidOperationException("A result reads another one that is no source of it.");
+        }
+        AddRead(result);
     }
 
     /// <summary>Goes on with a seamless layer, after a segment that is not seamless.</summary>
@@ -358,6 +400,20 @@ internal sealed class LayerPlan
         AddRun(draw, reader);
     }
 
+    /// <summary>
+    /// Ends the last layer that has begun with <see cref="TryBeginResult"/>. All that ends later can <see cref="Read"/> it. What is around it shows it only
+    /// if it does so too.
+    /// </summary>
+    /// <param name="draw">The number of draws until now.</param>
+    /// <returns>What stands for it until the end of the frame.</returns>
+    public int EndResult(int draw)
+    {
+        var segment = _open[Level];
+        EndLayer(draw);
+        _segments[segment].End = SegmentEnd.Result;
+        return segment;
+    }
+
     /// <summary>Finds the passes, when all layers have ended.</summary>
     /// <param name="drawCount">The number of draws in the frame.</param>
     public void Complete(int drawCount)
@@ -377,6 +433,47 @@ internal sealed class LayerPlan
         AddPasses();
         AddRanges(drawCount);
         AddUses();
+    }
+
+    private bool TryBegin(Size32 size, int draw, bool isSeamless, int number, out LayerPage page, out Point32 place)
+    {
+        var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
+        if (level > MaxDepth || pixels > _pixelsLeft)
+        {
+            OmittedBy |= level > MaxDepth ? RenderLimitKinds.Nesting : RenderLimitKinds.LayerPixels;
+            (page, place) = (null!, default);
+            return false;
+        }
+        _pixelsLeft -= pixels;
+
+        ref var pages = ref GetPages(level, isSeamless, number);
+        if (!TryFindPlace(pages.Last, size, _pageSize, out page, out place))
+        {
+            if (pages.Count == MaxPagesPerLevel)
+            {
+                if (GetSegment(level - 1).IsSeamless)
+                {
+                    // A break here would lose samples, and a part of the frame can fill its pages at another draw. Keep the textures until the
+                    // seamless layer ends, but stop searching the old pages for a place.
+                    pages = default;
+                }
+                else
+                {
+                    // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones. A
+                    // result that is read later keeps its own.
+                    Interrupt(level - 1, draw, isSeamless: false, endsPages: true);
+                    Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
+                    _results.Clear();
+                    pages = ref GetPages(level, isSeamless, number);
+                }
+            }
+            page = AddPage(pages.Last, number);
+            pages = new() { Last = page, Count = pages.Count + 1 };
+            page.TryAdd(size, _pageSize, out place);
+        }
+        HasSeamlessLayers |= isSeamless;
+        Open(page, draw, isSeamless);
+        return true;
     }
 
     private void LeaveOut(HashSet<int> groups)
@@ -401,18 +498,65 @@ internal sealed class LayerPlan
         return false;
     }
 
-    private LayerPage AddPage(LayerPage? previous)
+    private LayerPage AddPage(LayerPage? previous, int number)
     {
         if (_pageCount == _pages.Count)
         {
             _pages.Add(new() { Index = _pageCount });
         }
         var page = _pages[_pageCount++];
-        page.Clear(previous);
+        page.Clear(previous, number);
         return page;
     }
 
     private ref Segment GetSegment(int level) => ref _segments[_open[level]];
+
+    private ref LevelPages GetPages(int level, bool isSeamless, int number)
+    {
+        if (number == 0)
+        {
+            return ref _levels[2 * level + (isSeamless ? 1 : 0)];
+        }
+        var index = 2 * number + (isSeamless ? 1 : 0);
+        while (_results.Count <= index)
+        {
+            _results.Add(default);
+        }
+        return ref _results[index];
+    }
+
+    // Whether the last layer that has begun is in a result with this number.
+    private bool IsOpen(int number)
+    {
+        foreach (var segment in _open.AsSpan())
+        {
+            if (_segments[segment].Page?.Number == number)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the last layer that has begun can read a result. All that began in it has a higher number than its first segment.
+    private bool IsKnown(int result)
+    {
+        var first = _open[Level];
+        while (_segments[first].Previous >= 0)
+        {
+            first = _segments[first].Previous;
+        }
+        return _segments[first].Page is not { Number: > 0 } || result > first || _sources.AsSpan().Contains((first, result));
+    }
+
+    private void AddRead(int source)
+    {
+        ref var segment = ref GetSegment(Level);
+        _reads.Add((source, segment.FirstRead));
+        segment.FirstRead = _reads.Count - 1;
+        segment.Chain = Math.Max(segment.Chain, _segments[source].Chain + 1);
+        _longestChain = Math.Max(_longestChain, segment.Chain + Level);
+    }
 
     private void Open(LayerPage? page, int draw, bool isSeamless)
     {
@@ -423,7 +567,7 @@ internal sealed class LayerPlan
     private void AddSegment(LayerPage? page, int draw, bool isSeamless, int chain, int level)
     {
         _longestChain = Math.Max(_longestChain, chain + level);
-        _segments.Add(new() { Page = page, IsSeamless = isSeamless, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, Below = -1, Pass = -1 });
+        _segments.Add(new() { Page = page, IsSeamless = isSeamless, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, FirstRead = -1, Pass = -1 });
         AddRun(draw, _segments.Count - 1);
     }
 
@@ -453,7 +597,7 @@ internal sealed class LayerPlan
     {
         ref var segment = ref GetSegment(level);
         segment.Reader = _segments.Count;
-        segment.EndsPages = endsPages;
+        segment.End = endsPages ? SegmentEnd.Pages : SegmentEnd.Segment;
         End(_open[level]);
         if (endsPages)
         {
@@ -470,23 +614,24 @@ internal sealed class LayerPlan
         }
     }
 
-    // Each segment has one that needs it, which ended later. Its time is at least one more. The first step of a backdrop needs it too.
+    // Each segment has one that needs it, which ended later. Its time is at least one more. What else reads it has ended later too, so when the loop comes
+    // to a segment, its time is the one of the longest way to the end.
     private void SetTimes()
     {
         var (max, min) = (0, 0);
         for (var i = _ended.Count - 1; i >= 0; i--)
         {
             ref var segment = ref _segments.UnsafeGetRefAt(_ended[i]);
-            if (segment.EndsPages)
+            if (segment.End == SegmentEnd.Pages)
             {
                 min = max + 1; // Before the first pages of the layers that come after it
             }
             segment.Time = segment.Reader < 0 ? 0 : Math.Max(_segments[segment.Reader].Time + 1, Math.Max(segment.Time, min));
             max = Math.Max(max, segment.Time);
-            if (segment.Below >= 0)
+            for (var read = segment.FirstRead; read >= 0; read = _reads[read].Next)
             {
-                ref var below = ref _segments.UnsafeGetRefAt(segment.Below);
-                below.Time = Math.Max(below.Time, segment.Time + 1);
+                ref var source = ref _segments.UnsafeGetRefAt(_reads[read].Source);
+                source.Time = Math.Max(source.Time, segment.Time + 1);
             }
         }
     }
@@ -527,12 +672,14 @@ internal sealed class LayerPlan
             if (segment.Page is { } page)
             {
                 page.FirstPass = page.FirstPass < 0 ? segment.Pass : page.FirstPass;
-                var reader = segment.Reader;
-                while (_segments[reader].Pass < 0)
+                page.LastPass = Math.Max(page.LastPass, GetPassOfReader(segment));
+            }
+            for (var read = segment.FirstRead; read >= 0; read = _reads[read].Next)
+            {
+                if (_segments[_reads[read].Source].Page is { } source)
                 {
-                    reader = _segments[reader].Reader; // It continues the same page, but draws nothing
+                    source.LastPass = Math.Max(source.LastPass, segment.Pass);
                 }
-                page.LastPass = Math.Max(page.LastPass, _segments[reader].Pass);
             }
         }
         for (var i = 0; i < _pageCount; i++)
@@ -543,6 +690,22 @@ internal sealed class LayerPlan
                 (page.NextLastPage, pass.LastPages) = (pass.LastPages, page);
             }
         }
+    }
+
+    // The pass that shows what a segment has drawn, or goes on with it. Only the reads of a result say who needs it, so without them, it is its own.
+    private int GetPassOfReader(in Segment segment)
+    {
+        ref readonly var last = ref segment;
+        do
+        {
+            if (last.End == SegmentEnd.Result)
+            {
+                return segment.Pass;
+            }
+            last = ref _segments.UnsafeGetRefAt(last.Reader);
+        }
+        while (last.Pass < 0); // It continues the same page, but draws nothing
+        return last.Pass;
     }
 
     // Each pass gets its draws, in their order.
@@ -611,6 +774,19 @@ internal sealed class LayerPlan
         public int Segment;
     }
 
+    /// <summary>What has ended a segment.</summary>
+    private enum SegmentEnd : byte
+    {
+        /// <summary>The end of its layer, or something that reads what it has drawn.</summary>
+        Segment,
+
+        /// <summary>The same, and the pages of the layers that ended before it can have the memory of the ones that come after it.</summary>
+        Pages,
+
+        /// <summary>The end of its layer, which is a result.</summary>
+        Result,
+    }
+
     private struct Segment
     {
         /// <summary>Where it is drawn, or null for the target of the frame.</summary>
@@ -624,17 +800,18 @@ internal sealed class LayerPlan
         /// <summary>The index of its first run.</summary>
         public int FirstRun;
 
-        /// <summary>The segment that needs it, or -1 for the last one of the frame.</summary>
+        /// <summary>
+        /// The segment that needs it: the one that shows it or goes on with it, or the one around a result. It is -1 for the last one of the frame.
+        /// </summary>
         public int Reader;
 
         /// <summary>The segment of the same layer that ended when it began, or -1 for none.</summary>
         public int Previous;
 
-        /// <summary>The segment whose page it reads as a backdrop, or -1 for none.</summary>
-        public int Below;
+        /// <summary>The last one of its reads: a result, or what is below a backdrop. It is -1 for none.</summary>
+        public int FirstRead;
 
-        /// <summary>Whether the pages of the layers that ended before it can have the memory of the ones that come after it.</summary>
-        public bool EndsPages;
+        public SegmentEnd End;
 
         public bool HasDraws;
 

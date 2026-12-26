@@ -1,6 +1,6 @@
 ---
 title: "Drawing 12: pictures that become pixels of their own"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: The part of the renderer that patterns, animated content, exact filters and perspective all need - content drawn into pixels with a size, a scale and a matrix of its own, read by one or several others, and kept while it does not change.
 ---
@@ -55,9 +55,12 @@ public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform);
 
 **The base.** Its tests come first, because plans 13 and 18 stand on it.
 
-- [ ] **Several readers.** `LayerPlan` gives each layer one reader, and this stays the fast way. With several, three things are different: when a layer must be finished (its longest way to the target), when it is read for the last time (which can be much later), and when its page is free (after the last reader of all that lies on it). Tests: a result that is read by a long chain and by the target, a layer that is interrupted by a backdrop, room for one page only, and a texture that could not be made. All pictures of today stay equal, and no frame needs more passes, pages or instructions.
-- [ ] **All images of one draw are bound together.** `ImageBatches` gives a place to each use, and can begin a new batch between two inputs of the same draw. Test: two inputs when exactly one place is free, and one source with two places in two passes.
-- [ ] **Late, repeated and lost commands:** a texture drawn by the caller, in a kept picture, in a filter, in one command buffer. The same when it is submitted later, twice or never.
+- [x] **Several readers.** `LayerPlan` gives each layer one reader, and this stays the fast way. With several, three things are different: when a layer must be finished (its longest way to the target), when it is read for the last time (which can be much later), and when its page is free (after the last reader of all that lies on it). Tests: a result that is read by a long chain and by the target, a layer that is interrupted by a backdrop, room for one page only, and a texture that could not be made. All pictures of today stay equal, and no frame needs more passes, pages or instructions.
+  - A **result** (`TryBeginResult`, `Read`, `EndResult`) names the results that it reads when it begins. Its number is one more than the highest of them, without the numbers of the results that it begins in. Results with one number share pages, so a pass never reads the page that it draws into. Usual layers have pages of their own by their depth, as before.
+  - `Read` throws if the caller did not name a source. This is only a mistake in our code: nothing in a frame may lead to it. The tests set `LayerPlan.ChecksSources`, which finds it in each frame and not only in the one where both are on one page.
+  - 3,000 random frames without results have the same passes and pages as before (a hash of the old code). The five scenes need between 0.06 % less and 0.014 % more instructions, which is the noise of the measurement.
+- [x] **All images of one draw are bound together.** `ImageBatches` gives a place to each use, and can begin a new batch between two inputs of the same draw. Test: two inputs when exactly one place is free, and one source with two places in two passes.
+- [x] **Late, repeated and lost commands:** a texture drawn by the caller, in a kept picture, in a filter, in one command buffer. The same when it is submitted later, twice or never.
 
 **The features**
 

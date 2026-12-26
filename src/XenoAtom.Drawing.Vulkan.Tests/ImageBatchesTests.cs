@@ -34,9 +34,9 @@ public sealed class ImageBatchesTests
             var drawCount = random.Next(1, 200);
             for (var draw = 0; draw < drawCount; draw++)
             {
-                if (random.Next(3) > 0)
+                for (var i = random.Next(1 + Math.Min(3, maxTextures)); i > 0; i--)
                 {
-                    batches.Add(draw, pages[random.Next(1 + random.Next(pages.Length))], draw, 1);
+                    batches.Add(draw, pages[random.Next(1 + random.Next(pages.Length))], draw, 1); // A draw can have several images, or one of them twice
                 }
                 for (var i = random.Next(4); i > 0; i--)
                 {
@@ -90,5 +90,74 @@ public sealed class ImageBatchesTests
         batches.AddPass([s_all]);
         CollectionAssert.AreEqual(new[] { 0, 7, 12 }, Array.ConvertAll(batches.Batches.ToArray(), batch => batch.FirstDraw));
         CollectionAssert.AreEqual(new[] { 0, 1, 0, 1, 0, 1, 0, 0 }, Array.ConvertAll(batches.Uses.ToArray(), use => use.Slot));
+    }
+
+    [TestMethod]
+    [DataRow(1)] // Two places are free
+    [DataRow(2)] // Exactly one
+    [DataRow(3)] // None
+    public void AllImagesOfADraw_AreInTheSameBatch(int before)
+    {
+        ImagePage[] pages = [.. Enumerable.Range(0, 5).Select(i => new ImagePage(i, new(8, 8), 1, isFloat: false, isShared: false))];
+        var batches = new ImageBatches(3);
+        batches.Begin();
+        for (var i = 0; i < before; i++)
+        {
+            batches.Add(1, pages[i], i, 1);
+        }
+        batches.Add(7, pages[3], 10, 1);
+        batches.Add(7, pages[4], 11, 1);
+        batches.Add(7, pages[3], 12, 1);
+        batches.AddPass([s_all]);
+
+        var isSplit = before > 1;
+        CollectionAssert.AreEqual(isSplit ? [0, 7] : new[] { 0 }, Array.ConvertAll(batches.Batches.ToArray(), batch => batch.FirstDraw));
+        var slots = Array.ConvertAll(batches.Uses.ToArray(), use => use.Slot);
+        var first = isSplit ? 0 : before;
+        CollectionAssert.AreEqual(new[] { first, first + 1, first }, slots[before..]);
+        var last = batches.Batches[^1];
+        Assert.AreEqual(isSplit ? 2 : before + 2, last.PageCount);
+        Assert.AreSame(pages[3], batches.Pages[last.FirstPage + first]);
+        Assert.AreSame(pages[4], batches.Pages[last.FirstPage + first + 1]);
+    }
+
+    [TestMethod]
+    public void ADrawWithTooManyImages_DoesNotHang()
+    {
+        // Nobody may add it, and there is no right result. The draws around it have all of their images.
+        ImagePage[] pages = [.. Enumerable.Range(0, 5).Select(i => new ImagePage(i, new(8, 8), 1, isFloat: false, isShared: false))];
+        var batches = new ImageBatches(2);
+        batches.Begin();
+        batches.Add(1, pages[0], 0, 1);
+        for (var i = 0; i < pages.Length; i++)
+        {
+            batches.Add(5, pages[i], 1, 1);
+        }
+        batches.Add(6, pages[0], 2, 1);
+        batches.Add(6, pages[1], 3, 1);
+        batches.AddPass([s_all]);
+        Assert.AreEqual(int.MaxValue, batches.Batches[^1].EndDraw);
+        Assert.AreEqual(6, batches.Batches[^1].FirstDraw);
+        CollectionAssert.AreEqual(new[] { 0, 1 }, Array.ConvertAll(batches.Uses[^2..].ToArray(), use => use.Slot));
+    }
+
+    [TestMethod]
+    public void APageInTwoPasses_HasAPlaceInEachOfThem()
+    {
+        // The paint of each draw has the place of its own pass.
+        ImagePage[] pages = [.. Enumerable.Range(0, 3).Select(i => new ImagePage(i, new(8, 8), 1, isFloat: false, isShared: false))];
+        var batches = new ImageBatches(3);
+        batches.Begin();
+        batches.Add(0, pages[0], 0, 1);
+        batches.Add(1, pages[1], 1, 1);
+        batches.Add(2, pages[2], 2, 1);
+        batches.Add(3, pages[1], 3, 1);
+        Assert.AreEqual((0, 1), batches.AddPass([new(0, 2)]));
+        Assert.AreEqual((1, 1), batches.AddPass([new(2, 4)]));
+        CollectionAssert.AreEqual(new[] { 0, 1, 0, 1 }, Array.ConvertAll(batches.Uses.ToArray(), use => use.Slot));
+        batches.Add(4, pages[1], 4, 1);
+        Assert.AreEqual((2, 1), batches.AddPass([new(4, 5)]));
+        CollectionAssert.AreEqual(new[] { 0, 1, 0, 1, 0 }, Array.ConvertAll(batches.Uses.ToArray(), use => use.Slot));
+        Assert.AreSame(pages[1], batches.Pages[batches.Batches[2].FirstPage]);
     }
 }
