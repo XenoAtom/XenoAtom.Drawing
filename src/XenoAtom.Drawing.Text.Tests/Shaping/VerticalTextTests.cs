@@ -193,6 +193,71 @@ public sealed class VerticalTextTests
     }
 
     [TestMethod]
+    public void TheCaretsOfALigature_AreHeightsInVerticalText()
+    {
+        // Three times the same letter becomes one glyph, with carets at 280 and 680 of 1,000. In a vertical line, they count up from the baseline, which is
+        // 880 below the start of the glyph.
+        const ushort letter = 108, ligature = 555;
+        var data = FontBuilder.WithTable(s_data, "GSUB", FontBuilder.CreateLayout(
+            "ccmp", FontBuilder.CreateLookup(4, 0, 1, 20, 1, 8, 1, 4, ligature, 3, letter, letter, /* The coverage */ 1, 1, letter)));
+        data = FontBuilder.WithTable(data, "GDEF", FontBuilder.CreateWords(
+            1, 0, 0, 0, 12, 0, /* The list of the carets */ 20, 1, 6, 2, 6, 10, 1, 280, 1, 680, /* The coverage */ 1, 1, ligature));
+        var font = new Font(FontFace.Load(data), Size);
+        using var shaper = new TextShaper();
+        const string text = "\u3042\u3042\u3042";
+        Check(default, 0.28 * Size, 0.4 * Size, 0.32 * Size);
+        Check(s_vertical, 0.2 * Size, 0.4 * Size, 0.4 * Size);
+        Check(s_vertical with { Direction = TextDirection.RightToLeft }, 0.4 * Size, 0.4 * Size, 0.2 * Size);
+
+        void Check(in ShapingOptions options, params double[] expected)
+        {
+            var shaped = shaper.Shape(text, new(0, text.Length), font, options);
+            Assert.AreEqual(1, shaped.GlyphCount);
+            var advances = new double[text.Length];
+            shaped.CopyAdvances(advances);
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Assert.AreEqual(expected[i], advances[i], 0.01, $"{options}, character {i}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow("vert")]
+    [DataRow("vrt2")]
+    public void AFeatureForVerticalText_DoesNotTurnItsGlyphs(string tag)
+    {
+        // As `font-feature-settings: "vert"` of a page, which is on in vertical text anyway
+        using var shaper = new TextShaper();
+        var expected = shaper.Shape(Text, new(0, Text.Length), s_font, s_vertical).CreateRun(default);
+        var forAll = shaper.Shape(Text, new(0, Text.Length), new Font(s_font.Face, Size, new FontOptions { Features = [new(tag)] }), s_vertical).CreateRun(default);
+        var forPart = shaper.Shape(Text, new(0, Text.Length), s_font, s_vertical, [new TextFeature(new(tag), new(0, 2))]).CreateRun(default);
+        foreach (var run in new[] { forAll, forPart })
+        {
+            Assert.IsTrue(run.Rotations.IsEmpty);
+            CollectionAssert.AreEqual(expected.Glyphs.ToArray(), run.Glyphs.ToArray());
+        }
+
+        // A font without such glyphs still needs the turn.
+        var plain = shaper.Shape(Text, new(0, Text.Length), new Font(s_plainFont.Face, Size, new FontOptions { Features = [new(tag)] }), s_vertical).CreateRun(default);
+        CollectionAssert.AreEqual(shaper.Shape(Text, new(0, Text.Length), s_plainFont, s_vertical).CreateRun(default).Rotations.ToArray(), plain.Rotations.ToArray());
+    }
+
+    [TestMethod]
+    public void ManyFeatures_NeedMemoryOnce()
+    {
+        // Each character has a feature of its own, and each one is turned.
+        const int count = 2000;
+        var text = new string('\u30FC', count);
+        var features = Enumerable.Range(0, count).Select(static i => new TextFeature(new("palt", i % 2), new(i, i + 1))).ToArray();
+        using var shaper = new TextShaper();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var shaped = shaper.Shape(text, new(0, count), s_plainFont, s_vertical, features);
+        Assert.IsLessThan(4L << 20, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(count, shaped.CreateRun(default).Rotations.Length);
+    }
+
+    [TestMethod]
     public void TheMethodsWithoutRotations_RefuseEachVerticalText()
     {
         // Not only one with a turned glyph: with another font, there would be one.

@@ -348,6 +348,20 @@ public sealed class TextShaperTests
     }
 
     [TestMethod]
+    [DataRow(6, 64)]
+    [DataRow(7, 0)]
+    public void ACharacterOfTwoUnits_HasNoMoreGlyphs(int lookupCount, int glyphCount)
+    {
+        const ushort glyph = 5;
+        var data = FontBuilder.WithTable(File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans)), "cmap", FontBuilder.CreateCharacters((0x20000, glyph)));
+        using var shaper = new TextShaper();
+        var font = new Font(FontFace.Load(FontBuilder.WithTable(data, "GSUB", CreateDoublingLookups(glyph, lookupCount))), 16);
+        var shaped = shaper.Shape("\U00020000", new(0, 2), font, default);
+        Assert.AreEqual(glyphCount == 0, shaped.HasMissingGlyphs);
+        Assert.AreEqual(glyphCount == 0 ? 1 : glyphCount, shaped.GlyphCount);
+    }
+
+    [TestMethod]
     public void DamagedFonts_NeverCrash()
     {
         var random = new Random(2);

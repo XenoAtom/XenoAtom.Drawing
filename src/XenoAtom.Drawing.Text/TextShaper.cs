@@ -334,6 +334,9 @@ public sealed unsafe class TextShaper : IDisposable
         ShapedGlyph[]? glyphs = null;
         long[] advances = [];
         bool[] turned = [];
+        FontFeature[]? features = null;
+        TextFeature[] partFeatures = [];
+        TextFeature[] clippedFeatures = [];
         for (int start = 0, end; start < request.Length; start = end)
         {
             end = upright.GetClusterEnd(start);
@@ -342,11 +345,16 @@ public sealed unsafe class TextShaper : IDisposable
                 continue;
             }
 
-            // The font has a glyph for vertical text if the one for horizontal text is another one.
-            var features = request.PartFeatures.IsEmpty ? [] : ClipFeatures(request.PartFeatures, start, end - start, new TextFeature[request.PartFeatures.Length]);
+            // The font has a glyph for vertical text if the one for horizontal text is another one. So a feature that asks for the first one does not count here.
+            if (features is null)
+            {
+                features = Array.FindAll(request.Features, static feature => !IsForVerticalText(feature));
+                partFeatures = Array.FindAll(request.PartFeatures.ToArray(), static feature => !IsForVerticalText(feature.Feature));
+                clippedFeatures = new TextFeature[partFeatures.Length];
+            }
             var sideways = GetGlyphs(ShapingRequest.Create(
-                request.Text, start, end - start, before: 0, after: 0, isParagraphStart: false, request.Instance, request.Features, features, request.IsRightToLeft,
-                isVertical: false, request.Script, request.Language));
+                request.Text, start, end - start, before: 0, after: 0, isParagraphStart: false, request.Instance, features,
+                ClipFeatures(partFeatures, start, end - start, clippedFeatures), request.IsRightToLeft, isVertical: false, request.Script, request.Language));
             var (first, count) = upright.FindGlyphs(start, end);
             if (sideways.HasMissingGlyphs || !HasSameGlyphs(sideways.Glyphs, upright.Glyphs.Slice(first, count)))
             {
@@ -372,6 +380,8 @@ public sealed unsafe class TextShaper : IDisposable
             sideways.Advances.CopyTo(advances.AsSpan(start));
         }
         return glyphs is null ? upright : upright.WithTurnedGlyphs(request, glyphs, advances, turned);
+
+        static bool IsForVerticalText(FontFeature feature) => feature.Tag.ToString() is "vert" or "vrt2" or "vrtr" or "vkna";
 
         static bool HasTurnedCharacter(ReadOnlySpan<char> text)
         {
@@ -480,7 +490,7 @@ public sealed unsafe class TextShaper : IDisposable
             }
         }
 
-        if (mostGlyphs > MaximumGlyphsPerCharacter && HasTooManyGlyphs(glyphs, flags))
+        if (mostGlyphs > MaximumGlyphsPerCharacter && HasTooManyGlyphs(request.Text, glyphs, flags))
         {
             return CreateMissing(request);
         }
@@ -499,7 +509,7 @@ public sealed unsafe class TextShaper : IDisposable
     /// Tests for a cluster with more than <see cref="MaximumGlyphsPerCharacter"/>. The number for the whole text does not count, because a part of the text must
     /// have the same answer.
     /// </summary>
-    private static bool HasTooManyGlyphs(ReadOnlySpan<ShapedGlyph> glyphs, ReadOnlySpan<CharacterFlags> flags)
+    private static bool HasTooManyGlyphs(ReadOnlySpan<char> text, ReadOnlySpan<ShapedGlyph> glyphs, ReadOnlySpan<CharacterFlags> flags)
     {
         for (int first = 0, next; first < glyphs.Length; first = next)
         {
@@ -512,7 +522,12 @@ public sealed unsafe class TextShaper : IDisposable
             {
                 end++;
             }
-            if (next - first > (long)MaximumGlyphsPerCharacter * (end - start))
+            var limit = 0L;
+            foreach (var _ in text[start..end].EnumerateRunes())
+            {
+                limit += MaximumGlyphsPerCharacter;
+            }
+            if (next - first > limit)
             {
                 return true;
             }
@@ -707,6 +722,16 @@ public sealed unsafe class TextShaper : IDisposable
             if (hb_ot_layout_get_ligature_carets(request.Instance.Handle, GetDirection(request), glyph.Id, 0, out _, carets) == (uint)carets.Length)
             {
                 origin = left + glyph.OffsetX;
+                if (request.IsVertical)
+                {
+                    // The font has heights from its lowest caret to its highest one, and the line goes down.
+                    origin = left + glyph.OffsetY;
+                    carets.Reverse();
+                    foreach (ref var caret in carets)
+                    {
+                        caret = -caret;
+                    }
+                }
                 long previous = 0;
                 foreach (var position in carets)
                 {
