@@ -1,6 +1,6 @@
 # Drawing: pictures and their recorder
 
-A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) in it can change. A renderer draws it: see [Drawing with the GPU](vulkan.md).
+A `PictureRecorder` in `XenoAtom.Drawing` takes shapes, and gives a `Picture`: a drawing without a size in pixels, that never changes and that any thread can use. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture of the application](vulkan.md#textures-of-the-application) in it can change. A renderer draws it: see [Drawing with the GPU](vulkan.md).
 
 ```csharp
 var recorder = new PictureRecorder();
@@ -28,7 +28,7 @@ There is no current color, no current matrix, and nothing to save and to restore
 | Glyphs of a text | `DrawGlyphs` | |
 | Image in a rectangle | `DrawImage` | |
 
-- A `Paint` is what fills a shape: a color, a [gradient](paints.md), or an [image](images.md#drawing). All of them become a paint by themselves.
+- A `Paint` is what fills a shape: a color, a [gradient](paints.md), or an [`ImagePattern`](images.md#patterns-and-images-in-other-shapes). All of them become a paint by themselves.
 - A matrix applies to the shape, to its outline **and** to its paint: a stroke of 2 with a scale of 3 is 6 pixels wide, and a gradient or an image stays where it is on the shape.
 - `Fill` takes a `FillRule` for a path that crosses itself. Without one, it is `NonZero`.
 - A path that is a rectangle, a rounded rectangle, an ellipse or a line is recorded as such, so it does not matter how you made it.
@@ -110,11 +110,11 @@ void DrawFrame(PictureRecorder recorder)
 `HasChanges` says whether the frame differs from the last one. Call it before you draw, not between drawing and `EndFrame`. `GetArea` says where the frame differs, as a `PixelArea`: a few rectangles that do not overlap, or `PixelArea.Everything`. The images of a window are shown in turns, so its second argument says how many frames ago an image was shown. The area then has the changes of all frames since.
 
 - **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first. If each of them had its own call, the second one would be compared with the first, and pixels would be missing.
-- **What stays the same must be the same object:** a `Picture`, a `GeometryPath`, a `GlyphRun`, a gradient or an image. For another object with the same content, its pixels count as changed. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
+- **What stays the same must be the same object:** a `GeometryPath`, a `GlyphRun`, a gradient or an image. For another object with the same content, its pixels count as changed. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
 - **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
 - Of a `WritableBitmap`, only the pixels that were written count. A texture of the application always counts as changed.
 - A change in a [layer with a blur](effects.md) counts as far as the blur can bring it, and one below or beside a `Backdrop` also changes this one. If a blurred layer gets another size, all of it counts.
-- Other `RenderOptions` change everything, and so does a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip. If a frame has more than 1,024 changes in one picture, all of this picture counts.
+- Other `RenderOptions` change everything, except `Area`, and so does a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip. If a frame has more than 1,024 changes in one picture, all of this picture counts.
 - For changes that a program knows better, `Add` takes an area. `Invalidate` draws everything again, as a window needs it that [has lost its pixels](vulkan.md#drawing-only-what-has-changed).
 - Call `EndFrame` only for a frame that was shown. The changes of a dropped one come again with the next.
 

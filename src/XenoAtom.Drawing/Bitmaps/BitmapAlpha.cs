@@ -15,7 +15,7 @@ public enum BitmapAlpha
 
     /// <summary>
     /// The colors are multiplied by the alpha <b>in linear light</b>, and encoded afterwards if the format is encoded. A renderer draws such pixels
-    /// into a target that was transparent.
+    /// into a transparent target whose format has sRGB or floats.
     /// </summary>
     /// <remarks>
     /// <para>

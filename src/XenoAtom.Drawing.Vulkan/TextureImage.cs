@@ -48,8 +48,8 @@ public sealed class TextureImage : ImageSource
     /// </param>
     /// <param name="alpha">
     /// What the alpha means: <see cref="BitmapAlpha.Opaque"/>, where the alpha of the texture can be anything and counts as 1, or
-    /// <see cref="BitmapAlpha.PremultipliedLinear"/>, which <see cref="VulkanRenderer"/> draws into a texture that was cleared to transparent. If
-    /// another program has multiplied the colors after they were encoded, as many do, neither value is right: convert the pixels before.
+    /// <see cref="BitmapAlpha.PremultipliedLinear"/>, which <see cref="VulkanRenderer"/> draws into a transparent texture whose format has sRGB or
+    /// floats. If another program has multiplied the colors after they were encoded, as many do, neither value is right: convert the pixels before.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
     /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>

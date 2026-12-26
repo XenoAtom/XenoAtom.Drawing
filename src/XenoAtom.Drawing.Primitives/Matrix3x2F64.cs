@@ -189,7 +189,7 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <summary>Creates a matrix that moves and scales one rectangle onto another one, such as an image into a box.</summary>
     /// <param name="source">The rectangle before.</param>
     /// <param name="destination">The rectangle after. With other proportions than <paramref name="source"/>, both directions have another scale.</param>
-    /// <returns>The matrix. If the source has no width or no height, it has numbers that are not finite, and what it transforms is not drawn.</returns>
+    /// <returns>The matrix. If the source has no width or no height, or if a width or a height is infinite, what it transforms is not drawn.</returns>
     public static Matrix3x2F64 CreateFromRects(RectF64 source, RectF64 destination)
     {
         var (x, y) = (destination.Width / source.Width, destination.Height / source.Height);

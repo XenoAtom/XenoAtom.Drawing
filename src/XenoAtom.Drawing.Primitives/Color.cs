@@ -288,7 +288,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <summary>Interpolates between two colors in linear light.</summary>
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
-    /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
+    /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line, as far as <c>float</c> goes.</param>
     /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
     /// <remarks>
     /// A color counts as much as its alpha, as if the premultiplied colors were interpolated. So the way from a color to
@@ -304,7 +304,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <summary>Interpolates between two colors in a space of your choice.</summary>
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
-    /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line.</param>
+    /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line, as far as <c>float</c> goes.</param>
     /// <param name="interpolation">The space in which the way is a straight line.</param>
     /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="interpolation"/> is not a value of the enumeration.</exception>

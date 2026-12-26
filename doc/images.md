@@ -62,7 +62,7 @@ Skia, WPF, Cairo and many others multiply the numbers that are already encoded. 
 
 - **Skia:** read them with `SKAlphaType.Unpremul`.
 - **WPF:** convert them to `PixelFormats.Bgra32` instead of `Pbgra32`.
-- **Cairo** has only multiplied pixels. Divide them by the alpha:
+- **Cairo** has only multiplied pixels. Divide them by the alpha. This changes the array, whose rows must have no gaps:
 
 ```csharp
 static Bitmap FromCairo(byte[] pixels, Size32 size)

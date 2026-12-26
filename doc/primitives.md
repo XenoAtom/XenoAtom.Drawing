@@ -31,7 +31,7 @@ ColorRgba8 stored = (ColorRgba8)hover;
 
 The end of a name is the type of its numbers: `F64` is `double`, `F32` is `float`, `32` is `int`. **Use `F64` by default.** `F32` is for coordinates that are already pixels of a device, and for data of the GPU.
 
-A conversion is implicit when it keeps every value, such as `PointF32` to `PointF64` or `ColorRgba8` to `Color`. Otherwise it needs a cast.
+Between these types, a conversion is implicit when it keeps every value, such as `PointF32` to `PointF64` or `ColorRgba8` to `Color`. Otherwise it needs a cast, and so do the types of `System.Numerics`.
 
 ## Rules
 

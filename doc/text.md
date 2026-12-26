@@ -60,7 +60,7 @@ TextRange word = layout.GetWord(hit.Character.Start);    // what a double click 
 RectF64[] area = layout.GetSelection(word);              // several ones for several lines or directions
 ```
 
-These places are in the space of the layout, so add the point where you draw it. In a selection that is made from right to left, the end is before the start: `GetSelection` takes it as it is, and `TextRange.Normalize` turns it around to cut the text. To get the area in each frame without an allocation, give `GetSelection` a span: it writes the rectangles there and returns their number.
+These places are in the space of the layout, so add the point where you draw it. In a selection that is made backwards, the end is before the start: `GetSelection` takes it as it is, and `TextRange.Normalize` turns it around to cut the text. To get the area in each frame without an allocation, give `GetSelection` a span. It writes the rectangles there and returns how many the area has. If these are more than the span can take, call it again with a longer one.
 
 ## Text with a gradient
 
@@ -166,7 +166,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 
 **Lines**
 
-- A line ends where Unicode allows it (UAX #14), and has as much text as fits. A word that is longer than a line is cut, unless `Wrapping` is `WrapWholeWords`. Each line has at least one character, also when it is too wide.
+- A line ends where Unicode allows it (UAX #14), and has as much text as fits. A word that is longer than a line is cut, unless `Wrapping` is `WrapWholeWords`. A line takes at least one character of the text that is left, also when it is too wide.
 - Spaces at the end of a line hang over it. They do not count for `Width` and for the alignment, but a caret can stand between them.
 - `TextStyle.LetterSpacing` puts a half of the space on each side of a character, as in CSS. Two characters with different values have the mean of both between them. There is none at the left and at the right end of a line, so a word stands exactly at the side or in the middle, and none beside a tab. An inline box has no space of its own. A hyphen or an ellipsis that the layout adds counts as a character.
 - A soft hyphen is shown where a line ends at it.
