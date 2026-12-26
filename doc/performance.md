@@ -7,7 +7,7 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 3. **Keep the recorder, the renderer and the `TextLayoutBuilder`,** and clear the recorder for the next frame. Then recording and rendering allocate nothing. What you create in each frame still does, so keep it in fields too: gradients, and each `Stroke` with `Dashes`, because these are an array. A path that is new in each frame can stay in a [`PathBuilder`](drawing.md#shapes) that you keep.
 4. **Draw no frame if [nothing has changed](redraw.md),** or only the part that has.
 5. **Use layers only where shapes overlap,** and put a clip around a large one.
-6. **Set a `Background` in the options** instead of a rectangle as the first shape.
+6. **Set a `Background` in the options** or start with an opaque rectangle of one color that fills the target: the GPU usually clears it either way.
 7. **Give the framebuffer a depth.** The swapchain of the [example](vulkan.md#into-a-window) has one with `PixelFormat.R32_Float`. With it, the GPU skips everything that lies below an opaque shape, which can halve its time. The renderer clears it, and nobody else needs its content.
 8. **Take a format with sRGB** for the target, or `BlendSpace.EncodedSrgb` for one without. [Otherwise](vulkan.md#formats), the picture is drawn into another target first.
 
@@ -42,18 +42,19 @@ A picture that moves by whole pixels keeps what is prepared for it. If it moves 
 
 The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
 
-**Some things need a larger shader:**
+**A `Clip` with a rounded rectangle, an ellipse or a turned rectangle** gives the shapes inside it draw calls of their own. Their shader is larger than the one for shapes without a clip or with a plain rectangle as a clip.
 
-- a `Clip` with a path, and every `ClipOut`, but not a `Clip` with a rectangle or a rounded rectangle,
+**Rare shapes need a still larger shader:**
+
+- a `Clip` with a path, and every `ClipOut`,
 - gradients that repeat, reflect or lie between two different circles,
 - images with tiles, in nine parts, with the `Cubic` filter or with floats.
 
-The other shapes of the frame stay as fast as they are, because these things have draw calls of their own. There are two exceptions:
+These too have draw calls of their own. Draw shapes of the same kind together where you can:
 
-- **More than 16 groups of them in a frame,** with other shapes in between. Then what lies between two groups uses the larger shader too, unless it covers about 512 × 512 pixels or more. So draw such things one after the other where you can.
-- **A [seamless layer](layers.md#shapes-that-share-an-edge)** with one of them uses the larger shader for all its shapes.
-
-The GPU then takes longer for the pixels of these other shapes: on an Apple M4 Pro, about 10 % for colors and gradients, and about 40 % for images.
+- **Up to 16 groups in a frame** can have draw calls of their own, counting both kinds together. With more groups, if any need the shader for clips, all common shapes use it.
+- **With more than 16 groups of rare shapes alone,** what lies between two of them uses the shader for rare shapes too, unless it covers about 512 × 512 pixels or more. On an Apple M4 Pro, this shader takes about 10 % longer for colors and gradients, and about 40 % longer for images.
+- **A [seamless layer](layers.md#shapes-that-share-an-edge)** uses one shader for all its shapes. A rare shape or a clip with curves gives the whole layer the shader for rare shapes.
 
 ## What layers cost
 
