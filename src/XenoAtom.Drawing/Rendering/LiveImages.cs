@@ -20,13 +20,15 @@ internal sealed class LiveImages
 
     private UnsafeDictionary<long, LiveImage> _images = new();
     private UnsafeHashSet<PictureKey> _pictures = new();
+    private UnsafeList<Picture> _nextPictures = new();
+    private UnsafeList<int> _nextLayers = new();
     private UnsafeList<long> _oldImages = new();
     private long _frame;
 
     /// <summary>Gets the number of copies.</summary>
     public int Count => _images.Count;
 
-    /// <summary>Copies what has changed in the images of a picture. Also the ones that nobody sees are copied.</summary>
+    /// <summary>Copies what has changed in the images of a picture. Also the ones that nobody sees are copied, such as in too many layers.</summary>
     /// <param name="content">The picture.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
@@ -38,10 +40,16 @@ internal sealed class LiveImages
             try
             {
                 Visit(content);
+                while (_nextPictures.Count > 0)
+                {
+                    Visit(_nextPictures.RemoveLast().Content);
+                }
             }
             finally
             {
                 _pictures.Clear();
+                _nextPictures.Clear();
+                _nextLayers.Clear();
             }
         }
         if (_images.Count > 0)
@@ -53,10 +61,19 @@ internal sealed class LiveImages
     /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent)"/> has found.</summary>
     public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    // A recorder can have any number of layers in each other, so the layers and the pictures wait in lists, and not on the stack.
     private void Visit(in PictureContent content)
     {
-        foreach (ref readonly var command in content.Commands)
+        Visit(content, content.Commands);
+        while (_nextLayers.Count > 0)
+        {
+            Visit(content, content.GetContent(content.Layers!.Layers[_nextLayers.RemoveLast()]).Commands);
+        }
+    }
+
+    private void Visit(in PictureContent content, ReadOnlySpan<PictureCommand> commands)
+    {
+        foreach (ref readonly var command in commands)
         {
             if (command.Kind == PictureCommandKind.Picture)
             {
@@ -64,12 +81,12 @@ internal sealed class LiveImages
                 var picture = (Picture)content.Objects[command.Shape];
                 if (picture.HasLiveImages && _pictures.Add(new(picture)))
                 {
-                    Visit(picture.Content);
+                    _nextPictures.Add(picture);
                 }
             }
             else if (command.Kind == PictureCommandKind.Layer)
             {
-                Visit(content.GetContent(content.GetLayer(command)));
+                _nextLayers.Add(command.Shape);
             }
             else if (command.HasSource && (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { IsLive: true } image)
             {

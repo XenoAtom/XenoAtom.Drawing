@@ -356,6 +356,29 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ImageInVeryManyLayers_NeedsNoStack(bool isOpen)
+    {
+        // Pictures are 64 deep in each other at most, but a recorder takes any number of layers. With a stack for each, they would end the process.
+        const int count = 100_000;
+        var scopes = new Stack<RecordingScope>();
+        for (var i = 0; i < count; i++)
+        {
+            scopes.Push(_recorder.Layer(new LayerOptions { Opacity = 0.5f }));
+            _recorder.FillRect(new(0, 0, 10, 10), Colors.White);
+        }
+        _recorder.DrawImage(new WritableBitmap(new(4, 4), Rgba, BitmapAlpha.Opaque), new(0, 0, 10, 10));
+        while (!isOpen && scopes.TryPop(out var scope))
+        {
+            scope.Dispose();
+        }
+        var images = new LiveImages();
+        images.Update(_recorder.Content);
+        Assert.AreEqual(1, images.Count);
+    }
+
+    [TestMethod]
     public void CopiesThatNobodyNeeds_Leave()
     {
         var images = new LiveImages();
