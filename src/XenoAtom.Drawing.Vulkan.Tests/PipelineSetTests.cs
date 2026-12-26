@@ -313,20 +313,29 @@ public class PipelineSetTests
     }
 
     [TestMethod]
-    public void EachKindOfFrame_CreatesItsPipelinesOnce()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EachKindOfFrame_CreatesItsPipelinesOnce(bool clipFirst)
     {
         using var pipelines = new Pipelines();
         using var target = new GpuTarget(20, 20, hasDepth: true, device: pipelines.Device);
         using var renderer = new VulkanRenderer(pipelines.Device);
         var recorder = new PictureRecorder();
-        recorder.FillRect(new(0, 0, 1, 1), Colors.White);
-        Draw();
-        pipelines.WaitForCount(4);
+        if (clipFirst)
+        {
+            DrawInClip();
+        }
+        else
+        {
+            recorder.FillRect(new(0, 0, 1, 1), Colors.White);
+            Draw();
+            pipelines.WaitForCount(4);
 
-        // Nothing else is created before a frame needs it.
-        Draw();
-        Thread.Sleep(20);
-        Assert.AreEqual(4, pipelines.Count);
+            // Nothing else is created before a frame needs it.
+            Draw();
+            Thread.Sleep(20);
+            Assert.AreEqual(4, pipelines.Count);
+        }
         for (var i = 0; i < 3; i++)
         {
             recorder.Clear();
@@ -346,10 +355,23 @@ public class PipelineSetTests
                 recorder.FillRect(new(0, 0, 20, 20), Colors.White);
             }
             Draw();
+            DrawInClip();
         }
-        pipelines.WaitForCount(10);
+        pipelines.WaitForCount(12);
         renderer.Dispose();
-        Assert.AreEqual(10, pipelines.Count);
+        Assert.AreEqual(12, pipelines.Count);
+
+        void DrawInClip()
+        {
+            recorder.Clear();
+            using (recorder.Clip(new RoundedRectF64(new(0, 0, 20, 20), 8)))
+            {
+                recorder.FillRect(new(0, 0, 20, 20), Colors.White);
+            }
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(Vector4.Zero, pixels[0]);
+            Assert.AreEqual(Vector4.One, pixels[10 * 20 + 10]);
+        }
 
         void Draw() => Assert.AreEqual(Vector4.One, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]);
     }

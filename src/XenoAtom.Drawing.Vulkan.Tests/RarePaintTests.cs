@@ -427,6 +427,36 @@ public sealed class RarePaintTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void SeamlessLayer_KnowsPaintOnlyUsedInAClip(bool image, bool rounded)
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedReference = RentReference(out var reference);
+        var recorder = new PictureRecorder();
+        // Clip the layer too, so no draw outside a clip needs an image, not even the one of the layer.
+        using (recorder.Clip(new RoundedRectF64(s_rect, 8)))
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            recorder.FillRect(s_rect, Colors.White);
+            // In a seamless layer a curved clip uses tiles. A turned rectangle still uses its formula.
+            using var clip = rounded ? recorder.Clip(new RoundedRectF64(s_rect, 12)) : recorder.Clip(s_rect, Matrix3x2F64.CreateRotation(0.1, new(48, 32)));
+            if (image)
+            {
+                recorder.DrawImage(s_image, s_rect);
+            }
+            else
+            {
+                recorder.FillRect(s_rect, new LinearGradient(new(8, 0), new(88, 0), Colors.Red, Colors.Blue));
+            }
+        }
+        Check(target, renderer, reference, default, image ? "Image" : "Gradient", recorder);
+    }
+
+    [TestMethod]
     public void BothKindsOfNumbers_CanTakeTurns()
     {
         // The same target gets linear light in one frame and the numbers of sRGB in the next one, whose pipelines are others.

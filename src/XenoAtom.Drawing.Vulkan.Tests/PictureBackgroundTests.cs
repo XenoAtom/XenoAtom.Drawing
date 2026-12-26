@@ -134,7 +134,7 @@ public sealed class PictureBackgroundTests
     {
         // A shape that is not the first one goes through the shader. The GPU rounds its color, and the renderer the one of a clear. So the clear only
         // draws the colors for which this makes no difference.
-        const int size = 32, half = size / 2;
+        const int size = 33, half = size / 2;
         using var target = new GpuTarget(size, size, hasDepth: true, format);
         using var rented = RendererPool.Rent(out var renderer);
         var isEncoded = format is PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm;
@@ -145,6 +145,8 @@ public sealed class PictureBackgroundTests
             .. from value in Enumerable.Range(0, 256) select Color.FromSrgb((byte)value, (byte)(255 - value), (byte)(value * 7)),
             .. from _ in Enumerable.Range(0, 256) select Color.FromLinear(random.NextSingle(), random.NextSingle(), random.NextSingle()),
             .. from _ in Enumerable.Range(0, 512) select Color.FromSrgbF32(random.NextSingle(), random.NextSingle(), random.NextSingle()),
+            Color.FromLinear(-0.5f, 4, 1.5f), Color.FromLinear(2, 0.25f, 16), Color.FromLinear(1.7f, -0.3f, 0.4f),
+            Color.FromDisplayP3(1, 0, 0), Color.FromDisplayP3(0, 1, 0), Color.FromDisplayP3(1, 0.5, 0),
         ];
         var recorder = new PictureRecorder();
         for (var i = 0; i < colors.Length; i++)
@@ -179,7 +181,8 @@ public sealed class PictureBackgroundTests
         Assert.AreEqual(0, count, message);
 
         // The colors in bytes at least, where the target has bytes.
-        var clears = colors.Count(color => TargetPlan.IsRoundedAlike(FrameBuilder.GetValues(color, isEncoded, isClipped: format != PixelFormat.R32_G32_B32_A32_Float), format));
+        Assert.IsTrue(TargetPlan.TryCreate(format, options, out var plan));
+        var clears = colors.Count(color => TargetPlan.IsRoundedAlike(FrameBuilder.GetValues(color, isEncoded, plan.IsClipped), format));
         TestContext.WriteLine($"The clear draws {clears} of them.");
         Assert.IsGreaterThanOrEqualTo(format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb or PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm ? 256 : 1, clears);
 
@@ -194,6 +197,22 @@ public sealed class PictureBackgroundTests
                 _ => [.. target.Draw<uint>(record, RgbaFloat.Black)],
             };
         }
+    }
+
+    [TestMethod]
+    public void BlendModeAtTheRoot_SeesTheFirstRectangle()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, Colors.Red);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+        {
+            recorder.FillRect(new(10, 10, 40, 40), Colors.Blue);
+        }
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new RenderOptions { Background = Colors.White }));
+        Assert.AreEqual(Colors.Red.ToLinear(), pixels[0]);
+        Assert.AreEqual(Colors.Black.ToLinear(), pixels[20 * Width + 20]);
     }
 
     [TestMethod]

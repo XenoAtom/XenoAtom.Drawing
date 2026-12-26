@@ -229,9 +229,11 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
-    public void FramesWithAWorkingTarget_AllocateNothing()
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)] // A working target
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)] // A clear
+    public void FramesWithAWorkingTargetOrAClear_AllocateNothing(PixelFormat format)
     {
-        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        using var target = new GpuTarget(Width, Height, format: format);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Colors.White);
@@ -251,6 +253,7 @@ public sealed class ReuseTests
         }
         GpuDevice.CheckMessages();
         Assert.AreEqual(0, allocated);
+        Assert.AreEqual(format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? 0 : 1, renderer.PipelineChanges);
     }
 
     [TestMethod]
@@ -298,6 +301,10 @@ public sealed class ReuseTests
                 }
                 recorder.DrawGlyphs(glyphs, Colors.Black, matrix);
                 recorder.DrawGlyphs(smallGlyphs, Colors.Black, matrix);
+                using (recorder.Clip(new RoundedRectF64(new(0, 0, 100, 100), 12), matrix))
+                {
+                    recorder.FillRect(new(0, 0, Width, Height), Colors.Teal);
+                }
                 using (recorder.Clip(s_paths[0], matrix))
                 using (recorder.ClipOut(new RectF64(20, 20, 40, 40), matrix))
                 {
