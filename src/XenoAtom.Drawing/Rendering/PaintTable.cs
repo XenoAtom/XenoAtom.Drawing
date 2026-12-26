@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>The paints of a frame that are not one color, as the shaders read them. It knows no object of the GPU.</summary>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
-internal sealed class PaintTable(uint maxBufferSize)
+internal sealed partial class PaintTable(uint maxBufferSize)
 {
     /// <summary>An image in nine parts has a paint for each, and one that says where they are.</summary>
     public const int PaintsOfParts = 10;
@@ -35,9 +35,6 @@ internal sealed class PaintTable(uint maxBufferSize)
 
     /// <summary>Gets or sets what the target gets: the one of the frame, or a layer.</summary>
     public GpuPaintTarget Target { get; set; }
-
-    /// <summary>Gets how many gradients and shadows there are until now.</summary>
-    public int GradientCount { get; private set; }
 
     /// <summary>Gets whether there is a gradient. A shadow is none.</summary>
     public bool HasGradients { get; private set; }
@@ -64,8 +61,8 @@ internal sealed class PaintTable(uint maxBufferSize)
         Stops.Clear();
         _firstStops.Clear();
         _hasNoPlace = false;
-        GradientCount = 0;
         HasGradients = false;
+        _firstTaps.Clear();
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
@@ -76,7 +73,6 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <returns>Its index.</returns>
     public int Add(PaintSource source, in Matrix3x2F64 matrix)
     {
-        GradientCount++;
         HasGradients = true;
         Paints.Add(source switch
         {
@@ -103,7 +99,6 @@ internal sealed class PaintTable(uint maxBufferSize)
             _hasNoPlace = true;
             return -1;
         }
-        GradientCount++;
         Paints.Add(new()
         {
             Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),

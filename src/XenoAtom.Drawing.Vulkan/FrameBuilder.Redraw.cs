@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -11,16 +12,14 @@ namespace XenoAtom.Drawing.Vulkan;
 // tiles, formulas and layers in the same order. But what touches no rectangle of the area is left out, and the clips on the GPU end at the area.
 internal sealed partial class FrameBuilder
 {
-    // The rectangles of the area, in the target.
-    private readonly RectF64[] _area = new RectF64[PixelArea.MaxCount];
-    private int _areaCount;
+    // The rectangles of the area, in the pixels that _way moves to the ones of a page. In a layer that needs more than the area, there is another one
+    // from _firstOfArea on: all pixels that its page has.
+    private UnsafeList<RectF64> _area = new();
+    private int _firstOfArea;
     private bool _isPartial;
 
     // The pixels around the area, in what is drawn now: the target, or the page of a layer. There, only this place belongs to the layer.
     private Rect32 _cut;
-
-    // From the target to what is drawn now. A paint does not know where its layer has a place, so that this does not change its last digits.
-    private Size32 _shift;
 
     // One of these is a constant for the compiler. So a complete frame does not pay for what only the other one does.
     private readonly struct CompleteFrame;
@@ -30,13 +29,16 @@ internal sealed partial class FrameBuilder
     private void BeginArea(in PixelArea area, Rect32 view)
     {
         var visible = area.Intersect(view);
-        (_isPartial, _areaCount, _cut, _shift) = (visible.Count != 1 || visible[0] != view, visible.Count, default, default);
+        (_isPartial, _firstOfArea, _cut) = (visible.Count != 1 || visible[0] != view, 0, default);
+        _area.Clear();
         for (var i = 0; i < visible.Count; i++)
         {
-            _area[i] = visible[i];
+            _area.Add(visible[i]);
             _cut = Rect32.Union(_cut, visible[i]);
         }
     }
+
+    private ReadOnlySpan<RectF64> Area => _area.AsSpan()[_firstOfArea..];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
@@ -55,8 +57,8 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TouchesArea(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
     {
-        var bounds = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), _clips[clip].Rect).Offset(new(-_shift.Width, -_shift.Height));
-        foreach (ref readonly var part in _area.AsSpan(0, _areaCount))
+        var bounds = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), _clips[clip].Rect).Offset(new(-_way.Width, -_way.Height));
+        foreach (ref readonly var part in Area)
         {
             if (part.IntersectsWith(bounds))
             {
@@ -70,9 +72,9 @@ internal sealed partial class FrameBuilder
     private Rect32 GetVisible(Rect32 pixels)
     {
         var result = default(Rect32);
-        foreach (ref readonly var part in _area.AsSpan(0, _areaCount))
+        foreach (ref readonly var part in Area)
         {
-            result = Rect32.Union(result, Rect32.Intersect(part.RoundOut().Offset(_shift), pixels));
+            result = Rect32.Union(result, Rect32.Intersect(part.RoundOut().Offset(_way), pixels));
         }
         return result;
     }
@@ -108,11 +110,12 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // From the space of a picture to the target. The digits that the way through a page can change are rounded.
+    // From the space of a picture to the target, or to the smaller copy of it that a filter reads. A paint does not know where its layer has a place in a
+    // page: the digits that this can change are rounded.
     private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix)
     {
         const double unitsPerPixel = 1 << 20;
         return new(matrix.M11, matrix.M12, matrix.M21, matrix.M22,
-            Math.Round((matrix.M31 - _shift.Width) * unitsPerPixel) / unitsPerPixel, Math.Round((matrix.M32 - _shift.Height) * unitsPerPixel) / unitsPerPixel);
+            Math.Round((matrix.M31 - _way.Width) * unitsPerPixel) / unitsPerPixel, Math.Round((matrix.M32 - _way.Height) * unitsPerPixel) / unitsPerPixel);
     }
 }

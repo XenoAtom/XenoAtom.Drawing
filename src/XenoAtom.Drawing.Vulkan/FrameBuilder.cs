@@ -85,7 +85,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _commandsLeft = _maxDraws;
         (_hasDepth, _isEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
-        (_lastColor, _lastValues) = (default, default);
+        (_lastColor, _lastValues, _way, _view) = (default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
         Layers.Begin(new(view.Width, view.Height));
@@ -185,7 +185,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Glyphs:
                 return ((GlyphRun)content.Objects[command.Shape]).Bounds;
             case PictureCommandKind.Layer:
-                return content.GetLayer(command).Bounds;
+                return content.GetLayer(command).OuterBounds;
             default:
                 return content.GetRect(command.Shape);
         }
@@ -203,7 +203,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
-        if (picture.Effects != PictureEffects.None)
+        if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
             AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
@@ -234,6 +234,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
             case PictureCommandKind.Shadow:
                 AddShadow(content, command, transform, clip);
+                break;
+            case PictureCommandKind.Backdrop:
+                AddBackdrop(content, command, transform, clip);
                 break;
             default:
                 AddImageShape(content, command, transform, clip);
@@ -543,7 +546,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             // Finish this draw, including its glyphs, but never exceed the command budget.
             _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
         }
-        return new(index, _shift.Width, _shift.Height, -command.Opacity);
+        return new(index, _way.Width, _way.Height, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.

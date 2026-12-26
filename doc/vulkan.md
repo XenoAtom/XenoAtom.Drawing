@@ -164,6 +164,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 - **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent.
 - An empty area records nothing. What is outside of the target does not count.
 - With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
+- A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
 - The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
 
 ## Layers
@@ -181,6 +182,14 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 - **The modes up to `Screen`, and `Exclusion`, are mixed by the GPU itself**, and cost as much as a layer without a mode. If the device cannot mix with two colors of a shader, `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` and `Multiply` belong to the others.
 - **The others read what is below them.** The GPU cannot do this while it draws, so the target is interrupted, and the pixels of the layer are copied. Layers beside each other share one interruption, and layers on top of each other need one each. If nothing was drawn below them yet, they need none.
 - In a seamless layer, each mode interrupts it.
+
+**[Blur and colors](effects.md#blur)** are more layers, one around the other:
+
+- **A matrix or a color alone** costs as much as a layer without them.
+- **A small blur is two layers more**, one for each direction. A large one works with copies of half the size, a quarter and so on, which are a layer each. All blurs of a frame that are as large as each other share the changes of the target, and each step counts as one of the 64 layers that can be in each other.
+- **What is outside of the target, or of a clip, also reaches in**, so it needs pixels. If a blur is so large that this would be more than twice the target, its content is drawn with fewer pixels.
+- **An animation of the blur has no jumps**, also where the number of copies changes.
+- **A [backdrop](effects.md#frosted-glass)** has the same steps, and reads what is below it as a blend mode does: the picture, or the layer around it, is drawn into a texture first and interrupted. Backdrops beside each other share the interruption and their steps. One that sees another one needs its own.
 
 ## Recordings
 

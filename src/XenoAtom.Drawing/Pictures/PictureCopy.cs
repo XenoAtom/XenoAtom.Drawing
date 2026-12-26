@@ -18,7 +18,6 @@ internal sealed class PictureCopy
     private UnsafeList<object> _objects = new();
     private PictureEffects _effects;
     private bool _hasLiveImages;
-    private bool _hasGradients;
 
     /// <summary>Gets what was copied last.</summary>
     public PictureContent Content => new()
@@ -32,7 +31,6 @@ internal sealed class PictureCopy
         Layers = _layers,
         Effects = _effects,
         HasLiveImages = _hasLiveImages,
-        HasGradients = _hasGradients,
     };
 
     /// <summary>Replaces the copy.</summary>
@@ -49,7 +47,7 @@ internal sealed class PictureCopy
         {
             _layers.Append(layers);
         }
-        (_effects, _hasLiveImages, _hasGradients) = (content.Effects, content.HasLiveImages, content.HasGradients);
+        (_effects, _hasLiveImages) = (content.Effects, content.HasLiveImages);
     }
 
     /// <summary>Forgets the copy with all its objects. The memory stays.</summary>
@@ -62,6 +60,6 @@ internal sealed class PictureCopy
         _strokes.Clear();
         _objects.Clear();
         _layers.RemoveFrom(0);
-        (_effects, _hasLiveImages, _hasGradients) = (PictureEffects.None, false, false);
+        (_effects, _hasLiveImages) = (PictureEffects.None, false);
     }
 }

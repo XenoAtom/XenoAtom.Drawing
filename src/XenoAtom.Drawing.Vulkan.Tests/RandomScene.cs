@@ -19,7 +19,9 @@ public enum RandomSceneParts
     Seamless = 128,
     Pictures = 256,
     LongPaths = 512,
-    All = 1023,
+    Filters = 1024,
+    Backdrops = 2048,
+    All = 4095,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -196,7 +198,7 @@ internal sealed class RandomScene
         GroupKind[] kinds =
         [
             .. Has(RandomSceneParts.Clips) ? (GroupKind[])[GroupKind.ClipRect, GroupKind.ClipPath, GroupKind.ClipOut] : [],
-            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
+            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless | RandomSceneParts.Filters) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
             .. Has(RandomSceneParts.Pictures) ? (GroupKind[])[GroupKind.Picture] : [],
         ];
         if (depth == MaxDepth || kinds.Length == 0 || _random.Next(3) != 0)
@@ -227,13 +229,24 @@ internal sealed class RandomScene
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
             BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
             IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
+            Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
+            ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };
         group.Picture = null;
     }
 
+    private double NextBlur() => _random.Next(3) == 0 ? 0 : Math.Exp(Next(0, 4));
+
+    private ColorMatrix? NextColorMatrix() => _random.Next(2) == 0 ? ColorMatrix.CreateSaturation((float)Next(0, 2)) : null;
+
     private Action<PictureRecorder> CreateShape()
     {
         var center = NextPoint();
+        if (Has(RandomSceneParts.Backdrops) && _random.Next(6) == 0)
+        {
+            var (area, backdrop, turn) = (NextRect(center, 60), new Backdrop { Blur = NextBlur(), ColorMatrix = NextColorMatrix() }, NextMatrix(center));
+            return recorder => recorder.DrawBackdrop(new RoundedRectF64(area, 5), backdrop, turn);
+        }
         var size = _random.Next(4) == 0 ? 120 : 30;
         var (rect, paint, matrix) = (NextRect(center, size), NextPaint(center, size), NextMatrix(center));
         var stroke = new Stroke(_random.Next(4) == 0 ? 0 : Next(0.5, 8)) { Join = (LineJoin)_random.Next(3), Cap = (LineCap)_random.Next(3), Dashes = _random.Next(4) == 0 ? [3, 2] : [] };

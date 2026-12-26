@@ -45,7 +45,7 @@ internal sealed partial class FrameBuilder
         Vector4 widths = GetVector(source.TopLeftRadius.Width, source.TopRightRadius.Width, source.BottomRightRadius.Width, source.BottomLeftRadius.Width, blurX);
         Vector4 heights = GetVector(source.TopLeftRadius.Height, source.TopRightRadius.Height, source.BottomRightRadius.Height, source.BottomLeftRadius.Height, blurY);
         double radiusX = GetMax(widths) * blurX, radiusY = GetMax(heights) * blurY;
-        var near = toPaint.TransformBounds((RectF64)pixels.Offset(new(-_shift.Width, -_shift.Height))).Inflate(new InsetsF64(blurX * DistanceOfShadow + 2 * radiusX, blurY * DistanceOfShadow + 2 * radiusY));
+        var near = toPaint.TransformBounds((RectF64)pixels.Offset(new(-_way.Width, -_way.Height))).Inflate(new InsetsF64(blurX * DistanceOfShadow + 2 * radiusX, blurY * DistanceOfShadow + 2 * radiusY));
         if (!near.Size.IsFinite)
         {
             return;
@@ -71,7 +71,7 @@ internal sealed partial class FrameBuilder
         }
 
         var firstDraw = Draws.Count;
-        var draw = AddDraw(new(paint, _shift.Width, _shift.Height, -1), pixels.TopLeft, clip);
+        var draw = AddDraw(new(paint, _way.Width, _way.Height, -1), pixels.TopLeft, clip);
         var inner = default(Rect32);
         if (transform.IsAxisAligned)
         {

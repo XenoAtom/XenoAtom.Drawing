@@ -48,7 +48,6 @@ public sealed class Picture
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
         Effects = content.Effects;
         HasLiveImages = content.HasLiveImages;
-        HasGradients = content.HasGradients;
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
@@ -78,14 +77,11 @@ public sealed class Picture
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
     internal int Depth { get; }
 
-    /// <summary>Gets what it does with the pixels below it.</summary>
+    /// <summary>Gets what is in it, and what it does with the pixels below it.</summary>
     internal PictureEffects Effects { get; }
 
     /// <summary>Gets whether it can have an image whose pixels change.</summary>
     internal bool HasLiveImages { get; }
-
-    /// <inheritdoc cref="PictureContent.HasGradients"/>
-    internal bool HasGradients { get; }
 
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
     /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
@@ -121,6 +117,5 @@ public sealed class Picture
         Layers = _layers,
         Effects = Effects,
         HasLiveImages = HasLiveImages,
-        HasGradients = HasGradients,
     };
 }

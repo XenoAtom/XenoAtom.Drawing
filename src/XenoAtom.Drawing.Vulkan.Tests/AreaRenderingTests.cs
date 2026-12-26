@@ -21,6 +21,12 @@ public sealed class AreaRenderingTests
     [DataRow(RandomSceneParts.Clips | RandomSceneParts.Shadows, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.Layers | RandomSceneParts.Seamless | RandomSceneParts.Gradients, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.Modes | RandomSceneParts.Gradients, 10, true, PixelFormat.B8_G8_R8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Seamless | RandomSceneParts.Modes | RandomSceneParts.Backdrops, 12, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Filters | RandomSceneParts.Gradients | RandomSceneParts.Clips, 10, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Filters | RandomSceneParts.Text | RandomSceneParts.Images, 10, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Pictures | RandomSceneParts.Text, 12, true, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Layers, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Modes | RandomSceneParts.Clips, 12, true, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, 12, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, 12, false, PixelFormat.R8_G8_B8_A8_UNorm)]
     public void Area_IsAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
@@ -87,6 +93,87 @@ public sealed class AreaRenderingTests
             ? target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground)
             : [.. target.Draw<(Half X, Half Y, Half Z, Half W)>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground)
                 .Select(pixel => new Vector4((float)pixel.X, (float)pixel.Y, (float)pixel.Z, (float)pixel.W))];
+    }
+
+    [TestMethod]
+    [DataRow(false, 0.0, true)]
+    [DataRow(true, 0.0, false)]
+    [DataRow(true, 6.0, true)]
+    public void AreaThatTouchesABackdrop_OnlyChangesItsOwnPixels(bool isInLayer, double blurOfLayer, bool hasDepth)
+    {
+        // Something beside the area has changed. The blur in the area reads its new pixels, but the target keeps the old ones there. In a layer, the
+        // backdrop reads the texture of this layer, and the picture is drawn into the target without a texture between them.
+        using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (before, after) = (Record(60, Colors.Red), Record(65, Colors.Blue));
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(110, 70, 130, 90);
+        var drawn = BackdropArea.GetAreaToDraw(after.Content, Matrix3x2F64.Identity, area, new(0, 0, Width, Height));
+        var expected = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, after, options));
+        var old = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, before, options));
+        var actual = target.DrawOver<uint>(commands => renderer.Render(commands, target.Framebuffer, after, options with { Area = area }));
+        var (inArea, around) = (0, 0);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var isInArea = RedrawRenderingTests.Contains(area, i % Width, i / Width);
+            inArea += isInArea && expected[i] != old[i] ? 1 : 0;
+            around += !isInArea && RedrawRenderingTests.Contains(drawn, i % Width, i / Width) && expected[i] != old[i] ? 1 : 0;
+        }
+        Assert.IsGreaterThan(100, inArea);
+        Assert.IsGreaterThan(1000, around);
+        Check(expected, old, actual, area, $"Drawn {drawn}");
+
+        Picture Record(double left, Color color)
+        {
+            var recorder = new PictureRecorder();
+            using (isInLayer ? recorder.Layer(new LayerOptions { Blur = blurOfLayer, Opacity = 0.9f }) : default)
+            {
+                recorder.FillRect(new(left, 20, left + 40, 170), color);
+                recorder.DrawBackdrop(new RectF64(50, 40, 200, 150), new Backdrop { Blur = 10 });
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SeamlessLayer_KnowsTheModesBesideTheArea(bool isBackdrop)
+    {
+        // The two triangles have a common side. After a mode anywhere in the layer, the second one does not know the samples of the first one any more.
+        // The area does not touch the mode, but its pixels must still be the ones of the complete frame.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(40, 30, 80, 70);
+        var expected = Draw(Record(hasMode: true), PixelArea.Everything);
+        var withoutMode = Draw(Record(hasMode: false), PixelArea.Everything);
+        var actual = Draw(Record(hasMode: true), area);
+        Assert.IsGreaterThan(10, Enumerable.Range(0, expected.Length).Count(i => RedrawRenderingTests.Contains(area, i % Width, i / Width) && expected[i] != withoutMode[i]));
+        Check(expected, new uint[expected.Length], actual, area, $"Backdrop: {isBackdrop}");
+
+        uint[] Draw(Picture picture, PixelArea area) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, picture, options with { Area = area }));
+
+        Picture Record(bool hasMode)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                recorder.FillRect(new(190, 140, 250, 185), Colors.Gold);
+                recorder.Fill(new PathBuilder().MoveTo(new(20, 20)).LineTo(new(100, 90)).LineTo(new(20, 90)).Close().Build(), Colors.Teal);
+                if (hasMode && isBackdrop)
+                {
+                    recorder.DrawBackdrop(new RectF64(200, 150, 240, 180), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) });
+                }
+                else if (hasMode)
+                {
+                    using var mode = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply });
+                    recorder.FillRect(new(200, 150, 240, 180), Colors.Red);
+                }
+                recorder.Fill(new PathBuilder().MoveTo(new(20, 20)).LineTo(new(100, 20)).LineTo(new(100, 90)).Close().Build(), Colors.Teal);
+            }
+            return recorder.Finish();
+        }
     }
 
     [TestMethod]

@@ -208,11 +208,13 @@ internal sealed partial class FrameBuilder
     private int AddClipThatHidesAll() => AddClip(new ClipState { Shape = GpuShape.None });
 
     // The builder needs all pixels of a clip, because what is visible decides about tiles and formulas. Only the GPU sees where the area ends.
-    private int AddClip(in ClipState clip)
+    private int AddClip(in ClipState clip) => AddClip(clip, _cut);
+
+    private int AddClip(in ClipState clip, Rect32 cut)
     {
         _clips.Add(clip);
-        _clips.UnsafeGetRefAt(_clips.Count - 1).Drawn = Rect32.Intersect(clip.Pixels, _cut);
-        Clips.Add(new(RectF64.Intersect(clip.Rect, _cut), Rect32.Intersect(clip.Solid, _cut), clip.Shape));
+        _clips.UnsafeGetRefAt(_clips.Count - 1).Drawn = Rect32.Intersect(clip.Pixels, cut);
+        Clips.Add(new(RectF64.Intersect(clip.Rect, cut), Rect32.Intersect(clip.Solid, cut), clip.Shape));
         return _clips.Count - 1;
     }
 
