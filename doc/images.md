@@ -145,6 +145,8 @@ A `Half` that is `NaN` is drawn as 0, and an infinite one as 65,504, the largest
 
 `ConvertTo` gives a bitmap in another format. It clips colors that the format does not have, and gray is the luminance. The same color has other numbers in `Rgba8DisplayP3` than in `Rgba8Srgb`, so convert such a bitmap, and never only its bytes. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
 
+**The largest bitmap** has 2,147,483,591 bytes, like each array of bytes in .NET. With 4 bytes for a pixel, this is enough for 23,170 × 23,170 pixels. A bitmap with more throws an `ArgumentException`, and a file with more gives a `BitmapDecodeException`.
+
 ### Pixels of other libraries
 
 Skia, WPF, Cairo and many others multiply the numbers that are already encoded. Half transparent white is 128 there, and 188 in a bitmap that is `PremultipliedLinear`. The bytes do not say which one they are, so a wrong value gives wrong colors, and no exception. Bring such pixels here as `Straight`:
