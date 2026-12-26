@@ -2,10 +2,10 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.WebP;
 
@@ -28,7 +28,7 @@ internal sealed class Vp8LCodes : IDisposable
 
     // The tables of all codes. An entry has the length of the code in its lowest 8 bits, and the symbol above. For longer codes, it has the number of
     // all bits instead, and the place of the second table relative to the first one.
-    private int[] _tables = [];
+    private PooledBuffer<int> _tables;
     private int _tableLength;
     private UnsafeList<Group> _groups = new();
 
@@ -36,7 +36,7 @@ internal sealed class Vp8LCodes : IDisposable
     private readonly ushort[] _symbols = new ushort[GreenCount + MaxCacheSize];
 
     /// <summary>Gets all tables. The codes tell their places in it.</summary>
-    public int[] Tables => _tables;
+    public Span<int> Tables => _tables.Span;
 
     private static ReadOnlySpan<byte> LengthOrder => [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
@@ -111,21 +111,15 @@ internal sealed class Vp8LCodes : IDisposable
             if (isUsed && (group.Red.Mask | group.Blue.Mask | group.Alpha.Mask) == 0)
             {
                 group.HasConstantColor = true;
-                group.ConstantColor = (uint)(_tables[group.Alpha.Start] >> 8) << 24 | (uint)(_tables[group.Red.Start] >> 8) << 16 | (uint)(_tables[group.Blue.Start] >> 8);
+                var tables = _tables.Span;
+                group.ConstantColor = (uint)(tables[group.Alpha.Start] >> 8) << 24 | (uint)(tables[group.Red.Start] >> 8) << 16 | (uint)(tables[group.Blue.Start] >> 8);
             }
             _groups.Add(group);
         }
         return true;
     }
 
-    public void Dispose()
-    {
-        if (_tables.Length > 0)
-        {
-            ArrayPool<int>.Shared.Return(_tables);
-            _tables = [];
-        }
-    }
+    public void Dispose() => _tables.Dispose();
 
     private static BitmapDecodeException Damaged() => WebPHeader.Damaged("Its pixels have a wrong prefix code.");
 
@@ -194,10 +188,11 @@ internal sealed class Vp8LCodes : IDisposable
         }
 
         byte previous = 8;
+        ref var tables = ref _tables.Span[0];
         for (var i = 0; i < lengths.Length && rest > 0; rest--)
         {
             reader.Fill(data);
-            var symbol = Read(ref reader, ref _tables[0], code);
+            var symbol = Read(ref reader, ref tables, code);
             if (reader.IsExhausted)
             {
                 return false;
@@ -319,7 +314,7 @@ internal sealed class Vp8LCodes : IDisposable
                     }
                     var start = _tableLength;
                     second = GetTable(1 << secondBits, maxMemory);
-                    _tables[code.Start + place] = (start - code.Start) << 8 | (FirstBits + secondBits);
+                    _tables.Span[code.Start + place] = (start - code.Start) << 8 | (FirstBits + secondBits);
                 }
                 Fill(second, bits >> FirstBits, length - FirstBits, _symbols[index++] << 8 | (length - FirstBits));
             }
@@ -354,19 +349,19 @@ internal sealed class Vp8LCodes : IDisposable
 
         // While they are copied, the old tables and the new ones are there. So only half of the memory can be used. This does not depend on the length of
         // the array, because the pool can give a longer one.
-        if (end * 2L * sizeof(int) > maxMemory)
+        if (end * 2L * sizeof(int) > maxMemory || end > PooledBuffer<int>.MaxLength)
         {
             throw TooMuchMemory();
         }
         if (end > _tables.Length)
         {
-            var maxLength = Math.Min(maxMemory / sizeof(int) - _tables.Length, Array.MaxLength);
-            var larger = ArrayPool<int>.Shared.Rent((int)Math.Max(end, Math.Min(Math.Max(1024, end * 2L), maxLength)));
-            _tables.AsSpan(0, _tableLength).CopyTo(larger);
-            Dispose();
+            var maxLength = Math.Min(maxMemory / sizeof(int) - _tables.Length, PooledBuffer<int>.MaxLength);
+            var larger = new PooledBuffer<int>((int)Math.Max(end, Math.Min(Math.Max(1024, end * 2L), maxLength)));
+            _tables.Span[.._tableLength].CopyTo(larger.Span);
+            _tables.Dispose();
             _tables = larger;
         }
-        var table = _tables.AsSpan(_tableLength, length);
+        var table = _tables.Span.Slice(_tableLength, length);
         _tableLength = end;
         return table;
     }

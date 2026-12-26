@@ -40,7 +40,7 @@ internal sealed class RowWriter : RowSink, IDisposable
 
     // Only if the colors have other primaries or curves than the bitmap, or if the bitmap has linear light or the luminance of colors.
     private readonly SampleConverter? _converter;
-    private readonly Color[]? _colors;
+    private PooledBuffer<Color> _colors;
     private bool _isOpaque;
 
     /// <summary>Allocates the bitmap.</summary>
@@ -78,7 +78,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         if (!HasNumbersOf(format, profile, layout) || !CanConvertDirectly(layout, format) || alpha == BitmapAlpha.PremultipliedLinear && layout.HasAlpha)
         {
             _converter = new(layout, profile);
-            _colors = ArrayPool<Color>.Shared.Rent(_width);
+            _colors = new(_width);
         }
         if (_converter is not null || !(layout is RowLayout.Rgba8 or RowLayout.Rgbx8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3 || layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
         {
@@ -112,10 +112,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         {
             ArrayPool<byte>.Shared.Return(_narrow);
         }
-        if (_colors is not null)
-        {
-            ArrayPool<Color>.Shared.Return(_colors);
-        }
+        _colors.Dispose();
     }
 
     /// <inheritdoc />
@@ -127,7 +124,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         var row = _builder.GetRow();
         if (_converter is not null)
         {
-            var colors = _colors.AsSpan(0, _width);
+            var colors = _colors.Span;
             _converter.Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), colors);
             if (_converter.GivesEncodedColors)
             {

@@ -357,7 +357,7 @@ public sealed class PartialJpegTests
             decoder.Update(file.AsSpan(0, length * 20), isComplete: false);
             target = decoder.CreateTarget();
             height = decoder.Decode(0, target).Available.Height;
-            AllocatedBytes.FillPool<byte>(2 * file.Length); // The copy of the file grows into memory that somebody else has used
+            AllocatedBytes.FillPool(2 * file.Length); // The copy of the file grows into memory that somebody else has used
         }
 
         void DecodeTheOthers()

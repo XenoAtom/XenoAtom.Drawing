@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.WebP;
 
@@ -37,7 +38,7 @@ internal sealed class Vp8Output : IDisposable
     private readonly byte[] _v;
 
     // How each macroblock of the current row is filtered
-    private readonly (Vp8LoopFilter.Strength Strength, bool HasInnerEdges)[] _filters;
+    private PooledBuffer<(Vp8LoopFilter.Strength Strength, bool HasInnerEdges)> _filters;
     private readonly int _delay;
     private readonly bool _isSimple;
     private int _rowCount;
@@ -57,7 +58,7 @@ internal sealed class Vp8Output : IDisposable
         _y = ArrayPool<byte>.Shared.Rent(_stride * (RowsBefore + BlockSize));
         _u = ArrayPool<byte>.Shared.Rent(_colorStride * (RowsBefore + BlockSize) / 2);
         _v = ArrayPool<byte>.Shared.Rent(_colorStride * (RowsBefore + BlockSize) / 2);
-        _filters = ArrayPool<(Vp8LoopFilter.Strength, bool)>.Shared.Rent(_columnCount);
+        _filters = new(_columnCount);
     }
 
     /// <summary>Takes the pixels of the next macroblock of the current row.</summary>
@@ -84,7 +85,7 @@ internal sealed class Vp8Output : IDisposable
             Unsafe.WriteUnaligned(ref Unsafe.Add(ref toU, y * _colorStride), Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref from, Vp8Decoder.StartU + row)));
             Unsafe.WriteUnaligned(ref Unsafe.Add(ref toV, y * _colorStride), Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref from, Vp8Decoder.StartV + row)));
         }
-        _filters[column] = (strength, hasInnerEdges);
+        _filters.Span[column] = (strength, hasInnerEdges);
     }
 
     /// <summary>Filters the current row of macroblocks, writes the rows of pixels that are finished, and goes to the next one.</summary>
@@ -97,7 +98,7 @@ internal sealed class Vp8Output : IDisposable
         {
             for (var column = 0; column < _columnCount; column++)
             {
-                if (_filters[column].Strength.Limit > 0)
+                if (_filters.Span[column].Strength.Limit > 0)
                 {
                     Filter(column, row);
                 }
@@ -122,7 +123,7 @@ internal sealed class Vp8Output : IDisposable
         ArrayPool<byte>.Shared.Return(_y);
         ArrayPool<byte>.Shared.Return(_u);
         ArrayPool<byte>.Shared.Return(_v);
-        ArrayPool<(Vp8LoopFilter.Strength, bool)>.Shared.Return(_filters);
+        _filters.Dispose();
     }
 
     // The place of the first sample in a row of color differences, which starts with the first row of the macroblocks
@@ -157,7 +158,7 @@ internal sealed class Vp8Output : IDisposable
     // First the vertical edges and then the horizontal ones, each time beginning with the one to the macroblock before.
     private void Filter(int column, int row)
     {
-        var (strength, hasInnerEdges) = _filters[column];
+        var (strength, hasInnerEdges) = _filters.Span[column];
         var outerStrength = strength.ForOuterEdge;
         var stride = _stride;
         ref var y = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_y), RowsBefore * stride + column * BlockSize);

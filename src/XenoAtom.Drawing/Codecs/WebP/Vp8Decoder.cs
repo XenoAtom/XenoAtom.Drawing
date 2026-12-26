@@ -2,10 +2,10 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.WebP;
 
@@ -47,8 +47,8 @@ internal sealed class Vp8Decoder : IDisposable
     private int _row;
 
     // What each column keeps of the macroblock above, and a copy of it to begin a row again
-    private Above[] _above = [];
-    private Above[] _savedAbove = [];
+    private PooledBuffer<Above> _above;
+    private PooledBuffer<Above> _savedAbove;
 
     /// <summary>What a macroblock leaves for the one below it.</summary>
     private struct Above
@@ -84,13 +84,9 @@ internal sealed class Vp8Decoder : IDisposable
         _columnCount = GetBlockCount(size.Width);
         _isStarted = false;
         _row = 0;
-        if (_above.Length < _columnCount)
-        {
-            ReturnRows();
-            _above = ArrayPool<Above>.Shared.Rent(_columnCount);
-            _savedAbove = ArrayPool<Above>.Shared.Rent(_columnCount);
-        }
-        _above.AsSpan(0, _columnCount).Clear();
+        _above.Rent(_columnCount);
+        _savedAbove.Rent(_columnCount);
+        _above.Span.Clear();
     }
 
     /// <summary>Decodes the rows that are new.</summary>
@@ -122,7 +118,7 @@ internal sealed class Vp8Decoder : IDisposable
             var (savedModes, savedPartition) = (_modes, partition);
             if (!isComplete)
             {
-                _above.AsSpan(0, _columnCount).CopyTo(_savedAbove);
+                _above.Span.CopyTo(_savedAbove.Span);
             }
 
             // The reader of the coefficients is in all loops, so it works on a copy that is not in an array.
@@ -150,17 +146,8 @@ internal sealed class Vp8Decoder : IDisposable
     {
         _output?.Dispose();
         _output = null;
-        ReturnRows();
-    }
-
-    private void ReturnRows()
-    {
-        if (_above.Length > 0)
-        {
-            ArrayPool<Above>.Shared.Return(_above);
-            ArrayPool<Above>.Shared.Return(_savedAbove);
-            _above = _savedAbove = [];
-        }
+        _above.Dispose();
+        _savedAbove.Dispose();
     }
 
     private void ReadRow(ReadOnlySpan<byte> data, ref Vp8BoolReader coefficientReader)
@@ -174,7 +161,7 @@ internal sealed class Vp8Decoder : IDisposable
         PrepareRow();
         for (var column = 0; column < _columnCount && !coefficientReader.IsExhausted; column++)
         {
-            ref var above = ref _above[column];
+            ref var above = ref _above.Span[column];
             var segment = 0;
             if (!segmentProbabilities.IsEmpty)
             {
@@ -337,7 +324,7 @@ internal sealed class Vp8Decoder : IDisposable
         ref var aboveY = ref Unsafe.Add(ref buffer, StartY - Vp8Predictor.Stride);
         if (_row > 0)
         {
-            ReadOnlySpan<byte> above = _above[column].Pixels;
+            ReadOnlySpan<byte> above = _above.Span[column].Pixels;
             Vector128.Create(above).StoreUnsafe(ref aboveY);
             Unsafe.WriteUnaligned(ref Unsafe.Add(ref buffer, StartU - Vp8Predictor.Stride), Unsafe.ReadUnaligned<ulong>(in above[BlockSize]));
             Unsafe.WriteUnaligned(ref Unsafe.Add(ref buffer, StartV - Vp8Predictor.Stride), Unsafe.ReadUnaligned<ulong>(in above[BlockSize * 3 / 2]));
@@ -348,7 +335,7 @@ internal sealed class Vp8Decoder : IDisposable
             ref var right = ref Unsafe.Add(ref aboveY, BlockSize);
             if (_row > 0)
             {
-                var pixels = column + 1 < _columnCount ? Unsafe.ReadUnaligned<uint>(in ((ReadOnlySpan<byte>)_above[column + 1].Pixels)[0]) : Unsafe.Subtract(ref right, 1) * 0x01010101u;
+                var pixels = column + 1 < _columnCount ? Unsafe.ReadUnaligned<uint>(in ((ReadOnlySpan<byte>)_above.Span[column + 1].Pixels)[0]) : Unsafe.Subtract(ref right, 1) * 0x01010101u;
                 Unsafe.WriteUnaligned(ref right, pixels);
             }
             for (var y = 4; y < BlockSize; y += 4)

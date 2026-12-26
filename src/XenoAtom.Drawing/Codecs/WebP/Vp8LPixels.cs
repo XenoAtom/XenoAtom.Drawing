@@ -2,9 +2,9 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.WebP;
 
@@ -35,21 +35,21 @@ internal sealed class Vp8LPixels : IDisposable
     ];
 
     private readonly Vp8LCodes _codes = new();
-    private uint[] _pixels = [];
-    private uint[] _cache = [];
+    private PooledBuffer<uint> _pixels;
+    private PooledBuffer<uint> _cache;
     private int _cacheBits;
-    private bool[] _usedGroups = [];
+    private PooledBuffer<bool> _usedGroups;
 
     // The pixels until here are in the cache.
     private int _cachedEnd;
 
     // The image that tells the group of codes for each square of pixels, and the size of a square as a power of 2
-    private uint[] _groups = [];
+    private PooledBuffer<uint> _groups;
     private int _groupBits;
     private int _groupColumnCount;
 
     /// <summary>Gets the pixels, as blue, green, red and alpha from the lowest byte to the highest one.</summary>
-    public Span<uint> Pixels => _pixels;
+    public Span<uint> Pixels => _pixels.Span;
 
     /// <summary>Gets the number of pixels in a row.</summary>
     public int Width { get; private set; }
@@ -69,7 +69,7 @@ internal sealed class Vp8LPixels : IDisposable
         Position = 0;
         ForgottenRowCount = 0;
         _cachedEnd = 0;
-        Rent(ref _pixels, length);
+        _pixels.RentAtLeast(length);
     }
 
     /// <summary>Reads what comes before the pixels: the cache, the groups of the squares, and the codes.</summary>
@@ -90,8 +90,8 @@ internal sealed class Vp8LPixels : IDisposable
             {
                 return reader.IsExhausted ? false : throw WebPHeader.Damaged("Its pixels have a cache with a wrong size.");
             }
-            Rent(ref _cache, 1 << _cacheBits);
-            _cache.AsSpan(0, 1 << _cacheBits).Clear();
+            _cache.Rent(1 << _cacheBits);
+            _cache.Span.Clear();
         }
 
         var groupCount = 1;
@@ -109,19 +109,22 @@ internal sealed class Vp8LPixels : IDisposable
             }
 
             // The number is in green and red.
-            Rent(ref _groups, length);
-            foreach (var pixel in groups.Pixels[..length])
+            var pixels = groups.Pixels[..length];
+            foreach (var pixel in pixels)
             {
                 groupCount = Math.Max(groupCount, (int)(pixel >> 8 & 0xFFFF) + 1);
             }
-            Rent(ref _usedGroups, groupCount);
-            _usedGroups.AsSpan(0, groupCount).Clear();
+            _groups.Rent(length);
+            _usedGroups.Rent(groupCount);
+            var numbers = _groups.Span;
+            var used = _usedGroups.Span;
+            used.Clear();
             for (var i = 0; i < length; i++)
             {
-                _groups[i] = groups._pixels[i] >> 8 & 0xFFFF;
-                _usedGroups[_groups[i]] = true;
+                numbers[i] = pixels[i] >> 8 & 0xFFFF;
+                used[(int)numbers[i]] = true;
             }
-            usedGroups = _usedGroups.AsSpan(0, groupCount);
+            usedGroups = used;
         }
         return _codes.TryRead(ref reader, data, groupCount, usedGroups, _cacheBits > 0 ? 1 << _cacheBits : 0, maxMemory);
     }
@@ -149,8 +152,8 @@ internal sealed class Vp8LPixels : IDisposable
         var bits = reader;
         var width = Width;
         var (y, x) = Math.DivRem(position, width);
-        ref var pixels = ref MemoryMarshal.GetArrayDataReference(_pixels);
-        ref var tables = ref MemoryMarshal.GetArrayDataReference(_codes.Tables);
+        ref var pixels = ref MemoryMarshal.GetReference(_pixels.Span);
+        ref var tables = ref MemoryMarshal.GetReference(_codes.Tables);
 
         // Without squares, the codes stay the same. The mask then finds the start of each row, which does no harm.
         var squareMask = _groupColumnCount > 0 ? (1 << _groupBits) - 1 : int.MaxValue;
@@ -208,8 +211,8 @@ internal sealed class Vp8LPixels : IDisposable
                     isEnough = false;
                     break;
                 }
-                FillCache(position);
-                Unsafe.Add(ref pixels, position++) = _cache[symbol - Vp8LCodes.GreenCount];
+                var color = FillCache(position)[symbol - Vp8LCodes.GreenCount];
+                Unsafe.Add(ref pixels, position++) = color;
                 if (++x == width)
                 {
                     (x, y) = (0, y + 1);
@@ -263,7 +266,8 @@ internal sealed class Vp8LPixels : IDisposable
     {
         FillCache(Position);
         var length = rowCount * Width;
-        _pixels.AsSpan(length, Position - length).CopyTo(_pixels);
+        var pixels = _pixels.Span;
+        pixels[length..Position].CopyTo(pixels);
         Position -= length;
         _cachedEnd -= length;
         ForgottenRowCount += rowCount;
@@ -272,29 +276,10 @@ internal sealed class Vp8LPixels : IDisposable
     public void Dispose()
     {
         _codes.Dispose();
-        Return(ref _pixels);
-        Return(ref _cache);
-        Return(ref _groups);
-        Return(ref _usedGroups);
-    }
-
-    /// <summary>Gets memory of the pool that has at least a length. Its content is lost.</summary>
-    public static void Rent<T>(ref T[] memory, int length)
-    {
-        if (memory.Length < length)
-        {
-            Return(ref memory);
-            memory = ArrayPool<T>.Shared.Rent(length);
-        }
-    }
-
-    public static void Return<T>(ref T[] memory)
-    {
-        if (memory.Length > 0)
-        {
-            ArrayPool<T>.Shared.Return(memory);
-            memory = [];
-        }
+        _pixels.Dispose();
+        _cache.Dispose();
+        _groups.Dispose();
+        _usedGroups.Dispose();
     }
 
     // A symbol has the highest bits of a number and how many others follow.
@@ -337,21 +322,22 @@ internal sealed class Vp8LPixels : IDisposable
     }
 
     private int GetGroupIndex(int x, int y)
-        => _groupColumnCount > 0 ? (int)_groups[((y + ForgottenRowCount) >> _groupBits) * _groupColumnCount + (x >> _groupBits)] : 0;
+        => _groupColumnCount > 0 ? (int)_groups.Span[((y + ForgottenRowCount) >> _groupBits) * _groupColumnCount + (x >> _groupBits)] : 0;
 
-    // The colors go into the cache only when something is read from it.
-    private void FillCache(int end)
+    // The colors go into the cache only when something is read from it. Returns the cache.
+    private Span<uint> FillCache(int end)
     {
         if (_cacheBits == 0)
         {
-            return;
+            return default;
         }
-        var cache = _cache;
+        var cache = _cache.Span;
         var shift = 32 - _cacheBits;
-        foreach (var pixel in _pixels.AsSpan(_cachedEnd, end - _cachedEnd))
+        foreach (var pixel in _pixels.Span[_cachedEnd..end])
         {
-            cache[pixel * HashFactor >> shift] = pixel;
+            cache[(int)(pixel * HashFactor >> shift)] = pixel;
         }
         _cachedEnd = end;
+        return cache;
     }
 }

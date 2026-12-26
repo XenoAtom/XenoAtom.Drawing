@@ -2,8 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
@@ -29,6 +29,9 @@ internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFor
 /// <summary>Makes smaller images with the processor: for a renderer without a GPU, and for what is too large for a texture.</summary>
 internal static class ImageShrinker
 {
+    // The number of new pixels of a row that are made at once. Their colors stay in the cache of the processor.
+    private const int PartLength = 512;
+
     /// <summary>Halves the width and the height until an image has a size. Each pixel is the mean of what it covers, in linear light.</summary>
     /// <param name="pixels">All rows of the image.</param>
     /// <param name="size">Its size.</param>
@@ -57,46 +60,42 @@ internal static class ImageShrinker
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
         var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : format == BitmapFormat.Rgba8DisplayP3 ? format : BitmapFormat.Rgba8Srgb;
         var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
-        var (stride, nextStride) = (size.Width * format.BytesPerPixel, next.Width * nextFormat.BytesPerPixel);
+        var (pixelSize, nextPixelSize) = (format.BytesPerPixel, nextFormat.BytesPerPixel);
+        var (stride, nextStride) = (size.Width * pixelSize, next.Width * nextPixelSize);
         var length = checked(next.Height * nextStride);
         var result = memory is not null && memory.Length >= length ? memory : GC.AllocateUninitializedArray<byte>(length);
 
-        var pool = ArrayPool<Vector4>.Shared;
-        Vector4[] colorArray = pool.Rent(size.Width), sumArray = pool.Rent(size.Width);
-        var colors = colorArray.AsSpan(0, size.Width);
-        var sums = MemoryMarshal.Cast<Vector4, Vector128<float>>(sumArray.AsSpan(0, size.Width));
+        // A new pixel can have a share of three old ones, so a part needs one more than two for each.
+        var maxCount = Math.Min(size.Width, 2 * PartLength + 1);
+        using var colorBuffer = new PooledBuffer<Vector4>(maxCount);
+        using var sumBuffer = new PooledBuffer<Vector128<float>>(maxCount);
         for (var y = 0; y < next.Height; y++)
         {
-            sums.Clear();
-            for (var i = 0; i < 3; i++)
+            for (var start = 0; start < next.Width; start += PartLength)
             {
-                var share = GetShare(y, i, size.Height);
-                if (share > 0)
-                {
-                    ReadRow(pixels.Slice((2 * y + i) * stride, stride), format, alpha, colors);
-                    for (var x = 0; x < colors.Length; x++)
-                    {
-                        sums[x] += colors[x].AsVector128() * share;
-                    }
-                }
-            }
-
-            // The row above is not needed any more.
-            var nextColors = colors[..next.Width];
-            for (var x = 0; x < nextColors.Length; x++)
-            {
-                var sum = Vector128<float>.Zero;
+                var count = Math.Min(maxCount, size.Width - 2 * start);
+                var colors = colorBuffer.Span[..count];
+                var sums = sumBuffer.Span[..count];
+                sums.Clear();
                 for (var i = 0; i < 3; i++)
                 {
-                    var share = GetShare(x, i, size.Width);
-                    sum += share > 0 ? sums[2 * x + i] * share : default;
+                    var share = GetShare(y, i, size.Height);
+                    if (share > 0)
+                    {
+                        ReadRow(pixels.Slice((2 * y + i) * stride + 2 * start * pixelSize, count * pixelSize), format, alpha, colors);
+                        for (var x = 0; x < colors.Length; x++)
+                        {
+                            sums[x] += colors[x].AsVector128() * share;
+                        }
+                    }
                 }
-                nextColors[x] = sum.AsVector4();
+
+                // The row above is not needed any more.
+                var nextColors = colors[..Math.Min(PartLength, next.Width - start)];
+                AddColumns(sums, start, size.Width, nextColors);
+                ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(nextColors), nextFormat.WithSrgbPrimaries, BitmapAlpha.Straight, result.AsSpan(y * nextStride + start * nextPixelSize, nextColors.Length * nextPixelSize));
             }
-            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(nextColors), nextFormat.WithSrgbPrimaries, BitmapAlpha.Straight, result.AsSpan(y * nextStride, nextStride));
         }
-        pool.Return(colorArray);
-        pool.Return(sumArray);
         return new(result, next, nextFormat, nextAlpha);
     }
 
@@ -140,7 +139,23 @@ internal static class ImageShrinker
         }
     }
 
+    // Makes a part of a new row, which begins at a new pixel, from the sums of the old rows. It is a method of its own so that its values stay in registers.
+    private static void AddColumns(ReadOnlySpan<Vector128<float>> sums, int start, int width, Span<Vector4> colors)
+    {
+        for (var x = 0; x < colors.Length; x++)
+        {
+            var sum = Vector128<float>.Zero;
+            for (var i = 0; i < 3; i++)
+            {
+                var share = GetShare(start + x, i, width);
+                sum += share > 0 ? sums[2 * x + i] * share : default;
+            }
+            colors[x] = sum.AsVector4();
+        }
+    }
+
     // As in ImageReduce.glsl.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float GetShare(int index, int part, int size)
     {
         if (size == 1)
