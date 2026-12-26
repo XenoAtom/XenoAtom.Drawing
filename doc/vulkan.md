@@ -261,7 +261,7 @@ The texture is 2D and has `TextureUsage.Sampled` and one sample per pixel. Its f
 
 ## Colors and formats
 
-Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, take `new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }`. Thin dark lines on a white ground look lighter in linear light, and bright ones on a dark ground stronger.
+Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, take `new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }`. An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#what-is-mixed). Thin dark lines on a white ground look lighter in linear light, and bright ones on a dark ground stronger.
 
 **Text** would have the same fault, so the renderer corrects the weight of glyphs. Black text on white and white text on black then look as in a browser. The renderer does not know what is below a text, and assumes the opposite of its color. For a text in a middle gray, that can be either, and nothing changes. `TextWeightCorrection` of the `RenderOptions` goes from 1, the default, to 0 for none. Only glyphs are corrected: a text that you convert to paths is thinner or bolder.
 
