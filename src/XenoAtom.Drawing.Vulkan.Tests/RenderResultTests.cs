@@ -122,6 +122,34 @@ public sealed class RenderResultTests
         }
         painter.Draw(static recorder => recorder.FillRect(s_view, Colors.White));
         Assert.AreEqual(default, painter.Result);
+
+        // Each side counts for itself, also if the image is turned, or drawn in parts of which some are empty.
+        var turned = Matrix3x2F64.CreateRotation(Math.PI / 2, new(Height / 2, Height / 2));
+        foreach (var (scaleX, scaleY, isReduced) in new[] { (1, 1, true), (0.5, 0.5, false), (1, 0.25, true), (0.25, 1, true), (0.5, 1, true) })
+        {
+            foreach (var transform in new[] { Matrix3x2F64.Identity, turned })
+            {
+                Check(image, new(0, 0, size.Width * scaleX, size.Height * scaleY), default, transform, isReduced);
+                Check(image, new(0, 0, size.Width * scaleX, size.Height * scaleY), new() { NineSliceCenter = new(2, 0, size.Width, size.Height), NineSlicePixelsPerUnit = 2 }, transform, isReduced);
+            }
+        }
+
+        // An image with one row, or with one column, only becomes smaller on its long side.
+        foreach (var isColumn in new[] { false, true })
+        {
+            var line = Bitmap.Create(isColumn ? new(1, size.Width) : new(size.Width, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(byte.MaxValue));
+            foreach (var (scale, isReduced) in new[] { (1, true), (0.5, false) })
+            {
+                Check(line, isColumn ? new(0, 0, 1, size.Width * scale) : new(0, 0, size.Width * scale, 1), default, Matrix3x2F64.Identity, isReduced);
+                Check(line, isColumn ? new(0, 0, 9, size.Width * scale) : new(0, 0, size.Width * scale, 9), default, turned, isReduced);
+            }
+        }
+
+        void Check(Bitmap image, RectF64 place, ImageOptions options, Matrix3x2F64 transform, bool isReduced)
+        {
+            painter.Draw(recorder => recorder.DrawImage(image, place, options, transform));
+            Assert.AreEqual(isReduced ? reduced : default, painter.Result, $"{image.Size} in {place}, {transform}");
+        }
     }
 
     [TestMethod]

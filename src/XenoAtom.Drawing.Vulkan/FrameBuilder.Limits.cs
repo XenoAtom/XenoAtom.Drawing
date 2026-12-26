@@ -37,25 +37,29 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // Whether an image is drawn larger than its smaller copy. In its own size or below, it needs no more pixels than this copy has.
+    // Whether an image is drawn larger than its smaller copy. In its own size or below, it needs no more pixels than this copy has. An image with one row
+    // only has fewer columns, and one that is stretched can need them alone, so each side counts for itself.
     private bool HasReducedImages()
     {
-        const double maxError = 1e-6;
         if (!_images.HasReducedImages)
         {
             return false;
         }
         foreach (ref readonly var use in Images.Uses)
         {
-            for (var i = 0; i < use.PaintCount && use.Page is ImagePage { IsReduced: true }; i++)
+            for (var i = 0; i < use.PaintCount && use.Page is ImagePage { IsReduced: true } page; i++)
             {
                 var matrix = AsImage(ref Paints.Paints[use.Paint + i]).Matrix;
-                if (Math.Max(new Vector2(matrix.X, matrix.Y).Length(), new Vector2(matrix.Z, matrix.W).Length()) < 1 - maxError)
+                if (matrix != default && // One of nine parts can be empty
+                    ((page.Size.Width < page.ReducedFrom.Width && IsEnlarged(matrix.X, matrix.Z)) || (page.Size.Height < page.ReducedFrom.Height && IsEnlarged(matrix.Y, matrix.W))))
                 {
                     return true;
                 }
             }
         }
         return false;
+
+        // How far one goes in the columns, or in the rows, with a step to the next pixel.
+        static bool IsEnlarged(float x, float y) => new Vector2(x, y).Length() < 1 - 1e-6;
     }
 }
