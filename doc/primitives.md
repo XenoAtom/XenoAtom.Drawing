@@ -22,6 +22,7 @@ Color hover = Color.Lerp(accent, Colors.White, 0.2);
 | `RoundedRectF64` | A rectangle with four elliptic corners, as CSS has them |
 | `InsetsF64` | A distance for each side of a rectangle: a margin or a padding |
 | `Matrix3x2F64`, `Matrix3x2F32` | Scale, rotation, skew and translation |
+| `Matrix4x4F64` | Perspective and 3D transforms for planes in space |
 | `Color` | A color with an alpha, in linear light. The type to compute with |
 | `ColorRgba8` | sRGB with 8 bits. The type to store: `#rrggbbaa`, or a pixel of an image |
 | `Colors` | The named colors of CSS |
@@ -55,6 +56,15 @@ A conversion that keeps every value is implicit, such as `PointF32` to `PointF64
 - A rotation takes radians. With y going down, a positive angle turns clockwise.
 - `CreateFromRects` moves and scales one rectangle onto another one.
 - `TryInvert` returns `false` if there is no inverse. Use the inverse to find what is below the mouse.
+- `Matrix4x4F64` adds 3D translation, scale, rotation around an axis (`CreateRotationX`, `CreateRotationY`, `CreateRotationZ`, `CreateRotation`) and `CreatePerspective`, with the same row-vector multiplication order (`first * second`) and an implicit conversion from `Matrix3x2F64`. `Transform` returns `(X, Y, Z, W)` before the division by `w`.
+
+```csharp
+var cardTransform = Matrix4x4F64.CreateTranslation(-150, -100, 0)
+    * Matrix4x4F64.CreateRotationY(0.5)
+    * Matrix4x4F64.CreatePerspective(800)
+    * Matrix4x4F64.CreateTranslation(150, 100, 0);
+var (x, y, z, w) = cardTransform.Transform(new PointF64(300, 200));
+```
 
 ## Colors
 

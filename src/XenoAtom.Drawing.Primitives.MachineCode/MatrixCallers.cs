@@ -55,4 +55,24 @@ public static class MatrixCallers
     [MethodImpl(MethodImplOptions.NoInlining)]
     [StackLimit("Infinite edges are computed in a method of their own, which gets copies of the matrix and the rectangle.", Calls = 1, Arm64 = 16, UnixX64 = 16, WindowsX64 = 20)]
     public static void TransformBounds(ref Matrix3x2F64 matrix, ref RectF64 rect) => rect = matrix.TransformBounds(rect);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [StackLimit("Without AVX, x64 has 16 vector registers for 8 output and 8 right half-rows; ARM64 and x64 with AVX use none.", UnixX64 = 4, WindowsX64 = 4)]
+    public static void Multiply4x4(ref Matrix4x4F64 left, ref Matrix4x4F64 right, ref Matrix4x4F64 result) => result = left * right;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static double TransformPoint4x4(ref Matrix4x4F64 matrix, ref PointF64 point)
+    {
+        var (x, y, z, w) = matrix.Transform(point);
+        return x + y + z + w;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool IsIdentity4x4(ref Matrix4x4F64 matrix) => matrix.IsIdentity;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool IsFinite4x4(ref Matrix4x4F64 matrix) => matrix.IsFinite;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool Equality4x4(ref Matrix4x4F64 left, ref Matrix4x4F64 right) => left == right;
 }

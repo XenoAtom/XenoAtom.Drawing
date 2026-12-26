@@ -30,6 +30,7 @@ public sealed class TextTests
             Check(new Rect32(1, 2, 3, 4), "1, 2, 3, 4", "1.00, 2.00, 3.00, 4.00");
             Check(new Matrix3x2F64(1, 2, 3, 4, 5, 6.5), "1, 2, 3, 4, 5, 6.5", "1.00, 2.00, 3.00, 4.00, 5.00, 6.50");
             Check(new Matrix3x2F32(1, 2, 3, 4, 5, 6.5f), "1, 2, 3, 4, 5, 6.5", "1.00, 2.00, 3.00, 4.00, 5.00, 6.50");
+            Check(new Matrix4x4F64(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16.5), "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16.5", "1.00, 2.00, 3.00, 4.00, 5.00, 6.00, 7.00, 8.00, 9.00, 10.00, 11.00, 12.00, 13.00, 14.00, 15.00, 16.50");
             Check(new RoundedRectF64(new RectF64(0, 0, 40, 20), 1, 2, 3, 4.5), "0, 0, 40, 20, 1, 1, 2, 2, 3, 3, 4.5, 4.5", null);
             Check(Color.FromLinear(0.5f, 0, 1.5f, 0.25f), "color(srgb-linear 0.5 0 1.5 / 0.25)", "color(srgb-linear 0.50 0.00 1.50 / 0.25)");
             Check(Color.FromLinear(0.5f, -1, 1e-10f), "color(srgb-linear 0.5 -1 1E-10)", "color(srgb-linear 0.50 -1.00 0.00)");
@@ -55,6 +56,12 @@ public sealed class TextTests
             Assert.AreEqual(rect, RectF32.Parse(rect.ToString()));
             var matrix = new Matrix3x2F64(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
             Assert.AreEqual(matrix, Matrix3x2F64.Parse(matrix.ToString()));
+            var matrix4 = new Matrix4x4F64(
+                random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(),
+                random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(),
+                random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(),
+                random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
+            Assert.AreEqual(matrix4, Matrix4x4F64.Parse(matrix4.ToString()));
         }
     }
 
@@ -76,6 +83,7 @@ public sealed class TextTests
         Assert.IsFalse(Point32.TryParse(text, out _));
         Assert.IsFalse(RectF64.TryParse(text, out _));
         Assert.IsFalse(Matrix3x2F64.TryParse(text, out _));
+        Assert.IsFalse(Matrix4x4F64.TryParse(text, out _));
         var exception = Assert.ThrowsExactly<FormatException>(() => PointF64.Parse(text));
         Assert.Contains("PointF64", exception.Message);
         Assert.Contains("x, y", exception.Message);

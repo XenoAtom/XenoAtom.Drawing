@@ -50,6 +50,17 @@ public static class CallingConventionCallers
     public static PointF64 Matrix3x2F64Transform(in Matrix3x2F64 matrix, PointF64 point) => matrix.Transform(point);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [StackLimit("Without AVX, x64 has 16 vector registers for 8 output and 8 right half-rows; ARM64 and x64 with AVX use none.", UnixX64 = 4, WindowsX64 = 4)]
+    public static Matrix4x4F64 Matrix4x4F64(in Matrix4x4F64 left, in Matrix4x4F64 right) => left * right;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static double Matrix4x4F64Transform(in Matrix4x4F64 matrix, PointF64 point)
+    {
+        var (x, y, z, w) = matrix.Transform(point);
+        return (x + y + z) / w;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 2)]
     public static Color Color(Color from, Color to, double amount) => Drawing.Color.Lerp(from, to, amount);
 
