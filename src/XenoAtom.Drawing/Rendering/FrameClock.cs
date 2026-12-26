@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing;
 /// <summary>How much of its target a frame draws.</summary>
 internal enum FrameExtent
 {
-    /// <summary>Less than a quarter, such as a caret. This says nothing about what a larger frame needs.</summary>
+    /// <summary>Less than a quarter, such as a caret, or a continued recording of any size. Neither says what the next frame needs.</summary>
     Small,
 
     /// <summary>At least a quarter, such as the part of a window that scrolls.</summary>

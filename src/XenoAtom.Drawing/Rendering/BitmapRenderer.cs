@@ -233,7 +233,7 @@ public sealed class BitmapRenderer
         {
             return default;
         }
-        var extent = FrameClock.GetExtent(area, all.Size);
+        var extent = options.GetExtent(area, all.Size);
         try
         {
             _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
@@ -281,7 +281,7 @@ public sealed class BitmapRenderer
         {
             return default;
         }
-        var extent = FrameClock.GetExtent(area, all.Size);
+        var extent = options.GetExtent(area, all.Size);
         try
         {
             _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
@@ -372,7 +372,7 @@ public sealed class BitmapRenderer
     private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options)
     {
         var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
-        var text = new TextOptions(options.TextWeightCorrection, new(options.SubpixelOrder, options.IsSmallTextFitted));
+        var text = new TextOptions(options.TextWeightCorrection, new(options.TextOrder, options.IsSmallTextFitted));
         return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: format.Colors == ImageColors.Srgb, ditheredBits, text);
     }
 

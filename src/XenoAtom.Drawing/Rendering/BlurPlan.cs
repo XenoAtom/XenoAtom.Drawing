@@ -13,7 +13,7 @@ internal enum FilterStepKind
     /// <summary>The first step: it is what the layer has in it, or what is below a backdrop.</summary>
     Content,
 
-    /// <summary>A copy, for a backdrop without a blur.</summary>
+    /// <summary>A copy that reads only whole pixels.</summary>
     Copy,
 
     /// <summary>A copy with half of the pixels in a direction, or in both.</summary>
@@ -108,14 +108,16 @@ internal static class BlurPlan
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="area">All pixels that were drawn. Beyond them, the ones at the edge are repeated.</param>
     /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
-    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps)
+    /// <param name="needsCopy">Whether the first step has to read whole pixels even for a blur.</param>
+    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps, bool needsCopy = false)
     {
         var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
         AddSteps(visible, ellipse, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), ref steps);
-        if (steps.Count == count + 1)
+        if (needsCopy || steps.Count == count + 1)
         {
-            steps.Add(steps[count]); // No draw can read the target into which it draws
-            steps[count].Kind = FilterStepKind.Copy;
+            var last = steps.Count - 1;
+            steps.Add(steps[last]); // No draw can read the target into which it draws
+            steps[last].Kind = FilterStepKind.Copy;
         }
         foreach (ref var step in steps.AsSpan()[count..])
         {

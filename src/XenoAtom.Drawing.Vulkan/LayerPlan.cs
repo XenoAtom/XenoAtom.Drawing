@@ -135,8 +135,9 @@ internal sealed class LayerPlan
     /// </summary>
     public int MaxPagesPerLevel { get; set; } = 4;
 
-    /// <summary>For tests of a missing copy. In a frame all passes reuse the same copy, so only the memory limits count.</summary>
-    public int MaxInterrupts { get; set; } = int.MaxValue;
+    /// <summary>Gets or sets how many extra passes in a row the modes and backdrops of one frame can need.</summary>
+    /// <remarks>The passes can share a texture, but too many in a command buffer can still lose the device.</remarks>
+    public int MaxInterrupts { get; set; } = 4096;
 
     /// <summary>Gets or sets whether the frame starts with the pixels of the target instead of a clear.</summary>
     public bool ContinuesTarget { get; set; }

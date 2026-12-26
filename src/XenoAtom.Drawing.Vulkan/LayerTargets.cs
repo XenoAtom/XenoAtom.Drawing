@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing.Vulkan;
 internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 {
     // Linear light needs more than 8 bits.
-    private const PixelFormat Format = PixelFormat.R16_G16_B16_A16_Float;
+    internal const PixelFormat Format = PixelFormat.R16_G16_B16_A16_Float;
 
     // A layer that grows needs a new texture again and again. Then the ones that nobody has used for some frames leave at once, if together they have
     // more pixels than the target and than this. An animation that starts again would miss the small ones.
@@ -31,19 +31,18 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Gets the number of textures.</summary>
     public int Count => _free.Count + _taken.Count;
 
-    private const PixelFormat WideFormat = PixelFormat.R32_G32_B32_A32_Float;
-    private Texture? _copy;
-    private Texture? _wideCopy;
+    private Texture? _pageCopy;
+    private Texture? _frameCopy;
 
     /// <summary>Gets the copy of the pixels below a mode. All passes with the same format share it.</summary>
-    public Texture? GetCopy(PixelFormat format) => format == WideFormat ? _wideCopy : _copy;
+    public Texture? GetCopy(PixelFormat format) => format == Format ? _pageCopy : _frameCopy;
 
     /// <summary>Says that a frame begins, whether it has layers or not. All textures are free.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
-        _copy = _wideCopy = null;
+        _pageCopy = _frameCopy = null;
         _free.AddRange(_taken);
         _taken.Clear();
         RemoveOlderThan(WorkingTargets.MaxAge);
@@ -116,7 +115,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Disposes all textures. The next frame can create others.</summary>
     public void Clear()
     {
-        _copy = _wideCopy = null;
+        _pageCopy = _frameCopy = null;
         foreach (var target in (ReadOnlySpan<WorkingTarget>)[.. _free, .. _taken])
         {
             target.Dispose();
@@ -127,12 +126,12 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 
     private void TryTakeCopy(LayerPlan plan, Size32 maxSize)
     {
-        Size32 normal = default, wide = default;
-        var wideFrame = plan.FramePage.Target?.Texture.Format == WideFormat;
+        Size32 page = default, frame = default;
+        var format = plan.FramePage.Target?.Texture.Format ?? Format;
         var passes = plan.Passes;
         for (var i = 0; i < passes.Length; i++)
         {
-            ref var size = ref (wideFrame && passes[i].Page is null ? ref wide : ref normal);
+            ref var size = ref (format != Format && passes[i].Page is null ? ref frame : ref page);
             foreach (ref readonly var use in plan.GetUses(passes[i]))
             {
                 if (use.Way == BlendWay.Copy && !plan.IsFirst(i))
@@ -141,15 +140,15 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
                 }
             }
         }
-        if (normal.Width > 0)
+        if (page.Width > 0)
         {
-            _copy = TryTake(normal, maxSize, hasDepth: false, isExact: false)?.Texture;
+            _pageCopy = TryTake(page, maxSize, hasDepth: false, isExact: false)?.Texture;
         }
-        if (wide.Width > 0)
+        if (frame.Width > 0)
         {
-            _wideCopy = TryTake(wide, maxSize, hasDepth: false, isExact: false, WideFormat)?.Texture;
+            _frameCopy = TryTake(frame, maxSize, hasDepth: false, isExact: false, format)?.Texture;
         }
-        if ((normal.Width > 0 && _copy is null) || (wide.Width > 0 && _wideCopy is null))
+        if ((page.Width > 0 && _pageCopy is null) || (frame.Width > 0 && _frameCopy is null))
         {
             plan.LeaveOutCopies();
         }

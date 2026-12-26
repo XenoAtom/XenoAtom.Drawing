@@ -40,12 +40,17 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     }
 
     /// <summary>Gets the same way with a target of the renderer itself. The pixels of this can be copied, and it is transparent at first.</summary>
-    public TargetPlan WithWorkingTarget() => this with { WorkingFormat = WorkingFormat ?? PixelFormat.R16_G16_B16_A16_Float };
+    public TargetPlan WithWorkingTarget() => this with { WorkingFormat = WorkingFormat ?? LayerTargets.Format };
 
-    /// <summary>Gets a working format that can keep all the bits of a continued target, including the pixels beside a draw.</summary>
-    public TargetPlan WithOldPixels(PixelFormat format)
-        => format is PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R32_G32_B32_A32_Float
-            ? this with { WorkingFormat = PixelFormat.R32_G32_B32_A32_Float } : WithWorkingTarget();
+    /// <summary>Gets whether each mode at the root must keep the alpha of the working target at one.</summary>
+    public bool KeepsAlpha { get; private init; }
+
+    /// <summary>Gets a working format that preserves the colors beside a draw on a continued target.</summary>
+    public TargetPlan WithOldPixels(PixelFormat format, bool isOpaque) => this with
+    {
+        WorkingFormat = format is PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R32_G32_B32_A32_Float ? format : LayerTargets.Format,
+        KeepsAlpha = isOpaque || format is PixelFormat.R5_G6_B5_UNorm or PixelFormat.R11_G11_B10_Float,
+    };
 
     /// <summary>Finds the way for a format, or returns <c>false</c> if there is none.</summary>
     public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan)
@@ -72,7 +77,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         }
         else
         {
-            plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
         }
         return true;
     }

@@ -194,9 +194,17 @@ internal sealed partial class CellPainter
                     var layer = level;
                     level = _levels[--depth];
                     DrawLayer(frame, entry, item, column, left, top, layer, level);
+                    if (depth == 0 && target.KeepsAlpha && !item.BlendMode.KeepsOpaque())
+                    {
+                        level.MakeOpaque();
+                    }
                     continue;
                 case CellItemKind.Backdrop:
                     DrawBackdrop(frame, entry, item, column, left, top, level);
+                    if (depth == 0 && target.KeepsAlpha)
+                    {
+                        level.MakeOpaque();
+                    }
                     continue;
                 case CellItemKind.Glyph when frame.GetGlyph(item, out _).PartCount > 1:
                     // Not in a layer, and not with a mode
@@ -240,7 +248,8 @@ internal sealed partial class CellPainter
                 return false;
             }
         }
-        WriteCell(target, column, row, level.GetPixels(), level.IsOpaque, hasBelow && target.IsBitmap);
+        // Even an opaque bitmap may have spare or hidden bytes that an untouched pixel must keep.
+        WriteCell(target, column, row, level.GetPixels(), level.IsOpaque && !(hasBelow && target.KeepsAlpha), hasBelow && target.IsBitmap);
         return false;
     }
 
@@ -392,6 +401,20 @@ internal sealed partial class CellPainter
             if (isSeamless)
             {
                 _samples!.Clear();
+            }
+        }
+
+        /// <summary>Leaves the premultiplied colors over black, with alpha one for the next draw.</summary>
+        public void MakeOpaque()
+        {
+            IsOpaque = true;
+            Color.W = 1;
+            if (HasPixels)
+            {
+                for (var x = 0; x < TileSize; x++)
+                {
+                    cell.AsSpan((x * 4 + 3) * TileSize, TileSize).Fill(1);
+                }
             }
         }
 

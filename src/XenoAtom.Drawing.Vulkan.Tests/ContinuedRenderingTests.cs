@@ -140,6 +140,189 @@ public sealed class ContinuedRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Cpu, true)]
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    public void OneRecordingOrTen_RandomDivisionsKeepTheSamePixels(PainterKind kind, bool opaque)
+    {
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = kind == PainterKind.GpuWithDepth) { IsOpaque = opaque };
+        var text = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Aa", 13);
+        var options = s_continue with { SubpixelOrder = SubpixelOrder.Rgb };
+        var random = new Random(765);
+        var modes = Enum.GetValues<BlendMode>();
+        var whole = new PictureRecorder();
+        var part = new PictureRecorder();
+        var call = new PictureRecorder();
+        var ground = new Vector4(0.25f, 0.125f, 0.5f, opaque ? 1 : 0.5f);
+        for (var trial = 0; trial < 12; trial++)
+        {
+            whole.Clear();
+            var actual = painter.Draw(part, options, ground);
+            for (var i = 0; i < 20; i++)
+            {
+                var x = random.Next(17);
+                var y = random.Next(9);
+                var rect = RectF64.FromSize(x + 0.5, y + 0.25, 16, 11);
+                var color = Color.FromSrgb((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(32, 256));
+                switch (random.Next(6))
+                {
+                    case 0:
+                        call.FillEllipse(rect, color);
+                        break;
+                    case 1:
+                        call.DrawGlyphs(text, color, Matrix3x2F64.CreateTranslation(x, y));
+                        break;
+                    case 2:
+                        call.ClearRect(rect);
+                        break;
+                    case 3:
+                        call.DrawBackdrop(rect, new Backdrop { Blur = random.Next(1, 7) });
+                        break;
+                    case 4:
+                        using (call.Clip(new RoundedRectF64(rect, 3)))
+                        using (call.Layer(new LayerOptions { BlendMode = modes[random.Next(modes.Length)] }))
+                        {
+                            call.FillRect(new(x, y, x + 12, y + 10), color);
+                        }
+                        break;
+                    default:
+                        using (call.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
+                        {
+                            call.FillRect(s_view, color);
+                        }
+                        break;
+                }
+                var picture = call.Finish();
+                whole.Draw(picture);
+                part.Draw(picture);
+                if (i == 19 || random.Next(2) == 0)
+                {
+                    actual = painter.DrawOver(part, options);
+                    Assert.AreEqual(default(RenderResult), painter.Result);
+                    part.Clear();
+                }
+            }
+            var expected = painter.Draw(whole, s_continue, ground);
+            Assert.AreEqual(default(RenderResult), painter.Result);
+            for (var i = 0; i < actual.Length; i++)
+            {
+                var message = $"Trial {trial}, pixel {i % Width}, {i / Width}, {actual[i]} instead of {expected[i]}";
+                Assert.IsLessThanOrEqualTo(0.004f, Vector4.Distance(expected[i], actual[i]), message);
+                if (opaque)
+                {
+                    Assert.AreEqual(1f, actual[i].W, message);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void ContinuedText_StaysGrayWithOrWithoutAClearBesideIt(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 160, 48);
+        var text = new PictureRecorder();
+        text.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H a m", 15), Colors.Black, Matrix3x2F64.CreateTranslation(5, 20));
+        var clear = new PictureRecorder();
+        clear.ClearRect(new(150, 40, 151, 41));
+        var options = s_continue with { SubpixelOrder = SubpixelOrder.Rgb };
+        var gray = painter.Draw(text, s_continue, Vector4.One);
+        Assert.IsTrue(gray.Any(pixel => pixel.X > 0 && pixel.X < 1));
+        CollectionAssert.AreEqual(gray, painter.Draw(text, options, Vector4.One));
+        var split = painter.DrawOver(clear, options);
+        text.Draw(clear.Finish());
+        var whole = painter.Draw(text, options, Vector4.One);
+        for (var i = 0; i < whole.Length; i++)
+        {
+            Assert.AreEqual(whole[i].X, whole[i].Y);
+            Assert.AreEqual(whole[i].X, whole[i].Z);
+            Assert.IsLessThanOrEqualTo(0.001f, Vector4.Distance(whole[i], split[i]));
+        }
+    }
+
+    [TestMethod]
+    public void ASourceAtLowAlpha_ReplacesBlackInOneRecordingOrTwo()
+    {
+        // In linear light, the two premultiplied reds differ by less than 1/32768.
+        var renderer = new BitmapRenderer();
+        var ground = new PictureRecorder();
+        ground.FillRect(s_view, Color.FromSrgb(0, 0, 0, 1));
+        var part = new PictureRecorder();
+        using (part.Layer(new LayerOptions { BlendMode = BlendMode.Source }))
+        {
+            part.FillRect(s_view, Color.FromSrgb(20, 0, 0, 1));
+        }
+        var pixels = new byte[4];
+        var target = new BitmapSpan(pixels, new(1, 1), 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        Assert.AreEqual(default(RenderResult), renderer.Render(target, ground, s_continue));
+        CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 1 }, pixels);
+        Assert.AreEqual(default(RenderResult), renderer.Render(target, part, s_continue));
+        CollectionAssert.AreEqual(new byte[] { 20, 0, 0, 1 }, pixels);
+        pixels.AsSpan().Clear();
+        ground.Draw(part.Finish());
+        Assert.AreEqual(default(RenderResult), renderer.Render(target, ground, s_continue));
+        CollectionAssert.AreEqual(new byte[] { 20, 0, 0, 1 }, pixels);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void OnAnOpaqueTarget_ErasingLeavesBlackBehindTheColor(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height) { IsOpaque = true };
+        var erase = new PictureRecorder();
+        erase.ClearRect(new(0, 0, 10, Height));
+        using (erase.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOut }))
+        {
+            erase.FillRect(s_view, Colors.White.WithAlpha(0.5));
+        }
+        var behind = new PictureRecorder();
+        using (behind.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
+        {
+            behind.FillRect(s_view, Colors.Red);
+        }
+        painter.Draw(erase, s_continue, Vector4.One);
+        var split = painter.DrawOver(behind, s_continue);
+        erase.Draw(behind.Finish());
+        var whole = painter.Draw(erase, s_continue, Vector4.One);
+        Check(painter, whole, i => i % Width < 10 ? new(0, 0, 0, 1) : new(0.5, 0.5, 0.5, 1));
+        CollectionAssert.AreEqual(whole, split);
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R11_G11_B10_Float)]
+    [DataRow(PixelFormat.R5_G6_B5_UNorm)]
+    public void ATargetWithoutAlpha_StaysOpaqueAfterEachRootMode(PixelFormat format)
+    {
+        if (!GpuTarget.Device.GetPixelFormatSupport(format, TextureKind.Texture2D, TextureUsage.RenderTarget | TextureUsage.Sampled))
+        {
+            Assert.Inconclusive($"The device does not have {format}.");
+        }
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        recorder.ClearRect(s_view);
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
+        {
+            recorder.FillRect(s_view, Colors.Red);
+        }
+        var options = s_continue with { BlendSpace = format == PixelFormat.R5_G6_B5_UNorm ? BlendSpace.EncodedSrgb : BlendSpace.Linear };
+        void Draw(CommandBuffer commands) => Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, recorder, options));
+        if (format == PixelFormat.R5_G6_B5_UNorm)
+        {
+            Assert.IsTrue(target.Draw<ushort>(Draw, RgbaFloat.White).All(pixel => pixel == 0));
+        }
+        else
+        {
+            Assert.IsTrue(target.Draw<uint>(Draw, RgbaFloat.White).All(pixel => pixel == 0));
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Cpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     public void OnlyTheRootSeesTheOldTarget(PainterKind kind)
@@ -212,6 +395,121 @@ public sealed class ContinuedRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
+    public void AFirstBlurAndHardwareBlending_KeepTheFormatOfTheFrame(PixelFormat format)
+    {
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var rented = RendererPool.Rent(out var renderer, maxTextures: 1);
+        var options = s_continue with { BlendSpace = format == PixelFormat.R16_G16_B16_A16_UNorm ? BlendSpace.EncodedSrgb : BlendSpace.Linear };
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 16, Height), Colors.Red);
+        var before = Draw(clear: true);
+        var expected = BlurReference.Blur(before, Width, s_view, s_view, new(3, 3), ImageTile.Clamp);
+        recorder.Clear();
+        recorder.DrawBackdrop((RectF64)s_view, new Backdrop { Blur = 6 });
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOut }))
+        {
+            recorder.FillRect(s_view, Colors.Black.WithAlpha(0.5));
+        }
+        var actual = Draw(clear: false);
+        Assert.AreEqual(format, renderer.Layers.FramePage.Target!.Texture.Format);
+        for (var i = 0; i < actual.Length; i++)
+        {
+            Assert.IsLessThanOrEqualTo(0.005, Vector4D.GetError(expected[i] * 0.5, actual[i]), $"Pixel {i}");
+        }
+
+        Vector4[] Draw(bool clear)
+        {
+            void Record(CommandBuffer commands) => Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, recorder, options));
+            if (format == PixelFormat.R32_G32_B32_A32_Float)
+            {
+                return clear ? target.Draw(Record) : target.DrawOver<Vector4>(Record);
+            }
+            var words = clear ? target.Draw<ulong>(Record) : target.DrawOver<ulong>(Record);
+            return Array.ConvertAll(words, static word =>
+                new Vector4((ushort)word, (ushort)(word >> 16), (ushort)(word >> 32), (ushort)(word >> 48)) / ushort.MaxValue);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(4)]
+    [DataRow(40)]
+    public void ABackdrop_OnlyFiltersBetweenPixelsOfHalfPrecisionPages(int blur)
+    {
+        using var rented = RendererPool.Rent(out var renderer);
+        using var half = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var wide = new GpuTarget(Width, Height);
+        var recorder = new PictureRecorder();
+        recorder.DrawBackdrop((RectF64)s_view, new Backdrop { Blur = blur, ColorMatrix = ColorMatrix.CreateBrightness(0.5) });
+        half.Draw<ulong>(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, half.Framebuffer, recorder, s_continue)), RgbaFloat.White);
+        var passes = renderer.Layers.Passes.Length;
+        var pixels = wide.Draw(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, wide.Framebuffer, recorder, s_continue)), RgbaFloat.White);
+        // A matrix alone already reads whole pixels. A blur or a halving needs an extra copy before the first linear sample.
+        Assert.AreEqual(passes + (blur == 0 ? 0 : 1), renderer.Layers.Passes.Length);
+        foreach (var pixel in pixels)
+        {
+            Assert.IsLessThanOrEqualTo(0.002f, Vector4.Distance(new(0.5f, 0.5f, 0.5f, 1), pixel));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void ContinuedFilters_IncludeTheirWholeReach(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 128, 96);
+        using var reference = new TestPainter(kind, 128, 96);
+        var view = new Rect32(0, 0, 128, 96);
+        var shape = new Rect32(40, 35, 67, 55);
+        var whole = new PictureRecorder();
+        whole.FillRect(view, Colors.White);
+        var previous = painter.Draw(whole, s_continue);
+        LayerOptions[] layers =
+        [
+            new() { Blur = 8 },
+            new() { Filter = new DropShadowFilter(new(28, -10), 5, Colors.Blue) },
+            new() { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.75)) { Input = new BlurFilter(6) { Input = new DropShadowFilter(new(-22, 16), 4, Colors.Green) } } },
+        ];
+        var part = new PictureRecorder();
+        foreach (var layer in layers)
+        {
+            part.Clear();
+            Record(part);
+            Record(whole);
+            var area = part.Content.GetWrites(Matrix3x2F64.Identity, view);
+            var expected = reference.Draw(whole, default);
+            var actual = painter.DrawOver(part, s_continue);
+            Assert.AreEqual(default(RenderResult), reference.Result);
+            Assert.AreEqual(default(RenderResult), painter.Result);
+            var outside = 0;
+            for (var i = 0; i < expected.Length; i++)
+            {
+                var (x, y) = (i % view.Width, i / view.Width);
+                if (Vector4.Distance(expected[i], previous[i]) > 0.002f)
+                {
+                    Assert.IsTrue(RedrawRenderingTests.Contains(area, x, y), $"Pixel {x}, {y} outside {area}");
+                    if (!shape.Contains(new Point32(x, y)))
+                    {
+                        outside++;
+                    }
+                }
+                Assert.IsLessThanOrEqualTo(0.002f, Vector4.Distance(expected[i], actual[i]), $"Pixel {x}, {y}");
+            }
+            Assert.IsGreaterThan(0, outside);
+            previous = expected;
+
+            void Record(PictureRecorder recorder)
+            {
+                using var scope = recorder.Layer(layer with { BlendMode = BlendMode.Difference });
+                recorder.FillRect(shape, Colors.Red);
+            }
+        }
+    }
+
+    [TestMethod]
     public void AWorkingTarget_DoesNotRoundUntouchedNeighbors()
     {
         using var rented = RendererPool.Rent(out var renderer);
@@ -220,19 +518,67 @@ public sealed class ContinuedRenderingTests
         {
             recorder.FillRect(new(10, 10, 11, 11), Colors.Red);
         }
-        using var floats = new GpuTarget(Width, Height);
-        var old = new RgbaFloat(0.123456789f, 100000f, 0, 1);
-        var before = floats.Draw(_ => { }, old);
-        var after = floats.DrawOver<Vector4>(commands => renderer.Render(commands, floats.Framebuffer, recorder, s_continue));
-        Assert.AreNotEqual(before[10 * Width + 10], after[10 * Width + 10]);
-        Assert.AreEqual(before[9 * Width + 9], after[9 * Width + 9]);
+        // Compare floating-point colors by value, including the two signs of zero.
+        CheckNeighbors<Vector4>(PixelFormat.R32_G32_B32_A32_Float, new(0.123456789f, 100000f, -0f, 1), BlendSpace.Linear);
+        CheckNeighbors<(Half, Half, Half, Half)>(PixelFormat.R16_G16_B16_A16_Float, new(0.125f, 2000, -0f, 1), BlendSpace.Linear);
 
-        using var words = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_UNorm);
-        var options = s_continue with { BlendSpace = BlendSpace.EncodedSrgb };
-        var first = words.Draw<ulong>(_ => { }, new RgbaFloat(32769f / 65535, 0, 0, 1));
-        var last = words.DrawOver<ulong>(commands => renderer.Render(commands, words.Framebuffer, recorder, options));
-        Assert.AreNotEqual(first[10 * Width + 10], last[10 * Width + 10]);
-        Assert.AreEqual(first[9 * Width + 9], last[9 * Width + 9]);
+        void CheckNeighbors<T>(PixelFormat format, RgbaFloat old, BlendSpace space) where T : unmanaged, IEquatable<T>
+        {
+            using var target = new GpuTarget(Width, Height, format: format);
+            var options = s_continue with { BlendSpace = space };
+            var before = target.Draw<T>(_ => { }, old);
+            var after = target.DrawOver<T>(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, recorder, options)));
+            const int changed = 10 * Width + 10;
+            Assert.AreNotEqual(before[changed], after[changed], format.ToString());
+            before[changed] = after[changed];
+            Assert.IsTrue(before.AsSpan().SequenceEqual(after), format.ToString());
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm)]
+    public void AWorkingTarget_KeepsEveryUntouchedUnormValue(PixelFormat format)
+    {
+        // Only the two corners change. The copy between them has every value of a channel, including with 16 bits.
+        const int size = 257;
+        using var target = new GpuTarget(size, size, hasDepth: true, format: format);
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Difference }))
+        {
+            recorder.FillRect(new(0, 0, 1, 1), Colors.Red);
+        }
+        recorder.FillRect(new(size - 1, size - 1, size, size), Colors.White);
+        recorder.Draw(recorder.Finish());
+        var space = format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb ? BlendSpace.Linear : BlendSpace.EncodedSrgb;
+        var options = s_continue with { BlendSpace = space };
+        if (format == PixelFormat.R16_G16_B16_A16_UNorm)
+        {
+            CheckRamp(i => (ulong)(ushort)i * 0x0001000100010001UL);
+        }
+        else
+        {
+            CheckRamp(i => 0xff000000u | (uint)i);
+        }
+
+        void CheckRamp<T>(Func<int, T> make) where T : unmanaged, IEquatable<T>
+        {
+            var before = Enumerable.Range(0, size * size).Select(make).ToArray();
+            GpuTarget.Device.UpdateTexture(target.Framebuffer.ColorTargets[0].Target, before, 0, 0, 0, size, size, 1, 0, 0);
+            var after = target.DrawOver<T>(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, target.Framebuffer, recorder, options)));
+            for (var i = 1; i < before.Length - 1; i++)
+            {
+                if (!before[i].Equals(after[i]))
+                {
+                    Assert.Fail($"Pixel {i % size}, {i / size} changed from {before[i]} to {after[i]}.");
+                }
+            }
+        }
     }
 
     [TestMethod]

@@ -85,7 +85,8 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// Each recording adds to what is there. A layer still starts transparent. Give an existing target, no <see cref="Background"/>
     /// or <see cref="History"/>, and leave <see cref="Area"/> at <see cref="PixelArea.Everything"/>. A <see cref="RedrawHistory"/>
     /// compares whole frames and cannot be used with this option. With Vulkan the target must also be readable and mix in the given
-    /// <see cref="BlendSpace"/> without a conversion.
+    /// <see cref="BlendSpace"/> without a conversion. Text has gray edges whatever the <see cref="SubpixelOrder"/>.
+    /// On an opaque target, each draw outside a layer leaves its result over black, with an alpha of one.
     /// </remarks>
     public bool ContinuesTarget { get; init; }
 
@@ -134,7 +135,8 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// Only choose an order if everything below the text is opaque, and if the pixels of the target are the ones of the screen: not for an image
     /// that is drawn again at another size or place. The renderer cannot see this. Text is still gray if its baseline is not horizontal, if it
     /// is slanted or larger than 64 pixels, or if it is in a layer. A glyph that a clip cuts in the middle of a pixel is gray too. The renderer
-    /// for Vulkan has more such cases, which its documentation lists.
+    /// for Vulkan has more such cases, which its documentation lists. With <see cref="ContinuesTarget"/> this option is ignored
+    /// so that text has the same gray edges whether or not a later draw needs a blend mode.
     /// </remarks>
     public SubpixelOrder SubpixelOrder
     {
@@ -193,6 +195,13 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <summary>Gets what the slots of a picture show if the <see cref="History"/> has read them, or null.</summary>
     /// <param name="source">The picture or the recorder that is drawn.</param>
     internal FrameSlots? GetSlots(object source) => History?.GetSlots(source);
+
+    /// <summary>A continuation says nothing about the next whole frame, even when it fills its target.</summary>
+    internal FrameExtent GetExtent(in PixelArea area, Size32 size, bool drawsAll = false)
+        => ContinuesTarget ? FrameExtent.Small : drawsAll ? FrameExtent.Complete : FrameClock.GetExtent(area, size);
+
+    /// <summary>Gets the order for this recording. A mode later in a continuation must not change earlier glyphs.</summary>
+    internal SubpixelOrder TextOrder => ContinuesTarget ? SubpixelOrder.None : SubpixelOrder;
 
     /// <summary>Checks the options for a renderer that has an existing target.</summary>
     internal void CheckTarget()
