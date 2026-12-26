@@ -91,7 +91,8 @@ recorder.DrawImage(photo, new RectF64(0, 0, 320, 240));
 // One picture of a sheet
 recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
 
-// Half transparent, and turned
+// Turned, and then also half transparent
+recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), Matrix3x2F64.CreateRotation(0.1));
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5 }, Matrix3x2F64.CreateRotation(0.1));
 ```
 

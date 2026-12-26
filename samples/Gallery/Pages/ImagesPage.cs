@@ -39,7 +39,7 @@ internal sealed class ImagesPage : Page
         var paper = RectF64.FromSize(449, 86, 162, 118);
         recorder.DrawShadow(paper, new Shadow { Color = Colors.Black.WithAlpha(0.45), Offset = new SizeF64(0, 5), Blur = 16 }, turn);
         recorder.FillRect(paper, Colors.White, turn);
-        recorder.DrawImage(_photo, paper.Deflate(6), new ImageOptions(), turn);
+        recorder.DrawImage(_photo, paper.Deflate(6), turn);
 
         recorder.DrawImage(_photo, RectF64.FromSize(638, 80, 130, 130), new ImageOptions { Source = RectF64.FromSize(420, 130, 150, 150) });
 

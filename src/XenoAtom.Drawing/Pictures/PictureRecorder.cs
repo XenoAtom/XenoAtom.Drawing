@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
@@ -331,11 +332,19 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
     public void DrawImage(ImageSource image, RectF64 destination) => DrawImage(image, destination, default, Matrix3x2F64.Identity);
 
+    /// <summary>Draws an image into a rectangle.</summary>
+    /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
+    /// <param name="destination">Where it goes. The image is stretched to this size, so give both the same proportions.</param>
+    /// <param name="transform">The matrix from the space of the destination to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    public void DrawImage(ImageSource image, RectF64 destination, in Matrix3x2F64 transform) => DrawImage(image, destination, default, transform);
+
     /// <summary>Draws an image, or a part of it, into a rectangle.</summary>
     /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
     /// <param name="destination">Where it goes.</param>
     /// <param name="options">Which part of the image, its filter, its opacity, and whether it is split in nine parts.</param>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    [OverloadResolutionPriority(1)] // So that new() { Opacity = 0.5 } means these options, and not a matrix.
     public void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options) => DrawImage(image, destination, options, Matrix3x2F64.Identity);
 
     /// <summary>Draws an image, or a part of it, into a rectangle.</summary>
