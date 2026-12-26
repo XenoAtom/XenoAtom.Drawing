@@ -88,6 +88,36 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void EllipsesOfDifferentSizes_AreLessExact(PainterKind kind)
+    {
+        // The corner next to a pixel decides whether the formula adds up seven rows or seven columns. Another corner near the pixel can need the other
+        // direction, and then seven are too few.
+        using var painter = new TestPainter(kind, Width, Height);
+        SizeF64 sharp = default, round = new(40, 40);
+        Check(new(new(60, 65, 140, 265), new(16, 80), round, round, round), 0.013);
+        Check(new(new(20, 45, 1020, 73), new(12, 14), sharp, sharp, new(500, 13)), 0.032);
+
+        void Check(RoundedRectF64 shape, double limit)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawShadow(shape, new Shadow { Color = Colors.White, Blur = 16 });
+            var pixels = painter.Draw(recorder);
+            var (worst, place) = (0.0, 0);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var error = Math.Abs(pixels[i].W - ShadowReference.GetShare(shape, 8, Matrix3x2F64.Identity, i % Width, i / Width));
+                (worst, place) = error > worst || double.IsNaN(error) ? (error, i) : (worst, place);
+            }
+            var message = string.Create(CultureInfo.InvariantCulture, $"{shape}, pixel {place % Width}, {place / Width}: {worst:F5}");
+            Assert.IsLessThan(limit, worst, message);
+            Assert.IsGreaterThan(LargestError, worst, $"The formula is better now, so this shape needs no limit of its own: {message}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Gpu, false)]
     [DataRow(PainterKind.Cpu, false)]
     [DataRow(PainterKind.Gpu, true)]

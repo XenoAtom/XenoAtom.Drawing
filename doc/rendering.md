@@ -84,6 +84,6 @@ The renderer does not know what is below a text, and assumes the opposite of its
 - **An edge has 256 levels.** The coverage of a pixel is the area of the shape in it. On a curve, it can be wrong by up to about 0.1, because a curve becomes lines that are a tenth of a pixel away at most.
 - Where contours of a path overlap within one pixel, or the edge of a shape meets the edge of a clip, 16 samples decide. A clip that is a straight rectangle is exact.
 - **Two shapes that share an edge** have a thin line of the background between them. Draw one a little below the other, put both into one path, or into a [seamless layer](layers.md#shapes-that-share-an-edge).
-- A blur and a shadow differ from the real one by about one step of 255.
+- A blur and a shadow differ from the real one by about one step of 255. Only a shadow of a rectangle whose corners are ellipses of clearly different sizes is less exact: by up to about 3 steps, and by up to about 9 in a long thin bar.
 - The place in an image is rounded to 1/256 of a pixel.
 - When a path is drawn for the first time, single pixels on its edges can differ by one step of 255 from the next frames.
