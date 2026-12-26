@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
@@ -63,7 +64,15 @@ internal sealed class JpegForwardTransform
     public void Transform(ReadOnlySpan<byte> samples, int stride, Span<short> coefficients)
     {
         ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
+        ref var coefficient = ref MemoryMarshal.GetReference(coefficients[..64]);
         var step = (nuint)stride;
+        if (Avx2.IsSupported)
+        {
+            JpegTransforms256.Forward(ref sample, step, ref MemoryMarshal.GetArrayDataReference(_offsets), ref MemoryMarshal.GetArrayDataReference(_reciprocals),
+                ref MemoryMarshal.GetArrayDataReference(_scales), ref coefficient);
+            return;
+        }
+
         var r0 = Load(ref sample);
         var r1 = Load(ref Unsafe.Add(ref sample, step));
         var r2 = Load(ref Unsafe.Add(ref sample, 2 * step));
@@ -84,7 +93,6 @@ internal sealed class JpegForwardTransform
         r0 = (r0 + half) >> Pass1Bits;
         r4 = (r4 + half) >> Pass1Bits;
 
-        ref var coefficient = ref MemoryMarshal.GetReference(coefficients[..64]);
         Divide(r0, 0).StoreUnsafe(ref coefficient);
         Divide(r1, 8).StoreUnsafe(ref coefficient, 8);
         Divide(r2, 16).StoreUnsafe(ref coefficient, 16);
@@ -155,7 +163,7 @@ internal sealed class JpegForwardTransform
         static Vector128<short> Round(Vector128<int> lower, Vector128<int> upper, [ConstantExpected] int shift)
         {
             var half = Vector128.Create(1 << (shift - 1));
-            return Vector128.Narrow((lower + half) >> shift, (upper + half) >> shift);
+            return Vector128Helper.NarrowFitting((lower + half) >> shift, (upper + half) >> shift);
         }
     }
 }

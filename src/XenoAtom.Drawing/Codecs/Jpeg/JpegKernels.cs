@@ -34,10 +34,11 @@ internal static class JpegKernels
                 var before = Vector128.LoadUnsafe(ref from, (nuint)x);
                 var near = Vector128.LoadUnsafe(ref from, (nuint)x + 1);
                 var after = Vector128.LoadUnsafe(ref from, (nuint)x + 2);
-                var lower = Triple(Vector128.WidenLower(near)) + Vector128<ushort>.One;
-                var upper = Triple(Vector128.WidenUpper(near)) + Vector128<ushort>.One;
-                var left = Vector128.Narrow((lower + Vector128.WidenLower(before)) >>> 2, (upper + Vector128.WidenUpper(before)) >>> 2);
-                var right = Vector128.Narrow((lower + Vector128.WidenLower(after) + Vector128<ushort>.One) >>> 2, (upper + Vector128.WidenUpper(after) + Vector128<ushort>.One) >>> 2);
+                var (left0, left1) = TripleAndAdd(near, before);
+                var (right0, right1) = TripleAndAdd(near, after);
+                var two = Vector128.Create((ushort)2);
+                var left = Vector128Helper.NarrowFitting((left0 + Vector128<ushort>.One) >>> 2, (left1 + Vector128<ushort>.One) >>> 2);
+                var right = Vector128Helper.NarrowFitting((right0 + two) >>> 2, (right1 + two) >>> 2);
                 Vector128Helper.ZipLower(left, right).StoreUnsafe(ref to, (nuint)(2 * x));
                 Vector128Helper.ZipUpper(left, right).StoreUnsafe(ref to, (nuint)(2 * x + 16));
             }
@@ -69,9 +70,8 @@ internal static class JpegKernels
             {
                 var a = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(near), (nuint)x + 1);
                 var b = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(far), (nuint)x + 1);
-                var lower = Triple(Vector128.WidenLower(a)) + Vector128.WidenLower(b) + rounds;
-                var upper = Triple(Vector128.WidenUpper(a)) + Vector128.WidenUpper(b) + rounds;
-                Vector128.Narrow(lower >>> 2, upper >>> 2).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
+                var (lower, upper) = TripleAndAdd(a, b);
+                Vector128Helper.NarrowFitting((lower + rounds) >>> 2, (upper + rounds) >>> 2).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
             }
         }
         for (; x < width; x++)
@@ -98,6 +98,13 @@ internal static class JpegKernels
             var seven = Vector128.Create((ushort)7);
 
             // The sums of the two rows, for the samples from x - 1 on.
+            if (Avx2.IsSupported)
+            {
+                for (; x + 32 <= width; x += 32)
+                {
+                    DoubleBoth32(ref Unsafe.Add(ref from, x), ref Unsafe.Add(ref fromFar, x), ref Unsafe.Add(ref to, 2 * x));
+                }
+            }
             for (; x + 16 <= width; x += 16)
             {
                 var (before0, before1) = Sum(ref from, ref fromFar, x);
@@ -105,8 +112,8 @@ internal static class JpegKernels
                 var (after0, after1) = Sum(ref from, ref fromFar, x + 2);
                 near0 = Triple(near0) + seven;
                 near1 = Triple(near1) + seven;
-                var left = Vector128.Narrow((near0 + before0 + Vector128<ushort>.One) >>> 4, (near1 + before1 + Vector128<ushort>.One) >>> 4);
-                var right = Vector128.Narrow((near0 + after0) >>> 4, (near1 + after1) >>> 4);
+                var left = Vector128Helper.NarrowFitting((near0 + before0 + Vector128<ushort>.One) >>> 4, (near1 + before1 + Vector128<ushort>.One) >>> 4);
+                var right = Vector128Helper.NarrowFitting((near0 + after0) >>> 4, (near1 + after1) >>> 4);
                 Vector128Helper.ZipLower(left, right).StoreUnsafe(ref to, (nuint)(2 * x));
                 Vector128Helper.ZipUpper(left, right).StoreUnsafe(ref to, (nuint)(2 * x + 16));
             }
@@ -121,10 +128,34 @@ internal static class JpegKernels
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static (Vector128<ushort> Lower, Vector128<ushort> Upper) Sum(ref byte near, ref byte far, int index)
+            => TripleAndAdd(Vector128.LoadUnsafe(ref near, (nuint)index), Vector128.LoadUnsafe(ref far, (nuint)index));
+    }
+
+    // The same with 256 bits. Its instructions work on the two halves of the vectors, so the last step puts the samples in order.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void DoubleBoth32(ref byte near, ref byte far, ref byte target)
+    {
+        var (before0, before1) = Sum(ref near, ref far, 0);
+        var (near0, near1) = Sum(ref near, ref far, 1);
+        var (after0, after1) = Sum(ref near, ref far, 2);
+        var seven = Vector256.Create((short)7);
+        near0 = Avx2.Add(Avx2.Add(near0, Avx2.Add(near0, near0)), seven);
+        near1 = Avx2.Add(Avx2.Add(near1, Avx2.Add(near1, near1)), seven);
+        var one = Vector256<short>.One;
+        var left = Avx2.PackUnsignedSaturate(Avx2.ShiftRightLogical(Avx2.Add(Avx2.Add(near0, before0), one), 4), Avx2.ShiftRightLogical(Avx2.Add(Avx2.Add(near1, before1), one), 4));
+        var right = Avx2.PackUnsignedSaturate(Avx2.ShiftRightLogical(Avx2.Add(near0, after0), 4), Avx2.ShiftRightLogical(Avx2.Add(near1, after1), 4));
+        var lower = Avx2.UnpackLow(left, right);
+        var upper = Avx2.UnpackHigh(left, right);
+        Avx2.Permute2x128(lower, upper, 0x20).StoreUnsafe(ref target);
+        Avx2.Permute2x128(lower, upper, 0x31).StoreUnsafe(ref target, 32);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector256<short> Lower, Vector256<short> Upper) Sum(ref byte near, ref byte far, nuint index)
         {
-            var a = Vector128.LoadUnsafe(ref near, (nuint)index);
-            var b = Vector128.LoadUnsafe(ref far, (nuint)index);
-            return (Triple(Vector128.WidenLower(a)) + Vector128.WidenLower(b), Triple(Vector128.WidenUpper(a)) + Vector128.WidenUpper(b));
+            var a = Vector256.LoadUnsafe(ref near, index);
+            var b = Vector256.LoadUnsafe(ref far, index);
+            var factors = Vector256.Create((short)0x0103).AsSByte();
+            return (Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), factors), Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), factors));
         }
     }
 
@@ -139,6 +170,18 @@ internal static class JpegKernels
         {
             target.Slice(x * factor, factor).Fill(source[x]);
         }
+    }
+
+    /// <summary>Computes <c>3 * a + b</c>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (Vector128<ushort> Lower, Vector128<ushort> Upper) TripleAndAdd(Vector128<byte> a, Vector128<byte> b)
+    {
+        if (Ssse3.IsSupported)
+        {
+            var factors = Vector128.Create((short)0x0103).AsSByte();
+            return (Ssse3.MultiplyAddAdjacent(Sse2.UnpackLow(a, b), factors).AsUInt16(), Ssse3.MultiplyAddAdjacent(Sse2.UnpackHigh(a, b), factors).AsUInt16());
+        }
+        return (Triple(Vector128.WidenLower(a)) + Vector128.WidenLower(b), Triple(Vector128.WidenUpper(a)) + Vector128.WidenUpper(b));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -162,6 +205,13 @@ internal static class JpegKernels
             ref var fromCb = ref MemoryMarshal.GetReference(cb);
             ref var fromCr = ref MemoryMarshal.GetReference(cr);
             ref var to = ref MemoryMarshal.GetReference(target);
+            if (Avx2.IsSupported)
+            {
+                for (; x + 32 <= width; x += 32)
+                {
+                    YCbCrToRgbx32(ref Unsafe.Add(ref fromY, x), ref Unsafe.Add(ref fromCb, x), ref Unsafe.Add(ref fromCr, x), ref Unsafe.Add(ref to, 4 * x));
+                }
+            }
             for (; x + 16 <= width; x += 16)
             {
                 YCbCrToRgbx16(ref Unsafe.Add(ref fromY, x), ref Unsafe.Add(ref fromCb, x), ref Unsafe.Add(ref fromCr, x), ref Unsafe.Add(ref to, 4 * x));
@@ -196,13 +246,59 @@ internal static class JpegKernels
         {
             var half = Vector128.Create(32768);
             var (greenL, greenU) = Vector128Helper.MultiplyAdd(cb, cr, -22554, 18734);
-            var green = Vector128.Narrow((greenL + half) >> 16, (greenU + half) >> 16);
+            var green = Vector128Helper.NarrowFitting((greenL + half) >> 16, (greenU + half) >> 16);
             return (y + cr + MultiplyFraction(cr, 26345), y - cr + green, y + cb + cb + MultiplyFraction(cb, -14942));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Vector128<byte> ToBytes(Vector128<short> lower, Vector128<short> upper)
             => AdvSimd.IsSupported ? AdvSimd.ExtractNarrowingSaturateUnsignedUpper(AdvSimd.ExtractNarrowingSaturateUnsignedLower(lower), upper) : Sse2.PackUnsignedSaturate(lower, upper);
+    }
+
+    // The same with 256 bits. Its instructions work on the two halves of the vectors, so the four steps at the end put the pixels in order.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void YCbCrToRgbx32(ref byte fromY, ref byte fromCb, ref byte fromCr, ref byte target)
+    {
+        var zero = Vector256<byte>.Zero;
+        var y = Vector256.LoadUnsafe(ref fromY);
+        var offset = Vector256.Create((byte)128);
+        var cb = Avx2.Xor(Vector256.LoadUnsafe(ref fromCb), offset);
+        var cr = Avx2.Xor(Vector256.LoadUnsafe(ref fromCr), offset);
+        var (r0, g0, b0) = Convert(Avx2.UnpackLow(y, zero).AsInt16(), Avx2.UnpackLow(zero, cb).AsInt16(), Avx2.UnpackLow(zero, cr).AsInt16());
+        var (r1, g1, b1) = Convert(Avx2.UnpackHigh(y, zero).AsInt16(), Avx2.UnpackHigh(zero, cb).AsInt16(), Avx2.UnpackHigh(zero, cr).AsInt16());
+        var (red, green, blue) = (Avx2.PackUnsignedSaturate(r0, r1), Avx2.PackUnsignedSaturate(g0, g1), Avx2.PackUnsignedSaturate(b0, b1));
+
+        var opaque = Vector256.Create(byte.MaxValue);
+        var rg0 = Avx2.UnpackLow(red, green).AsUInt16();
+        var rg1 = Avx2.UnpackHigh(red, green).AsUInt16();
+        var bx0 = Avx2.UnpackLow(blue, opaque).AsUInt16();
+        var bx1 = Avx2.UnpackHigh(blue, opaque).AsUInt16();
+        var pixels0 = Avx2.UnpackLow(rg0, bx0).AsByte();
+        var pixels1 = Avx2.UnpackHigh(rg0, bx0).AsByte();
+        var pixels2 = Avx2.UnpackLow(rg1, bx1).AsByte();
+        var pixels3 = Avx2.UnpackHigh(rg1, bx1).AsByte();
+        Avx2.Permute2x128(pixels0, pixels1, 0x20).StoreUnsafe(ref target);
+        Avx2.Permute2x128(pixels2, pixels3, 0x20).StoreUnsafe(ref target, 32);
+        Avx2.Permute2x128(pixels0, pixels1, 0x31).StoreUnsafe(ref target, 64);
+        Avx2.Permute2x128(pixels2, pixels3, 0x31).StoreUnsafe(ref target, 96);
+
+        // The differences come 256 times too large.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector256<short> R, Vector256<short> G, Vector256<short> B) Convert(Vector256<short> y, Vector256<short> cb, Vector256<short> cr)
+        {
+            cb = Avx2.ShiftRightArithmetic(cb, 8);
+            cr = Avx2.ShiftRightArithmetic(cr, 8);
+            var half = Vector256.Create(32768);
+            var factors = Vector256.Create((18734 << 16) | unchecked((ushort)-22554)).AsInt16();
+            var greenL = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(cb, cr), factors);
+            var greenU = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(cb, cr), factors);
+            var green = Avx2.PackSignedSaturate(Avx2.ShiftRightArithmetic(Avx2.Add(greenL, half), 16), Avx2.ShiftRightArithmetic(Avx2.Add(greenU, half), 16));
+            return (Avx2.Add(Avx2.Add(y, cr), MultiplyFraction(cr, 26345)), Avx2.Add(Avx2.Subtract(y, cr), green), Avx2.Add(Avx2.Add(y, Avx2.Add(cb, cb)), MultiplyFraction(cb, -14942)));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> MultiplyFraction(Vector256<short> value, short factor)
+            => Avx2.ShiftRightArithmetic(Avx2.Add(Avx2.MultiplyHigh(Avx2.Add(value, value), Vector256.Create(factor)), Vector256.Create((short)1)), 1);
     }
 
     /// <summary>Computes <c>(value * factor + 32768) >> 16</c>. The first step gives twice the product without its last bits, so nothing is rounded twice.</summary>
@@ -241,13 +337,26 @@ internal static class JpegKernels
         if (Vector128.IsHardwareAccelerated)
         {
             ref var from = ref Unsafe.As<byte, uint>(ref MemoryMarshal.GetReference(source));
+            if (Avx2.IsSupported)
+            {
+                // The instructions work on the two halves of the vectors. So all vectors have their parts of four pixels in the same wrong order.
+                var order = Vector256.Create(0, 4, 1, 5, 2, 6, 3, 7);
+                for (; x + 32 <= width; x += 32)
+                {
+                    var (y0, cb0, cr0) = Convert256(Vector256.LoadUnsafe(ref from, (nuint)x), Vector256.LoadUnsafe(ref from, (nuint)x + 8), isRedFirst);
+                    var (y1, cb1, cr1) = Convert256(Vector256.LoadUnsafe(ref from, (nuint)x + 16), Vector256.LoadUnsafe(ref from, (nuint)x + 24), isRedFirst);
+                    Avx2.PermuteVar8x32(Avx2.PackUnsignedSaturate(y0, y1).AsInt32(), order).AsByte().StoreUnsafe(ref MemoryMarshal.GetReference(y), (nuint)x);
+                    Avx2.PermuteVar8x32(Avx2.PackUnsignedSaturate(cb0, cb1).AsInt32(), order).AsByte().StoreUnsafe(ref MemoryMarshal.GetReference(cb), (nuint)x);
+                    Avx2.PermuteVar8x32(Avx2.PackUnsignedSaturate(cr0, cr1).AsInt32(), order).AsByte().StoreUnsafe(ref MemoryMarshal.GetReference(cr), (nuint)x);
+                }
+            }
             for (; x + 16 <= width; x += 16)
             {
                 var (y0, cb0, cr0) = Convert(Vector128.LoadUnsafe(ref from, (nuint)x), Vector128.LoadUnsafe(ref from, (nuint)x + 4), isRedFirst);
                 var (y1, cb1, cr1) = Convert(Vector128.LoadUnsafe(ref from, (nuint)x + 8), Vector128.LoadUnsafe(ref from, (nuint)x + 12), isRedFirst);
-                Vector128.Narrow(y0, y1).StoreUnsafe(ref MemoryMarshal.GetReference(y), (nuint)x);
-                Vector128.Narrow(cb0, cb1).StoreUnsafe(ref MemoryMarshal.GetReference(cb), (nuint)x);
-                Vector128.Narrow(cr0, cr1).StoreUnsafe(ref MemoryMarshal.GetReference(cr), (nuint)x);
+                Vector128Helper.NarrowFitting(y0, y1).StoreUnsafe(ref MemoryMarshal.GetReference(y), (nuint)x);
+                Vector128Helper.NarrowFitting(cb0, cb1).StoreUnsafe(ref MemoryMarshal.GetReference(cb), (nuint)x);
+                Vector128Helper.NarrowFitting(cr0, cr1).StoreUnsafe(ref MemoryMarshal.GetReference(cr), (nuint)x);
             }
         }
         for (; x < width; x++)
@@ -264,23 +373,63 @@ internal static class JpegKernels
         static (Vector128<ushort> Y, Vector128<ushort> Cb, Vector128<ushort> Cr) Convert(Vector128<uint> lower, Vector128<uint> upper, bool isRedFirst)
         {
             var mask = Vector128.Create(0xFFu);
-            var first = Vector128.Narrow(lower & mask, upper & mask).AsInt16();
-            var green = Vector128.Narrow(lower >>> 8 & mask, upper >>> 8 & mask).AsInt16();
-            var third = Vector128.Narrow(lower >>> 16 & mask, upper >>> 16 & mask).AsInt16();
+            var first = Vector128Helper.NarrowFitting(lower & mask, upper & mask).AsInt16();
+            var green = Vector128Helper.NarrowFitting(lower >>> 8 & mask, upper >>> 8 & mask).AsInt16();
+            var third = Vector128Helper.NarrowFitting(lower >>> 16 & mask, upper >>> 16 & mask).AsInt16();
             var (red, blue) = isRedFirst ? (first, third) : (third, first);
 
             var (a0, a1) = Vector128Helper.MultiplyAdd(red, green, 19595, 22086);
             var (b0, b1) = Vector128Helper.MultiplyAdd(blue, green, 7471, 16384);
             var half = Vector128.Create(32768);
-            var y = Vector128.Narrow((a0 + b0 + half).AsUInt32() >>> 16, (a1 + b1 + half).AsUInt32() >>> 16);
+            var y = Vector128Helper.NarrowFitting((a0 + b0 + half).AsUInt32() >>> 16, (a1 + b1 + half).AsUInt32() >>> 16);
 
             var offset = Vector128.Create(DifferenceOffset);
             (a0, a1) = Vector128Helper.MultiplyAdd(red, green, -11059, -21709);
-            var cb = Vector128.Narrow((a0 + (Vector128.WidenLower(blue) << 15) + offset).AsUInt32() >>> 16, (a1 + (Vector128.WidenUpper(blue) << 15) + offset).AsUInt32() >>> 16);
+            var cb = Vector128Helper.NarrowFitting((a0 + (Vector128.WidenLower(blue) << 15) + offset).AsUInt32() >>> 16, (a1 + (Vector128.WidenUpper(blue) << 15) + offset).AsUInt32() >>> 16);
             (a0, a1) = Vector128Helper.MultiplyAdd(blue, green, -5329, -27439);
-            var cr = Vector128.Narrow((a0 + (Vector128.WidenLower(red) << 15) + offset).AsUInt32() >>> 16, (a1 + (Vector128.WidenUpper(red) << 15) + offset).AsUInt32() >>> 16);
+            var cr = Vector128Helper.NarrowFitting((a0 + (Vector128.WidenLower(red) << 15) + offset).AsUInt32() >>> 16, (a1 + (Vector128.WidenUpper(red) << 15) + offset).AsUInt32() >>> 16);
             return (y, cb, cr);
         }
+
+        // The same for 16 pixels.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector256<short> Y, Vector256<short> Cb, Vector256<short> Cr) Convert256(Vector256<uint> lower, Vector256<uint> upper, bool isRedFirst)
+        {
+            var mask = Vector256.Create(0xFFu);
+            var first = Pack(Avx2.And(lower, mask), Avx2.And(upper, mask));
+            var green = Pack(Avx2.And(Avx2.ShiftRightLogical(lower, 8), mask), Avx2.And(Avx2.ShiftRightLogical(upper, 8), mask));
+            var third = Pack(Avx2.And(Avx2.ShiftRightLogical(lower, 16), mask), Avx2.And(Avx2.ShiftRightLogical(upper, 16), mask));
+            var (red, blue) = isRedFirst ? (first, third) : (third, first);
+            var (redL, redU) = (Avx2.UnpackLow(red, green), Avx2.UnpackHigh(red, green));
+            var (blueL, blueU) = (Avx2.UnpackLow(blue, green), Avx2.UnpackHigh(blue, green));
+
+            var (redFactors, blueFactors, half) = (CreateFactors(19595, 22086), CreateFactors(7471, 16384), Vector256.Create(32768));
+            var y = Pack(ShiftRight16(Avx2.Add(Avx2.Add(Avx2.MultiplyAddAdjacent(redL, redFactors), Avx2.MultiplyAddAdjacent(blueL, blueFactors)), half)),
+                ShiftRight16(Avx2.Add(Avx2.Add(Avx2.MultiplyAddAdjacent(redU, redFactors), Avx2.MultiplyAddAdjacent(blueU, blueFactors)), half)));
+            var cb = GetDifference(redL, redU, blue, CreateFactors(-11059, -21709));
+            var cr = GetDifference(blueL, blueU, red, CreateFactors(-5329, -27439));
+            return (y, cb, cr);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> GetDifference(Vector256<short> othersL, Vector256<short> othersU, Vector256<short> color, Vector256<short> factors)
+        {
+            // Half of the color, times 65536.
+            var offset = Vector256.Create(DifferenceOffset);
+            var lower = Avx2.ShiftRightLogical(Avx2.UnpackLow(Vector256<short>.Zero, color).AsInt32(), 1);
+            var upper = Avx2.ShiftRightLogical(Avx2.UnpackHigh(Vector256<short>.Zero, color).AsInt32(), 1);
+            return Pack(ShiftRight16(Avx2.Add(Avx2.Add(Avx2.MultiplyAddAdjacent(othersL, factors), lower), offset)),
+                ShiftRight16(Avx2.Add(Avx2.Add(Avx2.MultiplyAddAdjacent(othersU, factors), upper), offset)));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<uint> ShiftRight16(Vector256<int> value) => Avx2.ShiftRightLogical(value, 16).AsUInt32();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Pack(Vector256<uint> lower, Vector256<uint> upper) => Avx2.PackUnsignedSaturate(lower.AsInt32(), upper.AsInt32()).AsInt16();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> CreateFactors(short first, short second) => Vector256.Create((second << 16) | (ushort)first).AsInt16();
     }
 
     // 128, and a little less than a half for rounding, so that the largest difference is 255 and not 256.
@@ -298,7 +447,7 @@ internal static class JpegKernels
             for (; x + 16 <= width; x += 16)
             {
                 var (sum0, sum1) = AddPairs(source, x);
-                Vector128.Narrow((sum0 + round) >>> 1, (sum1 + round) >>> 1).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
+                Vector128Helper.NarrowFitting((sum0 + round) >>> 1, (sum1 + round) >>> 1).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
             }
         }
         for (; x < width; x++)
@@ -321,7 +470,7 @@ internal static class JpegKernels
             {
                 var (sum0, sum1) = AddPairs(source, x);
                 var (sum2, sum3) = AddPairs(below, x);
-                Vector128.Narrow((sum0 + sum2 + round) >>> 2, (sum1 + sum3 + round) >>> 2).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
+                Vector128Helper.NarrowFitting((sum0 + sum2 + round) >>> 2, (sum1 + sum3 + round) >>> 2).StoreUnsafe(ref MemoryMarshal.GetReference(target), (nuint)x);
             }
         }
         for (; x < width; x++)

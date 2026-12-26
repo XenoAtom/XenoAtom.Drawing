@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
@@ -71,6 +72,12 @@ internal static class JpegInverseTransform
                 samples.Slice(y * stride, 8).Fill(value);
             }
         }
+        else if (Avx2.IsSupported)
+        {
+            // One check for all rows.
+            ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
+            JpegTransforms256.Inverse(ref MemoryMarshal.GetReference(coefficients[..64]), ref MemoryMarshal.GetReference(factors[..64]), ref sample, (nuint)stride);
+        }
         else if (last < 10)
         {
             // The first ten coefficients are all in the upper left quarter.
@@ -98,11 +105,12 @@ internal static class JpegInverseTransform
         public static bool HasHigh => false;
     }
 
+    [SkipLocalsInit]
     private static void Transform8<TFrequencies>(ReadOnlySpan<short> coefficients, ReadOnlySpan<short> factors, Span<byte> samples, int stride) where TFrequencies : struct, IFrequencies
     {
         ref var coefficient = ref MemoryMarshal.GetReference(coefficients[..64]);
         ref var factor = ref MemoryMarshal.GetReference(factors[..64]);
-        InlineArray8<Vector128<short>> rows = default;
+        Unsafe.SkipInit(out InlineArray8<Vector128<short>> rows);
         rows[0] = Vector128.LoadUnsafe(ref coefficient) * Vector128.LoadUnsafe(ref factor);
         rows[1] = Vector128.LoadUnsafe(ref coefficient, 8) * Vector128.LoadUnsafe(ref factor, 8);
         rows[2] = Vector128.LoadUnsafe(ref coefficient, 16) * Vector128.LoadUnsafe(ref factor, 16);
@@ -115,7 +123,8 @@ internal static class JpegInverseTransform
             rows[7] = Vector128.LoadUnsafe(ref coefficient, 56) * Vector128.LoadUnsafe(ref factor, 56);
         }
 
-        // First all columns, with some more bits for the rows. Without high frequencies, the last four columns stay 0.
+        // First all columns, with some more bits for the rows. Without high frequencies, the last four rows are not read, and then the last four
+        // columns are 0, which are the rows of the second pass.
         Pass<TFrequencies, FirstPass>(ref rows);
         Pass<TFrequencies, SecondPass>(ref rows);
 
@@ -129,14 +138,14 @@ internal static class JpegInverseTransform
         // One check for all rows.
         ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
         var step = (nuint)stride;
-        rows01.GetLower().StoreUnsafe(ref sample);
-        rows01.GetUpper().StoreUnsafe(ref sample, step);
-        rows23.GetLower().StoreUnsafe(ref sample, 2 * step);
-        rows23.GetUpper().StoreUnsafe(ref sample, 3 * step);
-        rows45.GetLower().StoreUnsafe(ref sample, 4 * step);
-        rows45.GetUpper().StoreUnsafe(ref sample, 5 * step);
-        rows67.GetLower().StoreUnsafe(ref sample, 6 * step);
-        rows67.GetUpper().StoreUnsafe(ref sample, 7 * step);
+        Vector128Helper.StoreLower(rows01, ref sample);
+        Vector128Helper.StoreUpper(rows01, ref Unsafe.Add(ref sample, step));
+        Vector128Helper.StoreLower(rows23, ref Unsafe.Add(ref sample, 2 * step));
+        Vector128Helper.StoreUpper(rows23, ref Unsafe.Add(ref sample, 3 * step));
+        Vector128Helper.StoreLower(rows45, ref Unsafe.Add(ref sample, 4 * step));
+        Vector128Helper.StoreUpper(rows45, ref Unsafe.Add(ref sample, 5 * step));
+        Vector128Helper.StoreLower(rows67, ref Unsafe.Add(ref sample, 6 * step));
+        Vector128Helper.StoreUpper(rows67, ref Unsafe.Add(ref sample, 7 * step));
     }
 
     /// <summary>How a pass gets back to 16 bits. No sum of a pass, even in a damaged file, needs more than 32 bits, also with the rounding.</summary>
@@ -302,8 +311,25 @@ internal static class JpegInverseTransform
         var (oddL, oddU) = Vector128Helper.MultiplyAdd(r3, r1, -10426, 29692);
         var (restL, restU) = Vector128Helper.MultiplyAdd(r7, r5, -5906, 6967);
         (oddL, oddU) = (oddL + restL, oddU + restU);
-        WriteRow(Round(evenL + oddL, evenU + oddU, shift), samples);
-        WriteRow(Round(evenL - oddL, evenU - oddU, shift), samples[stride..]);
+        var row0 = Round(evenL + oddL, evenU + oddU, shift);
+        var row1 = Round(evenL - oddL, evenU - oddU, shift);
+        if (Ssse3.IsSupported)
+        {
+            // Each sum has the other sign, because 1 << 15 is only there as a negative number.
+            var plus = Vector128.Create(short.MinValue, -29692, 0, 10426, 0, -6967, 0, 5906);
+            var minus = Vector128.Create(short.MinValue, 29692, 0, -10426, 0, 6967, 0, -5906);
+            var sums = Ssse3.HorizontalAdd(
+                Ssse3.HorizontalAdd(Sse2.MultiplyAddAdjacent(row0, plus), Sse2.MultiplyAddAdjacent(row0, minus)),
+                Ssse3.HorizontalAdd(Sse2.MultiplyAddAdjacent(row1, plus), Sse2.MultiplyAddAdjacent(row1, minus)));
+            const int lastShift = ConstantBits + Pass1Bits + 3 + 2;
+            var values = Round(-sums, default, lastShift);
+            var bytes = (Vector128.NarrowWithSaturation(values, values).AsByte() ^ Vector128.Create((byte)128)).AsUInt32().ToScalar();
+            BinaryPrimitives.WriteUInt16LittleEndian(samples, (ushort)bytes);
+            BinaryPrimitives.WriteUInt16LittleEndian(samples[stride..], (ushort)(bytes >> 16));
+            return;
+        }
+        WriteRow(row0, samples);
+        WriteRow(row1, samples[stride..]);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void WriteRow(Vector128<short> row, Span<byte> result)
