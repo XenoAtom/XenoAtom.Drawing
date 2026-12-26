@@ -118,10 +118,13 @@ internal static class CellCoverage
         // The areas themselves are needed to decide which pixels take their samples.
         AddUpAreas(ref difference, tile.Winding, box);
         ApplyRule(ref difference, fillRule, box, coverage);
-        for (; rows != 0; rows &= rows - 1)
+        if (Math.Abs((int)tile.Winding) + edges.Length > MaxWindingOfSamples)
         {
-            var row = BitOperations.TrailingZeroCount(rows);
-            ApplySamples(tile, edges, row, overlaps.GetPixels(row), fillRule, ref difference, coverage);
+            ApplyManySamples(tile, edges, rows, overlaps, fillRule, ref difference, coverage);
+        }
+        else
+        {
+            ApplySamples(tile, edges, rows, overlaps, fillRule, ref difference, coverage);
         }
     }
 
@@ -288,42 +291,63 @@ internal static class CellCoverage
     private static Vector128<float> GetInsideEvenOdd(Vector128<float> area)
         => Vector128.Abs(area - Vector128.Round(area * 0.5f) * 2);
 
-    // The pixels of a row in which contours may overlap: their samples decide, if there are more than two winding numbers.
+    // The pixels in which contours may overlap: their samples decide, if there are more than two winding numbers.
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ApplySamples(in PathTile tile, ReadOnlySpan<TileEdge> edges, int row, uint pixels, FillRule fillRule, ref float area, Span<float> coverage)
+    private static void ApplySamples(in PathTile tile, ReadOnlySpan<TileEdge> edges, uint rows, in Overlaps overlaps, FillRule fillRule, ref float area, Span<float> coverage)
     {
-        if (Math.Abs((int)tile.Winding) + edges.Length > MaxWindingOfSamples)
+        // Only these pixels have winding numbers: a vector for each, with a byte for each sample.
+        Unsafe.SkipInit(out SampledPixels sampledPixels);
+        Unsafe.SkipInit(out RowStarts starts);
+        ref var windings = ref Unsafe.As<SampledPixels, Vector128<sbyte>>(ref sampledPixels);
+        var count = 0;
+        for (var rest = rows; rest != 0; rest &= rest - 1)
         {
-            ApplyManySamples(tile, edges, row, pixels, fillRule, ref area, coverage);
-            return;
+            var row = BitOperations.TrailingZeroCount(rest);
+            starts[row] = (short)count;
+            count += BitOperations.PopCount(overlaps.GetPixels(row));
         }
+        MemoryMarshal.CreateSpan(ref windings, count).Fill(Vector128.Create((sbyte)tile.Winding));
 
-        // A byte for each sample, and the samples of a pixel together.
-        const int sampleCount = TileCoverage.SampleCount;
-        Span<sbyte> differences = stackalloc sbyte[(TileSize + 1) * sampleCount];
-        differences.Clear();
         foreach (ref readonly var edge in edges)
         {
-            AddSamples(edge, row, ref MemoryMarshal.GetReference(differences));
+            if (!TryGetSamples(edge, 0, TileSize, out var line, out var first, out var end, out var sign))
+            {
+                continue;
+            }
+            for (var rest = rows & ((2u << ((end - 1) >> SampleShift)) - (1u << (first >> SampleShift))); rest != 0; rest &= rest - 1)
+            {
+                // An edge changes the samples between its ends, from the first pixel on that has them at its right.
+                var row = BitOperations.TrailingZeroCount(rest);
+                var firstOfRow = row << SampleShift;
+                var isBetween = Vector128.GreaterThanOrEqual(Vector128<sbyte>.Indices, Vector128.Create((sbyte)Math.Max(first - firstOfRow, 0)))
+                    & Vector128.LessThan(Vector128<sbyte>.Indices, Vector128.Create((sbyte)Math.Min(end - firstOfRow, TileCoverage.SampleCount)));
+                var change = isBetween & Vector128.Create((sbyte)sign);
+                var columns = GetColumnsOfSamples(line, firstOfRow);
+                ref var winding = ref Unsafe.Add(ref windings, (int)starts[row]);
+                for (var pixels = overlaps.GetPixels(row); pixels != 0; pixels &= pixels - 1)
+                {
+                    winding += change & Vector128.LessThanOrEqual(columns, Vector128.Create((sbyte)BitOperations.TrailingZeroCount(pixels)));
+                    winding = ref Unsafe.Add(ref winding, 1);
+                }
+            }
         }
 
-        var windings = Vector128.Create((sbyte)tile.Winding);
         var mask = Vector128.Create(fillRule == FillRule.EvenOdd ? (sbyte)1 : (sbyte)-1);
-        ref var difference = ref MemoryMarshal.GetReference(differences);
-        var last = 31 - BitOperations.LeadingZeroCount(pixels);
-        for (var x = 0; x <= last; x++)
+        for (; rows != 0; rows &= rows - 1)
         {
-            windings += Vector128.LoadUnsafe(ref difference, (nuint)(x * sampleCount));
-            if ((pixels >> x & 1) != 0)
+            var row = BitOperations.TrailingZeroCount(rows);
+            for (var pixels = overlaps.GetPixels(row); pixels != 0; pixels &= pixels - 1)
             {
-                var index = x * TileSize + row;
+                var column = BitOperations.TrailingZeroCount(pixels);
+                var index = column * TileSize + row;
                 var (min, max) = GetRange(windings);
-                if (TileCoverage.NeedsSamples(Unsafe.Add(ref area, index), min, max) && MayOverlap(edges, x, row))
+                if (TileCoverage.NeedsSamples(Unsafe.Add(ref area, index), min, max) && MayOverlap(edges, column, row))
                 {
                     var outside = Vector128.Equals(windings & mask, Vector128<sbyte>.Zero).ExtractMostSignificantBits();
-                    coverage[index] = (sampleCount - BitOperations.PopCount(outside)) * (1f / sampleCount);
+                    coverage[index] = (TileCoverage.SampleCount - BitOperations.PopCount(outside)) * (1f / TileCoverage.SampleCount);
                 }
+                windings = ref Unsafe.Add(ref windings, 1);
             }
         }
     }
@@ -340,50 +364,42 @@ internal static class CellCoverage
         return (min[0], max[0]);
     }
 
-    // Everything as in TileCoverage, so that both decide the same for a sample that is on an edge.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void AddSamples(in TileEdge edge, int row, ref sbyte difference)
-    {
-        if (TryGetSamples(edge, row, out var line, out var first, out var end, out var sign))
-        {
-            for (var i = first; i < end; i++)
-            {
-                Unsafe.Add(ref difference, GetColumnOfSample(line, i) * TileCoverage.SampleCount + (i & (TileCoverage.SampleCount - 1))) += (sbyte)sign;
-            }
-        }
-    }
-
     // The same with numbers of any size. It is only for paths that go around the same place more than a hundred times.
-    private static void ApplyManySamples(in PathTile tile, ReadOnlySpan<TileEdge> edges, int row, uint pixels, FillRule fillRule, ref float area, Span<float> coverage)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ApplyManySamples(in PathTile tile, ReadOnlySpan<TileEdge> edges, uint rows, in Overlaps overlaps, FillRule fillRule, ref float area, Span<float> coverage)
     {
         Span<int> differences = stackalloc int[(TileSize + 1) * TileCoverage.SampleCount];
-        differences.Clear();
-        foreach (ref readonly var edge in edges)
+        Span<int> windings = stackalloc int[TileCoverage.SampleCount];
+        for (; rows != 0; rows &= rows - 1)
         {
-            if (TryGetSamples(edge, row, out var line, out var first, out var end, out var sign))
+            var row = BitOperations.TrailingZeroCount(rows);
+            differences.Clear();
+            foreach (ref readonly var edge in edges)
             {
-                for (var i = first; i < end; i++)
+                if (TryGetSamples(edge, row, row + 1, out var line, out var first, out var end, out var sign))
                 {
-                    differences[GetColumnOfSample(line, i) * TileCoverage.SampleCount + (i & (TileCoverage.SampleCount - 1))] += sign;
+                    for (var i = first; i < end; i++)
+                    {
+                        differences[GetColumnOfSample(line, i) * TileCoverage.SampleCount + (i & (TileCoverage.SampleCount - 1))] += sign;
+                    }
                 }
             }
-        }
 
-        Span<int> windings = stackalloc int[TileCoverage.SampleCount];
-        windings.Fill(tile.Winding);
-        for (var x = 0; x < TileSize; x++)
-        {
-            var (min, max, count) = (int.MaxValue, int.MinValue, 0);
-            for (var i = 0; i < windings.Length; i++)
+            windings.Fill(tile.Winding);
+            for (var x = 0; x < TileSize; x++)
             {
-                var winding = windings[i] += differences[x * TileCoverage.SampleCount + i];
-                (min, max) = (Math.Min(min, winding), Math.Max(max, winding));
-                count += (fillRule == FillRule.EvenOdd ? winding & 1 : winding) != 0 ? 1 : 0;
-            }
-            var index = x * TileSize + row;
-            if ((pixels >> x & 1) != 0 && TileCoverage.NeedsSamples(Unsafe.Add(ref area, index), min, max) && MayOverlap(edges, x, row))
-            {
-                coverage[index] = count * (1f / TileCoverage.SampleCount);
+                var (min, max, count) = (int.MaxValue, int.MinValue, 0);
+                for (var i = 0; i < windings.Length; i++)
+                {
+                    var winding = windings[i] += differences[x * TileCoverage.SampleCount + i];
+                    (min, max) = (Math.Min(min, winding), Math.Max(max, winding));
+                    count += (fillRule == FillRule.EvenOdd ? winding & 1 : winding) != 0 ? 1 : 0;
+                }
+                var index = x * TileSize + row;
+                if ((overlaps.GetPixels(row) >> x & 1) != 0 && TileCoverage.NeedsSamples(Unsafe.Add(ref area, index), min, max) && MayOverlap(edges, x, row))
+                {
+                    coverage[index] = count * (1f / TileCoverage.SampleCount);
+                }
             }
         }
     }
@@ -431,11 +447,13 @@ internal static class CellCoverage
         return column >= (int)left && (column < right || (left == right && left > column && left < column + 1));
     }
 
-    private const int SampleUnits = TileBuilder.UnitsPerPixel / TileCoverage.SampleCount;
+    private const int SampleShift = 4;
+    private const int SampleUnitShift = UnitShift - SampleShift;
+    private const int SampleUnits = 1 << SampleUnitShift;
 
-    // The rows of samples between the ends of an edge, as far as they are in a row of pixels. An edge has its upper end, and not its lower one.
+    // The rows of samples between the ends of an edge, as far as they are in some rows of pixels. An edge has its upper end, and not its lower one.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetSamples(in TileEdge edge, int row, out SampledLine line, out int first, out int end, out int sign)
+    internal static bool TryGetSamples(in TileEdge edge, int row, int endRow, out SampledLine line, out int first, out int end, out int sign)
     {
         const int half = SampleUnits / 2;
         int x0 = edge.X0, y0 = edge.Y0, x1 = edge.X1, y1 = edge.Y1;
@@ -444,8 +462,8 @@ internal static class CellCoverage
         {
             (x0, y0, x1, y1, sign) = (x1, y1, x0, y0, -1);
         }
-        first = Math.Max((y0 - half + SampleUnits - 1) / SampleUnits, row * TileCoverage.SampleCount);
-        end = Math.Min((y1 - half + SampleUnits - 1) / SampleUnits, (row + 1) * TileCoverage.SampleCount);
+        first = Math.Max((y0 + half - 1) >> SampleUnitShift, row * TileCoverage.SampleCount);
+        end = Math.Min((y1 + half - 1) >> SampleUnitShift, endRow * TileCoverage.SampleCount);
         line = default;
         if (first >= end)
         {
@@ -455,7 +473,8 @@ internal static class CellCoverage
         return true;
     }
 
-    // The first pixel in a row whose sample is at the right of an edge.
+    // The first pixel in a row whose sample is at the right of an edge. This is computed as in TileCoverage, so that both decide the same for a
+    // sample that is on the edge.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetColumnOfSample(in SampledLine line, int row) => (int)MathF.Ceiling(Math.Clamp(GetDistanceOfSample(line, row), 0, TileSize));
 
@@ -469,6 +488,31 @@ internal static class CellCoverage
         return (x - sampleX) * PixelsPerUnit;
     }
 
+    // The same number of GetColumnOfSample for each row of samples in a row of pixels.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<sbyte> GetColumnsOfSamples(in SampledLine line, int firstRow)
+    {
+        const int half = SampleUnits / 2;
+        var sampleColumns = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(TileCoverage.SampleColumns));
+        var (lower, upper) = Vector128.Widen(sampleColumns);
+        var (first, second) = Vector128.Widen(lower);
+        var (third, fourth) = Vector128.Widen(upper);
+        var y = Vector128.Create(firstRow * SampleUnits + half - line.Y) + Vector128<int>.Indices * SampleUnits;
+        var next = Vector128.Create(4 * SampleUnits);
+        var (x, slope) = (Vector128.Create((float)line.X), Vector128.Create(line.Slope));
+        return Vector128.Narrow(
+            Vector128.Narrow(GetColumns(x, y, slope, first), GetColumns(x, y + next, slope, second)),
+            Vector128.Narrow(GetColumns(x, y + next + next, slope, third), GetColumns(x, y + next + next + next, slope, fourth)));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<int> GetColumns(Vector128<float> x, Vector128<int> y, Vector128<float> slope, Vector128<uint> sampleColumns)
+        {
+            var sampleX = Vector128.ConvertToSingle(sampleColumns.AsInt32() * SampleUnits + Vector128.Create(half));
+            var distance = (x + Vector128.ConvertToSingle(y) * slope - sampleX) * PixelsPerUnit;
+            return Vector128.ConvertToInt32Native(Vector128.Ceiling(Vector128.MinNative(Vector128.MaxNative(distance, Vector128<float>.Zero), Vector128.Create((float)TileSize))));
+        }
+    }
+
     internal readonly struct SampledLine(int x, int y, float slope)
     {
         public readonly int X = x;
@@ -480,6 +524,20 @@ internal static class CellCoverage
     private struct Differences
     {
         private float _first;
+    }
+
+    // The winding numbers of the 16 samples, for each pixel that needs them.
+    [InlineArray(TileSize * TileSize)]
+    private struct SampledPixels
+    {
+        private Vector128<sbyte> _first;
+    }
+
+    // Where the pixels of each row begin.
+    [InlineArray(TileSize)]
+    private struct RowStarts
+    {
+        private short _first;
     }
 
     /// <summary>
