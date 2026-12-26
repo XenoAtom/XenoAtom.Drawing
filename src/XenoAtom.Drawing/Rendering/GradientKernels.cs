@@ -12,16 +12,13 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Computes the colors of gradients for a cell, four pixels at once.</summary>
 /// <remarks>
-/// The formulas are the exact ones that the docs of the gradients describe. The renderer for the GPU may take a shorter way, and its colors are within
-/// one step of 255. The colors have the layout of a cell of <see cref="TileBlendKernels"/>.
+/// A gradient has <see cref="GradientPieces"/>, as the shaders for Vulkan read them, so both renderers have the same colors. They have the layout of a cell
+/// of <see cref="TileBlendKernels"/>.
 /// </remarks>
 internal static class GradientKernels
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int ColumnLength = 4 * TileSize;
-
-    // Up to here, all stops are compared with four places at once. Then a search for each place is faster.
-    private const int MaxComparedStops = 16;
 
     // The smallest number that is not denormal. A color with less alpha is nothing.
     private const float MinAlpha = 1.17549435e-38f;
@@ -31,7 +28,7 @@ internal static class GradientKernels
 
     /// <summary>Computes the colors of a gradient for pixels of a cell.</summary>
     /// <param name="paint">The gradient.</param>
-    /// <param name="allStops">The stops of the frame.</param>
+    /// <param name="allStops">The stops of the frame, where its pieces are.</param>
     /// <param name="opacity">What the colors are multiplied by.</param>
     /// <param name="left">The first column of pixels of the cell.</param>
     /// <param name="top">Its first row.</param>
@@ -41,67 +38,182 @@ internal static class GradientKernels
     public static void Compute(in GpuPaint paint, ReadOnlySpan<GpuGradientStop> allStops, float opacity, int left, int top, TileBox box, Span<float> cell)
     {
         // Each step goes through the pixels on its own. The JIT would not inline all formulas into one loop.
-        var stops = (GpuPaintKind)(paint.Flags & 0xFF) == GpuPaintKind.LinearGradient ? default : allStops.Slice((int)paint.FirstStop, (int)paint.End.X);
+        var gradient = GradientPieces.ReadRecords(allStops[(int)paint.FirstStop..], (int)paint.End.X);
         var target = (GpuPaintTarget)(paint.Flags >> 16);
-        Span<float> changes = stackalloc float[TileSize * TileSize];
+        Span<float> places = stackalloc float[TileSize * TileSize];
+        Span<float> masks = stackalloc float[TileSize * TileSize];
         cell = cell[..TileBlendKernels.CellLength];
-        ComputeColors(paint, stops, left, top, box, cell, changes);
-        ToTarget(cell, box, (GpuPaintSpace)((paint.Flags >> 12) & 0xF), target);
-        if (opacity != 1)
+        var (lowest, highest) = ComputePlaces(paint, left, top, box, places, masks);
+
+        // The places become a mask for the pixels where the colors change. Most cells are in one piece.
+        var piece = gradient.Find(lowest);
+        if (piece == gradient.Find(highest))
         {
-            Multiply(cell, box, opacity);
+            ComputeColors(gradient.Pieces[piece], opacity, target, box, places, cell);
+        }
+        else
+        {
+            ComputeColors(gradient, opacity, target, box, places, cell);
+        }
+        if ((GpuPaintKind)(paint.Flags & 0xFF) == GpuPaintKind.RadialStops)
+        {
+            Keep(cell, places, box, masks);
         }
         if ((target & GpuPaintTarget.Dithered) != 0)
         {
-            AddPattern(cell, box, left, top, target, changes);
+            AddPattern(cell, box, left, top, target, places);
         }
     }
 
-    // The colors in the space of the paint, and a mask for the pixels where they change.
-    private static void ComputeColors(in GpuPaint paint, ReadOnlySpan<GpuGradientStop> stops, int left, int top, TileBox box, Span<float> cell, Span<float> changes)
+    // The place of each pixel in the gradient, and for two circles whether it has one. Returns the lowest place and the highest one.
+    private static (float Lowest, float Highest) ComputePlaces(in GpuPaint paint, int left, int top, TileBox box, Span<float> places, Span<float> masks)
     {
         var kind = (GpuPaintKind)(paint.Flags & 0xFF);
         var spread = (GradientSpread)((paint.Flags >> 8) & 0xF);
-        var hasTwoColors = paint.Start != paint.End;
-        ref var pixels = ref MemoryMarshal.GetReference(cell);
-        ref var masks = ref MemoryMarshal.GetReference(changes);
-        var firstRow = box.Top & ~3;
+        ref var firstPlace = ref MemoryMarshal.GetReference(places);
+        ref var firstMask = ref MemoryMarshal.GetReference(masks);
+        var (low, high) = (Vector128.Create(float.PositiveInfinity), Vector128.Create(float.NegativeInfinity));
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
             var x = left + column + 0.5f;
-            for (var row = firstRow; row <= box.LastRow; row += 4)
+            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
             {
                 // The middles of four pixels that are below each other, in the space of the paint
                 var y = Vector128.Create(top + row + 0.5f) + Vector128.Create(0f, 1, 2, 3);
-                var positionX = Vector128.Create(paint.Matrix.X * x) + y * paint.Matrix.Z + Vector128.Create(paint.Offset.X);
-                PixelColors colors;
-                Vector128<float> isChanging;
-                if (kind == GpuPaintKind.LinearGradient)
+                var place = Vector128.Create(paint.Matrix.X * x) + y * paint.Matrix.Z + Vector128.Create(paint.Offset.X);
+                var i = (nuint)(column * TileSize + row);
+                if (kind != GpuPaintKind.LinearStops)
                 {
-                    var place = GetPlaceInGradient(positionX, spread);
-                    isChanging = hasTwoColors ? Vector128.GreaterThan(place, Vector128<float>.Zero) & Vector128.LessThan(place, Vector128<float>.One) : default;
-                    colors = PixelColors.Mix(new(paint.Start), new(paint.End), place);
+                    var positionY = Vector128.Create(paint.Matrix.Y * x) + y * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
+                    if (kind == GpuPaintKind.RadialStops)
+                    {
+                        // A pixel without a place must not make the range larger.
+                        place = GetPlaceBetweenCircles(place, positionY, paint.Start, out var hasPlace) & hasPlace;
+                        hasPlace.StoreUnsafe(ref firstMask, i);
+                    }
+                    else
+                    {
+                        place = kind == GpuPaintKind.CircleStops ? GetDistance(place, positionY) : VectorMath.GetTurns(place, positionY);
+                        place = place * paint.Start.X + Vector128.Create(paint.Start.Y);
+                    }
+                }
+
+                // Two stops at the start are a hard change there, which a place before it must not see. What is no number is before the start.
+                place = spread == GradientSpread.Pad
+                    ? Vector128.ConditionalSelect(Vector128.Equals(place, place), place, Vector128.Create(-1f))
+                    : GetPlaceInGradient(place, spread);
+                place.StoreUnsafe(ref firstPlace, i);
+                low = Vector128.MinNative(low, place);
+                high = Vector128.MaxNative(high, place);
+            }
+        }
+        low = Vector128.MinNative(low, Vector128.Shuffle(low, Vector128.Create(2, 3, 0, 1)));
+        high = Vector128.MaxNative(high, Vector128.Shuffle(high, Vector128.Create(2, 3, 0, 1)));
+        return (Math.Min(low[0], low[1]), Math.Max(high[0], high[1]));
+    }
+
+    // The colors of a cell in one piece. Each place becomes a mask for a color that changes there.
+    private static void ComputeColors(in GradientPiece piece, float opacity, GpuPaintTarget target, TileBox box, Span<float> places, Span<float> cell)
+    {
+        var isClipped = (target & GpuPaintTarget.Clipped) != 0;
+        ref var pixels = ref MemoryMarshal.GetReference(cell);
+        ref var firstPlace = ref MemoryMarshal.GetReference(places);
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+            {
+                ref var place = ref Unsafe.Add(ref firstPlace, column * TileSize + row);
+                var share = GetShare(Vector128.LoadUnsafe(ref place), Vector128.Create(piece.Start), Vector128.Create(piece.Scale));
+                (GetColors(piece, share, isClipped) * Vector128.Create(opacity)).Store(ref pixels, (nuint)(column * ColumnLength + row));
+                IsChanging(share).StoreUnsafe(ref place);
+            }
+        }
+    }
+
+    // The same for a cell in several pieces.
+    private static void ComputeColors(in GradientRecords gradient, float opacity, GpuPaintTarget target, TileBox box, Span<float> places, Span<float> cell)
+    {
+        var isClipped = (target & GpuPaintTarget.Clipped) != 0;
+        var pieces = gradient.Pieces;
+        ref var pixels = ref MemoryMarshal.GetReference(cell);
+        ref var firstPlace = ref MemoryMarshal.GetReference(places);
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+            {
+                ref var firstOfFour = ref Unsafe.Add(ref firstPlace, column * TileSize + row);
+                var place = Vector128.LoadUnsafe(ref firstOfFour);
+                ref readonly var first = ref pieces[gradient.Find(place[0])];
+                ref readonly var second = ref pieces[gradient.Find(place[1])];
+                ref readonly var third = ref pieces[gradient.Find(place[2])];
+                ref readonly var fourth = ref pieces[gradient.Find(place[3])];
+                PixelColors colors;
+                Vector128<float> share;
+                if (Unsafe.AreSame(in first, in second) && Unsafe.AreSame(in first, in third) && Unsafe.AreSame(in first, in fourth))
+                {
+                    share = GetShare(place, Vector128.Create(first.Start), Vector128.Create(first.Scale));
+                    colors = GetColors(first, share, isClipped);
                 }
                 else
                 {
-                    var place = positionX;
-                    var hasColor = Vector128<float>.AllBitsSet;
-                    if (kind != GpuPaintKind.LinearStops)
-                    {
-                        var positionY = Vector128.Create(paint.Matrix.Y * x) + y * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
-                        place = kind == GpuPaintKind.RadialStops
-                            ? GetPlaceBetweenCircles(positionX, positionY, paint.Start, out hasColor)
-                            : VectorMath.GetTurns(positionX, positionY) * paint.Start.X + Vector128.Create(paint.Start.Y);
-                    }
-
-                    // Two stops at the start are a hard change there, which a place before it must not see.
-                    place = spread == GradientSpread.Pad ? place : GetPlaceInGradient(place, spread);
-                    colors = GetColorsOfStops(stops, place, out isChanging);
-                    colors.Keep(hasColor);
-                    isChanging &= hasColor;
+                    share = GetShare(place, Vector128.Create(first.Start, second.Start, third.Start, fourth.Start),
+                        Vector128.Create(first.Scale, second.Scale, third.Scale, fourth.Scale));
+                    colors = PixelColors.FromPixels(first.GetColor(place[0], isClipped), second.GetColor(place[1], isClipped), third.GetColor(place[2], isClipped),
+                        fourth.GetColor(place[3], isClipped));
                 }
-                colors.Store(ref pixels, (nuint)(column * ColumnLength + row));
-                isChanging.StoreUnsafe(ref masks, (nuint)(column * TileSize + row));
+                (colors * Vector128.Create(opacity)).Store(ref pixels, (nuint)(column * ColumnLength + row));
+                IsChanging(share).StoreUnsafe(ref firstOfFour);
+            }
+        }
+    }
+
+    // How far places are in their piece, from 0 to 1. NaN becomes 0.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> GetShare(Vector128<float> place, Vector128<float> start, Vector128<float> scale)
+    {
+        var share = (place - start) * scale;
+        return Vector128.MinNative(share & Vector128.GreaterThan(share, Vector128<float>.Zero), Vector128<float>.One);
+    }
+
+    // At the start and the end of a piece, the color does not change any more, or another piece begins.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> IsChanging(Vector128<float> share)
+        => Vector128.GreaterThan(share, Vector128<float>.Zero) & Vector128.LessThan(share, Vector128<float>.One);
+
+    // GradientPiece.GetColor for four pixels
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static PixelColors GetColors(in GradientPiece piece, Vector128<float> share, bool isClipped)
+    {
+        var alpha = share * piece.Color1.W + Vector128.Create(piece.Color0.W);
+        var red = ((share * piece.Color3.X + Vector128.Create(piece.Color2.X)) * share + Vector128.Create(piece.Color1.X)) * share + Vector128.Create(piece.Color0.X);
+        var green = ((share * piece.Color3.Y + Vector128.Create(piece.Color2.Y)) * share + Vector128.Create(piece.Color1.Y)) * share + Vector128.Create(piece.Color0.Y);
+        var blue = ((share * piece.Color3.Z + Vector128.Create(piece.Color2.Z)) * share + Vector128.Create(piece.Color1.Z)) * share + Vector128.Create(piece.Color0.Z);
+        if (isClipped)
+        {
+            var zero = Vector128<float>.Zero;
+            red = Vector128.MinNative(Vector128.MaxNative(red, zero), alpha);
+            green = Vector128.MinNative(Vector128.MaxNative(green, zero), alpha);
+            blue = Vector128.MinNative(Vector128.MaxNative(blue, zero), alpha);
+        }
+        return new(red, green, blue, alpha);
+    }
+
+    // The pixels whose bits are not set become transparent, and do not change.
+    private static void Keep(Span<float> cell, Span<float> changes, TileBox box, ReadOnlySpan<float> masks)
+    {
+        ref var pixels = ref MemoryMarshal.GetReference(cell);
+        ref var firstChange = ref MemoryMarshal.GetReference(changes);
+        ref var firstMask = ref MemoryMarshal.GetReference(masks);
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+            {
+                var (i, j) = ((nuint)(column * ColumnLength + row), (nuint)(column * TileSize + row));
+                var mask = Vector128.LoadUnsafe(ref firstMask, j);
+                var colors = PixelColors.Load(ref pixels, i);
+                colors.Keep(mask);
+                colors.Store(ref pixels, i);
+                (Vector128.LoadUnsafe(ref firstChange, j) & mask).StoreUnsafe(ref firstChange, j);
             }
         }
     }
@@ -160,6 +272,18 @@ internal static class GradientKernels
         return Vector128.MinNative(place, Vector128<float>.One);
     }
 
+    // The distance from the center. The square of a larger number could be infinite.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> GetDistance(Vector128<float> x, Vector128<float> y)
+    {
+        (x, y) = (LimitPosition(x), LimitPosition(y));
+        return Vector128.Sqrt(x * x + y * y);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> LimitPosition(Vector128<float> position)
+        => Vector128.MinNative(Vector128.MaxNative(position, Vector128.Create(-1e15f)), Vector128.Create(1e15f));
+
     // The place between two circles, and whether there is one. The start is at (0, 0), and the end on the axis of x. A circle at the place t has its
     // center at t * way and the radius r(t) = radius + t * growth, and the pixel is on it if (x - t * way)^2 + y^2 = r(t)^2. That is
     // factor * t^2 - 2 * middle * t + rest = 0. The larger t with a radius that is not negative wins, because its circle is drawn last.
@@ -167,9 +291,8 @@ internal static class GradientKernels
     private static Vector128<float> GetPlaceBetweenCircles(Vector128<float> x, Vector128<float> y, Vector4 circles, out Vector128<float> hasPlace)
     {
         float way = circles.X, growth = circles.Y, radius = circles.Z, factor = circles.W;
-        var (zero, limit) = (Vector128<float>.Zero, Vector128.Create(1e15f));
-        x = Vector128.MinNative(Vector128.MaxNative(x, -limit), limit);
-        y = Vector128.MinNative(Vector128.MaxNative(y, -limit), limit);
+        var zero = Vector128<float>.Zero;
+        (x, y) = (LimitPosition(x), LimitPosition(y));
         var middle = x * way + Vector128.Create(radius * growth);
         var rest = x * x + y * y - Vector128.Create(radius * radius);
         var discriminant = x * growth + Vector128.Create(way * radius);
@@ -198,93 +321,14 @@ internal static class GradientKernels
         return place;
     }
 
-    // The colors at places that already repeat, and whether they change there.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static PixelColors GetColorsOfStops(ReadOnlySpan<GpuGradientStop> stops, Vector128<float> place, out Vector128<float> isChanging)
-    {
-        // The first stop behind each place
-        Vector128<int> next;
-        if (stops.Length <= MaxComparedStops)
-        {
-            next = Vector128.Create(stops.Length);
-            foreach (ref readonly var stop in stops)
-            {
-                next += Vector128.GreaterThan(Vector128.Create(stop.Offset), place).AsInt32();
-            }
-        }
-        else
-        {
-            next = Vector128.Create(FindNext(stops, place[0]), FindNext(stops, place[1]), FindNext(stops, place[2]), FindNext(stops, place[3]));
-        }
-
-        var index = next.ToScalar();
-        if (next != Vector128.Create(index))
-        {
-            return GetColorsOfDifferentStops(stops, place, next, out isChanging);
-        }
-        if (index == 0 || index == stops.Length)
-        {
-            isChanging = default;
-            return new(stops[index == 0 ? 0 : index - 1].Color);
-        }
-        ref readonly var from = ref stops[index - 1];
-        ref readonly var to = ref stops[index];
-        isChanging = from.Color != to.Color ? Vector128<float>.AllBitsSet : default;
-        return PixelColors.Mix(new(from.Color), new(to.Color), (place - Vector128.Create(from.Offset)) / Vector128.Create(to.Offset - from.Offset));
-    }
-
-    private static int FindNext(ReadOnlySpan<GpuGradientStop> stops, float place)
-    {
-        int low = 0, high = stops.Length;
-        while (low < high)
-        {
-            var middle = (low + high) >> 1;
-            if (stops[middle].Offset > place)
-            {
-                high = middle;
-            }
-            else
-            {
-                low = middle + 1;
-            }
-        }
-        return low;
-    }
-
-    // The same math as for equal stops.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static PixelColors GetColorsOfDifferentStops(ReadOnlySpan<GpuGradientStop> stops, Vector128<float> place, Vector128<int> next, out Vector128<float> isChanging)
-    {
-        PixelColors from = default, to = default;
-        Vector128<float> start = default, length = default;
-        Vector128<int> changes = default;
-        for (var i = 0; i < Vector128<float>.Count; i++)
-        {
-            var index = next[i];
-            ref readonly var first = ref stops[Math.Max(index - 1, 0)];
-            ref readonly var second = ref stops[Math.Min(index, stops.Length - 1)];
-            from.Set(i, first.Color);
-            to.Set(i, second.Color);
-            changes = changes.WithElement(i, first.Color != second.Color ? -1 : 0);
-
-            // Before the first stop and behind the last one, both are the same.
-            var isBetween = index > 0 && index < stops.Length;
-            start = start.WithElement(i, isBetween ? first.Offset : place[i]);
-            length = length.WithElement(i, isBetween ? second.Offset - first.Offset : 1);
-        }
-        isChanging = changes.AsSingle();
-        return PixelColors.Mix(from, to, (place - start) / length);
-    }
-
-    /// <summary>Turns colors in some space into what the target gets.</summary>
+    /// <summary>Turns colors in linear light into what the target gets.</summary>
     /// <param name="cell">The colors, multiplied by their alpha.</param>
     /// <param name="box">The pixels that are needed. Up to three rows above and below them change too.</param>
-    /// <param name="space">The space of the colors.</param>
     /// <param name="target">What the target gets. A pattern against bands is not added here.</param>
-    public static void ToTarget(Span<float> cell, TileBox box, GpuPaintSpace space, GpuPaintTarget target)
+    public static void ToTarget(Span<float> cell, TileBox box, GpuPaintTarget target)
     {
         bool isEncoded = (target & GpuPaintTarget.Encoded) != 0, isClipped = (target & GpuPaintTarget.Clipped) != 0;
-        if (space == (isEncoded ? GpuPaintSpace.Srgb : GpuPaintSpace.Linear) && !isClipped)
+        if (!isEncoded && !isClipped)
         {
             return;
         }
@@ -297,25 +341,9 @@ internal static class GradientKernels
                 var colors = PixelColors.Load(ref pixels, i);
                 var alpha = colors.Alpha;
                 Vector128<float> red = colors.Red / alpha, green = colors.Green / alpha, blue = colors.Blue / alpha;
-                if (space == GpuPaintSpace.Oklab)
-                {
-                    var longCone = red + green * 0.39633778f + blue * 0.21580376f;
-                    var mediumCone = red - green * 0.10556135f - blue * 0.06385417f;
-                    var shortCone = red - green * 0.08948418f - blue * 1.2914855f;
-                    longCone = longCone * longCone * longCone;
-                    mediumCone = mediumCone * mediumCone * mediumCone;
-                    shortCone = shortCone * shortCone * shortCone;
-                    red = longCone * 4.0767416f - mediumCone * 3.3077116f + shortCone * 0.23096990f;
-                    green = mediumCone * 2.6097574f - longCone * 1.2684380f - shortCone * 0.34131938f;
-                    blue = shortCone * 1.7076147f - longCone * 0.0041960761f - mediumCone * 0.70341861f;
-                }
-                if (isEncoded && space != GpuPaintSpace.Srgb)
+                if (isEncoded)
                 {
                     (red, green, blue) = (VectorMath.EncodeSrgb(red), VectorMath.EncodeSrgb(green), VectorMath.EncodeSrgb(blue));
-                }
-                else if (!isEncoded && space == GpuPaintSpace.Srgb)
-                {
-                    (red, green, blue) = (VectorMath.DecodeSrgb(red), VectorMath.DecodeSrgb(green), VectorMath.DecodeSrgb(blue));
                 }
                 if (isClipped)
                 {
@@ -395,9 +423,9 @@ internal static class GradientKernels
         Vector128<float> red = pattern, green = pattern, blue = pattern, alpha = default;
         if ((target & GpuPaintTarget.Encoded) == 0)
         {
-            var largest = Vector128.Max(Vector128.Max(colors.Red, colors.Green), colors.Blue);
+            var largest = Vector128.MaxNative(Vector128.MaxNative(colors.Red, colors.Green), colors.Blue);
             (red, green, blue, alpha) = (GetStep(colors.Red), GetStep(colors.Green), GetStep(colors.Blue), GetStep(largest + (one - colors.Alpha)));
-            alpha = pattern * (alpha - Vector128.Max(Vector128.Max(red, green), blue));
+            alpha = pattern * (alpha - Vector128.MaxNative(Vector128.MaxNative(red, green), blue));
             (red, green, blue) = (pattern * red, pattern * green, pattern * blue);
         }
         (red, green, blue) = (colors.Red + red, colors.Green + green, colors.Blue + blue);
@@ -405,10 +433,9 @@ internal static class GradientKernels
         return new(Clamp(red), Clamp(green), Clamp(blue), Clamp(one - below));
     }
 
-    // How much light a step of the target is: the derivative of the curve of sRGB. Below the limit of the power, it is the one of the line.
+    // How much light a step of the target is. The mix of a mode can be a little less than 0.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetStep(Vector128<float> light)
-        => Vector128.Max(VectorMath.Pow(Vector128.MaxNative(light, Vector128.Create(0.0001f)), 0.58333333f) * 2.275f, Vector128.Create(1 / 12.92f));
+    private static Vector128<float> GetStep(Vector128<float> light) => GradientPieces.GetStep(Vector128.MaxNative(light, Vector128<float>.Zero));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Clamp(Vector128<float> value)

@@ -91,7 +91,7 @@ internal sealed class GradientPieces
     private const float MaxError = 0.7f / (8 * 1023);
 
     private readonly GradientPiece[] _pieces;
-    private readonly int[] _table = [];
+    private readonly float[] _table = [];
 
     /// <summary>Computes the pieces of a gradient.</summary>
     /// <param name="gradient">The gradient. Its <see cref="Gradient.Spread"/> and its geometry do not matter.</param>
@@ -120,7 +120,7 @@ internal sealed class GradientPieces
 
         if (_pieces.Length > MaxCompared)
         {
-            _table = new int[Cells + 1];
+            _table = new float[Cells + 1];
             for (int cell = 0, piece = 0; cell <= Cells; cell++)
             {
                 while (piece + 1 < _pieces.Length && _pieces[piece + 1].Start <= (float)cell / Cells)
@@ -141,12 +141,12 @@ internal sealed class GradientPieces
     /// Gets the piece at the start of each of the <see cref="Cells"/>, and the one at the end. A place in a cell has a piece between its number and the next
     /// one. The table is empty if there are few pieces.
     /// </summary>
-    public ReadOnlySpan<int> Table => _table;
+    public ReadOnlySpan<float> Table => _table;
 
     /// <summary>Gets how many places the pieces need among the stops of a frame.</summary>
-    public int RecordCount => RecordsBeforePieces + _pieces.Length * (Unsafe.SizeOf<GradientPiece>() / Unsafe.SizeOf<GpuGradientStop>());
+    public int RecordCount => GetRecordsBeforePieces(_pieces.Length) + _pieces.Length * (Unsafe.SizeOf<GradientPiece>() / Unsafe.SizeOf<GpuGradientStop>());
 
-    private int RecordsBeforePieces => _table.Length > 0 ? RecordsOfTable : _pieces.Length > 1 ? 1 : 0;
+    private static int GetRecordsBeforePieces(int count) => count > MaxCompared ? RecordsOfTable : count > 1 ? 1 : 0;
 
     /// <summary>
     /// Writes the pieces as a shader reads them, among the stops of the frame. Before several pieces is what finds one: the starts of the ones after the first,
@@ -155,7 +155,8 @@ internal sealed class GradientPieces
     /// <param name="records">Gets them, with <see cref="RecordCount"/> elements.</param>
     public void WriteRecords(Span<GpuGradientStop> records)
     {
-        var numbers = MemoryMarshal.Cast<GpuGradientStop, float>(records[..RecordsBeforePieces]);
+        var before = GetRecordsBeforePieces(_pieces.Length);
+        var numbers = MemoryMarshal.Cast<GpuGradientStop, float>(records[..before]);
         if (_table.Length > 0)
         {
             for (var i = 0; i < numbers.Length; i++)
@@ -170,7 +171,17 @@ internal sealed class GradientPieces
                 numbers[i] = i + 1 < _pieces.Length ? _pieces[i + 1].Start : float.PositiveInfinity;
             }
         }
-        _pieces.CopyTo(MemoryMarshal.Cast<GpuGradientStop, GradientPiece>(records[RecordsBeforePieces..]));
+        _pieces.CopyTo(MemoryMarshal.Cast<GpuGradientStop, GradientPiece>(records[before..]));
+    }
+
+    /// <summary>Reads what <see cref="WriteRecords"/> has written.</summary>
+    /// <param name="records">The stops of the frame, from the first record on.</param>
+    /// <param name="count">The number of pieces.</param>
+    public static GradientRecords ReadRecords(ReadOnlySpan<GpuGradientStop> records, int count)
+    {
+        var before = GetRecordsBeforePieces(count);
+        var table = count > MaxCompared ? MemoryMarshal.Cast<GpuGradientStop, float>(records[..before]) : default;
+        return new(table, MemoryMarshal.Cast<GpuGradientStop, GradientPiece>(records[before..])[..count]);
     }
 
     /// <summary>
@@ -191,30 +202,8 @@ internal sealed class GradientPieces
     internal static Vector128<float> GetStep(Vector128<float> light)
         => Vector128.Max(Vector128.Sqrt(light) * 1.7308f + light * 0.6061f - Vector128.Create(0.0214f), Vector128.Create(1 / 12.92f));
 
-    /// <summary>Gets the index of the piece for a place: the last one that begins there or before, or else the first one.</summary>
-    /// <param name="place">The place. NaN is before the start.</param>
-    public int Find(float place)
-    {
-        var (low, high) = (0, _pieces.Length - 1);
-        if (_table.Length > 0)
-        {
-            var cell = place >= 0 ? (int)Math.Min(place * Cells, Cells - 1) : -1;
-            (low, high) = cell < 0 ? (0, 0) : (_table[cell], _table[cell + 1]);
-        }
-        while (low < high)
-        {
-            var middle = (low + high + 1) >> 1;
-            if (_pieces[middle].Start <= place)
-            {
-                low = middle;
-            }
-            else
-            {
-                high = middle - 1;
-            }
-        }
-        return low;
-    }
+    /// <inheritdoc cref="GradientRecords.Find"/>
+    public int Find(float place) => new GradientRecords(_table, _pieces).Find(place);
 
     // Colors of a gradient for four places
     private struct Colors(Vector128<float> red, Vector128<float> green, Vector128<float> blue)
@@ -385,5 +374,41 @@ internal sealed class GradientPieces
 
             Vector128<float> Mix(float first, float last) => (Vector128<float>.One - shares) * first + shares * last;
         }
+    }
+}
+
+/// <summary>The pieces of a gradient, as a renderer without a GPU reads them from the stops of a frame.</summary>
+/// <param name="table">The <see cref="GradientPieces.Table"/>, or nothing.</param>
+/// <param name="pieces">The pieces in their order.</param>
+internal readonly ref struct GradientRecords(ReadOnlySpan<float> table, ReadOnlySpan<GradientPiece> pieces)
+{
+    private readonly ReadOnlySpan<float> _table = table;
+
+    /// <summary>The pieces in their order. There is at least one.</summary>
+    public readonly ReadOnlySpan<GradientPiece> Pieces = pieces;
+
+    /// <summary>Gets the index of the piece for a place: the last one that begins there or before, or else the first one.</summary>
+    /// <param name="place">The place. NaN is before the start.</param>
+    public int Find(float place)
+    {
+        var (low, high) = (0, Pieces.Length - 1);
+        if (_table.Length > 0)
+        {
+            var cell = place >= 0 ? (int)Math.Min(place * GradientPieces.Cells, GradientPieces.Cells - 1) : -1;
+            (low, high) = cell < 0 ? (0, 0) : ((int)_table[cell], (int)_table[cell + 1]);
+        }
+        while (low < high)
+        {
+            var middle = (low + high + 1) >> 1;
+            if (Pieces[middle].Start <= place)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+        return low;
     }
 }

@@ -69,7 +69,7 @@ internal sealed class ImageSampler
             pixels[(box.LastRow + 1)..((box.LastRow | 3) + 1)].Clear();
         }
         TileBlendKernels.WriteColumns(_colors, box, cell);
-        GradientKernels.ToTarget(cell, box, GpuPaintSpace.Linear, target);
+        GradientKernels.ToTarget(cell, box, target);
         if (opacity != 1)
         {
             GradientKernels.Multiply(cell, box, opacity);

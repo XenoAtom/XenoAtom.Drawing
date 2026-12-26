@@ -10,22 +10,19 @@ namespace XenoAtom.Drawing;
 /// <summary>What makes the colors of a paint. The shaders have the same numbers.</summary>
 internal enum GpuPaintKind
 {
-    /// <summary>A linear gradient from <see cref="GpuPaint.Start"/> to <see cref="GpuPaint.End"/>. Only the renderer without a GPU has it.</summary>
-    LinearGradient = 0,
-
-    /// <summary>A linear gradient with stops.</summary>
+    /// <summary>A linear gradient.</summary>
     LinearStops = 1,
 
     /// <summary>
-    /// A gradient between two circles with the same center, with stops. The place is the distance from it, multiplied by the first number of
-    /// <see cref="GpuPaint.Start"/>, and the second one. The renderer without a GPU has <see cref="RadialStops"/> instead.
+    /// A gradient between two circles with the same center. The place is the distance from it, multiplied by the first number of
+    /// <see cref="GpuPaint.Start"/>, and the second one.
     /// </summary>
     CircleStops = 2,
 
-    /// <summary>A gradient between any two circles, with stops.</summary>
+    /// <summary>A gradient between any two circles.</summary>
     RadialStops = 3,
 
-    /// <summary>A gradient around a point, with stops.</summary>
+    /// <summary>A gradient around a point.</summary>
     SweepStops = 4,
 
     /// <summary>
@@ -55,14 +52,6 @@ internal enum GpuPaintKind
 
     /// <summary>A <see cref="GpuFilter"/>: a finished layer whose colors change on their way to the target.</summary>
     FilteredLayer = 131,
-}
-
-/// <summary>The space of the numbers of a paint. The shaders have the same numbers.</summary>
-internal enum GpuPaintSpace : uint
-{
-    Linear = 0,
-    Srgb = 1,
-    Oklab = 2,
 }
 
 /// <summary>What the numbers of the target are. The shaders have the same flags.</summary>
@@ -99,30 +88,28 @@ internal struct GpuPaint
     public Vector2 Offset;
 
     /// <summary>
-    /// The <see cref="GpuPaintKind"/> (8 bits), the <see cref="GradientSpread"/> (4), the <see cref="GpuPaintSpace"/> (4) and the
-    /// <see cref="GpuPaintTarget"/>.
+    /// The <see cref="GpuPaintKind"/> (8 bits), the <see cref="GradientSpread"/> (4), and the <see cref="GpuPaintTarget"/> from bit 16 on.
     /// </summary>
     public uint Flags;
 
     /// <summary>
-    /// The index of the first <see cref="GpuGradientStop"/>, for a kind with stops, or of what <see cref="GradientPieces.WriteRecords"/> has written. For an
-    /// image in nine parts, the index of the first part among the paints.
+    /// The index of the first <see cref="GpuGradientStop"/>. For a gradient, it is where <see cref="GradientPieces.WriteRecords"/> has written. For an image
+    /// in nine parts, the index of the first part among the paints.
     /// </summary>
     public uint FirstStop;
 
-    /// <summary>The first color in its space, multiplied by its alpha. For a kind with stops, the numbers of its geometry.</summary>
+    /// <summary>The numbers of the geometry of a gradient. Other kinds say what they have here.</summary>
     public Vector4 Start;
 
-    /// <summary>The last color. For a kind with stops, their number, or the one of the pieces. It is at least 1.</summary>
+    /// <summary>For a gradient, the number of its pieces, at least 1.</summary>
     public Vector4 End;
 
-    public static uint CreateFlags(GpuPaintKind kind, GradientSpread spread, GpuPaintSpace space, GpuPaintTarget target)
-        => (uint)kind | ((uint)spread << 8) | ((uint)space << 12) | ((uint)target << 16);
+    public static uint CreateFlags(GpuPaintKind kind, GradientSpread spread, GpuPaintTarget target) => (uint)kind | ((uint)spread << 8) | ((uint)target << 16);
 }
 
-/// <summary>A color at a place of a gradient.</summary>
-/// <param name="color">The color in the space of its paint, multiplied by its alpha.</param>
-/// <param name="offset">The place.</param>
+/// <summary>Numbers that a paint needs beside its own: four of a shadow or a filter, or a part of the <see cref="GradientPieces"/> of a gradient.</summary>
+/// <param name="color">The numbers of a shadow or a filter.</param>
+/// <param name="offset">Another one.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuGradientStop(Vector4 color, float offset)
 {

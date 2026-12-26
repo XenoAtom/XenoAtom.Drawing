@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -52,13 +53,13 @@ internal struct PixelColors(Vector128<float> red, Vector128<float> green, Vector
         => new(Vector128.ConditionalSelect(condition, left.Red, right.Red), Vector128.ConditionalSelect(condition, left.Green, right.Green),
             Vector128.ConditionalSelect(condition, left.Blue, right.Blue), Vector128.ConditionalSelect(condition, left.Alpha, right.Alpha));
 
-    /// <summary>Changes one of the pixels.</summary>
-    public void Set(int index, Vector4 color)
+    /// <summary>Gets the colors of four pixels, each with its red, green, blue and alpha.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PixelColors FromPixels(Vector4 first, Vector4 second, Vector4 third, Vector4 fourth)
     {
-        Red = Red.WithElement(index, color.X);
-        Green = Green.WithElement(index, color.Y);
-        Blue = Blue.WithElement(index, color.Z);
-        Alpha = Alpha.WithElement(index, color.W);
+        var (red, green, blue, alpha) = (first.AsVector128(), second.AsVector128(), third.AsVector128(), fourth.AsVector128());
+        Vector128Helper.Transpose(ref red, ref green, ref blue, ref alpha);
+        return new(red, green, blue, alpha);
     }
 
     /// <summary>Gives the pixels whose bits are not set only zeros.</summary>
