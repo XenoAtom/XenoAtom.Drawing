@@ -11,7 +11,7 @@ public readonly struct LayerOptions
 
     /// <summary>
     /// Gets what the alpha of the finished layer is multiplied with, from 0 to 1. The default is 1, and more counts as 1. With 0 or <c>NaN</c>,
-    /// nothing of the layer is drawn.
+    /// the layer is empty. Modes that change pixels where the layer is empty still apply.
     /// </summary>
     public float Opacity
     {

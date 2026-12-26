@@ -11,7 +11,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `clipRect`, `clipRRect`, `clipPath` | `Clip`, and `ClipOut` for `SkClipOp::kDifference`. A clip ends with its `using` |
 | `saveLayer` | `Layer` with `LayerOptions`, see [Layers](layers.md) |
 | `saveLayer` with a backdrop | `DrawBackdrop`, see [Frosted glass](effects.md#frosted-glass) |
-| `SkBlendMode` | `LayerOptions.BlendMode`. A layer with a single shape needs no texture of its own |
+| `SkBlendMode` | `LayerOptions.BlendMode`. The GPU mostly draws a single shape [without a layer](layers.md#what-a-layer-costs) |
 | `SkPaint` | `Paint`: a color, a gradient or an image. The stroke is a value of its own, `Stroke` |
 | `SkGradientShader` | `LinearGradient`, `RadialGradient` for one or two circles, and `SweepGradient`, see [Paints](paints.md) |
 | `SkTileMode` | `GradientSpread` for gradients, and `ImageTile` for images |
