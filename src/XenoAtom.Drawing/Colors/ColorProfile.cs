@@ -146,6 +146,9 @@ public sealed class ColorProfile
     /// <summary>Creates a profile that has tables.</summary>
     internal static ColorProfile Create(string name, IccTables tables) => new(name, [], null, tables);
 
+    /// <summary>Gets whether it only differs from sRGB by a curve, which is the same for red, green and blue.</summary>
+    internal bool HasOnlyOneCurve => Tables is null && ToSrgb is null && _curves.Length == 3 && _curves[0] == _curves[1] && _curves[0] == _curves[2];
+
     /// <summary>Gets the curve of a channel, if the profile has no tables. All channels of a profile for gray have the same.</summary>
     internal ToneCurve GetCurve(int channel) => _curves[_curves.Length == 1 ? 0 : channel];
 
