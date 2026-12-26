@@ -816,16 +816,15 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
-    public void WiderLayer_RevealsTheSideOfASlantedShadow()
+    public void WiderLayer_DoesNotChangeItsSlantedShadow()
     {
         var before = Record(false);
         var after = Record(true);
         foreach (var area in new[] { GetArea(before, after, default), GetArea(after, before, default) })
         {
-            // The layer used to cut the shadow at x = 99. A pixel of the target is 51 units wide in the space of the shadow.
+            // The shadow ends at its own bounds, so there is nothing beside them that a wider layer could show.
             Assert.AreEqual(1, area.Count);
-            Assert.IsTrue(area[0].Contains(new Rect32(20, 50, 100, 53)), $"{area}");
-            Assert.IsFalse(area.IsEverything);
+            Assert.IsTrue(new Rect32(18, 98, 32, 112).Contains(area[0]), $"{area}");
         }
 
         static Picture Record(bool wider)
