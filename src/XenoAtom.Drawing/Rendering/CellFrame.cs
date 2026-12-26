@@ -423,7 +423,7 @@ internal sealed partial class CellFrame
         }
     }
 
-    // The pixels of a shape or its stroke that can be seen through a clip. Empty if none of them is in the view.
+    // The pixels of a shape or its stroke, also the ones that its clip hides. Empty if none can be seen in the view.
     private Rect32 GetPixels(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, int clip)
     {
         bounds = stroke is null ? transform.TransformBounds(bounds) : PathTiler.GetStrokeBounds(bounds, stroke.GetValueOrDefault(), transform);
@@ -431,9 +431,12 @@ internal sealed partial class CellFrame
         {
             return Rect32.Empty;
         }
-        var pixels = Rect32.Intersect(bounds.RoundOut(), Clips[clip].Pixels);
-        return pixels.IntersectsWith(_view) ? pixels : Rect32.Empty;
+        var pixels = bounds.RoundOut();
+        return IsVisible(pixels, clip) ? pixels : Rect32.Empty;
     }
+
+    // Whether a clip shows some of the pixels in the view.
+    private bool IsVisible(Rect32 pixels, int clip) => Rect32.Intersect(pixels, Clips[clip].Pixels).IntersectsWith(_view);
 
     // A rectangle whose sides are horizontal and vertical, of any size.
     private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
@@ -452,12 +455,11 @@ internal sealed partial class CellFrame
         {
             return;
         }
-        var pixels = Rect32.Intersect(rect.RoundOut(), Clips[clip].Pixels);
-        if (!pixels.IntersectsWith(_view))
+        var pixels = rect.RoundOut();
+        if (IsVisible(pixels, clip))
         {
-            return;
+            AddItem(content, command, CellItemKind.Rect, AddRect(rect), pixels, transform, clip);
         }
-        AddItem(content, command, CellItemKind.Rect, AddRect(rect), pixels, transform, clip);
     }
 
     // Cuts a rectangle by its clip if this is a rectangle too. Then it needs no clip any more.
@@ -484,15 +486,14 @@ internal sealed partial class CellFrame
     {
         var shape = _isSeamless ? CellSamples.GetLarger(formula.Shape) : formula.Shape;
         clip = LeaveClipOfSameShape(shape, clip);
-        var pixels = Rect32.Intersect(CellShape.GetPixels(formula), Clips[clip].Pixels);
-        if (pixels.IntersectsWith(_view))
+        var pixels = CellShape.GetPixels(formula);
+        if (IsVisible(pixels, clip))
         {
             Shapes.Add(new(shape));
             AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels, transform, clip);
         }
     }
 
-    // The pixels are the ones that can be seen through the clip, also outside of the view.
     private void AddItem(in PictureContent content, in PictureCommand command, CellItemKind kind, int index, Rect32 pixels, in Matrix3x2F64 transform, int clip)
     {
         AddItem(CreateItem(content, command, transform), kind, index, pixels, clip);
@@ -507,15 +508,19 @@ internal sealed partial class CellFrame
         IsOpaque = content.IsOpaque(command),
     };
 
+    // Adds an item. The pixels are all that it can draw, also outside of its clip and of the view, unless something else has cut it already.
     private void AddItem(CellItem item, CellItemKind kind, int index, Rect32 pixels, int clip)
     {
-        // In most lists that scroll, the clip only cuts the first and the last lines. If the view decided this, the last bit of a pixel would depend
-        // on how a frame is divided. An item that is only for cut cells needs its clip to find them.
-        if (!item.IsOnlyCut && Clips.UnsafeGetRefAt(clip).Solid.Contains(pixels))
+        // In most lists that scroll, the clip only cuts the first and the last lines. An item that reaches out of its clip needs it, also if the clip ends
+        // with whole pixels, because its cells do not. If the view decided this, the last bit of a pixel would depend on how a frame is divided. An item
+        // that is only for cut cells needs its clip to find them.
+        ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
+        var isInClip = state.Solid.Contains(Rect32.Intersect(pixels, Clips.UnsafeGetRefAt(Everything).Pixels));
+        pixels = Rect32.Intersect(Rect32.Intersect(pixels, state.Pixels), _view);
+        if (isInClip && !item.IsOnlyCut)
         {
             clip = Everything;
         }
-        pixels = Rect32.Intersect(pixels, _view);
         Bounds = Rect32.Union(Bounds, pixels);
         (item.Kind, item.Index, item.Pixels, item.Clip) = (kind, index, pixels, clip);
         Items.Add(item);
