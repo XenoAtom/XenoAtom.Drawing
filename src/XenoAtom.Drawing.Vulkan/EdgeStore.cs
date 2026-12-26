@@ -33,6 +33,7 @@ internal sealed class EdgeStore : IDisposable
     private readonly List<Page> _freePages = [];
     private readonly int _minCapacity;
     private Page _page;
+    private int _framesSinceReplace;
 
     /// <summary>Creates the buffer.</summary>
     /// <param name="device">The device.</param>
@@ -57,6 +58,25 @@ internal sealed class EdgeStore : IDisposable
 
     /// <summary>Gets how many edges fit into it.</summary>
     public int Capacity => _page.Capacity;
+
+    /// <summary>
+    /// Says that a frame begins. Some time after a change, the buffers from before it go if they are much larger. The others stay for the next change.
+    /// </summary>
+    public void BeginFrame()
+    {
+        if (_freePages.Count == 0 || ++_framesSinceReplace != ListUse.FrameCount)
+        {
+            return;
+        }
+        for (var i = _freePages.Count - 1; i >= 0; i--)
+        {
+            if (_freePages[i].Capacity / ListUse.MaxTimesTooLarge > _page.Capacity)
+            {
+                _freePages[i].Buffer.Dispose();
+                _freePages.RemoveAt(i);
+            }
+        }
+    }
 
     /// <summary>Changes to another buffer.</summary>
     /// <param name="count">How many edges must fit into it.</param>
@@ -95,6 +115,7 @@ internal sealed class EdgeStore : IDisposable
 
         _freePages.Add(_page);
         _page = page;
+        _framesSinceReplace = 0;
     }
 
     /// <summary>Writes edges to a place that nothing has used yet.</summary>
@@ -108,12 +129,17 @@ internal sealed class EdgeStore : IDisposable
     {
         // A recording that is still in use keeps what it needs.
         _page.Buffer.Dispose();
+        DisposeFreePages();
+        _commands.Dispose();
+    }
+
+    private void DisposeFreePages()
+    {
         foreach (var page in _freePages)
         {
             page.Buffer.Dispose();
         }
         _freePages.Clear();
-        _commands.Dispose();
     }
 
     private Page TakePage(int capacity)

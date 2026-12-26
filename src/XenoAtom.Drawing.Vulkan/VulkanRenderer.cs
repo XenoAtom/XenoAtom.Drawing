@@ -41,7 +41,8 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly GraphicsDevice _device;
     private readonly OwnedObjects _objects = new(); // All that the constructor creates
     private readonly TileCache _cache = new(new TileBatch());
-    private readonly FrameBuilder _frame;
+    private FrameBuilder _frame;
+    private ListUse _listUse;
     private readonly EdgeStore _edges;
     private readonly AtlasStore? _atlas;
     private readonly Texture _noAtlas;
@@ -70,6 +71,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private PipelineSet<Pipelines>? _seamlessPipelines;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
+    private readonly uint _maxBufferSize;
     private readonly int _maxEdges;
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
@@ -90,8 +92,8 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
-        var maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
-        _maxEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
+        _maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
+        _maxEdges = (int)(_maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
         _minAtlasCapacity = minAtlasCapacity;
         try
         {
@@ -102,7 +104,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _images = new((int)device.Adapter.Limits.MaxTextureSize);
             _imageStore = _objects.Add(new ImageStore(device));
             _imageArray = _objects.Add(new ImageArray(device, _noAtlas, maxTextures));
-            _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures, device);
+            _frame = new(_cache, _maxBufferSize, _images, _imageArray.MaxTextures, device);
             _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
             _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
             _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
@@ -346,6 +348,12 @@ public sealed partial class VulkanRenderer : IDisposable
 
         _targets.BeginFrame();
         _layerTargets.BeginFrame();
+        _edges.BeginFrame();
+        _atlas?.BeginFrame();
+        if (_listUse.EndFrame(_frame.ListSize))
+        {
+            _frame = CreateFrame();
+        }
         _frame.BeginFrame();
 
         // The working target always has a depth, because it makes a frame faster.
@@ -458,6 +466,9 @@ public sealed partial class VulkanRenderer : IDisposable
             }
         }
     }
+
+    // Another one, whose lists are empty.
+    private FrameBuilder CreateFrame() => new(_cache, _maxBufferSize, _images, _imageArray.MaxTextures, _device) { HasSecondColor = HasSecondColor, MinAreaPixels = MinAreaPixels };
 
     private void ThrowIfTargetIsAnImage(Framebuffer framebuffer)
     {

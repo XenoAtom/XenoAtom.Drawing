@@ -24,7 +24,7 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
 | Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |
 | | Prepared gradients | 1,024 | After 120 frames without use |
-| | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | With the renderer |
+| | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | In a `VulkanRenderer`, lists with more than 1 MB get smaller after 120 frames that needed less than a quarter of it. In a `BitmapRenderer`, with the renderer |
 | `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
 | | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use |
@@ -36,5 +36,5 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 | | A texture for targets that need a [conversion](vulkan.md#colors-and-formats) | 4 | After 120 frames without use |
 | | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
 
-The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB, until it is disposed.
+The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. Of the ones for tiles, those with more than four times the current size go after 120 frames. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB, until it is disposed.
 

@@ -35,6 +35,7 @@ internal sealed class AtlasStore : IDisposable
     private readonly Pipeline _pipeline;
     private readonly List<Page> _freePages = [];
     private Page _page;
+    private int _framesSinceReplace;
 
     public AtlasStore(GraphicsDevice device, int capacity)
     {
@@ -67,6 +68,25 @@ internal sealed class AtlasStore : IDisposable
     /// <summary>Gets the texture for the shaders.</summary>
     public Texture Texture => _page.Texture;
 
+    /// <summary>
+    /// Says that a frame begins. Some time after a change, the textures from before it go if they are much larger. The others stay for the next change.
+    /// </summary>
+    public void BeginFrame()
+    {
+        if (_freePages.Count == 0 || ++_framesSinceReplace != ListUse.FrameCount)
+        {
+            return;
+        }
+        for (var i = _freePages.Count - 1; i >= 0; i--)
+        {
+            if (_freePages[i].Capacity / ListUse.MaxTimesTooLarge > _page.Capacity)
+            {
+                _freePages[i].Texture.Dispose();
+                _freePages.RemoveAt(i);
+            }
+        }
+    }
+
     /// <summary>Changes to another texture, whose slots are all free.</summary>
     /// <param name="capacity">The number of slots.</param>
     public void Replace(int capacity)
@@ -89,6 +109,7 @@ internal sealed class AtlasStore : IDisposable
         next ??= new(_device, capacity);
         _freePages.Add(_page);
         _page = next;
+        _framesSinceReplace = 0;
     }
 
     /// <summary>Lets the GPU write tiles into their slots, before all commands that are submitted later.</summary>
@@ -124,12 +145,17 @@ internal sealed class AtlasStore : IDisposable
     public void Dispose()
     {
         _page.Texture.Dispose();
+        DisposeFreePages();
+        _objects.Dispose();
+    }
+
+    private void DisposeFreePages()
+    {
         foreach (var page in _freePages)
         {
             page.Texture.Dispose();
         }
         _freePages.Clear();
-        _objects.Dispose();
     }
 
     private sealed class Page(GraphicsDevice device, int capacity)

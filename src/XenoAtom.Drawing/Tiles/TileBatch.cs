@@ -49,7 +49,9 @@ internal sealed class TileBatch
     private const int MaxHelpers = 7;
 
     private readonly Worker[] _workers;
+    private readonly int _maxEdgesPerTile;
     private readonly int _costPerHelper;
+    private readonly bool _hasSharedGrid;
     private UnsafeList<Job> _jobs = new();
     private UnsafeList<Shape> _shapes = new();
 
@@ -84,8 +86,14 @@ internal sealed class TileBatch
         {
             _workers[i] = new(this, i, maxEdgesPerTile, hasSharedGrid);
         }
-        _costPerHelper = costPerHelper;
+        (_maxEdgesPerTile, _costPerHelper, _hasSharedGrid) = (maxEdgesPerTile, costPerHelper, hasSharedGrid);
     }
+
+    /// <summary>
+    /// Creates another batch that does the same, but has no memory yet. The lists of this one cannot become smaller: a thread that is late can still
+    /// have them.
+    /// </summary>
+    public TileBatch CreateAnother() => new(_maxEdgesPerTile, _workers.Length - 1, _costPerHelper, _hasSharedGrid);
 
     /// <summary>Gets the number of shapes.</summary>
     public int Count => _jobs.Count;

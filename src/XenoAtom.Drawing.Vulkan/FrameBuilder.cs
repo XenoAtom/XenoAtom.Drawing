@@ -57,6 +57,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     public UnsafeList<GpuClip> Clips = new();
     public UnsafeList<GpuShape> Shapes = new();
 
+    /// <summary>Gets how many bytes the last frame had in all lists, about. Those that are not counted have less than these.</summary>
+    public long ListSize => (long)Unsafe.SizeOf<GpuInstance>() * (Solids.Count + (long)Instances.Count) + (long)Unsafe.SizeOf<GpuDraw>() * Draws.Count
+        + (long)Unsafe.SizeOf<ClipState>() * _clips.Count + (long)Unsafe.SizeOf<GpuClip>() * Clips.Count + (long)Unsafe.SizeOf<GpuShape>() * Shapes.Count
+        + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Count + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count;
+
     /// <summary>The paints of the draws that are not one color.</summary>
     public readonly PaintTable Paints = new(maxBufferSize);
 

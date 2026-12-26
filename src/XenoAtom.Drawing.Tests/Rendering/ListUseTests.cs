@@ -1,0 +1,86 @@
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+/// <summary>Tests when <see cref="ListUse"/> wants new lists.</summary>
+[TestClass]
+public sealed class ListUseTests
+{
+    private const long Large = 100 * ListUse.LargeSize;
+
+    [TestMethod]
+    public void AHugeFrame_IsForgottenOnce()
+    {
+        // In the worst case, it is the first of the frames that are looked at together.
+        for (var before = 0; before < 2 * ListUse.FrameCount; before++)
+        {
+            var use = new ListUse();
+            Assert.AreEqual(0, CountChanges(ref use, before, _ => 1000));
+            Assert.IsFalse(use.EndFrame(Large));
+            Assert.AreEqual(1, CountChanges(ref use, 2 * ListUse.FrameCount, _ => 1000), $"After {before} frames");
+            Assert.AreEqual(0, CountChanges(ref use, 10 * ListUse.FrameCount, _ => 1000), $"After {before} frames");
+        }
+    }
+
+    [TestMethod]
+    public void AChangeInEachSecond_KeepsTheLists()
+    {
+        var use = new ListUse();
+        Assert.AreEqual(0, CountChanges(ref use, 10_000, frame => frame / 60 % 2 == 0 ? Large : 0));
+        Assert.AreEqual(0, CountChanges(ref use, 10_000, frame => frame % ListUse.FrameCount == 0 ? Large : 0));
+    }
+
+    [TestMethod]
+    [DataRow(Large, Large / 4, 0)]
+    [DataRow(Large, Large / 4 - 1, 1)]
+    [DataRow(ListUse.LargeSize, 0L, 1)]
+    [DataRow(ListUse.LargeSize - 1, 0L, 0)]
+    public void OnlyLargeListsWithMuchUnusedRoom_AreReplaced(long largest, long later, int expected)
+    {
+        var use = new ListUse();
+        Assert.AreEqual(0, CountChanges(ref use, ListUse.FrameCount, _ => largest));
+        Assert.AreEqual(expected, CountChanges(ref use, 10 * ListUse.FrameCount, _ => later));
+    }
+
+    [TestMethod]
+    public void AfterTheChange_OnlyTheNewListsCount()
+    {
+        // The lists get smaller in steps, as long as each step is worth it.
+        var use = new ListUse();
+        long[] sizes = [Large, Large / 10, Large / 90, Large / 1000];
+        int[] expected = [0, 1, 1, 1];
+        for (var i = 0; i < sizes.Length; i++)
+        {
+            Assert.AreEqual(expected[i], CountChanges(ref use, 5 * ListUse.FrameCount, _ => sizes[i]), $"Step {i}");
+        }
+    }
+
+    [TestMethod]
+    public void Shrink_KeepsTheItems()
+    {
+        var list = new UnsafeList<int>(1000);
+        for (var i = 0; i < 10; i++)
+        {
+            list.Add(i);
+        }
+        ListUse.Shrink(ref list);
+        CollectionAssert.AreEqual(Enumerable.Range(0, 10).ToArray(), list.AsSpan().ToArray());
+        Assert.IsLessThan(100, list.Capacity);
+
+        list.Clear();
+        ListUse.Shrink(ref list);
+        Assert.AreEqual(0, list.Count);
+        list.Add(5);
+        Assert.AreEqual(5, list[0]);
+    }
+
+    private static int CountChanges(ref ListUse use, int count, Func<int, long> getSize)
+    {
+        var result = 0;
+        for (var i = 0; i < count; i++)
+        {
+            result += use.EndFrame(getSize(i)) ? 1 : 0;
+        }
+        return result;
+    }
+}
