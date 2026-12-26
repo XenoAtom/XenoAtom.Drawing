@@ -182,7 +182,7 @@ internal sealed partial class CellFrame
     public CellFrame(CellLimits limits, CellShared shared)
     {
         (_limits, _shared) = (limits, shared);
-        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue));
+        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue), shared.Pieces);
         _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, shared.CostPerHelper, hasSharedGrid: true);
         _clipBatch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, shared.CostPerHelper, hasSharedGrid: true);
         Glyphs = new(limits.GlyphBytes, shared.Paintings, shared.CostPerHelper);

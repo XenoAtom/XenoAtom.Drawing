@@ -30,7 +30,8 @@ internal sealed partial class FrameBuilder
     private UnsafeList<ClipState> _lastClips = new();
     private UnsafeList<GpuShape> _lastShapes = new();
     private bool _hasLists;
-    private int _framesSinceLists;
+    private FrameClock _clock;
+    private FrameUse _lastUseOfLists; // The default value if they are free
 
     /// <summary>Gets the cells of the seamless passes: for each batch from the first one to the one before the end.</summary>
     public ReadOnlySpan<DrawRange> CellsOfBatches => _cellsOfBatches.AsSpan();
@@ -39,10 +40,14 @@ internal sealed partial class FrameBuilder
     public int ListsCount { get; private set; }
 
     /// <summary>Says that a frame begins, before it is built. The lists are freed when no frame has needed them for as long as a texture is kept.</summary>
-    public void BeginFrame()
+    /// <param name="extent">How much of its target it draws.</param>
+    public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        if (_framesSinceLists <= WorkingTargets.MaxAge && ++_framesSinceLists > WorkingTargets.MaxAge)
+        _clock.Begin(extent);
+        Paints.Pieces.BeginFrame(extent);
+        if (_lastUseOfLists != default && _clock.IsOld(_lastUseOfLists, WorkingTargets.MaxAge))
         {
+            _lastUseOfLists = default;
             Lists.Free();
             (_firstBatches, _cellsOfBatches, _passKey, _lastPassKey) = (new(), new(), new(), new());
             (_lastInstances, _lastDraws, _lastClips, _lastShapes, _hasLists) = (new(), new(), new(), new(), false);
@@ -59,7 +64,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        _framesSinceLists = 0;
+        _lastUseOfLists = _clock.Use(_lastUseOfLists);
         _passKey.Clear();
         _passKey.Add(Lists.MaxEntries);
         foreach (ref readonly var pass in Layers.Passes)

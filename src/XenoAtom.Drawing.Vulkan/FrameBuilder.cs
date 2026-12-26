@@ -65,7 +65,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     public bool IsEncoded { get; private set; }
 
     /// <summary>The paints of the draws that are not one color.</summary>
-    public readonly PaintTable Paints = new(maxBufferSize);
+    public readonly PaintTable Paints = new(maxBufferSize, new());
 
     /// <summary>Builds a frame.</summary>
     /// <param name="content">What to draw.</param>

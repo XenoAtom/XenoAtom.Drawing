@@ -56,6 +56,29 @@ public sealed class ListUseTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SmallAreas_KeepTheListsOfTheLastLargeFrame(bool isComplete)
+    {
+        // It needs the same again, however long the window has only drawn a caret.
+        var use = new ListUse();
+        Assert.IsFalse(use.EndFrame(1000));
+        Assert.IsFalse(use.EndFrame(Large, isComplete ? FrameExtent.Complete : FrameExtent.Large));
+        Assert.AreEqual(0, CountChanges(ref use, 100 * ListUse.FrameCount, _ => 1000, FrameExtent.Small));
+        Assert.AreEqual(1, CountChanges(ref use, 3 * ListUse.FrameCount, _ => 1000));
+    }
+
+    [TestMethod]
+    public void AHugeFrameBeforeTheLastCompleteOne_IsForgottenWithSmallAreas()
+    {
+        var use = new ListUse();
+        Assert.IsFalse(use.EndFrame(Large));
+        Assert.IsFalse(use.EndFrame(Large, FrameExtent.Large));
+        Assert.IsFalse(use.EndFrame(1000));
+        Assert.AreEqual(1, CountChanges(ref use, 3 * ListUse.FrameCount, _ => 10, FrameExtent.Small));
+    }
+
+    [TestMethod]
     public void Shrink_KeepsTheItems()
     {
         var list = new UnsafeList<int>(1000);
@@ -74,12 +97,12 @@ public sealed class ListUseTests
         Assert.AreEqual(5, list[0]);
     }
 
-    private static int CountChanges(ref ListUse use, int count, Func<int, long> getSize)
+    private static int CountChanges(ref ListUse use, int count, Func<int, long> getSize, FrameExtent extent = FrameExtent.Complete)
     {
         var result = 0;
         for (var i = 0; i < count; i++)
         {
-            result += use.EndFrame(getSize(i)) ? 1 : 0;
+            result += use.EndFrame(getSize(i), extent) ? 1 : 0;
         }
         return result;
     }

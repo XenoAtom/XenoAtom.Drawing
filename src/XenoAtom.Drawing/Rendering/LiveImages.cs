@@ -23,18 +23,19 @@ internal sealed class LiveImages
     private UnsafeList<Picture> _nextPictures = new();
     private UnsafeList<int> _nextLayers = new();
     private UnsafeList<long> _oldImages = new();
-    private long _frame;
+    private FrameClock _clock;
 
     /// <summary>Gets the number of copies.</summary>
     public int Count => _images.Count;
 
     /// <summary>Copies what has changed in the images of a picture. Also the ones that nobody sees are copied, such as in too many layers.</summary>
     /// <param name="content">The picture.</param>
+    /// <param name="extent">How much of its target the frame draws.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Update(in PictureContent content)
+    public void Update(in PictureContent content, FrameExtent extent = FrameExtent.Complete)
     {
-        _frame++;
+        _clock.Begin(extent);
         if (content.HasLiveImages)
         {
             try
@@ -58,7 +59,7 @@ internal sealed class LiveImages
         }
     }
 
-    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent)"/> has found.</summary>
+    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, FrameExtent)"/> has found.</summary>
     public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
 
     // A recorder can have any number of layers in each other, so the layers and the pictures wait in lists, and not on the stack.
@@ -106,12 +107,12 @@ internal sealed class LiveImages
     {
         if (!_images.TryGetValue(bitmap.Id, out var image))
         {
-            _images.Add(bitmap.Id, new(bitmap) { LastFrame = _frame });
+            _images.Add(bitmap.Id, new(bitmap) { LastUse = _clock.Use(default) });
         }
-        else if (image.LastFrame != _frame)
+        else if (image.LastUse.Frame != _clock.Frame)
         {
             image.Update(bitmap);
-            image.LastFrame = _frame;
+            image.LastUse = _clock.Use(image.LastUse);
         }
     }
 
@@ -119,7 +120,7 @@ internal sealed class LiveImages
     {
         foreach (var (id, image) in _images)
         {
-            if (_frame - image.LastFrame > MaxAge)
+            if (_clock.IsOld(image.LastUse, MaxAge))
             {
                 _oldImages.Add(id);
             }
@@ -149,7 +150,7 @@ internal sealed class LiveImages
 
         public ImagePyramid Levels { get; }
 
-        public long LastFrame { get; set; }
+        public FrameUse LastUse { get; set; }
 
         public void Update(WritableBitmap bitmap)
         {

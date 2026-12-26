@@ -52,10 +52,46 @@ public sealed class LightSurfacesTests
                 }
             }
             used.ForEach(surfaces.Return);
-            if (frame >= 10)
+            Assert.IsTrue(frame == 0 || surfaces.Capacity == capacity, $"Frame {frame}");
+        }
+    }
+
+    [TestMethod]
+    public void LargeFrameAfterSmallAreas_HasItsSurfacesAgain()
+    {
+        // The small areas also take surfaces of the large frame, and leave others.
+        for (var seed = 0; seed < 100; seed++)
+        {
+            var surfaces = new LightSurfaces(1 << 24);
+            for (var round = 0; round < 4; round++)
             {
-                Assert.AreEqual(capacity, surfaces.Capacity, $"Frame {frame}");
+                Assert.IsTrue(DrawFrame(surfaces, seed, 400, FrameExtent.Complete) || round == 0, $"Seed {seed}, large frame of round {round}");
+                for (var frame = 0; frame < 70; frame++)
+                {
+                    Assert.IsTrue(DrawFrame(surfaces, seed + 1000, 200, FrameExtent.Small) || (round == 0 && frame == 0), $"Seed {seed}, frame {frame} of round {round}");
+                }
             }
+        }
+
+        // Returns whether all surfaces were there.
+        static bool DrawFrame(LightSurfaces surfaces, int seed, int maxLength, FrameExtent extent)
+        {
+            surfaces.Begin(extent);
+            var capacity = surfaces.Capacity;
+            var numbers = new Random(seed);
+            var used = new List<LightSurface>();
+            for (var i = 0; i < 20; i++)
+            {
+                used.Add(surfaces.TryRent(Rect32.FromSize(0, 0, numbers.Next(1, maxLength), numbers.Next(1, maxLength)))!);
+                if (numbers.Next(2) == 0)
+                {
+                    var index = numbers.Next(used.Count);
+                    surfaces.Return(used[index]);
+                    used.RemoveAt(index);
+                }
+            }
+            used.ForEach(surfaces.Return);
+            return surfaces.Capacity == capacity;
         }
     }
 

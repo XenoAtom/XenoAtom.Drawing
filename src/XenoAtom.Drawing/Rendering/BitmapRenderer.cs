@@ -12,7 +12,8 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// For a single image, call <see cref="Picture.ToBitmap(int, int)"/>. Keep a renderer for many frames: it keeps its memory, so that it allocates
 /// nothing any more after the first ones. If the last 120 frames needed much less than one before them, it frees all of it and begins again, as with
-/// <see cref="Trim"/>. There is nothing to dispose. Only one thread at a time can use a renderer.
+/// <see cref="Trim"/>. But what the last frame without a <see cref="RenderOptions.Area"/> needed stays, however many small areas are drawn after it.
+/// There is nothing to dispose. Only one thread at a time can use a renderer.
 /// </para>
 /// <para>
 /// A picture is drawn over what is in the target. Pixels that it does not touch are neither read nor written, and what an opaque shape hides is
@@ -224,7 +225,8 @@ public sealed class BitmapRenderer
         {
             return;
         }
-        _shared.Begin(content);
+        var extent = FrameClock.GetExtent(area, all.Size);
+        _shared.Begin(content, extent);
         try
         {
             var pixels = GetBounds(area);
@@ -253,7 +255,7 @@ public sealed class BitmapRenderer
         }
         finally
         {
-            EndFrame();
+            EndFrame(extent);
         }
     }
 
@@ -269,21 +271,22 @@ public sealed class BitmapRenderer
         {
             return;
         }
-        _shared.Begin(content);
+        var extent = FrameClock.GetExtent(area, all.Size);
+        _shared.Begin(content, extent);
         try
         {
             Draw(content, all, area, target, options);
         }
         finally
         {
-            EndFrame();
+            EndFrame(extent);
         }
     }
 
-    private void EndFrame()
+    private void EndFrame(FrameExtent extent)
     {
         _renderer.Frame.Clear();
-        if (_listUse.EndFrame(_shared.TakeListSize()))
+        if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {
             Trim();
         }
