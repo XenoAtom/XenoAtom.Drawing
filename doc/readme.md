@@ -23,6 +23,7 @@ This project is in development.
 ## Look up
 
 - **[Fonts](fonts.md)**: fonts of the system and of files, styles, variable fonts, emoji, and the native library.
+- **[Lines of your own](text-lines.md)**: the parts below a text layout, for an editor or a browser with its own rules for lines.
 - **[Image files](image-files.md)**: PNG, JPEG, WebP, GIF, BMP and ICO, animations, files that arrive in parts, files that you do not trust, color profiles, and codecs for other formats.
 - **[Drawing only what has changed](redraw.md)**: frames that draw nothing or only a part.
 - **[Fast frames](performance.md)**: rules for the GPU, what stays there, and what layers cost.
