@@ -28,7 +28,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <remarks>
     /// <para>
     /// It mixes the numbers that the frame mixes: linear light, unless the renderer is told to mix the numbers of sRGB. What was in the target
-    /// before the picture is not below it.
+    /// before the picture is below it only with <see cref="RenderOptions.ContinuesTarget"/> and no layer around it.
     /// </para>
     /// <para>
     /// <see cref="BlendMode.Clear"/>, <see cref="BlendMode.Source"/>, <see cref="BlendMode.SourceIn"/>, <see cref="BlendMode.SourceOut"/>,

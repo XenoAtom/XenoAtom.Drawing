@@ -570,5 +570,26 @@ internal readonly ref struct PictureContent
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
     }
 
+    /// <summary>Gets the pixels that this recording can change. An empty source can still erase its whole clip.</summary>
+    public PixelArea GetWrites(in Matrix3x2F64 matrix, Rect32 view)
+    {
+        if (!matrix.IsFinite)
+        {
+            return PixelArea.Empty;
+        }
+        var area = PixelArea.Empty;
+        foreach (ref readonly var command in Commands)
+        {
+            var visible = GetVisible(command, matrix, view);
+            var pixels = RectF64.Intersect(GetBoundsInPixels(command, matrix), visible).RoundOut();
+            area = area.Union(pixels);
+            if (area.Count == 1 && area[0] == view)
+            {
+                break;
+            }
+        }
+        return area;
+    }
+
     private SizeF64 GetSize(int index) => new(Numbers[index], Numbers[index + 1]);
 }

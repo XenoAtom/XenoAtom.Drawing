@@ -59,7 +59,7 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 
 ![Panes of glass over balloons: blurred, with stronger colors, dark, gray, in the shape of a bubble, and one over another](img/gallery/backdrops.png)
 
-- **It sees what this picture has drawn, or the layer around it.** What was in the target before the picture is not a part of it. For glass over a 3D scene, draw the scene as a [`TextureImage`](vulkan.md#textures-of-the-application).
+- **It sees what this picture has drawn, or the layer around it.** Only with [`ContinuesTarget`](rendering.md#drawing-over-old-pixels) does a backdrop outside of a layer also see the old target pixels. For glass over a 3D scene, draw the scene as a [`TextureImage`](vulkan.md#textures-of-the-application).
 - **For another shape**, put the backdrop in a [clip](drawing.md#clips) with a path.
 - **At the edge of the target, or where a clip cuts the layer around it, the last pixels are repeated.** A clip around the backdrop alone is no such edge: the blur sees what is beside it.
 - **Two on top of each other** both work: the second one sees the first one. This costs more than two beside each other.

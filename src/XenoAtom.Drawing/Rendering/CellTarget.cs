@@ -48,6 +48,12 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// </summary>
     public Vector4? Background { get; private init; } = background is { } color && target.Alpha == BitmapAlpha.Opaque ? color with { W = 1 } : background;
 
+    /// <summary>Gets whether root modes read the bitmap before the first draw.</summary>
+    public bool ContinuesTarget { get; init; }
+
+    /// <summary>Gets whether each mode at the root must leave its result over black.</summary>
+    public bool KeepsAlpha => ContinuesTarget && _alpha == BitmapAlpha.Opaque;
+
     /// <summary>Gets the format of the pixels.</summary>
     public BitmapFormat Format => _format;
 
@@ -526,10 +532,12 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
             {
                 var i = (x - left) * 4 * TileSize + y - top;
                 var color = new Vector4(cell[i], cell[i + TileSize], cell[i + 2 * TileSize], cell[i + 3 * TileSize]);
-                if (IsVisible(color - new Vector4(below[i], below[i + TileSize], below[i + 2 * TileSize], below[i + 3 * TileSize])))
+                var previous = new Vector4(below[i], below[i + TileSize], below[i + 2 * TileSize], below[i + 3 * TileSize]);
+                // A tiny change in premultiplied color can replace a full byte in a straight bitmap. Only text needs the edge tolerance.
+                if (ContinuesTarget ? color != previous : IsVisible(color - previous))
                 {
                     colors[0] = color;
-                    WritePremultiplied(colors, GetPixels(x, y, 1));
+                    WritePremultiplied(colors, GetPixels(x, y, 1), exact: ContinuesTarget);
                 }
             }
         }
@@ -606,20 +614,24 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     }
 
     // Writes pixels as a cell has them. They contain anything afterwards.
-    private void WritePremultiplied(Span<Vector4> colors, Span<byte> bytes)
+    private void WritePremultiplied(Span<Vector4> colors, Span<byte> bytes, bool exact = false)
     {
         if (_isPremultiplied)
         {
-            foreach (ref var color in colors)
+            if (!exact)
             {
-                color = IsVisible(color) ? color : default;
+                foreach (ref var color in colors)
+                {
+                    color = IsVisible(color) ? color : default;
+                }
             }
             Convert(colors, BitmapAlpha.Straight, bytes); // This leaves the numbers as they are
             return;
         }
+        var threshold = exact ? 0 : MinAlpha;
         foreach (ref var color in colors)
         {
-            color = color.W > MinAlpha ? Color.FromPremultiplied(color).ToLinear() : default;
+            color = color.W > threshold ? Color.FromPremultiplied(color).ToLinear() : default;
         }
         Convert(colors, _alpha, bytes);
     }

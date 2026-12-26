@@ -157,6 +157,42 @@ public sealed class BitmapRendererMemoryTests
     }
 
     [TestMethod]
+    [DataRow(true, true)]
+    [DataRow(false, true)]
+    [DataRow(false, false)]
+    public void AThousandCanvasRecordings_KeepTheImagesAndBlursOfTheWindow(bool useSpan, bool hasWindow)
+    {
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var window = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var page = new PictureRecorder();
+        page.DrawImage(new WritableBitmap(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new(4, 4, 68, 68));
+        page.DrawBackdrop(new RectF64(0, 0, 150, 100), new Backdrop { Blur = 8 });
+        var canvas = new WritableBitmap(new(16, 16), window.Format, window.Alpha);
+        var pixels = new BitmapSpan(new byte[16 * 16 * 4], canvas.Size, 16 * 4, canvas.Format, canvas.Alpha);
+        var part = new PictureRecorder();
+        part.ClearRect(new(0, 0, 16, 16));
+        var options = new RenderOptions { ContinuesTarget = true };
+        if (hasWindow)
+        {
+            Assert.AreEqual(default(RenderResult), renderer.Render(window, page));
+        }
+        else
+        {
+            part.Draw(page.Finish(), Matrix3x2F64.CreateScale(0.1));
+        }
+        for (var i = 0; i < 1000; i++)
+        {
+            var result = useSpan ? renderer.Render(pixels, part, options) : renderer.Render(canvas, part, options);
+            Assert.AreEqual(default(RenderResult), result);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var next = hasWindow ? renderer.Render(window, page) : renderer.Render(canvas, part, options);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(default(RenderResult), next);
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(4)]
     public void TheFrameAfterTrim_HasTheSamePixels(int maxThreads)

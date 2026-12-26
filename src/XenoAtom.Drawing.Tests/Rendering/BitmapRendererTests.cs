@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -14,6 +15,71 @@ public sealed class BitmapRendererTests
 
     private readonly BitmapRenderer _renderer = new();
     private readonly PictureRecorder _recorder = new();
+
+    [TestMethod]
+    public void ContinuedSource_ChangesFaintPixelsAndKeepsTheBytesBesideThem()
+    {
+        // Even red 20 at alpha 1 must replace black at alpha 1. In linear light the difference is less than 1/32768.
+        foreach (var format in Enum.GetValues<BitmapFormat>())
+        {
+            foreach (var alpha in format.HasAlpha ? Enum.GetValues<BitmapAlpha>() : [BitmapAlpha.Opaque])
+            {
+                var name = $"{format}, {alpha}";
+                var length = format.BytesPerPixel;
+                var pixels = new byte[3 * length];
+                // Colors behind zero alpha, or spare bits in the opaque formats, must stay as the caller wrote them.
+                pixels[0] = 37;
+                pixels[2 * length] = 53;
+                ColorKernels.Write([Color.FromSrgb(0, 0, 0, 1)], format, alpha, pixels.AsSpan(length, length));
+                var expected = (byte[])pixels.Clone();
+                var source = Color.FromSrgb(alpha == BitmapAlpha.Straight ? (byte)20 : (byte)255, 0, 0, 1);
+                var stored = alpha == BitmapAlpha.Opaque ? Color.FromLinear(source.ToPremultiplied() with { W = 1 }) : source;
+                ColorKernels.Write([stored], format, alpha, expected.AsSpan(length, length));
+                Assert.IsFalse(pixels.AsSpan().SequenceEqual(expected), name);
+                _recorder.Clear();
+                using (_recorder.Clip(new RectF64(1, 0, 2, 1)))
+                using (_recorder.Layer(new LayerOptions { BlendMode = BlendMode.Source }))
+                {
+                    _recorder.FillRect(new(1, 0, 2, 1), source);
+                }
+                var target = new BitmapSpan(pixels, new(3, 1), pixels.Length, format, alpha);
+                Assert.AreEqual(default(RenderResult), _renderer.Render(target, _recorder, new RenderOptions { ContinuesTarget = true }));
+                CollectionAssert.AreEqual(expected, pixels, name);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BitmapAlpha.Straight)]
+    [DataRow(BitmapAlpha.PremultipliedLinear)]
+    public void ContinuedSource_KeepsSmallHalfFloats(BitmapAlpha alpha)
+    {
+        const float faint = 1f / 65536;
+        var target = new WritableBitmap(new(1, 1), BitmapFormat.RgbaF16Linear, alpha);
+        using (_recorder.Layer(new LayerOptions { BlendMode = BlendMode.Source }))
+        {
+            _recorder.FillRect(new(0, 0, 1, 1), Colors.Red.WithAlpha(faint));
+        }
+        Assert.AreEqual(default(RenderResult), _renderer.Render(target, _recorder, new RenderOptions { ContinuesTarget = true }));
+        var pixel = MemoryMarshal.Cast<byte, Half>(target.ToBitmap().Pixels);
+        Assert.AreEqual((Half)faint, pixel[3]);
+        Assert.AreEqual((Half)(alpha == BitmapAlpha.Straight ? 1 : faint), pixel[0]);
+    }
+
+    [TestMethod]
+    public void ContinuedErase_OnAnOpaqueBitmapLeavesTheColorOverBlack()
+    {
+        var target = new WritableBitmap(new(2, 1), Rgba, BitmapAlpha.Opaque);
+        target.Write(new(0, 0, 2, 1), [255, 255, 255, 255, 255, 255, 255, 255], 8);
+        _recorder.ClearRect(new(0, 0, 1.5, 1));
+        using (_recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
+        {
+            _recorder.FillRect(new(0, 0, 2, 1), Colors.Red);
+        }
+        var options = new RenderOptions { ContinuesTarget = true, BlendSpace = BlendSpace.EncodedSrgb };
+        Assert.AreEqual(default(RenderResult), _renderer.Render(target, _recorder, options));
+        Assert.AreEqual("000000FF808080FF", Convert.ToHexString(target.ToBitmap().Pixels));
+    }
 
     [TestMethod]
     public void ToBitmap_HasAStraightAlpha()

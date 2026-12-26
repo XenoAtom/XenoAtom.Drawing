@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -42,6 +43,9 @@ internal sealed class TestPainter : IDisposable
     /// <summary>Gets what draws.</summary>
     public PainterKind Kind { get; }
 
+    /// <summary>Whether each draw at the root leaves the pixels opaque.</summary>
+    public bool IsOpaque { get; init; }
+
     /// <summary>Gets the renderer for Vulkan, if it is the one that draws.</summary>
     public VulkanRenderer? Renderer => _renderer;
 
@@ -62,13 +66,27 @@ internal sealed class TestPainter : IDisposable
     /// <inheritdoc cref="Draw(Action{PictureRecorder}, RenderOptions)"/>
     public Vector4[] Draw(PictureRecorder recorder, RenderOptions options = default, Vector4 ground = default)
     {
+        if (IsOpaque)
+        {
+            ground.W = 1;
+        }
         if (_target is not null)
         {
-            return _target.Draw(commands => Result = _renderer!.Render(commands, _target.Framebuffer, recorder, options), new(ground.X, ground.Y, ground.Z, ground.W));
+            return _target.Draw(commands => Render(commands, recorder, options), new(ground.X, ground.Y, ground.Z, ground.W));
         }
         for (var i = 0; i < _pixels.Length; i++)
         {
             _pixels[i] = (Half)ground[i % 4];
+        }
+        return DrawOver(recorder, options);
+    }
+
+    /// <summary>Draws a recording over the last result, without clearing the target.</summary>
+    public Vector4[] DrawOver(PictureRecorder recorder, RenderOptions options)
+    {
+        if (_target is not null)
+        {
+            return _target.DrawOver<Vector4>(commands => Render(commands, recorder, options));
         }
         Render(recorder, options);
         var result = new Vector4[_size.Width * _size.Height];
@@ -92,8 +110,14 @@ internal sealed class TestPainter : IDisposable
         _target.Commands.End();
     }
 
+    private void Render(CommandBuffer commands, PictureRecorder recorder, in RenderOptions options)
+        => Result = IsOpaque
+            ? _renderer!.Render(commands, _target!.Framebuffer, recorder.Content, options, slots: null, isOpaque: true)
+            : _renderer!.Render(commands, _target!.Framebuffer, recorder, options);
+
     private void Render(PictureRecorder recorder, RenderOptions options)
-        => Result = _bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), recorder, options);
+        => Result = _bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear,
+            IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear), recorder, options);
 
     public void Dispose()
     {

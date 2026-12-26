@@ -21,7 +21,9 @@ internal sealed partial class FrameBuilder
         }
         var (filter, firstStep) = (content.GetBackdrop(command.Shape), _steps.Count);
         var back = new Size32(-_way.Width, -_way.Height);
-        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps);
+        // The frame can have a format without linear filtering. Copy its pixels with texelFetch before any blur or halving.
+        var needsCopy = Layers.Level == 0 && Layers.FramePage.Target is { } target && target.Texture.Format != LayerTargets.Format;
+        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps, needsCopy);
         AddPlaces();
         if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
         {
