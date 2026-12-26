@@ -17,6 +17,9 @@ public sealed partial class LongRunTests
 {
     private const int FramesOfAWindow = 40;
 
+    // The same content was there in the round before, and the check draws more frames itself.
+    private const int FramesBeforeTheLastCheck = 4;
+
     // More texts than the cache of a builder can have.
     private const int FirstTexts = 8000;
 
@@ -64,7 +67,7 @@ public sealed partial class LongRunTests
 
             var clock = Stopwatch.StartNew();
             var (round, nextLine) = (0, 0.0);
-            DrawRound(checksAllocations: true);
+            DrawRound(FramesOfAWindow, checksAllocations: true);
 
             // How many frames the check of the allocations needs depends on chance, and the renderer keeps textures and lists for some frames after they
             // were used. So the rounds that are compared are without it, and all of them have the same frames.
@@ -80,7 +83,7 @@ public sealed partial class LongRunTests
             var last = DrawRound();
             Check(last);
             Assert.IsLessThan(MaxGrowthAfterTrim, last.Memory.Heap - first.Heap, last.Line);
-            DrawRound(checksAllocations: true);
+            DrawRound(FramesBeforeTheLastCheck, checksAllocations: true);
             TestContext.DisplayMessage(MessageLevel.Warning, string.Create(CultureInfo.InvariantCulture,
                 $"The long run had {round} rounds in {clock.Elapsed.TotalSeconds:F0} s. Its largest growth, where the process is without the reserved memory: {most}"));
 
@@ -101,11 +104,11 @@ public sealed partial class LongRunTests
                 Assert.IsLessThan(MaxMoreObjects, most.ObjectCount, result.Line);
             }
 
-            (Memory Memory, string Line) DrawRound(bool checksAllocations = false)
+            (Memory Memory, string Line) DrawRound(int frameCount = FramesOfAWindow, bool checksAllocations = false)
             {
                 for (var i = 0; i < s_windows.Length; i++)
                 {
-                    DrawWindow(device, renderer, bitmapRenderer, builder, i, checksAllocations, ref textCount); // The same content in each round, but all objects are new
+                    DrawWindow(device, renderer, bitmapRenderer, builder, i, frameCount, checksAllocations, ref textCount); // The same content in each round, but all objects are new
                 }
                 var memory = Memory.Get(device);
                 var time = clock.Elapsed.TotalSeconds;
@@ -124,7 +127,7 @@ public sealed partial class LongRunTests
     }
 
     private static void DrawWindow(TrackedDevice device, VulkanRenderer renderer, BitmapRenderer bitmapRenderer, TextLayoutBuilder builder, int index,
-        bool checksAllocations, ref int textCount)
+        int frameCount, bool checksAllocations, ref int textCount)
     {
         var size = s_windows[index];
         using var target = new GpuTarget(size.Width, size.Height, hasDepth: index % 2 == 0, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, device: device.Device);
@@ -134,7 +137,7 @@ public sealed partial class LongRunTests
         var scene = new RandomScene(index, size, 12, RandomSceneParts.All);
         var history = new RedrawHistory();
         var options = RedrawRenderingTests.GetOptions(index);
-        for (var frame = 0; frame < FramesOfAWindow; frame++)
+        for (var frame = 0; frame < frameCount; frame++)
         {
             scene.Change();
             var image = TestImages.CreateSmooth(random, new(random.Next(1, 200), random.Next(1, 200)), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);

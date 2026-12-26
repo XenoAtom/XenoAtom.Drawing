@@ -60,6 +60,8 @@ public sealed class FrameClockTests
 
         _clock.Begin(FrameExtent.Large);
         second = _clock.Use(second);
+        _clock.Begin(FrameExtent.Small);
+        second = _clock.Use(second); // That a small area uses it too does not matter
         BeginSmallFrames();
         Assert.IsFalse(IsOld(toolbar) || IsOld(both) || IsOld(second));
         Assert.IsTrue(IsOld(first));
