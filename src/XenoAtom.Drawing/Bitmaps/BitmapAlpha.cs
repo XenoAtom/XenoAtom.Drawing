@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing;
 /// <summary>What the alpha of a bitmap means for its colors.</summary>
 public enum BitmapAlpha
 {
-    /// <summary>All pixels are opaque. A format with an alpha has the full one everywhere.</summary>
+    /// <summary>All pixels are opaque. If the format has an alpha, nothing looks at it.</summary>
     Opaque = 0,
 
     /// <summary>The colors do not depend on the alpha. Files have them so.</summary>

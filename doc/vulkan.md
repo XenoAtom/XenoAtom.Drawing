@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU, but so far only for shapes with colors and gradients.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. So far it draws shapes with colors, gradients and images, and throws a `NotImplementedException` for text, layers, backdrops and shadows.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
@@ -178,9 +178,9 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
-- **The alpha** is `Opaque`, or `Premultiplied` in linear light. This is what a renderer draws into a texture that was cleared to transparent.
+- **The alpha** is `Opaque`, or `Premultiplied` in linear light. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a texture that was cleared to transparent.
 - **Smaller copies** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
-- **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive. The `TextureImage` itself needs no disposal.
+- **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive, and a renderer that has drawn it with `Opaque` can keep its memory until the renderer draws its next frame or is disposed. The `TextureImage` itself needs no disposal.
 - **A lost device** takes the texture with it. Create the texture and the `TextureImage` again on the new device, and record the pictures again.
 
 A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.

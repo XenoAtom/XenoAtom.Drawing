@@ -117,6 +117,7 @@ The image is stretched to the destination, so give both the same proportions. Th
 - Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
 - An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. Only `Cubic` changes a premultiplied color that is brighter than its alpha: it cuts it off there.
   `Linear` and `LinearMipmap` then read one pixel instead of four, so this is also the fastest way to draw an image.
+- `Linear` and `LinearMipmap` round a place in the image to 1/256 of a pixel of the copy that they read, because GPUs do that. So an image looks the same with and without a GPU.
 - `LinearMipmap` takes the direction in which the image gets smaller the most. An image that is only squeezed in one direction also gets softer in the other one.
 
 ### Nine parts

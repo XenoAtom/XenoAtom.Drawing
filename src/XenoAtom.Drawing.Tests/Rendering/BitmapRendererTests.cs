@@ -680,10 +680,7 @@ public sealed class BitmapRendererTests
     {
         // Nothing may be left out silently. Each line goes away with the step that draws it.
         var rect = new RectF64(2, 2, 18, 18);
-        var image = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Opaque, new byte[4]);
         var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
-        Check("Pattern", recorder => recorder.FillRect(rect, new ImagePattern(image)));
-        Check("Image", recorder => recorder.DrawImage(image, rect));
         Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
         Check("Layer", recorder =>
         {
@@ -693,7 +690,20 @@ public sealed class BitmapRendererTests
                 recorder.FillEllipse(rect, Colors.Black);
             }
         });
+        Check("Layer with a blur", recorder => FillInLayer(recorder, new() { Blur = 4 }));
+        Check("Layer with a color matrix", recorder => FillInLayer(recorder, new() { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
+        Check("Layer with a color", recorder => FillInLayer(recorder, new() { Color = Colors.Black }));
+        Check("Backdrop", recorder => recorder.DrawBackdrop(rect, new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
+        Check("Backdrop with a blur", recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 4 }));
         Check("Shadow", recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 4 }));
+
+        void FillInLayer(PictureRecorder recorder, LayerOptions options)
+        {
+            using (recorder.Layer(options))
+            {
+                recorder.FillRect(rect, Colors.White);
+            }
+        }
 
         void Check(string name, Action<PictureRecorder> draw)
         {

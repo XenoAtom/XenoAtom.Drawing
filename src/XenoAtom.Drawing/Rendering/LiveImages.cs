@@ -1,0 +1,168 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Copies of the images whose pixels change, as they were when the frame began.</summary>
+/// <remarks>
+/// All are copied before the target is locked. So a frame has the same pixels in all its parts, an image can be drawn into itself, and two threads
+/// that draw two images into each other do not wait for each other.
+/// </remarks>
+internal sealed class LiveImages
+{
+    // A copy that was not used in so many frames leaves.
+    private const int MaxAge = 16;
+
+    private UnsafeDictionary<long, LiveImage> _images = new();
+    private UnsafeHashSet<PictureKey> _pictures = new();
+    private UnsafeList<long> _oldImages = new();
+    private long _frame;
+
+    /// <summary>Gets the number of copies.</summary>
+    public int Count => _images.Count;
+
+    /// <summary>Copies what has changed in the images of a picture. Also the ones that nobody sees are copied.</summary>
+    /// <param name="content">The picture.</param>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
+    public void Update(in PictureContent content)
+    {
+        _frame++;
+        if (content.HasLiveImages)
+        {
+            try
+            {
+                Visit(content);
+            }
+            finally
+            {
+                _pictures.Clear();
+            }
+        }
+        if (_images.Count > 0)
+        {
+            RemoveOldImages();
+        }
+    }
+
+    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent)"/> has found.</summary>
+    public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Visit(in PictureContent content)
+    {
+        foreach (ref readonly var command in content.Commands)
+        {
+            if (command.Kind == PictureCommandKind.Picture)
+            {
+                // A picture can draw another one very often, so each is visited once.
+                var picture = (Picture)content.Objects[command.Shape];
+                if (picture.HasLiveImages && _pictures.Add(new(picture)))
+                {
+                    Visit(picture.Content);
+                }
+            }
+            else if (command.Kind == PictureCommandKind.Layer)
+            {
+                Visit(content.GetContent(content.GetLayer(command)));
+            }
+            else if (command.HasSource && (command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image) is { IsLive: true } image)
+            {
+                if (image is WritableBitmap bitmap)
+                {
+                    Update(bitmap);
+                }
+                else if (image.FallbackBitmap is null)
+                {
+                    throw new NotSupportedException($"A renderer without a GPU cannot read a {image.GetType().Name}, and this one has no Fallback.");
+                }
+            }
+        }
+    }
+
+    private void Update(WritableBitmap bitmap)
+    {
+        if (!_images.TryGetValue(bitmap.Id, out var image))
+        {
+            _images.Add(bitmap.Id, new(bitmap) { LastFrame = _frame });
+        }
+        else if (image.LastFrame != _frame)
+        {
+            image.Update(bitmap);
+            image.LastFrame = _frame;
+        }
+    }
+
+    private void RemoveOldImages()
+    {
+        foreach (var (id, image) in _images)
+        {
+            if (_frame - image.LastFrame > MaxAge)
+            {
+                _oldImages.Add(id);
+            }
+        }
+        foreach (var id in _oldImages.AsSpan())
+        {
+            _images.Remove(id);
+        }
+        _oldImages.Clear();
+    }
+
+    private sealed class LiveImage
+    {
+        private readonly byte[] _pixels;
+        private long _revision;
+
+        public LiveImage(WritableBitmap bitmap)
+        {
+            _pixels = GC.AllocateUninitializedArray<byte>(bitmap.Height * bitmap.Stride);
+            using (var reader = bitmap.Read())
+            {
+                reader.Pixels.CopyTo(_pixels);
+                _revision = reader.Revision;
+            }
+            Levels = new(new(_pixels, bitmap.Size, bitmap.Format, bitmap.Alpha), isLive: true);
+        }
+
+        public ImagePyramid Levels { get; }
+
+        public long LastFrame { get; set; }
+
+        public void Update(WritableBitmap bitmap)
+        {
+            // As long as the pixels are the same, nobody waits for a thread that writes the next ones.
+            if (bitmap.Revision == _revision)
+            {
+                return;
+            }
+            using (var reader = bitmap.Read())
+            {
+                var changes = reader.GetChangesSince(_revision);
+                var size = bitmap.Format.BytesPerPixel;
+                for (var y = changes.Top; y < changes.Bottom; y++)
+                {
+                    reader.GetRow(y).Slice(changes.Left * size, changes.Width * size).CopyTo(_pixels.AsSpan(y * bitmap.Stride + changes.Left * size));
+                }
+                _revision = reader.Revision;
+            }
+            Levels.Restart();
+        }
+    }
+
+    private readonly struct PictureKey(Picture picture) : IEquatable<PictureKey>
+    {
+        private readonly Picture _picture = picture;
+
+        public bool Equals(PictureKey other) => ReferenceEquals(_picture, other._picture);
+
+        public override bool Equals(object? obj) => obj is PictureKey other && Equals(other);
+
+        public override int GetHashCode() => RuntimeHelpers.GetHashCode(_picture);
+    }
+}

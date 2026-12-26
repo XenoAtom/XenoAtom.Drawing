@@ -106,7 +106,11 @@ internal static class GradientKernels
         }
     }
 
-    private static void Multiply(Span<float> cell, TileBox box, float factor)
+    /// <summary>Multiplies colors by an opacity.</summary>
+    /// <param name="cell">The colors.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them change too.</param>
+    /// <param name="factor">The opacity.</param>
+    public static void Multiply(Span<float> cell, TileBox box, float factor)
     {
         ref var pixels = ref MemoryMarshal.GetReference(cell);
         for (var column = box.Left; column <= box.LastColumn; column++)
@@ -272,8 +276,12 @@ internal static class GradientKernels
         return PixelColors.Mix(from, to, (place - start) / length);
     }
 
-    // Turns colors in some space into what the target gets.
-    private static void ToTarget(Span<float> cell, TileBox box, GpuPaintSpace space, GpuPaintTarget target)
+    /// <summary>Turns colors in some space into what the target gets.</summary>
+    /// <param name="cell">The colors, multiplied by their alpha.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them change too.</param>
+    /// <param name="space">The space of the colors.</param>
+    /// <param name="target">What the target gets. A pattern against bands is not added here.</param>
+    public static void ToTarget(Span<float> cell, TileBox box, GpuPaintSpace space, GpuPaintTarget target)
     {
         bool isEncoded = (target & GpuPaintTarget.Encoded) != 0, isClipped = (target & GpuPaintTarget.Clipped) != 0;
         if (space == (isEncoded ? GpuPaintSpace.Srgb : GpuPaintSpace.Linear) && !isClipped)

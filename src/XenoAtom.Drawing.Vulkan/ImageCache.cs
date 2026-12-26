@@ -24,6 +24,7 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     // Not the image itself, or the cache would keep it alive.
     private readonly BindableResource? _resource = source?.Resource;
+    private readonly TextureView? _applicationView = source?.View;
     private int _bottom;
 
     public long Order { get; } = order;
@@ -49,10 +50,19 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     public ImageTexture? Texture;
 
     /// <inheritdoc />
-    public override BindableResource Resource => _resource ?? Texture!.View;
+    public override BindableResource Resource => View is { } view ? view : _resource ?? Texture!.View;
 
     /// <summary>Gets the texture of the application, or null if it is one of ours.</summary>
     public Texture? ApplicationTexture { get; } = source?.Texture;
+
+    /// <summary>Gets the view of ours that this texture needs, because nothing may look at its alpha, or null if it needs none.</summary>
+    public TextureViewDescription? OpaqueView { get; } = source?.OpaqueView;
+
+    /// <summary>The view for <see cref="OpaqueView"/>, or null if there is none yet. Only <c>ImageStore</c> sets it.</summary>
+    public TextureView? View;
+
+    /// <summary>Gets whether the application has disposed its texture. The memory of the texture is only free without <see cref="View"/>.</summary>
+    public bool IsDisposed => ApplicationTexture is { IsDisposed: true } || _applicationView is { IsDisposed: true };
 
     /// <summary>All textures of ours. There are several only if the pixels change while recordings still need the old ones.</summary>
     public readonly List<ImageTexture> Textures = [];
@@ -157,17 +167,14 @@ internal struct CachedImage
 /// </para>
 /// <para>
 /// In a frame, call <see cref="BeginFrame"/>, then <see cref="GetImage"/> for all images, and then <see cref="EndFrame"/>. The images of
-/// <see cref="NewImages"/> need their pixels, the ones of <see cref="LiveImages"/> may have changed, and the pages of <see cref="OldPages"/> are
-/// not used any more.
+/// <see cref="NewImages"/> need their pixels or their view, the ones of <see cref="LiveImages"/> may have changed, and the pages of
+/// <see cref="OldPages"/> are not used any more.
 /// </para>
 /// </remarks>
 internal sealed class ImageCache
 {
     /// <summary>What the textures can have if nobody says something else: 256 MB.</summary>
     public const long DefaultMaxBytes = 256L << 20;
-
-    /// <summary>The largest width and height of an image in a shared page.</summary>
-    public const int MaxSharedSize = 256;
 
     private const int MinPageSize = 512;
     private const int MaxPageSize = 2048;
@@ -223,8 +230,8 @@ internal sealed class ImageCache
     public IReadOnlyList<ImagePage> Pages => _pages;
 
     /// <summary>
-    /// Gets the images whose pixels are not on the GPU yet. After <see cref="EndFrame"/>, the ones of a page follow each other. The ones whose
-    /// pixels change are not among them.
+    /// Gets the images whose pixels are not on the GPU yet, and the textures of the application that need an <see cref="ImagePage.OpaqueView"/>.
+    /// After <see cref="EndFrame"/>, the ones of a page follow each other. The ones whose pixels change are not among them.
     /// </summary>
     public ReadOnlySpan<int> NewImages => _newImages.AsSpan();
 
@@ -256,6 +263,13 @@ internal sealed class ImageCache
         if (_frame % SweepInterval == 0)
         {
             RemoveLostImages();
+        }
+        for (var i = _pages.Count - 1; i >= 0; i--)
+        {
+            if (_pages[i].IsDisposed)
+            {
+                Leave(_pages[i]); // Our view would keep the memory of the texture
+            }
         }
     }
 
@@ -295,10 +309,17 @@ internal sealed class ImageCache
             var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
             _pages.Add(page);
             index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, HasExtendedRange = source.HasExtendedRange, Area = (long)source.Size.Width * source.Size.Height });
+            if (page.OpaqueView is not null)
+            {
+                _newImages.Add(index);
+            }
         }
         ref var image = ref this[index];
-        image.LastFrame = _frame;
-        image.Page!.LastFrame = _frame;
+        if (image.LastFrame != _frame)
+        {
+            image.LastFrame = _frame;
+            image.Page!.LastFrame = _frame;
+        }
         return index;
     }
 
@@ -328,7 +349,7 @@ internal sealed class ImageCache
         }
     }
 
-    /// <summary>Says that the new images have their pixels.</summary>
+    /// <summary>Says that the new images have their pixels and views.</summary>
     public void OnUploaded() => _newImages.Clear();
 
     /// <summary>Says that there is no memory for a page. Its images have none until the next frame, which tries again.</summary>
@@ -379,10 +400,10 @@ internal sealed class ImageCache
     {
         var size = source.Size;
         var image = new CachedImage { Source = new(source), Id = source.Id, HasExtendedRange = source.HasExtendedRange };
-        if (!isLive && Math.Max(size.Width, size.Height) <= MaxSharedSize && _maxTextureSize >= MinPageSize)
+        if (ImageLevels.IsShared(size, isLive) && _maxTextureSize >= MinPageSize)
         {
             // Each level begins at a whole pixel, and no two images have a pixel together.
-            image.Levels = Math.Max(1, BitOperations.Log2((uint)Math.Max(size.Width, size.Height)) - 1);
+            image.Levels = ImageLevels.GetCount(size, isShared: true);
             var alignment = 1 << (image.Levels - 1);
             var place = new Size32((size.Width + alignment - 1) & -alignment, (size.Height + alignment - 1) & -alignment);
             image.Area = (long)place.Width * place.Height;
@@ -394,7 +415,7 @@ internal sealed class ImageCache
             {
                 size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
             }
-            image.Levels = BitOperations.Log2((uint)Math.Max(size.Width, size.Height)) + 1;
+            image.Levels = ImageLevels.GetCount(size, isShared: false);
             image.Area = (long)size.Width * size.Height;
             image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false);
             _pages.Add(image.Page);

@@ -2,11 +2,28 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing.Helpers;
 
-/// <summary>Makes images smaller that are too large for a texture. The processor does it, because the GPU cannot have them.</summary>
+/// <summary>The pixels of an image in memory. The rows follow each other without a gap.</summary>
+/// <param name="Bytes">The rows. It can be longer.</param>
+/// <param name="Size">The width and the height.</param>
+/// <param name="Format">The format of the pixels.</param>
+/// <param name="Alpha">What their alpha means.</param>
+internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFormat Format, BitmapAlpha Alpha)
+{
+    /// <summary>Gets the number of bytes of a row.</summary>
+    public int Stride => Size.Width * Format.BytesPerPixel;
+
+    /// <summary>Gets the bytes of a row.</summary>
+    public ReadOnlySpan<byte> GetRow(int y) => Bytes.AsSpan(y * Stride, Stride);
+}
+
+/// <summary>Makes smaller images with the processor: for a renderer without a GPU, and for what is too large for a texture.</summary>
 internal static class ImageShrinker
 {
     /// <summary>Halves the width and the height until an image has a size. Each pixel is the mean of what it covers, in linear light.</summary>
@@ -17,38 +34,52 @@ internal static class ImageShrinker
     /// <param name="newSize">The size of the result: the old one, halved and rounded down at least once.</param>
     public static Bitmap Shrink(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Size32 newSize)
     {
-        var bitmap = Halve(pixels, size, format, alpha);
-        while (bitmap.Size != newSize)
+        var result = Halve(pixels, size, format, alpha);
+        while (result.Size != newSize)
         {
-            bitmap = Halve(bitmap.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha);
+            result = Halve(result.Bytes, result.Size, result.Format, result.Alpha);
         }
-        return bitmap;
+        return Bitmap.FromArray(result.Bytes, result.Size, result.Format, result.Alpha);
     }
 
-    private static Bitmap Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha)
+    /// <summary>Halves the width and the height of an image, rounded down, but not below 1.</summary>
+    /// <param name="pixels">All rows of the image.</param>
+    /// <param name="size">Its size.</param>
+    /// <param name="format">The format of the pixels.</param>
+    /// <param name="alpha">What their alpha means.</param>
+    /// <param name="memory">Gets the result if it is long enough. Otherwise, the result has a new array.</param>
+    /// <returns>The smaller image. Its colors are multiplied by their alpha if it has one.</returns>
+    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
         var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : BitmapFormat.Rgba8Srgb;
         var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.Premultiplied;
-        var result = GC.AllocateUninitializedArray<byte>(checked(next.Width * next.Height * nextFormat.BytesPerPixel));
         var (stride, nextStride) = (size.Width * format.BytesPerPixel, next.Width * nextFormat.BytesPerPixel);
-        var (colors, sums, nextColors) = (new Color[size.Width], new Vector128<float>[size.Width], new Color[next.Width]);
+        var length = checked(next.Height * nextStride);
+        var result = memory is not null && memory.Length >= length ? memory : GC.AllocateUninitializedArray<byte>(length);
+
+        var pool = ArrayPool<Vector4>.Shared;
+        Vector4[] colorArray = pool.Rent(size.Width), sumArray = pool.Rent(size.Width);
+        var colors = colorArray.AsSpan(0, size.Width);
+        var sums = MemoryMarshal.Cast<Vector4, Vector128<float>>(sumArray.AsSpan(0, size.Width));
         for (var y = 0; y < next.Height; y++)
         {
-            sums.AsSpan().Clear();
+            sums.Clear();
             for (var i = 0; i < 3; i++)
             {
                 var share = GetShare(y, i, size.Height);
                 if (share > 0)
                 {
-                    // Keep premultiplied values as they are. Clean and multiply straight colors just as ImageRead.glsl does.
-                    ColorKernels.Read(pixels.Slice((2 * y + i) * stride, stride), format, BitmapAlpha.Straight, colors);
+                    ReadRow(pixels.Slice((2 * y + i) * stride, stride), format, alpha, colors);
                     for (var x = 0; x < colors.Length; x++)
                     {
-                        sums[x] += Clean(colors[x].ToLinear().AsVector128(), alpha) * share;
+                        sums[x] += colors[x].AsVector128() * share;
                     }
                 }
             }
+
+            // The row above is not needed any more.
+            var nextColors = colors[..next.Width];
             for (var x = 0; x < nextColors.Length; x++)
             {
                 var sum = Vector128<float>.Zero;
@@ -57,11 +88,46 @@ internal static class ImageShrinker
                     var share = GetShare(x, i, size.Width);
                     sum += share > 0 ? sums[2 * x + i] * share : default;
                 }
-                nextColors[x] = Color.FromLinear(sum.AsVector4());
+                nextColors[x] = sum.AsVector4();
             }
-            ColorKernels.Write(nextColors, nextFormat, BitmapAlpha.Straight, result.AsSpan(y * nextStride, nextStride));
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(nextColors), nextFormat, BitmapAlpha.Straight, result.AsSpan(y * nextStride, nextStride));
         }
-        return Bitmap.FromArray(result, next, nextFormat, nextAlpha);
+        pool.Return(colorArray);
+        pool.Return(sumArray);
+        return new(result, next, nextFormat, nextAlpha);
+    }
+
+    /// <summary>Reads pixels as a texture of the GPU has them: in linear light, multiplied by their alpha, and all numbers finite.</summary>
+    /// <param name="row">The bytes of the pixels.</param>
+    /// <param name="format">Their format.</param>
+    /// <param name="alpha">What their alpha means.</param>
+    /// <param name="colors">Gets the colors, one for each pixel.</param>
+    public static void ReadRow(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Vector4> colors)
+    {
+        // Colors that are multiplied stay as they are.
+        ColorKernels.Read(row, format, BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
+        if (format == BitmapFormat.RgbaF16Linear)
+        {
+            foreach (ref var color in colors)
+            {
+                color = Clean(color.AsVector128(), alpha).AsVector4();
+            }
+        }
+        else if (alpha == BitmapAlpha.Straight)
+        {
+            foreach (ref var color in colors)
+            {
+                var opacity = color.W;
+                color = (color.AsVector128() * opacity).WithElement(3, opacity).AsVector4();
+            }
+        }
+        else if (alpha == BitmapAlpha.Opaque && format.HasAlpha)
+        {
+            foreach (ref var color in colors)
+            {
+                color.W = 1;
+            }
+        }
     }
 
     // As in ImageReduce.glsl.

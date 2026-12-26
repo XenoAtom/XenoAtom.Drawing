@@ -1,0 +1,86 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>An image with its smaller levels, for renderers without a GPU. A level is made when a frame needs it for the first time.</summary>
+/// <remarks>
+/// It has the same levels as the texture of the renderer for the GPU. Many threads can use it at once, except <see cref="Restart"/>.
+/// </remarks>
+internal sealed class ImagePyramid
+{
+    // The pairs of GpuImage have 16 bits for each number.
+    private const int MaxSide = ushort.MaxValue;
+
+    private readonly Lock _lock = new();
+    private readonly ImagePixels[] _levels;
+
+    // Of a larger image, the first levels are not used.
+    private readonly int _first;
+
+    // How many of the levels have their pixels.
+    private volatile int _count = 1;
+
+    /// <summary>Creates a pyramid that only has the image itself.</summary>
+    /// <param name="pixels">The image.</param>
+    /// <param name="isLive">Whether its pixels can change.</param>
+    public ImagePyramid(ImagePixels pixels, bool isLive)
+    {
+        var (width, height) = (pixels.Size.Width, pixels.Size.Height);
+        while (Math.Max(width, height) >> _first > MaxSide)
+        {
+            _first++;
+        }
+        Size = new(Math.Max(1, width >> _first), Math.Max(1, height >> _first));
+        LevelCount = ImageLevels.GetCount(Size, ImageLevels.IsShared(pixels.Size, isLive));
+        _levels = new ImagePixels[_first + LevelCount];
+        _levels[0] = pixels;
+        if (_first > 0)
+        {
+            Prepare(0);
+        }
+    }
+
+    /// <summary>Gets the size of the largest level that can be drawn.</summary>
+    public Size32 Size { get; }
+
+    /// <summary>Gets the number of levels that can be drawn.</summary>
+    public int LevelCount { get; }
+
+    /// <summary>Gets a level that is there.</summary>
+    /// <param name="level">The level, from 0 for the one with <see cref="Size"/>.</param>
+    public ref readonly ImagePixels GetLevel(int level) => ref _levels[_first + level];
+
+    /// <summary>Makes a level, and the ones before it, if they are not there yet.</summary>
+    /// <param name="level">The level, from 0 for the one with <see cref="Size"/>.</param>
+    public void Prepare(int level)
+    {
+        level += _first;
+        if (level < _count)
+        {
+            return;
+        }
+        lock (_lock)
+        {
+            for (var i = _count; i <= level; i++)
+            {
+                ref readonly var last = ref _levels[i - 1];
+                _levels[i] = ImageShrinker.Halve(last.Bytes, last.Size, last.Format, last.Alpha, _levels[i].Bytes);
+                _count = i + 1; // From here on, other threads read it
+            }
+        }
+    }
+
+    /// <summary>Forgets the smaller levels, because the image has changed. They keep their memory. No other thread may use them.</summary>
+    public void Restart()
+    {
+        _count = 1;
+        if (_first > 0)
+        {
+            Prepare(0);
+        }
+    }
+}
