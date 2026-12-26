@@ -210,7 +210,7 @@ public sealed class RedrawFilterTests
     {
         var recorder = new PictureRecorder();
         var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1));
-        CheckArea([new(500, 100, 900, 800)], GetArea(Record(520, Colors.Red, Blur), Record(520, Colors.Blue, Blur)));
+        CheckArea([new(680 - s_reach, 300 - s_reach, 690 + s_reach, 310 + s_reach)], GetArea(Record(680, Colors.Red, Blur), Record(680, Colors.Blue, Blur)));
         CheckArea([new(520, 300, 530, 310)], GetArea(Record(520, Colors.Red, 0), Record(520, Colors.Blue, 0)));
 
         // The layer never sees what is beside the area of its backdrop.

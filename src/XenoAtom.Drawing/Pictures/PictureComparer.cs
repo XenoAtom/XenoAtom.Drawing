@@ -363,15 +363,22 @@ internal sealed class PictureComparer : ILiveImageVisitor
         {
             return false;
         }
-        for (var i = 0; i < changes.Count; i++)
-        {
-            _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach).Offset(new(-move, -move)), visible).RoundOut());
-        }
+        _area = Add(_area, changes, reach, -move, visible);
         return true;
     }
 
+    // Adds the changes that can be seen farther away, in pixels that can be at another place.
+    private static PixelArea Add(PixelArea area, in PixelArea changes, InsetsF64 reach, int move, RectF64 visible)
+    {
+        for (var i = 0; i < changes.Count; i++)
+        {
+            area = area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach).Offset(new(move, move)), visible).RoundOut());
+        }
+        return area;
+    }
+
     // A backdrop shows what is below it, also in other pixels. So the changes until now are changes of the ones above them, in the order in which they are
-    // drawn. Of the ones in a layer, only its own backdrop shows something of that, and what is above it there can bring it farther.
+    // drawn. Of the ones in a layer, only its own backdrop shows something of that, and the ones above it there show what it does.
     private bool TryAddBackdrops(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, int depth)
     {
         if ((content.Effects & PictureEffects.HasBackdrop) == 0 || _area.IsEmpty)
@@ -404,25 +411,42 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 }
                 continue;
             }
-            var (pixels, changes, all) = (RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area, default(RectF64));
-            Size32 reach;
+            var pixels = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
             if (command.Kind == PictureCommandKind.Layer)
             {
-                ref readonly var layer = ref content.GetLayer(command);
-                all = (layer.Style.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? pixels : default;
-                (pixels, reach) = (RectF64.Intersect(pixels, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform));
+                if (!pixels.IsEmpty && !TryAddBackdropOfLayer(content, content.GetLayer(command), backdrop, transform, pixels, depth))
+                {
+                    return false;
+                }
             }
-            else
+            else if (content.GetReachOfBackdrop(command, transform) is var reach && reach != default)
             {
-                reach = content.GetReachOfBackdrop(command, transform);
-            }
-            for (var i = 0; i < changes.Count && (reach != default || !all.IsEmpty); i++)
-            {
-                var changed = RectF64.Intersect(((RectF64)changes[i]).Inflate(ToInsets(reach)), pixels);
-                _area = _area.Union((changed.IsEmpty || all.IsEmpty ? changed : all).RoundOut());
+                _area = Add(_area, _area, ToInsets(reach), 0, pixels);
             }
         }
         return true;
+    }
+
+    // The backdrop of a layer is the lowest part of its content. So the other backdrops there show a change of it too, and the filter of the layer brings all that
+    // farther.
+    private bool TryAddBackdropOfLayer(in PictureContent content, in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 transform, RectF64 visible, int depth)
+    {
+        var (area, way, move, reach, reachBelow) = (_area, _way, Way - _way, content.GetReach(layer, transform), content.GetReachOfBackdrop(backdrop, transform));
+        var inner = visible.Offset(new(move, move)).Inflate(ToInsets(reach));
+        if (inner.Left < 0 || inner.Top < 0)
+        {
+            return false;
+        }
+
+        // The backdrop can get larger pixels because the content of the layer has some. Each of them reads less far than the filter of the layer.
+        var matrix = transform * Matrix3x2F64.CreateTranslation(move, move);
+        var pixels = RectF64.Intersect(matrix.TransformBounds(content.GetRect(backdrop.Shape)).Inflate(ToInsets(reach)).Inflate(1), inner);
+        (_area, _way) = (Add(PixelArea.Empty, area, ToInsets(reachBelow + reach), move, pixels), Way);
+        var isKnown = TryAddBackdrops(content.GetContent(layer), matrix, inner, depth + 1);
+        var changes = _area;
+        (_area, _way) = (area, way);
+        _area = Add(_area, changes, ToInsets(reach), -move, visible);
+        return isKnown;
     }
 
     private static InsetsF64 ToInsets(Size32 reach) => new(reach.Width, reach.Height);
