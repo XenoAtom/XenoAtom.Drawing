@@ -78,7 +78,7 @@ public sealed class ImageSlot : ImageSource
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU, is done: `VideoConverter`.
 - [x] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 took 1.20 ms on one thread, and 0.32 ms with vImage of macOS. [Where the factor of four comes from](#times): vImage does less, and whole numbers are faster than floats.
 - [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
-- [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
+- [x] Limits for the frames of an animation together, and [a check with damaged files](#damaged-files) for each decoder, on ARM64 and x64.
 
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
 
@@ -191,6 +191,24 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | Textures and smaller copies keep the numbers of Display P3. Both renderers convert a color after the filter, in the code for rare paints | The primaries only change by a matrix in linear light, so the order does not matter, and 8 bits are enough. The five scenes take the same number of instructions with a GPU, and at most 0.03 % more without |
 | A profile that differs from Display P3 only by its rounding counts as Display P3 | The numbers of the photos of phones stay as they are |
 | `Rgba8DisplayP3` can be a target without a GPU. A PNG names its primaries in `cICP`, and a JPEG is always written in sRGB | Each program reads such a JPEG with the right colors |
+
+## Damaged files
+
+The tests change and cut some files at random. A tool outside of the repository did it with many more, in a build of the library in which each file and each rented array lies directly at a page of memory that cannot be read or written. So one byte too far stops the process. The tool also checks that all arrays are given back, and that a file gives the same frames at once, in parts, and with stops after any byte.
+
+| Format | ARM64, `Vector128` | ARM64, no SIMD | x64, AVX2 | x64, no AVX2 |
+| :--- | ---: | ---: | ---: | ---: |
+| JPEG | 89,601 | 29,771 | 5,182 | 4,895 |
+| PNG | 71,485 | 41,557 | 2,561 | 2,549 |
+| Animated PNG | 132,963 | 68,300 | 9,060 | 9,061 |
+| GIF | 126,092 | 49,927 | 6,157 | 6,422 |
+| WebP | 210,374 | 77,989 | 12,354 | 12,420 |
+| BMP | 232,174 | 62,765 | 13,478 | 13,471 |
+| ICO and CUR | 175,626 | 77,095 | 10,142 | 9,990 |
+| ICC profiles | 218,657 | 21,288 | 7,774 | 8,104 |
+
+- **What it found:** rows of a PNG that were lost before a damaged chunk, and frames of an animated PNG that were others in parts than at once. Both are corrected, and have a test. No decoder read or wrote outside of its memory in these runs. A review had found the one such fault before: a read behind the buffer in WebP without loss.
+- **Whether it finds faults** was tested with planted ones, also in the vector code of ARM64 and of x64. One stayed hidden: the buffer of PNG has at least 64 KB, so the end of a small row is far from the page. With one row in each buffer, it was found, and the PNG formats ran again in this way without a fault: 112,000 files on ARM64 and 90,000 on x64.
 
 ## Times
 
