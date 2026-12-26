@@ -63,14 +63,26 @@ public sealed class GlyphPainterTests
     {
         var gradient = (RadialGradient)Record(new Radial(new(0, 0), 0, new(10, 0), 100, spread, (-1, 0, 1), (2, TextColor, 1)), Colors.Black);
         Assert.AreEqual((new PointF64(start * 10, 0), startRadius, new PointF64(end * 10, 0), endRadius), (gradient.StartCenter, gradient.StartRadius, gradient.EndCenter, gradient.EndRadius));
-        var first = gradient.Stops.ToArray().Last(stop => stop.Offset == 0).Color;
-        Assert.AreEqual(spread == GradientSpread.Pad ? 2 / 3f : 1, first.R, 1e-6f);
+        Assert.AreEqual(spread == GradientSpread.Pad ? 2 / 3f : 1, GetColor(gradient, 0).R, 1e-6f);
 
         // The same circles from the other side
         gradient = (RadialGradient)Record(new Radial(new(10, 0), 100, new(0, 0), 0, spread, (-1, TextColor, 1), (2, 0, 1)), Colors.Black);
         Assert.AreEqual(startRadius, gradient.EndRadius);
         Assert.AreEqual(endRadius, gradient.StartRadius);
-        Assert.AreEqual(spread == GradientSpread.Pad ? 2 / 3f : 1, gradient.Stops.ToArray().First(stop => stop.Offset == 1).Color.R, 1e-6f);
+        Assert.AreEqual(spread == GradientSpread.Pad ? 2 / 3f : 1, GetColor(gradient, 1).R, 1e-6f);
+
+        // The color of a font that is at the start or the end can be between two stops.
+        static Color GetColor(Gradient gradient, double offset)
+        {
+            var stops = gradient.Stops;
+            var next = 1;
+            while (next < stops.Length - 1 && stops[next].Offset <= offset)
+            {
+                next++;
+            }
+            var (before, after) = (stops[next - 1], stops[next]);
+            return Color.Lerp(before.Color, after.Color, (offset - before.Offset) / (after.Offset - before.Offset));
+        }
     }
 
     [TestMethod]

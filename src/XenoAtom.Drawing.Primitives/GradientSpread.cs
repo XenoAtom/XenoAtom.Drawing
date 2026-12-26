@@ -4,13 +4,13 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>What a gradient does before its first stop and after its last one.</summary>
+/// <summary>What a gradient does before its start and after its end.</summary>
 public enum GradientSpread
 {
     /// <summary>The first and the last color go on.</summary>
     Pad,
 
-    /// <summary>The gradient starts again, from the first color to the last one.</summary>
+    /// <summary>The gradient starts again.</summary>
     Repeat,
 
     /// <summary>The gradient goes back and forth.</summary>

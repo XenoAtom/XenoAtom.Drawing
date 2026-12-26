@@ -75,8 +75,11 @@ internal sealed class GradientPieces
     /// <summary>Up to so many pieces, a renderer compares the place with all of them. There is no table.</summary>
     public const int MaxCompared = 8;
 
-    /// <summary>How many equal parts of the gradient the table has.</summary>
+    /// <summary>How many equal parts the table has for the places from 0 to 1.</summary>
     public const int Cells = 256;
+
+    /// <summary>The largest place at which a piece begins. A part of the gradient beyond it, or before the negative one, is cut off.</summary>
+    public const float MaxPlace = 1e30f;
 
     // The numbers of the table are floats among the records, 8 in each.
     private const int RecordsOfTable = Cells / 8 + 1;
@@ -105,16 +108,27 @@ internal sealed class GradientPieces
         var last = stops.Length - 1;
         if (last < 1 || IsHardChange(stops, 0))
         {
-            // Before the start. It has no place of its own.
-            builder.AddColor(last < 0 ? default : values[0], 0);
+            // Before the first stop. It has no place of its own.
+            builder.AddColor(last < 0 ? default : values[0], last < 0 ? 0 : GetPlace(stops[0].Offset));
         }
         for (var i = 0; i < last; i++)
         {
-            builder.Add(values[i], values[i + 1], (float)stops[i].Offset, (float)stops[i + 1].Offset);
+            Vector4 from = values[i], to = values[i + 1];
+            double start = stops[i].Offset, end = stops[i + 1].Offset;
+            if (start < -MaxPlace || end > MaxPlace)
+            {
+                (from, to) = (GetValue(from, to, GetShare(start)), GetValue(from, to, GetShare(end)));
+
+                // Where the cut is between both stops. Their distance can be infinite, so all numbers are halves.
+                double GetShare(double offset) => (GetPlace(offset) * 0.5 - start * 0.5) / (end * 0.5 - start * 0.5);
+
+                static Vector4 GetValue(Vector4 from, Vector4 to, double share) => from * (float)(1 - share) + to * (float)share;
+            }
+            builder.Add(from, to, GetPlace(start), GetPlace(end));
         }
-        if (last > 0 && IsHardChange(stops, last - 1))
+        if (last > 0 && (IsHardChange(stops, last - 1) || stops[last].Offset > MaxPlace))
         {
-            builder.AddColor(values[last], (float)stops[last].Offset);
+            builder.AddColor(values[last], GetPlace(stops[last].Offset));
         }
         _pieces = builder.ToArray();
 
@@ -131,7 +145,9 @@ internal sealed class GradientPieces
             }
         }
 
-        static bool IsHardChange(ReadOnlySpan<GradientStop> stops, int index) => (float)stops[index].Offset == (float)stops[index + 1].Offset;
+        static bool IsHardChange(ReadOnlySpan<GradientStop> stops, int index) => GetPlace(stops[index].Offset) == GetPlace(stops[index + 1].Offset);
+
+        static float GetPlace(double offset) => (float)Math.Clamp(offset, -MaxPlace, MaxPlace);
     }
 
     /// <summary>Gets the pieces in their order. There is at least one.</summary>
@@ -139,7 +155,7 @@ internal sealed class GradientPieces
 
     /// <summary>
     /// Gets the piece at the start of each of the <see cref="Cells"/>, and the one at the end. A place in a cell has a piece between its number and the next
-    /// one. The table is empty if there are few pieces.
+    /// one. A place below 0 has no piece after the first number, and one from 1 on has none before the last cell. The table is empty if there are few pieces.
     /// </summary>
     public ReadOnlySpan<float> Table => _table;
 
@@ -395,7 +411,7 @@ internal readonly ref struct GradientRecords(ReadOnlySpan<float> table, ReadOnly
         if (_table.Length > 0)
         {
             var cell = place >= 0 ? (int)Math.Min(place * GradientPieces.Cells, GradientPieces.Cells - 1) : -1;
-            (low, high) = cell < 0 ? (0, 0) : ((int)_table[cell], (int)_table[cell + 1]);
+            (low, high) = cell < 0 ? (0, (int)_table[0]) : ((int)_table[cell], place < 1 ? (int)_table[cell + 1] : high);
         }
         while (low < high)
         {
