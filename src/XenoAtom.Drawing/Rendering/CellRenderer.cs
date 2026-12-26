@@ -61,21 +61,22 @@ internal sealed class CellRenderer
     /// <param name="options">How to draw it.</param>
     /// <param name="view">The area, as it was there.</param>
     /// <param name="target">What gets the cells. It leaves out the pixels of them that are not needed.</param>
-    public void DrawHalves(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget target)
+    /// <param name="previous">The old target pixels for blurred backdrops, if they see them.</param>
+    public void DrawHalves(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget target, in CellTarget previous = default)
     {
         _parts.Clear();
         AddHalves(view);
-        DrawParts(content, options, target);
+        DrawParts(content, options, target, previous);
     }
 
     // Draws parts of whole cells. All of them begin here, so they also have the same stack.
-    private bool DrawParts(in PictureContent content, in CellFrameOptions options, in CellTarget target)
+    private bool DrawParts(in PictureContent content, in CellFrameOptions options, in CellTarget target, in CellTarget previous = default)
     {
         var hasItems = false;
         while (_parts.Count > 0)
         {
             var view = _parts.RemoveLast();
-            if (TryBuild(content, options, view))
+            if (TryBuild(content, options, view, previous))
             {
                 if (Frame.Items.Count > 0 || target.Background is not null)
                 {
@@ -121,11 +122,12 @@ internal sealed class CellRenderer
     /// <param name="content">What to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <param name="view">The area: whole cells, except at the right and the lower side of <see cref="CellFrameOptions.Visible"/>.</param>
+    /// <param name="previous">The old target pixels for blurred backdrops, if they see them.</param>
     /// <returns>Whether <see cref="DrawRows"/> can draw it. Otherwise, it has to be divided.</returns>
-    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view)
+    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget previous = default)
     {
         var isLimited = _shared.DivisionsLeft <= 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited) || (Frame.LacksMemory && IsLarge(view)) || !TryDrawBackdrops(content, isLimited && !IsLarge(view)))
+        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited) || (Frame.LacksMemory && IsLarge(view)) || !TryDrawBackdrops(content, isLimited && !IsLarge(view), previous))
         {
             return false;
         }
@@ -134,11 +136,11 @@ internal sealed class CellRenderer
     }
 
     // Draws what the backdrops read, and changes it. The first one comes first, because the others can read it.
-    private bool TryDrawBackdrops(in PictureContent content, bool isLimited)
+    private bool TryDrawBackdrops(in PictureContent content, bool isLimited, in CellTarget previous)
     {
         for (var i = 0; i < Frame.Backdrops.Count; i++)
         {
-            if (!Frame.TryDrawBackdrop(i, content) && !isLimited)
+            if (!Frame.TryDrawBackdrop(i, content, previous) && !isLimited)
             {
                 return false;
             }

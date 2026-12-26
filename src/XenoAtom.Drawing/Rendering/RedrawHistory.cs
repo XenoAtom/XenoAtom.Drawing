@@ -100,6 +100,7 @@ public sealed class RedrawHistory
     /// <param name="picture">What the next frame shows.</param>
     /// <param name="options">The options that the renderer gets for it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    /// <exception cref="ArgumentException"><see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture.</exception>
     public void Update(Picture picture, in RenderOptions options)
     {
@@ -114,6 +115,7 @@ public sealed class RedrawHistory
     /// <param name="recorder">What the next frame shows. It is copied, so the recorder can be cleared and used again after this call.</param>
     /// <param name="options">The options that the renderer gets for it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
+    /// <exception cref="ArgumentException"><see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the recorder.</exception>
     public void Update(PictureRecorder recorder, in RenderOptions options)
     {
@@ -240,6 +242,7 @@ public sealed class RedrawHistory
 
     private void Compare(in PictureContent content, in RenderOptions options)
     {
+        options.CheckFrame();
         // If an exception ends the comparison, nobody knows what has changed.
         var laterChanges = _laterChanges;
         _laterChanges = PixelArea.Everything;

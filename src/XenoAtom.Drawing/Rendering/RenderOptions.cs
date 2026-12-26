@@ -35,7 +35,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <remarks>
     /// <para>
     /// This is the fastest way to fill a target. The transparent parts of the picture are mixed with the background as <see cref="BlendSpace"/>
-    /// says, in each format. A <see cref="BlendMode"/> does not see it, as it never sees what was in the target.
+    /// says, in each format. A <see cref="BlendMode"/> does not see this background.
     /// </para>
     /// <para>
     /// The color replaces all pixels, also if the picture draws nothing. In a target without an alpha, a transparent color is over black. If one of its
@@ -79,6 +79,16 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// has no effect. The renderer must not use it at the same time as another thread.
     /// </remarks>
     public RedrawHistory? History { get; init; }
+
+    /// <summary>Gets whether blend modes and backdrops in the picture see the old target pixels. By default, they do not.</summary>
+    /// <remarks>
+    /// Each recording adds to what is there. A layer still starts transparent. Give an existing target, no <see cref="Background"/>
+    /// or <see cref="History"/>, and leave <see cref="Area"/> at <see cref="PixelArea.Everything"/>. A <see cref="RedrawHistory"/>
+    /// compares whole frames and cannot be used with this option. With Vulkan the target must also be readable and mix in the given
+    /// <see cref="BlendSpace"/> without a conversion. Text has gray edges whatever the <see cref="SubpixelOrder"/>.
+    /// On an opaque target, each draw outside a layer leaves its result over black, with an alpha of one.
+    /// </remarks>
+    public bool ContinuesTarget { get; init; }
 
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
@@ -125,7 +135,8 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// Only choose an order if everything below the text is opaque, and if the pixels of the target are the ones of the screen: not for an image
     /// that is drawn again at another size or place. The renderer cannot see this. Text is still gray if its baseline is not horizontal, if it
     /// is slanted or larger than 64 pixels, or if it is in a layer. A glyph that a clip cuts in the middle of a pixel is gray too. The renderer
-    /// for Vulkan has more such cases, which its documentation lists.
+    /// for Vulkan has more such cases, which its documentation lists. With <see cref="ContinuesTarget"/> this option is ignored
+    /// so that text has the same gray edges whether or not a later draw needs a blend mode.
     /// </remarks>
     public SubpixelOrder SubpixelOrder
     {
@@ -159,6 +170,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(_isSmallTextExact);
         hash.Add((int)SubpixelOrder);
         hash.Add(IsPrecise);
+        hash.Add(ContinuesTarget);
         return hash.ToHashCode();
     }
 
@@ -184,8 +196,37 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <param name="source">The picture or the recorder that is drawn.</param>
     internal FrameSlots? GetSlots(object source) => History?.GetSlots(source);
 
+    /// <summary>A continuation says nothing about the next whole frame, even when it fills its target.</summary>
+    internal FrameExtent GetExtent(in PixelArea area, Size32 size, bool drawsAll = false)
+        => ContinuesTarget ? FrameExtent.Small : drawsAll ? FrameExtent.Complete : FrameClock.GetExtent(area, size);
+
+    /// <summary>Gets the order for this recording. A mode later in a continuation must not change earlier glyphs.</summary>
+    internal SubpixelOrder TextOrder => ContinuesTarget ? SubpixelOrder.None : SubpixelOrder;
+
+    /// <summary>Checks the options for a renderer that has an existing target.</summary>
+    internal void CheckTarget()
+    {
+        if (ContinuesTarget && (Background is not null || !Area.IsEverything || History is not null))
+        {
+            throw new ArgumentException("ContinuesTarget needs a whole target without a background or history.", "options");
+        }
+        if (!Area.IsEverything && Background is null)
+        {
+            throw new ArgumentException("RenderOptions.Area needs a Background. Without it, the picture would be drawn over its own old pixels.", "options");
+        }
+    }
+
+    /// <summary>Checks the options for a whole frame or a new bitmap.</summary>
+    internal void CheckFrame()
+    {
+        if (ContinuesTarget)
+        {
+            throw new ArgumentException("ContinuesTarget needs an existing target and cannot be used with a redraw history.", "options");
+        }
+    }
+
     // Compares all but the transform, the area and the history.
     private bool HasSameColors(in RenderOptions other)
         => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && TextWeightCorrection.Equals(other.TextWeightCorrection)
-           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
+           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise && ContinuesTarget == other.ContinuesTarget;
 }

@@ -115,7 +115,7 @@ internal sealed partial class FrameBuilder
 
     private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
-        var pixels = GetPixelsOfLayer(transform.TransformBounds(outerBounds), content.Effects, clip);
+        var pixels = GetPixelsOfLayer(outerBounds, content.Effects, transform, clip);
         if (!pixels.IsEmpty && opacity >= Paint.MinAlpha)
         {
             AddLayerWithPage(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);

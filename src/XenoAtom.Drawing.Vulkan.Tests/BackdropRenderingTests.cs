@@ -491,9 +491,8 @@ public sealed class BackdropRenderingTests
         });
         CheckPixel(new(0, 1, 0, 1), pixels[Width * 50 + 50], 0.01, "Middle");
         CheckPixel(new(0, 1, 0, 1), pixels[0], 0.01, "Corner");
-        // On a GPU, each one also needs a pass of its own for what is below it. In a small target, the limit for these comes first.
-        var kindOfBackdrops = kind == PainterKind.Cpu ? RenderLimitKinds.LayerPixels : RenderLimitKinds.Blending;
-        Assert.AreEqual(new RenderResult { OmittedBy = kindOfBackdrops | RenderLimitKinds.Shapes }, painter.Result);
+        // A copy is used again, but the pictures of the blurs still have a limit.
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels | RenderLimitKinds.Shapes }, painter.Result);
     }
 
     private static Picture Record(Action<PictureRecorder> draw)

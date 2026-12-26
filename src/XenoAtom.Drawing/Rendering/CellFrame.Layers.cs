@@ -77,7 +77,7 @@ internal sealed partial class CellFrame
         var (style, filter, outerBounds) = (layer.Style, layer.Style.Filter, content.GetOuterBounds(layer));
         if (content.IsOnlyMoved(command))
         {
-            if (!RectF64.Intersect(transform.TransformBounds(outerBounds), Clips[clip].Rect).IsEmpty)
+            if (!RectF64.Intersect(PictureContent.GetBoundsInPixels(outerBounds, transform), Clips[clip].Rect).IsEmpty)
             {
                 Add(content.GetContent(layer), transform, clip);
             }
@@ -104,7 +104,7 @@ internal sealed partial class CellFrame
         // its pixels, but what is in the layer must not see more than these.
         var (mode, visible) = (layer.BlendMode, Rect32.Intersect(Clips[clip].Pixels, _cut));
         var reachesOut = mode.ReachesOut();
-        bounds = RectF64.Intersect(transform.TransformBounds(bounds), Clips[clip].Rect);
+        bounds = RectF64.Intersect(PictureContent.GetBoundsInPixels(bounds, transform), Clips[clip].Rect);
         var pixels = bounds.IsEmpty || (mode == BlendMode.SourceOver && layer.Opacity < Paint.MinAlpha) ? Rect32.Empty : Rect32.Intersect(bounds.RoundOut(), visible);
         if (pixels.IsEmpty && !reachesOut)
         {

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -570,6 +571,73 @@ public sealed class ReuseTests
             commands.End();
             device.Device.Submit(commands).Wait();
             return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void AThousandCanvasRecordings_ReuseTheirMemoryAndKeepTheWindow(bool hasWindow)
+    {
+        using var device = new TrackedDevice();
+        using var window = new GpuTarget(Width, Height, hasDepth: true, device: device.Device);
+        using var canvas = new GpuTarget(32, 32, device: device.Device);
+        using var renderer = new VulkanRenderer(device.Device) { WaitsForAreas = true };
+        var page = new PictureRecorder();
+        page.Fill(s_paths[1], Colors.Teal);
+        page.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Canvas", 16), Colors.Black, Matrix3x2F64.CreateTranslation(5, 25));
+        page.DrawImage(TestImages.CreateSmooth(new Random(5), new(32, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new(96, 8, 128, 40));
+        page.DrawBackdrop(new RectF64(0, 40, Width, Height), new Backdrop { Blur = 6 });
+        var part = new PictureRecorder();
+        part.FillRect(new(0, 0, 32, 32), Colors.Red);
+        part.ClearRect(new(8, 8, 24, 24));
+        var options = new RenderOptions { ContinuesTarget = true };
+        if (hasWindow)
+        {
+            Draw(window, page, new RenderOptions { Background = Colors.White });
+            Assert.IsGreaterThan(0, renderer.TileCount);
+            Assert.IsGreaterThan(0, renderer.AtlasTaken);
+            Assert.IsGreaterThan(0, renderer.ImageCache.Count);
+            Assert.IsGreaterThan(0, renderer.LayerTargetCount);
+        }
+        else
+        {
+            // Exercise the same caches on a renderer that has never seen a complete frame.
+            part.Draw(page.Finish(), Matrix3x2F64.CreateScale(0.2));
+        }
+
+        Draw(canvas, part, options);
+        var sizes = Sizes();
+        for (var i = 1; i < 1000; i++)
+        {
+            if (i == 500)
+            {
+                device.TakeAlive(); // The first draws start the creation of pipelines on another thread.
+            }
+            Draw(canvas, part, options);
+        }
+        Assert.AreEqual(sizes, Sizes());
+        Assert.AreEqual("", device.TakeAlive());
+        if (hasWindow)
+        {
+            Draw(window, page, new RenderOptions { Background = Colors.White });
+            Assert.AreEqual(0, renderer.NewEdgeCount);
+            Assert.AreEqual(sizes, Sizes());
+            Assert.AreEqual("", device.TakeAlive());
+        }
+
+        // A path moves to the atlas on its second draw. Count its tiles once, and only the slots of glyphs.
+        (int Tiles, int GlyphSlots, int Images, int Layers) Sizes()
+            => (renderer.TileCount, renderer.AtlasTaken - renderer.AtlasCount, renderer.ImageCache.Count, renderer.LayerTargetCount);
+
+        void Draw(GpuTarget target, PictureRecorder recorder, in RenderOptions settings)
+        {
+            var commands = target.Commands;
+            commands.Begin(CommandBufferBeginFlags.OneTime);
+            var result = renderer.Render(commands, target.Framebuffer, recorder, settings);
+            commands.End();
+            device.Device.Submit(commands).Wait();
+            Assert.AreEqual(default(RenderResult), result);
         }
     }
 

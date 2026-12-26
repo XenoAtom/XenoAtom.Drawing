@@ -36,7 +36,7 @@ internal sealed partial class FrameBuilder
     private void AddFilteredLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(transform.TransformBounds(content.GetOuterBounds(layer)), _clips[clip].Rect);
+        var bounds = RectF64.Intersect(PictureContent.GetBoundsInPixels(content.GetOuterBounds(layer), transform), _clips[clip].Rect);
         var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
         var visible = GetVisible(pixels);
         var isEmpty = true;
@@ -67,7 +67,7 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
-        var (inner, hasMargin, ellipse) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var (inner, hasMargin, ellipse) = (PictureContent.GetBoundsInPixels(layer.Bounds, matrix), HasBackdrop(layer.Style.Effects), BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
         var allPixels = default(Rect32);
         if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, hasMargin, use.Pixels.Offset(back), ellipse, limits, ref _steps))
         {

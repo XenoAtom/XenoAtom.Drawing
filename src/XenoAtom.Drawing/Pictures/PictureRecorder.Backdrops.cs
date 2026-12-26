@@ -14,8 +14,8 @@ public sealed partial class PictureRecorder
     /// <summary>Changes what was drawn until now in a rectangle with round corners, as if there was a glass over it.</summary>
     /// <remarks>
     /// <para>
-    /// It only sees what this picture has drawn, or the layer around it, and not what was in the target before. A blur also sees the colors beside the
-    /// rectangle. At the edge of the target, or where a clip cuts the layer around it, it repeats the last pixels, because nothing is behind them.
+    /// It sees what this picture has drawn, or the layer around it. With <see cref="RenderOptions.ContinuesTarget"/> and no layer around it,
+    /// it also sees the old target pixels. A blur sees the colors beside the rectangle too. At the edge of the target, or where a clip cuts the layer around it, it repeats the last pixels, because nothing is behind them.
     /// </para>
     /// <para>For another shape than a rectangle, put it in a clip.</para>
     /// </remarks>

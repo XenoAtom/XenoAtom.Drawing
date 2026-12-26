@@ -77,7 +77,9 @@ internal struct ShadowFormula
         {
             return false;
         }
-        Pixels = Rect32.Intersect(bounds.RoundOut(), visible);
+
+        // Slanted, a shadow can still be visible where it is cut. So bounds on a whole pixel must not add one because of a rounding error.
+        Pixels = Rect32.Intersect(bounds.Inflate(-1e-6).RoundOut(), visible);
 
         // A side that is far away can be anywhere, so let it be near. This keeps the numbers of the formula small.
         RadiusX = GetVector(source.TopLeftRadius.Width, source.TopRightRadius.Width, source.BottomRightRadius.Width, source.BottomLeftRadius.Width, blurX);

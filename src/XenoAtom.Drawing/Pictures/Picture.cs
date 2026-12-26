@@ -178,7 +178,7 @@ public sealed class Picture
     /// <param name="options">How to draw it, such as its scale.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height, in RenderOptions options) => ToBitmap(width, height, options, out _);
@@ -191,7 +191,7 @@ public sealed class Picture
     /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, options.GetSlots(this), out result);

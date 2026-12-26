@@ -23,12 +23,35 @@ The size is the one of the target in pixels. A new bitmap is transparent where n
 | `Background` | The color that replaces what is in the target. `default(Color)` makes it transparent | None: the picture is drawn over what is there |
 | `Transform` | The matrix from the picture to the pixels, such as the scale of the screen | A unit is a pixel |
 | `BlendSpace` | How [transparent colors are mixed](#colors) | `Linear` |
-| `SubpixelOrder` | [Text for LCD screens](#text-for-lcd-screens) | Gray text |
+| `SubpixelOrder` | [Text for LCD screens](#text-for-lcd-screens). Ignored with `ContinuesTarget` | Gray text |
 | `IsSmallTextFitted` | Whether [small text](#small-text) gets sharp edges | `true` |
 | `TextWeightCorrection` | How much the [weight of text](#the-weight-of-text) is corrected, from 0 to 1 | 1 |
 | `IsPrecise` | Whether colors are mixed with [more than 8 bits](#many-transparent-layers) | `false` |
+| `ContinuesTarget` | Whether modes and backdrops see the [old pixels](#drawing-over-old-pixels) | `false` |
 | `Area` | [The part of the target](redraw.md) that is drawn | Everything |
 | `History` | The `RedrawHistory` whose contents [an `ImageSlot`](redraw.md#images-that-another-thread-replaces) shows | None: the ones of this moment |
+
+## Drawing over old pixels
+
+Without a background, a picture goes over what is already in the target. By default, its [blend modes](layers.md#blend-modes) and backdrops see only what the picture has drawn. To let them see the old pixels too, set `ContinuesTarget`:
+
+```csharp
+var target = new WritableBitmap(new Size32(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+var painter = new BitmapRenderer();
+var options = new RenderOptions { ContinuesTarget = true };
+recorder.FillRect(new RectF64(0, 0, 100, 100), Colors.Red.WithAlpha(0.5));
+painter.Render(target, recorder, options);
+painter.Render(target, recorder, options); // now three quarters red
+recorder.Clear();
+recorder.ClearRect(new RectF64(25, 25, 75, 75));
+painter.Render(target, recorder, options); // a transparent hole
+```
+
+- **Every call draws again.** A layer still starts transparent. A backdrop at the start of the picture can read the pixels around it. A mode such as `Source` replaces its entire clip, also where its source is empty.
+- **You can divide the draws between recordings.** Apart from rounding when the target stores the result, the pixels stay the same. Text always has gray edges, whatever the `SubpixelOrder`, so a later mode cannot change earlier text.
+- **An opaque target stays opaque after each draw outside a layer.** The result goes over black. Erasing half of a white pixel leaves half the white, and a later `DestinationOver` cannot show through.
+- Give an existing target. `ToBitmap`, `RenderToBitmap`, `RedrawHistory.Update`, a `Background` (even transparent), a smaller `Area` or a `History` with this option throw an `ArgumentException`. [Vulkan](vulkan.md#formats) also needs a readable target in the right format.
+- A low-level `Render` can still omit draws. Check the [result](#when-something-is-missing) and do not play an incomplete recording over itself. The parts that were drawn would be mixed twice.
 
 ## Colors
 
@@ -47,7 +70,7 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 
 ### Many transparent layers
 
-On the GPU, a target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white leave 255 or 254, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
+On the GPU, drawing directly into an 8-bit target rounds after each draw. With many almost transparent layers this can show. For example, 32 black layers with an opacity of 1/255 over white leave 255 or 254, where 241 is right. For an 8-bit target, `IsPrecise = true` mixes in 16-bit floats and rounds once at the end of each recording. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
 
 ## Text
 
@@ -113,8 +136,8 @@ if (!result.IsComplete)
 | `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
 | `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` or a `PictureImage` that contains itself | What is in the innermost ones is missing |
 | `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
-| `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
+| `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
 | `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and a very large one is less sharp |

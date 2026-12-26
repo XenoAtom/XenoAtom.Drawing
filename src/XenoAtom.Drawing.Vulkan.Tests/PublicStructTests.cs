@@ -242,6 +242,7 @@ public sealed class PublicStructTests
             new InsetsF64(1, 2, 3, 4),
             new Matrix3x2F32(1, 2, 3, 4, 5, 6),
             matrix,
+            new Matrix4x4F64(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16),
             new Point32(1, 2),
             new PointF32(1, 2),
             new PointF64(1, 2),
@@ -272,7 +273,7 @@ public sealed class PublicStructTests
             new RenderOptions
             {
                 Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
-                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(),
+                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },

@@ -420,7 +420,7 @@ internal readonly ref struct PictureContent
     /// <param name="bounds">The bounds of what it changes.</param>
     /// <param name="matrix">Moves both to pixels.</param>
     public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(bounds).Size) : filter.GetReach(matrix);
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, GetBoundsInPixels(bounds, matrix).Size) : filter.GetReach(matrix);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a backdrop. There are none for one that only changes single colors.</summary>
     /// <param name="command">The command of the backdrop.</param>
@@ -489,11 +489,9 @@ internal readonly ref struct PictureContent
                 bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                bounds = ((Picture)Objects[command.Shape]).OuterBounds;
-                break;
+                return GetBoundsInPixels(((Picture)Objects[command.Shape]).OuterBounds, GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                bounds = GetOuterBounds(GetLayer(command));
-                break;
+                return GetBoundsInPixels(GetOuterBounds(GetLayer(command)), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);
@@ -510,6 +508,28 @@ internal readonly ref struct PictureContent
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
     }
 
+    /// <summary>Gets a rectangle around all pixels that what is in a picture or in a layer can change, apart from the room of glyphs.</summary>
+    /// <param name="bounds">The bounds of the picture or of the layer, in which the clips in it have cut its shapes.</param>
+    /// <param name="matrix">Moves them to pixels.</param>
+    public static RectF64 GetBoundsInPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.TransformBounds(AddRoomOfPixels(bounds, matrix));
+
+    /// <summary>Adds the room for pixels that touch what is in a picture or in a layer to its bounds.</summary>
+    /// <remarks>
+    /// A pixel that touches an edge of a shape and one of its clip shows a part of both. If the matrix turns the edges, such a pixel can be outside of what the
+    /// shape and the clip have in common: the smaller the angle between the edges, the farther.
+    /// </remarks>
+    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix)
+    {
+        if (matrix.IsAxisAligned || bounds.IsEmpty || !matrix.TryInvert(out var inverse))
+        {
+            return bounds;
+        }
+
+        // From an edge to the middle of a pixel that touches it: half of its diagonal, or three standard deviations of the blur that a shadow adds for it.
+        const double room = 0.8661;
+        return bounds.Inflate(new InsetsF64(room * double.Hypot(inverse.M11, inverse.M21), room * double.Hypot(inverse.M12, inverse.M22)));
+    }
+
     /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>
     /// <param name="command">The command.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
@@ -521,8 +541,29 @@ internal readonly ref struct PictureContent
         {
             return visible;
         }
-        var pixels = matrix.TransformBounds(clip);
+        var pixels = GetBoundsInPixels(clip, matrix);
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
+    }
+
+    /// <summary>Gets the pixels that this recording can change. An empty source can still erase its whole clip.</summary>
+    public PixelArea GetWrites(in Matrix3x2F64 matrix, Rect32 view)
+    {
+        if (!matrix.IsFinite)
+        {
+            return PixelArea.Empty;
+        }
+        var area = PixelArea.Empty;
+        foreach (ref readonly var command in Commands)
+        {
+            var visible = GetVisible(command, matrix, view);
+            var pixels = RectF64.Intersect(GetBoundsInPixels(command, matrix), visible).RoundOut();
+            area = area.Union(pixels);
+            if (area.Count == 1 && area[0] == view)
+            {
+                break;
+            }
+        }
+        return area;
     }
 
     private SizeF64 GetSize(int index) => new(Numbers[index], Numbers[index + 1]);

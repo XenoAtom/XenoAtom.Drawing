@@ -30,7 +30,7 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
-        var (inner, hasMargin, back) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
+        var (inner, hasMargin, back) = (PictureContent.GetBoundsInPixels(layer.Bounds, matrix), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         var allPixels = default(Rect32);
         if (visible != use.Pixels && plan.TryBuild(graph, numbers, inner, hasMargin, use.Pixels.Offset(back), matrix, limits, IsEncoded, _isClipped))
@@ -88,7 +88,7 @@ internal sealed partial class FrameBuilder
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         if (plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
-            && TryFinishBelow(plan, below) && TryReserveSteps(plan.Passes.Length - 1, plan.Passes.Length))
+            && TryFinishBelow(plan, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
             AddPlacesOfPasses(plan);
@@ -97,7 +97,7 @@ internal sealed partial class FrameBuilder
                 _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
             }
             var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
-            if (TryDrawPasses(plan, firstPass, use.Group))
+            if ((!needsCopy || TryCopyBelow(plan, firstPass, use.Group)) && TryDrawPasses(plan, firstPass, use.Group))
             {
                 ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
                 var step = plan.LastStep;
@@ -110,14 +110,34 @@ internal sealed partial class FrameBuilder
         _planCount--;
     }
 
-    // Finishes what lies below a layer, if its graph reads it. Returns false if nothing can be seen, or if there is no room.
-    private bool TryFinishBelow(FilterPlan plan, in LayerBelow below)
+    // Whether the pixels at a level must be copied before something reads between them: the frame can have a format without linear filtering.
+    private bool NeedsCopy(int level) => level == 0 && Layers.FramePage.Target is { } target && target.Texture.Format != LayerTargets.Format;
+
+    // Makes a copy of what lies below a layer the first pass. It reads whole pixels.
+    private bool TryCopyBelow(FilterPlan plan, int firstPass, int group)
     {
+        ref var pass = ref _passes.UnsafeGetRefAt(firstPass);
+        var (below, step) = (pass, plan.Passes[0].Step);
+        if (!HasPlaceForSteps(1) || !TryBeginPass(plan, 0, firstPass))
+        {
+            return false;
+        }
+        ReadPass(below);
+        AddStep(step with { Kind = FilterStepKind.Copy }, pass.Place, step, below.Place, group);
+        pass.Result = Layers.EndResult(Draws.Count);
+        return true;
+    }
+
+    // Finishes what lies below a layer, if its graph reads it. Returns false if nothing can be seen, or if there is no room.
+    private bool TryFinishBelow(FilterPlan plan, in LayerBelow below, out bool needsCopy)
+    {
+        needsCopy = false;
         if (!plan.ReadsContent)
         {
             return true;
         }
         var isFinished = TryFinishBelow(plan.Passes[0].Step.Pixels.Offset(below.Way), below.Level, out var isEmpty);
+        needsCopy = !isEmpty && NeedsCopy(below.Level);
         return isEmpty ? plan.TryLeaveOutContent(_maxLength) : isFinished;
     }
 

@@ -225,7 +225,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // A rectangle around what is neither a plain shape nor a path that is an object.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static RectF64 GetBounds(in PictureContent content, in PictureCommand command)
+    private static RectF64 GetBounds(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         switch (command.Kind)
         {
@@ -234,7 +234,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
             case PictureCommandKind.Layer:
-                return GetBoundsOfLayer(content, command);
+                return GetBoundsOfLayer(content, command, transform);
             case PictureCommandKind.PathCopy:
                 return GetBoundsOfCopy(content, command);
             default:
@@ -242,7 +242,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static RectF64 GetBoundsOfLayer(in PictureContent content, in PictureCommand command) => content.GetOuterBounds(content.GetLayer(command));
+        static RectF64 GetBoundsOfLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+            => PictureContent.AddRoomOfPixels(content.GetOuterBounds(content.GetLayer(command)), transform);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static RectF64 GetBoundsOfCopy(in PictureContent content, in PictureCommand command)
@@ -277,7 +278,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (IsOutside(transform.TransformBounds(GetBounds(content, command)), clip) && !((content.Effects & PictureEffects.ReachesOut) != 0 && ReachesOut(content, command)))
+        if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip) && !((content.Effects & PictureEffects.ReachesOut) != 0 && ReachesOut(content, command)))
         {
             return;
         }

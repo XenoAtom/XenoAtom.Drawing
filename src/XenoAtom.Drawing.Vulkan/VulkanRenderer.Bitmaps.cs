@@ -50,7 +50,7 @@ public sealed partial class VulkanRenderer
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The picture is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
     /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
@@ -69,7 +69,7 @@ public sealed partial class VulkanRenderer
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The picture is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
     /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
@@ -108,7 +108,7 @@ public sealed partial class VulkanRenderer
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The recorder is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
     /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
@@ -127,7 +127,7 @@ public sealed partial class VulkanRenderer
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The recorder is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
     /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
@@ -142,6 +142,7 @@ public sealed partial class VulkanRenderer
 
     private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
+        options.CheckFrame();
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);

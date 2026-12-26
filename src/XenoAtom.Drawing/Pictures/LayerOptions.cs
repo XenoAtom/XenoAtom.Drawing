@@ -28,7 +28,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <remarks>
     /// <para>
     /// It mixes the numbers that the frame mixes: linear light, unless the renderer is told to mix the numbers of sRGB. What was in the target
-    /// before the picture is not below it.
+    /// before the picture is below it only with <see cref="RenderOptions.ContinuesTarget"/> and no layer around it.
     /// </para>
     /// <para>
     /// <see cref="BlendMode.Clear"/>, <see cref="BlendMode.Source"/>, <see cref="BlendMode.SourceIn"/>, <see cref="BlendMode.SourceOut"/>,
@@ -117,9 +117,9 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <see cref="LayerFilter.Source"/> is what the picture has drawn below the layer, or the layer around it. The result is the first thing in the layer, below all
-    /// that is drawn in it. So the <see cref="Filter"/>, the <see cref="Opacity"/>, the <see cref="BlendMode"/>, a mask in the layer and the clip around it
-    /// change both together, once.
+    /// <see cref="LayerFilter.Source"/> is what the picture has drawn below the layer, or the layer around it. With <see cref="RenderOptions.ContinuesTarget"/> and
+    /// no layer around it, it also has the old target pixels. The result is the first thing in the layer, below all that is drawn in it. So the
+    /// <see cref="Filter"/>, the <see cref="Opacity"/>, the <see cref="BlendMode"/>, a mask in the layer and the clip around it change both together, once.
     /// </para>
     /// <para>
     /// With <see cref="LayerFilter.Source"/> itself, the layer is a group that changes nothing, as with <see cref="IsCutOnce"/>. <c>DrawBackdrop</c> is for glass

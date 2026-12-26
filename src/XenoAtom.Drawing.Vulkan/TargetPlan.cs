@@ -40,7 +40,17 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     }
 
     /// <summary>Gets the same way with a target of the renderer itself. The pixels of this can be copied, and it is transparent at first.</summary>
-    public TargetPlan WithWorkingTarget() => this with { WorkingFormat = WorkingFormat ?? PixelFormat.R16_G16_B16_A16_Float };
+    public TargetPlan WithWorkingTarget() => this with { WorkingFormat = WorkingFormat ?? LayerTargets.Format };
+
+    /// <summary>Gets whether each mode at the root must keep the alpha of the working target at one.</summary>
+    public bool KeepsAlpha { get; private init; }
+
+    /// <summary>Gets a working format that preserves the colors beside a draw on a continued target.</summary>
+    public TargetPlan WithOldPixels(PixelFormat format, bool isOpaque) => this with
+    {
+        WorkingFormat = format is PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R32_G32_B32_A32_Float ? format : LayerTargets.Format,
+        KeepsAlpha = isOpaque || format is PixelFormat.R5_G6_B5_UNorm or PixelFormat.R11_G11_B10_Float,
+    };
 
     /// <summary>Finds the way for a format, or returns <c>false</c> if there is none.</summary>
     public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan)
@@ -67,9 +77,21 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         }
         else
         {
-            plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
         }
         return true;
+    }
+
+    /// <summary>Checks that the first draw of any recording can read the target as it mixes its colors.</summary>
+    public void CheckContinuation(Framebuffer framebuffer)
+    {
+        var color = framebuffer.ColorTargets[0];
+        var texture = color.Target;
+        if (Conversion != ColorConversion.None || (texture.Usage & TextureUsage.Sampled) == 0 || texture.Kind != TextureKind.Texture2D
+            || texture.ArrayLayers != 1 || texture.MipLevels != 1 || (texture.Usage & TextureUsage.Cubemap) != 0 || texture.Format != color.Format)
+        {
+            throw new ArgumentException("ContinuesTarget needs a sampleable 2D color target with one layer and one level, in the format of the blend space.", nameof(framebuffer));
+        }
     }
 
     /// <summary>Gets the numbers that a target can have for a color. So the clear of a pass and a rectangle leave the same pixels.</summary>

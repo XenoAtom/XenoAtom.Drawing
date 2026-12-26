@@ -61,7 +61,7 @@ public enum RenderLimitKinds
     LayerPixels = 4,
 
     /// <summary>
-    /// With a GPU, too many blend modes or backdrops on top of each other, because each one needs a copy of what is below it. The last ones are omitted.
+    /// With a GPU, too many blend modes or backdrops need separate passes in one frame. The last ones are omitted.
     /// </summary>
     Blending = 8,
 

@@ -7,36 +7,43 @@ summary: What the canvas of HTML needs - drawing over old pixels with all blend 
 
 # Drawing 17: surfaces that keep their pixels, and the colors of the screen
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). The first part needs `PathBuilder` in the recorder and `PremultipliedSrgb` from [plan 14](2026-12-26-drawing-14-shapes.md). The cases of the canvas with filters and text also need plans [13](2026-12-26-drawing-13-filters.md) and [15](2026-12-26-drawing-15-web-text.md). Reading and writing pixels needs none of them. The second part starts in XenoAtom.Graphics.
+Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). Recording and continuing need no new bitmap format. Storing and transferring premultiplied sRGB bytes needs `PremultipliedEncoded` from [plan 14](2026-12-26-drawing-14-shapes.md). The cases of the canvas with filters and text also use plans [13](2026-12-26-drawing-13-filters.md) and [15](2026-12-26-drawing-15-web-text.md). The second part starts in XenoAtom.Graphics.
 
 ## 1. The canvas
 
-A canvas is a frame that never ends: a script draws over what is there, for as long as the page lives. Our recording fits it, and [HTML allows it](https://html.spec.whatwg.org/multipage/canvas.html#implementation-notes): the calls are kept until somebody needs the pixels. Recording a shape takes 10 ns. Four things are missing:
+A script draws over the same canvas for as long as the page lives. [HTML allows it](https://html.spec.whatwg.org/multipage/canvas.html#implementation-notes) to keep the calls until somebody needs the pixels. Recording a shape takes 10 ns.
 
-| Missing | Where it shows |
+| What the engine uses | Where it shows |
 | :--- | :--- |
-| A blend mode never sees what was in the target | `globalCompositeOperation`. Today, an engine needs two textures and copies the canvas each time |
-| The pixels of an image are those of the moment when a frame is drawn | `drawImage(otherCanvas)`, when the other canvas changes afterwards |
-| Reading back makes its textures for each call, and reads the whole target | `getImageData`, on 9 % of the pages |
-| No number says how much was recorded | A script that never stops drawing |
+| `ContinuesTarget` lets blend modes see the old pixels | `globalCompositeOperation` |
+| A snapshot keeps the pixels of the moment | `drawImage(otherCanvas)`, when the other canvas changes afterwards |
+| A read of just the rectangle it needs | `getImageData`, on 9 % of the pages |
+| `RecordedBytes` tells it when to draw and start another recording | A script that never stops drawing |
 
 ```csharp
-public readonly struct RenderOptions
+public readonly record struct SurfaceOptions
 {
-    public bool ContinuesTarget { get; init; } // draws on, and modes and backdrops see the old pixels
+    public BlendSpace BlendSpace { get; init; } // Linear by default, EncodedSrgb for HTML
+    public bool IsOpaque { get; init; }
 }
 
 public sealed class DrawingSurface : IDisposable
 {
+    public Size32 Size { get; }
+    public SurfaceOptions Options { get; }
+    public ImageSource View { get; }
     public RenderResult Render(PictureRecorder recorder); // submitted by the surface
-    public ImageSource Snapshot();
+    public RenderResult Render(Picture picture);
+    public SurfaceSnapshot Snapshot();
     public void Write(Rect32 area, ReadOnlySpan<byte> pixels, BitmapFormat format, BitmapAlpha alpha);
+    public void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride, BitmapFormat format, BitmapAlpha alpha);
     public SurfaceRead BeginRead(Rect32 area, BitmapFormat format, BitmapAlpha alpha);
+    public void Dispose();
 }
 ```
 
 - **A frame replaces, a canvas continues.** Two equal recordings of a half transparent red give more red the second time, though nothing differs between them. So `ContinuesTarget` excludes `Background`, `Area` and `RedrawHistory`, which are about whole frames. For showing the canvas, the surface collects the areas that were written.
-- **A recording without such a mode pays nothing** for `ContinuesTarget`. With one, the old pixels are loaded before the first draw. What it reads and what it writes are two areas: a backdrop reads more, and `Source` and `DestinationIn` change all of the clip.
+- **A recording without a mode or backdrop at its root needs no extra copy.** Otherwise the renderer loads the old pixels before the first draw. A backdrop reads beyond its bounds. `Source` and `DestinationIn` change all of the clip.
 - **The surface submits its own commands, once and in order.** With commands of the caller, a snapshot could be read before it was drawn, or be drawn again after it was given away. A caller with commands of its own renders into a texture, as today.
 - **A snapshot shares the texture and never changes.** The surface takes another one when it is drawn into next, and copies the old pixels only if the new ones do not cover them all. To show the canvas in each frame, an engine uses a view that is made once. A snapshot is for pixels that must stay.
 - **All of a recording or nothing:** if a limit stops it, the surface keeps its old pixels, and `RenderResult` says so. Drawing half of it again would blend it twice.
@@ -49,10 +56,19 @@ Steps:
 
 - [x] `PictureRecorder.RecordedBytes` and `ClearRect`. `Clear()` forgets a recording, so the erase has a name of its own. It is an empty `Clear` layer in a clip.
   - Apple M4 Pro, Release, KosmicKrisp: 3,891 passed, 10 skipped, no warnings. A later erase and the count allocate nothing. Instructions against `4fb14d7e`, Dashboard, Moving shapes, Map, Board, Icons: 0.006, 0.004, 0.008, 0.016, 0.000 % without PGO and -0.094, 0.093, -0.059, 0.012, 0.000 % with it. Other programs used 1.7 cores and 20 % of the GPU.
-- [ ] `ContinuesTarget` in both renderers. Tests: the same recording twice, `Source` with nothing drawn, a backdrop as the first thing.
-- [ ] `DrawingSurface` with snapshots, also of a surface that is drawn into itself, and the same type for the renderer without a GPU.
+- [x] `ContinuesTarget` in both renderers. Tests cover the same recording twice, one recording or ten, an empty `Source`, a first backdrop and replay of GPU commands.
+  - On an Apple M4 Pro with KosmicKrisp, the Release build had no warnings. 3,922 tests passed and 10 were skipped. After warmup, continued drawing with a mode and a blur allocated no managed memory on the calling thread in either renderer.
+  - Against `775f7bfa`, the instruction counts for Dashboard, Moving shapes, Map, Board and Icons changed by +0.0041, -0.0091, -0.0028, +0.0187 and +0.0044 % without PGO. With PGO they changed by -0.0887, -0.0070, -0.3313, -0.0196 and +0.0004 %.
+  - With PGO, Icons rose by 0.303 % in the first pair. Across nine pairs in alternating order the minimum rose from 15,351,956 to 15,367,891 (+0.1038 %) and the median from 15,414,661 to 15,414,721 (+0.0004 %). Both differences were within the 0.2 % spread seen with unchanged code.
+- [x] A continued recording counts as a small area in both renderers. Tests draw 1,000 times between two frames of a window and on a renderer that draws only a canvas.
+- [x] Text has gray edges throughout a continuation. Opaque targets keep alpha one after each root draw. Tests divide random draws between recordings and check the bounds of blurs, shadows and filter graphs.
+- [x] A mode can replace a faint color in a bitmap. Pixels beside it keep their bytes, including colors behind zero alpha.
+- [x] A continued frame keeps the target format for 16-bit UNorm and 32-bit floats. Before a blur, a backdrop copies whole pixels to a page with 16-bit floats.
+- [ ] `DrawingSurface` with a live view and snapshots, including drawing into itself, in both renderers. `WritableBitmap.Snapshot` shares pixels until the next write.
 - [ ] `Write`, and `BeginRead` that asks whether it is finished, without a wait. Its memory is kept for the next call, until the GPU is done and the caller has let go of it.
-- [ ] No limit for the number of modes that read the target: their pages can be used again, so only the memory counts.
+- [x] The GPU reuses one copy per working format. A frame allows 4,096 extra passes in a row for modes and backdrops. A test draws 301 overlapping layers with `Difference`, beyond the old limit of 256.
+  - Even with a shared copy, too many passes in one command buffer can lose the device. In isolated runs on an M4 Pro with KosmicKrisp, both sizes completed 16,384 passes and timed out at 32,768. At 65,536 on the small target the driver aborted the test host.
+  - For 4,096 passes covering the whole target, the median of three frames including submission and GPU completion was 373.67 ms at 96 × 64 and 1,655.87 ms at 3072 × 2048. Recording alone took 187.95 and 199.43 ms.
 - [ ] A test plays recorded calls of canvases: charts, a game, a drawing program. The cases of `html/canvas` of [web-platform-tests](https://github.com/web-platform-tests/wpt) are written as calls.
 
 **Zero allocations:** a canvas that is drawn, shown and read in each frame. Only a snapshot is a new object.

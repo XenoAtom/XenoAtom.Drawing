@@ -362,15 +362,16 @@ internal sealed partial class CellFrame
     /// </summary>
     /// <param name="index">The index in <see cref="Backdrops"/>.</param>
     /// <param name="content">The content of the frame.</param>
+    /// <param name="previous">The old pixels of the target, if a backdrop without a layer around it sees them.</param>
     /// <returns>Whether there was room for all pictures. Without room, the backdrop or the layer cannot be seen.</returns>
-    public bool TryDrawBackdrop(int index, in PictureContent content)
+    public bool TryDrawBackdrop(int index, in PictureContent content, in CellTarget previous)
     {
         ref readonly var backdrop = ref Backdrops.UnsafeGetRefAt(index);
         if (backdrop.FirstRowBelow < 0)
         {
             return true; // There was no place for its rows
         }
-        var hasRoom = TryDrawBelow(backdrop, index, content, out var picture);
+        var hasRoom = TryDrawBelow(backdrop, index, content, previous, out var picture);
         if (backdrop.WaitingLayer >= 0)
         {
             hasRoom &= TryDrawWaitingLayer(backdrop, content, picture, out var layer);
@@ -386,7 +387,7 @@ internal sealed partial class CellFrame
     }
 
     // There is no picture if nothing can be seen. Returns false if there is no room for one.
-    private bool TryDrawBelow(in CellBackdrop backdrop, int index, in PictureContent content, out CellBlur picture)
+    private bool TryDrawBelow(in CellBackdrop backdrop, int index, in PictureContent content, in CellTarget previous, out CellBlur picture)
     {
         picture = default;
         if (!TryFindSource(backdrop, content, out var source))
@@ -402,7 +403,7 @@ internal sealed partial class CellFrame
             {
                 return false;
             }
-            _shared.Rows.DrawBelow(this, index, new(surface, way));
+            _shared.Rows.DrawBelow(this, index, backdrop.LayerCount == 0 && previous.ContinuesTarget ? new(surface, previous) : new(surface, way));
         }
         surface = backdrop.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface!);
         var last = backdrop.HasGraph ? _plan!.LastStep : _steps[0];

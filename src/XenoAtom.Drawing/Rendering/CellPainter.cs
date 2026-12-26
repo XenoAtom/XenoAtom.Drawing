@@ -123,7 +123,7 @@ internal sealed partial class CellPainter
         _hasLayers = frame.LayerDepth > 0 || frame.HasBackdrops;
         if (_hasLayers)
         {
-            BeginLayers(frame.LayerDepth);
+            BeginLayers(frame.LayerDepth, target.ContinuesTarget && !target.IsBitmap);
         }
         _clipper.Begin(frame, row, firstColumn, columnCount);
         for (var i = top; i >= 0 && _openCount > 0;)

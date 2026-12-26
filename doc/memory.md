@@ -64,7 +64,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | A texture for targets that need a [conversion](vulkan.md#formats) | 4 | After 120 frames without use |
 | | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
 
-While a window only draws small areas ([`RenderOptions.Area`](redraw.md)), such as a caret, no number of frames in this table counts for what its last complete frame needed. It stays, so the next complete frame does not have to make everything again. The same is true for the last area of at least a quarter of the target after that frame. `Trim` frees this memory too.
+While a window draws small areas ([`RenderOptions.Area`](redraw.md)), such as a caret, the renderer keeps what the last complete frame needed. It also keeps what the last area of at least a quarter of the target needed after that frame. [`ContinuesTarget`](rendering.md#drawing-over-old-pixels) always counts as a small area, even when it fills a canvas. This way, drawing into the canvas between frames of the window leaves the window's tiles, glyphs, images and targets ready to use. `Trim` frees this memory too.
 
 The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. Of the ones for tiles, those with more than four times the current size go after 120 frames. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB for each of their two kinds, and releases what the last 120 submissions have not used.
 

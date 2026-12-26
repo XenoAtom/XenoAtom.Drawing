@@ -15,8 +15,12 @@ internal struct ShapeFormula
     // Larger shapes would lose precision in the shader.
     private const double MaxSize = 16384;
 
-    // Two axes with a smaller angle between them, in radians, give a shape that is almost a line.
-    private const double MinAngle = 0.05;
+    // The sine of the smallest angle between the two axes. The formula is exact for a straight side, but not next to a corner, and the error grows if a matrix
+    // makes this corner sharper: up to 0.02 of a pixel at 90°, 0.10 at 60°, 0.18 at 30° and 0.24 at 10°. A path has no such error, but loses up to 0.12 where it
+    // is a curve. So corners with a small radius need 60°, and rounder ones 30°.
+    private const double MinSine = 0.5;
+    private const double MinSineOfSharpCorner = 0.866;
+    private const double MinRadius = 1.5;
 
     // Numbers that should be the same can differ by the rounding of a rectangle, such as the radius of a circle and half the size of its bounds.
     private const double Tolerance = 1e-6;
@@ -25,6 +29,10 @@ internal struct ShapeFormula
     public GpuShape Shape;
 
     /// <summary>A rectangle around the shape, in pixels.</summary>
+    /// <remarks>
+    /// The formula is only used for the pixels that this rectangle touches: next to a sharp corner of a turned shape, it also gives a little to pixels that
+    /// the shape does not touch.
+    /// </remarks>
     public RectF64 Bounds;
 
     /// <summary>A large rectangle in the shape, in pixels, or an empty one. All of it is inside, or none of it if the shape is hollow.</summary>
@@ -106,7 +114,13 @@ internal struct ShapeFormula
         // shader can compute with.
         double scaleX = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12), scaleY = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
         double determinant = matrix.Determinant, width = halfSize.Width * scaleX, height = halfSize.Height * scaleY;
-        if (!(double.IsNormal(determinant) && Math.Abs(determinant) >= MinAngle * scaleX * scaleY && scaleX * scaleY > 0 && width <= MaxSize && height <= MaxSize))
+        if (!(double.IsNormal(determinant) && Math.Abs(determinant) >= MinSine * scaleX * scaleY && scaleX * scaleY > 0 && width <= MaxSize && height <= MaxSize))
+        {
+            return false;
+        }
+
+        double insetX = inset * scaleX, insetY = inset * scaleY;
+        if (Math.Abs(determinant) < MinSineOfSharpCorner * scaleX * scaleY && radii.HasSmaller(insetX + MinRadius, insetY + MinRadius, scaleX, scaleY))
         {
             return false;
         }
@@ -138,7 +152,6 @@ internal struct ShapeFormula
         Shape.Split = new(
             (float)((Math.Max(left - halfSize.Width, 0) + Math.Min(halfSize.Width - right, 0)) * scaleX),
             (float)((Math.Max(top - halfSize.Height, 0) + Math.Min(halfSize.Height - bottom, 0)) * scaleY));
-        double insetX = inset * scaleX, insetY = inset * scaleY;
         Shape.Inset = inset > 0 ? new((float)insetX, (float)insetY) : Shape.HalfSize;
         (Shape.Next, Shape.Tiles) = (GpuShape.None, GpuShape.None);
 
@@ -148,7 +161,12 @@ internal struct ShapeFormula
         Bounds = new(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
         IsTurned = !matrix.IsAxisAligned;
         IsHollow = inset > 0;
-        if (!IsTurned)
+        if (IsTurned)
+        {
+            // Bounds on a whole pixel must not touch one more because of a rounding error, for which the formula may give something.
+            Bounds = Bounds.Inflate(-Tolerance);
+        }
+        else
         {
             double radiusX = Math.Max(Math.Max(left, right) * scaleX - insetX, 0), radiusY = Math.Max(Math.Max(top, bottom) * scaleY - insetY, 0);
             if (matrix.M11 == 0)
@@ -215,6 +233,10 @@ internal struct ShapeFormula
             BottomX = Vector128.Create(bottomRight.Width, bottomLeft.Width);
             BottomY = Vector128.Create(bottomRight.Height, bottomLeft.Height);
         }
+
+        /// <summary>Gets whether a corner has a smaller radius in pixels than the given ones.</summary>
+        public readonly bool HasSmaller(double radiusX, double radiusY, double scaleX, double scaleY)
+            => Vector128.LessThanAny(Vector128.Min(TopX, BottomX) * scaleX, Vector128.Create(radiusX)) || Vector128.LessThanAny(Vector128.Min(TopY, BottomY) * scaleY, Vector128.Create(radiusY));
 
         /// <summary>Makes them the radii of the outer side of a stroke.</summary>
         public bool TryAddStroke(in Stroke stroke)

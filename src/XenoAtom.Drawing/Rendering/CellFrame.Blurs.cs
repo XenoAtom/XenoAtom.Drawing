@@ -185,7 +185,7 @@ internal sealed partial class CellFrame
     // Finds the steps for some pixels, and the first one, which is the content. It has no pixels if a graph reads nothing of it. Returns false if nothing can be seen.
     private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, out FilterStep first, out bool hasBlur)
     {
-        var (bounds, hasMargin) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content));
+        var (bounds, hasMargin) = (PictureContent.GetBoundsInPixels(layer.InnerBounds, matrix), HasBackdrop(content));
         bool isVisible;
         if (layer.Steps.HasGraph)
         {
