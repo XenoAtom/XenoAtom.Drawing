@@ -44,10 +44,17 @@ internal abstract class SceneCanvas
     public abstract void Draw(object picture, in Matrix3x2F64 matrix);
 
     public abstract void BeginClip(RectF64 rect, double radius);
+    public abstract void BeginClip(GeometryPath path, in Matrix3x2F64 matrix);
     public abstract void EndClip();
 
     public abstract void BeginLayer(float opacity, BlendMode mode = BlendMode.SourceOver);
     public abstract void EndLayer();
+
+    /// <summary>Starts a layer that gets a blur with a standard deviation. With a color, all of its pixels get this one.</summary>
+    public abstract void BeginBlurredLayer(double deviation, SceneColor? color = null);
+
+    /// <summary>Blurs what is below a rounded rectangle, with a standard deviation.</summary>
+    public abstract void DrawBackdrop(RectF64 rect, double radius, double deviation);
 
     /// <summary>Starts a layer in which shapes that share an edge leave no seam between them.</summary>
     public abstract void BeginSeamlessLayer();

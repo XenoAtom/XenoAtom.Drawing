@@ -19,7 +19,7 @@ public sealed class ColorProfile
     // Three curves for colors, one for gray, none if the profile is not supported.
     private readonly ToneCurve[] _curves;
 
-    private ColorProfile(string name, ToneCurve[] curves, ColorMatrix? toSrgb)
+    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb)
     {
         Name = name;
         ToSrgb = toSrgb is { IsCloseToIdentity: false } ? toSrgb : null;
@@ -51,7 +51,7 @@ public sealed class ColorProfile
     internal bool IsGray => _curves.Length == 1;
 
     /// <summary>Gets the matrix from the linear light of the profile to the one of sRGB, or <c>null</c> if it changes nothing.</summary>
-    internal ColorMatrix? ToSrgb { get; }
+    internal ColorSpaceMatrix? ToSrgb { get; }
 
     /// <summary>Reads an ICC profile, such as the one inside of an image.</summary>
     /// <param name="data">The profile.</param>
@@ -69,14 +69,14 @@ public sealed class ColorProfile
     /// </remarks>
     public static ColorProfile FromCicp(int primaries, int transfer)
     {
-        (string?, ColorMatrix) space = primaries switch
+        (string?, ColorSpaceMatrix) space = primaries switch
         {
-            1 => ("sRGB", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06))),
-            5 => ("BT.470 BG", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.29, 0.60), (0.15, 0.06))),
-            6 or 7 => ("SMPTE 170M", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.630, 0.340), (0.310, 0.595), (0.155, 0.070))),
-            9 => ("Rec. 2020", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046))),
-            11 => ("DCI-P3", ColorMatrix.ToSrgb((0.314, 0.351), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
-            12 => ("Display P3", ColorMatrix.ToSrgb((0.3127, 0.3290), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
+            1 => ("sRGB", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06))),
+            5 => ("BT.470 BG", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.29, 0.60), (0.15, 0.06))),
+            6 or 7 => ("SMPTE 170M", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.630, 0.340), (0.310, 0.595), (0.155, 0.070))),
+            9 => ("Rec. 2020", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046))),
+            11 => ("DCI-P3", ColorSpaceMatrix.ToSrgb((0.314, 0.351), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
+            12 => ("Display P3", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
             _ => (null, default),
         };
         (string?, ToneCurve?) response = transfer switch
@@ -105,7 +105,7 @@ public sealed class ColorProfile
     /// <param name="name">Its name.</param>
     /// <param name="curves">Three curves for colors, or one for gray.</param>
     /// <param name="toSrgb">The matrix to linear sRGB. It is <c>null</c> for gray.</param>
-    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorMatrix? toSrgb)
+    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb)
         => toSrgb is { IsUsable: false } ? CreateUnsupported(name) : new(name, curves, toSrgb);
 
     /// <summary>Gets the curve of a channel. All channels of a profile for gray have the same.</summary>

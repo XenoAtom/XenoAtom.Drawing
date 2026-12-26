@@ -20,6 +20,9 @@ public sealed class RedrawRenderingTests
     [DataRow(RandomSceneParts.Clips | RandomSceneParts.Shadows, 12, false)]
     [DataRow(RandomSceneParts.Layers | RandomSceneParts.Seamless, 10, true)]
     [DataRow(RandomSceneParts.Modes, 8, false)]
+    [DataRow(RandomSceneParts.Filters | RandomSceneParts.Clips, 8, false)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Pictures, 10, true)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Layers, 8, false)]
     [DataRow(RandomSceneParts.All, 6, false)]
     [DataRow(RandomSceneParts.All, 6, true)]
     public void OnlyPixelsInTheArea_Change(RandomSceneParts parts, int count, bool hasDepth)
@@ -66,7 +69,9 @@ public sealed class RedrawRenderingTests
             }
         }
         Console.WriteLine($"{partial} of 132 frames are partial. Of their pixels, {inAreas * 100.0 / partial / (Width * Height):F1} % are in the area, and {changed * 100.0 / partial / (Width * Height):F1} % change.");
-        Assert.IsGreaterThan((parts & RandomSceneParts.Modes) != 0 ? 30 : 100, partial);
+
+        // The first mode that reaches out of its layer changes everything, and so does the first backdrop.
+        Assert.IsGreaterThan((parts & RandomSceneParts.Modes) != 0 ? 30 : (parts & RandomSceneParts.Backdrops) != 0 ? 80 : 100, partial);
     }
 
     internal static RenderOptions GetOptions(int seed) => (seed % 6) switch

@@ -22,8 +22,7 @@ internal sealed partial class FrameBuilder
     private void AddBlendedLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(transform.TransformBounds(layer.Bounds), _clips[clip].Rect);
-        var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
+        var pixels = GetPixelsOfLayer(transform.TransformBounds(layer.Bounds), content.Effects, clip);
         if (pixels.IsEmpty)
         {
             if (mode.ReachesOut())

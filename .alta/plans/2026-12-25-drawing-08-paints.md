@@ -134,12 +134,13 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
 ```
 
 - **`Blur` is the same length everywhere:** twice the standard deviation, as `box-shadow` of CSS. `blur(8px)` of CSS is a `Blur` of 16, and the docs say so.
-- **A layer has at most one blur and one color matrix, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
-- **The drop shadow of any shape** is the picture in a layer with a blur and a matrix that gives all pixels one color, moved, and then the picture itself. The docs show it. It needs no option of its own.
+- **A layer has at most one blur, one color matrix and one color, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
+- **The drop shadow of any shape** is the picture in a layer with a blur and a `Color`, moved, and then the picture itself. The docs show it. At first, a matrix was planned for it. But a color is easier to write, has a color space, and its alpha is multiplied by the one of the layer.
+- **The last row of a color matrix is a factor of the alpha.** So its constant is no alpha that is added everywhere, and a pixel without alpha stays empty.
 - **A mask by luminance** is a layer with `DestinationIn` and `ColorMatrix.LuminanceToAlpha`.
 - **A color matrix works on colors that are not multiplied by their alpha**, in the numbers that the frame mixes, as the blend modes do. A pixel without alpha stays empty, or a matrix could color everything around the layer.
 - **The backdrop is a draw call and no option of a layer**, other than the plan for layers said. Below a layer with an opacity, nothing of the frame can be seen, so an option there would need rules of its own. As a call, it is simple: it reads what the picture, or the layer around it, has drawn before, and replaces it inside of a rounded rectangle. A clip gives it any other shape.
-- **At the edge of the target**, or of the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Beside the card, it does see the pixels, as real glass does.
+- **At the edge of the target**, or where a clip cuts the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Where a layer only ends because its content does, nothing is behind it, so such a layer has one more transparent pixel on each side. Beside the card, it does see the pixels, as real glass does.
 - **A matrix that turns or scales** changes the blur with the shape. If it skews, or scales a turned layer in one direction, the blur is the closest one along the axes of the pixels.
 
 ### The blur
@@ -163,13 +164,24 @@ The last column is what can flicker when small bright points move.
 - **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.
 - **The steps have a pipeline of their own**, without blending and a depth. The code for the last draw is in the pipelines for frames with effects, the ones of the shadows, so other frames do not pay.
 - **A blurred layer is larger than what can be seen of it**: what is outside of the window, or of the clip around it, also reaches in. If this gives a layer more than twice the pixels of the target, it is drawn with half the size, or less.
-- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end.
-- **The reach** of a blur is 3.5 standard deviations. `PictureLayerStyle` has the blur, so `FrameBuilder` and plan 10 can read it.
+- **A part of a frame has the pixels of the whole one**, because plan 10 draws only what has changed. With shapes on whole pixels, they have the same bytes. With other shapes, the numbers of a curve or a gradient are rounded at another place, and a pixel can differ by one step of 255. So nothing may depend on the clip or on the place of a layer in its page:
+  - The smaller copies begin at the pixels of the target, also for a layer in a layer.
+  - Whether the content is drawn smaller depends on its size, the blur and the size of the target, and not on what is visible.
+  - Whether a layer gets the pattern against bands depends on what its picture has: a gradient, a shadow or a blur. The gradients of colored glyphs do not count, because the recorder does not know them.
+  - A place in a page is divided by the size of the page in the shader and multiplied by it again in the device, which can change its last bit. Two things protect the colors from it, and both are needed:
+    - **1/1024 of a pixel is added to a place between two pixels**, for GPUs. They round it to 1/256 of a pixel, and Vulkan lets their division be off by 2.5 units in the last place. All places that a blur reads are multiples of 1/256, so an error cannot reach another one.
+    - **A page that a filter reads has a width and a height of $2^i + 2^j$**, for drivers on the CPU, such as Lavapipe. They mix with all bits of the place, but their division is rounded exactly. With such a divisor, the product is exactly the same place again (a theorem of Kahan).
+  - With all bits, the 1/1024 is a little of the next pixel, and a part of a frame has only the pixels that it needs. So it stays within the first and the last pixel, and is not added in a direction in which a step does not mix. And a blur reads an odd number of pixels on each side, so that its last tap has two of them: with an even number, this tap was exactly on the last pixel.
+- **Each step rounds its colors to 16 bits itself**, and so does the last draw, because a backdrop can read it again. Vulkan does not say how a 32-bit float is rounded when it is written to a texture with 16 bits, and Lavapipe cuts off. There, a blur got darker with each step: hundreds of backdrops over each other lost a third of the light, and still an eighth when only the last draw did not round. For the same reason, the last draw gives a color exactly where all pixels that it reads have this one.
+- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end. The builder knows what was drawn in cells of 32 × 32 pixels, so two that nearly touch count as on top of each other.
+- **Without a blur, a pixel is read with `texelFetch`.** The filter of the GPU gives up to 1/256 of the pixels beside it, also for a place in the middle of a pixel. Tests of the color matrix found it.
+- **The reach.** Nothing is drawn farther away than 3.5 standard deviations from the content. The steps read more, up to 7 deviations, because of the grid of the smaller copies. `PictureLayerFilter.GetReach` says how many pixels, for plan 10 and for the renderer on the CPU. The formulas are in `BlurFormula` of `XenoAtom.Drawing`, so both renderers can use them.
 
 ### Tests
 
 - The blur of random pictures against a convolution in `double`: sizes, places on the grid, matrices, clips, and what is outside of the window.
 - An animation of the size, and a layer that moves by a part of a pixel: no pixel changes by more than the exact result does, and one step.
+- Random pictures with blurs and backdrops in layers, once whole and once in a clip: the same bytes for shapes on whole pixels, and at most one step of 255 for all others.
 - Tiny limits, no memory, wrong numbers, and no allocations.
 
 ## The design of seamless layers without a target for samples
@@ -211,10 +223,13 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [x] Large transparent areas with a pipeline of their own.
 - [x] Shadows by a formula.
 - [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
-- [ ] Blur and color matrix of a layer.
-- [ ] The backdrop.
-- [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
+- [x] Blur and color matrix of a layer.
+- [x] The backdrop.
+- [ ] Filters that the SVG files of resvg need: decide whether any more are worth it. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. What is left is light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7), and displacement (2). `doc/skia.md` refuses these, but for the tiles.
+- [ ] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? Three checks: the time of the GPU from the command buffers beside the time until the end, the same scene at half the size, and many frames in a row without waiting for each one. If it is a wait, all columns compare the time of the GPU, also in the older tables here.
+- [ ] The blur against Graphite with 4 samples: at most 1.2 times its time on this Mac, with no loss of quality. First check that both do the same: the same deviation, the same area, and a comparable error against an exact normal distribution. Then find where our time goes: the time of each pass, the size and the format of the pages, whole pages that are loaded and stored where a part is enough, and how often the blur halves. What stands against the goal gets a reason with numbers.
+- [x] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
+- [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
 ## Results
@@ -314,6 +329,16 @@ So the vertex shader decides. The version for each pixel was measured in more sc
 | Without a depth | 0.371 → 0.435 → 0.373 | 0.623 → 0.681 → 0.643 | 0.317 → 0.320 → 0.319 | 0.743 → 0.790 → 0.754 | 0.483 → 0.495 → 0.488 | 0.202 → 0.205 → 0.202 | 0.301 → 0.303 → 0.302 |
 
 What remains, most in `List`, comes from the better formula for two edges in one pixel. Clips without a grid have it too, and `List` has a rounded one.
+
+**The scene with many clips.** `Cut pictures` has 120 small pictures, each in a clip by a path, and every third one has a second clip in it. The GPU needs one pass and 0.74 ms when nothing changes, 0.85 when all changed, and 0.85 without a depth. The whole frame in ms until the GPU is done, as the median and the range of its rounds:
+
+| | First | Same | Scroll | Changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 0.94 (0.93-0.95) | 0.81 (0.80-0.82) | 0.84 (0.83-0.85) | 0.97 (0.95-0.98) |
+| XenoAtom, no depth | 1.07 (1.06-1.09) | 0.92 (0.92-1.03) | 0.95 (0.94-0.96) | 1.07 (1.06-1.09) |
+| Skia Ganesh | 2.43 (2.37-2.58) | 2.25 (2.23-2.40) | 2.44 (2.40-2.52) | 2.44 (2.36-2.59) |
+| Skia Graphite, 4 samples | 1.10 (1.09-1.11) | 1.04 (1.03-1.07) | 1.17 (1.16-1.20) | 1.27 (1.21-1.31) |
+| Skia Graphite, exact edges | 2.47 (2.41-2.77) | 2.38 (2.28-2.76) | 2.70 (2.53-2.81) | 3.66 (3.58-3.77) |
 
 ### Layers
 
@@ -465,14 +490,21 @@ The GPU then needs 22 % less time for the largest ones: 47.1 → 36.9.
 
 **`Nested layers`**, the four layers over the whole target, in ms of the GPU, before → after, as the fastest of 3 rounds: 1.043 → 0.960 if nothing changes, 1.011 → 0.937 if everything does, and 1.119 → 1.013 without a depth.
 
-**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the fastest of 4 rounds in turns. The finished layers of the last two scenes are large areas:
+**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the median of 4 rounds in turns, with a steady clock:
 
-| | List | Icons | Map | Moving shapes | Editor | Fading rows |
-| :--- | --: | --: | --: | --: | --: | --: |
-| With a depth, all changed | 0.306 → 0.306 | 0.606 → 0.607 | 0.934 → 0.932 | 0.499 → 0.499 | 0.174 → 0.177 | 0.469 → 0.466 |
-| Without a depth | 0.638 → 0.623 | 0.318 → 0.289 | 0.753 → 0.741 | 0.484 → 0.465 | 0.202 → 0.184 | 0.557 → 0.473 |
+| | With a depth, nothing changed | All changed | Without a depth |
+| :--- | --: | --: | --: |
+| Dashboard | 0.252 → 0.253 | 0.457 → 0.459 | 0.352 → 0.329 |
+| List | 0.218 → 0.218 | 0.294 → 0.295 | 0.627 → 0.607 |
+| Icons | 0.253 → 0.253 | 0.595 → 0.595 | 0.303 → 0.273 |
+| Map | 0.607 → 0.609 | 0.922 → 0.923 | 0.752 → 0.738 |
+| Moving shapes | 0.418 → 0.419 | 0.488 → 0.489 | 0.475 → 0.453 |
+| Editor | 0.140 → 0.140 | 0.154 → 0.153 | 0.185 → 0.168 |
+| Page | 0.240 → 0.241 | 0.246 → 0.244 | 0.285 → 0.263 |
+| Fading rows | 0.382 → 0.383 | 0.463 → 0.464 | 0.471 → 0.463 |
+| Small groups | 0.459 → 0.460 | 0.479 → 0.480 | 0.551 → 0.530 |
 
-If nothing changes, the times are too noisy for this table, so `List` and `Icons` ran alone, 8 times each, beside the old version twice. `List` takes 0.232 with the step, and 0.233 and 0.232 without it. `Icons` takes 0.299, and 0.269 and 0.288 without it, with medians of 0.427 against 0.589 and 0.471: no difference that the noise would let one see.
+With a depth, the step changes nothing in these scenes: the opaque rectangles were already drawn this way. Without a depth, they are now too, and every round shows the gain.
 
 **What is left of the gap in `Nested layers`:** pages with 8 bits for a color in place of 16-bit floats are not faster on this Mac: 0.98 against 0.96 if nothing changes, 0.95 against 0.93 if everything does, and 1.04 against 1.01 without a depth. On the RTX 4070 and the RX 7600 XT the scene takes 0.87 and 1.70 ms, against 0.32 to 0.38 and 0.47 to 0.74 with Skia, before this step. These GPUs may blend 16-bit floats at half the speed, so the test with 8 bits has to be repeated there.
 
@@ -527,7 +559,56 @@ What is left of the difference is the shadow itself, with its change of the pipe
 | Skia Ganesh | 0.30 (0.29-0.35) | 0.25 (0.25-0.27) | 0.25 (0.25-0.27) | 5.66 (5.29-6.59) |
 | Skia Graphite, 4 samples | 0.27 (0.26-0.27) | 0.23 (0.23-0.24) | 0.24 (0.24-0.24) | 0.24 (0.23-0.25) |
 
-Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. Whether other GPUs show the same gap is not known: the next run on Windows measures this scene. If they do, a shadow with four equal corners can keep one corner in the atlas.
+Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. The step "The shader as a whole" of plan 10 does the same for the common case: a shadow with four equal corners and without a turn keeps one blurred corner in the atlas, and what is between is stretched. All others keep the formula.
+
+### Blur, colors and backdrops
+
+**Frames without them do not pay on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 765,235 → 766,177 | 708,794 → 710,511 |
+| List | 811,155 → 812,492 | 728,420 → 730,899 |
+| Icons | 4,797,148 → 4,802,003 | 4,180,855 → 4,190,692 |
+| Map | 4,653,685 → 4,656,055 | 4,288,002 → 4,321,133 |
+| Moving shapes | 9,322,735 → 9,342,810 | 8,642,585 → 8,664,522 |
+| Board | 5,302,809 → 5,303,855 | 4,837,386 → 4,842,986 |
+
+These are at most 0.8 % more. The cycles are between 2.8 % less and 1.6 % more, which is no more than two rounds of the same version differ by.
+
+**Nor on the GPU.** The time in ms, before → after, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Shadows |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.251 → 0.252 | 0.217 → 0.217 | 0.252 → 0.253 | 0.609 → 0.609 | 0.415 → 0.416 | 0.140 → 0.140 | 0.241 → 0.240 | 0.862 → 0.857 |
+| With a depth, all changed | 0.456 → 0.455 | 0.295 → 0.294 | 0.594 → 0.595 | 0.921 → 0.930 | 0.487 → 0.489 | 0.155 → 0.151 | 0.244 → 0.243 | 0.821 → 0.815 |
+| Without a depth | 0.327 → 0.327 | 0.610 → 0.613 | 0.276 → 0.273 | 0.739 → 0.738 | 0.455 → 0.454 | 0.166 → 0.167 | 0.261 → 0.261 | 1.731 → 1.727 |
+
+**Plain layers took up to 11 % longer at first**, though they have no filter. The shader asked for `kind >= PaintLayer`, and the compiler did not see that the code before it had already asked for `kind == PaintLayer`. Now only the pipeline of the effects asks for a layer with a filter. The time in ms, before the blur → now, as the fastest of 5 rounds in turns:
+
+| | Fading rows | Small groups |
+| :--- | --: | --: |
+| With a depth, nothing changed | 0.378 → 0.378 | 0.454 → 0.449 |
+| With a depth, all changed | 0.461 → 0.463 | 0.479 → 0.478 |
+| Without a depth | 0.460 → 0.460 | 0.517 → 0.525 |
+
+**The scenes with a blur.** `Soft icons` has 200 icons, each with a soft shadow of its shape. In `Blurred window`, the dashboard behind a dialog has a wide blur, and in `Glass cards` it lies behind 6 cards of frosted glass. The time of the GPU in ms, as the fastest of 3 rounds:
+
+| | Soft icons | Blurred window | Glass cards |
+| :--- | --: | --: | --: |
+| Passes | 5 | 7 | 7 |
+| With a depth, nothing changed | 0.582 | 0.952 | 1.149 |
+| With a depth, all changed | 0.648 | 1.094 | 1.359 |
+| Without a depth | 0.643 | 1.075 | 1.152 |
+
+The whole frame in ms until the GPU is done, as the median and the range of its rounds:
+
+| | Blurred window, same | Blurred window, changed | Glass cards, same | Glass cards, changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 1.02 (1.01-1.02) | 1.24 (1.23-1.25) | 1.21 (1.20-1.22) | 1.47 (1.43-1.52) |
+| Skia Graphite, 4 samples | 0.48 (0.47-0.48) | 0.49 (0.48-0.50) | 0.66 (0.65-0.69) | 0.69 (0.67-0.70) |
+
+Graphite with 4 samples needs about half of our time, and this has a step of its own above. Ganesh takes 0.85 and 1.11 ms when nothing changes. Its values when all changed, and all of Graphite with exact edges, are between 8.35 and 8.80 ms, just above one frame at 120 Hz. They are not in the table until it is clear whether that is work or a wait. `Soft icons` has no numbers of Skia yet.
 
 ## Not in this plan
 

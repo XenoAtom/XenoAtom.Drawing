@@ -30,6 +30,12 @@ internal sealed class LayerPage : TexturePage
     /// </summary>
     public bool HasSamples;
 
+    /// <summary>
+    /// Whether a filter reads it between its pixels. Then its texture has a length that <see cref="LayerTargets.GetExactLength"/> gives, so that a layer
+    /// has the same colors wherever it is in the page.
+    /// </summary>
+    public bool HasFilter;
+
     /// <summary>The first pass that draws into it, or -1 for none.</summary>
     public int FirstPass;
 
@@ -52,6 +58,7 @@ internal sealed class LayerPage : TexturePage
         Size = default;
         Previous = previous;
         HasSamples = hasSamples;
+        HasFilter = false;
         (FirstPass, LastPass) = (-1, -1);
     }
 

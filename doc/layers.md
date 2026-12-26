@@ -77,6 +77,15 @@ using (recorder.Layer(1))
 
 The layer around both keeps the mask away from what was drawn before the list. A mask that is one rectangle or one image over all that the clip shows, as here, needs no memory. A mask can also have any other content, such as a text or several shapes. For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
 
+A mask of SVG shows what is below its bright parts. For this, give the mask the matrix that makes its alpha from its brightness:
+
+```csharp
+using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.LuminanceToAlpha }))
+{
+    recorder.Draw(mask);
+}
+```
+
 ## Shapes that share an edge
 
 Two shapes that share an edge have a seam between them, a thin line of the background. Where each covers a half of a pixel, the first one leaves a half of the background, and the second one a half of that. In a map or a chart, this can be seen. In a layer with `IsSeamless`, shapes that share an edge leave no seam between them:

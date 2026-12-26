@@ -14,7 +14,7 @@ internal sealed class SampleConverter
 {
     private readonly RowLayout _layout;
     private readonly ToneCurve[] _curves;
-    private readonly ColorMatrix _matrix;
+    private readonly ColorSpaceMatrix _matrix;
 
     /// <summary>Prepares the conversion.</summary>
     /// <param name="layout">How the samples are stored.</param>
