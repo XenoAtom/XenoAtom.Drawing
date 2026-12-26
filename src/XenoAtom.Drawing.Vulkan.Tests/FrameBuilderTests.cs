@@ -593,7 +593,7 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
-    public void StopsWithoutAPlace_EndTheFrame()
+    public void PiecesWithoutAPlace_EndTheFrame()
     {
         var recorder = new PictureRecorder();
         for (var i = 0; i < 7; i++)
@@ -601,20 +601,19 @@ public sealed class FrameBuilderTests
             recorder.FillRect(new(0, 0, 5, 5), new SweepGradient(new(i, 0), s_stops));
         }
 
-        // The frame has room for 16 stops, which are 4 gradients. The next one is only its last color, and ends the frame.
-        const int size = 512;
-        Assert.AreEqual(size, 16 * Unsafe.SizeOf<GpuGradientStop>());
-        var builder = new FrameBuilder(new TileCache(new()), size);
+        // The frame has room for the pieces of 4 gradients. The next one draws nothing, and ends the frame.
+        var count = new GradientPieces(new SweepGradient(new(0, 0), s_stops), isEncoded: false).RecordCount;
+        var builder = new FrameBuilder(new TileCache(new()), (uint)((5 * count - 1) * Unsafe.SizeOf<GpuGradientStop>()));
         for (var frame = 0; frame < 2; frame++)
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            Assert.AreEqual((16, 5), (builder.Paints.Stops.Count, builder.Draws.Count));
-            Assert.AreEqual(builder.Paints.Paints[4].Start, builder.Paints.Paints[4].End);
+            Assert.AreEqual((4 * count, 4, 5), (builder.Paints.Stops.Count, builder.Paints.Paints.Count, builder.Draws.Count));
+            Assert.AreEqual(default, builder.Draws[4].Color);
         }
     }
 
     [TestMethod]
-    public void GradientsThatTakeTurns_HaveTheirStopsOnce()
+    public void GradientsThatTakeTurns_HaveTheirPiecesOnce()
     {
         // As the rows of a list do.
         Gradient[] gradients = [new LinearGradient(new(0, 0), new(10, 0), s_stops), new SweepGradient(new(0, 0), s_stops), new RadialGradient(new(0, 0), 9, s_stops)];
@@ -623,14 +622,15 @@ public sealed class FrameBuilderTests
         {
             recorder.FillRect(new(0, 0, 5, 5), gradients[i % 3]);
         }
+        var count = new GradientPieces(gradients[0], isEncoded: false).RecordCount;
         var builder = new FrameBuilder(new TileCache(new()));
         for (var frame = 0; frame < 2; frame++)
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            Assert.AreEqual((3 * s_stops.Length, 300), (builder.Paints.Stops.Count, builder.Draws.Count));
+            Assert.AreEqual((3 * count, 300), (builder.Paints.Stops.Count, builder.Draws.Count));
             for (var i = 0; i < 300; i++)
             {
-                Assert.AreEqual((uint)(i % 3 * s_stops.Length), builder.Paints.Paints[i].FirstStop);
+                Assert.AreEqual((uint)(i % 3 * count), builder.Paints.Paints[i].FirstStop);
             }
         }
     }

@@ -63,7 +63,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Count + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count;
 
     /// <summary>The paints of the draws that are not one color.</summary>
-    public readonly PaintTable Paints = new(maxBufferSize);
+    public readonly PaintTable Paints = new(maxBufferSize, hasPieces: true);
 
     /// <summary>Builds a frame.</summary>
     /// <param name="content">What to draw.</param>
@@ -553,6 +553,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             // Finish this draw, including its glyphs, but never exceed the command budget.
             _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
+            if (index < 0)
+            {
+                return default; // Nothing: its colors have no place
+            }
         }
         return new(index, _way.Width, _way.Height, -command.Opacity);
     }

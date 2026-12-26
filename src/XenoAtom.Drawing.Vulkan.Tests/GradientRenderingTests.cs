@@ -320,18 +320,23 @@ public sealed class GradientRenderingTests
         var gray = max == 255 ? Color.FromSrgb(128, 128, 128) : Color.FromSrgb(170, 170, 170);
         var results = new List<(string Name, bool IsSlow, BlendSpace BlendSpace, float Pixel, float Block, float PlainPixel, float PlainBlock)>();
         var colors = new Vector4[Width * Height];
-        foreach (var (name, isSlow, from, to, background) in new[]
+        foreach (var (name, isSlow, from, to, background, opacity) in new[]
                  {
-                     ("dark", true, Color.FromSrgb(60, 61, 62), Color.FromSrgb(63, 65, 61), Colors.Black),
-                     ("bright", true, Color.FromSrgb(200, 190, 215), Color.FromSrgb(203, 195, 214), Colors.Black),
-                     ("fast", false, Colors.Orange, Colors.DarkBlue, Colors.Black),
-                     ("clipped", false, Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f), Colors.Black),
-                     ("shadow on white", false, Colors.Black.WithAlpha(0.03f), Colors.Transparent, Colors.White),
-                     ("shadow on gray", false, Colors.Black.WithAlpha(0.05f), Colors.Transparent, gray),
-                     ("light on black", false, Colors.White.WithAlpha(0.02f), Colors.Transparent, Colors.Black),
-                     ("light on gray", false, Colors.White.WithAlpha(0.03f), Colors.Transparent, gray),
-                     ("red on white", false, Colors.Red.WithAlpha(0.03f), Colors.Transparent, Colors.White),
-                     ("half blue on gray", false, Colors.Blue.WithAlpha(0.5f), Colors.Navy.WithAlpha(0.48f), gray),
+                     ("dark", true, Color.FromSrgb(60, 61, 62), Color.FromSrgb(63, 65, 61), Colors.Black, 1f),
+                     ("bright", true, Color.FromSrgb(200, 190, 215), Color.FromSrgb(203, 195, 214), Colors.Black, 1),
+                     ("fast", false, Colors.Orange, Colors.DarkBlue, Colors.Black, 1),
+                     ("clipped", false, Color.FromLinear(1.4f, 0.2f, -0.2f), Color.FromLinear(-0.3f, 1.2f, 0.5f), Colors.Black, 1),
+                     ("shadow on white", false, Colors.Black.WithAlpha(0.03f), Colors.Transparent, Colors.White, 1),
+                     ("shadow on gray", false, Colors.Black.WithAlpha(0.05f), Colors.Transparent, gray, 1),
+                     ("light on black", false, Colors.White.WithAlpha(0.02f), Colors.Transparent, Colors.Black, 1),
+                     ("light on gray", false, Colors.White.WithAlpha(0.03f), Colors.Transparent, gray, 1),
+                     ("red on white", false, Colors.Red.WithAlpha(0.03f), Colors.Transparent, Colors.White, 1),
+                     ("half blue on gray", false, Colors.Blue.WithAlpha(0.5f), Colors.Navy.WithAlpha(0.48f), gray, 1),
+
+                     // The size of a step depends on the opacity too.
+                     ("bright with an opacity", true, Color.FromSrgb(200, 190, 215), Color.FromSrgb(204, 198, 213), Colors.Black, 0.4f),
+                     ("opaque with an opacity on gray", false, Color.FromSrgb(200, 190, 215), Color.FromSrgb(204, 198, 213), gray, 0.5f),
+                     ("opaque with an opacity on white", false, Color.FromSrgb(60, 61, 62), Color.FromSrgb(40, 30, 90), Colors.White, 0.1f),
                  })
         {
             foreach (var blendSpace in Enum.GetValues<BlendSpace>())
@@ -343,14 +348,14 @@ public sealed class GradientRenderingTests
                     var reference = GetReference(gradient, Matrix3x2F64.Identity);
                     var (recorder, plain) = (new PictureRecorder(), new PictureRecorder());
                     recorder.FillRect(s_all, background);
-                    recorder.FillRect(s_all, gradient);
+                    recorder.FillRect(s_all, new Paint(gradient).MultiplyOpacity(opacity));
 
                     // The same picture without the pattern: each pixel is a rectangle with a plain color.
                     plain.FillRect(s_all, background);
                     for (var i = 0; i < colors.Length; i++)
                     {
                         int x = i % Width, y = i / Width;
-                        var color = colors[i] = reference(x, y);
+                        var color = colors[i] = reference(x, y) * opacity;
                         plain.FillRect(new RectF64(x, y, x + 1, y + 1), Color.FromPremultiplied(color));
                     }
                     AddErrors(recorder, ref worst);

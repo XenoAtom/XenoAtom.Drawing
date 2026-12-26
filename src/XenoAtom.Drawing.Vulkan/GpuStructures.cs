@@ -33,6 +33,12 @@ internal readonly struct GpuAreaConstants(GpuConstants constants, Vector4 color)
 {
     public readonly GpuConstants Constants = constants;
     public readonly Vector4 Color = color;
+
+    // No shader reads this. It is there for a fault of the driver Lavapipe on x64, in Mesa 26.2.4. Its fast way for rectangles on targets with 8 bits makes a
+    // byte of every constant of a shader, also of the offset of a push constant, which is then 0 (emit_load_const and emit_load_ubo in lp_bld_nir_aos.c). So
+    // an area of one color had the constants of the vertex shader as its color. The driver does not take this way if a push constant is above 1
+    // (lp_fs_linear_run in lp_linear.c). Remove it when all versions of Mesa that we support have a correction: AreasOfOneColor_HaveThisColor tests it.
+    public readonly float NotForTheFastWayOfLavapipe = 2;
 }
 
 /// <summary>The push constants of the shaders that mix colors, after <see cref="GpuConstants"/>.</summary>

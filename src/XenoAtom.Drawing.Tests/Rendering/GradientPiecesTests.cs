@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -153,53 +154,14 @@ public sealed class GradientPiecesTests
     }
 
     [TestMethod]
-    public void Steps_AreTheOnesOfThePatternAgainstBands()
+    public void AStep_IsTheDerivativeOfTheCurveOfSrgb()
     {
-        // A pattern that is too weak leaves a part of the bands, and one that is too strong can be seen. The size may be wrong where a color is almost black.
-        var random = new RandomNumbers(6);
-        var (all, wrong, smallest, largest) = (0, 0, 1.0, 1.0);
-        for (var i = 0; i < 2000; i++)
+        for (var i = 0; i <= 10000; i++)
         {
-            var gradient = CreateGradient(random, 2, i);
-            var piece = GetPieces(gradient, isEncoded: false).Pieces[0];
-            for (var j = 1; j < 20; j++)
-            {
-                var u = j / 20f;
-                var steps = (piece.Step2 * u + piece.Step1) * u + piece.Step0;
-                if (piece.Scale == 0)
-                {
-                    Assert.AreEqual(Vector4.Zero, steps); // One color has no pattern
-                    continue;
-                }
-                var color = piece.GetColor(piece.Start + u / piece.Scale, isClipped: true);
-                foreach (var (step, light) in new[] { (steps.X, color.X), (steps.Y, color.Y), (steps.Z, color.Z) })
-                {
-                    var factor = step / Math.Max(1 / 12.92, 2.275 * Math.Pow(light, 0.58333333));
-                    (all, wrong, smallest, largest) = (all + 1, wrong + (factor is > 0.75 and < 1.25 ? 0 : 1), Math.Min(smallest, factor), Math.Max(largest, factor));
-                }
-            }
-        }
-        Console.WriteLine($"{(double)wrong / all:P2} of the steps are more than 25 % wrong, from {smallest:F2} to {largest:F2} times the right one");
-        Assert.IsLessThan(0.005, (double)wrong / all);
-
-        // The usual one is right everywhere. In linear light, the first hundredth of the way from black passes 25 of the 255 numbers of sRGB. There, the
-        // pattern is up to 2.7 times too strong, which is 1.3 steps of 8 bits between pixels that differ by whole steps.
-        foreach (var interpolation in new[] { ColorInterpolation.Linear, ColorInterpolation.Oklab })
-        {
-            var piece = GetPieces(new LinearGradient(default, new(1, 0), Colors.Black, Colors.White) { Interpolation = interpolation }, isEncoded: false).Pieces[0];
-            for (var u = 0f; u <= 1; u += 1 / 512f)
-            {
-                var factor = ((piece.Step2 * u + piece.Step1) * u + piece.Step0).X / Math.Max(1 / 12.92, 2.275 * Math.Pow(piece.GetColor(u, isClipped: true).X, 0.58333333));
-                var limit = interpolation == ColorInterpolation.Linear && u < 0.02f ? 2.7 : 1.25;
-                Assert.IsTrue(factor > 0.8 && factor < limit, $"{interpolation}, place {u}: {factor}");
-            }
-        }
-
-        // The numbers of sRGB all have the same steps.
-        var encoded = GetPieces(new LinearGradient(default, new(1, 0), Colors.Red, Colors.Blue), isEncoded: true).Pieces;
-        foreach (ref readonly var piece in encoded)
-        {
-            Assert.AreEqual((new Vector4(1, 1, 1, 0), Vector4.Zero, Vector4.Zero), (piece.Step0, piece.Step1, piece.Step2));
+            var number = i / 10000.0;
+            var light = number <= 0.04045 ? number / 12.92 : Math.Pow((number + 0.055) / 1.055, 2.4);
+            var expected = number <= 0.04045 ? 1 / 12.92 : 2.4 / 1.055 * Math.Pow((number + 0.055) / 1.055, 1.4);
+            Assert.AreEqual(1, GradientPieces.GetStep(Vector128.Create((float)light)).ToScalar() / expected, 0.02, $"The number {number}");
         }
     }
 

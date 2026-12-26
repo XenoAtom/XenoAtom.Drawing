@@ -160,7 +160,7 @@ internal sealed partial class CellFrame
     public CellFrame(CellLimits limits)
     {
         _limits = limits;
-        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue));
+        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue), hasPieces: false);
         Glyphs = new(limits.GlyphBytes, _paintings);
     }
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -18,7 +19,7 @@ public sealed class ShaderStructureTests
         var fragment = ReadBuffers(CompiledShaders.Shaders.Shape_frag);
         Check<GpuShape>(fragment[3]);
         Check<GpuPaint>(fragment[6]);
-        Check<GpuGradientStop>(fragment[7]);
+        CheckStops(fragment[7]);
         Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Single().Stride);
         Check<GpuShape>(ReadBuffers(CompiledShaders.Shaders.SubpixelShape_frag)[3]);
         Check<GpuCell>(ReadBuffers(CompiledShaders.Shaders.SeamlessShapes_vert)[9]);
@@ -34,7 +35,7 @@ public sealed class ShaderStructureTests
         Check<GpuDraw>(solid[1]);
         Check<GpuClip>(solid[2]);
         Check<GpuPaint>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[6]);
-        Check<GpuGradientStop>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[7]);
+        CheckStops(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[7]);
         Check<GpuPaint>(ReadBuffers(CompiledShaders.Shaders.Area_frag)[6]);
         foreach (var paints in new[]
                  {
@@ -56,7 +57,7 @@ public sealed class ShaderStructureTests
             Check<GpuPaint>(paints[6].MinBy(static buffer => buffer.Offsets.Length));
             Check<GpuFilter>(paints[6].Single(IsFilter));
             Check<GpuImage>(paints[6].Where(static buffer => !IsFilter(buffer)).MaxBy(static buffer => buffer.Offsets.Length));
-            Check<GpuGradientStop>(paints[7]);
+            CheckStops(paints[7]);
         }
         foreach (var step in new[] { ReadBuffers(CompiledShaders.Shaders.FilterStepWithImage_frag), ReadBuffers(CompiledShaders.Shaders.FilterStepWithImages_frag) })
         {
@@ -134,6 +135,14 @@ public sealed class ShaderStructureTests
     private static bool IsFilter((int Stride, int[] Offsets) buffer) => buffer.Offsets[3] == (int)Marshal.OffsetOf<GpuFilter>(nameof(GpuFilter.Flags));
 
     private static void Check<T>(IEnumerable<(int Stride, int[] Offsets)> buffers) where T : unmanaged => Check<T>(buffers.Single());
+
+    // The stops, and the same buffer as the vectors that GradientPieces writes there.
+    private static void CheckStops(IEnumerable<(int Stride, int[] Offsets)> buffers)
+    {
+        var vectors = buffers.Single(static buffer => buffer.Offsets.Length == 0);
+        Assert.AreEqual((Unsafe.SizeOf<Vector4>(), 4 * vectors.Stride, 2 * vectors.Stride), (vectors.Stride, Unsafe.SizeOf<GradientPiece>(), Unsafe.SizeOf<GpuGradientStop>()));
+        Check<GpuGradientStop>(buffers.Single(static buffer => buffer.Offsets.Length > 0));
+    }
 
     private static void Check<T>((int Stride, int[] Offsets) buffer) where T : unmanaged
     {
