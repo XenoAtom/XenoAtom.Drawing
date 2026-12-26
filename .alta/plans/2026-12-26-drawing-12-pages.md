@@ -51,6 +51,15 @@ public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform);
 - **Memory:** the pixels count in the budget of the images. A page takes its size from its content, and has a limit: above it, the scale gets smaller, and the content is not left out.
 - **The shaders of shapes, text and images do not change.** The result is read like an image. Text in it is gray, and its small letters are fitted to the pixels of the image.
 
+### How a `PictureImage` is drawn
+
+With a GPU, the picture is a small frame of its own, with the size of the image as its target, a transparent ground and gray text. The frame that shows it is prepared first. So only visible images are drawn, and each already has its place in a texture. Then the renderer draws those whose pixels are missing or old, and after them the frame itself. The counters of the caches see one frame in all, so tiles and images do not get old sooner. A frame in which all pixels are there does nothing more.
+
+- **One that shows another one.** The table of the frame (`FrameSlots`) also gets the picture images. It looks once at what is inside of each: its generation, whether a texture is in it, and the strongly connected components. An image that contains itself, also through others or through a slot, draws nothing, and `RenderResult` has `Nesting`. One that only leads to it is drawn without it. This does not depend on where the frame begins. The others have a rank, which is higher than that of everything in them, and the lowest rank is drawn first. What is inside of an image with valid pixels is not drawn at all.
+- **Many in one frame.** All small ones of a rank are drawn together into one target, each at a place of its own with a clip on whole pixels. From there, they are copied into the textures that small images share. So there is one pass for each rank, and not one for each image, and one submission for all ranks. New tiles and bitmaps in them need theirs before it, as in each frame. A large image is drawn directly into its own texture.
+- **One that is too large.** Its largest level has at most 16 million pixels (128 MB), or fewer if the device allows less. Above this, it is drawn with a smaller scale and the same proportions, and `RenderResult` says so. All together count in the budget of the images: what this frame does not need leaves first. What one frame needs stays, also above the budget, as for bitmaps. If the device has no memory for a texture, the image is left out, `RenderResult` has `Memory`, and the next frame tries again.
+- **Pixels that change:** an image with something live in it has textures of its own that take turns, as a `WritableBitmap` has, so a recording on its way keeps its pixels.
+
 ## Steps
 
 **The base.** Its tests come first, because plans 13 and 18 stand on it.
