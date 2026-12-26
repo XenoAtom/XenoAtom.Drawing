@@ -33,6 +33,8 @@ using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 320, 240), 12)))
 }
 ```
 
+![The frames of a GIF, photos that are transparent, turned and cut out, a small cat with three filters, bubbles in nine parts, and a computed fractal](img/gallery/images.png)
+
 The image is stretched to the destination, so give both the same proportions.
 
 | `ImageOptions` | Meaning | Default |

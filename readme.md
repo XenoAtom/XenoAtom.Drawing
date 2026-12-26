@@ -7,6 +7,8 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 > [!NOTE]
 > This project is in development. There is no package yet.
 
+[![A lake in the mountains at night, with the moon, northern lights, a tent, and the words XenoAtom.Drawing](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/poster.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md)
+
 ## ✨ Features
 
 - **[Shapes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md)** with smooth edges: rectangles, ellipses, lines and any [path](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paths.md), filled or as a stroke with joins, caps and dashes
@@ -17,6 +19,19 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 - **Accurate colors**: transparent colors are mixed in linear light, or as a browser does it if you choose so
 - **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and later frames allocate nothing
 - **NativeAOT** and trimming without a warning
+
+## 🖼️ Gallery
+
+| [![The map of an invented city with a river, parks, streets and a route](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/city-map.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-map) | [![A dark dashboard with areas, a gauge, a heat map, bars and a wind rose](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/dashboard.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-dashboard) | [![An ampersand with rings around it, and greetings in fifteen scripts](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/typography.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-poster-of-letters) |
+| :---: | :---: | :---: |
+| [![A website with a forest, a field to search, and cards with photos](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/web-page.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-website) | [![A music player with a cover of paper lanterns, and glass](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/music-player.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-music-player) | [![A dark code editor with colored code and a selection](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/code-editor.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-code-editor) |
+| [![A banknote made of fine lines, with a lens over its tiny letters](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/fine-lines.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#fine-lines) | [![Three phones with switches, rings and a calendar](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/interface.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#an-interface) | [![Planets that go around a sun](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/animation.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#an-animation) |
+
+These pictures, and one for each feature, are in the [gallery](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md). Each one is a page of [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery), which draws them into PNG files, or shows them in a window on Windows:
+
+```sh
+dotnet run --project samples/Gallery -c Release -- png --output pages
+```
 
 ## 📦 Packages
 
@@ -67,12 +82,6 @@ renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 ```
 
 **Without a GPU**, leave out the last two `using` directives, the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
-
-[`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) has a page for each feature, from gradients to emoji, and draws them into PNG files:
-
-```sh
-dotnet run --project samples/Gallery -c Release -- png --output pages
-```
 
 ## 📖 Documentation
 

@@ -50,6 +50,8 @@ var paragraph = TextLayout.Create("A long text that needs several lines.", new T
 | `Direction` | The direction of the paragraphs | The one of their first letter |
 | `IncludeTextInGlyphs` | The [glyphs have their text](glyphs.md#rules), for a target that keeps it, such as a file in which somebody can search | `false` |
 
+![The same poem with each alignment, long words, an ellipsis, icons between words, and a table with tab stops](img/gallery/text-layout.png)
+
 `Draw` also takes a matrix in place of a point. To draw to something else than a recorder, implement [`ITextTarget`](glyphs.md).
 
 ## Several styles
@@ -97,6 +99,8 @@ foreach (var run in layout.Runs)
 The points of the gradient are in the space of the layout, which starts at (0, 0). For a text that is centered or on the right, take the edges from the `Bounds` of its `Lines`. The lines below and through the text are in `TextLayout.Decorations`: fill their `Bounds` with the same paint and matrix. Where two glyphs overlap, a transparent paint is there twice.
 
 ## A text along a path
+
+![A large ampersand with a text around it, greetings in fifteen scripts, and a line that goes from thin to black](img/gallery/typography.png)
 
 A `GlyphRun` can turn each of its glyphs. So make new runs from the ones of the layout, with the places and the directions of a [path](paths.md):
 
@@ -158,6 +162,8 @@ using (recorder.Clip(field))
     recorder.FillRect(layout.GetCaret(caret, width: 1), Colors.Black, move);
 }
 ```
+
+![A selection over two lines, a word that is selected, the caret nearest to the mouse, a selection in two directions, and the carets of a word](img/gallery/text-editing.png)
 
 - **The `End` of a `TextRange` is after its last character.** So the caret behind the word is `new TextPosition(word.End) { IsAfterPrevious = true }`, and the one before it is `new TextPosition(word.Start)`.
 - **Places in the text count the `char` values of the `string`.** What a reader takes for one character can have several ones: a letter with an accent, or a family of emoji. A caret never stands inside of it.

@@ -37,6 +37,8 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace.EncodedSrgb };
 ```
 
+![The colors between blue and yellow, red and green, pink and white in three ways, two wheels of hues, and soft lights mixed in both spaces](img/gallery/color-mixing.png)
+
 - An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#how-colors-are-mixed).
 - Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1. The primaries of a target are always those of sRGB. A later version can have an option for others.
 - **The colors of a transparent target are multiplied by their alpha**, in linear light. A number can be a little larger than the alpha because of rounding, so limit the result to 1 after you divide by it.
@@ -80,6 +82,8 @@ In linear light, black text on white would look thinner than in a browser, and w
 The renderer does not know what is below a text, and assumes the opposite of its color. Only glyphs are corrected, and not a text that you convert to paths.
 
 ## How exact it is
+
+![A banknote made of thousands of fine lines, and a lens that enlarges its tiny letters](img/gallery/fine-lines.png)
 
 - **An edge has 256 levels.** The coverage of a pixel is the area of the shape in it. On a curve, it can be wrong by up to about 0.1, because a curve becomes lines that are a tenth of a pixel away at most.
 - Where contours of a path overlap within one pixel, or the edge of a shape meets the edge of a clip, 16 samples decide. A clip that is a straight rectangle is exact.

@@ -16,7 +16,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- They compare the pages with the pictures in the docs -->
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Docs.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Free fonts, with their license. eng/fonts/readme.md says where they come from -->
     <None Include="..\..\src\XenoAtom.Drawing.Testing\Fonts\*" LinkBase="Fonts" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fonts\*" CopyToOutputDirectory="PreserveNewest" />
+
+    <!-- eng/images/day.py writes it -->
+    <None Update="Images\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

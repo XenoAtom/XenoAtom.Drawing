@@ -1,71 +1,110 @@
 using XenoAtom.Drawing;
-using XenoAtom.Drawing.Text;
 
 namespace Gallery.Pages;
 
-/// <summary>Paths from lines, curves, arcs and the text of SVG, and arrows and a text along a path.</summary>
+/// <summary>Paths from lines, curves, arcs and the text of SVG.</summary>
 internal sealed class PathsPage : Page
 {
-    private static readonly Color[] s_colors = [Colors.MediumSlateBlue, Colors.DodgerBlue, Colors.LightSeaGreen, Colors.Orange, Colors.Tomato];
+    private static readonly PointF64[] s_crown = [new(-54, 34), new(-62, -26), new(-30, 0), new(0, -50), new(30, 0), new(62, -26), new(54, 34)];
+    private static readonly Color[] s_colors = [Palette.Indigo, Palette.Sky, Palette.Teal, Palette.Amber, Palette.Coral];
 
-    private readonly GeometryPath _star = CreatePentagram(radius: 62);
+    private readonly GeometryPath _crown = new PathBuilder()
+        .MoveTo(s_crown[0]).LineTo(s_crown[1]).LineTo(s_crown[2]).LineTo(s_crown[3]).LineTo(s_crown[4]).LineTo(s_crown[5]).LineTo(s_crown[6]).Close()
+        .Build();
+    private readonly GeometryPath _quadratic = new PathBuilder().MoveTo(new(-60, 38)).QuadraticTo(new(0, -76), new(60, 38)).Build();
+    private readonly GeometryPath _cubic = new PathBuilder().MoveTo(new(-62, 34)).CubicTo(new(-24, -62), new(30, 66), new(62, -34)).Build();
+    private readonly GeometryPath[] _arcs = new GeometryPath[4];
     private readonly GeometryPath[] _slices = CreateSlices([0.32, 0.24, 0.18, 0.15, 0.11], innerRadius: 34, outerRadius: 62);
-    private readonly GeometryPath _icon = GeometryPath.Parse("M12 21.4 10.6 20C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.5z");
-    private readonly GeometryPath _road = new PathBuilder().MoveTo(new(60, 400)).CubicTo(new(210, 190), new(300, 560), new(430, 370)).CubicTo(new(520, 240), new(640, 270), new(740, 400)).Build();
-    private readonly GeometryPath _arrow = new PathBuilder().AddPolygon(new(11, 0), new(-7, -8), new(-3, 0), new(-7, 8)).Build();
-    private readonly Matrix3x2F64[] _places;
-    private readonly GlyphRun _text;
+    private readonly GeometryPath _star = CreatePentagram(radius: 64);
 
-    private readonly Picture _captions = Captions.Create("Paths",
-        ("FillRule.NonZero", 110, 220), ("FillRule.EvenOdd", 280, 220), ("ArcAround", 470, 220), ("GeometryPath.Parse", 670, 220),
-        ("PathMeasure gives the places and the directions along a curve", 400, 458));
+    // In a square of 24 units, as icons are drawn for the web
+    private readonly GeometryPath[] _icons =
+    [
+        GeometryPath.Parse("M12 21C5 15.5 2 12 2 8.2A5.2 5.2 0 0 1 12 6A5.2 5.2 0 0 1 22 8.2C22 12 19 15.5 12 21Z"),
+        GeometryPath.Parse("M12 2l3 6.6 7.2.8-5.4 4.8 1.6 7.1L12 17.6l-6.4 3.7 1.6-7.1L1.8 9.4 9 8.6z"),
+        GeometryPath.Parse("M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"),
+        GeometryPath.Parse("M7 19a5 5 0 0 1-.6-10A6.5 6.5 0 0 1 18.8 10 4.5 4.5 0 0 1 18.5 19z"),
+        GeometryPath.Parse("M13.5 1.5 4 14h6.5L9 22.5 20 9.5h-7z"),
+        GeometryPath.Parse("M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zM12 6.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 1 1 0-5.6z"),
+        GeometryPath.Parse("M8 5.5v11a3.2 3.2 0 1 0 2 3V9l9-2v7.5a3.2 3.2 0 1 0 2 3V3z"),
+        GeometryPath.Parse("M20.5 14.2A9 9 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z"),
+        GeometryPath.Parse("M12 2.5a6 6 0 0 0-6 6V14l-2 3.5h16L18 14V8.5a6 6 0 0 0-6-6zM9.5 19a2.5 2.5 0 0 0 5 0z"),
+    ];
+
+    private readonly Picture _captions = Captions.Create("Paths", "Lines, curves and arcs, one after the other, or from the text of SVG",
+        ("`LineTo`", 118, 246), ("`QuadraticTo`: one control", 306, 246), ("`CubicTo`: two of them", 494, 246), ("`ArcTo`: one of four arcs", 682, 246),
+        ("`ArcAround`", 118, 446), ("`FillRule.NonZero`", 306, 446), ("`FillRule.EvenOdd`", 494, 446), ("`GeometryPath.Parse`", 682, 446));
 
     public PathsPage()
     {
-        // An arrow every 40 units, turned to where the path goes
-        var measure = new PathMeasure(_road);
-        _places = new Matrix3x2F64[(int)(measure.Length / 40)];
-        for (var i = 0; i < _places.Length; i++)
+        // Four arcs of the same ellipse go from one point to another: a long or a short one, clockwise or not
+        for (var i = 0; i < _arcs.Length; i++)
         {
-            measure.TryGetPoint(20 + i * 40, out var point, out var direction);
-            _places[i] = Matrix3x2F64.CreateRotation(Math.Atan2(direction.Height, direction.Width)) * Matrix3x2F64.CreateTranslation(point.X, point.Y);
+            _arcs[i] = new PathBuilder().MoveTo(new(-26, 14)).ArcTo(new SizeF64(46, 30), -0.35, isLargeArc: i / 2 == 0, i % 2 == 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, new(26, -14)).Build();
         }
-
-        // A run with the same glyphs, which stand 22 units above the top of the hill
-        using var builder = new TextLayoutBuilder(Fonts.Fallback);
-        var line = builder.Append("Each glyph has its own rotation", new TextStyle(Fonts.GetSans(17, 600))).Build().Runs[0].Glyphs!;
-        var (positions, rotations) = (new PointF64[line.Count], new GlyphRotation[line.Count]);
-        for (var i = 0; i < line.Count; i++)
-        {
-            measure.TryGetPoint(515 - line.Bounds.Width / 2 + line.Positions[i].X, out var point, out var direction);
-            positions[i] = point + new SizeF64(direction.Height, -direction.Width) * 22;
-            rotations[i] = GlyphRotation.FromDirection(direction);
-        }
-        _text = new GlyphRun(line.Source, line.Size, line.Glyphs, positions, rotations);
     }
 
     public override void Draw(PictureRecorder recorder, double seconds)
     {
+        for (var i = 0; i < 8; i++)
+        {
+            DrawCard(recorder, RectF64.FromSize(32 + i % 4 * 188, 84 + i / 4 * 200, 172, 186));
+        }
         recorder.Draw(_captions);
 
-        // A path that crosses itself: what is inside depends on the rule
-        recorder.Fill(_star, FillRule.NonZero, Colors.MediumSlateBlue, Matrix3x2F64.CreateTranslation(110, 144));
-        recorder.Fill(_star, FillRule.EvenOdd, Colors.MediumSlateBlue, Matrix3x2F64.CreateTranslation(280, 144));
+        var place = Matrix3x2F64.CreateTranslation(118, 168);
+        recorder.Fill(_crown, Palette.Amber, place);
+        recorder.Stroke(_crown, new Stroke(3) { Join = LineJoin.Round }, Color.Parse("#d9861a"), place);
+        foreach (var point in s_crown)
+        {
+            DrawPoint(recorder, point, Color.Parse("#d9861a"), place);
+        }
+
+        // The controls pull the curve to them
+        place = Matrix3x2F64.CreateTranslation(306, 174);
+        recorder.StrokeLine(new(-60, 38), new(0, -76), new Stroke(1), Palette.Muted, place);
+        recorder.StrokeLine(new(60, 38), new(0, -76), new Stroke(1), Palette.Muted, place);
+        recorder.Stroke(_quadratic, new Stroke(6) { Cap = LineCap.Round }, Palette.Coral, place);
+        DrawPoint(recorder, new(0, -76), Palette.Muted, place);
+        DrawPoint(recorder, new(-60, 38), Palette.Coral, place);
+        DrawPoint(recorder, new(60, 38), Palette.Coral, place);
+
+        place = Matrix3x2F64.CreateTranslation(494, 160);
+        recorder.StrokeLine(new(-62, 34), new(-24, -62), new Stroke(1), Palette.Muted, place);
+        recorder.StrokeLine(new(62, -34), new(30, 66), new Stroke(1), Palette.Muted, place);
+        recorder.Stroke(_cubic, new Stroke(6) { Cap = LineCap.Round }, Palette.Indigo, place);
+        DrawPoint(recorder, new(-24, -62), Palette.Muted, place);
+        DrawPoint(recorder, new(30, 66), Palette.Muted, place);
+        DrawPoint(recorder, new(-62, 34), Palette.Indigo, place);
+        DrawPoint(recorder, new(62, -34), Palette.Indigo, place);
+
+        place = Matrix3x2F64.CreateTranslation(682, 160);
+        for (var i = 0; i < _arcs.Length; i++)
+        {
+            recorder.Stroke(_arcs[i], new Stroke(4) { Cap = LineCap.Round }, s_colors[i], place);
+        }
+        DrawPoint(recorder, new(-26, 14), Palette.Ink, place);
+        DrawPoint(recorder, new(26, -14), Palette.Ink, place);
 
         for (var i = 0; i < _slices.Length; i++)
         {
-            recorder.Fill(_slices[i], s_colors[i], Matrix3x2F64.CreateTranslation(470, 144));
+            recorder.Fill(_slices[i], s_colors[i], Matrix3x2F64.CreateTranslation(118, 362));
         }
 
-        // An icon of 24 × 24 units, five times as large
-        recorder.Fill(_icon, Colors.Crimson, Matrix3x2F64.CreateScale(5) * Matrix3x2F64.CreateTranslation(610, 84));
+        // A path that crosses itself: what is inside depends on the rule
+        recorder.Fill(_star, FillRule.NonZero, Palette.Pink, Matrix3x2F64.CreateTranslation(306, 366));
+        recorder.Fill(_star, FillRule.EvenOdd, Palette.Pink, Matrix3x2F64.CreateTranslation(494, 366));
 
-        recorder.Stroke(_road, new Stroke(30) { Cap = LineCap.Round }, Color.Parse("#dfe3f0"));
-        foreach (ref readonly var place in _places.AsSpan())
+        for (var i = 0; i < _icons.Length; i++)
         {
-            recorder.Fill(_arrow, Colors.DodgerBlue, place);
+            recorder.Fill(_icons[i], s_colors[i % 5], Matrix3x2F64.CreateScale(1.25) * Matrix3x2F64.CreateTranslation(620 + i % 3 * 47, 300 + i / 3 * 46));
         }
-        recorder.DrawGlyphs(_text, Color.Parse("#1f2937"));
+    }
+
+    private static void DrawPoint(PictureRecorder recorder, PointF64 point, Color color, in Matrix3x2F64 place)
+    {
+        recorder.FillEllipse(GetCircle(point, 4), Colors.White, place);
+        recorder.StrokeEllipse(GetCircle(point, 4), new Stroke(2), color, place);
     }
 
     private static GeometryPath CreatePentagram(double radius)

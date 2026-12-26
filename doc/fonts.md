@@ -55,6 +55,8 @@ bool hasOmega = face.HasCharacter('Ω');
 
 `FontOptions` has what a `Font` chooses from its face: `Variations`, `Features` and a `Palette`. `font.Options` gives them back. For another face, use `new Font(other, 16, font.Options with { Palette = 0 })`: an axis or a feature that it does not have is ignored, but a palette that it does not have throws an `ArgumentOutOfRangeException`.
 
+![The heights of a font, letters from thin to black, from narrow to wide and from upright to leaning, and digits, arrows and pairs with a feature and without it](img/gallery/fonts.png)
+
 - **A `FontVariation` is a place on an axis**, such as `wght` 650. `FontFace.Axes` lists the axes with their ranges. A value outside becomes the nearest one inside, and an axis that the face does not have is ignored. A collection sets the axes for the weight, the width and the slant itself.
 - The axis `opsz` is for forms that are made for a size. It follows the size of the font, unless you set it.
 - **A `FontFeature` turns on a feature of OpenType**, such as `tnum` for digits of the same width.
@@ -63,6 +65,8 @@ bool hasOmega = face.HasCharacter('Ω');
 ## Color fonts
 
 Emoji are drawn in their colors, from layers and gradients (`COLR`, versions 0 and 1) or bitmaps (`sbix`, `CBDT`). Pictures in SVG are not read: such a glyph is its outline in the color of the text. So is a picture that needs far more work than those of real fonts.
+
+![A large fox, hands, a flag and keys from two kinds of fonts, an octopus in five sizes, and emoji in a sentence](img/gallery/color-fonts.png)
 
 `FontFace.Palettes` lists the palettes of a color font, and `font.WithPalette(1)` chooses the second one, as `Palette` of the `FontOptions` does.
 

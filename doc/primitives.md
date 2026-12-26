@@ -48,6 +48,8 @@ A conversion that keeps every value is implicit, such as `PointF32` to `PointF64
 
 ## Matrices
 
+![A van that is moved, enlarged, mirrored, turned, skewed and fitted into a rectangle](img/gallery/transforms.png)
+
 - **`first * second` does `first` first**, as in `System.Numerics`.
 - **Start with `Matrix3x2F64.Identity`.** `default` moves every point to the origin.
 - A rotation takes radians. With y going down, a positive angle turns clockwise.
