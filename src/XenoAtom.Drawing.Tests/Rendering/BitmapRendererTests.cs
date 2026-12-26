@@ -819,7 +819,8 @@ public sealed class BitmapRendererTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(pixels, new(0, 10), 40, Rgba, BitmapAlpha.Straight));
         Assert.ThrowsExactly<ArgumentException>(() => new BitmapSpan(pixels, new(10, 10), 40, BitmapFormat.Gray8Srgb, BitmapAlpha.Straight));
         Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(default(BitmapSpan), Picture.Empty, default));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Picture.Empty.ToBitmap(0, 5));
+        Assert.AreEqual("width", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Picture.Empty.ToBitmap(0, 5)).ParamName);
+        Assert.AreEqual("height", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _recorder.ToBitmap(5, -1)).ParamName);
     }
 
     private void DrawRandomShapes(RandomNumbers random, int count, bool hasClips = false)

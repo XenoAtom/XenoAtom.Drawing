@@ -360,9 +360,12 @@ public sealed class BitmapRenderer
     private static bool IsEncoded(in RenderOptions options) => options.BlendSpace == BlendSpace.EncodedSrgb;
 
     /// <summary>Draws a picture into a new bitmap.</summary>
-    internal static Bitmap Draw(in PictureContent content, Size32 size, in RenderOptions options)
+    internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options)
     {
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        var size = new Size32(width, height);
         var pixels = new byte[BitmapMemory.GetLength(size, format, BitmapAlpha.Straight)];
         new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) });
         return Bitmap.FromArray(pixels, size, format, PixelKernels.IsOpaque8(pixels) ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
