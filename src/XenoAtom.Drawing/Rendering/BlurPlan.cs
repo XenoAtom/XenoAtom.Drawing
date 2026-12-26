@@ -87,6 +87,13 @@ internal static class BlurPlan
             return false;
         }
 
+        // Without a blur, each pixel only reads itself. So there is no border, for which a target as large as a texture can be has no room.
+        if (added.Length == 1 && added[0].Pixels == visible)
+        {
+            added[0].RepeatsEdge = true;
+            return true;
+        }
+
         // The target can be as large as a texture can be. Then the last pixels beside it are missing.
         var maxLength = limits.MaxLength - 2 * Border;
         foreach (ref var step in added)

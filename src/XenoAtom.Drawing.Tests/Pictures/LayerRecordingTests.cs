@@ -194,13 +194,18 @@ public sealed class LayerRecordingTests
             var expected = mode.ReachesOut() ? "Layer" : "";
             Assert.AreEqual(expected, GetKinds(Record(recorder => recorder.Layer(new LayerOptions { BlendMode = mode }).Dispose()).Content), $"{mode}");
 
-            // Nobody sees its content, but it is there.
+            // Nobody sees its content, but it is there. What would change its pixels has none.
             var hidden = Record(recorder =>
             {
-                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode, Opacity = 0 });
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode, Opacity = 0, ColorMatrix = ColorMatrix.LuminanceToAlpha, Blur = 8 });
                 recorder.FillRect(s_rect, Colors.Red);
             });
             Assert.AreEqual(expected, GetKinds(hidden.Content), $"{mode}");
+            Assert.AreEqual(0, hidden.Content.Numbers.Length, $"{mode}");
+            if (expected != "")
+            {
+                Assert.AreEqual(default, hidden.Content.GetLayer(hidden.Content.Commands[0]).Style.Filter, $"{mode}");
+            }
             Assert.IsTrue(hidden.Bounds.IsEmpty, $"{mode}");
             Assert.AreEqual(expected == "", hidden == Picture.Empty, $"{mode}");
             Assert.AreEqual(expected == "" ? "" : "Picture", GetKinds(Record(recorder => recorder.Draw(hidden)).Content), $"{mode}");
@@ -273,6 +278,64 @@ public sealed class LayerRecordingTests
         Assert.IsTrue(recorder.IsEmpty);
         Assert.IsTrue(recorder.Bounds.IsEmpty);
         Assert.AreSame(Picture.Empty, recorder.Finish());
+    }
+
+    [TestMethod]
+    [DataRow("opacity")]
+    [DataRow("clip")]
+    [DataRow("mode")]
+    [DataRow("faint")]
+    public void ADiscardedLayer_LeavesNothingBehind(string reason)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_rect, Colors.Red);
+        var deep = recorder.Finish();
+        for (var depth = 1; depth < Picture.MaxDepth - 1; depth++)
+        {
+            recorder.Draw(deep);
+            deep = recorder.Finish();
+        }
+
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        recorder.FillRect(s_rect, gradient);
+        using (recorder.Clip(reason == "clip" ? new(5000, 5000, 5100, 5100) : new RectF64(-1000, -1000, 1000, 1000)))
+        using (recorder.Layer(new LayerOptions
+        {
+            Opacity = reason switch { "opacity" => 0, "faint" => 1e-30f, _ => 0.5f },
+            BlendMode = reason == "mode" ? BlendMode.Destination : BlendMode.SourceOver,
+            ColorMatrix = reason == "faint" ? null : ColorMatrix.LuminanceToAlpha, // With a matrix, its only shape does not get its opacity
+        }))
+        {
+            if (reason == "faint")
+            {
+                recorder.FillRect(new(0, 0, 500, 500), new Paint(new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Blue)).MultiplyOpacity(1e-20f));
+            }
+            else
+            {
+                recorder.DrawImage(new WritableBitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RectF64(0, 0, 4, 4));
+                recorder.StrokeRect(new(0, 0, 500, 500), new Stroke(3), Colors.Red, Matrix3x2F64.CreateScale(2));
+                using (recorder.Layer(0.5f))
+                {
+                    recorder.Draw(deep);
+                    recorder.FillEllipse(s_rect, new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Blue));
+                }
+            }
+        }
+        recorder.FillEllipse(s_rect, gradient);
+        Assert.AreEqual(s_rect, recorder.Bounds);
+
+        var picture = recorder.Finish();
+        Assert.AreEqual(1, picture.Depth);
+        Assert.IsFalse(picture.HasLiveImages);
+        CollectionAssert.AreEqual((object[])[gradient], picture.Content.Objects.ToArray());
+        Assert.AreEqual(12, picture.Content.Numbers.Length); // Two shapes and the clip
+        Assert.AreEqual(0, picture.Content.Transforms.Length);
+        Assert.AreEqual(0, picture.Content.Strokes.Length);
+        Assert.IsNull(picture.Content.Layers);
+
+        // With the depth of the layer, this would be too deep.
+        recorder.Draw(picture);
+        Assert.IsFalse(recorder.IsEmpty);
     }
 
     [TestMethod]

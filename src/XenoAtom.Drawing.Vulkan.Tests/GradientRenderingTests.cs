@@ -118,6 +118,26 @@ public sealed class GradientRenderingTests
     }
 
     [TestMethod]
+    [DataRow(1e180)]
+    [DataRow(1e-180)]
+    public void RadialGradients_KeepTheirCirclesAtExtremeScales(double scale)
+    {
+        using var painter = new TestPainter(PainterKind.GpuWithDepth, 16, 16);
+        var expected = Draw(1);
+        Assert.AreEqual(Colors.Lime.ToPremultiplied(), expected[0]); // No circle goes through this point.
+        CollectionAssert.AreEqual(expected, Draw(scale));
+
+        Vector4[] Draw(double unit) => painter.Draw(recorder =>
+        {
+            recorder.FillRect(s_all, Colors.Lime);
+            recorder.FillRect(s_all, new RadialGradient(new(0, 8 * unit), unit, new(16 * unit, 8 * unit), 2 * unit, Colors.Red, Colors.Blue)
+            {
+                Transform = Matrix3x2F64.CreateScale(1 / unit),
+            });
+        });
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
     public void CirclesThatTouch_LeaveWhatIsBehindThePoint(PainterKind kind)

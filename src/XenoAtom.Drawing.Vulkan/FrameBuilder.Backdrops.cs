@@ -26,6 +26,11 @@ internal sealed partial class FrameBuilder
         if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
         {
             AddStepsOfBackdrop(content, filter, pixels, firstStep, clip);
+            if (_isSeamless && !Layers.IsSeamless(Layers.Level))
+            {
+                // There was no room for the steps, so no draw has ended the interruption.
+                Layers.ContinueSeamless(Draws.Count);
+            }
         }
         RemoveSteps(firstStep);
     }

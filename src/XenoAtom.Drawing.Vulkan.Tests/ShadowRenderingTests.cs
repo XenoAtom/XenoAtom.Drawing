@@ -268,6 +268,21 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    [DataRow(1e180)]
+    [DataRow(1e-180)]
+    public void Shadows_KeepTheirBlurAtExtremeScales(double scale)
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, Width, Height);
+        var expected = Draw(1);
+        Assert.IsGreaterThan(0.7f, expected[50 * Width + 50].W);
+        CheckSame(expected, Draw(scale), Error, "Scaled shadow");
+
+        Vector4[] Draw(double unit) => painter.Draw(recorder =>
+            recorder.DrawShadow(new RectF64(20 * unit, 20 * unit, 80 * unit, 80 * unit),
+                new Shadow { Color = s_color, Blur = 8 * unit }, Matrix3x2F64.CreateScale(1 / unit)));
+    }
+
+    [TestMethod]
     public void TheMiddle_IsOneColor()
     {
         var shape = new RoundedRectF64(new(50, 50, 450, 450), 30);

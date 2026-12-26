@@ -43,7 +43,7 @@ internal static class BlurFormula
     /// <param name="deviation">The standard deviation in the space of the picture.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
     public static SizeF64 GetDeviations(double deviation, in Matrix3x2F64 matrix)
-        => new(deviation * Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M21 * matrix.M21), deviation * Math.Sqrt(matrix.M12 * matrix.M12 + matrix.M22 * matrix.M22));
+        => new(double.Hypot(deviation * matrix.M11, deviation * matrix.M21), double.Hypot(deviation * matrix.M12, deviation * matrix.M22));
 
     /// <summary>
     /// Gets how many pixels beside a pixel a blur can read on each side, with all its steps. This is more than can be seen of it: up to 7 deviations.

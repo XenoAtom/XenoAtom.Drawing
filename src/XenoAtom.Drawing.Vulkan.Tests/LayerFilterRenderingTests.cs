@@ -105,6 +105,36 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
+    public void AFilterColor_ClampsTheAlphaBeforeItTintsTheLayer()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, 2, 2);
+        var pixels = painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { TintColor = Colors.Red.WithAlpha(2) });
+            recorder.FillRect(new(0, 0, 2, 2), Colors.White.WithAlpha(0.5f));
+        });
+        Assert.AreEqual(new Vector4(0.5f, 0, 0, 0.5f), pixels[0]);
+    }
+
+    [TestMethod]
+    public void AFilteredLayer_UsesTheBlurInPixelsEvenAtExtremeScales()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, Width, Height);
+        var expected = DrawAtScale(1);
+        Assert.IsGreaterThan(0.4f, expected[16 * Width + 8].W);
+        foreach (var scale in new[] { 1e160, 1e-180 })
+        {
+            Compare(expected, DrawAtScale(scale), Step, $"Scale {scale}");
+        }
+
+        Vector4[] DrawAtScale(double scale) => painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Blur = 4 / scale });
+            recorder.FillRect(new(8 / scale, 8 / scale, 24 / scale, 24 / scale), Colors.Red);
+        }, new RenderOptions { Transform = Matrix3x2F64.CreateScale(scale) });
+    }
+
+    [TestMethod]
     public void ContentOutsideOfTheTarget_IsSeenWithItsBlur()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);

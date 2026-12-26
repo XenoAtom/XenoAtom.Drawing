@@ -13,7 +13,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <summary>
     /// Gets what the alpha of the finished layer is multiplied with, from 0 to 1. The default is 1, and more counts as 1. With 0 or <c>NaN</c>,
-    /// nothing of the layer is drawn.
+    /// the layer is empty. Modes that change pixels where the layer is empty still apply.
     /// </summary>
     public double Opacity
     {
@@ -69,7 +69,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <summary>
     /// Gets the one color that all pixels of the finished layer get, after <see cref="ColorMatrix"/>. Only their alpha stays, and multiplies the one of
-    /// the color. The default is <c>null</c>: they keep their colors.
+    /// the color. An alpha above 1 counts as 1. The default is <c>null</c>: they keep their colors.
     /// </summary>
     /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
     public Color? TintColor { get; init; }

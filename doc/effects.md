@@ -66,7 +66,7 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 
 ## Shadows of any shape
 
-With `TintColor`, all pixels of the finished layer have one color, and only their alpha stays. With a blur, this is the shadow of a text, a path or a picture with a transparent ground:
+With `TintColor`, all pixels of the finished layer have one color. Only their alpha stays, and multiplies the one of the color. With a blur, this is the shadow of a text, a path or a picture with a transparent ground:
 
 ```csharp
 using (recorder.Layer(new LayerOptions { Blur = 6, TintColor = Colors.Black.WithAlpha(0.5) }))
