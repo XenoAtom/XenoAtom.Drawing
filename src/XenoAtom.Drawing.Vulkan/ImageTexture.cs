@@ -68,9 +68,6 @@ internal sealed class ImageTexture : IDisposable
     /// <summary>Gets whether a color has 16 bits for each number.</summary>
     public bool IsFloat { get; }
 
-    /// <summary>Gets whether the pixels of a format need 16 bits for each number.</summary>
-    public static bool NeedsFloat(BitmapFormat format) => format is BitmapFormat.Rgb10Srgb or BitmapFormat.RgbaF16Linear;
-
     /// <summary>Gets a level for a shader that writes the next one.</summary>
     public TextureView GetSource(int level) => _sources[level];
 

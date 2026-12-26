@@ -61,7 +61,7 @@ internal static class ImageStudy
             places[i] = new(i % columns * bitmap.Width, i / columns * bitmap.Height);
         }
 
-        way.Create(size, levels, ImageTexture.NeedsFloat(bitmap.Format));
+        way.Create(size, levels, bitmap.Format.NeedsFloat);
         var (processor, total) = (new List<double>(), new List<double>());
         for (var i = 0; i < Repeats + WarmUp; i++)
         {

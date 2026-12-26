@@ -235,7 +235,7 @@ internal sealed class ImageWriter : IDisposable
         /// <param name="place">Where the first pixel of the bitmap is in the texture.</param>
         public void AddPixels(ReadOnlySpan<byte> pixels, int stride, BitmapFormat format, BitmapAlpha alpha, Rect32 area, Point32 place)
         {
-            Debug.Assert(!area.IsEmpty && ImageTexture.NeedsFloat(format) == _texture.IsFloat);
+            Debug.Assert(!area.IsEmpty && format.NeedsFloat == _texture.IsFloat);
             var newStride = GetStride(format, area.Width);
             var rowLength = area.Width * format.BytesPerPixel;
             var target = _pixels.Slice(_length, newStride * area.Height);

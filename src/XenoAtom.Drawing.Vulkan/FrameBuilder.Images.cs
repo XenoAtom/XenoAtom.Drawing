@@ -94,8 +94,8 @@ internal sealed partial class FrameBuilder
 
     private ref CachedImage GetImage(ImageSource source) => ref _images[GetDrawable(source) switch
     {
-        Bitmap bitmap => _images.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: false),
-        WritableBitmap bitmap => _images.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: true),
+        Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
+        WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     }];
