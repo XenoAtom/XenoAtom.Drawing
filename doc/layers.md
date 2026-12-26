@@ -10,6 +10,8 @@ using (recorder.Layer(0.5f))
 }
 ```
 
+![Left: both shapes with an opacity of a half, and the circle shines through the square. Right: a layer with this opacity around both](img/layers.png)
+
 What is recorded until the end of the scope is in the layer. `LayerOptions` say how the finished picture is drawn, and their default changes nothing.
 
 - **Layers can be in each other**, and pictures with layers can be in layers. An opacity of 0.5 in one of 0.5 gives 0.25.
@@ -33,7 +35,9 @@ using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
 }
 ```
 
-The modes are the ones of SVG and CSS. The source is the layer, and the destination is what is below it:
+The modes are the ones of SVG and CSS. The source is the layer, and the destination is what is below it. Here, the source is a circle, and the destination a square:
+
+![A blue circle over an orange square, with each of the modes](img/blend-modes.png)
 
 | Mode | What remains | Changes pixels where the layer is empty |
 | :--- | :--- | :--- |
@@ -97,6 +101,8 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
     recorder.Fill(new PathBuilder().AddPolygon(new(70, 0), new(100, 0), new(100, 100), new(30, 100)).Build(), Colors.Orange);
 }
 ```
+
+![Two shapes on black, six times larger. Left: a dark line between them. Right: the same in a seamless layer, without the line](img/seams.png)
 
 In such a layer, a pixel has 16 samples. A shape gives its color to the samples that it covers, and none is left between two shapes with the same edge. This takes more time than another layer, so put only the shapes into it that share edges.
 

@@ -4,6 +4,8 @@
 - **A [layer](layers.md) has options that change its finished picture**: first its [`Blur`](#blur), then its [`ColorMatrix`](#other-colors), and then its [`Color`](#shadows-of-any-shape).
 - **A [backdrop](#frosted-glass) changes what is below it**, as frosted glass does.
 
+![A card with a shadow, a blurred heart, frosted glass over two circles and a line, a star with a shadow, and two icons beside the same ones with weak colors](img/effects.png)
+
 ## Shadows of rectangles
 
 `DrawShadow` draws the shadow of a rectangle, with or without round corners, as `box-shadow` of CSS does. The rectangle itself is drawn after it:

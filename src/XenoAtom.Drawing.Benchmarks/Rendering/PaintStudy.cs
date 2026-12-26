@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using SkiaSharp;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Testing;
@@ -54,7 +55,7 @@ internal static class PaintStudy
         }
     }
 
-    // The pictures of doc/paints.md, drawn by our renderer.
+    // The pictures of doc/paints.md, doc/layers.md and doc/effects.md, drawn by our renderer.
     private static void WriteImages(string folder)
     {
         using var manager = GraphicsManager.Create();
@@ -91,11 +92,19 @@ internal static class PaintStudy
             }
         });
 
-        void Write(string name, int width, int height, Action<PictureRecorder> draw)
+        LayerPictures.Write(Write);
+
+        void Write(string name, int width, int height, Action<PictureRecorder> draw, int scale = 1)
         {
             renderer.Submit(renderer.Canvas.CreatePicture(canvas => draw(((RecorderCanvas)canvas).Recorder)), Matrix3x2F64.Identity);
             renderer.Wait();
-            var bitmap = new Bitmap(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, renderer.ReadPixels().AsSpan(0, ((height - 1) * Scene.Width + width) * 4), Scene.Width * 4);
+            var pixels = MemoryMarshal.Cast<byte, uint>(renderer.ReadPixels());
+            var enlarged = new uint[width * scale * height * scale];
+            for (var i = 0; i < enlarged.Length; i++)
+            {
+                enlarged[i] = pixels[i / (width * scale) / scale * Scene.Width + i % (width * scale) / scale];
+            }
+            var bitmap = new Bitmap(new(width * scale, height * scale), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, MemoryMarshal.AsBytes<uint>(enlarged), width * scale * 4);
             File.WriteAllBytes(Path.Combine(folder, name), bitmap.Encode(PngEncodeOptions.Default));
         }
     }
