@@ -5,4 +5,16 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+
+  <!--
+    Many tests expect that a thread allocates nothing. A background collection of the GC changes GC.GetAllocatedBytesForCurrentThread() of such a
+    thread too: it takes away the memory that the thread has not used yet, and does not correct the counter. So the tests run without background
+    collections. Seen with .NET 11.0.0 and 11.0.1. This can go when the runtime is fixed.
+  -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) and '$(MSBuildProjectName)' != 'XenoAtom.Drawing.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)XenoAtom.Drawing.Tests/AllocationCounterTests.cs" Link="AllocationCounterTests.cs" />
+  </ItemGroup>
 </Project>
