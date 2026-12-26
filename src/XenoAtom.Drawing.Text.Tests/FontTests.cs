@@ -40,6 +40,16 @@ public sealed class FontTests
     }
 
     [TestMethod]
+    public void Style_IsThatOfTheAxes()
+    {
+        Assert.AreEqual(default, new Font(s_latin, 12).Style);
+        var font = new Font(s_latin, 12, [new("wght", 650), new("wdth", 80)], []);
+        Assert.AreEqual(new FontStyle((FontWeight)650, FontSlant.Upright, 80), font.Style);
+        Assert.AreEqual(font.Style, font.WithSize(30).Style);
+        Assert.AreEqual(default, font.Face.Style);
+    }
+
+    [TestMethod]
     public void Fonts_WithTheSameMeaning_AreEqual()
     {
         var font = new Font(s_latin, 14, [new("wght", 650), new("wdth", 80)], [new("liga", 0), new("tnum")]);

@@ -150,7 +150,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 - `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files up to eight folders deep. A damaged face in a collection file does not prevent loading its other faces.
 - In `Combine`, the first collection that has the family gives the font.
 - The name of a family can be in any language that the font has, and in upper or lower case. `system-ui`, `sans-serif`, `serif`, `monospace` and `emoji` give a usual font of that kind.
-- The style is matched as in CSS: the width counts first, then the slant, then the weight. A variable font gets its axes `wght`, `wdth`, `slnt` and `ital` set. A font without a bold or italic face stays as it is: no style is imitated. `font.Face.Style` says what a face is.
+- The style is matched as in CSS: the width counts first, then the slant, then the weight. A variable font gets its axes `wght`, `wdth`, `slnt` and `ital` set. A font without a bold or italic face stays as it is: no style is imitated. `font.Style` says which style was found.
 - Color fonts give their emoji as layers and gradients (`COLR`, versions 0 and 1) or as bitmaps in the largest size of the font (`sbix`, `CBDT`). Pictures in SVG are not read: such a glyph is its outline in the color of the text. So is a picture that needs far more work than those of real fonts, or it is empty without an outline.
 - `FontFace.Palettes` lists the palettes of a color font, and `font.WithPalette(1)` chooses the second one. Without it, the first one counts.
 - Fonts that cannot be drawn are left out. One of them is PingFang, the Chinese font of new versions of macOS, whose outlines are in a format of Apple.
