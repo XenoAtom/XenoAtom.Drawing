@@ -18,7 +18,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     /// <summary>How much text a fallback font is tried with at first. It doubles as long as the font has everything.</summary>
     private const int FirstChunkLength = 64;
 
-    private readonly BidiResolver _bidiResolver = new();
+    private BidiResolver _bidiResolver = new();
     private readonly FallbackCache _fallbackCache = new();
     private UnsafeList<ScriptRun> _scriptRuns = new();
 
@@ -199,6 +199,8 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     {
         Items = new();
         Paragraphs = new();
+        _scriptRuns = new();
+        _bidiResolver = new();
         (_properties, _boundaries, _levels, _advances) = ([], [], [], []);
     }
 

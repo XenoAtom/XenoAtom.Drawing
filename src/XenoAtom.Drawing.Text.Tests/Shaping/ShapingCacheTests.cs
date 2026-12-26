@@ -89,9 +89,9 @@ public sealed class ShapingCacheTests
     [TestMethod]
     public void Budget_DoesNotKeepAnIgnoredLanguage()
     {
-        using var shaper = new TextShaper(4096);
+        using var shaper = new TextShaper(1 << 14);
         var plain = shaper.Shape("a", 0, 1, s_latin, false, UnicodeScript.Latin, null);
-        Assert.AreSame(plain, shaper.Shape("a", 0, 1, s_latin, false, UnicodeScript.Latin, new string('a', 10_000)));
+        Assert.AreSame(plain, shaper.Shape("a", 0, 1, s_latin, false, UnicodeScript.Latin, new string('a', 20_000)));
 
         Assert.AreEqual(1, shaper.Cache.Count);
     }
@@ -99,11 +99,43 @@ public sealed class ShapingCacheTests
     [TestMethod]
     public void Budget_IncludesTheFeatures()
     {
-        using var shaper = new TextShaper(4096);
-        var features = Enumerable.Range(0, 64).Select(i => new FontFeature(FormattableString.Invariant($"ss{i:D2}"))).ToArray();
+        using var shaper = new TextShaper(1 << 14);
+        var features = Enumerable.Range(0, 256).Select(i => new FontFeature(FormattableString.Invariant($"s{i:D3}"))).ToArray();
         var font = new Font(s_latin.Face, 16, [], features);
         shaper.Shape("a", 0, 1, font, false, UnicodeScript.Latin, null);
         Assert.AreEqual(0, shaper.Cache.Count, "The features alone take an eighth of the budget.");
+    }
+
+    [TestMethod]
+    public void Budget_IncludesTheInstancesOfTheFonts()
+    {
+        // With a table for the space between the letters, each size has an instance of its own, and a short text keeps it alive.
+        const int budget = 1 << 20;
+        const int sizeOfAnInstance = 1 << 13;
+        using var shaper = new TextShaper(budget);
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var face = FontFace.Load(FontBuilder.WithTable(data, "trak", FontBuilder.CreateTracking(100)));
+        for (var i = 0; i < 1000; i++)
+        {
+            Shape("a", new Font(face, 10 + i * 0.01));
+            Assert.IsLessThanOrEqualTo(budget, shaper.Cache.Size);
+        }
+        Assert.IsInRange(100, budget / sizeOfAnInstance, shaper.Cache.Count);
+
+        // All texts of one size have the same one. It counts once, and no more when the last of them has gone.
+        for (var i = 0; i < 1000; i++)
+        {
+            Shape($"Text {i}", s_latin);
+        }
+        Assert.IsGreaterThan(1000, shaper.Cache.Count);
+        var size = shaper.Cache.Size;
+        for (var i = 0; i < 10_000; i++)
+        {
+            Shape($"Text {i}", s_latin);
+        }
+        Assert.IsInRange(size, budget, shaper.Cache.Size);
+
+        void Shape(string text, Font font) => shaper.Shape(text, 0, text.Length, font, false, UnicodeScript.Latin, null);
     }
 
     [TestMethod]

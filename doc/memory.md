@@ -1,0 +1,40 @@
+# Memory
+
+What the libraries keep for the next frame, how much of it there can be, and when it goes.
+
+- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](text.md#rules), and the lists for the strokes of a thread.
+- **Every cache has a limit.** None of them can be changed.
+- **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had.
+- **Later frames allocate nothing** if they need no more than the frames before.
+
+## What is kept
+
+"Frames" are frames of the same renderer.
+
+| Object | What it keeps | Limit | When it goes |
+| :--- | :--- | :--- | :--- |
+| `TextLayoutBuilder` | Texts that were shaped, with what their fonts need for each size | 4 MB | The ones that were not used for the longest time, when there are more |
+| | Which font has a character or a word that the chosen one does not have | 4,096. One with more than 256 UTF-16 units is searched again each time | All, when there are more |
+| | Buffers for the text | The size for 65,536 characters | With `Clear` after a longer text |
+| `FontFace` | What HarfBuzz prepares for each script, language and set of features | Some KB for each | With the face |
+| | The kinds and bounds of glyphs, for each place on the axes. For a font whose forms or spaces depend on the size, also for each size | 2 KB, and 5 KB for each 128 glyphs that are near each other in the font | When no `Font`, no `GlyphRun` and no text in a builder needs them |
+| `Bitmap` | Smaller copies for `ImageFilter.LinearMipmap`, if a `BitmapRenderer` needs them | A third of its size | With the bitmap |
+| `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
+| `RedrawHistory` | The last picture, or a copy of the last recorder | The size of the largest copy | With the object |
+| A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
+| Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |
+| | Prepared gradients | 1,024 | After 120 frames without use |
+| | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | With the renderer |
+| `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
+| | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
+| `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use |
+| | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | When there is no more place, the oldest ones |
+| | Lists of the images of a `GlyphRun` | 32 MB | When there are more, or with the run |
+| | Textures of images | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` is gone |
+| | Textures of layers | What the layers of a frame need | After 120 frames without use |
+| | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | 32 MB on the GPU | After 120 frames without use |
+| | A texture for targets that need a [conversion](vulkan.md#colors-and-formats) | 4 | After 120 frames without use |
+| | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
+
+The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB, until it is disposed.
+
