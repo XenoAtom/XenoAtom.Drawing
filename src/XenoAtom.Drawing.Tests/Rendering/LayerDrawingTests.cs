@@ -472,6 +472,7 @@ public sealed class LayerDrawingTests
                             ColorMatrix = random.NextInt(6) == 0 ? ColorMatrix.CreateSaturation((float)random.Next(0, 2)) : null,
                             TintColor = random.NextInt(12) == 0 ? color : null,
                             IsSeamless = random.NextInt(4) == 0,
+                            IsCutOnce = itemCount % 2 == 0, // Some layers change nothing, and stay
                             Blur = NextBlur(3),
                         };
                         using (recorder.Layer(options))
