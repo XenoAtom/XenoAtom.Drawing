@@ -2,7 +2,7 @@
 title: "Drawing 16: images, animations and video of the web"
 status: in-progress
 created: 2026-12-26
-summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP, ICO and AVIF, all ICC profiles, and video frames in YUV.
+summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP and ICO, all ICC profiles, and video frames in YUV.
 ---
 
 # Drawing 16: images, animations and video of the web
@@ -62,7 +62,7 @@ public sealed class ImageSlot : ImageSource
 - **The content of a slot can have another number of pixels than its size.** This is a smaller decode, a placeholder, or a video of another size. The renderer never calls back for pixels.
 - **A slot follows the contract of [plan 12](2026-12-26-drawing-12-pages.md#decisions)** for its generation, its valid area, cycles and its memory. If the valid area gets smaller, the old one is drawn again too. An old content that was opaque never hides what is below a new one.
 - **What reads a complete file stays as it is.** A damaged one throws, unless `BitmapDecodeOptions.AllowIncomplete` is set. An animated PNG gives its default image, which need not be a frame of the animation.
-- **Managed decoders for GIF, APNG, BMP, ICO and WebP**, because a decoder reads files of strangers. **AVIF is native** (dav1d) and a package of its own, `XenoAtom.Drawing.Avif`: no managed decoder for AV1 is realistic. Its docs say that it belongs into a process without rights. JPEG XL can follow in the same way, when an engine asks for it.
+- **Managed decoders for GIF, APNG, BMP, ICO and WebP**, because a decoder reads files of strangers. AVIF and JPEG XL are [postponed](#postponed).
 - **A video frame becomes an ordinary texture before the frame**, with a pass for each new frame of the video. Then corners, filters and opacity work as for each image, and no shader changes.
 
 ## Steps
@@ -76,12 +76,15 @@ public sealed class ImageSlot : ImageSource
 - [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
 - [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed: only the parts that are visible are uploaded, with the pixels around them, so no seam shows.
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
-- [ ] **`XenoAtom.Drawing.Avif`**, with a binding of dav1d in XenoAtom.Interop. The binaries come from a NuGet package that has them for the systems of the text package. If there is none, the program brings the library, because XenoAtom ships no native builds of its own. The container is read by managed code.
 - [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
 
-**Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `jpegxl`, `avif`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
+**Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
 
 **Zero allocations:** an animation in a slot, a video, and a decoder that goes from frame to frame.
+
+## Postponed
+
+**AVIF**, decided with the owner of the project on 2026-12-26. No managed decoder for AV1 is realistic, so it needs a native one such as dav1d. XenoAtom ships [no native builds of its own](2026-12-25-drawing-00-overview.md#decisions-they-share), and on that day no NuGet package had dav1d for all systems of the text package. If one appears, AVIF gets a package of its own, `XenoAtom.Drawing.Avif`, with the binding in XenoAtom.Interop and a managed reader for the container. JPEG XL can follow in the same way. Until then, a program registers its own `IBitmapCodec`.
 
 ## What the steps decided
 
