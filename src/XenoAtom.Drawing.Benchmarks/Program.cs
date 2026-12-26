@@ -30,6 +30,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 //                                           cases can follow, with - for a path that is not wanted
 // dotnet run -c Release -- pipelines        what the creation of the pipelines costs: the longest frame of an animation, and a renderer for one picture.
 //                                           --once image does it for one kind of content, once, as in a program that has just started
+// dotnet run -c Release -- windows          two windows with one renderer: what the next frame of a quiet one takes after a video in the other one. Names of
+//                                           scenes can follow
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
 //
 // On a computer with several GPUs, the variable XENOATOM_DRAWING_GPU chooses one for all of them, with its number or a part of its name.
@@ -111,6 +113,12 @@ if (args is ["areas"])
 if (args is ["pipelines", .. var pipelineArguments])
 {
     PipelineStudy.Run(pipelineArguments);
+    return 0;
+}
+
+if (args is ["windows", .. var windowArguments])
+{
+    WindowStudy.Run(windowArguments);
     return 0;
 }
 

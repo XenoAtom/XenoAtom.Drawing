@@ -65,15 +65,7 @@ internal readonly record struct PictureLayerFilter(double Deviation, int Matrix,
     /// the bounds of the layer or of the backdrop.
     /// </remarks>
     /// <param name="matrix">Moves the picture to pixels.</param>
-    public Size32 GetReach(in Matrix3x2F64 matrix)
-    {
-        if (!(Deviation > 0))
-        {
-            return default;
-        }
-        var deviations = BlurFormula.GetDeviations(Deviation, matrix);
-        return new(BlurFormula.GetReach(deviations.Width), BlurFormula.GetReach(deviations.Height));
-    }
+    public Size32 GetReach(in Matrix3x2F64 matrix) => Deviation > 0 ? BlurFormula.GetReach(BlurEllipse.Create(Deviation, matrix)) : default;
 }
 
 /// <summary>

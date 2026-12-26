@@ -331,6 +331,7 @@ public sealed class LayerDrawingTests
             IsLuminanceMask = random.NextInt(3) == 0,
             TintColor = random.NextInt(3) == 0 ? CreateColor() : null,
             IsSeamless = random.NextInt(3) == 0,
+            IsCutOnce = random.NextInt(3) == 0,
             Blur = NextBlur(),
         };
 

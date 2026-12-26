@@ -15,6 +15,11 @@ namespace XenoAtom.Drawing;
 /// variance 1/3 of a small pixel reads four of them. With a deviation of at least <see cref="MinDeviation"/> between them, each direction is wrong by
 /// less than one step of 255 in any picture, and by less than a fifth of a step beside an edge.
 /// </para>
+/// <para>
+/// A <see cref="BlurEllipse"/> that lies across the pixels is a blur along the pixels, and one along a slanted line. The second one goes in the direction
+/// in which the ellipse is longer. Each of its taps is one pixel further there, and between two pixels in the other direction. This mixes a little too,
+/// which the first blur leaves out.
+/// </para>
 /// </remarks>
 internal static class BlurFormula
 {
@@ -24,26 +29,23 @@ internal static class BlurFormula
     /// <summary>The most taps of <see cref="GetTaps"/>.</summary>
     public const int MaxTaps = 8;
 
+    /// <summary>The most taps of <see cref="GetSlantedTaps"/>.</summary>
+    public const int MaxSlantedTaps = 40;
+
     // The least deviation of the blur between the smaller copies, in their pixels.
     private const double MinDeviation = 1.4;
 
     // With less than this, a blur changes nothing.
     private const double MinVariance = 1e-4;
 
+    // The least slope that can be seen: with less, an edge is wrong by less than 0.1 % of its color.
+    private const double MinSlope = 1.0 / 128;
+
     private const double VarianceOfHalving = 0.75;
     private const double VarianceOfSpline = 1 / 3.0;
 
     // A GPU knows a place between two pixels with 8 bits.
     private const double PlacesPerPixel = 256;
-
-    /// <summary>
-    /// Gets how far a blur moves the light in pixels. If a matrix turns the picture and scales it differently in two directions, the blur of the picture
-    /// is an ellipse that is turned too. This one is as wide and as high.
-    /// </summary>
-    /// <param name="deviation">The standard deviation in the space of the picture.</param>
-    /// <param name="matrix">Moves the picture to pixels.</param>
-    public static SizeF64 GetDeviations(double deviation, in Matrix3x2F64 matrix)
-        => new(double.Hypot(deviation * matrix.M11, deviation * matrix.M21), double.Hypot(deviation * matrix.M12, deviation * matrix.M22));
 
     /// <summary>
     /// Gets how many pixels beside a pixel a blur can read on each side, with all its steps. This is more than can be seen of it: up to 7 deviations.
@@ -53,11 +55,91 @@ internal static class BlurFormula
     {
         var variance = deviation <= MaxDeviation ? deviation * deviation : MaxDeviation * MaxDeviation;
         var halvings = GetHalvings(variance);
-        var reach = Math.Max(GetReachOfTaps(GetRest(variance, halvings, 0)), GetReachOfTaps(GetRest(variance, halvings, halvings)));
-
-        // The spline reads two and a half pixels of the smallest copy, and each halving one more of the copy before it.
-        return halvings == 0 ? reach : (reach << halvings) + (7 << (halvings - 1)) - 2;
+        return GetReachWithCopies(Math.Max(GetReachOfTaps(GetRest(variance, halvings, 0)), GetReachOfTaps(GetRest(variance, halvings, halvings))), halvings);
     }
+
+    /// <summary>Gets the same for an ellipse: to the left and to the right, and up and down.</summary>
+    /// <param name="ellipse">The whole blur.</param>
+    public static Size32 GetReach(in BlurEllipse ellipse)
+    {
+        if (ellipse.Correlation == 0)
+        {
+            return new(GetReach(ellipse.X), GetReach(ellipse.Y));
+        }
+        var ((halvingsX, halvingsY), width, height) = (GetHalvings(ellipse), 0, 0);
+        for (var first = 0; first <= Math.Max(halvingsX, halvingsY); first++)
+        {
+            var (rows, columns) = GetPasses(ellipse, halvingsX, halvingsY, first);
+            var (reachOfRows, reachOfColumns) = (rows.GetReach(isRow: true), columns.GetReach(isRow: false));
+            (width, height) = (Math.Max(width, reachOfRows.Width + reachOfColumns.Width), Math.Max(height, reachOfRows.Height + reachOfColumns.Height));
+        }
+        return new(GetReachWithCopies(width, halvingsX), GetReachWithCopies(height, halvingsY));
+    }
+
+    // The spline reads two and a half pixels of the smallest copy, and each halving one more of the copy before it.
+    private static int GetReachWithCopies(int reach, int halvings) => halvings == 0 ? reach : (reach << halvings) + (7 << (halvings - 1)) - 2;
+
+    /// <summary>
+    /// Gets how often the columns and the rows of a picture are halved. The copies are square, so across an ellipse there must be enough of the blur too.
+    /// </summary>
+    /// <param name="ellipse">The whole blur.</param>
+    public static (int X, int Y) GetHalvings(in BlurEllipse ellipse)
+    {
+        var share = 1 - ellipse.Correlation * ellipse.Correlation;
+        return (GetHalvings(ellipse.X * ellipse.X * share), GetHalvings(ellipse.Y * ellipse.Y * share));
+    }
+
+    /// <summary>Gets whether it can be seen that an ellipse lies across the pixels. If not, it has to be one without a correlation.</summary>
+    /// <param name="ellipse">The whole blur.</param>
+    public static bool IsSlanted(in BlurEllipse ellipse)
+    {
+        var (halvingsX, halvingsY) = GetHalvings(ellipse);
+        var (covariance, isRow) = GetCovariance(ellipse, halvingsX, halvingsY);
+        var variance = isRow ? GetRest(ellipse.X * ellipse.X, halvingsX, 0) : GetRest(ellipse.Y * ellipse.Y, halvingsY, 0);
+        return variance > MinVariance && Math.Abs(covariance) > MinSlope * variance;
+    }
+
+    /// <summary>Gets the two blurs between the copies.</summary>
+    /// <param name="ellipse">The whole blur.</param>
+    /// <param name="halvingsX">The result of <see cref="GetHalvings(in BlurEllipse)"/>.</param>
+    /// <param name="halvingsY"><inheritdoc cref="GetPasses" path="/param[@name='halvingsX']"/></param>
+    /// <param name="first">How many of these halvings the picture has already, because it is drawn with the coverage of larger pixels.</param>
+    public static (BlurPass Rows, BlurPass Columns) GetPasses(in BlurEllipse ellipse, int halvingsX, int halvingsY, int first)
+    {
+        var (restX, restY) = (GetRest(ellipse.X * ellipse.X, halvingsX, first), GetRest(ellipse.Y * ellipse.Y, halvingsY, first));
+        if (ellipse.Correlation == 0)
+        {
+            return (new(restX, 0), new(restY, 0));
+        }
+        var (covariance, isRow) = GetCovariance(ellipse, halvingsX, halvingsY);
+        var (along, across) = isRow ? (restX, restY) : (restY, restX);
+        var slope = covariance / along;
+        var (slanted, straight) = (new BlurPass(along, slope), new BlurPass(Math.Max(across - slope * covariance - GetVarianceAcross(along, slope), 0), 0));
+        return isRow ? (slanted, straight) : (straight, slanted);
+    }
+
+    // In the pixels of the smallest copy, and whether the ellipse is longer from left to right there.
+    private static (double Covariance, bool IsRow) GetCovariance(in BlurEllipse ellipse, int halvingsX, int halvingsY)
+    {
+        var (deviationX, deviationY) = (Math.ScaleB(ellipse.X, -halvingsX), Math.ScaleB(ellipse.Y, -halvingsY));
+        return (ellipse.Correlation * deviationX * deviationY, deviationX >= deviationY);
+    }
+
+    // What a slanted blur adds in the other direction, because it reads between two pixels there.
+    private static double GetVarianceAcross(double variance, double slope)
+    {
+        var (sum, all) = (0.0, 0.5);
+        for (var i = GetReachOfTaps(variance); i > 0; i--)
+        {
+            var (weight, place) = (Math.Exp(-0.5 * i * i / variance), RoundPlace(slope * i));
+            var share = place - Math.Floor(place);
+            (sum, all) = (sum + weight * share * (1 - share), all + weight);
+        }
+        return sum / all;
+    }
+
+    // To a place that a GPU knows.
+    private static double RoundPlace(double place) => Math.Round(place * PlacesPerPixel) / PlacesPerPixel;
 
     /// <summary>Gets how often a picture is halved: as many times as leave enough for the blur between the copies.</summary>
     /// <param name="variance">The variance of the whole blur in pixels.</param>
@@ -74,7 +156,7 @@ internal static class BlurFormula
 
     /// <summary>Gets the variance that the blur between the copies has to add, in pixels of the smallest one.</summary>
     /// <param name="variance">The variance of the whole blur in pixels.</param>
-    /// <param name="halvings">The result of <see cref="GetHalvings"/>.</param>
+    /// <param name="halvings">The result of <see cref="GetHalvings(double)"/>.</param>
     /// <param name="first">How many of these halvings the picture has already, because it is drawn with the coverage of larger pixels.</param>
     public static double GetRest(double variance, int halvings, int first)
         => Math.ScaleB(variance - GetVarianceOfCopies(halvings, first), -2 * halvings) - (halvings > 0 ? VarianceOfSpline : 0);
@@ -98,15 +180,44 @@ internal static class BlurFormula
     /// <returns>The number of taps.</returns>
     public static int GetTaps(double variance, Span<(float Offset, float Weight)> taps)
     {
-        // The weights are points of a curve. For a small blur, their variance is not the one of the curve, so this finds the curve that gives it.
-        var reach = GetReachOfTaps(variance);
         Span<double> weights = stackalloc double[2 * MaxTaps];
         weights.Clear();
+        SetWeights(variance, weights[..(GetReachOfTaps(variance) + 1)]);
+
+        // The GPU mixes two pixels that are side by side with one read.
+        var count = (GetReachOfTaps(variance) + 1) / 2;
+        for (var i = 0; i < count; i++)
+        {
+            var (near, far) = (weights[2 * i], weights[2 * i + 1]);
+            taps[i] = ((float)(2 * i + RoundPlace(far / (near + far))), (float)(near + far));
+        }
+        return count;
+    }
+
+    /// <summary>Gets the same for a blur along a slanted line. Each tap is one pixel further than the one before it.</summary>
+    /// <param name="pass">The blur, with a slope.</param>
+    /// <param name="taps">The offset along the pixels, the one across them, which is a place that a GPU knows exactly, and the weight. It has <see cref="MaxSlantedTaps"/> items.</param>
+    /// <returns>The number of taps.</returns>
+    public static int GetSlantedTaps(BlurPass pass, Span<(float Along, float Across, float Weight)> taps)
+    {
+        Span<double> weights = stackalloc double[MaxSlantedTaps];
+        weights = weights[..(GetReachOfTaps(pass.Variance) + 1)];
+        SetWeights(pass.Variance, weights);
+        for (var i = 0; i < weights.Length; i++)
+        {
+            taps[i] = (i, (float)RoundPlace(pass.Slope * i), (float)weights[i]);
+        }
+        return weights.Length;
+    }
+
+    // The weights are points of a curve. For a small blur, their variance is not the one of the curve, so this finds the curve that gives it.
+    private static void SetWeights(double variance, Span<double> weights)
+    {
         var (low, high) = (0.05, 4 * Math.Sqrt(variance) + 1);
         for (var i = 0; i < 40; i++)
         {
             var middle = (low + high) * 0.5;
-            if (SetWeights(middle, weights[..(reach + 1)]) < variance)
+            if (SetPoints(middle, weights) < variance)
             {
                 low = middle;
             }
@@ -116,17 +227,8 @@ internal static class BlurFormula
             }
         }
 
-        // The GPU mixes two pixels that are side by side with one read.
-        var count = (reach + 1) / 2;
-        for (var i = 0; i < count; i++)
-        {
-            var (near, far) = (weights[2 * i], weights[2 * i + 1]);
-            taps[i] = ((float)(2 * i + Math.Round(far / (near + far) * PlacesPerPixel) / PlacesPerPixel), (float)(near + far));
-        }
-        return count;
-
         // Only one side of the curve. Both sides share the weight in the middle.
-        static double SetWeights(double deviation, Span<double> weights)
+        static double SetPoints(double deviation, Span<double> weights)
         {
             var (sum, variance) = (0.0, 0.0);
             for (var i = 0; i < weights.Length; i++)
@@ -148,5 +250,27 @@ internal static class BlurFormula
     {
         double all = Math.ScaleB(1, 2 * halvings), before = Math.ScaleB(1, 2 * Math.Min(first, halvings));
         return VarianceOfHalving * (all - before) / 3 + (before - 1) / 12;
+    }
+}
+
+/// <summary>A blur of all rows or of all columns, between the copies of a picture.</summary>
+/// <param name="Variance">Its variance in the pixels of these copies.</param>
+/// <param name="Slope">
+/// With 0, it goes along the row or the column. Otherwise, along a slanted line: how many rows it goes down for each pixel to the right, or how many columns
+/// to the right for each pixel down.
+/// </param>
+internal readonly record struct BlurPass(double Variance, double Slope)
+{
+    /// <summary>Gets how many pixels it reads on each side, to the left and to the right, and up and down.</summary>
+    /// <param name="isRow">Whether it is the blur of the rows.</param>
+    public Size32 GetReach(bool isRow)
+    {
+        var (along, across) = (BlurFormula.GetReachOfTaps(Variance), 0);
+        if (Slope != 0)
+        {
+            // Each tap reads between two pixels, and a little of one more, because the shader adds a small part of a pixel to each place.
+            (along, across) = (along + 1, (int)Math.Ceiling(Math.Abs(Slope) * along) + 1);
+        }
+        return isRow ? new(along, across) : new(across, along);
     }
 }

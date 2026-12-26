@@ -36,7 +36,7 @@ public sealed class LayerFilterRenderingTests
                 0 or 1 => Matrix3x2F64.Identity,
                 2 => Matrix3x2F64.CreateScale(random.Next(0.5, 1.5), random.Next(0.5, 1.5)),
                 3 => Matrix3x2F64.CreateRotation(random.Next(0, 6), new(Width / 2, Height / 2)),
-                _ => new Matrix3x2F64(random.Next(0.6, 1.2), random.Next(-0.4, 0.4), random.Next(-0.4, 0.4), random.Next(0.6, 1.2), random.Next(-20, 20), random.Next(-20, 20)),
+                _ => new Matrix3x2F64(0, random.Next(0.5, 1.5), -random.Next(0.5, 1.5), 0, Width, 0),
             };
 
             // It is 1.75 times the blur that it reaches, and a matrix makes it larger.
@@ -61,6 +61,126 @@ public sealed class LayerFilterRenderingTests
             }
         }
         Assert.IsLessThan(1.2 * Step, worst.Error, worst.Text);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void SlantedBlurs_AreCloseToTheConvolution(PainterKind kind)
+    {
+        // If a matrix slants a layer, or stretches it and turns it, the blur is an ellipse that lies across the pixels.
+        using var painter = new TestPainter(kind, Width, Height);
+        using var large = new TestPainter(kind, Width + 2 * Margin, Height + 2 * Margin);
+        var random = new RandomNumbers(kind == PainterKind.GpuWithDepth ? 1 : 2);
+        Span<double> most = [0, 0, 0];
+        string[] texts = ["", "", ""];
+        for (var i = 0; i < 60; i++)
+        {
+            var content = CreateContent(random);
+            var matrix = CreateSlantedMatrix(random);
+            var blur = Math.Exp(random.Next(Math.Log(1), Math.Log(40)));
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(new LayerOptions { Blur = blur }))
+            {
+                recorder.Draw(content);
+            }
+            var picture = recorder.Finish();
+            var actual = painter.Draw(recorder => recorder.Draw(picture, matrix));
+            var pixels = large.Draw(recorder => recorder.Draw(content, matrix * Matrix3x2F64.CreateTranslation(Margin, Margin)));
+            var kernel = BlurReference.CreateKernel(blur / 2, matrix);
+
+            // The smaller deviation of the ellipse: below two pixels, the pixels along a slanted line are too far from each other for an exact blur.
+            var deviation = blur / 2 * GetSmallerScale(matrix);
+            var size = deviation < 1 ? 0 : deviation < 2 ? 1 : 2;
+            for (var j = random.NextInt(37); j < actual.Length; j += 37)
+            {
+                var expected = BlurReference.GetPixel(pixels, Width + 2 * Margin, new(0, 0, Width + 2 * Margin, Height + 2 * Margin), Margin + j % Width, Margin + j / Width, kernel, repeatsEdge: false);
+                if (Vector4D.GetError(expected, actual[j]) is var error && !(error <= most[size]))
+                {
+                    most[size] = error;
+                    texts[size] = string.Create(CultureInfo.InvariantCulture, $"Picture {i}, blur {blur:F3}, deviation {deviation:F3}, {matrix}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {(Vector4)expected}, {error / Step:F3} steps");
+                }
+            }
+        }
+        Assert.IsTrue(most[0] < 12 * Step && most[1] < 3 * Step && most[2] < 1.2 * Step, string.Join('\n', texts));
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ABlurThatTurns_DoesNotJump(PainterKind kind)
+    {
+        // The content stays where it is, and only the ellipse of the blur turns. It has other steps along the pixels than across them, others where its longer
+        // direction changes from the columns to the rows, and more or fewer copies.
+        const int size = 64;
+        const double angle = Math.PI / 720;
+        using var painter = new TestPainter(kind, size, size);
+        var text = "";
+        var isRight = true;
+        foreach (var (along, across) in new[] { (20, 5), (12, 4), (6, 3), (3, 1.5), (2, 0.7), (1.2, 0.3), (0.5, 0.2) })
+        {
+            var (before, first, worst) = (default(Vector4[]), default(Vector4[]), (Error: 0.0, Degrees: 0.0));
+            for (var i = 0; i <= 720; i++)
+            {
+                var matrix = Matrix3x2F64.CreateScale(along, across) * Matrix3x2F64.CreateRotation(i * angle, new(size / 2, size / 2));
+                Assert.IsTrue(matrix.TryInvert(out var toLayer));
+                var pixels = painter.Draw(recorder =>
+                {
+                    var inner = new PictureRecorder();
+                    using (inner.Layer(new LayerOptions { Blur = 2 }))
+                    {
+                        inner.Draw(s_edges, toLayer);
+                    }
+                    recorder.Draw(inner.Finish(), matrix);
+                });
+                for (var j = 0; before is not null && j < pixels.Length; j++)
+                {
+                    worst = Vector4D.GetError(before[j], pixels[j]) is var error && error > worst.Error ? (error, i * 0.25) : worst;
+                }
+                (before, first) = (pixels, first ?? pixels);
+            }
+
+            // How much an edge changes at most with each angle, and one step more. A blur of less than a pixel is not exact in a direction between the pixels.
+            var most = 0.242 * angle * (along * along - across * across) / (2 * across * across) + (across > 1 ? 1 : 4) * Step;
+            text += string.Create(CultureInfo.InvariantCulture, $"{along} x {across}: {worst.Error / Step:F3} of {most / Step:F3} steps at {worst.Degrees} degrees. ");
+            isRight &= worst.Error < most;
+
+            // After half a turn, it is the same again.
+            Compare(first!, before!, 0.1 * Step, $"{along} x {across}");
+        }
+        Assert.IsTrue(isRight, text);
+    }
+
+    // Edges in several directions, and a thin line.
+    private static readonly Picture s_edges = CreateEdges();
+
+    private static Picture CreateEdges()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(-200, -200, 30.3, 24.6), Colors.White);
+        recorder.Fill(new PathBuilder().MoveTo(new(70, 20)).LineTo(new(20, 90)).LineTo(new(90, 90)).Close().Build(), Colors.Red);
+        recorder.FillRect(new(48.2, -100, 49.2, 200), Colors.Lime);
+        return recorder.Finish();
+    }
+
+    // It turns and stretches, or slants, and moves the middle of the target to itself.
+    internal static Matrix3x2F64 CreateSlantedMatrix(RandomNumbers random)
+    {
+        var matrix = random.NextInt(3) switch
+        {
+            0 => Matrix3x2F64.CreateScale(random.Next(0.4, 1.4), random.Next(0.4, 1.4)) * Matrix3x2F64.CreateRotation(random.Next(0, 6)),
+            1 => new(1, random.Next(-0.8, 0.8), 0, random.NextInt(2) * 2 - 1, 0, 0),
+            _ => new(random.Next(0.6, 1.2), random.Next(-0.4, 0.4), random.Next(-0.4, 0.4), random.Next(0.6, 1.2), 0, 0),
+        };
+        return Matrix3x2F64.CreateTranslation(-Width / 2, -Height / 2) * matrix * Matrix3x2F64.CreateTranslation(Width / 2, Height / 2);
+    }
+
+    // How large the smaller axis of a circle is after a matrix.
+    private static double GetSmallerScale(in Matrix3x2F64 matrix)
+    {
+        var sum = matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12 + matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22;
+        return Math.Sqrt((sum - Math.Sqrt(Math.Max(sum * sum - 4 * matrix.Determinant * matrix.Determinant, 0))) / 2);
     }
 
     [TestMethod]
@@ -100,13 +220,29 @@ public sealed class LayerFilterRenderingTests
         foreach (var blur in new[] { 4, 9.5, 20, 45 })
         {
             var rect = new RoundedRectF64(new(40.25, 30.5, 121, 88), 11);
-            var expected = painter.Draw(recorder => recorder.DrawShadow(rect, new Shadow { Color = color, Blur = blur }));
-            var actual = painter.Draw(recorder =>
+            var shadow = Record(recorder => recorder.DrawShadow(rect, new Shadow { Color = color, Blur = blur }));
+            var picture = Record(recorder =>
             {
                 using var layer = recorder.Layer(new LayerOptions { Blur = blur, TintColor = color });
                 recorder.FillRoundedRect(rect, Colors.White);
             });
-            Compare(expected, actual, 0.007, $"Blur {blur}");
+            foreach (var matrix in new Matrix3x2F64[]
+            {
+                Matrix3x2F64.Identity,
+                Matrix3x2F64.CreateScale(1.4, 0.8) * Matrix3x2F64.CreateRotation(0.6, new(40, 60)),
+                new(1, 0.5, 0, 1, 0, -40),
+                new(1, 0, -0.7, 1, 40, 0),
+            })
+            {
+                Compare(painter.Draw(recorder => recorder.Draw(shadow, matrix)), painter.Draw(recorder => recorder.Draw(picture, matrix)), 0.007, $"Blur {blur}, {matrix}");
+            }
+        }
+
+        static Picture Record(Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            return recorder.Finish();
         }
     }
 

@@ -207,10 +207,11 @@ internal sealed class RandomScene
     }
 
     // Around a point, so that the object stays near its place.
-    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(5) switch
+    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(6) switch
     {
         0 => Matrix3x2F64.CreateTranslation(_random.Next(-20, 20), _random.Next(-20, 20)),
         1 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateRotation(Next(-0.5, 0.5)) * Matrix3x2F64.CreateScale(Next(0.5, 1.5)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
+        2 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateScale(Next(0.5, 1.5), Next(0.5, 1.5)) * Matrix3x2F64.CreateRotation(Next(-3, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
         _ => Matrix3x2F64.Identity,
     };
 
@@ -241,7 +242,7 @@ internal sealed class RandomScene
         group.Rect = NextRect(center, 100);
         group.Path = NextPath(center, 150);
         group.Matrix = NextMatrix(center);
-        if (Has(RandomSceneParts.LongPaths) && _random.Next(4) == 0)
+        if (Has(RandomSceneParts.LongPaths) && group.Kind != GroupKind.Layer && _random.Next(4) == 0)
         {
             (group.Path, group.Matrix, _) = NextLongPath(center);
         }
@@ -250,6 +251,7 @@ internal sealed class RandomScene
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
             BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
             IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
+            IsCutOnce = _random.Next(2) == 0,
             Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
             ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };
@@ -374,7 +376,7 @@ internal sealed class RandomScene
                 GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
                 GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
-                GroupKind.Layer => recorder.Layer(Options),
+                GroupKind.Layer => recorder.Layer(Options, Matrix),
                 _ => default,
             };
             DrawItems(recorder);

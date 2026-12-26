@@ -187,6 +187,32 @@ internal sealed class BlurredWindowScene : Scene
     }
 }
 
+/// <summary>The dashboard with a blur that is long along a slanted line and narrow across it. No other blur has so many taps for each pixel.</summary>
+internal sealed class SlantedBlurScene : Scene
+{
+    // Just before the picture would be halved, and just as narrow as such a blur can be.
+    private static readonly Matrix3x2F64 s_ellipse = Matrix3x2F64.CreateScale(14, 2.25) * Matrix3x2F64.CreateRotation(Math.PI / 4);
+
+    private readonly DashboardScene _dashboard = new();
+
+    public override string Name => "Slanted blur";
+
+    public override void Load(SceneCanvas canvas) => _dashboard.Load(canvas);
+
+    public override void Draw(SceneCanvas canvas, SceneFrame frame)
+    {
+        s_ellipse.TryInvert(out var toLayer);
+        var dashboard = canvas.CreatePicture(canvas => _dashboard.Draw(canvas, frame));
+        var blurred = canvas.CreatePicture(canvas =>
+        {
+            canvas.BeginBlurredLayer(1);
+            canvas.Draw(dashboard, toLayer);
+            canvas.EndLayer();
+        });
+        canvas.Draw(blurred, s_ellipse);
+    }
+}
+
 /// <summary>The dashboard behind 6 cards of frosted glass.</summary>
 internal sealed class GlassCardsScene : Scene
 {

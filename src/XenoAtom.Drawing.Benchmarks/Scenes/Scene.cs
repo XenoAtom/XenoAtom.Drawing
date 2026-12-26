@@ -64,6 +64,6 @@ internal abstract class Scene
     public abstract void Draw(SceneCanvas canvas, SceneFrame frame);
 
     /// <summary>Creates all scenes.</summary>
-    public static Scene[] CreateAll() => [new DashboardScene(), new ListScene(), new IconScene(), new MapScene(), new MovingShapesScene(), new MixedShapesScene(RareThings.None), new MixedShapesScene(RareThings.Ground), new MixedShapesScene(RareThings.Clip), new MixedShapesScene(RareThings.Often), new EditorScene(), new PageScene(), new CutPicturesScene(), new FadingRowsScene(), new SmallGroupsScene(), new NestedLayersScene(), new BlendedCardsScene(), new ShadowsScene(), new SoftIconsScene(), new BlurredWindowScene(), new GlassCardsScene(), new SeamlessMapScene(),
+    public static Scene[] CreateAll() => [new DashboardScene(), new ListScene(), new IconScene(), new MapScene(), new MovingShapesScene(), new MixedShapesScene(RareThings.None), new MixedShapesScene(RareThings.Ground), new MixedShapesScene(RareThings.Clip), new MixedShapesScene(RareThings.Often), new EditorScene(), new PageScene(), new CutPicturesScene(), new FadingRowsScene(), new SmallGroupsScene(), new NestedLayersScene(), new BlendedCardsScene(), new ShadowsScene(), new SoftIconsScene(), new BlurredWindowScene(), new SlantedBlurScene(), new GlassCardsScene(), new SeamlessMapScene(),
         new Web.WebArticleScene(), new Web.WebShopScene(), new Web.WebTablesScene(), new Web.WebFeedScene(), new Web.WebAnimationsScene(), new Web.WebGameScene()];
 }

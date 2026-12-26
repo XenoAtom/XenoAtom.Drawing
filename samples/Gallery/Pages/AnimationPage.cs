@@ -108,26 +108,28 @@ internal sealed class AnimationPage : Page
         var center = GetPlace(planet.Radius).Transform(new PointF64(cos, sin));
         var size = planet.Size * (1 + 0.18 * sin);
         var toSun = Math.Atan2(s_center.Y - center.Y, s_center.X - center.X);
-        var ball = Matrix3x2F64.CreateScale(size) * Matrix3x2F64.CreateRotation(toSun + Math.PI) * Matrix3x2F64.CreateTranslation(center.X, center.Y);
         if (index != 5)
         {
+            var ball = Matrix3x2F64.CreateScale(size) * Matrix3x2F64.CreateRotation(toSun + Math.PI) * Matrix3x2F64.CreateTranslation(center.X, center.Y);
             recorder.FillEllipse(new RectF64(-1, -1, 1, 1), _balls[index], ball);
             return;
         }
 
-        // The last one has a ring: half of it is behind the planet, and half before it
-        var ring = Matrix3x2F64.CreateRotation(-0.35) * Matrix3x2F64.CreateTranslation(center.X, center.Y);
+        // The last one has a ring: half of it is behind the planet, and half before it. In the layer, the ring lies straight around the origin
+        const double Slope = -0.35;
         var stroke = new Stroke(4.5);
         var bounds = new RectF64(-size * 1.75, -size * 0.52, size * 1.75, size * 0.52);
-        var half = new RectF64(-60, -60, 60, 0);
-        using (recorder.Clip(half, ring))
+        using (recorder.Layer(default, Matrix3x2F64.CreateRotation(Slope) * Matrix3x2F64.CreateTranslation(center.X, center.Y)))
         {
-            recorder.StrokeEllipse(bounds, stroke, planet.Bright.WithAlpha(0.75), ring);
-        }
-        recorder.FillEllipse(new RectF64(-1, -1, 1, 1), _balls[index], ball);
-        using (recorder.Clip(new RectF64(-60, 0, 60, 60), ring))
-        {
-            recorder.StrokeEllipse(bounds, stroke, planet.Bright.WithAlpha(0.9), ring);
+            using (recorder.Clip(new RectF64(-60, -60, 60, 0)))
+            {
+                recorder.StrokeEllipse(bounds, stroke, planet.Bright.WithAlpha(0.75));
+            }
+            recorder.FillEllipse(new RectF64(-1, -1, 1, 1), _balls[index], Matrix3x2F64.CreateScale(size) * Matrix3x2F64.CreateRotation(toSun + Math.PI - Slope));
+            using (recorder.Clip(new RectF64(-60, 0, 60, 60)))
+            {
+                recorder.StrokeEllipse(bounds, stroke, planet.Bright.WithAlpha(0.9));
+            }
         }
     }
 

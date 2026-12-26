@@ -46,8 +46,11 @@ internal struct FilterStep
     /// <summary>Whether the pixels at the edge go on beyond it. Otherwise, what is there is transparent.</summary>
     public bool RepeatsEdge;
 
-    /// <summary>For a blur, its variance in these pixels.</summary>
-    public double Variance;
+    /// <summary>For a blur, how it mixes these pixels.</summary>
+    public BlurPass Blur;
+
+    /// <summary>For a blur, how many pixels it reads on each side.</summary>
+    public readonly Size32 Reach => Blur.GetReach(Kind == FilterStepKind.BlurRows);
 }
 
 /// <summary>How large the pictures of a filter can be.</summary>
@@ -66,17 +69,14 @@ internal static class BlurPlan
     /// <param name="content">What the content can cover, in pixels of the target.</param>
     /// <param name="hasMargin">Whether one more pixel on each side of the content is needed, for a backdrop that has to see that nothing is there.</param>
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
-    /// <param name="deviation">The standard deviations from left to right and from top to bottom, in pixels. With 0, there is no blur.</param>
+    /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="limits">How large the pictures can be.</param>
     /// <param name="steps">The steps are added here.</param>
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
-    public static bool TryAddSteps(RectF64 content, bool hasMargin, Rect32 visible, SizeF64 deviation, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
+    public static bool TryAddSteps(RectF64 content, bool hasMargin, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
     {
-        deviation = Limit(deviation);
-        var (varianceX, varianceY) = (deviation.Width * deviation.Width, deviation.Height * deviation.Height);
-        var (halvingsX, halvingsY) = (BlurFormula.GetHalvings(varianceX), BlurFormula.GetHalvings(varianceY));
-        var count = steps.Count;
-        AddSteps(visible, varianceX, varianceY, halvingsX, halvingsY, GetFirst(content.Size, deviation, halvingsX, halvingsY, limits), Math.Max(halvingsX, halvingsY), ref steps);
+        var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
+        AddSteps(visible, ellipse, halvingsX, halvingsY, GetFirst(content.Size, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits), Math.Max(halvingsX, halvingsY), ref steps);
         var added = steps.AsSpan()[count..];
         if (!TryLimit(content, hasMargin, added))
         {
@@ -100,22 +100,15 @@ internal static class BlurPlan
         return true;
     }
 
-    // With more, hardly anything can be seen of a picture. But a matrix after the blur can still give a color to it.
-    private static SizeF64 Limit(SizeF64 deviation)
-        => new(deviation.Width <= BlurFormula.MaxDeviation ? deviation.Width : BlurFormula.MaxDeviation, deviation.Height <= BlurFormula.MaxDeviation ? deviation.Height : BlurFormula.MaxDeviation);
-
     /// <summary>Adds the steps of a backdrop, from the last one to the pixels that it reads. There is always one between them and the target.</summary>
     /// <param name="visible">The pixels that it changes. There is at least one.</param>
-    /// <param name="deviation">The standard deviations from left to right and from top to bottom, in pixels. With 0, there is no blur.</param>
+    /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="area">All pixels that were drawn. Beyond them, the ones at the edge are repeated.</param>
     /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
-    public static void AddStepsOfBackdrop(Rect32 visible, SizeF64 deviation, Rect32 area, ref UnsafeList<FilterStep> steps)
+    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps)
     {
-        deviation = Limit(deviation);
-        var (varianceX, varianceY) = (deviation.Width * deviation.Width, deviation.Height * deviation.Height);
-        var (halvingsX, halvingsY) = (BlurFormula.GetHalvings(varianceX), BlurFormula.GetHalvings(varianceY));
-        var count = steps.Count;
-        AddSteps(visible, varianceX, varianceY, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), ref steps);
+        var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
+        AddSteps(visible, ellipse, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), ref steps);
         if (steps.Count == count + 1)
         {
             steps.Add(steps[count]); // No draw can read the target into which it draws
@@ -137,10 +130,10 @@ internal static class BlurPlan
     // How often the content is halved before it is drawn, because it would have too many pixels: a huge blur also needs what is far away. This must not
     // depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content would also save time, but edges
     // that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them (FineParts in the tests).
-    private static int GetFirst(SizeF64 content, SizeF64 deviation, int halvingsX, int halvingsY, in FilterLimits limits)
+    private static int GetFirst(SizeF64 content, Size32 reach, int halvingsX, int halvingsY, in FilterLimits limits)
     {
-        var width = Math.Min(content.Width, limits.View.Width + 2.0 * BlurFormula.GetReach(deviation.Width));
-        var height = Math.Min(content.Height, limits.View.Height + 2.0 * BlurFormula.GetReach(deviation.Height));
+        var width = Math.Min(content.Width, limits.View.Width + 2.0 * reach.Width);
+        var height = Math.Min(content.Height, limits.View.Height + 2.0 * reach.Height);
         var (first, last) = (0, Math.Max(halvingsX, halvingsY));
         while (first < last)
         {
@@ -157,32 +150,33 @@ internal static class BlurPlan
     }
 
     // From the target back to the content: each step has all pixels that the one after it reads.
-    private static void AddSteps(Rect32 visible, double varianceX, double varianceY, int halvingsX, int halvingsY, int first, int last, ref UnsafeList<FilterStep> steps)
+    private static void AddSteps(Rect32 visible, in BlurEllipse ellipse, int halvingsX, int halvingsY, int first, int last, ref UnsafeList<FilterStep> steps)
     {
-        var (restX, restY) = (BlurFormula.GetRest(varianceX, halvingsX, first), BlurFormula.GetRest(varianceY, halvingsY, first));
-        var (reachX, reachY) = (BlurFormula.GetReachOfTaps(restX), BlurFormula.GetReachOfTaps(restY));
+        var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first);
         var (left, right) = GetPixelsOfSpline(visible.Left, visible.Right, halvingsX);
         var (top, bottom) = GetPixelsOfSpline(visible.Top, visible.Bottom, halvingsY);
-        if (reachY > 0)
-        {
-            Add(ref steps, FilterStepKind.BlurColumns, last, restY);
-            (top, bottom) = (top - reachY, bottom + reachY);
-        }
-        if (reachX > 0)
-        {
-            Add(ref steps, FilterStepKind.BlurRows, last, restX);
-            (left, right) = (left - reachX, right + reachX);
-        }
+        AddBlur(ref steps, FilterStepKind.BlurColumns, columns);
+        AddBlur(ref steps, FilterStepKind.BlurRows, rows);
         for (var copy = last; copy > first; copy--)
         {
-            Add(ref steps, FilterStepKind.Halve, copy, 0);
+            Add(ref steps, FilterStepKind.Halve, copy, default);
             (left, right) = copy <= halvingsX ? (2 * left - 1, 2 * right + 1) : (left, right);
             (top, bottom) = copy <= halvingsY ? (2 * top - 1, 2 * bottom + 1) : (top, bottom);
         }
-        Add(ref steps, FilterStepKind.Content, first, 0);
+        Add(ref steps, FilterStepKind.Content, first, default);
 
-        void Add(ref UnsafeList<FilterStep> steps, FilterStepKind kind, int copy, double variance)
-            => steps.Add(new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Pixels = new(left, top, right, bottom), Variance = variance });
+        void AddBlur(ref UnsafeList<FilterStep> steps, FilterStepKind kind, BlurPass blur)
+        {
+            var reach = blur.GetReach(kind == FilterStepKind.BlurRows);
+            if (reach != Size32.Zero)
+            {
+                Add(ref steps, kind, last, blur);
+                (left, top, right, bottom) = (left - reach.Width, top - reach.Height, right + reach.Width, bottom + reach.Height);
+            }
+        }
+
+        void Add(ref UnsafeList<FilterStep> steps, FilterStepKind kind, int copy, BlurPass blur)
+            => steps.Add(new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Pixels = new(left, top, right, bottom), Blur = blur });
 
         // Without a halving, the shader reads each pixel as it is.
         static (int First, int End) GetPixelsOfSpline(int first, int end, int halvings) => halvings == 0 ? (first, end)
@@ -205,13 +199,10 @@ internal static class BlurPlan
         {
             ref var step = ref steps[i];
             ref readonly var before = ref steps[i + 1];
-            var reach = BlurFormula.GetReachOfTaps(step.Variance);
-            pixels = step.Kind switch
-            {
-                FilterStepKind.BlurRows => new(pixels.Left - reach, pixels.Top, pixels.Right + reach, pixels.Bottom),
-                FilterStepKind.BlurColumns => new(pixels.Left, pixels.Top - reach, pixels.Right, pixels.Bottom + reach),
-                _ => Halve(pixels, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY),
-            };
+            var reach = step.Reach;
+            pixels = step.Kind == FilterStepKind.Halve
+                ? Halve(pixels, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY)
+                : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
             pixels = Rect32.Intersect(pixels, step.Pixels);
             if (pixels.IsEmpty)
             {

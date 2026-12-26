@@ -63,6 +63,14 @@ internal sealed partial class CellFrame
     {
         ref readonly var layer = ref content.GetLayer(command);
         var (style, filter) = (layer.Style, layer.Style.Filter);
+        if (content.IsOnlyMoved(command))
+        {
+            if (!RectF64.Intersect(transform.TransformBounds(layer.OuterBounds), Clips[clip].Rect).IsEmpty)
+            {
+                Add(content.GetContent(layer), transform, clip);
+            }
+            return;
+        }
         var options = new CellLayer
         {
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
@@ -193,7 +201,7 @@ internal sealed partial class CellFrame
             return;
         }
         var isBlurred = filter.Deviation > 0;
-        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Deviations = BlurFormula.GetDeviations(filter.Deviation, transform) };
+        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Ellipse = BlurEllipse.Create(filter.Deviation, transform) };
         if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;
