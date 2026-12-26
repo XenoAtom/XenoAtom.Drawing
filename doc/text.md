@@ -6,6 +6,15 @@ The package is in development.
 
 ![A title, a paragraph with straight sides, and Arabic, Japanese, Devanagari and emoji in it](img/text.png)
 
+A text with one style needs one call:
+
+```csharp
+var title = new TextStyle(FontCollection.System.GetFont("sans-serif", 32), Colors.Black);
+TextLayout.Create("Hello", title).Draw(recorder, new PointF64(20, 40));
+```
+
+A `TextLayoutBuilder` makes a text with several styles, or many texts:
+
 ```csharp
 using var builder = new TextLayoutBuilder(); // one for many texts
 

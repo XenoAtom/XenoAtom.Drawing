@@ -725,6 +725,29 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Create_IsTheLayoutOfABuilder()
+    {
+        const string Text = "Some words\nin two lines";
+        var options = new TextLayoutOptions { MaxWidth = 60, Alignment = TextAlignment.Center };
+        using var builder = new TextLayoutBuilder();
+        builder.Append(Text, s_latin);
+        AreEqual(builder.Build(), TextLayout.Create(Text, s_latin));
+        AreEqual(builder.Build(options), TextLayout.Create(Text, s_latin, options));
+        AreEqual(builder.Clear().Append("", s_latin).Build(), TextLayout.Create("", s_latin));
+        Assert.ThrowsExactly<ArgumentNullException>(() => TextLayout.Create(Text, null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => TextLayout.Create(Text, s_latin, null!));
+
+        static void AreEqual(TextLayout expected, TextLayout actual)
+        {
+            Assert.AreEqual((expected.Text, expected.Width, expected.Height), (actual.Text, actual.Width, actual.Height));
+            CollectionAssert.AreEqual(expected.LineArray, actual.LineArray);
+            CollectionAssert.AreEqual(expected.RunArray.Select(GetPlace).ToArray(), actual.RunArray.Select(GetPlace).ToArray());
+        }
+
+        static object GetPlace(TextRun run) => (run.Range, run.Left, run.Width, run.Style, run.Glyphs?.Bounds);
+    }
+
+    [TestMethod]
     public void Draw_AllocatesNothing()
     {
         var layout = Build("Some words with a line below them", s_latin with { Decorations = TextDecorations.Underline }, new() { MaxWidth = 80 });
