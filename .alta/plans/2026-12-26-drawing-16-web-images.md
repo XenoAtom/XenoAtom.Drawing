@@ -207,12 +207,12 @@ A decoder of a GIF allocates 35 KB, and one of an APNG 3 KB.
 
 WebP beside Skia, which has libwebp, with the images of the first table. In parts, a file allocates 5 KB.
 
-| Task | Now | In parts | Skia |
-| :--- | ---: | ---: | ---: |
-| Decode a WebP | 10.94 | 11.23 | 5.17 |
-| Decode a WebP without loss, photo | 35.12 | | 29.67 |
-| Decode a WebP without loss, window | 2.55 | | 2.74 |
+| Task | First version | Now | In parts | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| Decode a WebP | 10.94 | 6.68 | 6.55 | 5.17 to 5.23 |
+| Decode a WebP without loss, photo | 35.12 | 35.28 | | 29.67 to 29.85 |
+| Decode a WebP without loss, window | 2.55 | 2.59 | | 2.74 to 2.77 |
 
-With loss, we take twice the time of libwebp. The rest of its loops can follow: the filter over columns, and the average predictors.
+With loss, we take 1.28 times the time of libwebp. Most of the first version was waiting: on ARM64, a load through `Vector128.CreateScalarUnsafe` of an integer only sets a part of a register, so each load waited for what was in it before. `Vector128Helper.Load4Bytes` and `Load8Bytes` set all of it.
 
 A JPEG with four inks and a CMYK profile, 2048 × 2048 pixels, takes 92 ms, and 131 ms with Skia. No pixel differs by more than 2 of 255. Without its profile, it takes 18 ms.

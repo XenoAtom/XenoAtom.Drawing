@@ -28,7 +28,7 @@ internal static class Vp8Transform
         for (var y = 0; y < 4; y++)
         {
             ref var row = ref Unsafe.Add(ref pixels, y * Vp8Predictor.Stride);
-            var values = Vector128.WidenLower(Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<uint>(ref row)).AsByte()).AsInt16() + difference;
+            var values = Vector128.WidenLower(Vector128Helper.Load4Bytes(ref row)).AsInt16() + difference;
             Unsafe.WriteUnaligned(ref row, Vector128Helper.NarrowToBytes(values, values).AsUInt32().ToScalar());
         }
     }
@@ -48,8 +48,8 @@ internal static class Vp8Transform
         ref var row1 = ref Unsafe.Add(ref pixels, Vp8Predictor.Stride);
         ref var row2 = ref Unsafe.Add(ref row1, Vp8Predictor.Stride);
         ref var row3 = ref Unsafe.Add(ref row2, Vp8Predictor.Stride);
-        var upper = Vector128.WidenLower(Vector128.Create(Unsafe.ReadUnaligned<uint>(ref pixels), Unsafe.ReadUnaligned<uint>(ref row1), 0, 0).AsByte()).AsInt16();
-        var lower = Vector128.WidenLower(Vector128.Create(Unsafe.ReadUnaligned<uint>(ref row2), Unsafe.ReadUnaligned<uint>(ref row3), 0, 0).AsByte()).AsInt16();
+        var upper = Vector128.WidenLower(Vector128Helper.ZipLower(Vector128Helper.Load4Bytes(ref pixels).AsUInt32(), Vector128Helper.Load4Bytes(ref row1).AsUInt32()).AsByte()).AsInt16();
+        var lower = Vector128.WidenLower(Vector128Helper.ZipLower(Vector128Helper.Load4Bytes(ref row2).AsUInt32(), Vector128Helper.Load4Bytes(ref row3).AsUInt32()).AsByte()).AsInt16();
         upper += Vector128Helper.ZipLower(r0.AsUInt64(), r1.AsUInt64()).AsInt16() >> 3;
         lower += Vector128Helper.ZipLower(r2.AsUInt64(), r3.AsUInt64()).AsInt16() >> 3;
         var rows = Vector128Helper.NarrowToBytes(upper, lower).AsUInt32();
@@ -58,7 +58,7 @@ internal static class Vp8Transform
         Unsafe.WriteUnaligned(ref row2, rows.GetElement(2));
         Unsafe.WriteUnaligned(ref row3, rows.GetElement(3));
 
-        static Vector128<short> LoadRow(ref short block, int index) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref Unsafe.As<short, byte>(ref Unsafe.Add(ref block, index)))).AsInt16();
+        static Vector128<short> LoadRow(ref short block, int index) => Vector128Helper.Load8Bytes(ref Unsafe.As<short, byte>(ref Unsafe.Add(ref block, index))).AsInt16();
 
         // Exchanges rows and columns. Only the first four numbers of each row count.
         static void Transpose(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3)
