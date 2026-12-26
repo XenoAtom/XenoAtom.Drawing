@@ -14,7 +14,7 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// <para>
 /// The formulas are the ones of <c>Image.glsl</c>: a <see cref="GpuImage"/> says which levels, which pixels of them and which filter a draw needs. Where
-/// four pixels are mixed, a place is rounded to 1/256 of a pixel, as <c>doc/images.md</c> says.
+/// four pixels are mixed, a place is rounded to 1/256 of a pixel, as <c>doc/rendering.md</c> says.
 /// </para>
 /// <para>
 /// The pixels of the image that a cell needs lie in a rectangle. All of them are converted to linear light once, and then the filter reads them. If

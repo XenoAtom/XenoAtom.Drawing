@@ -1,6 +1,6 @@
 # Coming from Skia
 
-Where to find the features of Skia in this library, and which ones it leaves out. The largest difference: a [picture](drawing.md) is recorded first, and a renderer draws it as a whole. So there is no canvas with a state, and nothing to save and to restore.
+Where to find the features of Skia in this library, and which ones it leaves out. The largest difference: a [recorder](drawing.md) takes the whole frame first, and then a renderer draws it. There is no canvas with a state, so there is nothing to save and to restore.
 
 ## What is there
 
@@ -17,7 +17,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkTileMode` | `GradientSpread` for gradients, and `ImageTile` for images |
 | `SkImage::makeShader` | `ImagePattern` |
 | `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.NineSliceCenter` |
-| `SkSamplingOptions` | `ImageFilter`, see [Images](images.md#filters) |
+| `SkSamplingOptions` | `ImageFilter`, see [Filters](images.md#filters) |
 | `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix` |
 | `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.TintColor` |
 | `SkImageFilters::Blur`, `SkMaskFilter::MakeBlur` | `LayerOptions.Blur`, see [Effects](effects.md) |
@@ -25,12 +25,12 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |
 | `SkPathMeasure`, `SkTrimPathEffect` | `PathMeasure`, with `GetPart` for a part of a path |
 | `SkDashPathEffect` | `Stroke.Dashes` |
-| `SkCodec`, `SkPngEncoder`, `SkJpegEncoder` | `Bitmap` reads and writes PNG and JPEG. An `IBitmapCodec` adds [other formats](images.md#other-formats) |
-| `SkFontMgr`, `SkTypeface`, `SkFont` | `FontCollection`, `FontFace` and `Font`, also with the axes of variable fonts, see [Text](text.md) |
-| `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout` |
+| `SkCodec`, `SkPngEncoder`, `SkJpegEncoder` | `Bitmap` reads and writes PNG and JPEG. An `IBitmapCodec` adds [other formats](image-files.md#other-formats) |
+| `SkFontMgr`, `SkTypeface`, `SkFont` | `FontCollection`, `FontFace` and `Font`, also with the axes of variable fonts, see [Fonts](fonts.md) |
+| `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout`, see [Text](text.md) |
 | `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun` |
 | `SkFont::getPath` | `PathBuilder.AddGlyphs` |
-| Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Drawing with the GPU](vulkan.md) |
+| Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Text for LCD screens](rendering.md#text-for-lcd-screens) |
 | A texture of the program as an image | `TextureImage`, see [Textures of the application](vulkan.md#textures-of-the-application) |
 | `SkPaint::setDither` | Nothing to set: gradients and blurs have [no bands](paints.md#no-bands) |
 

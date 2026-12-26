@@ -2,14 +2,30 @@
 
 <img align="right" width="256px" height="256px" src="https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/img/XenoAtom.Drawing.png">
 
-XenoAtom.Drawing is a 2D vector drawing stack for .NET: primitives, paths, text and images, drawn with Vulkan through [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics).
+XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text and images on the GPU with Vulkan, or without a GPU on the processor.
 
 > [!NOTE]
 > This project is in development. There is no package yet.
 
-## 📐 Requirements
+## ✨ Features
 
-XenoAtom.Drawing targets `net11.0`. Drawing with the GPU needs a driver for Vulkan 1.3 or later. macOS has none, so [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs). Without a GPU, `recorder.ToBitmap(640, 360)` draws on the processor.
+- **[Shapes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md)** with smooth edges: rectangles, ellipses, lines and any [path](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paths.md), filled or as a stroke with joins, caps and dashes
+- **[Gradients and patterns](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paints.md)**: linear, radial and sweep gradients without bands, and images that repeat
+- **[Text](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/text.md)** in any script: paragraphs with styles, emoji in color, variable fonts, carets and selections
+- **[Images](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/images.md)**: PNG and JPEG with color profiles, other formats with a codec of your own, and textures of a 3D scene
+- **[Layers](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/layers.md) and [effects](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/effects.md)**: opacity, blend modes, masks, shadows, blur and frosted glass
+- **Accurate colors**: transparent colors are mixed in linear light, or as a browser does it if you choose so
+- **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and recording allocates nothing
+- **NativeAOT** and trimming without a warning
+
+## 📦 Packages
+
+| Package | What it does | Needs |
+| :--- | :--- | :--- |
+| `XenoAtom.Drawing` | Records shapes and images, and draws them without a GPU | .NET 11 |
+| `XenoAtom.Drawing.Text` | Finds fonts, and makes lines of a text | One of the other two to draw them. HarfBuzz comes with it |
+| `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture | A driver for Vulkan 1.3 or later. macOS has none: [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs) |
+| `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others | |
 
 ## 🚀 Quick start
 
@@ -50,6 +66,8 @@ var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform
 renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 ```
 
+**Without a GPU**, leave out the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
+
 [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) has a page for each feature, from gradients to emoji, and draws them into PNG files:
 
 ```sh
@@ -58,7 +76,7 @@ dotnet run --project samples/Gallery -c Release -- png --output pages
 
 ## 📖 Documentation
 
-See the [documentation](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md).
+Start with [Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md): from the first shape to a picture. The [documentation](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md) says what to read next, and what to look up later. For those who come from another library, there are pages for [Skia](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/skia.md) and [System.Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/system-drawing.md).
 
 ## 🪪 License
 

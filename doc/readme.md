@@ -1,17 +1,34 @@
 # XenoAtom.Drawing documentation
 
-This project is in development. Each library adds its page here.
+This project is in development.
 
-- [Values](primitives.md): points, rectangles, matrices and colors, in `XenoAtom.Drawing.Primitives`.
-- [Paths and strokes](paths.md): outlines, their lines, and strokes with joins, caps and dashes, in `XenoAtom.Drawing.Primitives`.
-- [Glyphs](glyphs.md): what a library for fonts and a renderer share, in `XenoAtom.Drawing.Primitives`.
-- [Images](images.md): bitmaps, how to draw them, PNG and JPEG, color profiles and other formats, in `XenoAtom.Drawing`.
-- [Text](text.md): paragraphs with styles, lines, carets and selections, and fonts, in `XenoAtom.Drawing.Text`.
-- [Drawing](drawing.md): pictures and their recorder, in `XenoAtom.Drawing`.
-- [Paints](paints.md): colors, gradients and images that fill shapes, in `XenoAtom.Drawing`.
-- [Layers](layers.md): shapes that are drawn as one, with an opacity, in `XenoAtom.Drawing`.
-- [Effects](effects.md): shadows, blur, frosted glass and other colors, in `XenoAtom.Drawing`.
-- [Drawing with the GPU](vulkan.md): what draws a picture, what it keeps, colors and formats, in `XenoAtom.Drawing.Vulkan`.
-- [Memory](memory.md): what each library keeps for the next frame, how much it can be, and when it goes.
-- [Coming from Skia](skia.md): where its features are here, and which ones are left out.
-- [Measuring a computer](benchmarks/readme.md): one command that runs all benchmarks and compares our renderer with Skia, and the numbers of some computers.
+## Read first
+
+1. **[Drawing](drawing.md)**: the first program, shapes, clips and pictures.
+2. **[Values](primitives.md)**: rectangles, matrices and colors. Four things there are different from many other libraries: the four numbers of a rectangle are its edges, angles are in radians, `first * second` does `first` first, and the numbers of a `Color` are linear light.
+3. **[Text](text.md)**: a string on the screen, its size, several lines, and what an editor needs.
+4. **[From a picture to pixels](rendering.md)**: the scale of the screen, transparent colors, and sharp text.
+5. **[Drawing with the GPU](vulkan.md)** or **[without one](cpu.md)**: a window, a texture, or memory.
+
+## What you draw
+
+- **[Paths and strokes](paths.md)**: lines and curves, joins, caps and dashes, and what is below the mouse.
+- **[Paints](paints.md)**: gradients and patterns.
+- **[Images](images.md)**: bitmaps, how they are scaled, borders in nine parts, and pixels that change.
+- **[Layers](layers.md)**: an opacity for several shapes, blend modes and masks.
+- **[Effects](effects.md)**: shadows, blur, frosted glass and other colors.
+
+## Look up
+
+- **[Fonts](fonts.md)**: fonts of the system and of files, styles, variable fonts, emoji, and the native library.
+- **[Image files](image-files.md)**: PNG and JPEG, files that you do not trust, color profiles, and codecs for other formats.
+- **[Drawing only what has changed](redraw.md)**: frames that draw nothing or only a part.
+- **[Fast frames](performance.md)**: rules for the GPU, what stays there, and what layers cost.
+- **[Memory](memory.md)**: what is kept for the next frame, how much it can be, and when it goes.
+- **[Glyphs](glyphs.md)**: an icon font of your own, and what a renderer has to know.
+- **[Measuring a computer](benchmarks/readme.md)**: one command that runs all benchmarks and compares our renderer with Skia.
+
+## Coming from another library
+
+- **[Skia](skia.md)**: where its features are here, what is different, and what is left out.
+- **[System.Drawing](system-drawing.md)**: the same for `Graphics`, `Pen` and `Brush`.

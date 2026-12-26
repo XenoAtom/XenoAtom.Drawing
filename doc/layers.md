@@ -1,6 +1,6 @@
 # Layers: many shapes as one
 
-An opacity that each shape has for itself shows how a picture is made: where two of them lie on top of each other, the lower one shines through. A layer draws them as one picture first, and then this picture as a whole:
+If each shape has an opacity of its own, the lower ones shine through where two of them lie on top of each other. A layer draws them as one picture first, and then this picture as a whole:
 
 ```csharp
 using (recorder.Layer(0.5))
@@ -12,20 +12,25 @@ using (recorder.Layer(0.5))
 
 ![Left: both shapes with an opacity of a half, and the circle shines through the square. Right: a layer with this opacity around both](img/layers.png)
 
-What is recorded until the end of the scope is in the layer. `LayerOptions` say how the finished picture is drawn, and their default changes nothing.
+What is recorded until the end of the scope is in the layer. `LayerOptions` say how the finished picture is drawn:
 
-- **Layers can be in each other**, and pictures with layers can be in layers. An opacity of 0.5 in one of 0.5 gives 0.25.
-- **A clip around a layer cuts the finished picture**, a clip in it only the shapes that it is around. The scopes can be mixed: the end of a scope ends the ones in it.
+| `LayerOptions` | What it does to the finished picture | More about it |
+| :--- | :--- | :--- |
+| `Opacity` | Multiplies its alpha | |
+| `BlendMode` | Mixes it with what is below it | [Blend modes](#blend-modes) |
+| `Blur`, `ColorMatrix`, `TintColor` | Change its pixels, in this order | [Effects](effects.md) |
+| `IsSeamless` | Leaves no seams between its shapes | [Shapes that share an edge](#shapes-that-share-an-edge) |
+
+- **Layers can be in each other.** An opacity of 0.5 in one of 0.5 gives 0.25.
+- **A clip around a layer cuts the finished picture**, and a clip in it only the shapes that it is around.
 - **A layer has no size.** It is as large as what is in it.
-- With an opacity of 0 or `NaN`, the layer is empty, and nothing of it is drawn. A [blend mode](#blend-modes) that changes the pixels where a layer is empty still does.
-- **Text in a layer is gray**, also if the rest of the picture has [LCD text](vulkan.md#colors-and-formats): a pixel of a layer has only one alpha for its three colors.
-- **With an opacity of 1 and no other option, there is no layer,** unless a [blend mode](#blend-modes) or a [backdrop](effects.md#frosted-glass) in it needs it as its group. Without a layer, text keeps its colors for LCDs, and a clip around it cuts each shape for itself.
-
-`recorder.Draw(picture)` is no layer. It gives the same pixels as the commands of the picture at this place. To fade a picture, put a layer around it.
+- **To fade a picture, put a layer around it.** `recorder.Draw(picture)` is no layer: it gives the same pixels as the commands of the picture at this place.
+- **Text in a layer is gray**, also if the rest of the picture has [LCD text](rendering.md#text-for-lcd-screens).
+- **With an opacity of 1 and no other option, there is no layer.** Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
 
 ## Blend modes
 
-`BlendMode` says how the finished layer is mixed with what the picture has drawn below it. A shadow in the color of its surroundings multiplies them:
+`BlendMode` says how the finished layer is mixed with what the picture has drawn below it:
 
 ```csharp
 recorder.FillRect(new RectF64(0, 0, 200, 100), Colors.Gold);
@@ -35,7 +40,7 @@ using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
 }
 ```
 
-The modes are the ones of SVG and CSS. The source is the layer, and the destination is what is below it. Here, the source is a circle, and the destination a square:
+The modes are the ones of SVG and CSS. The source is the layer, here a circle, and the destination is what is below it, here a square:
 
 ![A blue circle over an orange square, with each of the modes](img/blend-modes.png)
 
@@ -56,12 +61,11 @@ The modes are the ones of SVG and CSS. The source is the layer, and the destinat
 | `Multiply`, `Screen`, `Overlay`, `Darken`, `Lighten`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Difference`, `Exclusion` | both, and a mix of each of red, green and blue where both are | no |
 | `Hue`, `Saturation`, `Color`, `Luminosity` | both, and a mix of the whole colors where both are | no |
 
-- **A clip around the layer says how far a mode reaches.** `Clear` without a clip removes everything that the picture has drawn. Where the edge of the clip or of a shape covers a half of a pixel, a half of the change is made.
-- **A layer is a group.** A mode in it sees only what this layer has drawn before, and never what is below the layer. So `recorder.Layer(1)` around some shapes with modes keeps them to themselves. `recorder.Draw(picture)` is no group.
-- **What was in the target before the picture is not below it,** and neither is the `Background` of the `RenderOptions`. The picture is finished first, and then drawn over them. A program that wants to blend with a 3D scene draws the scene as a [`TextureImage`](images.md) at the start of the picture.
-- **The numbers are the ones that the frame mixes:** linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A browser mixes the numbers of sRGB, so take this one for the look of the web. In linear light, `Overlay` and the others that compare with a half see less light than expected: a middle gray of sRGB is 0.21 there.
-- **`Plus` is limited after the sum**, to what the target can have. Two halves of a pixel that add up to more than white are white.
-- **Colors outside of sRGB** have numbers below 0 or above 1, which a target with floats can keep: `Overlay`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Hue`, `Saturation`, `Color` and `Luminosity` limit both colors to 0 to 1 before they mix them, and all other modes keep such numbers.
+- **A clip around the layer says how far a mode reaches.** `Clear` without a clip removes everything that the picture has drawn.
+- **A mode only sees what its own picture or layer has drawn before.** So `recorder.Layer(1)` around some shapes with modes keeps them to themselves. `recorder.Draw(picture)` does not.
+- **What was in the target before the picture is not below it,** and neither is the `Background` of the `RenderOptions`. To blend with a 3D scene, draw the scene as a [`TextureImage`](vulkan.md#textures-of-the-application) at the start of the picture.
+- **The numbers are the ones that the frame mixes:** linear light by default. For the look of a browser, take `BlendSpace.EncodedSrgb` in the `RenderOptions`. In linear light, a middle gray is 0.21, so `Overlay` and the others that compare with a half give another result than in a browser.
+- **Colors outside of sRGB** are limited to 0 to 1 by `Overlay`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Hue`, `Saturation`, `Color` and `Luminosity`. The other modes keep them, if the target can.
 
 ### Masks
 
@@ -69,7 +73,7 @@ A mask is a layer with `DestinationIn`, the last one in the layer that it cuts. 
 
 ```csharp
 using (recorder.Clip(new RectF64(0, 0, 200, 300)))
-using (recorder.Layer(1))
+using (recorder.Layer(1)) // keeps the mask away from what was drawn before the list
 {
     recorder.Draw(list);
     using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn }))
@@ -79,9 +83,9 @@ using (recorder.Layer(1))
 }
 ```
 
-The layer around both keeps the mask away from what was drawn before the list. A mask that is one rectangle or one image over all that the clip shows, as here, needs no memory of its own. A mask can also have any other content, such as a text or several shapes. For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
+For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
 
-A mask of SVG shows what is below its bright parts. For this, give the mask the matrix that makes its alpha from its brightness:
+A mask of SVG shows what is below its bright parts. For this, make its alpha from its brightness:
 
 ```csharp
 using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.LuminanceToAlpha }))
@@ -92,7 +96,7 @@ using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, Co
 
 ## Shapes that share an edge
 
-Two shapes that share an edge have a seam between them, a thin line of the background. Where each covers a half of a pixel, the first one leaves a half of the background, and the second one a half of that. In a map or a chart, this can be seen. In a layer with `IsSeamless`, shapes that share an edge leave no seam between them:
+Two shapes that share an edge have a thin line of the background between them: where each covers a half of a pixel, a quarter of the background is left. This can be seen in a map or a chart. In a layer with `IsSeamless`, there is no such line:
 
 ```csharp
 using (recorder.Layer(new LayerOptions { IsSeamless = true }))
@@ -104,18 +108,16 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 
 ![Two shapes on black, six times larger. Left: a dark line between them. Right: the same in a seamless layer, without the line](img/seams.png)
 
-In such a layer, a pixel has 16 samples. A shape gives its color to the samples that it covers, and none is left between two shapes with the same edge. This takes more time than another layer, so put only the shapes into it that share edges.
-
-- **The edges must be the same:** the same points, and the same curves between them. The direction does not matter. A shape and what is around it in a [`ClipOut`](drawing.md#clips) of the same shape have no seam either.
-- **An edge has 17 steps** in place of 256. Small text only knows how much of a pixel it covers, and keeps its smooth edges.
-- **It costs more than another layer:** a pixel looks at all shapes that are near it, from the front to the back, until nothing behind them can be seen. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 3.3 ms of the GPU in place of 0.6 ms. Many transparent shapes on top of each other cost the most. If something in the frame changes, the processor also sorts the shapes again, which takes about 1 ms for this map.
+- **The edges must be the same:** the same points, and the same curves between them, in any direction.
+- **It costs more than another layer**, so put only the shapes into it that share edges. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 3.3 ms of the GPU in place of 0.6 ms.
+- **An edge has 17 steps** in place of 256.
 - **Another layer in it** is one picture with smooth edges, as an image is. So there are seams between the shapes of two different layers.
 
 ## What a layer costs
 
 A renderer needs memory for the pixels of a layer, and draws them twice. So use a layer where shapes overlap, and give the opacity to the paints where they do not. These cost nothing:
 
-- one with an opacity of 1 and no other option, unless something in it needs it as its group,
-- one with a single shape or image, and no clip in it: the shape gets the opacity itself, and there is nothing to have a seam with. The GPU also draws it directly with a blend mode, unless this changes the pixels around the shape. A [blur or other colors](effects.md) need the layer.
+- one with an opacity of 1 and no other option,
+- one with a single shape or image, and no clip in it: the shape gets the opacity itself. With a blend mode, a blur or other colors it can need the layer.
 
-If only a part of a large layer can be seen, such as a page that scrolls, put a clip around it. Pixels outside of it are not drawn. [Drawing with the GPU](vulkan.md#layers) says how that renderer keeps layers.
+**Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Fast frames](performance.md#what-layers-cost) says more about the costs with the GPU.

@@ -11,7 +11,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 picture.ToBitmap(1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. The [`RenderOptions`](vulkan.md) are the ones of the other renderer.
+Without a `Background`, the file is transparent where the picture draws nothing. The [`RenderOptions`](rendering.md#options) are the ones of the other renderer.
 
 ## Many frames
 
@@ -32,7 +32,7 @@ The target is a [`WritableBitmap`](images.md#pixels-that-change), or a `BitmapSp
 
 - **With a `Background`,** all pixels are written, and none is read. So do not clear the target before.
 - **Without one,** the picture is drawn over what is there. Pixels that it does not touch are neither read nor written.
-- **With an `Area`,** only its pixels are written, and they are the ones of a complete frame. A [`RedrawHistory`](drawing.md#what-has-changed) finds what has changed. A new bitmap is transparent outside of the area.
+- **With an `Area`,** only its pixels are written, and they are the ones of a complete frame. A [`RedrawHistory`](redraw.md) finds what has changed. A new bitmap is transparent outside of the area.
 
 A picture can be drawn into a bitmap that it shows: the renderer copies the pixels of each `WritableBitmap` before it draws anything. Only one thread at a time can use a renderer.
 

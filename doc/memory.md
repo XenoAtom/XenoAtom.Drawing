@@ -2,7 +2,7 @@
 
 What the libraries keep for the next frame, how much of it there can be, and when it goes.
 
-- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](text.md#rules), and the lists for the strokes of a thread.
+- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), and the lists for the strokes of a thread.
 - **Every cache has a limit.** None of them can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call `VulkanRenderer.Trim`.
 - **Later frames allocate nothing** if they need no more than the frames before.
@@ -51,7 +51,7 @@ commands.Reset(); // Each command buffer that has drawn a frame
 | | Textures of images | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` is gone |
 | | Textures of layers | What the layers of a frame need | After 120 frames without use |
 | | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | 32 MB on the GPU | After 120 frames without use |
-| | A texture for targets that need a [conversion](vulkan.md#colors-and-formats) | 4 | After 120 frames without use |
+| | A texture for targets that need a [conversion](vulkan.md#formats) | 4 | After 120 frames without use |
 | | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
 
 The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. Of the ones for tiles, those with more than four times the current size go after 120 frames. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB for each of their two kinds, and releases what the last 120 submissions have not used.

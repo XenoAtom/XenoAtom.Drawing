@@ -1,0 +1,88 @@
+# Image files
+
+`Bitmap` reads and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
+
+```csharp
+Bitmap photo = Bitmap.Load("photo.jpg");        // or LoadAsync, or Decode for bytes in memory
+photo.Save("photo.png");                        // the extension chooses the format
+photo.Save("small.jpg", new JpegEncodeOptions { Quality = 80 });
+
+// Without decoding the pixels
+BitmapInfo info = BitmapInfo.Read("photo.jpg");
+Console.WriteLine($"{info.Codec.Name}, {info.Size}, {info.Profile}");
+
+// A thumbnail: JPEG decodes 1/2, 1/4 or 1/8 of the size in much less memory
+Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = new Size32(320, 0) });
+```
+
+`Load` and `Decode` work on the thread that calls them. On an Apple M4 Pro, a photo with 2048 × 1365 pixels takes about 5 ms as JPEG, and 16 ms as PNG. `LoadAsync` reads the file without blocking a thread, and decodes on the thread pool.
+
+- **Orientation.** A photo that was taken with a turned camera is turned upright. `BitmapInfo.StoredSize` is the size before that, and `IgnoreOrientation` leaves the pixels as they are stored.
+- **Alpha.** A decoded bitmap is `Opaque` if every pixel has the full alpha, and otherwise `Straight`.
+- **Streams.** `Bitmap.Load(stream)` reads to the end of the stream. `BitmapInfo.Read(stream)` reads ahead: to decode from the same stream afterwards, return to the start of the image. Both leave it open.
+- **PNG.** All kinds of files can be read. 16 bits are kept in `RgbaF16Linear`, and rounded in the other formats. Writing keeps every pixel. Only linear light becomes sRGB with 16 bits, and premultiplied colors are divided by their alpha.
+- **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha: draw it over a color first, or drop the alpha.
+
+## Files that you do not trust
+
+A file that is damaged or ends too early gives a `BitmapDecodeException`, and never half of an image. `Error` says what kind of failure it is:
+
+| `BitmapDecodeError` | Meaning |
+| :--- | :--- |
+| `UnknownFormat` | No codec knows the first bytes |
+| `Damaged` | The file breaks the rules of its format, or its end is missing |
+| `Unsupported` | The file is valid, but needs something that the codec does not have |
+| `LimitExceeded` | The image needs more than the options allow |
+
+A small file can ask for a huge image. By default, an image has at most 32,768 × 32,768 pixels and needs at most 512 MiB, for its pixels and for the work of the codec together. Both are checked before memory is allocated. For files from strangers, choose what your program needs:
+
+```csharp
+var limits = new BitmapDecodeOptions { MaxWidth = 8192, MaxHeight = 8192, MaxMemory = 128L << 20 };
+Bitmap avatar = await Bitmap.LoadAsync(upload, limits, cancellationToken);
+```
+
+The limits also bound the time. A JPEG can go over all its pixels up to 256 times: a file of 400 KB that is made for this takes about 5 seconds with the default limits, on an Apple M4 Pro. A smaller `MaxMemory` makes this shorter, and the `CancellationToken` stops it at any time.
+
+## Colors
+
+**A bitmap is always sRGB, or linear light with the primaries of sRGB.** The decoder converts the numbers of a file, so there is no profile to carry around. Choose `RgbaF16Linear` to keep the strong colors of a photo in Display P3. All other formats clip them.
+
+```csharp
+var options = new BitmapDecodeOptions { Format = BitmapFormat.RgbaF16Linear };
+Bitmap wide = Bitmap.Load("photo-p3.jpg", options);
+```
+
+What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`, `sRGB`, `gAMA` with `cHRM`. In a JPEG, it is the ICC profile. A file without any of them is sRGB.
+
+| Description | Supported |
+| :--- | :--- |
+| ICC profile | Red, green and blue with a matrix and curves, such as Display P3, Adobe RGB and ProPhoto RGB. Gray with a curve |
+| `cICP`, primaries | sRGB (1), BT.470 BG (5), SMPTE 170M (6, 7), Rec. 2020 (9), DCI-P3 (11), Display P3 (12) |
+| `cICP`, curves | BT.1886 (1, 6, 14, 15), gamma 2.2 (4), gamma 2.8 (5), linear (8), sRGB (13), PQ (16) |
+
+In PQ, white has 203 candelas per square meter, and brighter colors have numbers above 1.
+
+**Other profiles are refused**, such as those for printing, which describe four inks with tables. Their numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary.
+
+## Other formats
+
+A codec for WebP, AVIF or anything else implements `IBitmapCodec`. After `Register`, all methods of `Bitmap` know it, and the one that was registered last is asked first. Reading chooses the codec by the first bytes of a file, not by its name. Saving chooses it by the extension, or by the type of the options if there are any.
+
+```csharp
+BitmapCodecs.Register(new MyWebPCodec());
+```
+
+`Decode` of a codec has little to do for the options. `CreateBitmap` turns plain pixels upright, converts their profile and their format, and checks the limits:
+
+```csharp
+public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
+{
+    if (!TryReadInfo(data, out var info))                       // size, orientation, profile
+    {
+        throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The file ends too early.");
+    }
+    options.ThrowIfTooLarge(info.StoredSize, 4L * info.StoredSize.Width * info.StoredSize.Height);
+    byte[] pixels = DecodePixels(data, cancellationToken);      // red, green, blue, alpha
+    return options.CreateBitmap(info, info.StoredSize, pixels, stride: info.StoredSize.Width * 4);
+}
+```

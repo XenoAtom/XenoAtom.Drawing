@@ -14,7 +14,7 @@ public sealed class PathExamplesTests
             .Close()
             .Build();
 
-        var dashed = new Stroke(4) { Cap = LineCap.Round, Join = LineJoin.Round, Dashes = [12, 8] };
+        var dashed = new Stroke(4) { Dashes = [12, 8] };
         GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale(2), tolerance: 0.1);
         Assert.AreEqual(new RectF64(0, 25, 100, 75), leaf.Bounds);
         Assert.IsTrue(outline.Verbs.Count(PathVerb.Move) > 5);
@@ -23,7 +23,7 @@ public sealed class PathExamplesTests
         PathFlattener.Flatten(leaf, Matrix3x2F64.CreateScale(2), PathFlattener.DefaultTolerance, ref counter);
         Assert.IsTrue(counter.Count is > 8 and < 60, $"{counter.Count}");
 
-        bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
+        bool isInside = leaf.Contains(new(50, 50));
         bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);
         Assert.IsTrue(isInside && isOnLine);
 

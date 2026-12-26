@@ -269,7 +269,7 @@ public sealed class PaintTests
         recorder.FillRect(card, new LinearGradient(card.TopLeft, card.BottomLeft, Colors.White, Colors.SteelBlue));
 
         var gradient = CreateGradient();
-        recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
+        recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5));
 
         var stripes = new LinearGradient(new(0, 0), new(10, 0), Colors.Teal, Colors.Gold) { Spread = GradientSpread.Reflect };
         recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);

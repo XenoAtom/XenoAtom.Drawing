@@ -93,6 +93,7 @@ internal static class PaintStudy
         });
 
         LayerPictures.Write(Write);
+        ShapePictures.Write(Write);
 
         void Write(string name, int width, int height, Action<PictureRecorder> draw, int scale = 1)
         {

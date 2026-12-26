@@ -9,7 +9,7 @@
   <ItemGroup>
     <PackageReference Include="XenoAtom.Collections" />
     <PackageReference Include="XenoAtom.Interop.harfbuzz" />
-    <!-- HarfBuzz itself. An application can leave these out and use the library of the system: see doc/text.md -->
+    <!-- HarfBuzz itself. An application can leave these out and use the library of the system: see doc/fonts.md -->
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.macOS" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" />

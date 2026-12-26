@@ -1,0 +1,89 @@
+# From a picture to pixels
+
+Two renderers draw the same picture, with the same options:
+
+| | Where | How |
+| :--- | :--- | :--- |
+| [Without a GPU](cpu.md) | `XenoAtom.Drawing` | `ToBitmap` of a recorder or a picture, or a `BitmapRenderer` for many frames |
+| [With the GPU](vulkan.md) | `XenoAtom.Drawing.Vulkan` | `VulkanRenderer`, into a window, a texture or a bitmap |
+
+```csharp
+var options = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
+
+recorder.ToBitmap(1280, 720, options).Save("processor.png");
+renderer.RenderToBitmap(recorder, 1280, 720, options).Save("gpu.png");
+```
+
+The size is the one of the target in pixels. A new bitmap is transparent where nothing is drawn, unless there is a `Background`.
+
+## Options
+
+| `RenderOptions` | Meaning | Default |
+| :--- | :--- | :--- |
+| `Background` | The color that replaces what is in the target. `default(Color)` makes it transparent | None: the picture is drawn over what is there |
+| `Transform` | The matrix from the picture to the pixels, such as the scale of the screen | A unit is a pixel |
+| `BlendSpace` | How [transparent colors are mixed](#colors) | `Linear` |
+| `SubpixelOrder` | [Text for LCD screens](#text-for-lcd-screens) | Gray text |
+| `IsSmallTextFitted` | Whether [small text](#small-text) gets sharp edges | `true` |
+| `TextWeightCorrection` | How much the [weight of text](#the-weight-of-text) is corrected, from 0 to 1 | 1 |
+| `IsPrecise` | Whether colors are mixed with [more than 8 bits](#many-transparent-layers) | `false` |
+| `Area` | [The part of the target](redraw.md) that is drawn | Everything |
+
+## Colors
+
+Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, choose this too:
+
+```csharp
+var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace.EncodedSrgb };
+```
+
+- An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#how-colors-are-mixed).
+- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1.
+- **The colors of a transparent target are multiplied by their alpha**, in linear light. A number can be a little larger than the alpha because of rounding, so limit the result to 1 after you divide by it.
+
+### Many transparent layers
+
+A target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory.
+
+## Text
+
+### Small text
+
+At 12 pixels, an x of most fonts is between 6 and 7 pixels high, so its top edge would be gray and blurred. In upright text of 4 to 20 pixels, the renderer moves the heights of x and H to whole pixels. The widths stay as they are, so no line gets longer.
+
+| Text with 12 pixels | Each pixel six times as large |
+| :--- | :--- |
+| As it is by default | ![The tops of small letters are sharp](img/text-small-fitted.png) |
+| `IsSmallTextFitted = false` | ![The tops of small letters are gray](img/text-small-exact.png) |
+| `SubpixelOrder = SubpixelOrder.Rgb` | ![The sides of the letters have colors](img/text-small-lcd.png) |
+
+Set `IsSmallTextFitted` to `false` while the size of a small text is animated, because the heights change by whole pixels.
+
+### Text for LCD screens
+
+Each pixel of most screens has a red, a green and a blue part side by side. With `SubpixelOrder.Rgb` or `Bgr`, small text uses them, so it is sharper on a screen with few pixels, at the price of slightly colored edges. Only the program knows its screen, so the default is gray text. Choose an order if both is true:
+
+- Everything below the text is opaque. With an opaque `Background`, a window is.
+- The target goes to the screen as it is: not a texture that is drawn again at another size, or moved by parts of a pixel.
+
+Text is still gray if it is turned, slanted or larger than 64 pixels, and in a [layer](layers.md).
+
+### The weight of text
+
+In linear light, black text on white would look thinner than in a browser, and white text on black bolder. So the renderer corrects the weight of glyphs:
+
+| `TextWeightCorrection` | Black on white, and white on black |
+| :--- | :--- |
+| 1, the default | ![Both have the same weight](img/text-weight-1.png) |
+| 0 | ![Black text is thin, and white text is bold](img/text-weight-0.png) |
+
+The renderer does not know what is below a text, and assumes the opposite of its color. Only glyphs are corrected, and not a text that you convert to paths.
+
+## How exact it is
+
+- **An edge has 256 levels.** The coverage of a pixel is the area of the shape in it. On a curve, it can be wrong by up to about 0.1, because a curve becomes lines that are a tenth of a pixel away at most.
+- Where contours of a path overlap within one pixel, or the edge of a shape meets the edge of a clip, 16 samples decide. A clip that is a straight rectangle is exact.
+- **Two shapes that share an edge** have a thin line of the background between them. Draw one a little below the other, put both into one path, or into a [seamless layer](layers.md#shapes-that-share-an-edge).
+- A blur and a shadow differ from the real one by about one step of 255.
+- The place in an image is rounded to 1/256 of a pixel.
+- When a path is drawn for the first time, single pixels on its edges can differ by one step of 255 from the next frames.

@@ -263,8 +263,7 @@ public sealed class LayerRecordingTests
             recorder.FillRect(s_rect, Colors.Blue);
 
             // A frame while the layer is open does not have it either.
-            var content = recorder.Content;
-            Assert.IsTrue(content.GetLayer(content.Commands[0]).Bounds.IsEmpty);
+            Assert.IsTrue(recorder.Content.Commands.IsEmpty);
         }
         using (recorder.Layer(0.5f))
         {
@@ -444,6 +443,18 @@ public sealed class LayerRecordingTests
             recorder.FillRect(s_rect, Colors.Red);
         }
         Assert.AreEqual("Layer", GetKinds(recorder.Content));
+    }
+
+    [TestMethod]
+    public void OptionsWithoutTheNameOfTheirType_AreNoNumber()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new() { Opacity = 0.25 }))
+        using (recorder.Layer(default))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        Assert.AreEqual(0.25f, recorder.Content.Commands[0].Opacity);
     }
 
     [TestMethod]
@@ -673,7 +684,7 @@ public sealed class LayerRecordingTests
     {
         // The code of doc/layers.md. Change both together.
         var recorder = new PictureRecorder();
-        using (recorder.Layer(0.5f))
+        using (recorder.Layer(0.5))
         {
             recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
             recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);

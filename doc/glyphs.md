@@ -1,10 +1,10 @@
 # Glyphs
 
-`XenoAtom.Drawing.Primitives` has the types that a library for fonts and a renderer share. Neither of them knows the other one. To draw a text you do not need this page: `XenoAtom.Drawing.Text` makes the runs. Read it to draw glyphs of your own, or to write a renderer.
+**You do not need this page to draw a text:** see [Text](text.md). Read it to draw glyphs of your own, such as an icon font, or to write a renderer.
 
-- A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It never changes.
+- A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It never changes. `DrawGlyphs` of a recorder draws it with any paint, which goes over the whole run.
 - Its `GlyphSource` gives the shape of each glyph: a font with its axes and a palette, without a size.
-- An `ITextTarget` is what a whole text is drawn to: runs and rectangles, each with a color and a matrix.
+- An `ITextTarget` is what a whole text is drawn to: runs and rectangles, each with a color and a matrix. A `PictureRecorder` is one.
 
 ```csharp
 // A font whose glyphs are icons, drawn in a square of 24 with the origin at its top left corner.
@@ -29,6 +29,7 @@ var icons = new IconFont(leaf, heart);
 
 // Two icons of 48 x 48. Their top left corners are at (10, 10) and (70, 10).
 var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), new(70, 10)]);
+recorder.DrawGlyphs(run, Colors.Black);
 ```
 
 ## Rules
@@ -46,6 +47,8 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 **Memory.** A source adds an outline to the `PathBuilder` of the caller, who can use one for many glyphs. To give an outline again, a source allocates nothing. `PathBuilder.AddGlyphs` adds the outlines of a whole run at their places, for a stroke or a clip.
 
 **Glyph 0** is a normal glyph: the box for a missing character. It is drawn.
+
+**Overlaps.** The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
 
 **Kinds.** `GetKind` says what a glyph is:
 
@@ -71,5 +74,3 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 - **Bitmaps.** A font can have a bitmap in several sizes. The source gives the largest one, because it does not know the scale on the screen, and the renderer makes it smaller. It is a file, such as PNG, or raw pixels. As in a font, the colors of raw pixels are multiplied by the alpha after they are encoded: half transparent white is 128, not 188 as in a `Bitmap` that is `PremultipliedLinear`.
 - **Gradients.** Offsets can be below 0 and above 1. A linear gradient has two points: a source that has the third one of `COLR` turns it into two. A radial gradient paints only circles with a radius above 0.
 - **Balance.** Each push has its pop, also for a damaged font. Only when the painter throws, the source calls nothing more, and the exception comes back. The source limits the depth and the number of calls, because the graph of a font can contain itself.
-
-`ReferenceGlyphPainter` in the test helpers is a painter without any shortcut. A renderer can compare its pictures with it.

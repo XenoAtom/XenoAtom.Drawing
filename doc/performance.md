@@ -1,0 +1,36 @@
+# Fast frames with the GPU
+
+These rules matter most. Most of them cost nothing to follow. Without a GPU, [others](cpu.md#what-makes-it-fast) count.
+
+1. **Keep what you draw again.** A renderer finds what it has prepared by the object: a `GeometryPath`, a `Bitmap`, and the `GlyphRun` objects of a `TextLayout`. A new object with the same content is prepared again. Only a new gradient costs almost nothing if a renderer has seen its stops before. Whether the frame is recorded again does not matter.
+2. **Move by whole pixels of the screen.** A list that scrolls by 7 pixels needs nothing new. If it scrolls by 7.3 pixels, all its paths are prepared again, and its [text is not steady](text.md#text-that-scrolls).
+3. **Keep the recorder, the renderer and the `TextLayoutBuilder`,** and clear the recorder for the next frame. Then recording and rendering allocate nothing.
+4. **Draw no frame if [nothing has changed](redraw.md),** or only the part that has.
+5. **Use layers only where shapes overlap,** and put a clip around a large one.
+6. **Set a `Background` in the options** instead of a rectangle as the first shape.
+7. **Give the framebuffer a depth.** The swapchain of the [example](vulkan.md#into-a-window) has one with `PixelFormat.R32_Float`. With it, the GPU skips everything that lies below an opaque shape, which can halve its time. The renderer clears it, and nobody else needs its content.
+8. **Take a format with sRGB** for the target, or `BlendSpace.EncodedSrgb` for one without. [Otherwise](vulkan.md#formats), the picture is drawn into another target first.
+
+## What stays on the GPU
+
+- **A path and its stroke** stay while the color, the clip or the order changes, or the place by whole pixels. Another scale, another rotation, another stroke, or another object needs new data.
+- **Rectangles, rounded rectangles, ellipses, lines and shadows** need no data. They cost the same if they change in each frame.
+- **Small glyphs**, up to 64 pixels in a text that is not turned, are images that all texts share. Larger ones are paths.
+- **Images** are copied to the GPU in their first frame. This takes about 10 ms for a photo of 4096 × 4096 pixels, on an Apple M4 Pro. Of a `WritableBitmap`, only the area that has changed is copied. Images with up to 256 pixels in each direction share textures, so a frame with many icons is fast.
+- **A clip by a path** stays like a path. What is outside of it costs nothing.
+
+What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
+
+## Pipelines
+
+The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
+
+## What layers cost
+
+A [layer](layers.md) is drawn into a texture, and this one is then drawn like an image. A frame with a thousand small layers changes its target only once more than one without.
+
+- **A layer needs memory** for the pixels that a clip around it shows: 8 bytes for each, and 4 bytes for a depth.
+- **Blend modes up to `Screen`, and `Exclusion`,** cost as much as a layer without a mode. **The others** read what is below them, so the GPU has to stop and copy these pixels. Layers beside each other share one stop, and layers on top of each other need one each.
+- **A picture with a blend mode outside of any layer** is drawn into a texture of the size of the target first, and has no LCD text. Put a layer with an opacity of 1 around the part that needs the mode.
+- **A matrix or a color** costs as much as a layer without them. **A blur** costs a few layers more, and a large one not much more than a small one.
+- **A [backdrop](effects.md#frosted-glass)** costs a stop and a blur. Backdrops beside each other share them.
