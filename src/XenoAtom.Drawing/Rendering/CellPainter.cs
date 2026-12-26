@@ -384,11 +384,19 @@ internal sealed partial class CellPainter
             color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
-        if (!isOpaque || !TryDrawLines(frame, column, row, target, i, color))
+        if (!isOpaque || !TryCopyImage(frame, column, row, target, i) && !TryDrawLines(frame, column, row, target, i, color))
         {
             DrawPixels(frame, column, row, target, i, color, isOpaque);
         }
         return false;
+    }
+
+    // Copies the pixels of an opaque image that is all that the cell shows, with one of its pixels for each one of the target.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryCopyImage(CellFrame frame, int column, int row, in CellTarget target, int i)
+    {
+        ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
+        return entry.IsWhole && entry.Next < 0 && frame.TryGetCopy(frame.Items.UnsafeGetRefAt(entry.Item), out var image, out var part, out var way) && target.TryCopy(_firstColumn + column, row, image, part, way);
     }
 
     // Gets the color of a cell below its first entry that has pixels of its own. Returns this one, or -1 if there is none.

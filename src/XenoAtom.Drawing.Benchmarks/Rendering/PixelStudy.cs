@@ -61,6 +61,7 @@ internal static class PixelStudy
         {
             if (kind == FrameKind.First)
             {
+                renderer.Canvas.FreeLastLoad();
                 scene.Load(renderer.Canvas);
                 picture = renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
             }
@@ -136,6 +137,10 @@ internal static class PixelStudy
             _canvas.Draw(picture, Matrix3x2F64.Identity);
         }
 
-        public void Dispose() => _surface.Dispose();
+        public void Dispose()
+        {
+            _canvas.Dispose();
+            _surface.Dispose();
+        }
     }
 }

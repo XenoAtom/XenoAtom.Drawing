@@ -208,6 +208,45 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
     }
 
+    /// <summary>Replaces a cell with pixels of an opaque image, if they need no computation: only the order of red and blue can be another one.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="image">The image. Its alpha is not read.</param>
+    /// <param name="part">Its pixels that can be read.</param>
+    /// <param name="way">How far they are from the pixels of the target.</param>
+    /// <returns><c>false</c> if the image has another format, or does not have all pixels of the cell. Then nothing is written.</returns>
+    public bool TryCopy(int column, int row, in ImagePixels image, Rect32 part, Point32 way)
+    {
+        var isSwapped = image.Format != _format;
+        if (!IsBitmap || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)))
+        {
+            return false;
+        }
+        var area = GetArea(column, row);
+        long left = (long)area.Left + way.X, top = (long)area.Top + way.Y;
+        if (left < part.Left || top < part.Top || left + area.Width > part.Right || top + area.Height > part.Bottom)
+        {
+            return false;
+        }
+        for (var y = 0; y < area.Height; y++)
+        {
+            var from = image.GetRow((int)top + y).Slice((int)left * _bytesPerPixel, area.Width * _bytesPerPixel);
+            var to = GetPixels(area.Left, area.Top + y, area.Width);
+            if (isSwapped)
+            {
+                PixelKernels.SwapRedBlue(from, to);
+            }
+            else
+            {
+                from.CopyTo(to);
+            }
+            PixelKernels.FillAlpha(to, _format);
+        }
+        return true;
+
+        static bool Has8BitColors(BitmapFormat format) => format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
+    }
+
     /// <summary>Converts opaque colors to pixels, as <see cref="Write"/> does.</summary>
     /// <param name="colors">The colors. They contain anything afterwards.</param>
     /// <param name="pixels">Gets the pixels.</param>

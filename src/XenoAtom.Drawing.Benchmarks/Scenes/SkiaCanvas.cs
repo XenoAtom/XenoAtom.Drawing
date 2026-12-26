@@ -10,9 +10,13 @@ internal readonly partial struct SceneColor
     public SKColor Skia => new(Srgb.R, Srgb.G, Srgb.B, Srgb.A);
 }
 
-/// <summary>Draws a scene with Skia. The paths, texts, images and gradients are converted once, and then belong to Skia too.</summary>
+/// <summary>
+/// Draws a scene with Skia. The paths, texts, images and gradients are converted once, and then belong to Skia too. All that this makes is freed by
+/// <see cref="FreeLastLoad"/> or <see cref="Dispose"/>, on the thread that draws and before the end of the context of Skia. The garbage collector
+/// would do it on another thread, while Skia draws or after its context.
+/// </summary>
 /// <param name="createImage">Brings an opaque or premultiplied image to where Skia draws, or null to draw it from the memory of the processor.</param>
-internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : SceneCanvas, ITextTarget
+internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : SceneCanvas, ITextTarget, IDisposable
 {
     private static readonly SKSamplingOptions s_smooth = new(SKFilterMode.Linear, SKMipmapMode.Linear);
     private static readonly SKSamplingOptions s_sharp = new(SKFilterMode.Nearest);
@@ -23,8 +27,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
     private readonly ConditionalWeakTable<GlyphSource, SKTypeface> _typefaces = [];
     private readonly ConditionalWeakTable<Bitmap, SKImage> _images = [];
 
-    // Skia may free an image of the GPU only while it does not draw, and the garbage collector does not ask. So these stay as long as this canvas. A page
-    // that is loaded again has new bitmaps with the same pixels, and gets the same image.
+    // A page that is loaded again has new bitmaps with the same pixels, and gets the same image.
     private readonly List<(Bitmap Bitmap, SKImage Image)> _sources = [];
     private readonly ConditionalWeakTable<PaintSource, SKPaint> _paints = [];
     private readonly SKPaint _fill = new() { IsAntialias = true };
@@ -33,7 +36,10 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
     private readonly SKPaint _image = new() { IsAntialias = true };
     private readonly SKPaint _layer = new();
     private readonly Dictionary<double, SKPaint> _blurs = [];
-    private readonly Dictionary<(double Deviation, SKColor? Color, double Saturation), SKPaint> _filters = [];
+    private readonly Dictionary<(double Deviation, SKColor? Color, double Saturation), (SKPaint Paint, SKImageFilter Filter)> _filters = [];
+    private readonly List<IDisposable> _objects = []; // What stays until Dispose, besides the five paints that every canvas has
+    private readonly List<IDisposable> _loaded = []; // Paths, texts, paints and pictures since the last load
+    private bool _isLoadedAgain;
     private SKMatrix _root = SKMatrix.Identity;
     private TextLayout? _layout;
 
@@ -77,7 +83,8 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         SetMatrix(matrix);
         if (!_blurs.TryGetValue(deviation, out var blur))
         {
-            blur = new() { IsAntialias = true, MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, (float)deviation) };
+            using var filter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, (float)deviation);
+            blur = Keep(new SKPaint { IsAntialias = true, MaskFilter = filter });
             _blurs.Add(deviation, blur);
         }
         blur.Color = color.Skia;
@@ -218,14 +225,14 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
     public override void BeginSaturatedLayer(RectF64 bounds, double saturation, in Matrix3x2F64 matrix)
     {
         SetMatrix(matrix);
-        Canvas.SaveLayer(ToSkia(bounds), GetFilter(0, null, saturation));
+        Canvas.SaveLayer(ToSkia(bounds), GetFilter(0, null, saturation).Paint);
     }
 
     public override void BeginBlurredLayer(double deviation, SceneColor? color)
     {
         // Skia scales the blur with the matrix of the canvas.
         SetMatrix(Matrix3x2F64.Identity);
-        Canvas.SaveLayer(GetFilter(deviation, color?.Skia, 1));
+        Canvas.SaveLayer(GetFilter(deviation, color?.Skia, 1).Paint);
     }
 
     public override void DrawBackdrop(RectF64 rect, double radius, double deviation) => DrawBackdrop(rect, radius, deviation, 1);
@@ -234,7 +241,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
     {
         // Skia scales the blur with the matrix of the canvas.
         BeginClip(rect, radius);
-        Canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = ToSkia(rect), Backdrop = GetFilter(deviation, null, saturation).ImageFilter });
+        Canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = ToSkia(rect), Backdrop = GetFilter(deviation, null, saturation).Filter });
         Canvas.Restore();
         EndClip();
     }
@@ -251,7 +258,60 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         Begin(recorder.BeginRecording(new SKRect(-1e6f, -1e6f, 1e6f, 1e6f)), Matrix3x2F64.Identity);
         draw(this);
         (Canvas, _root) = (canvas, root);
-        return recorder.EndRecording();
+        return KeepForLoad(recorder.EndRecording());
+    }
+
+    /// <summary>Keeps an object of Skia until this canvas is disposed.</summary>
+    /// <returns>The object.</returns>
+    public T Keep<T>(T value) where T : IDisposable
+    {
+        _objects.Add(value);
+        return value;
+    }
+
+    // A picture and a frame of Skia hold what they draw themselves, so these can go before the GPU has drawn them.
+    public override void FreeLastLoad()
+    {
+        if (_isLoadedAgain)
+        {
+            Free(_loaded);
+            _paths.Clear();
+            _texts.Clear();
+            _paints.Clear();
+        }
+        else
+        {
+            _objects.AddRange(_loaded);
+            _loaded.Clear();
+            _isLoadedAgain = true;
+        }
+    }
+
+    /// <summary>Frees all objects of Skia that this canvas has made. Skia must be done with all frames.</summary>
+    public void Dispose()
+    {
+        Free(_loaded);
+        Free(_objects);
+        foreach (var paint in (SKPaint[])[_fill, _stroke, _roundStroke, _image, _layer])
+        {
+            paint.Dispose();
+        }
+    }
+
+    // The last one first
+    private static void Free(List<IDisposable> objects)
+    {
+        for (var i = objects.Count - 1; i >= 0; i--)
+        {
+            objects[i].Dispose();
+        }
+        objects.Clear();
+    }
+
+    private T KeepForLoad<T>(T value) where T : IDisposable
+    {
+        _loaded.Add(value);
+        return value;
     }
 
     private void SetMatrix(in Matrix3x2F64 matrix) => Canvas.SetMatrix(SKMatrix.Concat(_root, ToSkia(matrix)));
@@ -278,20 +338,21 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         };
     }
 
-    private SKPaint GetFilter(double deviation, SKColor? color, double saturation)
+    private (SKPaint Paint, SKImageFilter Filter) GetFilter(double deviation, SKColor? color, double saturation)
     {
         if (!_filters.TryGetValue((deviation, color, saturation), out var filter))
         {
             var length = (float)deviation;
-            var image = color is { } value ? SKImageFilter.CreateDropShadowOnly(0, 0, length, length, value) : length > 0 ? SKImageFilter.CreateBlur(length, length) : null;
+            var image = color is { } value ? Keep(SKImageFilter.CreateDropShadowOnly(0, 0, length, length, value)) : length > 0 ? Keep(SKImageFilter.CreateBlur(length, length)) : null;
             if (saturation != 1)
             {
                 // The numbers of the functions of CSS, https://drafts.csswg.org/filter-effects-1/#saturateEquivalent
                 var (more, less) = ((float)saturation, 1 - (float)saturation);
                 var (red, green, blue) = (0.213f * less, 0.715f * less, 0.072f * less);
-                image = SKImageFilter.CreateColorFilter(SKColorFilter.CreateColorMatrix([red + more, green, blue, 0, 0, red, green + more, blue, 0, 0, red, green, blue + more, 0, 0, 0, 0, 0, 1, 0]), image);
+                using var colors = SKColorFilter.CreateColorMatrix([red + more, green, blue, 0, 0, red, green + more, blue, 0, 0, red, green, blue + more, 0, 0, 0, 0, 0, 1, 0]);
+                image = Keep(SKImageFilter.CreateColorFilter(colors, image));
             }
-            _filters.Add((deviation, color, saturation), filter = new() { ImageFilter = image });
+            _filters.Add((deviation, color, saturation), filter = (Keep(new SKPaint { ImageFilter = image }), image!));
         }
         return filter;
     }
@@ -308,7 +369,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
                 buffer.Glyphs[i] = (ushort)glyphs.Glyphs[i];
                 buffer.Positions[i] = ToSkia(glyphs.Positions[i]);
             }
-            text = builder.Build()!;
+            text = KeepForLoad(builder.Build()!);
             _texts.Add(glyphs, text);
         }
         return text;
@@ -330,7 +391,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
                 using var normal = typeface;
                 typeface = normal.Clone(font.Options.Variations.ToArray().Select(axis => new SKFontVariationPositionCoordinate { Axis = SKFourByteTag.Parse(axis.Tag.ToString()), Value = (float)axis.Value }).ToArray());
             }
-            _typefaces.Add(glyphs.Source, typeface);
+            _typefaces.Add(glyphs.Source, Keep(typeface));
         }
         return typeface;
     }
@@ -345,7 +406,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
                 return source.Image;
             }
         }
-        var image = CreateImage(bitmap);
+        var image = Keep(CreateImage(bitmap));
         _sources.Add((bitmap, image));
         return image;
     });
@@ -371,7 +432,11 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         }
     }
 
-    private SKPaint GetPaint(PaintSource source) => _paints.GetValue(source, source => new() { IsAntialias = true, Shader = CreateShader(source) });
+    private SKPaint GetPaint(PaintSource source) => _paints.GetValue(source, source =>
+    {
+        using var shader = CreateShader(source);
+        return KeepForLoad(new SKPaint { IsAntialias = true, Shader = shader });
+    });
 
     private SKShader CreateShader(PaintSource source)
     {
@@ -395,7 +460,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         static SKShaderTileMode GetMode(ImageTile tile) => tile switch { ImageTile.Repeat => SKShaderTileMode.Repeat, ImageTile.Mirror => SKShaderTileMode.Mirror, ImageTile.None => SKShaderTileMode.Decal, _ => SKShaderTileMode.Clamp };
     }
 
-    private SKPath GetPath(GeometryPath path) => _paths.GetValue(path, static path =>
+    private SKPath GetPath(GeometryPath path) => _paths.GetValue(path, path =>
     {
         using var builder = new SKPathBuilder();
         var points = path.Points;
@@ -424,7 +489,7 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
                     break;
             }
         }
-        return builder.Detach();
+        return KeepForLoad(builder.Detach());
     });
 
     private static SKPoint ToSkia(PointF64 point) => new((float)point.X, (float)point.Y);

@@ -94,6 +94,17 @@ internal struct GpuImage
     /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
     public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
 
+    /// <summary>Gets a rectangle whose corners are pairs.</summary>
+    public static Rect32 UnpackRect(uint first, uint end) => new((int)(first & 0xFFFF), (int)(first >> 16), (int)(end & 0xFFFF), (int)(end >> 16));
+
+    /// <summary>Finds out whether each pixel shows exactly one of the largest level, without a scale and on whole pixels.</summary>
+    /// <param name="way">How far a pixel of the image is from the one of the target.</param>
+    public readonly bool TryGetCopy(out Point32 way)
+    {
+        way = new((int)Offset.X, (int)Offset.Y);
+        return (GpuImageFilter)((Flags >> 20) & 0xF) == GpuImageFilter.Nearest && Matrix == new Vector4(1, 0, 0, 1) && Offset == new Vector2(way.X, way.Y);
+    }
+
     /// <summary>Creates the paint before the nine parts of an image.</summary>
     /// <param name="matrix">Moves a pixel of the target to the space of the edges.</param>
     /// <param name="first">The index of the first part among the paints.</param>

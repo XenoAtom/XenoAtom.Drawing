@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using XenoAtom.Drawing.Benchmarks.Scenes;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -17,7 +18,7 @@ internal static class AreaStudy
     public static void Run()
     {
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine(ClockCheck.Run(device, isQuick: false).Summary);
         Console.WriteLine($"{device.Adapter.DeviceName}, {Areas} rectangles with a small one after each: time for one of them in us, without -> with the pipeline for areas");
         Console.WriteLine("| Target | Size | GPU | CPU | GPU saves | CPU pays |");
