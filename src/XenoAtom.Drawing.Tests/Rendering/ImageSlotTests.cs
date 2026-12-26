@@ -729,7 +729,10 @@ public sealed class ImageSlotTests
         try
         {
             var (history, target, seen) = (new RedrawHistory(), new WritableBitmap(new(40, 20), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new HashSet<uint>());
-            for (var frame = 0; frame < 3000; frame++)
+            var start = Stopwatch.GetTimestamp();
+
+            // On a busy computer, the other thread can begin after thousands of frames.
+            for (var frame = 0; frame < 3000 || seen.Count == 1 && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(30); frame++)
             {
                 history.Update(picture, s_options);
                 _renderer.Render(target, picture, s_options with { History = history, Area = history.GetArea(target.Size, 1) });
