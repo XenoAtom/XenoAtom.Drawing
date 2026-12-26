@@ -1,8 +1,9 @@
 using XenoAtom.Drawing;
+using XenoAtom.Drawing.Text;
 
 namespace Gallery.Pages;
 
-/// <summary>Paths from lines, curves, arcs and the text of SVG, and places along a path.</summary>
+/// <summary>Paths from lines, curves, arcs and the text of SVG, and arrows and a text along a path.</summary>
 internal sealed class PathsPage : Page
 {
     private static readonly Color[] s_colors = [Colors.MediumSlateBlue, Colors.DodgerBlue, Colors.LightSeaGreen, Colors.Orange, Colors.Tomato];
@@ -13,6 +14,7 @@ internal sealed class PathsPage : Page
     private readonly GeometryPath _road = new PathBuilder().MoveTo(new(60, 400)).CubicTo(new(210, 190), new(300, 560), new(430, 370)).CubicTo(new(520, 240), new(640, 270), new(740, 400)).Build();
     private readonly GeometryPath _arrow = new PathBuilder().AddPolygon(new(11, 0), new(-7, -8), new(-3, 0), new(-7, 8)).Build();
     private readonly Matrix3x2F64[] _places;
+    private readonly GlyphRun _text;
 
     private readonly Picture _captions = Captions.Create("Paths",
         ("FillRule.NonZero", 110, 220), ("FillRule.EvenOdd", 280, 220), ("ArcAround", 470, 220), ("GeometryPath.Parse", 670, 220),
@@ -28,6 +30,18 @@ internal sealed class PathsPage : Page
             measure.TryGetPoint(20 + i * 40, out var point, out var direction);
             _places[i] = Matrix3x2F64.CreateRotation(Math.Atan2(direction.Height, direction.Width)) * Matrix3x2F64.CreateTranslation(point.X, point.Y);
         }
+
+        // A run with the same glyphs, which stand 22 units above the top of the hill
+        using var builder = new TextLayoutBuilder(Fonts.Fallback);
+        var line = builder.Append("Each glyph has its own rotation", new TextStyle(Fonts.GetSans(17, 600))).Build().Runs[0].Glyphs!;
+        var (positions, rotations) = (new PointF64[line.Count], new GlyphRotation[line.Count]);
+        for (var i = 0; i < line.Count; i++)
+        {
+            measure.TryGetPoint(515 - line.Bounds.Width / 2 + line.Positions[i].X, out var point, out var direction);
+            positions[i] = point + new SizeF64(direction.Height, -direction.Width) * 22;
+            rotations[i] = GlyphRotation.FromDirection(direction);
+        }
+        _text = new GlyphRun(line.Source, line.Size, line.Glyphs, positions, rotations);
     }
 
     public override void Draw(PictureRecorder recorder, double seconds)
@@ -51,6 +65,7 @@ internal sealed class PathsPage : Page
         {
             recorder.Fill(_arrow, Colors.DodgerBlue, place);
         }
+        recorder.DrawGlyphs(_text, Color.Parse("#1f2937"));
     }
 
     private static GeometryPath CreatePentagram(double radius)

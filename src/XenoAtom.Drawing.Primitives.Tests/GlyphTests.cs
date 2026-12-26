@@ -69,6 +69,90 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Rotation_IsExactForQuarters()
+    {
+        Assert.AreEqual((0.0, 1.0, true), (default(GlyphRotation).Sin, default(GlyphRotation).Cos, default(GlyphRotation).IsIdentity));
+        foreach (var (rotation, sin, cos) in new[]
+        {
+            (new GlyphRotation(Math.PI / 2), 1.0, 0.0), (new(Math.PI), 0, -1), (new(-Math.PI / 2), -1, 0), (new(0.5), Math.Sin(0.5), Math.Cos(0.5)),
+            (GlyphRotation.FromDirection(new(0, 3)), 1, 0), (GlyphRotation.FromDirection(new(-2, 0)), 0, -1), (GlyphRotation.FromDirection(new(-3, 4)), 0.8, -0.6),
+        })
+        {
+            Assert.AreEqual(sin, rotation.Sin, 1e-15);
+            Assert.AreEqual(cos, rotation.Cos, 1e-15);
+            Assert.IsFalse(rotation.IsIdentity);
+            if (sin == 0 || cos == 0)
+            {
+                Assert.AreEqual((sin, cos), (rotation.Sin, rotation.Cos));
+            }
+        }
+
+        // Whoever asks for no rotation gets the default.
+        foreach (var rotation in new[] { new GlyphRotation(0), new(-0.0), new(Math.Tau), GlyphRotation.FromDirection(new(5, 0)), GlyphRotation.FromDirection(new(1e-300, -0.0)), GlyphRotation.FromDirection(default) })
+        {
+            Assert.AreEqual(default, rotation);
+            Assert.AreEqual(default(GlyphRotation).GetHashCode(), rotation.GetHashCode());
+        }
+    }
+
+    [TestMethod]
+    public void Direction_CanHaveAnyLength()
+    {
+        foreach (var length in new[] { double.Epsilon, 1e-200, 1, 1e200, double.MaxValue })
+        {
+            var rotation = GlyphRotation.FromDirection(new(length, -length));
+            Assert.AreEqual(-Math.Sqrt(0.5), rotation.Sin, 1e-15);
+            Assert.AreEqual(Math.Sqrt(0.5), rotation.Cos, 1e-15);
+        }
+        foreach (var direction in new SizeF64[] { new(double.NaN, 0), new(0, double.NaN), new(1, double.PositiveInfinity), new(double.NegativeInfinity, 0), new(double.PositiveInfinity, double.PositiveInfinity) })
+        {
+            Assert.IsTrue(double.IsNaN(GlyphRotation.FromDirection(direction).Sin), $"{direction}");
+        }
+        Assert.IsTrue(double.IsNaN(new GlyphRotation(double.PositiveInfinity).Sin));
+    }
+
+    [TestMethod]
+    public void Run_KeepsItsRotations()
+    {
+        GlyphRotation[] rotations = [default, new(Math.PI / 2), new(double.NaN)];
+        var run = new GlyphRun(s_icons, 16, [Square, Square, Square], [new(0, 0), new(100, 5), new(7, 7)], rotations);
+        rotations[1] = default;
+        CollectionAssert.AreEqual(new GlyphRotation[] { default, new(Math.PI / 2), new(double.NaN) }, run.Rotations.ToArray());
+        Assert.AreEqual(new Matrix3x2F64(16, 0, 0, 16, 0, 0), run.GetGlyphTransform(0));
+        Assert.AreEqual(new Matrix3x2F64(0, 16, -16, 0, 100, 5), run.GetGlyphTransform(1));
+        Assert.IsFalse(run.GetGlyphTransform(2).IsFinite);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => run.GetGlyphTransform(3));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => run.GetGlyphTransform(-1));
+
+        // A part has the ones of its glyphs.
+        var part = run.Slice(1, 1);
+        CollectionAssert.AreEqual(new GlyphRotation[] { new(Math.PI / 2) }, part.Rotations.ToArray());
+        Assert.AreEqual(run.GetGlyphTransform(1), part.GetGlyphTransform(0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => part.GetGlyphTransform(1));
+
+        // A run that turns nothing is the same as one without rotations.
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [Square, 0], [new(0, 0), new(1, 0)], [default, new(0)]).Rotations.IsEmpty);
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [Square], [new(0, 0)]).Rotations.IsEmpty);
+        Assert.AreEqual(new Matrix3x2F64(16, 0, 0, 16, 3, 4), new GlyphRun(s_icons, 16, [Square], [new(3, 4)]).GetGlyphTransform(0));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [1, 2], [default, default], [default]));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [], [], [default]));
+    }
+
+    [TestMethod]
+    public void TurnedGlyphs_HaveBounds()
+    {
+        // The square goes from (2, -8) to (12, 0). A quarter of a turn to the right brings what is above the origin to its right.
+        PointF64[] positions = [new(0, 0), new(100, 5), new(900, 900)];
+        var run = new GlyphRun(s_icons, 16, [Square, Square, Square], positions, [default, new(Math.PI / 2), new(double.NaN)]);
+        Assert.AreEqual(new RectF64(2, -8, 108, 17), run.Bounds);
+        Assert.AreEqual(new RectF64(100, 7, 108, 17), run.Slice(1, 1).Bounds);
+        Assert.IsTrue(run.Slice(2, 1).Bounds.IsEmpty);
+
+        // The corner that is far away reaches farther than each side: (0.75, -0.5) is at (√2 / 2) · (1.25, 0.25).
+        Assert.AreEqual(1.25 * Math.Sqrt(0.5), new GlyphRun(s_icons, 16, [Square], [new(0, 0)], [new(Math.PI / 4)]).ReachOfGlyphs, 1e-15);
+    }
+
+    [TestMethod]
     public void Run_KnowsHowFarItsGlyphsDraw()
     {
         // In the space of a glyph, to all four sides. A glyph that is not drawn does not count.
@@ -405,6 +489,11 @@ public sealed class GlyphTests
         var (path, expectedPath) = (builder.Build(), expected.Build());
         CollectionAssert.AreEqual(expectedPath.Points.ToArray(), path.Points.ToArray());
         CollectionAssert.AreEqual(expectedPath.Verbs.ToArray(), path.Verbs.ToArray());
+
+        // Turned ones, and one that is not drawn.
+        var turned = new GlyphRun(s_icons, 8, [1, 1, 1], [new(10, 20), new(30, 20), new(50, 20)], [new(Math.PI / 2), new(double.NaN), default]);
+        path = new PathBuilder().AddGlyphs(turned).Build();
+        CollectionAssert.AreEqual(new PointF64[] { new(14, 21), new(14, 26), new(10, 26), new(10, 21), new(51, 16), new(56, 16), new(56, 20), new(51, 20) }, path.Points.ToArray());
 
         // Without an outline, a contour that was started goes on.
         builder.Clear().MoveTo(new(7, 7)).AddGlyphs(new(s_icons, 8, [0, 5], [new(1, 1), new(2, 2)])).LineTo(new(8, 8));

@@ -9,7 +9,9 @@ namespace XenoAtom.Drawing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// To draw a glyph, scale its shape by <see cref="Size"/>, and then move its origin to its position. The glyphs are drawn in their order.
+/// To draw a glyph, scale its shape by <see cref="Size"/>, turn it by its rotation if it has one, and then move its origin to its position.
+/// <see cref="GetGlyphTransform"/> gives all of this as one matrix. The glyphs are drawn in their order. A paint goes over the whole run, and
+/// does not turn with a glyph.
 /// </para>
 /// <para>
 /// A run has no colors and knows nothing of the text that it was made from. Writing from the right to the left, marks over letters and
@@ -20,6 +22,7 @@ public sealed class GlyphRun
 {
     private readonly uint[] _glyphs;
     private readonly PointF64[] _positions;
+    private readonly GlyphRotation[]? _rotations;
     private readonly int _start;
 
     // Found when somebody asks. Two threads may both do the work, but they find the same.
@@ -39,6 +42,25 @@ public sealed class GlyphRun
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not above 0, or it is infinite or <c>NaN</c>.</exception>
     /// <exception cref="ArgumentException">There are more or fewer positions than glyphs.</exception>
     public GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
+        : this(source, size, glyphs, positions, [])
+    {
+    }
+
+    /// <summary>Creates a run with glyphs that are turned, such as for a text along a curve.</summary>
+    /// <param name="source">What gives the shapes of the glyphs.</param>
+    /// <param name="size">
+    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale.
+    /// </param>
+    /// <param name="glyphs">The numbers of the glyphs in the font. The run keeps a copy.</param>
+    /// <param name="positions">
+    /// Where the origin of each glyph is, with y pointing down. A glyph with a position that is infinite or <c>NaN</c> is not drawn. The run
+    /// keeps a copy.
+    /// </param>
+    /// <param name="rotations">How each glyph is turned around its origin, or nothing if no glyph is turned. The run keeps a copy.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not above 0, or it is infinite or <c>NaN</c>.</exception>
+    /// <exception cref="ArgumentException">There are more or fewer positions than glyphs, or there are rotations, but not one for each glyph.</exception>
+    public GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!(size > 0 && double.IsFinite(size)))
@@ -49,11 +71,16 @@ public sealed class GlyphRun
         {
             throw new ArgumentException($"There are {glyphs.Length} glyphs, but {positions.Length} positions.", nameof(positions));
         }
+        if (!rotations.IsEmpty && glyphs.Length != rotations.Length)
+        {
+            throw new ArgumentException($"There are {glyphs.Length} glyphs, but {rotations.Length} rotations.", nameof(rotations));
+        }
         Source = source;
         Size = size;
         Count = glyphs.Length;
         _glyphs = glyphs.ToArray();
         _positions = positions.ToArray();
+        _rotations = rotations.ContainsAnyExcept(default(GlyphRotation)) ? rotations.ToArray() : null;
     }
 
     private GlyphRun(GlyphRun run, int start, int count)
@@ -63,6 +90,7 @@ public sealed class GlyphRun
         Count = count;
         _glyphs = run._glyphs;
         _positions = run._positions;
+        _rotations = run._rotations;
         _start = run._start + start;
     }
 
@@ -80,6 +108,12 @@ public sealed class GlyphRun
 
     /// <summary>Gets where the origin of each glyph is.</summary>
     public ReadOnlySpan<PointF64> Positions => _positions.AsSpan(_start, Count);
+
+    /// <summary>Gets how each glyph is turned around its origin. This is empty if no glyph of the run is turned, as in most texts.</summary>
+    public ReadOnlySpan<GlyphRotation> Rotations => _rotations is null ? [] : _rotations.AsSpan(_start, Count);
+
+    // The one test that a renderer needs for a run whose glyphs are not turned.
+    internal bool HasRotations => _rotations is not null;
 
     /// <summary>
     /// Gets a rectangle around everything that the glyphs draw. This is not the size of a line of text, and it is empty if there is nothing to
@@ -101,6 +135,19 @@ public sealed class GlyphRun
         return count == Count ? this : new(this, start, count);
     }
 
+    /// <summary>Gets the matrix from the space of a glyph to the one of the positions: its size, its rotation and its position.</summary>
+    /// <param name="index">The index of the glyph in this run.</param>
+    /// <returns>The matrix. If one of its numbers is infinite or <c>NaN</c>, the glyph is not drawn.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such glyph.</exception>
+    public Matrix3x2F64 GetGlyphTransform(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Count, nameof(index));
+        var position = Positions[index];
+        var rotation = _rotations is null ? default : Rotations[index];
+        var (sin, cos) = (rotation.Sin * Size, rotation.Cos * Size);
+        return new(cos, sin, 0 - sin, cos, position.X, position.Y);
+    }
+
     private Extent FindExtent()
     {
         var bounds = default(RectF64);
@@ -108,9 +155,14 @@ public sealed class GlyphRun
         var positions = Positions;
         for (var i = 0; i < positions.Length; i++)
         {
-            if (positions[i].IsFinite)
+            var rotation = _rotations is null ? default : Rotations[i];
+            if (positions[i].IsFinite && double.IsFinite(rotation.Sin))
             {
                 var box = Source.GetBounds(Glyphs[i]);
+                if (!rotation.IsIdentity)
+                {
+                    box = new Matrix3x2F64(rotation.Cos, rotation.Sin, 0 - rotation.Sin, rotation.Cos, 0, 0).TransformBounds(box);
+                }
                 bounds = RectF64.Union(bounds, (box * Size).Offset(positions[i] - default(PointF64)));
                 var reachOfGlyph = Math.Max(Math.Max(-box.Left, box.Right), Math.Max(-box.Top, box.Bottom));
                 if (reachOfGlyph > reach) // Not for NaN

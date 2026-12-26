@@ -31,7 +31,10 @@ internal sealed class RandomScene
     private const int MaxDepth = 3;
 
     private static readonly Lazy<GlyphRun[]> s_runs = new(() =>
-        [.. from size in (double[])[9, 12.5, 24, 70] select GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv 0123", size)]);
+    [
+        .. from size in (double[])[9, 12.5, 24, 70] select GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv 0123", size),
+        .. from size in (double[])[15, 30] select GlyphRenderingTests.Turn(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv 0123", size), i => i * 0.3),
+    ]);
 
     private readonly Random _random;
     private readonly Size32 _size;

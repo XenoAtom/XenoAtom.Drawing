@@ -2,7 +2,7 @@
 
 **You do not need this page to draw a text:** see [Text](text.md). Read it to draw glyphs of your own, such as an icon font, or to write a renderer.
 
-- A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It never changes. `DrawGlyphs` of a recorder draws it with any paint, which goes over the whole run.
+- A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It can also turn each glyph. It never changes. `DrawGlyphs` of a recorder draws it with any paint, which goes over the whole run.
 - Its `GlyphSource` gives the shape of each glyph: a font with its axes and a palette, without a size.
 - An `ITextTarget` is what a whole text is drawn to: runs and rectangles, each with a color and a matrix. A `PictureRecorder` is one.
 
@@ -38,6 +38,8 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Size.** The run scales a glyph by its `Size` and then moves it to its position, which has the unit of the text. A source can have a square of its own, such as the icons above. Then the size is simply a scale.
 
+**Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned. The paint of the run does not turn with a glyph.
+
 **Sources.** A source never changes. Other axes or another palette are another source. Another size is not, except when the font has the axis `opsz` for it.
 
 **Heights.** A source can say how high its x and its H are, with `XHeight` and `CapHeight` as parts of the size. A renderer can then make small text sharp, by moving these heights to whole pixels. The default is 0: unknown, and nothing is moved. The icons above need nothing else.
@@ -60,6 +62,7 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 ## Rules for a renderer
 
+- **`GetGlyphTransform` gives the matrix of a glyph**, with its size, its rotation and its position. Who only reads `Positions` draws a turned glyph upright. A glyph with a number that is infinite or `NaN` in its matrix is not drawn.
 - **The identity of a source is its reference.** `XenoAtom.Drawing.Text` gives the same object for the same font while somebody uses it.
 - **Keep pixels by the source and the whole scale of the glyph on the screen**, not by the size of the run. A size of 12 on a display with a scale of 2 and a size of 24 with a scale of 1 then share their pixels.
 - **A cache holds a source weakly**, for example in a `ConditionalWeakTable`. Otherwise it keeps the file of a font mapped that nobody uses any more.

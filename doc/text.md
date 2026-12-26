@@ -95,6 +95,33 @@ foreach (var run in layout.Runs)
 
 The points of the gradient are in the space of the layout, which starts at (0, 0). For a text that is centered or on the right, take the edges from the `Bounds` of its `Lines`. The lines below and through the text are in `TextLayout.Decorations`: fill their `Bounds` with the same paint and matrix. Where two glyphs overlap, a transparent paint is there twice.
 
+## A text along a path
+
+A `GlyphRun` can turn each of its glyphs. So make new runs from the ones of the layout, with the places and the directions of a [path](paths.md):
+
+```csharp
+var measure = new PathMeasure(heart);
+foreach (var run in layout.Runs)
+{
+    if (run.Glyphs is { } glyphs) // a tab has none
+    {
+        var positions = new PointF64[glyphs.Count];
+        var rotations = new GlyphRotation[glyphs.Count];
+        for (var i = 0; i < glyphs.Count; i++)
+        {
+            measure.TryGetPoint(glyphs.Positions[i].X, out positions[i], out SizeF64 direction);
+            rotations[i] = GlyphRotation.FromDirection(direction);
+        }
+        recorder.DrawGlyphs(new GlyphRun(glyphs.Source, glyphs.Size, glyphs.Glyphs, positions, rotations), Colors.Black);
+    }
+}
+```
+
+- Keep the new runs as long as the text and the path stay the same.
+- All glyphs beyond the end of the path are at its end. To leave them out, give them a position with `NaN`.
+- The origin of a glyph is at its left. In a narrow curve, take the point below the middle of a glyph, and go back from there by half of its width.
+- If a run turns one of its glyphs, all of them have their exact outlines and gray edges. So [small letters](rendering.md#small-text) are less sharp than in other texts.
+
 ## Text that scrolls
 
 A text stays sharp if it moves by whole pixels of the screen. So round its place, here for a renderer that scales by `scaleOfTheScreen`:

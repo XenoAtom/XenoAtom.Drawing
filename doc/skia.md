@@ -29,7 +29,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkCodec`, `SkPngEncoder`, `SkJpegEncoder` | `Bitmap` reads and writes PNG and JPEG. An `IBitmapCodec` adds [other formats](image-files.md#other-formats) |
 | `SkFontMgr`, `SkTypeface`, `SkFont` | `FontCollection`, `FontFace` and `Font`, also with the axes of variable fonts, see [Fonts](fonts.md) |
 | `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout`, see [Text](text.md) |
-| `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun` |
+| `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun`. In the place of an `SkRSXform`, it has a position and a `GlyphRotation` for each glyph |
 | `SkFont::getPath` | `PathBuilder.AddGlyphs` |
 | Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Text for LCD screens](rendering.md#text-for-lcd-screens) |
 | A texture of the program as an image | `TextureImage`, see [Textures of the application](vulkan.md#textures-of-the-application) |

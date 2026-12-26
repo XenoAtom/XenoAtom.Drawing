@@ -218,6 +218,7 @@ public sealed class PublicStructTests
             new ColorRgba8(1, 2, 3, 4),
             new GlyphColor(color),
             new GlyphColorStop(0.5, new GlyphColor(color)),
+            new GlyphRotation(1),
             new InsetsF64(1, 2, 3, 4),
             new Matrix3x2F32(1, 2, 3, 4, 5, 6),
             matrix,
