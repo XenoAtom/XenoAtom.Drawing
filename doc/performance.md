@@ -4,7 +4,7 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 
 1. **Keep what you draw again.** A renderer finds what it has prepared by the object: a `GeometryPath`, a `Bitmap`, and the `GlyphRun` objects of a `TextLayout`. A new object with the same content is prepared again. Only a new gradient costs almost nothing if a renderer has seen its stops before. Whether the frame is recorded again does not matter.
 2. **Move by whole pixels of the screen.** A list that scrolls by 7 pixels needs nothing new. If it scrolls by 7.3 pixels, all its paths are prepared again, and its [text is not steady](text.md#text-that-scrolls).
-3. **Keep the recorder, the renderer and the `TextLayoutBuilder`,** and clear the recorder for the next frame. Then recording and rendering allocate nothing.
+3. **Keep the recorder, the renderer and the `TextLayoutBuilder`,** and clear the recorder for the next frame. Then recording and rendering allocate nothing. What you create in each frame still does, so keep it in fields too: paths, gradients, and each `Stroke` with `Dashes`, because these are an array.
 4. **Draw no frame if [nothing has changed](redraw.md),** or only the part that has.
 5. **Use layers only where shapes overlap,** and put a clip around a large one.
 6. **Set a `Background` in the options** instead of a rectangle as the first shape.
