@@ -121,6 +121,10 @@ internal static class LayerKernels
                 return source * (one - below.Alpha) + below * source.Alpha;
             case BlendMode.Xor:
                 return source * (one - below.Alpha) + below * (one - source.Alpha);
+            case BlendMode.Multiply:
+                // The alphas cancel out. Without them, the product of two finite colors can be too large.
+                return source * (one - below.Alpha) + below * (one - source.Alpha)
+                    + new PixelColors(source.Red * below.Red, source.Green * below.Green, source.Blue * below.Blue, source.Alpha * below.Alpha);
             case BlendMode.Screen:
                 return new(source.Red + below.Red * (one - source.Red), source.Green + below.Green * (one - source.Green), source.Blue + below.Blue * (one - source.Blue),
                     source.Alpha + below.Alpha * (one - source.Alpha));
@@ -160,7 +164,7 @@ internal static class LayerKernels
         var one = Vector128<float>.One;
         var alpha = Vector128.ConditionalSelect(hasColor, colors.Alpha, one);
         Vector128<float> red = colors.Red / alpha, green = colors.Green / alpha, blue = colors.Blue / alpha;
-        return mode is BlendMode.Multiply or BlendMode.Darken or BlendMode.Lighten or BlendMode.Difference ? new(red, green, blue, one)
+        return mode is BlendMode.Darken or BlendMode.Lighten or BlendMode.Difference ? new(red, green, blue, one)
             : new(Limit(red), Limit(green), Limit(blue), one);
 
         static Vector128<float> Limit(Vector128<float> light) => Vector128.Min(Vector128.Max(light, Vector128<float>.Zero), Vector128<float>.One);
@@ -172,8 +176,6 @@ internal static class LayerKernels
         Vector128<float> one = Vector128<float>.One, minDivisor = Vector128.Create(MinDivisor);
         switch (mode)
         {
-            case BlendMode.Multiply:
-                return source * below;
             case BlendMode.Darken:
                 return Vector128.Min(source, below);
             case BlendMode.Lighten:

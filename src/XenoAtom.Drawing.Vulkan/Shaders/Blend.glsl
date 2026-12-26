@@ -115,7 +115,6 @@ vec3 Mix(vec3 source, vec3 below)
     // These also mix numbers below 0 and above 1. For the others, such numbers have no meaning.
     switch (Mode)
     {
-        case ModeMultiply: return source * below;
         case ModeDarken: return min(source, below);
         case ModeLighten: return max(source, below);
         case ModeDifference: return abs(source - below);
@@ -150,6 +149,9 @@ vec4 Blend(vec4 source, float coverage)
         case ModeSourceOut: result = source * (1 - below.a); break;
         case ModeDestinationIn: result = below * source.a; break;
         case ModeDestinationAtop: result = source * (1 - below.a) + below * source.a; break;
+
+        // The alphas cancel out. Without them, the product of two finite colors can be too large.
+        case ModeMultiply: result = source * (1 - below.a) + below * (1 - source.a) + source * below; break;
         default:
             result = source * (1 - below.a) + below * (1 - source.a);
             if (source.a > 0 && below.a > 0)

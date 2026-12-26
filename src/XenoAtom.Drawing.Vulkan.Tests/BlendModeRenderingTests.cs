@@ -338,20 +338,27 @@ public sealed class BlendModeRenderingTests
 
     // A color of Display P3 can have such numbers. Multiplied by white, it stays what it is.
     [TestMethod]
-    public void ColorsBeyondSrgb_GiveTheSameInEachWay()
+    public void ColorsBeyondSrgb_GiveTheSameInEachWay() => CheckPairs(s_modes, s_wideColors);
+
+    // The product of both colors is too large for a float, but not the one with their alphas.
+    [TestMethod]
+    public void Multiply_OfAHugeColorThatIsNearlyTransparent_IsFinite()
+        => CheckPairs([BlendMode.Multiply], [new(32, 0, 0, 1), new(-MathF.ScaleB(1, 125), 0, 0, MathF.ScaleB(1, -124))]);
+
+    private static void CheckPairs(BlendMode[] modes, Vector4[] colors)
     {
-        using var blending = new TestPainter(PainterKind.Gpu, s_wideColors.Length, s_wideColors.Length, () => new(GpuTarget.Device) { HasSecondColor = true });
-        using var copying = new TestPainter(PainterKind.Gpu, s_wideColors.Length, s_wideColors.Length, () => new(GpuTarget.Device) { HasSecondColor = false });
-        using var withoutGpu = new TestPainter(PainterKind.Cpu, s_wideColors.Length, s_wideColors.Length);
+        using var blending = new TestPainter(PainterKind.Gpu, colors.Length, colors.Length, () => new(GpuTarget.Device) { HasSecondColor = true });
+        using var copying = new TestPainter(PainterKind.Gpu, colors.Length, colors.Length, () => new(GpuTarget.Device) { HasSecondColor = false });
+        using var withoutGpu = new TestPainter(PainterKind.Cpu, colors.Length, colors.Length);
         var wrong = new List<string>();
-        foreach (var mode in s_modes)
+        foreach (var mode in modes)
         {
             foreach (var (name, painter) in new[] { ("two sources", blending), ("copy", copying), ("no GPU", withoutGpu) })
             {
-                var pixels = painter.Draw(recorder => AddPairs(recorder, mode, s_wideColors));
+                var pixels = painter.Draw(recorder => AddPairs(recorder, mode, colors));
                 for (var i = 0; i < pixels.Length; i++)
                 {
-                    Vector4 source = Color.FromLinear(s_wideColors[i % s_wideColors.Length]).ToPremultiplied(), below = Color.FromLinear(s_wideColors[i / s_wideColors.Length]).ToPremultiplied();
+                    Vector4 source = Color.FromLinear(colors[i % colors.Length]).ToPremultiplied(), below = Color.FromLinear(colors[i / colors.Length]).ToPremultiplied();
                     var expected = ReferenceBlender.Blend((Vector4D)source, below, mode);
                     if (!(Vector4D.GetError(expected, pixels[i]) <= 0.002))
                     {
