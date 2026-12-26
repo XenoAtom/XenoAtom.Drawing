@@ -582,6 +582,32 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
+    public void LargeInnerPages_LeaveAfterTheLastSeamlessFrame()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(s_seamless))
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                using var layer = recorder.Layer(0.5f);
+                recorder.FillRect(s_window, Colors.Red);
+                recorder.FillRect(new(10, 10, 30, 30), Colors.Blue);
+            }
+        }
+        Draw(target, renderer, recorder);
+        Assert.AreEqual(21, renderer.LayerTargetCount);
+        for (var i = 0; i < WorkingTargets.MaxAge; i++)
+        {
+            Draw(target, renderer, Picture.Empty);
+        }
+        Assert.AreEqual(21, renderer.LayerTargetCount);
+        Draw(target, renderer, Picture.Empty);
+        Assert.AreEqual(0, renderer.LayerTargetCount);
+    }
+
+    [TestMethod]
     public void WithoutMemory_TheRestIsDrawn()
     {
         var textures = new List<Texture>();
@@ -606,12 +632,16 @@ public sealed class SeamlessLayerTests
         Record(with, hasLayer: true);
         var expected = DrawNew(without);
         Assert.IsEmpty(textures);
+        var withoutMiddle = new PictureRecorder();
+        Record(withoutMiddle, hasLayer: true, skipMiddle: true);
+        var expectedWithoutMiddle = DrawNew(withoutMiddle);
+        textures.Clear();
         var all = DrawNew(with);
         CollectionAssert.AreNotEqual(expected, all);
 
-        // The pages: one for the seamless layer, and some for the ones in it.
+        // First the three inner pages in order, then their seamless layer.
         var count = textures.Count;
-        Assert.IsGreaterThanOrEqualTo(2, count);
+        Assert.AreEqual(4, count);
         var hidden = 0;
         for (var i = 0; i < count; i++)
         {
@@ -621,6 +651,10 @@ public sealed class SeamlessLayerTests
             var pixels = Draw(target, renderer, with);
             CollectionAssert.AreNotEqual(all, pixels, $"Texture {i}");
             hidden += pixels.AsSpan().SequenceEqual(expected) ? 1 : 0;
+            if (i == 1)
+            {
+                CollectionAssert.AreEqual(expectedWithoutMiddle, pixels);
+            }
             failing = -1;
             CollectionAssert.AreEqual(all, Draw(target, renderer, with), $"After texture {i}");
         }
@@ -629,17 +663,18 @@ public sealed class SeamlessLayerTests
         Vector4[] DrawNew(PictureRecorder recorder)
         {
             using var renderer = CreateRenderer();
+            Draw(target, renderer, recorder);
             return Draw(target, renderer, recorder);
         }
 
         VulkanRenderer CreateRenderer()
         {
-            var renderer = new VulkanRenderer(device);
+            var renderer = new VulkanRenderer(device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
             renderer.Layers.MaxPagesPerLevel = 1;
             return renderer;
         }
 
-        static void Record(PictureRecorder recorder, bool hasLayer)
+        static void Record(PictureRecorder recorder, bool hasLayer, bool skipMiddle = false)
         {
             recorder.FillRect(s_view, Colors.White);
             if (hasLayer)
@@ -648,6 +683,10 @@ public sealed class SeamlessLayerTests
                 for (var i = 0; i < 3; i++)
                 {
                     recorder.FillEllipse(new(i * 20, 0, i * 20 + 80, Height), Colors.Red);
+                    if (skipMiddle && i == 1)
+                    {
+                        continue;
+                    }
                     using var inner = recorder.Layer(0.5f);
                     recorder.FillEllipse(s_window, Colors.Blue);
                     recorder.FillEllipse(new(20, 20, 100, 100), Colors.Blue);

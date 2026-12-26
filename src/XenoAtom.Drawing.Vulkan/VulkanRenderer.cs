@@ -508,11 +508,12 @@ public sealed partial class VulkanRenderer : IDisposable
     // A glyph with a coverage for each color is gray without an image. The next frames can draw other areas, so it needs one in this frame.
     private bool TryMakeRoomForSubpixels()
     {
-        var capacity = _framesOfAtlas >= MinFramesOfAtlas ? _cache.AtlasCapacity : _cache.AtlasCapacity * 2;
-        if (_atlas is null || capacity > AtlasStore.MaxCapacity)
+        // Even the largest atlas can be full of glyphs from other areas. Try it empty once, but not again in this frame.
+        if (_atlas is null || (_framesOfAtlas == 0 && _cache.AtlasCapacity == AtlasStore.MaxCapacity))
         {
             return false;
         }
+        var capacity = _framesOfAtlas >= MinFramesOfAtlas ? _cache.AtlasCapacity : Math.Min(_cache.AtlasCapacity * 2, AtlasStore.MaxCapacity);
         ReplaceAtlas(capacity);
         return true;
     }

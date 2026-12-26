@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
@@ -709,6 +710,57 @@ public sealed class PathStrokerTests
                 }
             }
             return true;
+        }
+    }
+
+    [TestMethod]
+    public void Lists_OfAHugeStroke_StayUntilAGarbageCollection()
+    {
+        // The thread may never make another stroke, so that nothing looks at the time.
+        const int Largest = 1 << 20;
+        var kept = MakeStroke(Largest);
+        GC.Collect();
+        Assert.IsTrue(IsAlive(kept));
+
+        var huge = MakeStroke(Largest + 1);
+        GC.Collect();
+        Assert.IsFalse(IsAlive(huge));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference<StrokeLists> MakeStroke(int count)
+        {
+            var lists = StrokeLists.Rent();
+            lists.Left.UnsafeSetCount(count);
+            lists.Return();
+            Assert.AreSame(lists, StrokeLists.Rent());
+            Assert.AreNotSame(lists, StrokeLists.Rent(), "A stroke in a stroke has its own.");
+            lists.Return();
+            return new(lists);
+        }
+
+        // Not in the test itself, whose code could keep the lists alive.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool IsAlive(WeakReference<StrokeLists> lists) => lists.TryGetTarget(out _);
+    }
+
+    [TestMethod]
+    public void FramesWithAHugeStroke_AreNotAllocated()
+    {
+        var path = new PathBuilder().MoveTo(default).LinesTo([.. Enumerable.Range(1, 2_000_000).Select(static i => new PointF64(i, i % 2 * 10))]).Build();
+        var stroke = new Stroke(1);
+        var sink = new CountingSink();
+        var first = Draw(1);
+        Assert.IsGreaterThan(1 << 25, first);
+        Assert.IsLessThan(2 * first, Draw(20)); // A garbage collection can take the lists once
+
+        long Draw(int count)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < count; i++)
+            {
+                PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 

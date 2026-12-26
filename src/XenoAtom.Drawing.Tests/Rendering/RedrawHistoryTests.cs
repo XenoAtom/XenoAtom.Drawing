@@ -360,6 +360,61 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void WiderLayer_RevealsTheSideOfASlantedShadow()
+    {
+        var before = Record(false);
+        var after = Record(true);
+        foreach (var area in new[] { GetArea(before, after, default), GetArea(after, before, default) })
+        {
+            // The layer used to cut the shadow at x = 99. A pixel of the target is 51 units wide in the space of the shadow.
+            Assert.AreEqual(1, area.Count);
+            Assert.IsTrue(area[0].Contains(new Rect32(20, 50, 100, 53)), $"{area}");
+            Assert.IsFalse(area.IsEverything);
+        }
+
+        static Picture Record(bool wider)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(0.75f))
+            {
+                recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+                recorder.FillRect(new(100, 100, 110, 110), Colors.Teal);
+                if (wider)
+                {
+                    recorder.FillRect(new(20, 100, 30, 110), Colors.Red);
+                }
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(30)]
+    public void MovingACardWithAShadow_OnlyChangesTheCard(int degrees)
+    {
+        var card = new PictureRecorder();
+        var rect = new RectF64(0, 0, 90, 50);
+        card.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 8 });
+        card.FillRect(rect, Colors.White);
+        var picture = card.Finish();
+        var before = Record(200);
+        var after = Record(220);
+        foreach (var area in new[] { GetArea(before, after, default), GetArea(Picture.Empty, after, default), GetArea(before, Picture.Empty, default) })
+        {
+            Assert.AreEqual(1, area.Count);
+            Assert.IsTrue(new Rect32(140, 160, 340, 325).Contains(area[0]), $"{area}");
+        }
+
+        Picture Record(int x)
+        {
+            var recorder = new PictureRecorder();
+            recorder.Draw(picture, Matrix3x2F64.CreateRotation(degrees * Math.PI / 180) * Move(x, 200));
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     public void AModeThatReachesOut_ChangesEverythingInItsClip()
     {
         var recorder = new PictureRecorder();

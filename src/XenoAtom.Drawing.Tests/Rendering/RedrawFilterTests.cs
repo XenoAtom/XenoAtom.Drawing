@@ -296,6 +296,14 @@ public sealed class RedrawFilterTests
         Check(new(480, 100, 490, 110), new(480, 100, 490, 110));
         Check(new(590, 290, 595, 295), new(500 - s_reach, 100 - s_reach, 800 + s_reach, 300 + s_reach));
 
+        // A clip around a picture cuts the result of a backdrop, not the pixels that it reads from the target.
+        using (recorder.Clip(new RectF64(520, 0, 2000, 1000)))
+        {
+            recorder.Draw(picture);
+        }
+        CheckArea([new(520 - s_reach, 100 - s_reach, 800 + s_reach, 300 + s_reach)],
+            BackdropArea.GetAreaToDraw(recorder.Finish().Content, Matrix3x2F64.Identity, new Rect32(520, 200, 521, 201), s_view));
+
         // In a target that ends earlier, there is nothing beside it.
         CheckArea([new(500 - s_reach, 100 - s_reach, 520, 200)], BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, new Rect32(510, 110, 511, 111), new(0, 0, 520, 200)));
         Assert.IsTrue(BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, new Rect32(510, 110, 511, 111), new(0, 0, 100, 100)).IsEmpty);

@@ -372,7 +372,8 @@ public sealed class LayerRenderingTests
     [DataRow(true)]
     public void LayersWithoutMemory_AreNotDrawn(bool hasClip)
     {
-        // One layer with another one in it, and one over both, which gets the textures of the inner one: two colors and two depths.
+        // One layer with another one in it, and one over both, which gets the textures of the inner one: two colors and one depth, because all have
+        // the same size.
         var textures = new List<Texture>();
         Predicate<int> isFailing = static _ => false;
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
@@ -394,19 +395,21 @@ public sealed class LayerRenderingTests
         var recorder = new PictureRecorder();
         Record(hasInner: true, hasOuter: true, hasLast: true);
         var all = Draw(otherRenderer);
-        Assert.HasCount(4, textures);
-        for (var i = 0; i <= 4; i++)
+        Assert.HasCount(3, textures);
+        for (var i = 0; i <= 3; i++)
         {
             // The first two are for the inner layer. At last, there is no memory at all.
-            Record(hasInner: i / 2 != 0, hasOuter: i / 2 == 0, hasLast: i < 4);
+            Record(hasInner: false, hasOuter: i < 2, hasLast: i < 3);
             var expected = Draw(otherRenderer);
             CollectionAssert.AreNotEqual(all, expected);
 
             using var renderer = new VulkanRenderer(device);
             Record(hasInner: true, hasOuter: true, hasLast: true);
-            isFailing = index => index == i || i == 4;
+            isFailing = index => index == i || i == 3;
             CollectionAssert.AreEqual(expected, Draw(renderer), $"Texture {i}");
-            Assert.IsTrue(textures.Skip(i % 4 / 2 * 2).Take(i == 4 ? 4 : i % 2 + 1).All(static texture => texture.IsDisposed));
+            var lost = i switch { 0 => textures[..1], 1 => textures[..2], 2 => textures[2..], _ => textures };
+            Assert.IsTrue(lost.All(static texture => texture.IsDisposed));
+            Assert.IsTrue(textures.Except(lost).All(static texture => !texture.IsDisposed), "What another page still needs");
 
             isFailing = static _ => false;
             CollectionAssert.AreEqual(all, Draw(renderer), $"After texture {i}");

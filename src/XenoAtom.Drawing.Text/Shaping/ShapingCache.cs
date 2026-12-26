@@ -3,6 +3,8 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Shaping;
@@ -14,6 +16,13 @@ internal sealed class ShapingCache
     private readonly HashSet<Entry> _entries = new(EntryComparer.Instance);
     private readonly HashSet<Entry>.AlternateLookup<ShapingRequest> _lookup;
     private readonly long _budget;
+
+    /// <summary>
+    /// How many entries have each instance. An entry keeps its instance alive, and a font whose forms or spaces depend on the size has one for each
+    /// size. So it counts too, once for all its entries.
+    /// </summary>
+    private UnsafeDictionary<InstanceKey, int> _instances = new();
+
     private readonly Entry _list = new(); // The start and the end of a ring. The entry after it was used last.
 
     /// <summary>Creates a cache.</summary>
@@ -61,13 +70,42 @@ internal sealed class ShapingCache
         _entries.Add(entry);
         entry.InsertAfter(_list);
         Size += entry.Size;
+        ref var count = ref _instances.GetValueRefOrAddDefault(new(result.Instance), out var hasInstance);
+        count++;
+        if (!hasInstance)
+        {
+            Size += FontInstance.EstimatedSize;
+        }
         while (Size > _budget)
         {
             var oldest = _list.Previous;
             _entries.Remove(oldest);
             oldest.Remove();
             Size -= oldest.Size;
+            RemoveInstance(new(oldest.Result.Instance));
         }
+    }
+
+    private void RemoveInstance(InstanceKey instance)
+    {
+        ref var count = ref _instances.GetValueRefOrNullRef(instance, out _);
+        if (--count == 0)
+        {
+            _instances.Remove(instance);
+            Size -= FontInstance.EstimatedSize;
+        }
+    }
+
+    /// <summary>An instance, compared by reference.</summary>
+    private readonly struct InstanceKey(FontInstance instance) : IEquatable<InstanceKey>
+    {
+        private readonly FontInstance _instance = instance;
+
+        public bool Equals(InstanceKey other) => ReferenceEquals(_instance, other._instance);
+
+        public override bool Equals(object? obj) => obj is InstanceKey other && Equals(other);
+
+        public override int GetHashCode() => RuntimeHelpers.GetHashCode(_instance);
     }
 
     private sealed class Entry

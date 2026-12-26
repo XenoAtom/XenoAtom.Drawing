@@ -21,4 +21,23 @@ public sealed class RenderOptionsTests
             Assert.AreEqual(default(Color), new RenderOptions { Background = Colors.Teal.WithAlpha(wrong) }.Background);
         }
     }
+
+    [TestMethod]
+    public void TheDefaultValues_AreEqualToTheDefault()
+    {
+        // The struct stores how a value differs from its default, but only what it says counts.
+        var options = new RenderOptions
+        {
+            Transform = Matrix3x2F64.Identity, Background = null, Area = PixelArea.Everything, BlendSpace = BlendSpace.Linear, TextWeightCorrection = 1, IsSmallTextFitted = true,
+            SubpixelOrder = SubpixelOrder.None, IsPrecise = false,
+        };
+        Assert.IsTrue(options == default);
+        Assert.IsFalse(options != default);
+        Assert.AreEqual(default(RenderOptions).GetHashCode(), options.GetHashCode());
+
+        // A matrix with NaN is equal to itself. Otherwise a dictionary would never find it again.
+        options = new() { Transform = Matrix3x2F64.CreateScale(double.NaN) };
+        Assert.AreEqual(options, new RenderOptions { Transform = Matrix3x2F64.CreateScale(double.NaN) });
+        Assert.AreNotEqual(default, options);
+    }
 }

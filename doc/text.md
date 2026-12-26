@@ -174,7 +174,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 
 **Speed**
 
-- Keep a `TextLayoutBuilder`. It remembers what it has shaped, so a text that comes again takes much less time. One thread at a time can use it.
+- Keep a `TextLayoutBuilder`. It remembers what it has shaped, [up to 4 MB](memory.md), so a text that comes again takes much less time. One thread at a time can use it.
 - `Build` keeps the text until `Clear`, so that the same text can get another width.
 
 ## The native library

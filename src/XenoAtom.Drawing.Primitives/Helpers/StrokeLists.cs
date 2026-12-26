@@ -15,12 +15,22 @@ internal sealed class StrokeLists
     [ThreadStatic]
     private static StrokeLists? t_lists;
 
+    /// <summary>
+    /// The lists after a huge stroke. The next strokes take them again, but a garbage collection frees them: the thread may never make another
+    /// stroke that looks at the time.
+    /// </summary>
+    [ThreadStatic]
+    private static WeakReference<StrokeLists?>? t_hugeLists;
+
     /// <summary>How long lists with more points than <see cref="LargeCount"/> stay when no stroke needs them, in milliseconds.</summary>
     /// <remarks>Not a number of strokes: a frame can have one stroke with very many points, and thousands of small ones.</remarks>
     public const long MaxUnusedTime = 10_000;
 
     /// <summary>How many strokes in a row do not need the large lists until one of them looks at the time. It takes a tenth of a small stroke.</summary>
     public const int StrokesPerLook = 64;
+
+    /// <summary>With room for more points in a list, which are 16 MB, the lists are huge.</summary>
+    private const int HugeCount = 1 << 20;
 
     private const int LargeCount = 1 << 14;
 
@@ -55,7 +65,7 @@ internal sealed class StrokeLists
     /// <summary>Gets lists. A sink can draw a stroke itself, so the thread does not have them any more until <see cref="Return"/>.</summary>
     public static StrokeLists Rent()
     {
-        var lists = t_lists ?? new StrokeLists();
+        var lists = t_lists ?? TakeHugeLists() ?? new StrokeLists();
         t_lists = lists._next;
         lists._next = null;
         return lists;
@@ -76,15 +86,36 @@ internal sealed class StrokeLists
     {
         Clear();
         DashEnds.Clear();
-        var isUnused = _largestCount <= LargeCount && Math.Max(Math.Max(Parts.Capacity, DashEnds.Capacity), Math.Max(Left.Capacity, Right.Capacity)) > LargeCount;
+        var capacity = Math.Max(Math.Max(Parts.Capacity, DashEnds.Capacity), Math.Max(Left.Capacity, Right.Capacity));
+        var isUnused = _largestCount <= LargeCount && capacity > LargeCount;
         _largestCount = 0;
         _unusedCount = isUnused ? _unusedCount + 1 : 0;
         if (_unusedCount == 0 || _unusedCount % StrokesPerLook != 0 || !IsOld())
         {
+            if (capacity > HugeCount)
+            {
+                KeepHugeLists();
+                return;
+            }
+
             // There can be others already, if the sink made a stroke too.
             _next = t_lists;
             t_lists = this;
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void KeepHugeLists() => (t_hugeLists ??= new(null)).SetTarget(this);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StrokeLists? TakeHugeLists()
+    {
+        if (t_hugeLists is null || !t_hugeLists.TryGetTarget(out var lists))
+        {
+            return null;
+        }
+        t_hugeLists.SetTarget(null); // A stroke of the sink needs others
+        return lists;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -11,6 +11,9 @@ internal sealed class FallbackCache
 {
     private const int MaximumCount = 4096;
 
+    /// <summary>The longest text that is kept. Words and characters are shorter, but a character can have any number of marks.</summary>
+    private const int MaximumTextLength = 256;
+
     // The dictionary of .NET finds a piece of a text without a string for it, which XenoAtom.Collections cannot do.
     private readonly Dictionary<Key, Font?> _fonts = new(Comparer.Instance);
 
@@ -21,6 +24,11 @@ internal sealed class FallbackCache
 
     public void Add(ReadOnlySpan<char> text, Font font, string? language, Font? fallback)
     {
+        if (text.Length > MaximumTextLength)
+        {
+            return;
+        }
+
         if (_fonts.Count == MaximumCount)
         {
             _fonts.Clear();
