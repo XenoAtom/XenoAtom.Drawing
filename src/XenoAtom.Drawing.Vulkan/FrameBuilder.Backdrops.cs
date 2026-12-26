@@ -38,6 +38,17 @@ internal sealed partial class FrameBuilder
         RemoveSteps(firstStep);
     }
 
+    // Not inlined, so that other commands do not need its place on the stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddBackdropOfLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), _clips[clip].Rect);
+        if (!bounds.IsEmpty)
+        {
+            AddBackdropWithGraph(content, command, _below, bounds.RoundOut(), clip);
+        }
+    }
+
     private void ContinueSeamless()
     {
         if (_isSeamless && !Layers.IsSeamless(Layers.Level))
