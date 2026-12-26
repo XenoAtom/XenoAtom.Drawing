@@ -31,7 +31,9 @@ public sealed class BitmapRendererTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         for (var seed = 0; seed < 20; seed++)
         {
-            var (_, largest, message) = Compare(target, renderer, CreatePicture(seed, hasOverlaps: false), new RenderOptions { BlendSpace = blendSpace });
+            // The ground of every second one is the background.
+            var options = new RenderOptions { BlendSpace = blendSpace, Background = seed % 2 == 0 ? null : Color.FromSrgb(200, 150, (byte)(seed * 10)) };
+            var (_, largest, message) = Compare(target, renderer, CreatePicture(seed, hasOverlaps: false, hasGround: seed % 2 == 0), options);
             Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
         }
     }
@@ -205,11 +207,11 @@ public sealed class BitmapRendererTests
         All,
     }
 
-    private static Picture CreatePicture(int seed, bool hasOverlaps, ClipsOfAPicture clips = ClipsOfAPicture.None, bool hasGradients = false)
+    private static Picture CreatePicture(int seed, bool hasOverlaps, ClipsOfAPicture clips = ClipsOfAPicture.None, bool hasGradients = false, bool hasGround = true)
     {
         var random = new RandomNumbers(seed);
         var recorder = new PictureRecorder();
-        recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(1));
+        recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(hasGround ? 1 : 0));
         for (var i = 0; i < 100; i++)
         {
             using var first = AddClip(recorder, random, clips);

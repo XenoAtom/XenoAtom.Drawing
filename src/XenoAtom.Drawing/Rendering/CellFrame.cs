@@ -417,19 +417,28 @@ internal sealed partial class CellFrame(CellLimits limits)
         if (color != _lastColor)
         {
             _lastColor = color;
-            var values = color.ToLinear();
-            if (_isClipped)
-            {
-                values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
-            }
-            if (_isEncoded)
-            {
-                var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
-                values = new(red, green, blue, values.W);
-            }
-            _lastValues = new(values.AsVector3() * values.W, values.W);
+            _lastValues = GetValues(color, _isEncoded, _isClipped);
         }
         return _lastValues;
+    }
+
+    /// <summary>Gets the numbers that a cell has for a color, multiplied by its alpha.</summary>
+    /// <param name="color">The color.</param>
+    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
+    {
+        var values = color.ToLinear();
+        if (isClipped)
+        {
+            values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
+        }
+        if (isEncoded)
+        {
+            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
+            values = new(red, green, blue, values.W);
+        }
+        return new(values.AsVector3() * values.W, values.W);
     }
 
     // Puts each item on top of the rows that it touches.

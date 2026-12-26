@@ -15,8 +15,8 @@ namespace XenoAtom.Drawing;
 /// covers a whole cell closes it: nobody sees what is below. So a list has only what can be seen, and in the order in which it is drawn.
 /// </para>
 /// <para>
-/// Then it finishes one cell after the other. As long as items with one color cover the whole cell, it is one color. Its pixels are needed only from
-/// the first other item on.
+/// Then it finishes one cell after the other. It begins with the background, if there is one. As long as items with one color cover the whole cell, it
+/// is one color. Its pixels are needed only from the first other item on.
 /// </para>
 /// </remarks>
 /// <param name="maxEntries">How many items the cells of a row can have together. A row with more is drawn in parts.</param>
@@ -52,7 +52,7 @@ internal sealed class CellPainter(int maxEntries)
     public void DrawRow(CellFrame frame, int row, in CellTarget target)
     {
         var top = frame.GetTopItem(row);
-        if (top >= 0)
+        if (top >= 0 || target.Background is not null)
         {
             DrawCells(frame, top, row + frame.FirstRow, frame.FirstColumn, frame.ColumnCount, target);
         }
@@ -206,12 +206,14 @@ internal sealed class CellPainter(int maxEntries)
     private (int First, int End) GetColumns(Rect32 pixels)
         => (Math.Max((pixels.Left >> TileShift) - _firstColumn, 0), Math.Min(((pixels.Right + TileSize - 1) >> TileShift) - _firstColumn, _columnCount));
 
-    // Writes a cell, or returns true if it has one opaque color, which the caller writes. Then it can write several at once.
+    // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once.
     private bool DrawCell(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
     {
-        color = default;
+        color = target.Background.GetValueOrDefault();
+        var hasBackground = target.Background is not null;
+        var isOpaque = _isClosed[column] || color.W >= 1;
         var i = _first[column];
-        if (i < 0)
+        if (i < 0 && !hasBackground)
         {
             return false;
         }
@@ -230,9 +232,9 @@ internal sealed class CellPainter(int maxEntries)
             }
             color = item.IsOpaque ? item.Color : color * (1 - item.Color.W) + item.Color;
         }
-        var isOpaque = _isClosed[column];
-        if (i < 0 && isOpaque)
+        if (i < 0 && (isOpaque || hasBackground))
         {
+            color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
 

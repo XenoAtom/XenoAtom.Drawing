@@ -264,10 +264,11 @@ public sealed class BitmapRendererTests
     {
         // Each of the four limits divides the area into two parts first, then into more and more of them, down to single cells. Every byte is the
         // same, also where contours overlap, and in curves and dashes that go through many parts. The last case has too many shapes for the whole
-        // area, and then too many edges for each half of it. The edges of clips have a limit of the same size.
+        // area, and then too many edges for each half of it. The edges of clips have a limit of the same size. Each part has its own background.
         DrawRandomShapes(new(3), 300, hasClips);
+        var options = new RenderOptions { Background = hasClips ? Colors.Teal.WithAlpha(0.3f) : null };
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, target, default);
+        _renderer.Render(_recorder, target, options);
         var expected = target.ToBitmap().Pixels.ToArray();
 
         var view = new Rect32(0, 0, 300, 200);
@@ -297,7 +298,7 @@ public sealed class BitmapRendererTests
                 _ => limits with { Items = frame.Items.Count, Edges = edgeCount / 2 / divisor },
             };
             target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
-            new BitmapRenderer(limits).Render(_recorder, target, default);
+            new BitmapRenderer(limits).Render(_recorder, target, options);
             CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray(), $"{limits}");
         }
     }
@@ -620,7 +621,11 @@ public sealed class BitmapRendererTests
             _recorder.StrokeRoundedRect(new(rect, Math.Abs(Next())), stroke, color, matrix);
             _recorder.StrokeLine(new(Next(), Next()), new(Next(), Next()), stroke, color, matrix);
             _recorder.Fill(new PathBuilder().MoveTo(new(Next(), Next())).QuadraticTo(new(Next(), Next()), new(Next(), Next())).LineTo(new(Next(), Next())).Build(), FillRule.EvenOdd, color, matrix);
-            _renderer.Render(_recorder, target, new RenderOptions { Transform = i % 7 == 0 ? new(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity });
+            _renderer.Render(_recorder, target, new RenderOptions
+            {
+                Transform = i % 7 == 0 ? new(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity,
+                Background = i % 5 == 0 ? color : null,
+            });
         }
 
         double Next() => random.NextInt(8) == 0 ? random.NextAny() : random.NextInt(3) == 0 ? random.NextFinite() : random.Next(-50, 150);
@@ -632,11 +637,14 @@ public sealed class BitmapRendererTests
         DrawRandomShapes(new(5), 500, hasClips: true);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
+        var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.5f) };
         _renderer.Render(picture, target);
+        _renderer.Render(picture, target, options);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 5; i++)
         {
             _renderer.Render(picture, target);
+            _renderer.Render(picture, target, options);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
@@ -673,16 +681,55 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    public void Background_IsNotIgnored()
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void Background_IsLikeAShapeOverNothing(BlendSpace blendSpace)
     {
-        var options = new RenderOptions { Background = Colors.White };
-        var pixels = new byte[400];
-        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, new BitmapSpan(pixels, new(10, 10), 40, Rgba, BitmapAlpha.Straight), options));
-        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0));
-        var bitmap = new WritableBitmap(new(10, 10), Rgba, BitmapAlpha.Straight);
-        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, bitmap, options));
-        Assert.AreEqual(default, GetPixel(bitmap.ToBitmap(), 5, 5));
-        Assert.ThrowsExactly<NotImplementedException>(() => Picture.Empty.ToBitmap(10, 10, options));
+        // Some cells are empty, and the last ones are only partly in the target. Any byte can be in the pixels before, and none of them must count.
+        var size = new Size32(202, 107);
+        DrawRandomShapes(new(7), 30, hasClips: true);
+        var picture = _recorder.Finish();
+        foreach (var format in Enum.GetValues<BitmapFormat>())
+        {
+            foreach (var alpha in format.HasAlpha ? Enum.GetValues<BitmapAlpha>() : [BitmapAlpha.Opaque])
+            {
+                foreach (var background in (Color[])[Color.FromSrgb(200, 100, 50), Color.FromSrgb(200, 100, 50).WithAlpha(0.3f), default])
+                {
+                    _recorder.Clear();
+                    _recorder.FillRect(new(-100, -100, 400, 400), alpha == BitmapAlpha.Opaque ? Colors.Black : default);
+                    _recorder.FillRect(new(-100, -100, 400, 400), background);
+                    _recorder.Draw(picture);
+                    var stride = size.Width * format.BytesPerPixel;
+                    byte[] expected = new byte[stride * size.Height], actual = new byte[expected.Length];
+                    new Random(1).NextBytes(actual);
+                    _renderer.Render(_recorder, new BitmapSpan(expected, size, stride, format, alpha), new RenderOptions { BlendSpace = blendSpace });
+                    _renderer.Render(picture, new BitmapSpan(actual, size, stride, format, alpha), new RenderOptions { BlendSpace = blendSpace, Background = background });
+                    CollectionAssert.AreEqual(expected, actual, $"{format}, {alpha}, {background}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PictureThatDrawsNothing_LeavesTheBackground()
+    {
+        var target = new WritableBitmap(new(50, 40), Rgba, BitmapAlpha.Straight);
+        _recorder.FillRect(new(10, 10, 20, 20), Colors.White);
+        var picture = _recorder.Finish();
+        Check(Picture.Empty, Matrix3x2F64.Identity, new(200, 100, 50, 128));
+        Check(picture, Matrix3x2F64.CreateTranslation(1000, 0), new(20, 30, 40, 255));
+        Check(picture, Matrix3x2F64.CreateTranslation(double.NaN, 0), default);
+
+        void Check(Picture nothing, Matrix3x2F64 matrix, ColorRgba8 background)
+        {
+            var options = new RenderOptions { Background = background, Transform = matrix };
+            var revision = target.Revision;
+            _renderer.Render(nothing, target, options);
+            Assert.IsFalse(MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels).ContainsAnyExcept(background), $"{background}");
+            using var reader = target.Read();
+            Assert.AreEqual(new Rect32(0, 0, 50, 40), reader.GetChangesSince(revision));
+            Assert.AreEqual(background.A == 255 ? BitmapAlpha.Opaque : BitmapAlpha.Straight, nothing.ToBitmap(50, 40, options).Alpha);
+        }
     }
 
     [TestMethod]
