@@ -54,6 +54,8 @@ public abstract class Surroundings
     protected ImageSlot slot = null!;
     protected BitmapDecoder decoder = null!;
     protected WritableBitmap target = null!;
+    protected byte[] planeY = null!;
+    protected byte[] planeUV = null!;
     protected Texture sceneTexture = null!;
     protected Framebuffer sceneFramebuffer = null!;
 
