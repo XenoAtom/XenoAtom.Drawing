@@ -1,5 +1,5 @@
-using System.Numerics;
 using System.Reflection;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
 
@@ -28,6 +28,9 @@ public sealed class PublicStructTests
 
     [TestMethod]
     public void EachProperty_Counts() => ForEach(nameof(CompareProperties));
+
+    [TestMethod]
+    public void AValueWithNaN_IsEqualToItself() => ForEach(nameof(CompareNaN));
 
     [TestMethod]
     public void AnEqualityOfItsOwn_AllocatesNothing() => ForEach(nameof(CheckAllocations));
@@ -60,6 +63,44 @@ public sealed class PublicStructTests
             Assert.AreNotEqual(default(T), (T)changed, $"{typeof(T)}.{property.Name}");
             Assert.AreNotEqual(filled, (T)other, $"{typeof(T)}.{property.Name}");
         }
+    }
+
+    // A dictionary would never find a value again that differs from itself.
+    private static void CompareNaN<T>(T filled) where T : struct
+    {
+        var value = (T)FillWithNaN(filled);
+        var copy = value;
+        Assert.IsTrue(EqualityComparer<T>.Default.Equals(value, copy), $"{typeof(T)}");
+        Assert.IsTrue(value.Equals((object)copy), $"{typeof(T)}");
+        Assert.AreEqual(value.GetHashCode(), copy.GetHashCode(), $"{typeof(T)}");
+    }
+
+    // Replaces all floating-point numbers in a value, also the ones in the structs in it.
+    private static object FillWithNaN(object value)
+    {
+        switch (value)
+        {
+            case float:
+                return float.NaN;
+            case double:
+                return double.NaN;
+            case Vector128<float>:
+                return Vector128.Create(float.NaN);
+            case Vector128<double>:
+                return Vector128.Create(double.NaN);
+        }
+        var type = value.GetType();
+        if (type is { IsValueType: true, IsPrimitive: false, IsEnum: false })
+        {
+            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+            {
+                if (field.GetValue(value) is { } old)
+                {
+                    field.SetValue(value, FillWithNaN(old));
+                }
+            }
+        }
+        return value;
     }
 
     private static void CheckAllocations<T>(T filled) where T : struct

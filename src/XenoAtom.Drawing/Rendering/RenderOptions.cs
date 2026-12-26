@@ -172,6 +172,6 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
 
     // Compares all but the transform and the area.
     private bool HasSameColors(in RenderOptions other)
-        => Background == other.Background && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
+        => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
            && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
 }
