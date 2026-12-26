@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>Which levels of an image a draw reads, and which pixels of them.</summary>
 /// <remarks>

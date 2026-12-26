@@ -4,7 +4,7 @@
 
 using System.Runtime.CompilerServices;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>Makes the paints of the commands that draw images. They still need the place of their texture.</summary>
 internal static class ImagePaints

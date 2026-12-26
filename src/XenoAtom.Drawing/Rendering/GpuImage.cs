@@ -5,7 +5,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>How the shader reads an image. The shaders have the same numbers.</summary>
 internal enum GpuImageFilter : uint
