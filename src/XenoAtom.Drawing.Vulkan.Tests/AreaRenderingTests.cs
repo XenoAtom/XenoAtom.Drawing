@@ -244,6 +244,107 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
+    public void SeamlessLayer_KeepsItsSamplesAcrossPages()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            recorder.FillRect(new(10, 10, 40.5, 80), Colors.Teal);
+            for (var i = 0; i < 5; i++)
+            {
+                using var layer = recorder.Layer(0.5f);
+                recorder.FillRect(new(100, 10, 250, 180), Colors.Red);
+                recorder.FillRect(new(110, 30, 240, 160), Colors.Blue);
+            }
+            recorder.FillRect(new(40.5, 10, 90, 80), Colors.Teal);
+        }
+
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(35, 20, 45, 70);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "A fifth page beside the area");
+    }
+
+    [TestMethod]
+    public void SeamlessLayer_MovingAModeChangesTheSharedEdge()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var history = new RedrawHistory();
+        var recorder = new PictureRecorder();
+        RenderOptions options = new() { Background = Colors.White };
+        var before = Draw(300);
+        history.GetArea(new(Width, Height), 0);
+        history.EndFrame();
+        var after = Draw(200);
+        var area = history.GetArea(new(Width, Height), 1);
+        Check(after, before, after, area, $"The mode now separates two shapes, area {area}");
+
+        uint[] Draw(int left)
+        {
+            recorder.Clear();
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                recorder.FillRect(new(10, 10, 40.5, 80), Colors.Teal);
+                using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+                {
+                    recorder.FillRect(new(left, 150, left + 40, 180), Colors.Red);
+                }
+                recorder.FillRect(new(40.5, 10, 90, 80), Colors.Teal);
+            }
+            history.Update(recorder, options);
+            return DrawTwice(target, renderer, recorder, options);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EarlierLayers_DoNotMoveASharedEdge(bool nested)
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        using (nested ? recorder.Layer(new LayerOptions { IsSeamless = true }) : default)
+        using (nested ? recorder.Layer(0.75f) : default)
+        {
+            Record();
+        }
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(35, 20, 45, 70);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "Earlier layers beside the area");
+
+        void Record()
+        {
+            using (recorder.Layer(0.5f))
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    AddInner();
+                }
+            }
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                recorder.FillRect(new(10, 10, 40.5, 80), Colors.Teal);
+                AddInner();
+                recorder.FillRect(new(40.5, 10, 90, 80), Colors.Teal);
+            }
+        }
+
+        void AddInner()
+        {
+            using var layer = recorder.Layer(0.5f);
+            recorder.FillRect(new(100, 10, 250, 180), Colors.Red);
+            recorder.FillRect(new(110, 30, 240, 160), Colors.Blue);
+        }
+    }
+
+    [TestMethod]
     public void BackdropInAClippedPicture_ReadsPastTheClip()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);

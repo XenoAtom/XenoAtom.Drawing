@@ -38,6 +38,16 @@ internal enum PictureEffects : byte
     AlsoInLayers = HasSlowChanges | HasBlurredBackdrop,
 }
 
+/// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>
+internal static class PictureEffectsExtensions
+{
+    /// <summary>
+    /// A blend mode or a backdrop interrupts the samples of an entire seamless layer. A shared edge far from the mode can change
+    /// when the mode comes into view. Draw the whole layer in a part of a frame, and include it all when its content changes.
+    /// </summary>
+    public static bool InterruptsSamples(this PictureEffects effects, bool isSeamless) => isSeamless && (effects & PictureEffects.Blends) != 0;
+}
+
 /// <summary>What the modes do.</summary>
 internal static class BlendModeExtensions
 {

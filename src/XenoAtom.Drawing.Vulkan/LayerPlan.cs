@@ -103,7 +103,10 @@ internal sealed class LayerPlan
     private int _groupCount;
     private UnsafeList<BlendUse> _usesOfPasses = new();
 
-    /// <summary>Gets or sets how many pages there can be for layers of a depth, before the layers around them are interrupted. Tests have less.</summary>
+    /// <summary>
+    /// Gets or sets how many pages of a depth to search for a place. When all are full, a normal layer is interrupted to reuse
+    /// their textures. A seamless one keeps them until it ends, still within the pixel budget of the frame.
+    /// </summary>
     public int MaxPagesPerLevel { get; set; } = 4;
 
     /// <summary>
@@ -188,9 +191,18 @@ internal sealed class LayerPlan
         {
             if (pages.Count == MaxPagesPerLevel)
             {
-                // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones.
-                Interrupt(level - 1, draw, GetSegment(level - 1).IsSeamless, endsPages: true);
-                Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
+                if (GetSegment(level - 1).IsSeamless)
+                {
+                    // A break here would lose samples, and a part of the frame can fill its pages at another draw. Keep the textures until the
+                    // seamless layer ends, but stop searching the old pages for a place.
+                    pages = default;
+                }
+                else
+                {
+                    // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones.
+                    Interrupt(level - 1, draw, isSeamless: false, endsPages: true);
+                    Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
+                }
             }
             page = AddPage(pages.Last);
             pages = new() { Last = page, Count = pages.Count + 1 };
