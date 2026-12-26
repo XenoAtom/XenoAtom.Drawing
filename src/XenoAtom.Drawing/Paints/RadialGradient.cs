@@ -62,7 +62,12 @@ public sealed class RadialGradient : Gradient
     /// <param name="endRadius">Its radius. If it is negative, nothing is drawn.</param>
     /// <param name="stops">The colors in their order. Without any, nothing is drawn.</param>
     public RadialGradient(PointF64 startCenter, double startRadius, PointF64 endCenter, double endRadius, ReadOnlySpan<GradientStop> stops) : base(stops)
-        => (StartCenter, StartRadius, EndCenter, EndRadius) = (startCenter, startRadius, endCenter, endRadius);
+    {
+        (StartCenter, StartRadius, EndCenter, EndRadius) = (startCenter, startRadius, endCenter, endRadius);
+
+        // The squares of very small or large numbers would be 0 or infinite.
+        CenterDistance = double.Hypot(endCenter.X - startCenter.X, endCenter.Y - startCenter.Y);
+    }
 
     /// <summary>Gets the center of the circle at the offset 0.</summary>
     public PointF64 StartCenter { get; }
@@ -76,6 +81,9 @@ public sealed class RadialGradient : Gradient
     /// <summary>Gets the radius of the circle at the offset 1.</summary>
     public double EndRadius { get; }
 
+    /// <summary>Gets how far the two centers are apart.</summary>
+    internal double CenterDistance { get; }
+
     /// <inheritdoc />
     internal override bool IsVisible
         => base.IsVisible && StartCenter.IsFinite && EndCenter.IsFinite && double.IsFinite(StartRadius) && double.IsFinite(EndRadius) && Math.Min(StartRadius, EndRadius) >= 0
@@ -84,5 +92,5 @@ public sealed class RadialGradient : Gradient
     // Only if one circle is inside of the other, each point is on some circle. If they touch, there is nothing behind that point. A renderer
     // takes circles that almost touch for that, so this has a margin that is larger.
     /// <inheritdoc />
-    internal override bool IsOpaque => base.IsOpaque && (EndCenter - StartCenter).Length < Math.Abs(EndRadius - StartRadius) * (1 - MinDistance);
+    internal override bool IsOpaque => base.IsOpaque && CenterDistance < Math.Abs(EndRadius - StartRadius) * (1 - MinDistance);
 }

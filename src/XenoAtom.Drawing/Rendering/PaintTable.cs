@@ -141,7 +141,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
         // In the space of the paint, the first center is (0, 0), the second one is on the axis of x, and the larger one of the way between the
         // centers and the difference of the radii is 1.
         var way = gradient.EndCenter - gradient.StartCenter;
-        var (length, growth) = (Math.Sqrt(way.LengthSquared), gradient.EndRadius - gradient.StartRadius);
+        var (length, growth) = (gradient.CenterDistance, gradient.EndRadius - gradient.StartRadius);
         var scale = Math.Max(length, Math.Abs(growth));
         var (cos, sin) = length > 0 ? (way.Width / length, way.Height / length) : (1, 0);
         var toShape = new Matrix3x2F64(cos * scale, sin * scale, -sin * scale, cos * scale, gradient.StartCenter.X, gradient.StartCenter.Y);
