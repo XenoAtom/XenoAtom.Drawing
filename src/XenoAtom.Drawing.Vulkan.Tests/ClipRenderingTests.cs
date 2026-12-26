@@ -27,6 +27,7 @@ public sealed class ClipRenderingTests
         {
             PointF64[] triangle = [Next(), Next(), Next()];
             var clip = RectF64.FromPoints(Next(), Next());
+            clip = i % 3 == 0 ? clip.RoundOut() : clip; // Whole pixels can be in the middle of a tile
             var recorder = new PictureRecorder();
             using (recorder.Clip(clip))
             {

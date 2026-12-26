@@ -369,6 +369,51 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ClipOfWholePixels_CutsWhatReachesOutOfIt(bool hasCorners)
+    {
+        // Its sides are in the middle of cells that everything here covers completely. Its corners are too far away for these pixels.
+        var clip = new Rect32(20, 9, 70, 54);
+        var turned = Matrix3x2F64.CreateRotation(0.3, new(50, 30));
+        var path = new PathBuilder().AddPolygon(new(-50, -40), new(160, -20), new(150, 120), new(-60, 90)).Build();
+        var image = new Bitmap(new(2, 2), Rgba, BitmapAlpha.Opaque, Enumerable.Repeat((byte)99, 16).ToArray());
+        Action<PictureRecorder>[] draws =
+        [
+            recorder => recorder.FillRect(new(-10, -10, 120, 100), Colors.Teal),
+            recorder => recorder.FillRect(new(-60, -60, 160, 120), Colors.Teal, turned),
+            recorder => recorder.FillEllipse(new(-60, -60, 160, 120), Colors.Teal),
+            recorder => recorder.FillRoundedRect(new(new(-60, -60, 160, 120), 10), Colors.Teal.WithAlpha(0.5), turned),
+            recorder => recorder.Fill(path, Colors.Teal),
+            recorder => recorder.Fill(path, new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue)),
+            recorder => recorder.StrokeLine(new(-50, 30), new(150, 32), new Stroke(70), Colors.Teal),
+            recorder => recorder.Stroke(path, new Stroke(150), Colors.Teal),
+            recorder => recorder.DrawImage(image, new RectF64(-10, -10, 120, 100)),
+            recorder => recorder.DrawImage(image, new RectF64(-60, -60, 160, 120), turned),
+        ];
+        for (var i = 0; i < draws.Length; i++)
+        {
+            _recorder.Clear();
+            draws[i](_recorder);
+            var expected = _recorder.ToBitmap(100, 64);
+            _recorder.Clear();
+            using (_recorder.Clip(clip))
+            using (hasCorners ? _recorder.Clip(new RoundedRectF64(new(20, -100, 70, 200), 20)) : default)
+            {
+                draws[i](_recorder);
+            }
+            var bitmap = _recorder.ToBitmap(100, 64);
+            for (var y = 0; y < 64; y++)
+            {
+                for (var x = 0; x < 100; x++)
+                {
+                    Assert.AreEqual(clip.Contains(new Point32(x, y)) ? GetPixel(expected, x, y) : default, GetPixel(bitmap, x, y), $"Shape {i}, pixel {x}, {y}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void OpaqueShapeInAClip_HidesOnlyWhatTheClipShows()
     {
         // The first cell is cut by the corner of the clip, the next ones are completely inside, and the last ones are outside.
