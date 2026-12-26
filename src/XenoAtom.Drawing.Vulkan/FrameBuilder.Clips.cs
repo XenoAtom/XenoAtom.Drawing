@@ -166,14 +166,15 @@ internal sealed partial class FrameBuilder
         var index = path is null
             ? _cache.GetClipTiles(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), placement)
             : _cache.GetClipTiles(path, clip.FillRule, placement);
-        if (_cache[index].Job >= 0 && !_cache.MakeTiles(_maxNewEdges))
+        if (_cache[index].Job >= 0)
         {
-            AddLimit(RenderLimitKinds.Shapes);
+            AddLimit(_cache.MakeTiles(_maxNewEdges));
         }
         ref readonly var tiles = ref _cache[index];
         if (tiles.HasTooManyLines)
         {
             AddLimit(RenderLimitKinds.Paths);
+            return AddClipThatHidesAll(); // Nobody knows what it hides, so what is in it is missing too
         }
         if (tiles.Region.IsEmpty)
         {

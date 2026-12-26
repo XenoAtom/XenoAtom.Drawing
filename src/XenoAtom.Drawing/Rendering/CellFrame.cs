@@ -303,7 +303,7 @@ internal sealed partial class CellFrame
             _clipLimits |= RenderLimitKinds.Shapes;
         }
         _batch.Run(_limits.Edges);
-        _itemLimits |= _batch.HasTooManyLines || _clipBatch.HasTooManyLines ? RenderLimitKinds.Paths : RenderLimitKinds.None;
+        _itemLimits |= _batch.HasTooManyLines || _clipBatch.HasTooManyLines || Glyphs.HasTooManyLines ? RenderLimitKinds.Paths : RenderLimitKinds.None;
         _reducedBy |= _batch.HasTooManyDashes ? RenderLimitKinds.Paths : RenderLimitKinds.None;
         return TryAddRows(isLimited);
     }
@@ -367,6 +367,7 @@ internal sealed partial class CellFrame
         ClearBlurs();
         _batch.Clear();
         _images.Clear();
+        Glyphs.BeginFrame();
         if (Glyphs.IsFull || !_keepsGlyphs)
         {
             Glyphs.Clear();

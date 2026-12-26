@@ -430,7 +430,7 @@ public sealed class FrameBuilderTests
         cache.BeginFrame();
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.IsTrue(cache.NewEdges.IsEmpty);
-        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Memory }, builder.GetResult());
         cache.OnAtlasWritten();
 
         recorder.Clear();

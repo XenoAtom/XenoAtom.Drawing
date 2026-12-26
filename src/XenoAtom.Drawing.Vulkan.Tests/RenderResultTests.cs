@@ -1,4 +1,5 @@
 using System.Numerics;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -34,12 +35,15 @@ public sealed class RenderResultTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Gpu, false)]
-    [DataRow(PainterKind.Gpu, true)]
-    [DataRow(PainterKind.Cpu, false)]
-    [DataRow(PainterKind.Cpu, true)]
-    public void APathWithTooManyLines_IsOmitted(PainterKind kind, bool isClip)
+    [DataRow(PainterKind.Gpu, false, false)]
+    [DataRow(PainterKind.Gpu, true, false)]
+    [DataRow(PainterKind.Gpu, true, true)]
+    [DataRow(PainterKind.Cpu, false, false)]
+    [DataRow(PainterKind.Cpu, true, false)]
+    [DataRow(PainterKind.Cpu, true, true)]
+    public void APathWithTooManyLines_IsOmitted(PainterKind kind, bool isClip, bool isOut)
     {
+        // Nobody knows what such a clip hides, so nothing is drawn in it, also if it would only hide its inside.
         var points = new PointF64[TileBuilder.MaxEdges + 2];
         for (var i = 0; i < points.Length; i++)
         {
@@ -51,7 +55,7 @@ public sealed class RenderResultTests
         {
             var pixels = painter.Draw(recorder =>
             {
-                using (isClip ? recorder.Clip(path) : default)
+                using (!isClip ? default : isOut ? recorder.ClipOut(path) : recorder.Clip(path))
                 {
                     recorder.Fill(isClip ? new PathBuilder().AddEllipse(new(0, 0, 60, 60)).Build() : path, Colors.White);
                 }
@@ -62,6 +66,39 @@ public sealed class RenderResultTests
         }
         Assert.IsFalse(painter.Result.IsComplete);
         Assert.IsTrue(painter.Result.HasFullQuality);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, SubpixelOrder.None)]
+    [DataRow(PainterKind.Gpu, SubpixelOrder.Rgb)]
+    [DataRow(PainterKind.Cpu, SubpixelOrder.None)]
+    [DataRow(PainterKind.Cpu, SubpixelOrder.Rgb)]
+    public void AGlyphWithTooManyLines_IsOmitted(PainterKind kind, SubpixelOrder order)
+    {
+        // A small glyph is an image, which stays for the next frames. The first run with it is new, and the second one is kept.
+        var points = new PointF64[TileBuilder.MaxEdges + 2];
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = new(200 + i % 7 * 50, 200 + i % 5 * 50);
+        }
+        var font = new InventedFont().Add(1, new PathBuilder().AddPolygon(points).Build()).Add(2, new PathBuilder().AddEllipse(new(100, 100, 600, 700)).Build());
+        var options = new RenderOptions { Background = Colors.Black, SubpixelOrder = order };
+        using var painter = new TestPainter(kind, Width, Height);
+        var expected = painter.Draw(recorder => recorder.DrawGlyphs(new GlyphRun(font, 20, [2, 2], [new(10, 40), new(70, 40)]), Colors.White), options);
+        Assert.AreEqual(default, painter.Result);
+        Assert.IsTrue(expected.Any(static pixel => pixel.X > 0.9f));
+
+        var run = new GlyphRun(font, 20, [2, 1, 2], [new(10, 40), new(40, 40), new(70, 40)]);
+        for (var frame = 0; frame < 4; frame++)
+        {
+            var pixels = painter.Draw(recorder => recorder.DrawGlyphs(run, Colors.White), options);
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Paths }, painter.Result, $"Frame {frame}");
+            CollectionAssert.AreEqual(expected, pixels, $"Frame {frame}");
+        }
+
+        // It is still known, but this frame does not have it.
+        painter.Draw(recorder => recorder.DrawGlyphs(run.Slice(0, 1), Colors.White), options);
+        Assert.AreEqual(default, painter.Result);
     }
 
     [TestMethod]

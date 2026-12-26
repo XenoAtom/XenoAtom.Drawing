@@ -500,8 +500,10 @@ internal sealed partial class TileCache(TileBatch batch)
 
     /// <summary>Makes all tiles that are not ready.</summary>
     /// <param name="maxNewEdges">The most edges that <see cref="NewEdges"/> can have. The shapes after them have no tiles in this frame.</param>
-    /// <returns>Whether there was a place for all of them.</returns>
-    public bool MakeTiles(int maxNewEdges)
+    /// <returns>
+    /// The limits because of which some have no tiles or no pixels. The ones of an entry with <see cref="CachedTiles.HasTooManyLines"/> are not in it.
+    /// </returns>
+    public RenderLimitKinds MakeTiles(int maxNewEdges)
     {
         _batch.Run(maxNewEdges - _newEdges.Count);
         var hasAll = true;
@@ -510,9 +512,9 @@ internal sealed partial class TileCache(TileBatch batch)
             hasAll &= TryComplete(ref tiles, _batch.GetResult(tiles.Job), maxNewEdges);
         }
         _firstWaiting = _entries.Count;
-        hasAll &= TryCompleteImages(maxNewEdges);
+        var limits = CompleteImages(maxNewEdges) | (hasAll ? RenderLimitKinds.None : RenderLimitKinds.Shapes);
         _batch.Clear();
-        return hasAll;
+        return limits;
     }
 
     /// <summary>Gets whether this frame has a stroke that is solid because of too many dashes.</summary>

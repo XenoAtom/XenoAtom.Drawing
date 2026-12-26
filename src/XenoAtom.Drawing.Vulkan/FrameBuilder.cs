@@ -117,10 +117,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         if (_waiting.Count > 0 || _cache.HasWaitingImages)
         {
-            if (!_cache.MakeTiles(_maxNewEdges))
-            {
-                AddLimit(RenderLimitKinds.Shapes);
-            }
+            AddLimit(_cache.MakeTiles(_maxNewEdges));
             _hasDepth = true; // Each one knows whether it can be opaque where it goes
             AddWaitingTiles();
         }
