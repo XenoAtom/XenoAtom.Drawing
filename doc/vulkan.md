@@ -158,7 +158,7 @@ void ShowFrame(uint width, uint height)
     var options = new RenderOptions { Background = Colors.White };
     history.Update(recorder, options);
     var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
-    if (history.GetArea(size, age: 1).IsEmpty) // What the window lacks: it shows the last frame
+    if (!history.HasChanges(size)) // The window already shows this
     {
         return;
     }
