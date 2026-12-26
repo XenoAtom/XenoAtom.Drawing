@@ -27,22 +27,23 @@ public abstract class Gradient : PaintSource
 
 public readonly record struct GradientStop(double Offset, Color Color)
 {
-    public double Middle { get; init; }        // a color hint of CSS. By default, the middle is at 0.5
+    public double? Middle { get; init; }       // a color hint of CSS. Without one, the middle is at 0.5
 }
 ```
 
 - Spaces that differ by a linear map give the same mix. So `Linear` covers `srgb-linear`, `display-p3-linear` and the three of XYZ.
 - A color without chroma has no hue, and takes the one of its neighbor, below the limit of [Color 4](https://drafts.csswg.org/css-color-4/#powerless).
-- `none` in a color is the job of the engine: two stops at the same place.
-- [ ] The spaces and the ways around the hue, also for `Color.Lerp`.
+- **A `Color` cannot hold everything.** It has linear numbers, so a gray has no hue in it, but CSS lets a style sheet write one, and `none` as well. So a stop can also carry its three numbers in the space of the gradient, for the way to the left and for the way to the right. The engine fills them in after the rules of Color 4.
+- **The error of the pieces counts the alpha too.** It is linear today, and is not with a hint or with alpha mixed apart. All that changes the mix is in the key of the cache.
+- [ ] The spaces and the ways around the hue, also for `Color.Lerp`, and stops with their own numbers.
 - [ ] Colors and alpha mixed apart. The SVG test puts in 32 stops today.
 - [ ] Color hints.
-- [ ] A gradient whose period is smaller than a pixel gives its mean color, as CSS asks, and no random stripes.
+- [ ] A gradient whose period is smaller than a pixel gives its mean color, as CSS asks, and no random stripes. Plan 11 took the promise of stripes out of the docs.
 
 ## Shapes and images
 
-- [ ] **`FillFrame(outer, inner, paint)`**, what is between two rounded rectangles: each border with different widths. It records `ClipOut` and `FillRoundedRect`. A formula for it comes only if a scene with borders shows that it pays, and it must not make the common formula longer.
-- [ ] **`ImagePattern.Source`:** a part of an image that repeats, for `border-image`.
+- [ ] **Borders with different widths**, what is between two rounded rectangles. `ClipOut` and `FillRoundedRect` draw it today, and the guide shows this. `FillFrame(outer, inner, paint)` with a formula of its own comes only if a scene with borders shows that it pays, and it must not make the common formula longer.
+- [ ] **`ImagePattern.Source`:** a part of an image that repeats, for `border-image`. A choice says whether the pixels beside the part count at its edge, as in the canvas. By default they do not, as today.
 - [ ] **`ImageOptions.TintColor`:** an icon in one color without a layer.
 - [ ] **`image-rendering: pixelated`:** the nearest pixel up to a whole multiple of the size, then smooth. `Nearest` alone gives pixels of different sizes at a scale such as 2.5.
 - [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
@@ -50,8 +51,8 @@ public readonly record struct GradientStop(double Offset, Color Color)
 - [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.
 - [ ] **A stroke that does not scale** (`non-scaling-stroke`): an overload of `Stroke` with a matrix for the path alone. The path stays the same object.
 - [ ] **`Fill`, `Stroke` and `Clip` with a `PathBuilder`**, whose points the recorder copies. A path that is new in each frame then allocates nothing: an animated `clip-path`, a chart, and above all a canvas.
-- [ ] **A method that puts a rectangle on whole pixels**, for a scale of the screen.
-- [ ] **Whether a point on the outline counts as inside**, for `isPointInPath` of the canvas.
+- [ ] **A rectangle on whole pixels** for a scale of the screen: a recipe in the docs, or a method if the recipe is longer than two lines.
+- [ ] **Whether a point on the outline counts as inside**, for `isPointInPath` and `isPointInStroke` of the canvas. These are new methods, with the exact outline of a stroke. `Contains` and `StrokeContains` keep what they give: for two shapes beside each other, a point belongs to one.
 
 ## Left out
 

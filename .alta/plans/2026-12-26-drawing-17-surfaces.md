@@ -7,7 +7,7 @@ summary: What the canvas of HTML needs - drawing over old pixels with all blend 
 
 # Drawing 17: surfaces that keep their pixels, and the colors of the screen
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). The first part needs `PathBuilder` in the recorder and `PremultipliedSrgb` from [plan 14](2026-12-26-drawing-14-shapes.md). The second part starts in XenoAtom.Graphics.
+Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). The first part needs `PathBuilder` in the recorder and `PremultipliedSrgb` from [plan 14](2026-12-26-drawing-14-shapes.md). The cases of the canvas with filters and text also need plans [13](2026-12-26-drawing-13-filters.md) and [15](2026-12-26-drawing-15-web-text.md). Reading and writing pixels needs none of them. The second part starts in XenoAtom.Graphics.
 
 ## 1. The canvas
 
@@ -23,20 +23,23 @@ A canvas is a frame that never ends: a script draws over what is there, for as l
 ```csharp
 public readonly struct RenderOptions
 {
-    public bool BlendsWithTarget { get; init; } // modes and backdrops see the old pixels
+    public bool ContinuesTarget { get; init; } // draws on, and modes and backdrops see the old pixels
 }
 
 public sealed class DrawingSurface : IDisposable
 {
-    public void Render(CommandBuffer commands, PictureRecorder recorder);
+    public RenderResult Render(PictureRecorder recorder); // submitted by the surface
     public ImageSource Snapshot();
     public void Write(Rect32 area, ReadOnlySpan<byte> pixels, BitmapFormat format, BitmapAlpha alpha);
-    public SurfaceRead BeginRead(CommandBuffer commands, Rect32 area, BitmapFormat format, BitmapAlpha alpha);
+    public SurfaceRead BeginRead(Rect32 area, BitmapFormat format, BitmapAlpha alpha);
 }
 ```
 
-- **A recording without such a mode pays nothing** for `BlendsWithTarget`. With one, only the area of the recording is copied.
-- **A snapshot shares the texture.** The surface takes another one when it is drawn into next, and copies the old pixels only if the new ones do not cover them all.
+- **A frame replaces, a canvas continues.** Two equal recordings of a half transparent red give more red the second time, though nothing differs between them. So `ContinuesTarget` excludes `Background`, `Area` and `RedrawHistory`, which are about whole frames. For showing the canvas, the surface collects the areas that were written.
+- **A recording without such a mode pays nothing** for `ContinuesTarget`. With one, the old pixels are loaded before the first draw. What it reads and what it writes are two areas: a backdrop reads more, and `Source` and `DestinationIn` change all of the clip.
+- **The surface submits its own commands, once and in order.** With commands of the caller, a snapshot could be read before it was drawn, or be drawn again after it was given away. A caller with commands of its own renders into a texture, as today.
+- **A snapshot shares the texture and never changes.** The surface takes another one when it is drawn into next, and copies the old pixels only if the new ones do not cover them all. To show the canvas in each frame, an engine uses a view that is made once. A snapshot is for pixels that must stay.
+- **All of a recording or nothing:** if a limit stops it, the surface keeps its old pixels, and `RenderResult` says so. Drawing half of it again would blend it twice.
 - **An opaque surface keeps its alpha at 1 after each draw**, also after `Clear` and `DestinationIn`, as a canvas with `alpha: false`.
 - **Where a script splits its calls does not matter:** a surface that is drawn in one recording or in ten has the same pixels, but for the rounding of its format.
 - **Reading never goes through linear light**, so opaque pixels come back with the same bytes.
@@ -44,13 +47,13 @@ public sealed class DrawingSurface : IDisposable
 
 Steps:
 
-- [ ] `BlendsWithTarget`, with `Area`, `RedrawHistory`, `Background` and backdrops, in both renderers.
-- [ ] `DrawingSurface` with snapshots, also of a surface that is drawn into itself.
-- [ ] `Write`, and `BeginRead` that asks whether it is finished, without a wait. Its memory is kept for the next call.
+- [ ] `ContinuesTarget` in both renderers. Tests: the same recording twice, `Source` with nothing drawn, a backdrop as the first thing.
+- [ ] `DrawingSurface` with snapshots, also of a surface that is drawn into itself, and the same type for the renderer without a GPU.
+- [ ] `Write`, and `BeginRead` that asks whether it is finished, without a wait. Its memory is kept for the next call, until the GPU is done and the caller has let go of it.
 - [ ] `PictureRecorder.RecordedBytes`, `Clear(rect)`, and no limit for the number of modes that read the target: their pages can be used again, so only the memory counts.
 - [ ] A test plays recorded calls of canvases: charts, a game, a drawing program. The cases of `html/canvas` of [web-platform-tests](https://github.com/web-platform-tests/wpt) are written as calls.
 
-**Zero allocations:** a canvas that is drawn, shown and read in each frame. A snapshot is one small object.
+**Zero allocations:** a canvas that is drawn, shown and read in each frame. Only a snapshot is a new object.
 
 ## 2. The colors of the screen
 
@@ -66,7 +69,8 @@ public readonly struct OutputColor // default: as today
 }
 ```
 
-- **All of it happens in the last pass**, in a pipeline of its own. The shaders that draw do not change.
+- **For the screen, all of it happens in the last pass**, in a pipeline of its own. The shaders that draw do not change.
+- **What a canvas mixes is another question.** One in Display P3 mixes the encoded numbers of P3, which cannot be done at the end, and its colors must not be cut to sRGB before. So a surface has a space in which it mixes and stores, beside today's two. Its colors are converted before they are mixed, on the processor where that is possible. A surface with the space of today costs what it costs today.
 - **The headroom comes from the application**, because Vulkan does not know it. It can change in each frame.
 
 Steps in XenoAtom.Graphics, on a branch and then as a package:
@@ -78,7 +82,7 @@ Steps in XenoAtom.Graphics, on a branch and then as a package:
 Steps here:
 
 - [ ] `OutputColor` in both renderers, compared with exact formulas. A sample shows a P3 and an HDR picture in a window.
-- [ ] A canvas in Display P3, which mixes the numbers of P3, and one with 16-bit floats.
+- [ ] A canvas in Display P3 and one with 16-bit floats. Tests: a red that sRGB does not have, a transparent gradient between two such colors, reading back as P3 and as sRGB.
 - [ ] Photos with a gain map, made once for each image and headroom, and `dynamic-range-limit` of CSS.
 
 HDR cannot be tested in the CI beyond its numbers. The real screens are looked at by hand.

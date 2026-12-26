@@ -31,13 +31,13 @@ A program that shows a page of a stranger cannot check the picture first. Today,
 public readonly struct RenderLimits  // in RenderOptions. What is not set is as today
 {
     public int MaxCommands { get; init; }
-    public long MaxCoveredPixels { get; init; } // of all shapes, layers and blurs together
+    public long MaxWork { get; init; }          // pixels, edges, steps of filters and copies together
     public long MaxMemory { get; init; }
 }
 ```
 
-- [ ] The limits, reported in `RenderResult`. The covered pixels come from the bounds of each shape, one addition for each command.
-- [ ] A `CancellationToken` for the renderer without a GPU, asked for each row of cells.
+- [ ] The limits, reported in `RenderResult`. Covered pixels alone do not say enough: one pixel of a large convolution is a thousand reads, and a tiny shape can have a million edges. So each kind of work has a price, and it is counted before it is done. Each of the plans 12 to 18 names the price of what it adds, with a test.
+- [ ] A `CancellationToken` for the renderer without a GPU, in a new overload. It is asked while a frame is prepared, and for each row of cells. What code of the caller does, such as a glyph source of its own, is not covered.
 - [ ] The budgets of the caches as options of a renderer. A phone needs less, a browser on two large screens more.
 - [ ] A lost device: all tabs lose it together. The docs and a test show how to go on with a new one.
 - [ ] Pictures made to be expensive: 10,000 layers over the full screen, pictures that double 60 times, a stroke with a million dashes. Each ends within its budget and says which one.
@@ -54,9 +54,10 @@ public ref struct PictureReader // from Picture.Read()
 ```
 
 - **What is drawn comes back, not what was called.** A path that is a rectangle comes back as a rectangle.
-- **New kinds can appear.** A program that reads must skip what it does not know, and the docs say so.
+- **New kinds can appear.** A reader says whether an unknown thing can be skipped, such as a mark, or not, such as a layer or a clip, which would change all that is in it.
 
 - [ ] The reader. A program that reads a picture and records it again gives an equal one.
+- [ ] **Where a glyph comes from:** the face, its number in the file, the axes, the palette and synthetic styles of a `GlyphRun`, as public API of the text package. A PDF and another process need this, and it cannot be found out later. It comes with plan 15. A glyph source of somebody else is written as outlines.
 - [ ] `BeginMark(id)` and `EndMark()` in the recorder, for links, tags and tools. The renderers skip them.
 - [ ] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
 - [ ] **`XenoAtom.Drawing.Pdf`**: paths, text that can be searched, images, gradients, groups and blend modes as they are. Blurs and other effects become pixels with a chosen density. Subsets of fonts come from HarfBuzz, whose binding gets these functions in XenoAtom.Interop. Files are checked with veraPDF, and compared as pictures with a PDF renderer.
