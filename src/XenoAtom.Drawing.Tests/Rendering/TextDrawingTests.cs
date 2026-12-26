@@ -134,7 +134,8 @@ public sealed class TextDrawingTests
     public void TablesOfColors_GiveTheSamePixels(int colorCount, SubpixelOrder order)
     {
         // The pixels of small text over one color come from tables. In each cell below a shape, all is mixed and converted, also below one that
-        // changes nothing. Some glyphs overlap, and with many colors the tables take each other's place.
+        // changes nothing. Some glyphs overlap, some have a shape over a part of them or are in a layer, and with many colors the tables take each
+        // other's place.
         var random = new RandomNumbers(colorCount);
         var colors = Enumerable.Range(0, colorCount).Select(_ => Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256))).ToArray();
         _recorder.FillRect(new(-10, -10, 400, 400), Colors.White);
@@ -149,8 +150,13 @@ public sealed class TextDrawingTests
             var color = colors[random.NextInt(colorCount)].WithAlpha(i % 5 == 0 ? 0.6f : 1);
             var (start, advance) = (new PointF64(random.Next(-20, 280), random.Next(0, 210)), size * random.Next(0.4, 1.2));
             var glyphs = Enumerable.Range(0, 12).Select(_ => (uint)random.NextInt(OutlineCount) + 1).ToArray();
+            using var layer = i % 8 == 1 ? _recorder.Layer(i % 16 == 1 ? 1 : 0.7) : default;
             using var clip = i % 6 == 0 ? _recorder.Clip(new PathBuilder().AddPolygon(new(start.X, start.Y - 20), new(start.X + 90, start.Y), new(start.X, start.Y + 9)).Build()) : default;
             _recorder.DrawGlyphs(new(_font, size, glyphs, [.. glyphs.Select((_, j) => new PointF64(start.X + j * advance, start.Y))]), color);
+            if (i % 7 == 3)
+            {
+                _recorder.FillRect(new(start.X + 2 * advance, start.Y - size, start.X + 3 * advance, start.Y), colors[random.NextInt(colorCount)].WithAlpha(0.5f));
+            }
         }
         var picture = _recorder.Finish();
         _recorder.Draw(picture);
@@ -176,6 +182,71 @@ public sealed class TextDrawingTests
                         return pixels;
                     }
                 }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void TextOfSquares_LooksLikeRectangles(BlendSpace blendSpace)
+    {
+        // On whole pixels, a glyph that is a square covers the same as a rectangle, and only the glyph is drawn over all of its cells at once. Most colors
+        // around it end at the borders of cells. So a glyph is over several of them, or something hides only the cells in its middle. A clip by a path around a
+        // layer hides cells in which nothing else says so.
+        const int cell = TileBuilder.TileSize;
+        var font = new InventedFont(Colors.Red) { Heights = (1000, 1000) }.Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        for (var seed = 0; seed < 150; seed++)
+        {
+            byte[] expected = Draw(areGlyphs: false), actual = Draw(areGlyphs: true);
+            for (var i = 0; i < expected.Length; i++)
+            {
+                if (Math.Abs(expected[i] - actual[i]) > 1) // A half transparent glyph can be rounded in another way
+                {
+                    Assert.Fail($"Picture {seed}: pixel {i / 4 % s_size.Width}, {i / 4 / s_size.Width} is {actual[i]} instead of {expected[i]}");
+                }
+            }
+
+            byte[] Draw(bool areGlyphs)
+            {
+                var random = new RandomNumbers(seed);
+                _recorder.Clear();
+                _recorder.FillRect(new(0, 0, s_size.Width, s_size.Height), GetColor());
+                for (var i = 0; i < 24; i++)
+                {
+                    using var clip = random.NextInt(6) switch
+                    {
+                        0 => _recorder.Clip(GetCells()),
+                        1 => _recorder.Clip(new PathBuilder().AddRect(GetCells()).AddRect(GetCells()).Build()),
+                        _ => default,
+                    };
+                    using var layer = random.NextInt(6) switch
+                    {
+                        0 => _recorder.Layer(0.7),
+                        1 => _recorder.Layer(1),
+                        _ => default,
+                    };
+                    var color = GetColor().WithAlpha(random.NextInt(3) == 0 ? 0.5f : 1);
+                    if (random.NextInt(2) == 0)
+                    {
+                        _recorder.FillRect(GetCells(), color);
+                        continue;
+                    }
+                    int left = random.NextInt(s_size.Width) - 20, top = random.NextInt(s_size.Height) - 20, size = 5 + random.NextInt(56);
+                    if (areGlyphs)
+                    {
+                        _recorder.DrawGlyphs(new(font, size, [1], [new(left, top + size)]), color);
+                    }
+                    else
+                    {
+                        _recorder.FillRect(RectF64.FromSize(left, top, size, size), color);
+                    }
+                }
+                return Render(_renderer, new() { BlendSpace = blendSpace });
+
+                Color GetColor() => Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256));
+
+                RectF64 GetCells() => RectF64.FromSize(random.NextInt(19) * cell, random.NextInt(13) * cell, (1 + random.NextInt(3)) * cell, (1 + random.NextInt(3)) * cell);
             }
         }
     }

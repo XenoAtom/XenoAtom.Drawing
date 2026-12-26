@@ -53,6 +53,9 @@ internal sealed partial class CellPainter
     // The level of the next items.
     private int _level;
 
+    // Whether a cell can have flags.
+    private bool _hasLayers;
+
     // Whether the pixels of level 0 have samples, because they are the ones of a seamless layer.
     private bool _isSeamless;
 
@@ -113,18 +116,17 @@ internal sealed partial class CellPainter
         _hiddenFrom.UnsafeSetCount(columnCount);
         _hiddenFrom.AsSpan().Fill(Open);
         (_openCount, _level) = (columnCount, 0);
-        _textCells.UnsafeSetCount(columnCount); // Room for all of them: some colors of a text get their tables in a later frame
-        _textCells.Clear();
+        BeginText(columnCount);
         _firstOfRows = -1;
-        var hasLayers = frame.LayerDepth > 0 || frame.HasBackdrops;
-        if (hasLayers)
+        _hasLayers = frame.LayerDepth > 0 || frame.HasBackdrops;
+        if (_hasLayers)
         {
             BeginLayers(frame.LayerDepth);
         }
         _clipper.Begin(frame, row, firstColumn, columnCount);
         for (var i = top; i >= 0 && _openCount > 0;)
         {
-            if (_entries.Count > frame.MaxEntries - columnCount && columnCount > 1)
+            if (_entries.Count + _topEntries > frame.MaxEntries - columnCount && columnCount > 1)
             {
                 var half = columnCount / 2;
                 DrawCells(frame, top, row, firstColumn, half, target);
@@ -144,7 +146,7 @@ internal sealed partial class CellPainter
                     AddRect(frame, rowItem.Item, item, row, clip);
                     break;
                 case CellItemKind.Glyph:
-                    AddGlyph(rowItem.Item, item, clip);
+                    AddGlyph(rowItem.Item, item, clip, target);
                     break;
                 case CellItemKind.Shape:
                     AddShape(frame, rowItem.Item, item, row, clip);
@@ -173,9 +175,9 @@ internal sealed partial class CellPainter
         var (start, count, last) = (0, 0, default(Vector4));
         for (var column = 0; column < columnCount; column++)
         {
-            var isOneColor = hasLayers && _flags[column] != CellFlags.None
-                ? DrawCellWithLayers(frame, column, row, target, out var color)
-                : DrawCell(frame, column, row, target, out color);
+            var isOneColor = _grounds.UnsafeGetRefAt(column) != TextGround.NoText
+                ? TryGetGround(frame, column, target, out var color)
+                : HasLayers(column) ? DrawCellWithLayers(frame, column, row, target, out color) : DrawCell(frame, column, row, target, out color);
             if (isOneColor && count > 0 && column == start + count && color == last)
             {
                 count++;
@@ -194,7 +196,11 @@ internal sealed partial class CellPainter
         {
             target.Fill(firstColumn + start, row, count, last);
         }
-        DrawTextCells(frame, row, target);
+        if (_topGlyphs.Count > 0)
+        {
+            DrawTopGlyphs(frame, row, target);
+            _mostEntries = Math.Max(_mostEntries, _entries.Count);
+        }
     }
 
     // The columns count from the first one that is drawn, here and in all lists. What the clip shows of the cells is empty if it hides nothing.
@@ -287,12 +293,21 @@ internal sealed partial class CellPainter
     }
 
     // An image has no edges that a clip can cut. Another item is there for the cells where one does.
-    private void AddGlyph(int index, in CellItem item, ReadOnlySpan<CellPart> clip)
+    private void AddGlyph(int index, in CellItem item, ReadOnlySpan<CellPart> clip, in CellTarget target)
     {
         var (first, end) = GetColumns(item.Pixels);
+        var hasOneColor = item.Paint == 0 && target.HasPixelsOfFourBytes;
         for (var column = first; column < end; column++)
         {
-            if (clip.IsEmpty || clip[column] == CellPart.All)
+            if (!clip.IsEmpty && clip[column] != CellPart.All)
+            {
+                continue;
+            }
+            if (hasOneColor && IsTop(column))
+            {
+                AddTopGlyph(index, column);
+            }
+            else
             {
                 Add(column, index, tile: 0, closes: false, clip: default);
             }
@@ -353,19 +368,36 @@ internal sealed partial class CellPainter
     private (int First, int End) GetColumns(Rect32 pixels)
         => (Math.Max((pixels.Left >> TileShift) - _firstColumn, 0), Math.Min(((pixels.Right + TileSize - 1) >> TileShift) - _firstColumn, _columnCount));
 
-    // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once. If small glyphs are over
-    // this color, they come later.
+    private bool HasLayers(int column) => _hasLayers && _flags.UnsafeGetRefAt(column) != CellFlags.None;
+
+    // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once.
     private bool DrawCell(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
     {
-        color = target.Background.GetValueOrDefault();
         var hasBackground = target.Background is not null;
-        var isOpaque = _hiddenFrom[column] == 0 || color.W >= 1;
-        var i = _first[column];
-        if (i < 0 && !hasBackground)
+        var i = GetColor(frame, column, target, out color, out var isOpaque);
+        if (_first[column] < 0 && !hasBackground)
         {
             return false;
         }
+        if (i < 0 && (isOpaque || hasBackground))
+        {
+            color.W = isOpaque ? 1 : color.W; // Not almost 1
+            return true;
+        }
+        if (!isOpaque || !TryDrawLines(frame, column, row, target, i, color))
+        {
+            DrawPixels(frame, column, row, target, i, color, isOpaque);
+        }
+        return false;
+    }
 
+    // Gets the color of a cell below its first entry that has pixels of its own. Returns this one, or -1 if there is none.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int GetColor(CellFrame frame, int column, in CellTarget target, out Vector4 color, out bool isOpaque)
+    {
+        color = target.Background.GetValueOrDefault();
+        isOpaque = _hiddenFrom[column] == 0 || color.W >= 1;
+        var i = _first[column];
         for (; i >= 0; i = _entries[i].Next)
         {
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
@@ -380,24 +412,11 @@ internal sealed partial class CellPainter
             }
             color = item.IsOpaque ? item.Color : color * (1 - item.Color.W) + item.Color;
         }
-        if (i < 0 && (isOpaque || hasBackground))
-        {
-            color.W = isOpaque ? 1 : color.W; // Not almost 1
-            return true;
-        }
-        if (isOpaque && target.HasPixelsOfFourBytes && i >= 0 && TryAddTextCell(frame, column, target, i, color with { W = 1 }))
-        {
-            color.W = 1;
-            return true;
-        }
-        if (!isOpaque || !TryDrawLines(frame, column, row, target, i, color))
-        {
-            DrawPixels(frame, column, row, target, i, color, isOpaque);
-        }
-        return false;
+        return i;
     }
 
-    // Draws some items over one color, and writes the cell.
+    // Draws some items over one color, and writes the cell. As a part of a caller, it is slower with the profile of the JIT.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void DrawPixels(CellFrame frame, int column, int row, in CellTarget target, int i, Vector4 color, bool isOpaque)
     {
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
@@ -584,22 +603,22 @@ internal sealed partial class CellPainter
         => new(Math.Max(pixels.Left - left, 0), Math.Max(pixels.Top - top, 0), Math.Min(pixels.Right - left, TileSize) - 1, Math.Min(pixels.Bottom - top, TileSize) - 1);
 
     // What an item does in a cell. The next one is drawn over it.
-    private readonly struct Entry(int next, int item, int tile, bool isCut)
+    private struct Entry(int next, int item, int tile, bool isCut)
     {
         // The lowest bit says whether it is cut.
         private readonly uint _item = (uint)item << 1 | (isCut ? 1u : 0);
 
-        public readonly int Next = next;
+        public int Next = next;
 
         /// <summary>The index of the tile in the result of the item, 0 if it has no tiles, or <see cref="WholeCell"/>.</summary>
         public readonly int Tile = tile;
 
-        public int Item => (int)(_item >> 1);
+        public readonly int Item => (int)(_item >> 1);
 
         /// <summary>Whether the clip of the item shows only some of the cell.</summary>
-        public bool IsCut => (_item & 1) != 0;
+        public readonly bool IsCut => (_item & 1) != 0;
 
         /// <summary>Whether the whole cell gets the color of the item.</summary>
-        public bool IsWhole => Tile == WholeCell && !IsCut;
+        public readonly bool IsWhole => Tile == WholeCell && !IsCut;
     }
 }
