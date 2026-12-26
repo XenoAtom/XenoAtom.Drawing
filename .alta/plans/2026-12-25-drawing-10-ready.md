@@ -72,7 +72,7 @@ The very first start of a newly built program took 2.5 to 3 s, twice, and every 
 
 ## Partial redraws
 
-- [x] A pixel gets the same number when its coverage comes from edges as when it comes from the atlas. Before, the second frame of a picture could differ from the first by one step. A GPU can still round differently in the two shaders: on Lavapipe, 1 to 12 pixels of 7 million do. So a test compares frames whose tiles all come from the atlas, or it accepts both.
+- [x] A pixel gets the same number when its coverage comes from the edges of its tile, from its bytes or from the atlas. All three go through `GetCoverageOfByte`: a whole number times a constant, for which Vulkan wants the nearest float. Before, a division, `unpackUnorm4x8` and the texture gave the same step of 255 with another last bit. On Lavapipe, this was so for 32 to 49 % of the pixels on edges, and 2 of 5.3 million pixels then rounded to another step of 8 bits. The RX 7600 XT had such a pixel in a part of a frame. With the function, no bit differs on Lavapipe in seven formats, 32-bit floats included, and the tests compare all pixels exactly.
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [x] `RenderOptions.Area` in the renderer for Vulkan.
@@ -137,6 +137,9 @@ The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with
 | The column *XenoAtom, sRGB numbers* | On the RTX 4070, the least for such a target takes about as long as one color of Skia. Then ours, times this least, says what our shader costs |
 | The small GPU in the processor, with `--adapter 1` | Nothing is known yet. It shows best what our shaders cost on weak hardware |
 | `Small groups` and `Blurred window` | They take as long as before. All textures of layers with the same size share one depth now, so the GPU cannot draw two of them at the same time any more. On the Mac the difference was below 1 % in both directions, also with five layers as large as the target beside each other |
+| `Area_IsAsInACompleteFrame` (text and pictures, `R8_G8_B8_A8_UNorm`) failed on the RX 7600 XT, by one step in one pixel | It passes, and so do `TilesOfTheAtlas_HaveTheCoverageOfTheirEdges` and the same test for glyphs, which want the same bits. If one of these two fails, its message says by how much: then the two shaders add up the edges differently, which Lavapipe and the Mac do not |
+| `Render_DrawsThePixelsOfABitmap` and `RenderToBitmap_IsTheBitmapOfTheCpu` failed on the RTX 4070, by two steps | They pass, and write how far the alpha of the target is off. This is measured, and only this much more is allowed: the 150 in the place of 148 and the 65 in the place of 63 of the first run are inside. The Mac with an alpha of 8 bits in the shader also differs by two steps, but in another pixel. So the alpha is the likely reason, and no more. If they still fail, the reason is another one |
+| `ManyLayersThatAreAlmostTransparent` (254) and `TargetsWithFewBits_HaveAPatternAgainstBands` (10 bits) failed on both AMD GPUs | They pass, and write what the target makes of each number. The first test draws one layer over all 256 numbers, and wants the result of 32 layers that follows from them. In the second one, the slow gradients for 10 bits are now as slow as the ones for 8 bits, in steps of the target |
 | What other programs used of the GPU | The file names them. The CI has shown that the counters of Windows are there, but it has no GPU, so no numbers were seen yet |
 
 ## The paints in the shader
@@ -331,6 +334,23 @@ For gradients the reason is our pattern against bands, and this is accepted. Two
 - **x64 is not measured.**
 
 Since the tolerance is 0.1 pixels, a frame of `Icons` where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
+
+## The tiles after the profile on x64
+
+A profile on the AMD Ryzen 9 9950X shows where the processor waits while it prepares frames for the GPU. It is in the branch `windows-results`: `doc/benchmarks/results/notes.md`, "The work of the processor for the GPU". These changes came out of it. The numbers are instructions and cycles on an Apple M4 Pro with NativeAOT, each against the code before the change. Each is calculated from the medians of three runs:
+
+| Change | Where it helps most |
+| :--- | :--- |
+| Runs of text that share a place no longer push each other out (`be38e794`) | `Page` scrolled: -57 % and -57 %, `Editor` scrolled: -9 % and -14 % |
+| `GpuInstance.CreateTile` is always inlined (`f8730d7e`) | `Map` with new shapes: -1.5 % instructions, and 5 to 7 % less time on x64 |
+| One number for each run of large glyphs (`8f7aed9c`) | `Page` turned: -34 % and -48 %, `Editor` turned: -22 % and -35 % |
+| Each key knows the next one, and the dictionary only has hash codes (`998ca03d`) | `Icons` scrolled: -13 % and -34 %, `Map` scrolled: -7.5 % and -22 % |
+| Random keys for the images of glyphs (`ef6d4993`) | `Page` with new images: -1.1 % instructions |
+
+- **The gain of the first change is different in each process.** Hash codes decide which runs share a place, and with NativeAOT they are random. In the three runs, `Page` needed 43 to 61 % fewer instructions, and `Editor` 6 to 15 %. After the change, the number is the same in each process.
+- **The table that knows the next key has a price** when nothing comes back: up to 0.4 % more instructions, and 5.8 % in `Page` if the atlas has no room. With the JIT, in a single run, these were 0.9 % and 6.7 %.
+- **Only the second change is measured on x64.** The others wait for the next run there.
+- **The 36 % for `AddGlyph` in `Page` are not those of a real zoom.** That program drew each frame with another scale, and probably never started the atlas again as the renderer does. Without this rule, the atlas is full here too. Then each glyph is made of tiles, `AddGlyph` takes 27 %, and a frame needs 50.6 million instructions. With the rule it needs 14.5 million, and `AddGlyph` takes less than 1.2 %.
 
 ## Not in this plan
 

@@ -33,5 +33,5 @@ void main()
     float coverage = (tile.Size & FlagCoverage) != 0
         ? GetCoverageOfBytes(tile.First, pixel)
         : GetCoverageOfEdges(tile.Data, tile.First, Box(vec2(pixel), vec2(1), vec2(1)));
-    imageStore(Atlas, ivec2(uvec2(tile.Place & 0xFFFFu, tile.Place >> 16) + pixel), vec4(RoundTo8Bits(coverage)));
+    imageStore(Atlas, ivec2(uvec2(tile.Place & 0xFFFFu, tile.Place >> 16) + pixel), vec4(RoundCoverage(coverage)));
 }

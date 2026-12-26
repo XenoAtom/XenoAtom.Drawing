@@ -194,6 +194,8 @@ internal static class SceneStudy
     {
         int[] helperCounts = [0, 1, 3, 5, 7, 9, 11];
         Console.WriteLine();
+        Console.WriteLine("Small glyphs are images, as in the renderer. Results from before the end of December 2026 made tiles of each glyph, so their scenes with text cannot be compared with these.");
+        Console.WriteLine();
         Console.WriteLine($"| Time of a frame in ms, with this many threads | {string.Join(" | ", helperCounts.Select(count => count + 1))} | nothing changed |");
         Console.WriteLine($"|---|{string.Concat(helperCounts.Select(_ => "--:|"))}--:|");
         foreach (var scene in Scene.CreateAll())
@@ -208,6 +210,7 @@ internal static class SceneStudy
             {
                 const int frames = 200;
                 var cache = new TileCache(new(TileBuilder.MaxEdgesPerTile, helperCount, TileBatch.DefaultCostPerHelper));
+                cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
                 var builder = new FrameBuilder(cache);
                 var times = new double[frames];
                 for (var i = 0; i < frames; i++)
@@ -217,8 +220,13 @@ internal static class SceneStudy
                     {
                         cache.Compact(int.MaxValue);
                     }
+                    if (cache.NeedsNewAtlas(AtlasStore.DefaultMinCapacity, out var capacity))
+                    {
+                        cache.ResetAtlas(capacity);
+                    }
                     builder.Build(canvas.Recorder.Content, isChanged ? Matrix3x2F64.CreateScale(0.95 + i * 0.0002) : Matrix3x2F64.Identity, new(0, 0, Scene.Width, Scene.Height), hasDepth: true);
                     cache.OnUploaded();
+                    cache.OnAtlasWritten();
                     times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 }
                 Array.Sort(times);

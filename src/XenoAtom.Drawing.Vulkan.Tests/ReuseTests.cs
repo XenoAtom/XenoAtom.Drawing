@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
@@ -148,33 +149,60 @@ public sealed class ReuseTests
 
     [TestMethod]
     public void TilesOfTheAtlas_HaveTheCoverageOfTheirEdges()
+        => CheckFirstFrames(s_paths.Length, static (recorder, i) =>
+        {
+            recorder.Fill(s_paths[i], i % 2 == 0 ? FillRule.NonZero : FillRule.EvenOdd, Colors.White, Matrix3x2F64.CreateTranslation(i * 0.13, i * 0.07));
+            return default;
+        });
+
+    [TestMethod]
+    public void GlyphsOfTheAtlas_HaveTheCoverageOfTheirEdges()
     {
-        // The first frame computes the coverage, the second one keeps it, and the third one reads it.
+        // Glyphs that are turned or large have tiles, also where a small one would be an image.
+        (double Size, double Angle)[] glyphs = [(13, 0.5), (24, 1.2), (40, 0.5), (40, -0.3), (90, 0), (90, 0.2)];
+        CheckFirstFrames(glyphs.Length * 2, (recorder, i) =>
+        {
+            var (size, angle) = glyphs[i / 2];
+            var run = GlyphRenderingTests.Turn(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "HaS&", size), _ => angle);
+            recorder.DrawGlyphs(run, Colors.White, Matrix3x2F64.CreateTranslation(20 + i * 0.13, 70 + i * 0.07));
+            return i % 2 == 0 ? new() { TextWeightCorrection = 0 } : new();
+        });
+    }
+
+    // The first frame computes the coverage, the second one keeps it, and the third one reads it.
+    private static void CheckFirstFrames(int count, Func<PictureRecorder, int, RenderOptions> draw)
+    {
         using var target = new GpuTarget(Width, Height);
-        var (edgeCount, differenceCount) = (0, 0);
-        for (var i = 0; i < s_paths.Length; i++)
+        var (edgeCount, differenceCount, largest, text) = (0, 0, 0f, "");
+        for (var i = 0; i < count; i++)
         {
             using var rented = RendererPool.Rent(out var renderer);
             var recorder = new PictureRecorder();
-            var fillRule = i % 2 == 0 ? FillRule.NonZero : FillRule.EvenOdd;
-            recorder.Fill(s_paths[i], fillRule, Colors.White, Matrix3x2F64.CreateTranslation(i * 0.13, i * 0.07));
-            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var options = draw(recorder, i);
+            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
             Assert.AreEqual(0, renderer.AtlasCount);
             for (var frame = 0; frame < 2; frame++)
             {
-                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
                 Assert.AreNotEqual(0, renderer.AtlasCount);
                 for (var j = 0; j < pixels.Length; j++)
                 {
-                    Assert.AreEqual(expected[j].X, pixels[j].X, 1.01 / 255, $"Path {i}, frame {frame}, pixel {j % Width}, {j / Width}");
                     edgeCount += expected[j].X is > 0 and < 1 ? 1 : 0;
-                    differenceCount += Math.Abs(expected[j].X - pixels[j].X) > 1e-5 ? 1 : 0;
+                    if (expected[j].X != pixels[j].X)
+                    {
+                        differenceCount++;
+                        if (Math.Abs(expected[j].X - pixels[j].X) is var difference && difference > largest)
+                        {
+                            (largest, text) = (difference, string.Create(CultureInfo.InvariantCulture, $"picture {i}, frame {frame}, pixel {j % Width}, {j / Width} is {pixels[j].X:G9} and not {expected[j].X:G9}"));
+                        }
+                    }
                 }
             }
         }
 
-        // Two shaders can round their sums differently, which only matters for a coverage in the middle between two steps.
-        Assert.IsLessThanOrEqualTo(edgeCount / 1000, differenceCount);
+        // Not even the last bit differs, because it can decide how a color is rounded. Then a part of a frame would not have the pixels of the whole one.
+        Assert.IsGreaterThan(1000, edgeCount);
+        Assert.AreEqual(0, differenceCount, string.Create(CultureInfo.InvariantCulture, $"{differenceCount} of {edgeCount} pixels on edges differ, by up to {largest * 255:G3} steps of 255: {text}"));
     }
 
     [TestMethod]

@@ -70,14 +70,12 @@ public sealed class BlendingTests
     public void ManyLayersThatAreAlmostTransparent()
     {
         // The example of the docs: 32 black layers with an opacity of 1/255 over white.
+        CheckDirect(255, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, default);
+        CheckDirect(223, PixelFormat.R8_G8_B8_A8_UNorm, s_encoded);
+
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(1, 1, 1));
-        for (var i = 0; i < 32; i++)
-        {
-            recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0, 1f / 255));
-        }
-        Assert.AreEqual(255, Draw(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, default));
-        Assert.AreEqual(223, Draw(PixelFormat.R8_G8_B8_A8_UNorm, s_encoded));
+        AddLayers(recorder, 32);
 
         // The exact numbers are 241.3 and 224.9, and a float with 16 bits rounds a little too.
         Assert.IsInRange(240, 242, Draw(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, s_precise));
@@ -86,11 +84,53 @@ public sealed class BlendingTests
         Assert.IsInRange(223, 226, Draw(PixelFormat.R8_G8_B8_A8_UNorm, s_encoded with { IsPrecise = true }));
         Assert.AreEqual(241, Draw(PixelFormat.R32_G32_B32_A32_Float, default));
 
-        int Draw(PixelFormat format, RenderOptions options)
+        int Draw(PixelFormat format, RenderOptions options) => DrawNumbers(recorder, format, options)[0];
+
+        // A target with 8 bits rounds after each layer, and a device can take either of the two numbers around the exact one. An RX 7600 XT makes 254 of
+        // 254.56. So the first picture has one layer over each number, and says what 32 of them must give on this device.
+        static void CheckDirect(int withNearestNumbers, PixelFormat format, RenderOptions options)
+        {
+            var (one, many) = (new PictureRecorder(), new PictureRecorder());
+            for (var number = 0; number < 256; number++)
+            {
+                one.FillRect(RectF64.FromSize(number % Width, number / Width, 1, 1), Color.FromSrgb((byte)number, (byte)number, (byte)number));
+            }
+            AddLayers(one, 1);
+            many.FillRect(new(0, 0, Width, Height), Color.FromLinear(1, 1, 1));
+            AddLayers(many, 32);
+
+            var (next, others, largest, expected) = (DrawNumbers(one, format, options), 0, 0.0, 255);
+            for (var number = 0; number < 256; number++)
+            {
+                const double rest = 254 / 255.0;
+                var exact = options.BlendSpace == BlendSpace.EncodedSrgb ? number * rest : ExactImage.Encode(ExactImage.Decode(number / 255.0) * rest) * 255;
+                var error = Math.Abs(next[number] - exact);
+                Assert.IsLessThan(1, error, $"{format}: {next[number]} and not {exact} after {number}");
+                others += error > 0.501 ? 1 : 0;
+                largest = Math.Max(largest, error);
+            }
+            for (var i = 0; i < 32; i++)
+            {
+                expected = next[expected];
+            }
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{format}: {others} of 256 numbers are not the nearest one. The largest error is {largest:0.000} of a step, and must be below 1. 32 layers over white give {expected}"));
+            Assert.IsTrue(others != 0 || expected == withNearestNumbers);
+            Assert.AreEqual(expected, DrawNumbers(many, format, options)[0]);
+        }
+
+        static void AddLayers(PictureRecorder recorder, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0, 1f / 255));
+            }
+        }
+
+        static int[] DrawNumbers(PictureRecorder recorder, PixelFormat format, RenderOptions options)
         {
             using var target = new GpuTarget(Width, Height, format: format);
             using var rented = RendererPool.Rent(out var renderer);
-            return (int)Math.Round(BlendingTests.Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options))[0].X * 255);
+            return [.. BlendingTests.Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options)).Select(static pixel => (int)Math.Round(pixel.X * 255))];
         }
     }
 
@@ -107,12 +147,10 @@ public sealed class BlendingTests
         using var rentedFloatRenderer = RendererPool.Rent(out var floatRenderer);
 
         // The limits below have room for a device that mixes with the alpha of the shader, or with the nearest one of 16 bits. This is what another
-        // device adds. A number with 8 bits only shows it up to its own step, which is this much light in dark colors.
-        const double step = 1 / 12.92 / 255;
-        var directAlpha = MeasureAlphaError(PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        // device adds.
+        var directError = GetLightError(PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
         var workingAlpha = MeasureAlphaError(PixelFormat.R16_G16_B16_A16_Float);
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The largest error of an alpha: {directAlpha:F6} with 8 bits, and {workingAlpha:F6} with 16"));
-        Assert.IsLessThan(1.0 / 255 + step, directAlpha);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The largest error of an alpha with 16 bits: {workingAlpha:F6}"));
         Assert.IsLessThan(1.0 / 2048 + 1e-6, workingAlpha);
         var random = new RandomNumbers(1);
         for (var i = 0; i < 10; i++)
@@ -136,7 +174,7 @@ public sealed class BlendingTests
                 var error = (isDirect ? 4 : 1.1) / 255;
 
                 // A wrong alpha only shows in dark light: it is far less than a step of the numbers of sRGB in light colors, or when they are mixed.
-                var lightError = blendSpace == BlendSpace.Linear ? Math.Max(0, isDirect ? directAlpha - step : workingAlpha - 1.0 / 4096) : 0;
+                var lightError = blendSpace == BlendSpace.Linear ? isDirect ? directError : Math.Max(0, workingAlpha - 1.0 / 4096) : 0;
                 for (var j = 0; j < pixels.Length; j++)
                 {
                     var difference = Math.Max(GetDifference(pixels[j].X, expected[j].X), Math.Max(GetDifference(pixels[j].Y, expected[j].Y), GetDifference(pixels[j].Z, expected[j].Z)));
@@ -298,6 +336,20 @@ public sealed class BlendingTests
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, twoTargets, new PictureRecorder(), default));
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, integerTarget, new PictureRecorder(), default));
         commands.End();
+    }
+
+    /// <summary>
+    /// Gets how much light a mixed color can be off in a target with 8 bits of sRGB, because the device rounds the alpha. It is 0 if the device mixes with the
+    /// alpha of the shader.
+    /// </summary>
+    internal static double GetLightError(PixelFormat format)
+    {
+        // A number with 8 bits only shows the error up to its own step, which is this much light in dark colors.
+        const double step = 1 / 12.92 / 255;
+        var error = MeasureAlphaError(format);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The largest error of an alpha with 8 bits: {error:F6}, and it must be below {1.0 / 255 + step:F6}"));
+        Assert.IsLessThan(1.0 / 255 + step, error);
+        return Math.Max(0, error - step);
     }
 
     // Black over white leaves 1 - alpha of the light. How far this is off is the error of the alpha: a device brings it to the precision of the
