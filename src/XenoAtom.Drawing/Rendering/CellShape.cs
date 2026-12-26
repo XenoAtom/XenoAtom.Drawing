@@ -188,6 +188,7 @@ internal readonly partial struct CellShape
     /// Most cells touch one side or one corner of a shape. What the others would give is known, and left out. This never changes a bit: a pixel
     /// has the same coverage in each box.
     /// </remarks>
+    [SkipLocalsInit] // Nearly 3 KB
     [MethodImpl(MethodImplOptions.NoInlining)] // In a caller, the JIT with its profile has no room left for the small methods of the loop, and calls them
     public void Compute(int left, int top, TileBox box, Span<float> coverage)
     {

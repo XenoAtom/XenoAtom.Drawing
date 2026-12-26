@@ -101,7 +101,13 @@ internal sealed class TileBatch : SharedWork
     /// <param name="view">The pixels that somebody sees.</param>
     /// <returns>The index of its result.</returns>
     public int Add(GeometryPath path, FillRule fillRule, in Stroke? stroke, in Matrix3x2F64 matrix, Rect32 view)
-        => Add(new() { Path = path, FillRule = fillRule, Stroke = stroke, Matrix = matrix, View = view }, path.Points.Length);
+    {
+        ref var job = ref AddJob(matrix, view, path.Points.Length, stroke.HasValue);
+        job.Path = path;
+        job.FillRule = fillRule;
+        job.Stroke = stroke;
+        return _jobs.Count - 1;
+    }
 
     /// <summary>Adds a shape of a picture that is not a path.</summary>
     /// <param name="content">The picture. Nobody reads it any more after this call.</param>
@@ -118,7 +124,13 @@ internal sealed class TileBatch : SharedWork
             Line = isLine ? content.GetLine(command.Shape) : default,
             Rect = isLine ? default : content.GetRoundedRect(command.Kind, command.Shape),
         });
-        return Add(new() { Shape = _shapes.Count - 1, Stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke), Matrix = matrix, View = view }, 8);
+        ref var job = ref AddJob(matrix, view, 8, command.Stroke != 0);
+        job.Shape = _shapes.Count - 1;
+        if (command.Stroke != 0)
+        {
+            job.Stroke = content.GetStroke(command.Stroke);
+        }
+        return _jobs.Count - 1;
     }
 
     /// <summary>Adds the outline of a glyph.</summary>
@@ -129,9 +141,14 @@ internal sealed class TileBatch : SharedWork
     /// <param name="isFitted">Whether <see cref="GlyphFit"/> changes the outline. The matrix has the size of the font, and turns nothing.</param>
     /// <returns>The index of its result.</returns>
     public int Add(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, Rect32 view, bool isFitted = false)
-        => Add(new() { Glyphs = source, Glyph = glyph, IsFitted = isFitted, Matrix = matrix, View = view }, 40);
+    {
+        ref var job = ref AddJob(matrix, view, 40, hasStroke: false);
+        (job.Glyphs, job.Glyph, job.IsFitted) = (source, glyph, isFitted);
+        return _jobs.Count - 1;
+    }
 
-    private int Add(in Job job, int pointCount)
+    // The caller writes the rest into the job in its place. A copy of so many small parts waits for all of them.
+    private ref Job AddJob(in Matrix3x2F64 matrix, Rect32 view, int pointCount, bool hasStroke)
     {
         if (_chunks.Count == 0 || _costOfChunk >= CostPerChunk)
         {
@@ -140,11 +157,16 @@ internal sealed class TileBatch : SharedWork
         }
 
         // A stroke has two sides with curves of their own. Each border of a tile that an outline crosses gives another edge.
-        var cost = 20 + (job.Stroke.HasValue ? 8L : 2) * pointCount + ((long)job.View.Width + job.View.Height) / 8;
+        var cost = 20 + (hasStroke ? 8L : 2) * pointCount + ((long)view.Width + view.Height) / 8;
         _cost += cost;
         _costOfChunk += cost;
-        _jobs.Add(job);
-        return _jobs.Count - 1;
+        var index = _jobs.Count;
+        _jobs.UnsafeSetCount(index + 1);
+        ref var job = ref _jobs.UnsafeGetRefAt(index);
+        job = default;
+        job.Matrix = matrix;
+        job.View = view;
+        return ref job;
     }
 
     /// <summary>Makes the tiles of all shapes, and returns when they are done.</summary>

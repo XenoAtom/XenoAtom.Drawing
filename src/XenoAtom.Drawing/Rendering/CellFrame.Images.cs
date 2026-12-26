@@ -103,35 +103,6 @@ internal sealed partial class CellFrame
         }
     }
 
-    /// <summary>Gets the pixels of an opaque image that is drawn at its own size on whole pixels, so that nothing has to be computed for it.</summary>
-    /// <param name="item">What is drawn.</param>
-    /// <param name="image">The pixels of the image.</param>
-    /// <param name="part">The ones that can be read.</param>
-    /// <param name="way">How far they are from the pixels of the target.</param>
-    /// <returns><c>false</c> if the item shows something else.</returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public bool TryGetCopy(in CellItem item, out ImagePixels image, out Rect32 part, out Point32 way)
-    {
-        (image, part, way) = (default, default, default);
-        if (item.Paint == 0 || !item.IsOpaque)
-        {
-            return false;
-        }
-        ref readonly var paint = ref _paints.Paints[item.Paint - 1];
-        if ((GpuPaintKind)(paint.Flags & 0xFF) != GpuPaintKind.Image)
-        {
-            return false;
-        }
-        ref readonly var pixels = ref Unsafe.As<GpuPaint, GpuImage>(ref Unsafe.AsRef(in paint));
-        if (!pixels.TryGetCopy(out way))
-        {
-            return false;
-        }
-        image = _images[(int)pixels.Texture].GetLevel((int)pixels.Level);
-        part = GpuImage.UnpackRect(pixels.First, pixels.End);
-        return true;
-    }
-
     // Returns the index of the first paint of a command that has a source.
     private int AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {

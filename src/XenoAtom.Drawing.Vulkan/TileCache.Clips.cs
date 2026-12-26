@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
@@ -38,6 +39,7 @@ internal sealed partial class TileCache
     /// <param name="fillRule">What is inside.</param>
     /// <param name="placement">Where it is.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [SkipLocalsInit]
     public int GetClipTiles(GeometryPath path, FillRule fillRule, in TilePlacement placement)
     {
         var index = Find(ref _paths, new(path, fillRule, null, placement, isClip: true), placement, out var isNew);
@@ -56,6 +58,7 @@ internal sealed partial class TileCache
     /// <param name="command">A command that would fill it.</param>
     /// <param name="placement">Where it is.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [SkipLocalsInit]
     public int GetClipTiles(in PictureContent content, in PictureCommand command, in TilePlacement placement)
     {
         var index = Find(ref _shapes, new(content, command, new(null, FillRule.NonZero, null, placement, isClip: true)), placement, out var isNew);

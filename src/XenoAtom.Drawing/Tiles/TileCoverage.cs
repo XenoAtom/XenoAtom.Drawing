@@ -2,8 +2,10 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing;
 
@@ -25,14 +27,10 @@ internal static class TileCoverage
     public const int EdgesPerTile = TileBuilder.TileSize * TileBuilder.TileSize / 8;
 
     /// <summary>The number of samples in a pixel. Each one has a row and a column of its own.</summary>
-    public const int SampleCount = 1 << SampleShift;
+    public const int SampleCount = 16;
 
-    private const int SampleShift = 4;
     private const int TileSize = TileBuilder.TileSize;
     private const int Stride = TileSize + 1;
-
-    // The distance between two samples, in the units of an edge.
-    private const int SampleUnits = TileBuilder.UnitsPerPixel / SampleCount;
 
     /// <summary>
     /// The column of the sample in each row of a pixel. Among the permutations of 16 numbers, a search found this one: for a straight edge at
@@ -75,38 +73,45 @@ internal static class TileCoverage
 
         // The same for the winding number at each sample.
         var hasSamples = (flags & TileFlags.MayOverlap) != 0;
-        Span<int> samples = hasSamples ? stackalloc int[TileSize * SampleCount * Stride] : [];
+        Span<int> samples = hasSamples ? stackalloc int[TileSize * SampledEdge.RowLength] : [];
+        ref var firstSample = ref MemoryMarshal.GetReference(samples);
         if (hasSamples)
         {
             samples.Clear();
-            foreach (var edge in edges)
+            foreach (ref readonly var edge in edges)
             {
-                AddSamples(edge, samples);
+                SampledEdge.AddTo(ref firstSample, edge, 0, TileSize);
             }
         }
 
-        Span<int> windings = stackalloc int[SampleCount];
+        var bits = Vector128.Create(fillRule == FillRule.EvenOdd ? 1 : -1);
         for (var y = 0; y < TileSize; y++)
         {
             var area = (float)winding;
-            windings.Fill(winding);
+            Vector128<int> windings0 = Vector128.Create(winding), windings1 = windings0, windings2 = windings0, windings3 = windings0;
             for (var x = 0; x < TileSize; x++)
             {
                 area += areas[y * Stride + x];
                 var value = GetInside(area, fillRule);
                 if (hasSamples)
                 {
-                    var (min, max, count) = (int.MaxValue, int.MinValue, 0);
-                    for (var i = 0; i < SampleCount; i++)
+                    ref var changes = ref Unsafe.Add(ref firstSample, (y * Stride + x) * SampleCount);
+                    windings0 += Vector128.LoadUnsafe(ref changes);
+                    windings1 += Vector128.LoadUnsafe(ref changes, 4);
+                    windings2 += Vector128.LoadUnsafe(ref changes, 8);
+                    windings3 += Vector128.LoadUnsafe(ref changes, 12);
+                    if (inside[y * Stride + x].MayOverlap)
                     {
-                        var sample = windings[i] += samples[(y * SampleCount + i) * Stride + x];
-                        min = Math.Min(min, sample);
-                        max = Math.Max(max, sample);
-                        count += (fillRule == FillRule.EvenOdd ? (sample & 1) != 0 : sample != 0) ? 1 : 0;
-                    }
-                    if (inside[y * Stride + x].MayOverlap && NeedsSamples(area, min, max))
-                    {
-                        value = count * (1f / SampleCount);
+                        var smallest = Vector128.Min(Vector128.Min(windings0, windings1), Vector128.Min(windings2, windings3));
+                        var largest = Vector128.Max(Vector128.Max(windings0, windings1), Vector128.Max(windings2, windings3));
+                        int min = Math.Min(Math.Min(smallest[0], smallest[1]), Math.Min(smallest[2], smallest[3])), max = Math.Max(Math.Max(largest[0], largest[1]), Math.Max(largest[2], largest[3]));
+                        if (NeedsSamples(area, min, max))
+                        {
+                            var isOutside = Vector128.Narrow(
+                                Vector128.Narrow(Vector128.Equals(windings0 & bits, Vector128<int>.Zero), Vector128.Equals(windings1 & bits, Vector128<int>.Zero)),
+                                Vector128.Narrow(Vector128.Equals(windings2 & bits, Vector128<int>.Zero), Vector128.Equals(windings3 & bits, Vector128<int>.Zero)));
+                            value = (SampleCount - BitOperations.PopCount(isOutside.ExtractMostSignificantBits())) * (1f / SampleCount);
+                        }
                     }
                 }
                 coverage[y * TileSize + x] = (byte)(value * 255 + 0.5f);
@@ -195,30 +200,6 @@ internal static class TileCoverage
         }
         float first = Math.Clamp(left, 0, 1), last = Math.Clamp(right, 0, 1);
         return (Math.Min(right, 0) - Math.Min(left, 0) + (last - first) * (1 - 0.5f * (first + last))) / width;
-    }
-
-    private static void AddSamples(TileEdge edge, Span<int> samples)
-    {
-        int x0 = edge.X0, y0 = edge.Y0, x1 = edge.X1, y1 = edge.Y1, sign = 1;
-        if (y0 == y1)
-        {
-            return;
-        }
-        if (y0 > y1)
-        {
-            (x0, y0, x1, y1, sign) = (x1, y1, x0, y0, -1);
-        }
-
-        // An edge has its upper end, and not its lower one. The samples are in the middle of their row.
-        const int half = SampleUnits / 2;
-        var slope = (float)(x1 - x0) / (y1 - y0);
-        var end = (y1 - half + SampleUnits - 1) / SampleUnits;
-        for (var row = (y0 - half + SampleUnits - 1) / SampleUnits; row < end; row++)
-        {
-            var x = x0 + (row * SampleUnits + half - y0) * slope;
-            var first = (x - (SampleColumns[row & (SampleCount - 1)] * SampleUnits + half)) * (1f / TileBuilder.UnitsPerPixel);
-            samples[row * Stride + (int)MathF.Ceiling(Math.Clamp(first, 0, TileSize))] += sign;
-        }
     }
 
     // The edges that go through the inside of a pixel, in their order.

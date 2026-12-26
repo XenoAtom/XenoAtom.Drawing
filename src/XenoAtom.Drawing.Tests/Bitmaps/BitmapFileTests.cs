@@ -50,6 +50,42 @@ public sealed class BitmapFileTests
     }
 
     [TestMethod]
+    public void TheFormatOfAFile_KeepsItsColors()
+    {
+        var (rec2020, pq, unknown) = (ColorProfile.FromCicp(9, 1), ColorProfile.FromCicp(1, 16), ColorProfile.FromCicp(2, 2));
+        Check(BitmapFormat.Rgba8Srgb, ColorProfile.Srgb);
+        Check(BitmapFormat.Rgba8Srgb, ColorProfile.FromCicp(6, 6), hasAlpha: true);
+        Check(BitmapFormat.Rgba8Srgb, unknown);
+        Check(BitmapFormat.Rgba8DisplayP3, ColorProfile.DisplayP3);
+        Check(BitmapFormat.Rgba8DisplayP3, ColorProfile.DisplayP3, hasAlpha: true);
+        Check(BitmapFormat.RgbaF16Linear, rec2020);
+        Check(BitmapFormat.RgbaF16Linear, pq);
+        Check(BitmapFormat.RgbaF16Linear, ColorProfile.Srgb, bits: 16);
+        Check(BitmapFormat.RgbaF16Linear, ColorProfile.DisplayP3, bits: 16);
+
+        // Gray has no primaries.
+        Check(BitmapFormat.Gray8Srgb, ColorProfile.Srgb, isGray: true);
+        Check(BitmapFormat.Gray8Srgb, rec2020, isGray: true);
+        Check(BitmapFormat.Rgba8Srgb, ColorProfile.DisplayP3, isGray: true, hasAlpha: true);
+        Check(BitmapFormat.RgbaF16Linear, pq, isGray: true);
+        Check(BitmapFormat.RgbaF16Linear, ColorProfile.Srgb, isGray: true, bits: 16);
+
+        // A file whose format has all of its pixels
+        foreach (var format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Rgba8DisplayP3, BitmapFormat.Gray8Srgb })
+        {
+            var bitmap = TestImages.CreateSmooth(new Random(2), new(23, 9), format, format == BitmapFormat.Gray8Srgb ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+            var stream = new MemoryStream();
+            bitmap.Save(stream, PngEncodeOptions.Default);
+            var file = stream.ToArray();
+            Assert.AreEqual(format, BitmapInfo.Read(file).BitmapFormat);
+            TestImages.AssertEqual(bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { Format = format }));
+        }
+
+        static void Check(BitmapFormat expected, ColorProfile profile, bool isGray = false, bool hasAlpha = false, int bits = 8)
+            => Assert.AreEqual(expected, new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(1, 1), Profile = profile, IsGray = isGray, HasAlpha = hasAlpha, BitsPerColor = bits }.BitmapFormat, profile.Name);
+    }
+
+    [TestMethod]
     public async Task Streams_StartAtTheirPosition()
     {
         var stream = new MemoryStream();

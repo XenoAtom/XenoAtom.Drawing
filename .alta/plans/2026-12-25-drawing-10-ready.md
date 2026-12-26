@@ -72,7 +72,7 @@ The very first start of a newly built program took 2.5 to 3 s, twice, and every 
 
 ## Partial redraws
 
-- [x] A pixel gets the same number when its coverage comes from the edges of its tile, from its bytes or from the atlas. All three go through `GetCoverageOfByte`: a whole number times a constant, for which Vulkan wants the nearest float. Before, a division, `unpackUnorm4x8` and the texture gave the same step of 255 with another last bit. On Lavapipe, this was so for 32 to 49 % of the pixels on edges, and 2 of 5.3 million pixels then rounded to another step of 8 bits. The RX 7600 XT had such a pixel in a part of a frame. With the function, no bit differs on Lavapipe in seven formats, 32-bit floats included, and the tests compare all pixels exactly.
+- [x] A pixel gets the same number when its coverage comes from the edges of its tile, from its bytes or from the atlas. All three go through `GetCoverageOfByte`: a whole number times a constant, for which Vulkan wants the nearest float. Before, a division, `unpackUnorm4x8` and the texture gave the same step of 255 with another last bit. On Lavapipe, this was so for 32 to 49 % of the pixels on edges, and 2 of 5.3 million pixels then rounded to another step of 8 bits. The RX 7600 XT had such a pixel in a part of a frame. With the function, no bit differs on Lavapipe in seven formats, 32-bit floats included, and the tests compare all pixels exactly. It costs at most 2 % of the GPU time in still frames of `Page`, `Map` and `Icons`, and nothing in changed ones. Reading the atlas without a sampler, or as whole numbers, gives the same pixels, and is less than 1 % faster.
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [x] `RenderOptions.Area` in the renderer for Vulkan.
@@ -347,6 +347,8 @@ A profile on the AMD Ryzen 9 9950X shows where the processor waits while it prep
 | One number for each run of large glyphs (`8f7aed9c`) | `Page` turned: -34 % and -48 %, `Editor` turned: -22 % and -35 % |
 | Each key knows the next one, and the dictionary only has hash codes (`998ca03d`) | `Icons` scrolled: -13 % and -34 %, `Map` scrolled: -7.5 % and -22 % |
 | Random keys for the images of glyphs (`ef6d4993`) | `Page` with new images: -1.1 % instructions |
+| The methods that find and add tiles no longer clear their stack | `Page` turned: -2.2 % and -3.9 %, `Icons` scrolled: -1.1 % and -3.2 % |
+| New tiles and their work are written in their place in the lists | `Moving shapes`: -1.1 % and -2.1 %, `Icons` with new shapes: -0.7 % and -1.2 % (five pairs) |
 
 - **The gain of the first change is different in each process.** Hash codes decide which runs share a place, and with NativeAOT they are random. In the three runs, `Page` needed 43 to 61 % fewer instructions, and `Editor` 6 to 15 %. After the change, the number is the same in each process.
 - **The table that knows the next key has a price** when nothing comes back: up to 0.4 % more instructions, and 5.8 % in `Page` if the atlas has no room. With the JIT, in a single run, these were 0.9 % and 6.7 %.

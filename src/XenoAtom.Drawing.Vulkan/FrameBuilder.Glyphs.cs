@@ -334,6 +334,7 @@ internal sealed partial class FrameBuilder
     }
 
     // One glyph with the tiles of its outline. All glyphs of a run with the same matrix have the same strike, which is 0 until the first one needs it.
+    [SkipLocalsInit]
     private void AddGlyph(
         ref ulong strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in Vector4 color, bool isOpaque, int clip, bool isFitted = false)
     {

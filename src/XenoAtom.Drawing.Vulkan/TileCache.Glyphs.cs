@@ -190,6 +190,7 @@ internal sealed partial class TileCache
     /// <param name="placement">Where it is.</param>
     /// <param name="isFitted">Whether <see cref="GlyphFit"/> changes the outline.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [SkipLocalsInit]
     public int GetTiles(ulong strike, GlyphSource source, uint glyph, in TilePlacement placement, bool isFitted = false)
     {
         var index = Find(ref _glyphs, new(strike, glyph, placement.Fraction), placement, out var isNew);

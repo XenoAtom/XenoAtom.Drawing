@@ -67,14 +67,17 @@ public sealed class ImageDrawingTests
         {
             // The fourth byte of an opaque image can be anything.
             var image = CreateImage(3, new(170, 131), format, BitmapAlpha.Opaque);
+            var slot = new ImageSlot(image.Size);
+            slot.SetContent(image, new Rect32(10, 5, 163, 125));
             for (var i = 0; i < 12; i++)
             {
                 // Some parts of the image are drawn, so its other pixels are beside them and may not be read. The last ones are not on whole pixels.
                 int left = random.NextInt(60), top = random.NextInt(50), width = 60 + random.NextInt(50), height = 40 + random.NextInt(40);
                 var (x, y) = (random.NextInt(90) - 20 + (i >= 10 ? 0.25 : 0), random.NextInt(80) - 20);
                 var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 4) };
+                ImageSource shown = i % 4 == 1 ? slot : image; // Only a part of the slot is valid
                 _recorder.Clear();
-                _recorder.DrawImage(image, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
+                _recorder.DrawImage(shown, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
                 _recorder.FillRoundedRect(new(new RectF64(150, 20, 190, 60), 12), new ImagePattern(image) { Transform = Matrix3x2F64.CreateTranslation(100, i), TileX = ImageTile.Repeat });
                 var picture = _recorder.Finish();
                 _recorder.Draw(picture);
@@ -127,6 +130,67 @@ public sealed class ImageDrawingTests
                         {
                             ColorReference.AssertNearest(ColorReference.Read(bitmap, x, y), pixels, x + 16, y + 5, $"{format} into {targetFormat}, {blendSpace}", tolerance: 0.02);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void ScaledImage_HasTheSameBytesInEachWay(BlendSpace blendSpace)
+    {
+        // An image that is not turned is read row by row. With a turn that is too small to move a pixel, each pixel is read alone. And an opaque image that is
+        // alone in a cell needs no numbers between it and the target. Below a shape that changes nothing, it does.
+        (BitmapFormat Format, BitmapAlpha Alpha)[] formats =
+        [
+            (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque),
+            (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque), (BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque), (BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight),
+        ];
+        var random = new RandomNumbers(6);
+        foreach (var (format, alpha) in formats)
+        {
+            var image = CreateImage(4, new(90, 70), format, alpha);
+            if (format == BitmapFormat.RgbaF16Linear)
+            {
+                // Numbers from -0.5 to 1.5. Most targets cut some of them off.
+                Half[] numbers = [.. MemoryMarshal.Cast<byte, Half>(image.Pixels).ToArray().Select(x => (Half)((float)x * 2 - 0.5f))];
+                image = new Bitmap(image.Size, format, alpha, MemoryMarshal.AsBytes(numbers.AsSpan()));
+            }
+            for (var i = 0; i < 15; i++)
+            {
+                double scaleX = Math.Exp(random.Next(-1.8, 1.2)), scaleY = i % 3 == 0 ? scaleX : Math.Exp(random.Next(-1.8, 1.2));
+                double x = random.Next(-10, 30), y = random.Next(-10, 30);
+                var rect = i % 2 == 0 ? new RectF64(-5, -5, 300, 300) : new RectF64(10.5, 7.25, 170.75, 131);
+                var pictures = new List<Picture>();
+                foreach (var turn in (double[])[0, 1e-30])
+                {
+                    var matrix = new Matrix3x2F64(i % 5 == 4 ? -scaleX : scaleX, turn, turn, i % 5 == 3 ? -scaleY : scaleY, x, y);
+                    var pattern = new ImagePattern(image) { Transform = matrix, Filter = (ImageFilter)(i % 4), TileX = (ImageTile)(i % 3), TileY = (ImageTile)(i / 3 % 3) };
+                    _recorder.Clear();
+                    _recorder.FillRect(rect, pattern);
+                    pictures.Add(_recorder.Finish());
+                    _recorder.FillRect(rect, pattern);
+                    _recorder.FillRect(new(-10, -10, 400, 400), Colors.Black.WithAlpha(1e-30f));
+                    pictures.Add(_recorder.Finish());
+                }
+                foreach (var target in Enum.GetValues<BitmapFormat>())
+                {
+                    var expected = Render(pictures[^1]);
+                    for (var way = 0; way < pictures.Count - 1; way++)
+                    {
+                        var actual = Render(pictures[way]);
+                        var first = actual.AsSpan().CommonPrefixLength(expected);
+                        Assert.AreEqual(expected.Length, first, $"{format} to {target}, image {i}, way {way}: byte {first % (s_size.Width * target.BytesPerPixel)} of row {first / (s_size.Width * target.BytesPerPixel)}");
+                    }
+
+                    byte[] Render(Picture picture)
+                    {
+                        var pixels = new byte[s_size.Width * s_size.Height * target.BytesPerPixel];
+                        var alphaOfTarget = target.HasAlpha ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.Opaque;
+                        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * target.BytesPerPixel, target, alphaOfTarget), picture, new() { BlendSpace = blendSpace, Background = Colors.White });
+                        return pixels;
                     }
                 }
             }

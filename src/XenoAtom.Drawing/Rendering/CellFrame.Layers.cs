@@ -110,8 +110,8 @@ internal sealed partial class CellFrame
         }
 
         // A single shape with a mode is mixed directly, as on the GPU. So the clip cuts the shape and not the finished layer, and where both have the same
-        // edge, it counts once. In a seamless layer, the shapes of clips are made for its samples.
-        var isOneShape = mode != BlendMode.SourceOver && !reachesOut && !isBlurred && layer.Filter == default && !_isSeamless
+        // edge, it counts once. Only the shapes of clips in a seamless layer prevent this, because they are made for its samples.
+        var isOneShape = mode != BlendMode.SourceOver && !reachesOut && !isBlurred && layer.Filter == default && (!_isSeamless || Clips[clip].Shape == 0)
             && content.Commands is [{ CanHaveOpacityOfLayer: true } shape] && !PictureClip.CanHide(shape.Clip, content.Clips);
 
         // The samples of a blurred layer are in the picture that is blurred.
