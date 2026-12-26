@@ -20,4 +20,104 @@ public sealed class VulkanRendererTests
         CollectionAssert.AreEqual(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture)));
         Assert.AreNotEqual(Vector4.Zero, expected[8 * 32 + 16]);
     }
+
+    [TestMethod]
+    [DataRow(false, BlendSpace.Linear)]
+    [DataRow(true, BlendSpace.Linear)]
+    [DataRow(false, BlendSpace.EncodedSrgb)]
+    [DataRow(true, BlendSpace.EncodedSrgb)]
+    public void RenderToBitmap_IsTheBitmapOfTheCpu(bool isOpaque, BlendSpace blendSpace)
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        if (isOpaque)
+        {
+            recorder.FillRect(new RectF64(0, 0, 40, 20), Colors.White);
+        }
+        recorder.FillEllipse(new RectF64(2, 1, 20, 18), Color.FromSrgb(200, 100, 50));
+        recorder.FillRect(new RectF64(10, 5.25, 33.5, 12), Color.FromSrgb(20, 90, 200).WithAlpha(0.5f));
+        var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(1.5), BlendSpace = blendSpace };
+        var actual = renderer.RenderToBitmap(recorder, 53, 29, options); // Most devices have a gap after each row of this width
+        var picture = recorder.Finish();
+        var expected = picture.ToBitmap(53, 29, options);
+        Assert.AreEqual((expected.Size, expected.Format, expected.Alpha), (actual.Size, actual.Format, actual.Alpha));
+        Assert.AreEqual(isOpaque ? BitmapAlpha.Opaque : BitmapAlpha.Straight, actual.Alpha);
+        for (var i = 0; i < expected.Pixels.Length; i++)
+        {
+            // The target has the colors multiplied by their alpha. Where this is small, 8 bits do not say them exactly.
+            var isAlpha = i % 4 == 3;
+            if (isAlpha || expected.Pixels[i | 3] >= 127)
+            {
+                Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[i] - actual.Pixels[i]), $"Byte {i}: {expected.Pixels[i]} and {actual.Pixels[i]}");
+            }
+        }
+        CollectionAssert.AreEqual(actual.Pixels.ToArray(), renderer.RenderToBitmap(picture, 53, 29, options).Pixels.ToArray());
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void RenderToBitmap_HasTheBackground()
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        var empty = renderer.RenderToBitmap(recorder, 3, 2);
+        Assert.AreEqual(BitmapAlpha.Straight, empty.Alpha);
+        CollectionAssert.AreEqual(new byte[24], empty.Pixels.ToArray());
+        CollectionAssert.AreEqual(empty.Pixels.ToArray(), renderer.RenderToBitmap(Picture.Empty, 3, 2).Pixels.ToArray());
+
+        var opaque = renderer.RenderToBitmap(recorder, 1, 1, new RenderOptions { Background = Color.FromSrgb(200, 100, 50) });
+        Assert.AreEqual(BitmapAlpha.Opaque, opaque.Alpha);
+        CollectionAssert.AreEqual(new byte[] { 200, 100, 50, 255 }, opaque.Pixels.ToArray());
+
+        var half = renderer.RenderToBitmap(recorder, 1, 1, new RenderOptions { Background = Colors.White.WithAlpha(0.6f) });
+        Assert.AreEqual(BitmapAlpha.Straight, half.Alpha);
+        Assert.AreEqual(153, half.Pixels[3]);
+        Assert.IsGreaterThanOrEqualTo(254, half.Pixels[0]); // The target has it multiplied by its alpha, and rounded
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void RenderToBitmap_ChecksItsArguments()
+    {
+        var renderer = new VulkanRenderer(GpuTarget.Device);
+        var tooLarge = (int)GpuTarget.Device.Adapter.Limits.MaxTextureSize + 1;
+        foreach (var (width, height, name) in new[] { (0, 0, "width"), (0, 1, "width"), (1, 0, "height"), (1, -1, "height"), (tooLarge, 1, "width"), (1, tooLarge, "height") })
+        {
+            var exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => renderer.RenderToBitmap(Picture.Empty, width, height));
+            Assert.AreEqual(name, exception.ParamName);
+            Assert.AreEqual(width == tooLarge || height == tooLarge, exception.Message.Contains($"at most {tooLarge - 1} pixels", StringComparison.Ordinal), exception.Message);
+        }
+        Assert.ThrowsExactly<ArgumentNullException>(() => renderer.RenderToBitmap((Picture)null!, 1, 1));
+        Assert.ThrowsExactly<ArgumentNullException>(() => renderer.RenderToBitmap((PictureRecorder)null!, 1, 1));
+        renderer.Dispose();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.RenderToBitmap(Picture.Empty, 1, 1));
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void RenderToBitmap_KeepsNoTexture()
+    {
+        // Also when it throws: here, the picture has a texture that is disposed
+        var device = GpuTarget.Device;
+        using var renderer = new VulkanRenderer(device);
+        var texture = device.CreateTexture(TextureDescription.Texture2D(4, 4, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new TextureImage(texture, BitmapAlpha.Opaque), new RectF64(0, 0, 4, 4));
+        var picture = recorder.Finish();
+        texture.Dispose();
+        recorder.FillEllipse(new RectF64(0, 0, 40, 40), Colors.Orange);
+
+        // After a failure, the renderer replaces its own buffers, and the old ones stay until the GPU has finished. So the first rounds do not count
+        var sizes = new List<(int Count, ulong Bytes)>();
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.AreEqual(new Size32(500, 400), renderer.RenderToBitmap(recorder, 500, 400).Size);
+            Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.RenderToBitmap(picture, 500, 400));
+            device.WaitForIdle();
+            var memory = device.GetMemoryStatistics();
+            sizes.Add((memory.AllocationCount, memory.UsedBytes));
+        }
+        Assert.IsLessThanOrEqualTo(sizes.Take(4).Max(), sizes.Skip(4).Max(), string.Join(", ", sizes));
+        GpuDevice.CheckMessages();
+    }
 }
