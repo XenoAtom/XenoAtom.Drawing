@@ -206,6 +206,38 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BesideTheTarget_WhatABlurShowsSeesWhatIsBelowIt(bool isBackdrop)
+    {
+        // A blur also needs what is up to some deviations beside the target, so the page of its layer is larger than the target. Here the backdrop, or the
+        // shape with a mode, is only there. In a target of twice the height, it is in the target.
+        using var target = new GpuTarget(Width, Height);
+        using var highTarget = new GpuTarget(Width, 2 * Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var actual = Draw(target, renderer, recorder => Record(recorder, hasChange: true));
+        var expected = Draw(highTarget, renderer, recorder => Record(recorder, hasChange: true));
+        var unchanged = Draw(highTarget, renderer, recorder => Record(recorder, hasChange: false));
+        Assert.IsGreaterThan(0.05, actual.Select((_, i) => Vector4D.GetError(expected[i], unchanged[i])).Max());
+        Compare(expected[..actual.Length], actual, 0.001, $"Backdrop: {isBackdrop}");
+
+        void Record(PictureRecorder recorder, bool hasChange)
+        {
+            using var layer = recorder.Layer(new LayerOptions { Blur = 40 });
+            recorder.FillRect(new(20, -60, 140, 200), Colors.Orange);
+            if (hasChange && isBackdrop)
+            {
+                recorder.DrawBackdrop(new RectF64(0, Height + 10, Width, 200), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) });
+            }
+            else if (hasChange)
+            {
+                using var mode = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Darken });
+                recorder.FillRect(new(0, Height + 10, Width, 200), Colors.Teal);
+            }
+        }
+    }
+
+    [TestMethod]
     public void NothingBelow_GivesNothing()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
