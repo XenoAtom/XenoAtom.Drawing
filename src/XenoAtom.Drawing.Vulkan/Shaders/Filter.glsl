@@ -59,6 +59,9 @@ vec4 GetColorOfStep(Filter layer)
     return sum;
 }
 
+// Two equal colors give exactly the same one, which mix does not promise.
+vec4 MixColors(vec4 first, vec4 second, float share) { return first + (second - first) * share; }
+
 // The finished blur has the size of the target again. A cubic B-spline gives a smooth picture without the small pixels. Two of its four pixels in a
 // direction are one read.
 vec4 GetBlurredColor(Filter layer)
@@ -72,9 +75,9 @@ vec4 GetBlurredColor(Filter layer)
     vec2 first = rest * rest * rest / 6, last = share * share * share / 6;
     vec2 high = (1 + 3 * share * (1 + share * rest)) / 6 + last, low = 1 - high;
     vec2 near = mix(place, pixel + 0.5 - RoundPlace(first / low), layer.Step), far = mix(place, pixel + 1.5 + RoundPlace(last / high), layer.Step);
-    return mix(
-        mix(ReadLayer(layer, near), ReadLayer(layer, vec2(far.x, near.y)), high.x),
-        mix(ReadLayer(layer, vec2(near.x, far.y)), ReadLayer(layer, far), high.x), high.y);
+    return MixColors(
+        MixColors(ReadLayer(layer, near), ReadLayer(layer, vec2(far.x, near.y)), high.x),
+        MixColors(ReadLayer(layer, vec2(near.x, far.y)), ReadLayer(layer, far), high.x), high.y);
 }
 
 vec4 GetColorOfFilter(Filter layer)

@@ -6,8 +6,9 @@ layout(location = 0) flat in vec4 InColor;
 layout(location = 0) out vec4 OutColor;
 
 #include "Paint.glsl"
+#include "Rounding.glsl"
 
 void main()
 {
-    OutColor = GetColorOfStep(Filters[uint(InColor.x)]);
+    OutColor = RoundTo16Bits(GetColorOfStep(Filters[uint(InColor.x)]));
 }

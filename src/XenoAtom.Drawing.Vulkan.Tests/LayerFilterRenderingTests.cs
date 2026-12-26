@@ -381,7 +381,10 @@ public sealed class LayerFilterRenderingTests
         Assert.IsLessThan(30, renderer.TargetChanges);
         var actual = target.Draw(commands => small.Render(commands, target.Framebuffer, recorder, default));
         Assert.IsGreaterThan(renderer.TargetChanges, small.TargetChanges);
-        CollectionAssert.AreEqual(expected, actual, "One page for each depth");
+
+        // The layers have other places in their pages, which can change the last bit of a float where the GPU does not round the places that it reads.
+        var worst = expected.Zip(actual, static (first, second) => Vector4D.GetError(first, second)).Max();
+        Assert.IsLessThanOrEqualTo(1e-6, worst, "One page for each depth");
     }
 
     [TestMethod]
