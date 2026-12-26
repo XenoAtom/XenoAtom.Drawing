@@ -114,6 +114,105 @@ public sealed class CopiedPathTests
         var recorder = new PictureRecorder();
         recorder.Stroke(kept, Matrix3x2F64.Identity, new Stroke(1), Colors.Red);
         Assert.AreSame(kept, recorder.Content.Objects[0]);
+
+        // And a copy has the same bits as without it, also of a zero with a sign.
+        var zeros = new PathBuilder().MoveTo(new(-0.0, 20)).LineTo(new(40, -0.0)).LineTo(new(70, 60)).Build();
+        Check(200, recorder => recorder.Stroke(ToBuilder(zeros), new Stroke(3), Colors.Red), recorder => recorder.Stroke(ToBuilder(zeros), Matrix3x2F64.Identity, new Stroke(3), Colors.Red));
+    }
+
+    [TestMethod]
+    public void APathInItsOwnClip_NeedsNoClip_WhereverItsPointsAre()
+    {
+        // So many edges in a tile that it has the coverage of its pixels, which has no samples that could show that the edges are the same ones.
+        var builder = new PathBuilder();
+        for (var i = 0; i < 196; i++)
+        {
+            builder.AddRect(RectF64.FromSize(i % 14 * 1.1 + 0.2, i / 14 * 1.1 + 0.2, 0.5, 0.5));
+        }
+        var (path, same) = (builder.Build(), builder.Build());
+        CollectionAssert.AreEqual(Draw(recorder => recorder.Fill(path, Colors.Red)), Draw(recorder => FillClipped(recorder, 0, 0, false, isOut: false)));
+        CollectionAssert.AreEqual(new byte[Width * Height * 4], Draw(recorder => FillClipped(recorder, 0, 0, false, isOut: true)));
+        for (var i = 0; i < 36; i++)
+        {
+            var (clipKind, fillKind, isBetween, isOut) = (i % 3, i / 3 % 3, i / 9 % 2 == 1, i >= 18);
+            CollectionAssert.AreEqual(Draw(recorder => FillClipped(recorder, 0, 0, isBetween, isOut)), Draw(recorder => FillClipped(recorder, clipKind, fillKind, isBetween, isOut)), $"{i}");
+        }
+
+        void FillClipped(PictureRecorder recorder, int clipKind, int fillKind, bool isBetween, bool isOut)
+        {
+            using var clip = clipKind switch
+            {
+                0 => isOut ? recorder.ClipOut(path) : recorder.Clip(path),
+                1 => isOut ? recorder.ClipOut(same) : recorder.Clip(same),
+                _ => isOut ? recorder.ClipOut(builder) : recorder.Clip(builder),
+            };
+            if (isBetween)
+            {
+                recorder.Fill(new PathBuilder().AddPolygon(new(1, 1), new(1, 14), new(14, 1)), Colors.Teal);
+            }
+            if (fillKind == 2)
+            {
+                recorder.Fill(builder, Colors.Red);
+            }
+            else
+            {
+                recorder.Fill(fillKind == 0 ? path : same, Colors.Red);
+            }
+        }
+
+        static byte[] Draw(Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            return recorder.ToBitmap(Width, Height).Pixels.ToArray();
+        }
+    }
+
+    [TestMethod]
+    public void AnEnormousPath_KeepsTheSmallPartOfItself()
+    {
+        // The square is a trillionth of the triangle that goes on from it, and has an odd number of turns together with it, wherever it is.
+        var builder = new PathBuilder().MoveTo(new(2, 2));
+        for (var i = 0; i < 4; i++)
+        {
+            builder.LineTo(new(2.5, 2)).LineTo(new(2.5, 2.5)).LineTo(new(2, 2.5)).LineTo(new(2, 2));
+        }
+        var path = builder.LineTo(new(9e11, 2)).LineTo(new(2, 9e11)).Close().Build();
+        Check(0, recorder => recorder.Fill(path, FillRule.EvenOdd, Colors.Red), recorder => recorder.Fill(ToBuilder(path), FillRule.EvenOdd, Colors.Red));
+        var recorder = new PictureRecorder();
+        recorder.Fill(path, FillRule.EvenOdd, Colors.Red);
+        var bitmap = recorder.ToBitmap(Width, Height);
+        for (var x = 0; x < 6; x++)
+        {
+            Assert.AreEqual(x < 2 ? 0 : 255, bitmap.GetRow(2)[x * 4 + 3], $"{x}");
+        }
+    }
+
+    [TestMethod]
+    public void AClipByNothing_HasNoPath()
+    {
+        var recorder = new PictureRecorder();
+        foreach (var path in new[] { GeometryPath.Empty, new PathBuilder().MoveTo(new(3, 3)).LineTo(new(9, 3)).LineTo(new(5, 3)).Build(), new PathBuilder().AddPolygon(new(0, 0), new(9, 0), new(double.NaN, 9)).Build() })
+        {
+            foreach (var isCopied in new[] { false, true })
+            {
+                using (isCopied ? recorder.Clip(ToBuilder(path)) : recorder.Clip(path))
+                {
+                    recorder.FillRect(new(0, 0, Width, Height), Colors.Red);
+                }
+                using (isCopied ? recorder.ClipOut(ToBuilder(path)) : recorder.ClipOut(path))
+                {
+                    recorder.FillRect(new(0, 0, Width, Height), Colors.Red);
+                }
+            }
+        }
+        var content = recorder.Finish().Content;
+        Assert.AreEqual(6, content.Commands.Length);
+        Assert.AreEqual(0, content.Objects.Length);
+        foreach (ref readonly var clip in content.Clips)
+        {
+            Assert.IsFalse(clip.ShapeKind.IsPath());
+        }
     }
 
     [TestMethod]

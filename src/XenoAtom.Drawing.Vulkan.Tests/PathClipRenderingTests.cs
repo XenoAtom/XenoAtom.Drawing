@@ -242,6 +242,38 @@ public sealed class PathClipRenderingTests
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    public void ManyEdgesInThemselves_LeaveNothingOutside(PainterKind kind)
+    {
+        // Tiles with so many edges have the coverage of their pixels, so only the points show that the clip has the same edges. They can be in another object, or
+        // in a copy of the recorder.
+        using var painter = new TestPainter(kind, Width, Height);
+        var builder = new PathBuilder();
+        for (var i = 0; i < 196; i++)
+        {
+            builder.AddRect(RectF64.FromSize(i % 14 * 1.1 + 20.2, i / 14 * 1.1 + 20.2, 0.5, 0.5));
+        }
+        var (path, same) = (builder.Build(), builder.Build());
+        for (var i = 0; i < 9; i++)
+        {
+            CheckSame(new Vector4[Width * Height], Draw(painter, recorder =>
+            {
+                using var clip = (i % 3) switch { 0 => recorder.ClipOut(path), 1 => recorder.ClipOut(same), _ => recorder.ClipOut(builder) };
+                if (i / 3 == 2)
+                {
+                    recorder.Fill(builder, s_white);
+                }
+                else
+                {
+                    recorder.Fill(i / 3 == 0 ? path : same, s_white);
+                }
+            }), 0, $"{i}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
     public void ClippedShapes_AreTheSameInOneDrawAndInTiles(PainterKind kind)
     {
         // A clip as the shape of a white rectangle has the coverage of its path. The GPU rounds the one of a path to 8 bits, and the one of a clip not.

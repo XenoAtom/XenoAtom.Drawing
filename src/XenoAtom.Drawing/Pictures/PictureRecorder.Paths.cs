@@ -109,12 +109,13 @@ public sealed partial class PictureRecorder
     /// <summary>Draws the outline of a path with a line that does not scale with the path.</summary>
     /// <remarks>
     /// <para>
-    /// This gives the same as <see cref="GeometryPath.Transform"/> and a stroke of the new path, but nothing is allocated. It is what SVG calls
+    /// With a matrix that has an inverse, this gives the same as <see cref="GeometryPath.Transform"/> and a stroke of the new path, but nothing is allocated. It
+    /// is what SVG calls
     /// <c>non-scaling-stroke</c>, and what a canvas does with a path that was made with another matrix than its stroke.
     /// </para>
     /// <para>
-    /// With a <paramref name="pathTransform"/> that is not finite, or that cannot be inverted because it makes a line or a point of everything, nothing is
-    /// drawn.
+    /// Nothing is drawn if <see cref="Matrix3x2F64.TryInvert"/> returns <c>false</c> for <paramref name="pathTransform"/>: it is not finite, or it makes a line
+    /// or a point of everything, exactly or nearly.
     /// </para>
     /// </remarks>
     /// <param name="path">The path. The ends of contours that are not closed have caps.</param>
@@ -164,7 +165,14 @@ public sealed partial class PictureRecorder
     public void Stroke(PathBuilder path, in Matrix3x2F64 pathTransform, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(path);
-        StrokeTransformed(path.Verbs, path.Points, pathTransform, stroke, paint, transform);
+        if (pathTransform.IsIdentity)
+        {
+            StrokeCopy(path.Verbs, path.Points, stroke, paint, transform); // The product with 1 and the sum with 0 would change the sign of -0
+        }
+        else
+        {
+            StrokeTransformed(path.Verbs, path.Points, pathTransform, stroke, paint, transform);
+        }
     }
 
     /// <summary>Starts a clip: what is drawn next can only be seen inside of a path that is still in its builder.</summary>
