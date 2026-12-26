@@ -11,7 +11,7 @@ GeometryPath leaf = new PathBuilder()
     .Build();
 
 var dashed = new Stroke(4) { Cap = LineCap.Round, Join = LineJoin.Round, Dashes = [12, 8] };
-GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale(2), tolerance: 0.2);
+GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale(2), tolerance: 0.1);
 ```
 
 ## The types
@@ -57,7 +57,7 @@ struct LineCounter : ILineSink
 }
 ```
 
-**The tolerance is a promise.** The lines follow the curve in order. No point of a curve is farther from its lines, and no point of the lines is farther from the curve. It counts after the matrix, so for a matrix that gives pixels it is a part of a pixel. `PathFlattener.DefaultTolerance` is 0.2 pixels. A test proves the promise for random and for degenerate curves, by dividing each curve until its control points leave no doubt.
+**The tolerance is a promise.** The lines follow the curve in order. No point of a curve is farther from its lines, and no point of the lines is farther from the curve. It counts after the matrix, so for a matrix that gives pixels it is a part of a pixel. `PathFlattener.DefaultTolerance` is 0.1 pixels. A test proves the promise for random and for degenerate curves, by dividing each curve until its control points leave no doubt.
 
 - A sink that is a struct is the fastest: the compiler makes code for it alone.
 - A path that is needed only once can go from the builder to the flattener or the stroker, without `Build`.
@@ -70,7 +70,7 @@ struct LineCounter : ILineSink
 - A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG.
 - `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps, and a square with square caps. A gap of `double.MaxValue` never ends. The line is solid if a length is negative, if all are 0, or if a number is not finite.
 - Where a curve turns back on the spot, at a cusp, the stroke is round with any join.
-- A line shorter than 1/1024 of the tolerance has no direction: it makes no corner. So a contour whose end misses its start by a rounding error has no spike there.
+- A line shorter than 1/512 of the tolerance has no direction: it makes no corner. So a contour whose end misses its start by a rounding error has no spike there.
 - A contour without a length is a dot with round caps, a square with square caps, and nothing without caps.
 - The tolerance is the same promise for each edge of the outline. Where two edges cross, the corner between them can be farther from its place, because both can be wrong.
 - Fill the outline with `FillRule.NonZero`. It overlaps itself, for example where a stroke crosses itself, but never turns its direction.
@@ -127,7 +127,7 @@ A `double` has about 16 digits. So a coordinate above $10^{13}$ times the tolera
 
 ## Speed
 
-On an Apple M4 Pro (ARM64, macOS) and an AMD Ryzen 9 9950X (x64, Windows), with a tolerance of 0.2 pixels, each next to SkiaSharp 4.159:
+On an Apple M4 Pro (ARM64, macOS) and an AMD Ryzen 9 9950X (x64, Windows), with a tolerance of 0.2 pixels, each next to SkiaSharp 4.159. With the default of 0.1, the rows with curves take up to a half longer.
 
 | Lines of | M4 Pro | Skia | Ryzen | Skia |
 | :--- | ---: | ---: | ---: | ---: |

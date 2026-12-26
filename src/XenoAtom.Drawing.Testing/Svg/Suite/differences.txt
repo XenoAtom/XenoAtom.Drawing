@@ -18,9 +18,10 @@ painting/mix-blend-mode/color: 0.85 0.053 0.064: resvg makes the colors too ligh
 painting/mix-blend-mode/hue: 0.60 0.028 0.039: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
 painting/mix-blend-mode/saturation: 0.94 0.109 0.113: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
 painting/stroke-width/negative: 0.99 0.437 0.199: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
-painting/stroke/control-points-clamping-1: 0.99 0.099 0.008: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
-painting/stroke/line-as-curve-1: 0.99 0.194 0.040: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
-painting/stroke/line-as-curve-2: 0.99 0.193 0.032: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+painting/stroke/control-points-clamping-1: 0.99 0.100 0.009: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
+painting/stroke/line-as-curve-1: 0.99 0.195 0.040: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+painting/stroke/line-as-curve-2: 0.99 0.194 0.032: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+shapes/path/M-A-trimmed: 0.60 0.055 0.003: resvg's line is up to half a pixel beside the long and flat ellipse. SVG 2 supports us: next to an exact line, our largest error of a pixel is 0.14, and the one of resvg 0.5.
 structure/image/no-height-non-square: 0.63 0.132 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=none: 0.96 0.228 0.111: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMaxYMax-meet: 0.93 0.199 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.

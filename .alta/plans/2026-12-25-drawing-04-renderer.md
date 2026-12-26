@@ -63,7 +63,7 @@ flowchart LR
 - The machine code test covers every public method of the `*Callers` classes and every method of the `*Kernels` classes of Primitives. Do the same for the kernels of the tiles.
 
 **Paths and strokes** (plan 2, `doc/paths.md`)
-- Of the budget of 0.25 pixels, the lines of a curve or of a stroke use 0.2 (`PathFlattener.DefaultTolerance`). The rest is for the coordinates of the tiles.
+- Of the budget of 0.125 pixels, the lines of a curve or of a stroke use 0.1 (`PathFlattener.DefaultTolerance`). The rest is for the coordinates of the tiles.
 - Lines arrive in an `ILineSink`, a struct, in batches. `Flatten` and `Stroke` take the view and do less work outside of it.
 - Fill the outline of a stroke with `FillRule.NonZero`. Its winding number is at least 1 inside, never negative, and above 1 where the stroke covers itself.
 - Ask `TryGetLine`, `TryGetRect`, `TryGetRoundedRect` and `TryGetEllipse` before the stroker: Skia is faster for the outline of a plain circle or rectangle, and the formula shapes need none.

@@ -299,7 +299,7 @@ public sealed class PathFlattenerTests
     public void HugeCurves_HaveALimit()
     {
         // The largest size that has enough lines, and one that has not.
-        foreach (var (size, isExact) in new[] { (5e8, true), (1e10, false) })
+        foreach (var (size, isExact) in new[] { (2.5e9 * Tolerance, true), (5e10 * Tolerance, false) })
         {
             var path = new PathBuilder().MoveTo(new(0, 0)).CubicTo(new(0, size), new(size, size), new(size, 0)).Build();
             var recorder = Flatten(path, Tolerance);

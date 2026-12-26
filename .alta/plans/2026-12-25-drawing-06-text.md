@@ -351,9 +351,9 @@ When everything changes, it is 1 to 4 %. An unchanged `Map` takes 5 % longer, an
 - A glyph only changes if its outline has one of these heights and stands on the baseline. So Arabic, Devanagari, Japanese, Korean, Thai and Hebrew glyphs stay as they are, and in pictures from 11 to 14 pixels no script looks worse. `e`, `a` and `s` keep their openings, and accents stay apart, also in bold.
 - The fit is complete from 8 to 14 pixels and fades out until 4 and 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less. Without an end below, a page that is drawn very small would get too dark, because each letter would be at least a pixel high.
 
-**Curves.** The lines of a glyph are 0.05 pixels away from its curves at most, and not 0.2 as for paths. In Noto Sans Mono with 14 pixels, the largest error of a pixel falls from 0.19 to 0.04, with 1.5 times as many lines. An image of a glyph is made once and seen for a long time.
+**Curves.** The lines of a glyph are 0.05 pixels away from its curves at most, and not 0.2 as for paths then. In Noto Sans Mono with 14 pixels, the largest error of a pixel falls from 0.19 to 0.04, with 1.5 times as many lines. An image of a glyph is made once and seen for a long time.
 
-- The tolerance only depends on the size on the screen: 0.05 pixels up to 64, then it grows with the size to 0.2 at 256 pixels. Whether a glyph is an image or has tiles does not matter, so nothing jumps where the one follows the other.
+- The tolerance only depends on the size on the screen: 0.05 pixels up to 64, then it grows with the size to the one of paths: first 0.2 at 256 pixels, and 0.1 at 128 since plan 10. Whether a glyph is an image or has tiles does not matter, so nothing jumps where the one follows the other.
 - The first frame of `Page` and `Editor` with fonts that the renderer has not seen (`scenes --glyphs`), as the range of three rounds. The medians of `Editor` go from 0.4 to 1.8 ms with each tolerance, so only the fastest tenth of its frames can be compared.
 
 | Fastest tenth of the frames, in ms | CPU, 0.2 | CPU, 0.1 | CPU, 0.05 | GPU, 0.2 | GPU, 0.1 | GPU, 0.05 |

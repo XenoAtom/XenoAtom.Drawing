@@ -95,15 +95,16 @@ public sealed class ShapeRenderingTests
     [TestMethod]
     public void ShapesWithoutAFormula_AreDrawnAsPaths()
     {
-        // The lines of a curve can be 0.2 pixels away from it.
+        // The lines of a curve can be this far away from it.
+        const double error = PathFlattener.DefaultTolerance;
         var white = Color.FromLinear(1, 1, 1);
-        Check(0.2, white, true, random => (CreateEllipse(random, 40, 20), new Stroke(4), Matrix3x2F64.Identity));
+        Check(error, white, true, random => (CreateEllipse(random, 40, 20), new Stroke(4), Matrix3x2F64.Identity));
         Check(0.02, white, true, random => (CreateRect(random, 10, 30), new Stroke(6) { Join = LineJoin.Bevel }, Matrix3x2F64.Identity));
         Check(0.02, white, true, random => (CreateRect(random, 10, 30), new Stroke(6) { Join = LineJoin.Miter, MiterLimit = 1 }, Matrix3x2F64.Identity));
         Check(0.02, white, true, random => (CreateLine(random), new Stroke(3) { Dashes = [7, 5] }, Matrix3x2F64.Identity));
 
         // Too large for the numbers of the shader.
-        Check(0.2, white, true, _ => (new PathBuilder().AddEllipse(new(-1e6, 40, 1e6, 2e6)).Build(), null, Matrix3x2F64.Identity));
+        Check(error, white, true, _ => (new PathBuilder().AddEllipse(new(-1e6, 40, 1e6, 2e6)).Build(), null, Matrix3x2F64.Identity));
         Check(0.02, white, true, _ => (new PathBuilder().MoveTo(new(-1e7, -1e7)).LineTo(new(1e7, 1.0001e7)).Build(), new Stroke(3), Matrix3x2F64.Identity));
         Check(0.0005, white, true, _ => (new PathBuilder().AddRect(new(-1e9, 40.25, 100.5, 1e9)).Build(), null, Matrix3x2F64.Identity));
     }

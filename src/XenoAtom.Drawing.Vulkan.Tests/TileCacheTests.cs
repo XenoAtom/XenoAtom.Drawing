@@ -18,7 +18,8 @@ public sealed class TileCacheTests
     public void MovedByWholePixels_HasTheSameTiles()
     {
         var path = CreatePath(1);
-        var matrix = new Matrix3x2F64(1.5, 0.25, -0.25, 1.5, 100.3, 50.7);
+        // The cache rounds a place to 1/4096 of a pixel. This one stays, so the tiles are those that a tiler makes there.
+        var matrix = new Matrix3x2F64(1.5, 0.25, -0.25, 1.5, 100.3125, 50.6875);
         var first = Draw(path, matrix, out _);
         Assert.AreEqual(1, _cache.Count);
         var second = Draw(path, matrix * Matrix3x2F64.CreateTranslation(37, -12), out var place);

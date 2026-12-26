@@ -54,7 +54,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 
 ## Decisions on the way
 
-- **The budget.** A shape may be 0.25 pixels away from the exact one. Curves that become lines get 0.2 (`PathFlattener.DefaultTolerance`), and the outline of a stroke gets the same 0.2, not both. Arcs that become curves need $4.25 \cdot 10^{-6}$ of their radius. The rest is for the renderer: two bytes per coordinate of a tile are 1/4096 of a pixel or better.
+- **The budget.** A shape may be 0.125 pixels away from the exact one. Curves that become lines get 0.1 (`PathFlattener.DefaultTolerance`), and the outline of a stroke gets the same 0.1, not both. Both were twice as large at first, see "The tolerance" below. Arcs that become curves need $4.25 \cdot 10^{-6}$ of their radius. The rest is for the renderer: two bytes per coordinate of a tile are 1/4096 of a pixel or better.
 - **Flattening** gives lines directly. The bend of the curve places the points, a bound proves each line, and a line that fails is divided. A sink gets batches of `PointF64`: the renderer converts them to `float` in one step.
 - **The verifier** decides the Fréchet distance, which is stricter than the distance in both directions: it also finds lines in the wrong order.
 - **The view.** `Flatten` and `PathStroker.Stroke` have overloads with a rectangle. In `Flatten`, a piece of a curve outside of it becomes one line. A stroke is a sum of pieces between ribs, so the stroker can end a contour at the last rib that is seen and go on at the next one, and nothing changes in the view. A closed contour then needs a second round up to the first gap. The path is compared with the view after the whole matrix, where the reach of the stroke (its width, the miter limit, the caps) is an ellipse. An inverse of the matrix would fail for matrices that are nearly singular.
@@ -67,7 +67,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Lists.** `PathBuilder` has two `UnsafeList<T>` of `XenoAtom.Collections`: as fast as arrays of its own. `PathStroker` has no object, so each thread keeps its lists (`StrokeLists`). With arrays of the shared pool, a stroke of one line took 82 ns, with kept lists 64 ns; from four lines on there is no difference. Lists with more than 16,384 points are given up after 1000 strokes that did not need them. `PathFlattener` has no list: it writes into 256 points on the stack and gives them to the sink when they are full.
 - **Hit testing** needs no equations. A curve is divided in halves until the point is outside of the box around its control points; then only its ends count. The halves share their ends, so the winding is right whatever the rounding does, and two shapes with the same curve never both contain a point. `StrokeContains` is the stroker with a view that is a single point, and a sink that counts the winding, so it cannot disagree with the outline. Its tolerance is 1/4096 of the width.
 - **SVG syntax.** `TryParse` gives the path up to the first error, never null, so that a program that shows files does what SVG says without a second method. The grammar is that of SVG 2 and of the tests of the W3C: `5.` is an error, which SVG 1.1 and Skia allow. A number that is infinite is an error too, so a path from a text is always finite. Numbers with up to 19 digits whose digits and power of ten are both exact need one division or multiplication, and `double.Parse` reads the others. Of 488 texts from the tests of the W3C and of resvg, Skia reads 482 in the same way; the other 6 end with `5.` or have no `M` at the start.
-- **The review by codex** found 26 faults, each with a test, 7 in paths, 10 in strokes and 9 in the references: a stack overflow of the flattener, limits that a view could pass, two bounds of the stroker that were too small, turns next to the ends of a curve that a wide stroke missed, and numbers near the ends of the range of `double`. Two changes are refused: they gave every line a direction, however short. A square whose end misses its start by $10^{-14}$ pixels then had a spike of 14 pixels. A line shorter than 1/1024 of the tolerance makes no corner now, which covers points that come from `float`. Skia has a limit of the same size. The better bounds cost no speed, except 4 % for very wide strokes.
+- **The review by codex** found 26 faults, each with a test, 7 in paths, 10 in strokes and 9 in the references: a stack overflow of the flattener, limits that a view could pass, two bounds of the stroker that were too small, turns next to the ends of a curve that a wide stroke missed, and numbers near the ends of the range of `double`. Two changes are refused: they gave every line a direction, however short. A square whose end misses its start by $10^{-14}$ pixels then had a spike of 14 pixels. A line shorter than a small part of the tolerance makes no corner now, which covers points that come from `float`. Skia has a limit of the same size. The better bounds cost no speed, except 4 % for very wide strokes.
 - **The last review by codex** looked at the views, hit tests, lengths and the SVG syntax, and proved 19 faults with tests: 10 in strokes and dashes, 3 in hit tests, 6 in lengths, none in the SVG syntax. The ones that matter most: wide dashes without caps became one solid line, a view at a grazing line walked over 100 million dashes, a point on an edge that two curves share could be in neither shape, and a short way back at the end of a curve was missing in its length. Three and a half are refused, because they cost speed or state for numbers that nobody uses: dashes on lines longer than $10^{300}$, hit tests of curves smaller than $10^{-307}$, and the last bit of an edge beside a hidden corner, which made hit tests of long polylines a third slower. A `PathMeasure` takes 6 to 39 % longer to make now, for lengths that are right.
 - **Slow curves by chance.** Lines and curves share the method that adds a piece of an outline. When a program draws many straight strokes first, the profile of the JIT says that the calls for curves are rare, and it does not inline them. Curves were then 40 to 60 % slower, in some runs and not in others, because the moment of the profile is chance. `GetNormal` and `GetSide` are always inlined now, and the slow runs are gone. A benchmark with only one kind of path does not show this: mix them.
 - **Two more faults of strokes**, found by fuzzers while the view was made. A curve whose last control point is its end stops there, and a rounding error of its speed looked like a turn just before: 6 % of such cubics got a half circle at the wrong side. The more exact inflections from the review caused it. The first fix looked at the size of the error and still missed 1 of 5000. Now the curve knows that its speed is exactly 0 there, and that it has no inflection. And 1 of 1000 random curves ran out of pieces at tolerances far below a pixel, which left the rest of the curve without a proof. A curve can now have 16 times the pieces that it asks for; none of 100,000 needed more.
@@ -75,6 +75,45 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Machine code.** `Math.Min` and `Math.Max` were more than a quarter of the 513 instructions that prove a piece of a stroke on x64, and most of the test whether a curve is in the view. `MinNative` and `MaxNative` took their place where all numbers are finite. The proof of the edges and the length of a curve use no stack on Linux. The large methods, such as `AddCurve` and `FlattenByBend`, keep some numbers there.
 - **Glyphs.** A `GlyphSource` is a font with its axes and palette. The size is in the `GlyphRun`, so that 12 pixels with a scale of 2 and 24 pixels share what a renderer keeps, and an animated size makes no new sources. The reference is the identity of a source, and caches hold it weakly. A painting is a visitor, `IGlyphPainter`. Its linear gradient has two points: the third one of `COLR` only turns the line, and the source does that. `ReferenceGlyphPainter` in the test helpers judges the painters of both renderers.
 - **For plan 8.** `BlendMode` and `GradientSpread` are in the primitives, because paintings need them. The paints should use the same types. `COLR` asks for gradients and blending in linear light, whatever the default of a paint is.
+
+## The tolerance
+
+At first, the tolerance was 0.2 pixels. The files of resvg showed that round caps were too small: all points of the lines are on the curve, so an outline always loses area. Error of the coverage as a share of a pixel, against an exact reference, mean square and largest:
+
+| Shape | 0.2 | 0.1 | 0.05 |
+| :--- | ---: | ---: | ---: |
+| Circle, radius 8 | 0.090 / 0.18 | 0.040 / 0.08 | 0.022 / 0.04 |
+| Circle, radius 50 | 0.093 / 0.20 | 0.048 / 0.10 | 0.029 / 0.06 |
+| Circle, radius 500 | 0.104 / 0.23 | 0.059 / 0.13 | 0.029 / 0.06 |
+| Icons, 24 pixels | 0.047 / 0.19 | 0.030 / 0.11 | 0.014 / 0.06 |
+| Curve, line 3 wide | 0.092 / 0.27 | 0.048 / 0.13 | 0.025 / 0.06 |
+
+Frames where everything changes, with 0.1 instead of 0.2, on an Apple M4 Pro, means of two rounds. Both sides are without the change for the reverse of a curve (below), which adds up to 2 % to the instructions of `Icons`:
+
+| Scene | Instructions | One thread of the CPU | GPU |
+| :--- | ---: | ---: | ---: |
+| `Icons` | +8.8 % | 2.10 → 2.23 ms | 0.591 → 0.646 ms |
+| `Dashboard` | +0.7 % | 0.61 → 0.60 ms | 0.458 → 0.457 ms |
+| `Map` | +0.1 % | 3.85 → 3.81 ms | 0.925 → 0.924 ms |
+| `Moving shapes` | 0 % | 0.87 → 0.85 ms | 0.488 → 0.487 ms |
+| `Board` | 0 % | 0.69 → 0.69 ms | 0.369 → 0.369 ms |
+
+Only `Icons` notices it. Unchanged frames are within the noise. The GPU time of `Moving shapes` is from the first round. In the second one, it took 0.590 ms once with 0.1. Something disturbed it: the scene has the same edges with both tolerances. On its own, the work for curves costs more:
+
+| Only the lines or the outline | Instructions | Cycles |
+| :--- | ---: | ---: |
+| Lines of 74 glyphs, 32 pixels | +31.4 % | +45.7 % |
+| Lines of a circle | +8.0 % | +9.7 % |
+| Lines of 1000 cubic curves | +29.9 % | +24.0 % |
+| Stroke of a circle | +31.6 % | +30.5 % |
+| Stroke of 74 glyphs | +17.9 % | +16.7 % |
+| Stroke of 1000 cubic curves | +32.0 % | +30.7 % |
+
+- **Memory.** The atlas grows by 2 % at most (`Editor`, `Page`, `List`, `Dashboard` and `Icons`, at 1, 4 and 10 times their size). The edges of `Icons` grow from 104 to 121 KB, those of the others by 10 KB at most.
+- **One tolerance for all sizes.** Only small glyphs are finer: 0.05 pixels, and from there it grows to 0.1 at 128 pixels. So a large glyph and the same path as a shape have the same lines.
+- **Points beside the curve** were tried: with the same number of lines, the inner points move outwards by 2/3 of the largest distance. At 0.2 this gives the mean error of 0.1 without them (0.050 for the circle of radius 50), but the largest one is 0.14. It is refused. 3 to 4 of 4,000 random curves broke the promise of the tolerance, and the place of a point in a stroke depended on what the view leaves out beside it.
+- **A curve and its reverse** get the same points to the last bit, so two shapes with a common edge have no gap there. A curve is always computed from the same one of its ends, and the points are written backwards if needed. In the lines of text, this takes 6 to 8 % more instructions.
+- **The shortest line with a direction** is 1/512 of the tolerance, no longer 1/1024. So it is as long as before, and covers a point that was rounded to `float`.
 
 ## Speed without a profile
 
