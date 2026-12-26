@@ -92,7 +92,7 @@ public sealed partial class PictureRecorder
     private int AddColorMatrix(ColorMatrix? matrix) => matrix is { } value && value != ColorMatrix.Identity
         ? AddNumbers([
             value.Red.X, value.Red.Y, value.Red.Z, value.Red.W, value.Green.X, value.Green.Y, value.Green.Z, value.Green.W,
-            value.Blue.X, value.Blue.Y, value.Blue.Z, value.Blue.W, value.Alpha.X, value.Alpha.Y, value.Alpha.Z, value.Alpha.W]) + 1
+            value.Blue.X, value.Blue.Y, value.Blue.Z, value.Blue.W, value.AlphaFactor.X, value.AlphaFactor.Y, value.AlphaFactor.Z, value.AlphaFactor.W]) + 1
         : 0;
 
     // With Destination, only what is below the layer stays. A mode that does not exist counts as SourceOver.

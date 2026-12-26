@@ -240,7 +240,7 @@ public sealed class LayerFilterRenderingTests
         Vector4D Apply(ColorMatrix matrix, Vector4D pixel)
         {
             var light = new Vector4D(pixel.X / pixel.W, pixel.Y / pixel.W, pixel.Z / pixel.W, 1);
-            var alpha = Math.Min(pixel.W * Math.Max(Dot(matrix.Alpha), 0), 1);
+            var alpha = Math.Min(pixel.W * Math.Max(Dot(matrix.AlphaFactor), 0), 1);
             return new(Limit(Dot(matrix.Red)) * alpha, Limit(Dot(matrix.Green)) * alpha, Limit(Dot(matrix.Blue)) * alpha, alpha);
 
             double Dot(Vector4 row) => light.X * row.X + light.Y * row.Y + light.Z * row.Z + row.W;

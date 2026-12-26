@@ -92,7 +92,7 @@ public sealed class LayerKernelsTests
                 if (matrix is { } rows)
                 {
                     var light = from.W > 0 ? new Vector4D(expected.X / expected.W, expected.Y / expected.W, expected.Z / expected.W, 1) : default;
-                    var alpha = Math.Min(expected.W * Math.Max(Dot(light, rows.Alpha), 0), 1);
+                    var alpha = Math.Min(expected.W * Math.Max(Dot(light, rows.AlphaFactor), 0), 1);
                     expected = from.W > 0 ? new(Limit(Dot(light, rows.Red)) * alpha, Limit(Dot(light, rows.Green)) * alpha, Limit(Dot(light, rows.Blue)) * alpha, alpha) : default;
                 }
                 expected = color is { } value ? (Vector4D)value * expected.W : expected;

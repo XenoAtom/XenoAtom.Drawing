@@ -85,7 +85,7 @@ public sealed class LayerFilterRecordingTests
     public void WrongNumbers_DrawNothing()
     {
         var wrong = ColorMatrix.Identity;
-        wrong = new(wrong.Red, wrong.Green with { W = float.NaN }, wrong.Blue, wrong.Alpha);
+        wrong = new(wrong.Red, wrong.Green with { W = float.NaN }, wrong.Blue, wrong.AlphaFactor);
         foreach (var options in (LayerOptions[])[
             new() { Blur = double.NaN }, new() { Blur = double.PositiveInfinity }, new() { Blur = double.MaxValue }, new() { Blur = double.NegativeInfinity }, new() { ColorMatrix = wrong },
             new() { ColorMatrix = ColorMatrix.CreateBrightness(float.PositiveInfinity) }, new() { Color = Colors.Transparent }, new() { Color = Color.FromLinear(float.NaN, 0, 0) }])
@@ -136,7 +136,7 @@ public sealed class LayerFilterRecordingTests
         Assert.IsTrue(ColorMatrix.Identity != ColorMatrix.LuminanceToAlpha);
         Assert.IsFalse(ColorMatrix.Identity.Equals(null));
 
-        Vector4 Apply(ColorMatrix matrix) => new(Vector4.Dot(matrix.Red, color), Vector4.Dot(matrix.Green, color), Vector4.Dot(matrix.Blue, color), Vector4.Dot(matrix.Alpha, color));
+        Vector4 Apply(ColorMatrix matrix) => new(Vector4.Dot(matrix.Red, color), Vector4.Dot(matrix.Green, color), Vector4.Dot(matrix.Blue, color), Vector4.Dot(matrix.AlphaFactor, color));
 
         static void AssertNear(Vector4 expected, Vector4 actual) => Assert.IsLessThan(1e-6f, Vector4.Distance(expected, actual), $"{actual} instead of {expected}");
     }
