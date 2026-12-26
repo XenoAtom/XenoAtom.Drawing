@@ -14,6 +14,45 @@ public sealed class RenderResultTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void OnlyVisibleDashes_CountAgainstTheLimit(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 256, 256);
+        var builder = new PathBuilder().MoveTo(new(0, 8)).LineTo(new(300, 8));
+        for (var i = 0; i < 1200; i++)
+        {
+            builder.LineTo(new(300, i % 2 == 0 ? 248 : 8));
+        }
+        var path = builder.LineTo(new(1024, 8)).Build();
+        var stroke = new Stroke(2) { Join = LineJoin.Bevel, Dashes = [1, 1] };
+
+        // At first the vertical lines are only in the margin of the cache. Move them in and out of view.
+        foreach (var x in new[] { 0, -42, -50, -42, 0 })
+        {
+            var matrix = Matrix3x2F64.CreateTranslation(x, 0);
+            var expected = x == -50 ? new RenderResult { ReducedBy = RenderLimitKinds.Paths } : default;
+            var copy = painter.Draw(recorder => recorder.Stroke(builder, stroke, Colors.White, matrix));
+            Assert.AreEqual(expected, painter.Result, $"Copy at {x}");
+            Assert.AreEqual(x == -50 ? 1f : 0f, copy[8 * 256 + 7].W);
+            var actual = painter.Draw(recorder => recorder.Stroke(path, stroke, Colors.White, matrix));
+            Assert.AreEqual(expected, painter.Result, $"Object at {x}");
+            CollectionAssert.AreEqual(copy, actual);
+            if (x == -50)
+            {
+                // A smaller view fits in the same tiles, but now hides the vertical lines.
+                var clipped = painter.Draw(recorder =>
+                {
+                    using var clip = recorder.Clip(new RectF64(0, 0, 240, 256));
+                    recorder.Stroke(path, stroke, Colors.White, matrix);
+                });
+                Assert.AreEqual(default, painter.Result);
+                Assert.AreEqual(0f, clipped[8 * 256 + 7].W);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void AStrokeWithTooManyDashes_HasALowerQuality(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height);
