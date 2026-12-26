@@ -34,7 +34,9 @@ internal readonly struct CharacterProperties
         LineBreakGroup lineBreakGroup,
         bool isLetter,
         VerticalOrientation verticalOrientation,
-        JoiningKind joining)
+        JoiningKind joining,
+        bool isEmoji,
+        bool isEmojiModifierBase)
     {
         _bits = 1
             | (ulong)bidiClass << 1
@@ -53,7 +55,9 @@ internal readonly struct CharacterProperties
             | (ulong)lineBreakGroup << 52
             | (isLetter ? 1UL : 0) << 55
             | (ulong)verticalOrientation << 56
-            | (ulong)joining << 58;
+            | (ulong)joining << 58
+            | (isEmoji ? 1UL : 0) << 60
+            | (isEmojiModifierBase ? 1UL : 0) << 61;
     }
 
     public ulong Bits => _bits;
@@ -107,6 +111,12 @@ internal readonly struct CharacterProperties
     public VerticalOrientation VerticalOrientation => (VerticalOrientation)((uint)(_bits >> 56) & 3);
 
     public JoiningKind Joining => (JoiningKind)((uint)(_bits >> 58) & 3);
+
+    /// <summary>Gets whether the character can be an emoji: alone, or with a variation selector after it (<c>Emoji</c>).</summary>
+    public bool IsEmoji => (_bits & 1UL << 60) != 0;
+
+    /// <summary>Gets whether a color of skin after the character changes it (<c>Emoji_Modifier_Base</c>).</summary>
+    public bool IsEmojiModifierBase => (_bits & 1UL << 61) != 0;
 
     /// <summary>Gets the same properties with another class for the end of a line.</summary>
     public CharacterProperties WithLineBreak(LineBreakClass value) => new(_bits & ~(0x3FUL << 10) | (ulong)value << 10);

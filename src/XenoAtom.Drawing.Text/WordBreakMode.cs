@@ -10,7 +10,10 @@ public enum WordBreakMode
     /// <summary>As usual for each script: between two ideographs or two syllables of Hangul, but not between two Latin letters.</summary>
     Normal,
 
-    /// <summary>Between all letters and digits, as if they were ideographs. The rules for punctuation stay.</summary>
+    /// <summary>
+    /// Between all letters and digits, as if they were ideographs. The rules for punctuation stay. Small kana are letters, so a line can start with them
+    /// too, also with <see cref="LineBreakStrictness.Strict"/>.
+    /// </summary>
     BreakAll,
 
     /// <summary>

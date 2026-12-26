@@ -28,6 +28,10 @@ public enum LineBreakStrictness
     /// <summary>A line cannot start with small kana.</summary>
     Strict,
 
-    /// <summary>A line can end between any two characters, also around spaces and punctuation, as in a terminal.</summary>
+    /// <summary>
+    /// A line can end between any two characters, also around spaces and punctuation, as in a terminal. This is not <c>overflow-wrap</c> of CSS, which
+    /// cuts a word only if it is longer than a whole line: for that, look for <see cref="TextBoundaries.Line"/> first, and for
+    /// <see cref="TextBoundaries.Character"/> if there is none.
+    /// </summary>
     Anywhere,
 }

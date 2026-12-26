@@ -105,6 +105,19 @@ public sealed class StyleMatcherTests
     }
 
     [TestMethod]
+    public void FindBest_TakesAnyWidth()
+    {
+        Assert.AreEqual(1, Find(40_000, 32_768, 40_000));
+        Assert.AreEqual(1, Find(1e300, 1000, 40_000), "The widest one is the nearest.");
+        Assert.AreEqual(0, Find(1e299, 1e300, 1e301), "A wide one goes to a wider one first.");
+        Assert.AreEqual(1, Find(1e-300, 60, 50), "The narrowest one is the nearest.");
+
+        static int Find(double wanted, params double[] widths) =>
+            FontStyleRange.FindBest([.. widths.Select(static width => new FontStyleRange(new FontStyle(FontWeight.Regular, FontSlant.Upright, width)))],
+                new FontStyle(FontWeight.Regular, FontSlant.Upright, wanted));
+    }
+
+    [TestMethod]
     public void Find_LooksAtTheWidthThenTheSlantThenTheWeight()
     {
         var narrow = Create(400, 3);

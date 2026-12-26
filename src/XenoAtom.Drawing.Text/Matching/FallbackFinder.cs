@@ -4,6 +4,7 @@
 
 using XenoAtom.Drawing.Text.Shaping;
 using XenoAtom.Drawing.Text.Unicode;
+using static XenoAtom.Interop.harfbuzz;
 
 namespace XenoAtom.Drawing.Text.Matching;
 
@@ -41,6 +42,29 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
 
         /// <summary>The number of characters that a reader sees.</summary>
         public required int VisibleCount { get; init; }
+
+        /// <summary>Whether the text is one character that a font shows with the glyph it has for it. If not, the text must be shaped.</summary>
+        public required bool IsCharacter { get; init; }
+
+        /// <summary>Whether a font can also have the parts of a character, such as a letter and its accent.</summary>
+        public bool CanHaveParts { get; init; }
+
+        /// <summary>Tests whether a font can have the text.</summary>
+        public bool IsIn(FontCoverage coverage)
+        {
+            if (!CanHaveParts)
+            {
+                return coverage.ContainsAll(Characters);
+            }
+            foreach (var character in Characters)
+            {
+                if (!HasParts(coverage, character))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>Finds a font for the start of a text, and how much of the text it has.</summary>
@@ -152,7 +176,7 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
             {
                 script = property.Script;
             }
-            if (!NeedsShaper(property))
+            if (!CanBeMissing(property))
             {
                 characters[characterCount++] = GetCharacter(text, i);
             }
@@ -169,20 +193,49 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
             characters[characterCount++] = mark;
         }
 
+        characters = characters[..characterCount];
         var question = new Question
         {
-            Text = text.Text, Language = text.Language, Characters = characters[..characterCount], Script = script, IsEmoji = isEmoji, VisibleCount = visibleCount,
+            Text = text.Text, Language = text.Language, Characters = characters, Script = script, IsEmoji = isEmoji, VisibleCount = visibleCount,
+            IsCharacter = IsCharacter(text),
         };
         var list = GetList(script, text.Language, isEmoji, request);
-        Font? incomplete = null;
-        for (var set = 0; set < sets.Length; set++)
+        var font = Find(question, list);
+        if (font is null && CanDecompose(characters))
         {
-            if (Find(question, list, set, ref incomplete) is { } font)
+            // No font has the characters. One that has their parts shows them too.
+            font = Find(new Question
             {
-                return font;
+                Text = text.Text, Language = text.Language, Characters = characters, Script = script, IsEmoji = isEmoji, VisibleCount = visibleCount,
+                IsCharacter = false, CanHaveParts = true,
+            }, list);
+        }
+        return font;
+    }
+
+    private static bool CanDecompose(ReadOnlySpan<int> characters)
+    {
+        foreach (var character in characters)
+        {
+            if (TryDecompose(character, out _, out _))
+            {
+                return true;
             }
         }
-        return incomplete;
+        return false;
+    }
+
+    /// <summary>Tests whether a font has a character or its parts, step by step as the shaper takes it apart: a letter with one accent can be a part.</summary>
+    private static bool HasParts(FontCoverage coverage, int character) =>
+        coverage.Contains(character)
+        || TryDecompose(character, out var first, out var second) && (second == 0 || coverage.Contains(second)) && HasParts(coverage, first);
+
+    /// <summary>Takes a character apart into two. The second one is 0 for a character that only stands for another one.</summary>
+    private static bool TryDecompose(int character, out int first, out int second)
+    {
+        var isDecomposed = hb_unicode_decompose(hb_unicode_funcs_get_default(), (uint)character, out var a, out var b) != 0;
+        (first, second) = ((int)a, (int)b);
+        return isDecomposed;
     }
 
     /// <summary>Tests whether a font has one more unit of a text, which is not an emoji.</summary>
@@ -204,14 +257,14 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
 
     /// <summary>Tests whether a text is one code point that has a glyph of its own.</summary>
     private static bool IsCharacter(scoped in FallbackText text) =>
-        (text.Length == 1 || text.Length == 2 && text.Properties[1].IsTrailingUnit) && !NeedsShaper(text.Properties[0]);
+        (text.Length == 1 || text.Length == 2 && text.Properties[1].IsTrailingUnit) && HasOwnGlyph(text.Properties[0]);
 
     /// <summary>Tests whether each code point of a text has a glyph of its own, and all of them the same script.</summary>
     private static bool HasOnlyCharacters(scoped in FallbackText text)
     {
         foreach (var property in text.Properties)
         {
-            if (!property.IsTrailingUnit && (NeedsShaper(property) || property.Script != text.Properties[0].Script))
+            if (!property.IsTrailingUnit && (!HasOwnGlyph(property) || property.Script != text.Properties[0].Script))
             {
                 return false;
             }
@@ -220,11 +273,30 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
     }
 
     /// <summary>
-    /// Tests for a character that only the shaper knows enough about: a mark can become a part of the letter before it, and joiners and selectors have no
-    /// glyph.
+    /// Tests for a character that a font shows with the glyph that it has for it. The shaper takes others apart or puts them together, such as marks,
+    /// the vowel am of Thai and Lao, and the parts of Korean syllables. So only it knows whether the font has all glyphs.
     /// </summary>
-    private static bool NeedsShaper(CharacterProperties character) => character.GraphemeBreak is
+    private static bool HasOwnGlyph(CharacterProperties character) => character.GraphemeBreak is
+        GraphemeBreakClass.Other or GraphemeBreakClass.LV or GraphemeBreakClass.LVT;
+
+    /// <summary>
+    /// Tests for a character that a font need not have: a mark can become a part of the letter before it, and joiners and selectors have no glyph.
+    /// </summary>
+    private static bool CanBeMissing(CharacterProperties character) => character.GraphemeBreak is
         GraphemeBreakClass.Extend or GraphemeBreakClass.ZWJ or GraphemeBreakClass.Control or GraphemeBreakClass.CR or GraphemeBreakClass.LF;
+
+    private Font? Find(in Question question, FallbackList list)
+    {
+        Font? incomplete = null;
+        for (var set = 0; set < sets.Length; set++)
+        {
+            if (Find(question, list, set, ref incomplete) is { } font)
+            {
+                return font;
+            }
+        }
+        return incomplete;
+    }
 
     private Font? Find(in Question question, FallbackList list, int set, ref Font? incomplete)
     {
@@ -236,7 +308,7 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
                 return font;
             }
         }
-        if (!sets[set].Value.FallbackOrder.Coverage.ContainsAll(question.Characters))
+        if (!question.IsIn(sets[set].Value.FallbackOrder.Coverage))
         {
             return null;
         }
@@ -261,14 +333,14 @@ internal sealed class FallbackFinder(Lazy<FontSet>[] sets, FallbackFonts fonts, 
     private Font? Try(FontEntry entry, in Question question, FallbackList list, ref Font? incomplete, ref int attempts)
     {
         var characters = question.Characters;
-        if (!entry.Coverage.ContainsAll(characters) || list.GetFont(entry) is not { } font)
+        if (!question.IsIn(entry.Coverage) || list.GetFont(entry) is not { } font)
         {
             return null;
         }
 
         // A damaged font can list a character with a glyph that it does not have.
         var hasSeparateParts = false;
-        if (question.Text.Length == (characters[0] > 0xFFFF ? 2 : 1))
+        if (question.IsCharacter)
         {
             if (!font.Face.HasCharacter(characters[0]))
             {

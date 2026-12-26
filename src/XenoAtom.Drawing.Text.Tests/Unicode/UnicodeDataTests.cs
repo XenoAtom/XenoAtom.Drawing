@@ -159,12 +159,16 @@ public sealed class UnicodeDataTests
         }
         var emoji = ReadSet("emoji-data.txt", "Extended_Pictographic");
         var presentations = ReadSet("emoji-data.txt", "Emoji_Presentation");
+        var allEmoji = ReadSet("emoji-data.txt", "Emoji");
+        var modifierBases = ReadSet("emoji-data.txt", "Emoji_Modifier_Base");
         for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
         {
             var properties = UnicodeData.GetProperties(codePoint);
             Assert.AreEqual(conjunctBreaks[codePoint], properties.IndicConjunctBreak.ToString(), $"U+{codePoint:X4}");
             Assert.AreEqual(emoji[codePoint], properties.IsExtendedPictographic, $"U+{codePoint:X4}");
             Assert.AreEqual(presentations[codePoint], properties.IsEmojiPresentation, $"U+{codePoint:X4}");
+            Assert.AreEqual(allEmoji[codePoint], properties.IsEmoji, $"U+{codePoint:X4}");
+            Assert.AreEqual(modifierBases[codePoint], properties.IsEmojiModifierBase, $"U+{codePoint:X4}");
         }
     }
 

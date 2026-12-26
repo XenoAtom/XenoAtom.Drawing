@@ -45,18 +45,18 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 
 How it is proven:
 
-- **A small engine on the public types makes the lines of `TextLayout`:** 4,000 random texts with four fonts, in all directions, with the same line ends, glyphs, carets and selections. The engine is the one of [`doc/text-lines.md`](../../doc/text-lines.md).
-- **`Cut` gives the glyphs of the part shaped alone**, for random parts of all test texts with all test fonts. The flags of HarfBuzz 15.0.0 are wrong in two cases, and there a cut always shapes the part again: a text with many syllables of which some are broken, and half a flag with a variation selector. A newer HarfBuzz that passes the test without this removes it (`TextShaper.HasWrongFlags`).
+- **A small engine on the public types makes the lines of `TextLayout`:** 4,000 random texts with four fonts, in all directions, with the same line ends, glyphs, carets and selections. The engine follows [`doc/text-lines.md`](../../doc/text-lines.md), and another test runs the code of that page itself with texts where engines go wrong.
+- **`Cut` gives the glyphs of the part shaped alone**, for random parts of all test texts with all test fonts. The flags of HarfBuzz 15.0.0 are wrong in three cases, and there a cut always shapes the part again: a text against the direction of its script that is not only a number, a text with many syllables of which some are broken, and half a flag with a variation selector. A newer HarfBuzz that passes the test without this removes it (`TextShaper.HasWrongFlags`).
 - **`TextLayout` did not get slower.** Instructions without a profile of the JIT, against `86e3438f`:
 
   | | Label | English | Arabic | Text with fallback |
   | :--- | ---: | ---: | ---: | ---: |
-  | `Build` | +0.9 % | −2.7 % | −2.6 % | +2.0 % |
-  | Lines for a new width | −8.2 % | −8.1 % | −9.8 % | −0.5 % |
-  | `Measure` | −4.3 % | −1.3 % | −1.2 % | −1.0 % |
+  | `Build` | +0.9 % | −2.7 % | −2.6 % | +2.2 % |
+  | Lines for a new width | −8.1 % | −8.1 % | −9.8 % | −0.6 % |
+  | `Measure` | −4.3 % | −1.2 % | −1.2 % | −1.0 % |
 
   With a profile, all are faster, by 1 to 10 %.
-- **The tables of Unicode** have 61,522 bytes, with the new properties for sentences, vertical text and letters that join.
+- **The tables of Unicode** have 61,538 bytes, with the new properties for sentences, vertical text, letters that join and emoji.
 
 **Fonts.** None of these holds back the API above or the drawing below.
 

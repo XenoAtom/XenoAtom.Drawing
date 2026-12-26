@@ -176,8 +176,7 @@ internal static class TailoredLineBreaker
                 LineBreakGroup.CenteredPunctuation => rules.IsEastAsian && rules.IsLoose,
                 _ => false,
             };
-            isIdeograph |= rules.BreaksWords
-                && (character.LineBreak is AL or ALPictographic or HL or NU or SA or SAPrevowel or DottedCircle || character.LineBreak == NS && character.IsLetter);
+            isIdeograph |= rules.BreaksWords && (IsAlphabetic(character) || character.LineBreak == NU || character.LineBreak == NS && character.IsLetter);
             if (isIdeograph && !character.IsTrailingUnit)
             {
                 character = character.WithLineBreak(ID);
@@ -259,13 +258,16 @@ internal static class TailoredLineBreaker
             && (after.LineBreakGroup == LineBreakGroup.Hyphen && before.LineBreak == ID
                 || after.LineBreak == IN && (isIdeograph || before.LineBreak == IN)
                 || rules.IsEastAsian && after.LineBreakGroup == LineBreakGroup.WideAffix && after.LineBreak == PO
-                    && (isIdeograph || IsHangul(before) || before.LineBreak is NU or CL or CP)))
+                    && (isIdeograph || IsHangul(before) || IsAlphabetic(before) || before.LineBreak is NU or CL or CP)))
         {
             return true;
         }
         return beforeRules.IsLoose && beforeRules.IsEastAsian && before.LineBreakGroup == LineBreakGroup.WideAffix && before.LineBreak == PR
-            && (after.LineBreak is ID or EB or EM or AL or HL or NU or OP || IsHangul(after));
+            && (after.LineBreak is ID or EB or EM or NU or OP || IsHangul(after) || IsAlphabetic(after));
     }
+
+    /// <summary>Tests for the classes that the rules of UAX #14 take for AL or HL.</summary>
+    private static bool IsAlphabetic(CharacterProperties character) => character.LineBreak is AL or ALPictographic or HL or SA or SAPrevowel or DottedCircle;
 
     private static bool IsHangul(CharacterProperties character) => character.LineBreak is H2 or H3 or JL or JV or JT;
 

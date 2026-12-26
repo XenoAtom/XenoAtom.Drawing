@@ -17,10 +17,12 @@ internal static class FallbackUnit
     public static int GetEnd(ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<TextBoundaries> boundaries, int start, int end)
     {
         var next = GetCharacterEnd(boundaries, start, end);
-        if (properties[start].IsLetter && TextShaper.CanJoin(properties[start].Script))
+        var script = properties[start].Script;
+        if (properties[start].IsLetter && TextShaper.CanJoin(script))
         {
-            // Some letters are for all scripts, such as the line that makes an Arabic word longer.
-            while (next < end && properties[next].IsLetter && (properties[next].Script == UnicodeScript.Common || TextShaper.CanJoin(properties[next].Script)))
+            // The line that makes an Arabic word longer is a letter for several scripts.
+            while (next < end && properties[next].IsLetter
+                && (properties[next].Script == script || properties[next].Script == UnicodeScript.Common && properties[next].Joining == JoiningKind.Joins))
             {
                 next = GetCharacterEnd(boundaries, next, end);
             }
@@ -32,10 +34,19 @@ internal static class FallbackUnit
     /// <returns>Its place, or -1.</returns>
     public static int FindPrivateUse(ReadOnlySpan<char> text)
     {
-        // The second range is the first half of all pairs for the planes 15 and 16, which have nothing else.
         var place = text.IndexOfAnyInRange('\uE000', '\uF8FF');
-        var other = (place < 0 ? text : text[..place]).IndexOfAnyInRange('\uDB80', '\uDBFF');
-        return other < 0 ? place : other;
+        var before = place < 0 ? text : text[..place];
+
+        // These are the first halves of all pairs for the planes 15 and 16, which have nothing else. Half of a pair alone is only a damaged text.
+        for (var start = 0; before[start..].IndexOfAnyInRange('\uDB80', '\uDBFF') is >= 0 and var offset; start += offset + 1)
+        {
+            var other = start + offset;
+            if (other + 1 < before.Length && char.IsLowSurrogate(before[other + 1]))
+            {
+                return other;
+            }
+        }
+        return place;
     }
 
     private static int GetCharacterEnd(ReadOnlySpan<TextBoundaries> boundaries, int start, int end)

@@ -37,7 +37,9 @@ var orientations = UnicodeFile.ReadValues("VerticalOrientation.txt");
 var joiningTypes = UnicodeFile.ReadValues("DerivedJoiningType.txt");
 var conjunctBreaks = UnicodeFile.ReadProperty("DerivedCoreProperties.txt", "InCB");
 var pictographics = UnicodeFile.ReadProperty("emoji-data.txt", "Extended_Pictographic");
+var emoji = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji");
 var emojiPresentations = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Presentation");
+var emojiModifierBases = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Modifier_Base");
 var prevowels = UnicodeFile.ReadProperty("PropList.txt", "Logical_Order_Exception");
 var scriptNames = UnicodeFile.ReadValues("Scripts.txt");
 
@@ -111,7 +113,9 @@ for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
             "T" => JoiningKind.Transparent,
             "C" or "D" or "L" or "R" => JoiningKind.Joins,
             var type => throw new InvalidOperationException($"U+{codePoint:X4} has the unknown joining type {type}."),
-        }).Bits;
+        },
+        emoji[codePoint] is not null,
+        emojiModifierBases[codePoint] is not null).Bits;
 }
 
 // ---------------------------------------------------------------- the tables

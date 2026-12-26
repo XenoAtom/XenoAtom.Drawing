@@ -18,7 +18,7 @@ internal static class StyleMatcher
     public static int Find<T>(ReadOnlySpan<T> fonts, Func<T, FontStyleRange> getRange, FontStyle style)
     {
         var best = -1;
-        var bestDistance = (Width: double.MaxValue, SlantStep: 0, Slant: 0.0, Weight: 0.0);
+        var bestDistance = (WidthStep: 0, Width: 0.0, SlantStep: 0, Slant: 0.0, Weight: 0.0);
         for (var i = 0; i < fonts.Length; i++)
         {
             var distance = GetDistance(getRange(fonts[i]), style);
@@ -35,11 +35,13 @@ internal static class StyleMatcher
         Find(fonts, static font => font.StyleRange, style) is >= 0 and var best ? fonts[best] : null;
 
     /// <summary>Gets how far a font is from a style. The first number that differs decides.</summary>
-    public static (double Width, int SlantStep, double Slant, double Weight) GetDistance(in FontStyleRange font, FontStyle style)
+    public static (int WidthStep, double Width, int SlantStep, double Slant, double Weight) GetDistance(in FontStyleRange font, FontStyle style)
     {
+        var width = GetWidthDistance(font.From.Width, font.To.Width, style.Width);
         var slant = FindSlant(font, style);
         return (
-            GetWidthDistance(font.From.Width, font.To.Width, style.Width),
+            width.Step,
+            width.Distance,
             slant.Step,
             slant.Distance,
             GetWeightDistance((double)font.From.Weight, (double)font.To.Weight, (double)style.Weight));
@@ -92,18 +94,20 @@ internal static class StyleMatcher
         return (step, isBetterSide ? distance : OtherSide + distance, false, angle);
     }
 
-    private static double GetWidthDistance(double minimum, double maximum, double width)
+    /// <summary>
+    /// Finds how far a font is from a width. All fonts of a step are on the same side of it, so their own widths say which one is the nearest. The
+    /// difference would not: it is the same for all of them if the width is huge.
+    /// </summary>
+    private static (int Step, double Distance) GetWidthDistance(double minimum, double maximum, double width)
     {
-        width = Math.Min(width, 32_768); // Above the largest 16.16 axis value. Huge numbers would make all distances equal.
         if (minimum <= width && width <= maximum)
         {
-            return 0;
+            return (0, 0);
         }
 
         // A narrow or normal width takes a narrower font before a wider one, a wide one the other way.
         var isNarrower = maximum < width;
-        var distance = isNarrower ? width - maximum : minimum - width;
-        return isNarrower == width <= 100 ? distance : OtherSide + distance;
+        return (isNarrower == width <= 100 ? 1 : 2, isNarrower ? -maximum : minimum);
     }
 
     private static double GetWeightDistance(double minimum, double maximum, double weight)

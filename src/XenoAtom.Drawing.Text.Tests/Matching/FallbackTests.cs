@@ -180,6 +180,62 @@ public sealed class FallbackTests
     }
 
     [TestMethod]
+    public void AFont_WithThePartsOfACharacter_HasIt()
+    {
+        // Noto Sans of the tests has A and the line over it, but not both as one character.
+        var parts = GetFace(TestFonts.NotoSans);
+        Assert.IsFalse(parts.HasCharacter(0x100));
+        foreach (var text in new[] { "\u0100", "\u0100\u0323", "\u0100\u0100" })
+        {
+            Assert.IsTrue(FontCollection.FromFaces(parts).TryGetFallback(text, 16, default, null, out var font, out var length), text);
+            Assert.AreEqual((parts, text.Length), (font.Face, length));
+            using var shaper = new TextShaper();
+            Assert.IsFalse(shaper.Shape(text, new(0, length), font, default).HasMissingGlyphs, text);
+        }
+
+        // A font that has the character itself is better, also if it comes later.
+        var data = ReadFont(TestFonts.NotoSans);
+        var whole = FontFace.Load(FontBuilder.WithStyle(CreateFont(data, [0x100]), "Whole"));
+        Assert.IsTrue(FontCollection.FromFaces(parts, whole).TryGetFallback("\u0100", 16, default, null, out var better, out _));
+        Assert.AreEqual(whole, better.Face);
+
+        // Neither of these two can show it alone.
+        var letter = FontFace.Load(FontBuilder.WithStyle(CreateFont(data, ['A']), "Letter"));
+        var mark = FontFace.Load(FontBuilder.WithStyle(CreateFont(data, [0x304]), "Mark"));
+        Assert.IsFalse(FontCollection.FromFaces(letter, mark).TryGetFallback("\u0100", 16, default, null, out _, out _));
+    }
+
+    [TestMethod]
+    public void AFont_MustHaveWhatTheShaperMakesOfACharacter()
+    {
+        // The shaper takes the vowel am apart. The first font has the vowel, but not its parts. No family is a known one for Thai, which would go first.
+        var data = ReadFont(TestFonts.Thai);
+        var some = FontFace.Load(FontBuilder.WithStyle(CreateFont(data, [0xE01, 0xE33]), "Some"));
+        var all = FontFace.Load(FontBuilder.WithStyle(data, "All"));
+        foreach (var (text, face) in new[] { ("\u0E01\u0E33", all), ("\u0E33", all), ("\u0E01", some) })
+        {
+            Assert.IsTrue(FontCollection.FromFaces(some, all).TryGetFallback(text, 16, default, null, out var font, out var length), text);
+            Assert.AreEqual((face, text.Length), (font.Face, length), text);
+        }
+    }
+
+    [TestMethod]
+    public void HalfOfAPair_IsNoPrivateCharacter()
+    {
+        // The first one would start a private character. Both are shown as U+FFFD, so they have the same answer, whichever is asked first.
+        foreach (var halves in new[] { new[] { "\uDB80", "\uD83D", "\uDC00" }, ["\uDC00", "\uD83D", "\uDB80"] })
+        {
+            var collection = FontCollection.FromFaces(GetFace(TestFonts.NotoSans));
+            foreach (var half in halves)
+            {
+                Assert.IsTrue(collection.TryGetFallback(half, 16, default, null, out _, out var length));
+                Assert.AreEqual(1, length);
+            }
+            Assert.IsFalse(collection.TryGetFallback("\uDB80\uDC00", 16, default, null, out _, out _));
+        }
+    }
+
+    [TestMethod]
     public void ManyKindsOfText_AllocateNothing_TheSecondTime()
     {
         // More scripts, languages and looks than a finder keeps
@@ -213,8 +269,8 @@ public sealed class FallbackTests
         const int First = 0x4E00;
         const int Count = 10_000;
         var data = ReadFont(TestFonts.Japanese);
-        var some = FontFace.Load(FontBuilder.WithStyle(CreateFont(Enumerable.Range(First, Count).Where(static character => character % 3 == 0)), "Some"));
-        var all = FontFace.Load(FontBuilder.WithStyle(CreateFont(Enumerable.Range(First, Count)), "All"));
+        var some = FontFace.Load(FontBuilder.WithStyle(CreateFont(data, Enumerable.Range(First, Count).Where(static character => character % 3 == 0)), "Some"));
+        var all = FontFace.Load(FontBuilder.WithStyle(CreateFont(data, Enumerable.Range(First, Count)), "All"));
         var collection = FontCollection.FromFaces(some, all);
         var characters = Enumerable.Range(First, Count).Select(static character => ((char)character).ToString()).ToArray();
         new Random(1).Shuffle(characters);
@@ -265,10 +321,11 @@ public sealed class FallbackTests
                 Assert.AreSame(text[start] % 3 == 0 ? some : all, font.Face);
             }
         }
-
-        byte[] CreateFont(IEnumerable<int> characters) =>
-            FontBuilder.WithTable(data, "cmap", FontBuilder.CreateCharacters([.. characters.Select(static character => (character, 1 + character % 50))]));
     }
+
+    /// <summary>Creates a font that has some characters only. Their glyphs are any ones.</summary>
+    private static byte[] CreateFont(byte[] data, IEnumerable<int> characters) =>
+        FontBuilder.WithTable(data, "cmap", FontBuilder.CreateCharacters([.. characters.Select(static character => (character, 1 + character % 50))]));
 
     [TestMethod]
     public void TryGetFallback_SaysHowMuchTheFontHas()
@@ -279,6 +336,8 @@ public sealed class FallbackTests
         Check("\u0E17\u0E35\u0E48\u65E5", TestFonts.Thai, 3);
         Check("\u0633\u0644\u0627\u0645\u65E5", TestFonts.Arabic, 4);
         Check("\u0633\u0644\u0627\u0645\u05D0", TestFonts.Arabic, 4);
+        Check("\u0633\u30FC", TestFonts.Arabic, 1); // A letter for several scripts, but it does not join
+        Check("\u30FC\u0633", TestFonts.Japanese, 1);
         Check("\u0633\u0640\u0644\u0627\u0645 \u0633\u0644\u0627\u0645\u05D0", TestFonts.Arabic, 10);
         Check(string.Concat(Enumerable.Repeat("\u65E5", 1000)) + "\u0E17", TestFonts.Japanese, 1000);
         Check(string.Concat(Enumerable.Repeat("\u0633", 1000)) + "\u65E5", TestFonts.Arabic, 1000);

@@ -1,3 +1,4 @@
+using System.Text;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Shaping;
 using XenoAtom.Drawing.Text.Tests.Shaping;
@@ -142,6 +143,49 @@ public sealed class ShapedTextTests
     }
 
     [TestMethod]
+    [DataRow(TestFonts.Arabic, UnicodeScript.Arabic, "\u0628 1\u064E", 0, 2, 4)] // HarfBuzz does not turn a text with digits and without letters around.
+    [DataRow(TestFonts.Inter, UnicodeScript.Arabic, "1   ->   a", 0, 0, 6)]
+    [DataRow(TestFonts.Devanagari, UnicodeScript.Devanagari, "\u0661\u093F \u093F", 1, 1, 2)] // Turned around, the two marks are one syllable.
+    public void Cut_AgainstTheDirectionOfTheScript_ShapesAgain(string file, UnicodeScript script, string text, int start, int from, int to)
+    {
+        var font = new Font(ShapingCase.GetFace(file), 16);
+        var options = new ShapingOptions { Direction = script == UnicodeScript.Arabic ? TextDirection.LeftToRight : TextDirection.RightToLeft, Script = script };
+        using var shaper = new TextShaper();
+        var part = new TextRange(from, to);
+        var expected = shaper.Shape(text, part, font, options).CreateRun(default);
+        var actual = shaper.Cut(shaper.Shape(text, new(start, text.Length), font, options), part).CreateRun(default);
+        CollectionAssert.AreEqual(expected.Glyphs.ToArray(), actual.Glyphs.ToArray());
+        CollectionAssert.AreEqual(expected.Positions.ToArray(), actual.Positions.ToArray());
+    }
+
+    [TestMethod]
+    public void AMark_AtTheStartOfAParagraph_KeepsItsCircle_AgainstTheDirectionOfTheScript()
+    {
+        // The letter that is cut away joins the one before it. HarfBuzz gets it as the text before the part, and puts no circle there on its own.
+        const string Text = "\u064E\u0627\u0628";
+        var font = new Font(ShapingCase.GetFace(TestFonts.Arabic), 16);
+        using var shaper = new TextShaper();
+        var whole = shaper.Shape(Text, new(0, 3), font, new() { Direction = TextDirection.LeftToRight, Script = UnicodeScript.Arabic });
+        var part = new TextRange(0, 2);
+        var (start, count) = whole.GetGlyphs(part);
+        Assert.AreEqual(3, count, "The circle, the mark and a letter");
+        CollectionAssert.AreEqual(whole.CreateRun(default).Slice(start, count).Glyphs.ToArray(), shaper.Cut(whole, part).CreateRun(default).Glyphs.ToArray());
+    }
+
+    [TestMethod]
+    public void Cut_OfAWordWithAMissingLetter_KnowsWhatIsMissing()
+    {
+        // The font has the first letter and not the second one. A word needs one font, so both are missing as long as they are together.
+        const string Text = "\u0627\u06A4";
+        using var shaper = new TextShaper();
+        var word = shaper.Shape(Text, new(0, 2), new Font(ShapingCase.GetFace(TestFonts.Arabic), 16), default);
+        Assert.IsTrue(word.TryFindMissing(0, out var missing));
+        Assert.AreEqual(new TextRange(0, 2), missing);
+        Assert.IsFalse(shaper.Cut(word, new(0, 1)).HasMissingGlyphs);
+        Assert.IsTrue(shaper.Cut(word, new(1, 2)).HasMissingGlyphs);
+    }
+
+    [TestMethod]
     public void Cut_GivesTheGlyphsOfThePartAlone()
     {
         // The reference shapes the part itself, with the whole paragraph around it, and has no cache.
@@ -151,12 +195,15 @@ public sealed class ShapedTextTests
         var shapedAgain = 0;
         foreach (var test in ShapingCase.All)
         {
-            var runes = test.Text.EnumerateRunes().ToArray();
+            Rune[] runes = [.. test.Text.EnumerateRunes(), new('1'), new(0x661), new(' '), new(0x1F1EB)];
             for (var round = 0; round < 60; round++)
             {
                 var paragraph = round == 0 ? test.Paragraph : string.Concat(random.GetItems(runes, random.Next(2, 40)).Select(rune => rune.ToString()));
                 var whole = round == 0 ? new TextRange(test.Start, test.Start + test.Length) : new TextRange(0, paragraph.Length);
-                var options = new ShapingOptions { Direction = test.IsRightToLeft ? TextDirection.RightToLeft : TextDirection.LeftToRight, Script = test.Script, Language = test.Language };
+
+                // Sometimes against the direction of the script, as numbers in an Arabic text and what stands behind U+202D.
+                var isRightToLeft = test.IsRightToLeft != (random.Next(3) == 0);
+                var options = new ShapingOptions { Direction = isRightToLeft ? TextDirection.RightToLeft : TextDirection.LeftToRight, Script = test.Script, Language = test.Language };
                 TextFeature[] features = random.Next(3) > 0 ? [] :
                 [
                     new(new FontFeature("liga", 0), RandomRange()), new(new FontFeature("kern", random.Next(2)), RandomRange()), new(new FontFeature("smcp", 1), RandomRange()),
@@ -165,7 +212,7 @@ public sealed class ShapedTextTests
                 var part = RandomRange();
                 var cut = shaper.Cut(shaped, part);
                 shapedAgain += shaped.CanCutAt(part.Start) && shaped.CanCutAt(part.End) ? 0 : 1;
-                var name = $"{test.Name}, {string.Join(' ', paragraph.Select(static unit => $"{(int)unit:X4}"))}, {string.Join(", ", features)}, {whole}, {part}";
+                var name = $"{test.Name}, {string.Join(' ', paragraph.Select(static unit => $"{(int)unit:X4}"))}, {string.Join(", ", features)}, {options}, {whole}, {part}";
                 Compare(reference.Shape(paragraph, part, test.Font, options, features), cut, name);
 
                 // A part of the part

@@ -63,7 +63,7 @@ internal sealed class FallbackOrder(FontSet set)
             if (!_all.TryGetValue((style, isEmoji), out var fonts))
             {
                 SearchCount++;
-                var places = new (bool HasOtherLook, (double, int, double, double) Distance, int Place)[set.Fonts.Length];
+                var places = new (bool HasOtherLook, (int, double, int, double, double) Distance, int Place)[set.Fonts.Length];
                 for (var i = 0; i < places.Length; i++)
                 {
                     places[i] = (set.Fonts[i].HasColor != isEmoji, StyleMatcher.GetDistance(set.Fonts[i].StyleRange, style), i);

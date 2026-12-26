@@ -19,9 +19,9 @@ internal static class EmojiRules
     public static bool IsEmoji(ReadOnlySpan<char> text, CharacterProperties first)
     {
         var next = text.Length > 1 && char.IsSurrogatePair(text[0], text[1]) ? 2 : 1;
-        return next < text.Length && text[next] == EmojiSelector
-            || (first.IsEmojiPresentation || next < text.Length && IsEmojiModifier(text[next..]))
-            && !(next < text.Length && text[next] == TextSelector);
+        return next == text.Length ? first.IsEmojiPresentation
+            : text[next] == EmojiSelector ? first.IsEmoji
+            : first.IsEmojiPresentation && text[next] != TextSelector || first.IsEmojiModifierBase && IsEmojiModifier(text[next..]);
     }
 
     /// <summary>A family, a flag or a hand with a color of skin has one advancing glyph, not one per part.</summary>

@@ -157,7 +157,8 @@ public static class TextAnalysis
     /// <summary>Finds where characters, words, sentences and lines end, with options for parts of the text.</summary>
     /// <param name="parts">The parts in the order of the text. What is in none of them has the default options.</param>
     /// <exception cref="ArgumentException">
-    /// <paramref name="boundaries"/> is too short, or <paramref name="parts"/> are not in the order of the text, overlap, or are outside of it.
+    /// <paramref name="boundaries"/> is too short, or <paramref name="parts"/> are not in the order of the text, overlap, are outside of it, or end before
+    /// they start.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option of <paramref name="parts"/> has a value that is not valid.</exception>
     /// <inheritdoc cref="GetBoundaries(ReadOnlySpan{char}, TextBoundaries, Span{TextBoundaries})"/>
@@ -171,9 +172,9 @@ public static class TextAnalysis
         var last = 0;
         foreach (ref readonly var part in parts)
         {
-            if (part.Range.Start < last || part.Range.End > text.Length)
+            if (part.Range.Start < last || part.Range.End < part.Range.Start || part.Range.End > text.Length)
             {
-                throw new ArgumentException("The parts must be in the order of the text, without overlaps, and inside of it.", nameof(parts));
+                throw new ArgumentException("The parts must be inside of the text, in its order and without overlaps, and none can end before it starts.", nameof(parts));
             }
             last = part.Range.End;
             if ((uint)part.Options.Strictness > (uint)LineBreakStrictness.Anywhere || (uint)part.Options.WordBreak > (uint)WordBreakMode.KeepAll)

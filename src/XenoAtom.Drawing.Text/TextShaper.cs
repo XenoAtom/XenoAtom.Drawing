@@ -43,6 +43,9 @@ public sealed unsafe class TextShaper : IDisposable
     /// <summary>HarfBuzz numbers the syllables of a text from 1 to this number, and then again from 1.</summary>
     private const int MaximumSyllableNumber = 15;
 
+    /// <summary>The circle that shows where the letter of a mark is missing.</summary>
+    private const uint DottedCircle = 0x25CC;
+
     private static readonly SearchValues<char> s_languageCharacters =
         SearchValues.Create("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
 
@@ -105,6 +108,10 @@ public sealed unsafe class TextShaper : IDisposable
     public ShapedText Shape(ReadOnlySpan<char> paragraph, TextRange range, Font font, in ShapingOptions options) => Shape(paragraph, range, font, options, []);
 
     /// <summary>Finds the glyphs of a piece of a paragraph, with features for parts of it.</summary>
+    /// <remarks>
+    /// The letters of the piece join the ones beside it. Nothing else goes over its ends: no ligature, no pair of letters that a font moves closer, and
+    /// not the few forms that depend on more than the joining, such as those of the Syriac alaph. So do not cut a word without a need.
+    /// </remarks>
     /// <param name="paragraph">The whole paragraph, because letters outside of the piece can join the ones in it.</param>
     /// <param name="range">The piece. It starts and ends between two characters: <see cref="TextBoundaries.Character"/>.</param>
     /// <param name="font">The font.</param>
@@ -269,7 +276,8 @@ public sealed unsafe class TextShaper : IDisposable
         var direction = GetDirection(request);
         var script = hb_script_from_iso15924_tag(UnicodeData.GetScriptTag(request.Script));
         var scriptDirection = hb_script_get_horizontal_direction(script);
-        AddText(request, isReversed: scriptDirection != direction && scriptDirection != hb_direction_t.HB_DIRECTION_INVALID);
+        var isReversed = scriptDirection != direction && scriptDirection != hb_direction_t.HB_DIRECTION_INVALID;
+        AddText(request, isReversed);
         if (hb_buffer_get_length(buffer) == 0 || hb_buffer_allocation_successful(buffer) == 0)
         {
             DestroyBuffer();
@@ -296,7 +304,7 @@ public sealed unsafe class TextShaper : IDisposable
         hb_shape(request.Instance.Handle, buffer, features);
 
         // A broken font can make more and more glyphs of a few characters. HarfBuzz stops it, and what is in the buffer has no meaning then.
-        var result = hb_buffer_allocation_successful(buffer) != 0 ? ReadBuffer(request) : CreateMissing(request);
+        var result = hb_buffer_allocation_successful(buffer) != 0 ? ReadBuffer(request, isReversed) : CreateMissing(request);
         if (request.Length > MaximumKeptLength || hb_buffer_allocation_successful(buffer) == 0)
         {
             DestroyBuffer();
@@ -322,6 +330,12 @@ public sealed unsafe class TextShaper : IDisposable
         {
             var length = new Rune(before).EncodeToUtf16(units);
             hb_buffer_add_utf16(_buffer, units[..length], (uint)length, 0);
+            if (isReversed && request.IsParagraphStart && IsMark(request.Text) && hb_font_get_nominal_glyph(request.Instance.Handle, DottedCircle, out _) != 0)
+            {
+                // A mark at the start of a paragraph has no letter, so HarfBuzz puts a dotted circle before it. But it does not do so if something stands
+                // before the text, and here that is what stands after it.
+                hb_buffer_add(_buffer, DottedCircle, 0);
+            }
         }
         hb_buffer_add_utf16(_buffer, request.Text, 0, request.Length);
         if (after != 0)
@@ -330,7 +344,15 @@ public sealed unsafe class TextShaper : IDisposable
         }
     }
 
-    private ShapedGlyphs ReadBuffer(in ShapingRequest request)
+    /// <summary>Tests whether the first character is a mark for HarfBuzz.</summary>
+    private static bool IsMark(ReadOnlySpan<char> text)
+    {
+        Rune.DecodeFromUtf16(text, out var first, out _);
+        return hb_unicode_general_category(hb_unicode_funcs_get_default(), (uint)first.Value) is
+            HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK or HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK or HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK;
+    }
+
+    private ShapedGlyphs ReadBuffer(in ShapingRequest request, bool isReversed)
     {
         var infos = hb_buffer_get_glyph_infos(_buffer);
         var positions = hb_buffer_get_glyph_positions(_buffer);
@@ -365,7 +387,7 @@ public sealed unsafe class TextShaper : IDisposable
             }
         }
 
-        if (HasWrongFlags(request, glyphs))
+        if (HasWrongFlags(request, isReversed, glyphs))
         {
             MarkUnsafe(flags);
         }
@@ -380,11 +402,19 @@ public sealed unsafe class TextShaper : IDisposable
     /// Tests for a text where HarfBuzz 15 can say that a place is safe to cut although it is not. Cutting it shapes both sides again then, which is
     /// always right. A newer HarfBuzz that passes the tests without this removes it.
     /// </summary>
-    private static bool HasWrongFlags(in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs)
+    private static bool HasWrongFlags(in ShapingRequest request, bool isReversed, ReadOnlySpan<ShapedGlyph> glyphs)
     {
+        // It turns a text around that is against the direction of its script. But it does not do so for a text with digits or flags and without letters, so a
+        // part can have another order than the whole. And turned around, a mark can form a syllable with what comes before it in the text. A number is safe.
+        var text = request.Text;
+        if (isReversed && !HasOnlyDigits(text))
+        {
+            return true;
+        }
+
         // Of two broken syllables with the same number, the second one does not get its dotted circle. On its own, it has one.
         if (request.Length > MaximumSyllableNumber && CanBreakSyllables(request.Script)
-            && hb_font_get_nominal_glyph(request.Instance.Handle, 0x25CC, out var dottedCircle) != 0)
+            && hb_font_get_nominal_glyph(request.Instance.Handle, DottedCircle, out var dottedCircle) != 0)
         {
             foreach (ref readonly var glyph in glyphs)
             {
@@ -396,7 +426,6 @@ public sealed unsafe class TextShaper : IDisposable
         }
 
         // A font of emoji deletes the selector after half a flag, and with it goes the mark that the other half depends on the first one.
-        var text = request.Text;
         for (var start = 0; text[start..].IndexOfAnyInRange('\uFE00', '\uFE0F') is >= 0 and var offset; start += offset + 1)
         {
             var place = start + offset;
@@ -406,6 +435,18 @@ public sealed unsafe class TextShaper : IDisposable
             }
         }
         return false;
+    }
+
+    private static bool HasOnlyDigits(ReadOnlySpan<char> text)
+    {
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (!Rune.IsDigit(rune))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>Tests whether HarfBuzz checks the syllables of a script, and puts a dotted circle into those that are broken.</summary>
@@ -447,7 +488,10 @@ public sealed unsafe class TextShaper : IDisposable
         }
     }
 
-    /// <summary>Moves the flag for missing glyphs from the clusters to all units of what must have one font.</summary>
+    /// <summary>
+    /// Moves the flag for missing glyphs from the clusters to all units of what must have one font. A part of that can have all of its glyphs, so a cut
+    /// shapes it again.
+    /// </summary>
     private static void SpreadMissing(
         in ShapingRequest request, ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<TextBoundaries> boundaries, Span<CharacterFlags> flags)
     {
@@ -471,6 +515,10 @@ public sealed unsafe class TextShaper : IDisposable
             foreach (ref var flag in flags[start..end])
             {
                 flag = (flag & ~CharacterFlags.Missing) | kind;
+            }
+            if (isMissing)
+            {
+                MarkUnsafe(flags[(start + 1)..end]);
             }
             start = end;
         }

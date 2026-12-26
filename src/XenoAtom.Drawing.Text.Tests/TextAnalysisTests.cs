@@ -133,6 +133,12 @@ public sealed class TextAnalysisTests
     [DataRow("ABCD-1234", null, "9", "5 9", "5 9", "5 9")]
     [DataRow("x -1", null, "2 4", "2 4", "2 4", "2 4")]
     [DataRow("、a", "ja", "1 2", "1 2", "1 2", "1 2")]
+    [DataRow("A％", "ja", "2", "1 2", "2", "2")]
+    [DataRow("א％", "ja", "2", "1 2", "2", "2")]
+    [DataRow("ก％", "ja", "2", "1 2", "2", "2")]
+    [DataRow("A％", "en", "2", "2", "2", "2")]
+    [DataRow("A\u2060％", "ja", "3", "3", "3", "3")]
+    [DataRow("￥ก", "ja", "2", "1 2", "2", "2")]
     public void Strictness_IsTheOneOfCss(string text, string? language, string byDefault, string loose, string normal, string strict)
     {
         string[] expected = [byDefault, loose, normal, strict];
@@ -167,6 +173,26 @@ public sealed class TextAnalysisTests
     [DataRow("日本", "1 2")]
     public void BreakAll_TakesLettersForIdeographs(string text, string expected) =>
         Assert.AreEqual(expected, FindLines(text, new() { WordBreak = WordBreakMode.BreakAll }));
+
+    [TestMethod]
+    public void BreakAll_GoesBeforeTheStrictnessOfLetters()
+    {
+        // CSS Text takes all letters for ideographs then, and small kana and the mark that repeats a character are letters. The first text is the one of
+        // word-break-break-all-031 of web-platform-tests, which has no case with another strictness.
+        Assert.AreEqual("1 3 4 5", FindLines("フォ フォ", new() { Strictness = LineBreakStrictness.Normal, WordBreak = WordBreakMode.BreakAll, Language = "ja" }));
+        Assert.AreEqual("2", FindLines("アィ", new() { Strictness = LineBreakStrictness.Strict }));
+        Assert.AreEqual("1 2", FindLines("アィ", new() { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.BreakAll }));
+        Assert.AreEqual("1 2", FindLines("文々", new() { Strictness = LineBreakStrictness.Normal, WordBreak = WordBreakMode.BreakAll }));
+        Assert.AreEqual("2", FindLines("文、", new() { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.BreakAll }));
+
+        // line-break-loose-hyphens-002, and the same for normal and strict
+        foreach (var hyphen in "\u2010\u2013")
+        {
+            Assert.AreEqual("1 2 3 4", FindLines($"aa{hyphen}a", new() { Strictness = LineBreakStrictness.Loose, WordBreak = WordBreakMode.BreakAll }));
+            Assert.AreEqual("1 3 4", FindLines($"aa{hyphen}a", new() { Strictness = LineBreakStrictness.Normal, WordBreak = WordBreakMode.BreakAll }));
+            Assert.AreEqual("1 3 4", FindLines($"aa{hyphen}a", new() { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.BreakAll }));
+        }
+    }
 
     [TestMethod]
     [DataRow("日本語", "3")]
@@ -244,6 +270,10 @@ public sealed class TextAnalysisTests
     [DataRow("\U0001F600\uFE0E", false)]
     [DataRow("\u261D\U0001F3FD", true)]
     [DataRow("1\uFE0F\u20E3", true)]
+    [DataRow("A\uFE0F", false)]
+    [DataRow("A\U0001F3FD", false)]
+    [DataRow("\u2764\U0001F3FD", false)] // A heart has no skin.
+    [DataRow("\U0001F3FD", true)]
     [DataRow("1", false)]
     [DataRow("\uD83D", false)]
     [DataRow("", false)]
@@ -261,7 +291,15 @@ public sealed class TextAnalysisTests
 
         // The place at the end is easy to forget.
         Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.GetBoundaries("abc", TextBoundaries.Line, new TextBoundaries[3]));
-        LineBreakPart[][] wrong = [[new(new(0, 4), default)], [new(new(-1, 2), default)], [new(new(0, 2), default), new(new(1, 3), default)], [new(new(2, 1), default), new(new(0, 1), default)]];
+        LineBreakPart[][] wrong =
+        [
+            [new(new(0, 4), default)],
+            [new(new(-1, 2), default)],
+            [new(new(0, 2), default), new(new(1, 3), default)],
+            [new(new(2, 1), default), new(new(0, 1), default)],
+            [new(new(2, 1), default)],
+            [new(new(2, 1), new() { Strictness = LineBreakStrictness.Strict })],
+        ];
         foreach (var parts in wrong)
         {
             Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.GetBoundaries("abc", TextBoundaries.Line, parts, new TextBoundaries[4]));
