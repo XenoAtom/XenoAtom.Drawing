@@ -2,10 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>A color in a painting of a glyph: one of its own, or the one of the text.</summary>
-public readonly struct GlyphColor
+public readonly struct GlyphColor : IEquatable<GlyphColor>
 {
     private readonly Color _color;
 
@@ -35,4 +37,25 @@ public readonly struct GlyphColor
     /// <summary>Returns the color to draw.</summary>
     /// <param name="textColor">The color of the text.</param>
     public Color Resolve(Color textColor) => IsTextColor ? textColor.WithAlpha(textColor.A * Alpha) : _color;
+
+    /// <inheritdoc />
+    public bool Equals(GlyphColor other) => IsTextColor == other.IsTextColor && _color.Equals(other._color);
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is GlyphColor other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(IsTextColor, _color);
+
+    /// <summary>Compares two colors.</summary>
+    /// <param name="left">The first color.</param>
+    /// <param name="right">The second color.</param>
+    /// <returns><c>true</c> if they are the same color of their own, or the color of the text with the same alpha.</returns>
+    public static bool operator ==(GlyphColor left, GlyphColor right) => left.Equals(right);
+
+    /// <summary>Compares two colors.</summary>
+    /// <param name="left">The first color.</param>
+    /// <param name="right">The second color.</param>
+    /// <returns><c>true</c> if they differ.</returns>
+    public static bool operator !=(GlyphColor left, GlyphColor right) => !left.Equals(right);
 }
