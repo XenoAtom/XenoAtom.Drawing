@@ -28,6 +28,18 @@ internal enum FilterOperation
 
     /// <summary>Puts the last color over the one before it. One is left.</summary>
     Over,
+
+    /// <summary>
+    /// Only as the first one: all that follows is done for another pixel, the last one of the area in this item. It stands for the pixels beyond the edge. These
+    /// three are in the order of <see cref="ImageTile"/>.
+    /// </summary>
+    Clamp,
+
+    /// <summary>The same, but the area is repeated.</summary>
+    Repeat,
+
+    /// <summary>The same, but the area is repeated, and each second one is reversed.</summary>
+    Mirror,
 }
 
 /// <summary>How a pass, or the target, reads the picture of another one.</summary>
@@ -62,6 +74,12 @@ internal struct FilterPass
     /// <summary>The operation that gives its pixels.</summary>
     internal int Operation;
 
+    /// <summary>What is beyond the area of a backdrop, for a pass that also has the pixels there.</summary>
+    internal ImageTile Tile;
+
+    /// <summary>All that it can have a color in, whoever reads it.</summary>
+    internal Rect32 Area;
+
     /// <summary>Whether all of its pixels can have a color, also where the layer is empty.</summary>
     internal bool FillsEmpty;
 
@@ -80,6 +98,10 @@ internal struct FilterPass
 /// <para>
 /// It goes over the passes three times: from the content on to find them, from the target back to find which pixels each one needs, and from the content on
 /// again, because outside of what a pass can give a color, nothing needs to be drawn.
+/// </para>
+/// <para>
+/// A backdrop has an area. The result of each step ends there, as each step of SVG ends at its region. The pixels beside the area are transparent, or stand for
+/// some in it if a blur has edges.
 /// </para>
 /// </remarks>
 internal sealed class FilterPlan
@@ -116,11 +138,17 @@ internal sealed class FilterPlan
     private UnsafeList<GpuGradientStop> _program = new();
     private bool _isClipped;
 
+    // Whether the first pass is what lies below a layer. It is there already, and nothing is transparent around it.
+    private bool _isBackdrop;
+
+    // The area of a backdrop, in pixels of the filter.
+    private Rect32 _area;
+
     /// <summary>Gets the bytes of the lists in this plan.</summary>
     public long ListSize => (long)Unsafe.SizeOf<FilterPass>() * _passes.Count + (long)Unsafe.SizeOf<Operation>() * _operations.Count
         + (long)Unsafe.SizeOf<GpuGradientStop>() * _program.Count;
 
-    /// <summary>Gets the passes. Each one comes after what it reads, and the first one is the content of the layer.</summary>
+    /// <summary>Gets the passes. Each one comes after what it reads, and the first one is the content of the layer, or what a backdrop reads.</summary>
     public Span<FilterPass> Passes => _passes.AsSpan();
 
     /// <summary>Gets the programs of all passes: an operation is in <see cref="GpuGradientStop.Offset"/>, and its numbers are in the color.</summary>
@@ -160,15 +188,77 @@ internal sealed class FilterPlan
     /// <returns>Whether something can be seen.</returns>
     public bool TryBuild(FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 content, bool hasMargin, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, bool isEncoded, bool isClipped)
     {
-        (_isClipped, HasBlur) = (isClipped, false);
-        Halvings = GetHalvings(graph, numbers, matrix, content.Size, limits);
+        (_isClipped, _isBackdrop) = (isClipped, false);
+        Halvings = GetHalvings(graph, numbers, matrix, content.Size, hasEdges: false, limits);
         ContentView = GetContentView(limits.View, GetReach(graph, numbers, matrix, Halvings));
+        Clear();
+        AddPasses(graph, numbers, AddRead(new(AddPass(new() { Step = new() { Kind = FilterStepKind.Content } }), 0, 0), isEncoded, fillsEmpty: false), matrix, isEncoded);
+        SetNeeded(visible);
+        return TrySetPixels(Scale(content, Halvings), hasMargin, limits.MaxLength);
+    }
+
+    /// <summary>Finds the passes for what lies below a layer. The first one is not drawn: it is a part of the target. No other one is this picture.</summary>
+    /// <param name="graph">The steps.</param>
+    /// <param name="numbers">Their numbers. All are finite.</param>
+    /// <param name="area">The pixels that the steps can see, from <see cref="GetAreaOfBackdrop"/>.</param>
+    /// <param name="drawn">The pixels of the target that are there. In the area beyond them, the ones at the edge are repeated.</param>
+    /// <param name="visible">The pixels of the target that are needed.</param>
+    /// <param name="halvings">How often the columns and the rows of what shows the result are halved. The result then has no smaller pixels.</param>
+    /// <param name="matrix">Moves the layer to pixels of the target.</param>
+    /// <param name="limits">How large the pictures can be.</param>
+    /// <param name="isEncoded">Whether the frame mixes the numbers of sRGB, and not linear light.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    /// <returns>Whether something can be seen.</returns>
+    public bool TryBuildBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, Rect32 area, Rect32 drawn, Rect32 visible, (int X, int Y) halvings, in Matrix3x2F64 matrix, in FilterLimits limits, bool isEncoded, bool isClipped)
+    {
+        // A pixel of what shows the result can be partly in the area.
+        var shown = GetArea(area, halvings.X, halvings.Y);
+        visible = Rect32.Intersect(visible, new(shown.Left << halvings.X, shown.Top << halvings.Y, shown.Right << halvings.X, shown.Bottom << halvings.Y));
+        if (visible.IsEmpty)
+        {
+            return false;
+        }
+        (_isClipped, _isBackdrop) = (isClipped, true);
+        Halvings = GetHalvings(graph, numbers, matrix, new(area.Width, area.Height), graph.HasEdges, limits);
+        _area = GetArea(area, Halvings, Halvings);
+        Clear();
+
+        // What is in the target has its pixels. They are only halved after that.
+        var pass = AddPass(new() { Step = new() { Kind = FilterStepKind.Content, HalvingsX = -Halvings, HalvingsY = -Halvings } });
+        for (var i = 1 - Halvings; i <= 0; i++)
+        {
+            pass = AddPass(new() { Step = new() { Kind = FilterStepKind.Halve, HalvingsX = i, HalvingsY = i }, First = new(pass, 0, 0), Area = GetArea(area, Halvings + i, Halvings + i) });
+        }
+        AddPasses(graph, numbers, AddRead(new(pass, 0, 0), isEncoded, fillsEmpty: false), matrix, isEncoded);
+        while (_passes[Result].Step is var step && (step.HalvingsX + Halvings < halvings.X || step.HalvingsY + Halvings < halvings.Y))
+        {
+            step = new() { Kind = FilterStepKind.Halve, HalvingsX = step.HalvingsX + (step.HalvingsX + Halvings < halvings.X ? 1 : 0), HalvingsY = step.HalvingsY + (step.HalvingsY + Halvings < halvings.Y ? 1 : 0) };
+            Result = AddPass(new() { Step = step, First = new(Result, 0, 0), FillsEmpty = _passes[Result].FillsEmpty });
+            EndAtArea(Result);
+        }
+        SetNeeded(visible);
+        var source = Rect32.Intersect(area, drawn);
+        return TrySetPixels(new(source.Left, source.Top, source.Right, source.Bottom), hasMargin: false, limits.MaxLength);
+    }
+
+    /// <summary>Gets the pixels that the steps for what lies below a layer can see, also the ones beyond the target.</summary>
+    /// <param name="bounds">The bounds of the area of the backdrop, in pixels of the target.</param>
+    public static Rect32 GetAreaOfBackdrop(RectF64 bounds)
+    {
+        // An edge that a matrix moves to a side of a pixel can be a little beside it. Then the pixels behind it must not count.
+        const double unitsPerPixel = 1 << 10;
+        bounds = RectF64.Intersect(bounds, new Rect32(-MaxPlace, -MaxPlace, MaxPlace, MaxPlace));
+        return bounds.IsEmpty ? default : new RectF64(Round(bounds.Left), Round(bounds.Top), Round(bounds.Right), Round(bounds.Bottom)).RoundOut();
+
+        static double Round(double value) => Math.Round(value * unitsPerPixel) / unitsPerPixel;
+    }
+
+    private void Clear()
+    {
+        HasBlur = false;
         _passes.Clear();
         _operations.Clear();
         _program.Clear();
-        AddPasses(graph, numbers, matrix, isEncoded);
-        SetNeeded(visible);
-        return TrySetPixels(Scale(content, Halvings), hasMargin, limits.MaxLength);
     }
 
     /// <summary>
@@ -178,7 +268,9 @@ internal sealed class FilterPlan
     /// <param name="numbers">Their numbers.</param>
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
     /// <param name="content">The size of the content in these pixels, without a clip. For a large one, a renderer can halve the whole filter.</param>
-    public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, SizeF64 content)
+    public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, SizeF64 content) => GetReach(graph, numbers, matrix, content, hasEdges: false);
+
+    private static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, SizeF64 content, bool hasEdges)
     {
         content = new(Math.Min(content.Width, 4.0 * MaxPlace), Math.Min(content.Height, 4.0 * MaxPlace));
         var (width, height) = (0.0, 0.0);
@@ -186,12 +278,30 @@ internal sealed class FilterPlan
         {
             var (reach, spline) = (GetReach(graph, numbers, matrix, halvings), halvings == 0 ? 0 : ReachOfSpline);
             (width, height) = (Math.Max(width, Math.ScaleB(reach.Width + spline, halvings)), Math.Max(height, Math.ScaleB(reach.Height + spline, halvings)));
-            if (halvings == MaxHalvings || HasRoom(GetSize(content, reach, halvings), new(default, MinMaxPixels, MinMaxLength)))
+            if (halvings == MaxHalvings || HasRoom(GetSize(content, hasEdges, reach, halvings), new(default, MinMaxPixels, MinMaxLength)))
             {
                 return new((int)Math.Min(width, MaxPlace), (int)Math.Min(height, MaxPlace));
             }
         }
     }
+
+    /// <summary>Gets the same for what lies below a layer. Nothing beyond the area is read.</summary>
+    /// <param name="graph">The steps.</param>
+    /// <param name="numbers">Their numbers.</param>
+    /// <param name="matrix">Moves the layer to pixels of the target.</param>
+    /// <param name="area">The size of the area in these pixels.</param>
+    public static Size32 GetReachOfBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, SizeF64 area)
+    {
+        var reach = GetReach(graph, numbers, matrix, area, graph.HasEdges);
+        return graph.Repeats ? new(GetReachInArea(reach.Width, area.Width), GetReachInArea(reach.Height, area.Height)) : reach;
+
+        // The first pixels can read the last ones.
+        static int GetReachInArea(int reach, double length) => reach == 0 ? 0 : Math.Max(reach, (int)Math.Min(Math.Ceiling(length) + 1, MaxPlace));
+    }
+
+    // The area of a backdrop with pixels that are 2^n times as large. A part of one counts.
+    private static Rect32 GetArea(Rect32 area, int halvingsX, int halvingsY)
+        => new(area.Left >> halvingsX, area.Top >> halvingsY, ((area.Right - 1) >> halvingsX) + 1, ((area.Bottom - 1) >> halvingsY) + 1);
 
     // With some halvings of the whole filter, and in its pixels.
     private static (long Width, long Height, bool FillsEmpty) GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, int halvings)
@@ -213,21 +323,14 @@ internal sealed class FilterPlan
         return (width, height, fillsEmpty);
     }
 
-    // A matrix that gives a color to empty pixels can fill a whole pass, even far from the content, as in the shadow of such a matrix.
-    private static SizeF64 GetSize(SizeF64 content, (long Width, long Height, bool FillsEmpty) reach, int halvings)
-    {
-        var size = Scale(content, halvings);
-        return reach.FillsEmpty ? new(size.Width + 2 * reach.Width, size.Height + 2 * reach.Height) : size;
-    }
-
     // This must not depend on what is visible now, or a part of a frame would get other colors than the whole one.
-    private static int GetHalvings(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, SizeF64 content, in FilterLimits limits)
+    private static int GetHalvings(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, SizeF64 content, bool hasEdges, in FilterLimits limits)
     {
         for (var halvings = 0; ; halvings++)
         {
             var reach = GetReach(graph, numbers, matrix, halvings);
-            var (size, view) = (GetSize(content, reach, halvings), Scale(new SizeF64(limits.View.Width, limits.View.Height), halvings));
-            if (halvings == MaxHalvings || HasRoom(new(Math.Min(size.Width, view.Width + 2.0 * reach.Width), Math.Min(size.Height, view.Height + 2.0 * reach.Height)), limits))
+            var (size, needed) = (GetSize(content, hasEdges, reach, halvings), GetSize(new(limits.View.Width, limits.View.Height), hasEdges: true, reach, halvings));
+            if (halvings == MaxHalvings || HasRoom(new(Math.Min(size.Width, needed.Width), Math.Min(size.Height, needed.Height)), limits))
             {
                 return halvings;
             }
@@ -252,7 +355,12 @@ internal sealed class FilterPlan
         return width * height <= (double)limits.MaxPixels * TimesMaxPixels && Math.Max(width, height) <= limits.MaxLength - 2 * BlurPlan.Border;
     }
 
-    private static SizeF64 Scale(SizeF64 size, int halvings) => new(Math.ScaleB(size.Width, -halvings), Math.ScaleB(size.Height, -halvings));
+    // The size with some halvings. A step that has something beside its area draws all that is read there, too.
+    private static SizeF64 GetSize(SizeF64 size, bool hasEdges, (long Width, long Height, bool FillsEmpty) reach, int halvings)
+    {
+        var (width, height) = hasEdges || reach.FillsEmpty ? (reach.Width, reach.Height) : default;
+        return new(Math.ScaleB(size.Width, -halvings) + 2 * width, Math.ScaleB(size.Height, -halvings) + 2 * height);
+    }
 
     private static RectF64 Scale(RectF64 rect, int halvings)
         => new(Math.ScaleB(rect.Left, -halvings), Math.ScaleB(rect.Top, -halvings), Math.ScaleB(rect.Right, -halvings), Math.ScaleB(rect.Bottom, -halvings));
@@ -295,10 +403,8 @@ internal sealed class FilterPlan
         }
     }
 
-    private void AddPasses(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, bool isEncoded)
+    private void AddPasses(FilterGraph graph, ReadOnlySpan<double> numbers, Value value, in Matrix3x2F64 matrix, bool isEncoded)
     {
-        AddPass(new() { Step = new() { Kind = FilterStepKind.Content }, First = FilterRead.None, Second = FilterRead.None, Operation = -1 });
-        var value = AddRead(new(0, 0, 0), isEncoded, fillsEmpty: false);
         foreach (ref readonly var node in graph.Nodes)
         {
             var isStepEncoded = node.Space is { } space ? space == BlendSpace.EncodedSrgb : isEncoded;
@@ -311,8 +417,11 @@ internal sealed class FilterPlan
                     var ellipse = GetEllipse(node, numbers, matrix, Halvings);
                     if (BlurFormula.GetReach(ellipse) != Size32.Zero)
                     {
-                        value = Draw(Convert(value, isStepEncoded));
-                        value = AddRead(new(AddBlur(GetPass(value), ellipse), 0, 0), value.IsEncoded, value.FillsEmpty);
+                        value = Convert(value, isStepEncoded);
+                        value = _isBackdrop && node.Edges != ImageTile.None ? DrawInPass(value, node.Edges) : Draw(value);
+                        var blurred = AddBlur(GetPass(value), ellipse);
+                        EndAtArea(blurred);
+                        value = AddRead(new(blurred, 0, 0), value.IsEncoded, value.FillsEmpty);
                     }
                     break;
                 case FilterNodeKind.DropShadow:
@@ -322,8 +431,23 @@ internal sealed class FilterPlan
         }
         value = Convert(value, isEncoded);
         ref readonly var last = ref _operations.UnsafeGetRefAt(value.Operation);
-        value = last.Kind == FilterOperation.Read ? value : Draw(value); // The target can read a picture that is halved
+        value = last.Kind == FilterOperation.Read && !IsBelow(last.Read.Pass) ? value : Draw(value); // The target can read a picture that is halved
         Result = GetPass(value);
+    }
+
+    // Whether a pass is a part of the target. Nobody can draw there while it is read, and other pixels are around it.
+    private bool IsBelow(int pass) => _isBackdrop && pass == 0;
+
+    // The result of a step of a backdrop has nothing beside the area. One that is halved still needs the pixels at both sides of the edge, because the spline
+    // reads two more on each side. What reads it ends there.
+    private void EndAtArea(int index)
+    {
+        ref var pass = ref _passes.UnsafeGetRefAt(index);
+        if (_isBackdrop)
+        {
+            var (x, y) = (pass.Step.HalvingsX, pass.Step.HalvingsY);
+            pass.Area = Inflate(GetArea(_area, x, y), new(x > 0 ? 2 : 0, y > 0 ? 2 : 0));
+        }
     }
 
     // The alpha is the same number for linear light and for sRGB. So the picture is blurred as it is, and what is above the shadow needs no pass of its own.
@@ -370,13 +494,19 @@ internal sealed class FilterPlan
             pass = AddPass(new()
             {
                 Step = new() { Kind = kind, HalvingsX = Math.Min(copy, halvingsX), HalvingsY = Math.Min(copy, halvingsY), Blur = blur },
-                First = new(pass, 0, 0), Second = FilterRead.None, Operation = -1, FillsEmpty = _passes[pass].FillsEmpty,
+                First = new(pass, 0, 0), FillsEmpty = _passes[pass].FillsEmpty,
             });
         }
     }
 
-    private int AddPass(in FilterPass pass)
+    // A pass without a program only has its first picture, or none if it is the first one itself.
+    private int AddPass(FilterPass pass)
     {
+        if (pass.Step.Kind != FilterStepKind.Points)
+        {
+            (pass.First, pass.Second, pass.Operation, pass.Tile) = (_passes.Count == 0 ? FilterRead.None : pass.First, FilterRead.None, -1, ImageTile.None);
+        }
+        pass.Area = pass.Area.IsEmpty ? new(-MaxPlace, -MaxPlace, MaxPlace, MaxPlace) : pass.Area;
         _passes.AddByRef(pass);
         return _passes.Count - 1;
     }
@@ -385,13 +515,24 @@ internal sealed class FilterPlan
     private Value Draw(Value value)
     {
         ref readonly var operation = ref _operations.UnsafeGetRefAt(value.Operation);
-        if (operation.Kind == FilterOperation.Read && operation.Read is { ShiftX: 0, ShiftY: 0 } read && _passes[read.Pass].Step is { HalvingsX: 0, HalvingsY: 0 })
+        return operation.Kind == FilterOperation.Read && operation.Read is { ShiftX: 0, ShiftY: 0 } read && _passes[read.Pass].Step is { HalvingsX: 0, HalvingsY: 0 } && !IsBelow(read.Pass)
+            ? value : DrawInPass(value, ImageTile.None);
+    }
+
+    // The same with a new pass, which can also have what is beside the area of a backdrop.
+    private Value DrawInPass(Value value, ImageTile tile)
+    {
+        var pass = new FilterPass
         {
-            return value;
-        }
-        var pass = new FilterPass { Step = new() { Kind = FilterStepKind.Points }, First = FilterRead.None, Second = FilterRead.None, Operation = value.Operation, FillsEmpty = value.FillsEmpty };
+            Step = new() { Kind = FilterStepKind.Points }, First = FilterRead.None, Second = FilterRead.None, Operation = value.Operation, FillsEmpty = value.FillsEmpty, Tile = tile,
+        };
         AddReads(value.Operation, ref pass);
-        return AddRead(new(AddPass(pass), 0, 0), value.IsEncoded, value.FillsEmpty);
+        var index = AddPass(pass);
+        if (tile == ImageTile.None)
+        {
+            EndAtArea(index);
+        }
+        return AddRead(new(index, 0, 0), value.IsEncoded, value.FillsEmpty);
     }
 
     // The pictures of an operation: at most two.
@@ -450,22 +591,23 @@ internal sealed class FilterPlan
         for (var i = passes.Length - 1; i > 0; i--)
         {
             ref readonly var pass = ref passes[i];
-            if (pass.Needed.IsEmpty)
+            var needed = Rect32.Intersect(pass.Needed, pass.Area);
+            if (needed.IsEmpty)
             {
                 continue;
             }
-            AddNeeded(pass, pass.First, i);
+            needed = pass.Tile == ImageTile.None ? needed : FilterTiles.GetPixels(needed, _area, pass.Tile);
+            AddNeeded(pass, needed, pass.First, i);
             if (pass.Second.Pass >= 0)
             {
-                AddNeeded(pass, pass.Second, i);
+                AddNeeded(pass, needed, pass.Second, i);
             }
         }
     }
 
-    private void AddNeeded(in FilterPass reader, FilterRead read, int index)
+    private void AddNeeded(in FilterPass reader, Rect32 pixels, FilterRead read, int index)
     {
         ref var pass = ref _passes.UnsafeGetRefAt(read.Pass);
-        var pixels = reader.Needed;
         switch (reader.Step.Kind)
         {
             case FilterStepKind.Halve:
@@ -519,6 +661,17 @@ internal sealed class FilterPlan
     private static Rect32 Limit(long left, long top, long right, long bottom)
         => new((int)Math.Clamp(left, -MaxPlace, MaxPlace), (int)Math.Clamp(top, -MaxPlace, MaxPlace), (int)Math.Clamp(right, -MaxPlace, MaxPlace), (int)Math.Clamp(bottom, -MaxPlace, MaxPlace));
 
+    // The pixels of a picture that some pixels read, if the ones at its edge go on beyond it. There is always one.
+    private static Rect32 GetNearest(Rect32 pixels, Rect32 picture)
+    {
+        if (pixels.IsEmpty || picture.IsEmpty)
+        {
+            return default;
+        }
+        var (left, top) = (Math.Clamp(pixels.Left, picture.Left, picture.Right - 1), Math.Clamp(pixels.Top, picture.Top, picture.Bottom - 1));
+        return new(left, top, Math.Clamp(pixels.Right, left + 1, picture.Right), Math.Clamp(pixels.Bottom, top + 1, picture.Bottom));
+    }
+
     // From the content on: outside of what a pass can give a color, nothing needs to be drawn.
     private bool TrySetPixels(RectF64 content, bool hasMargin, int maxLength)
     {
@@ -527,25 +680,37 @@ internal sealed class FilterPlan
         {
             ref var pass = ref passes[i];
             var pixels = pass.Needed;
-            if (pass.Step.Kind == FilterStepKind.Content)
+            if (IsBelow(i))
+            {
+                pixels = GetNearest(pixels, content.RoundOut());
+            }
+            else if (pass.Step.Kind == FilterStepKind.Content)
             {
                 content = RectF64.Intersect(content, pixels);
                 pixels = content.IsEmpty ? default : hasMargin ? Rect32.Intersect(content.RoundOut().Inflate(1), pixels) : content.RoundOut();
             }
             else if (!pass.FillsEmpty)
             {
-                var second = pass.Second.Pass < 0 ? default : GetPixelsWithColor(pass, pass.Second);
-                pixels = Rect32.Union(Rect32.Intersect(GetPixelsWithColor(pass, pass.First), pixels), Rect32.Intersect(second, pixels)); // Nothing is between both
+                var (first, second) = (GetPixelsWithColor(pass, pass.First), pass.Second.Pass < 0 ? default : GetPixelsWithColor(pass, pass.Second));
+                pixels = pass.Tile == ImageTile.None
+                    ? Rect32.Union(Rect32.Intersect(first, pixels), Rect32.Intersect(second, pixels)) // Nothing is between both
+                    : first.IsEmpty && second.IsEmpty ? default : pixels;
             }
+            pixels = Rect32.Intersect(pixels, pass.Area);
 
             // Nobody reads what is beyond the needed pixels, so they have no border, for which a target as large as a texture can be has no room. With one, the
-            // last pixels beside such a target are missing.
-            pass.Step.RepeatsEdge = pixels == pass.Needed;
+            // last pixels beside such a target are missing. Around what is below a layer, there is no border either.
+            pass.Step.RepeatsEdge = pixels == pass.Needed || IsBelow(i);
             var length = maxLength - (pass.Step.RepeatsEdge ? 0 : 2 * BlurPlan.Border);
             pass.Step.Pixels = pixels.IsEmpty ? default : Rect32.Intersect(pixels, Rect32.FromSize(pixels.Left, pixels.Top, length, length));
             if (pass.Step.Kind == FilterStepKind.Points && !pass.Step.Pixels.IsEmpty)
             {
                 pass.FirstItem = _program.Count;
+                if (pass.Tile != ImageTile.None)
+                {
+                    var area = FilterTiles.GetNearArea(pass.Step.Pixels, _area, pass.Tile);
+                    _program.Add(new(new(area.Left, area.Top, area.Right, area.Bottom), (float)(FilterOperation.Clamp + (int)pass.Tile)));
+                }
                 WriteOperation(pass, pass.Operation);
                 pass.ItemCount = _program.Count - pass.FirstItem;
             }
@@ -564,6 +729,10 @@ internal sealed class FilterPlan
     {
         ref readonly var before = ref _passes.UnsafeGetRefAt(read.Pass);
         var pixels = before.Step.Pixels;
+        if (IsBelow(read.Pass))
+        {
+            return pixels.IsEmpty ? default : pass.Needed; // The pixels at the edge go on beyond it
+        }
         switch (pass.Step.Kind)
         {
             case FilterStepKind.Halve:

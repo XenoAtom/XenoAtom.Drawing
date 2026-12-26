@@ -7,7 +7,7 @@
 | [The shadow of a rectangle](#shadows-of-rectangles), also with round corners | `DrawShadow`. It is fast |
 | [The shadow of any other shape](#shadows-of-any-shape) | A [layer](layers.md) with a `DropShadowFilter` |
 | [A blurred picture](#blur) | A layer with `Blur` |
-| [Frosted glass](#frosted-glass) | `DrawBackdrop` |
+| [Frosted glass](#frosted-glass) | `DrawBackdrop`, or a layer with a `BackdropFilter` if [something changes the glass and what is on it together](#glass-in-a-layer) |
 | [Other colors](#other-colors), such as gray for what is disabled | A layer with a `ColorMatrix` |
 | [Several of them in an order](#several-steps), as `filter` of CSS | A layer with a `Filter` |
 
@@ -63,6 +63,27 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 - **For another shape**, put the backdrop in a [clip](drawing.md#clips) with a path.
 - **At the edge of the target, or where a clip cuts the layer around it, the last pixels are repeated.** A clip around the backdrop alone is no such edge: the blur sees what is beside it.
 - **Two on top of each other** both work: the second one sees the first one. This costs more than two beside each other.
+
+### Glass in a layer
+
+`DrawBackdrop` changes the picture at once. So a dialog that fades in would have its glass from the first frame on, and only what is on it would fade. With a `BackdropFilter`, the glass is the first thing in a layer, and the opacity of this layer is the one of both. In CSS, this is `backdrop-filter: blur(20px) saturate(180%); opacity: 0.5`:
+
+```csharp
+var blur = new BlurFilter(40) { Space = BlendSpace.EncodedSrgb, Edges = ImageTile.Mirror };
+var glass = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.8)) { Input = blur, Space = BlendSpace.EncodedSrgb };
+using (recorder.Layer(new LayerOptions { BackdropFilter = glass, BackdropArea = card, Opacity = 0.5 }))
+{
+    recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
+    recorder.Draw(picture);
+}
+```
+
+- **Everything that changes the layer changes the glass too**, and only once: the opacity, a [blend mode](layers.md#blend-modes), a [mask](layers.md#masks) in the layer, a clip around it, and its own `Filter` or `Blur`.
+- **Its steps are the ones of a [`Filter`](#several-steps)**, with numbers that can move. Here, `LayerFilter.Source` is what lies below the layer.
+- **The steps only see what is below the `BackdropArea`**, and nothing beside it. `Edges` says what a blur reads there: `ImageTile.Mirror` is what browsers do. Without it, the glass fades at its edge. `DrawBackdrop` does see what is beside its rectangle.
+- **A backdrop in this layer only sees the layer**, as in any other one.
+- **An opaque shape with the border of the glass hides it completely** if the layer [has `IsSeamless`](layers.md#shapes-that-share-an-edge). Otherwise a little of the glass can be seen around the shape, where the border cuts a pixel.
+- **Without another option, there is no layer.** Then it costs as much as a `DrawBackdrop` with the same steps.
 
 ## Shadows of any shape
 
@@ -141,5 +162,5 @@ The recorder copies the numbers, so an animation allocates nothing. A change for
 ## What draws nothing
 
 - A shadow or a backdrop with a number that is infinite or `NaN`, or of an empty rectangle.
-- A layer whose blur, matrix or `Filter` has such a number, and one whose `TintColor` is transparent. One wrong number in a step is enough, and nothing of the layer is drawn. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
+- A layer whose blur, matrix, `Filter` or `BackdropFilter` has such a number, and one whose `TintColor` is transparent. One wrong number in a step is enough, and nothing of the layer is drawn. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
 - A shadow with a negative `Spread` that leaves nothing of the shape. If a positive one leaves nothing of the hole of an inner shadow, the shadow is everywhere in the shape.

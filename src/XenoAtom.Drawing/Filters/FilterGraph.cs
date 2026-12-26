@@ -27,7 +27,8 @@ internal enum FilterNodeKind : byte
 /// <param name="Space">The numbers that it mixes, or null for the ones of the frame.</param>
 /// <param name="Input">The index of the step that it reads, which is less than its own one.</param>
 /// <param name="FirstNumber">Where its numbers begin, among the ones of the graph.</param>
-internal readonly record struct FilterNode(FilterNodeKind Kind, BlendSpace? Space, int Input, int FirstNumber);
+/// <param name="Edges">What it reads beside the area of its input.</param>
+internal readonly record struct FilterNode(FilterNodeKind Kind, BlendSpace? Space, int Input, int FirstNumber, ImageTile Edges);
 
 /// <summary>The steps of a <see cref="LayerFilter"/> in the order in which they are drawn. It never changes, and has no numbers of a frame.</summary>
 internal sealed class FilterGraph
@@ -53,10 +54,12 @@ internal sealed class FilterGraph
         for (var i = 0; i < _nodes.Length; i++)
         {
             var step = steps[i];
-            _nodes[i] = new(step.Kind, step.Space is { } space ? space == BlendSpace.EncodedSrgb ? space : BlendSpace.Linear : null, Math.Max(i - 1, 0), count);
+            var edges = step.EdgesOfInput is >= ImageTile.Clamp and <= ImageTile.Mirror and var tile ? tile : ImageTile.None;
+            _nodes[i] = new(step.Kind, step.Space is { } space ? space == BlendSpace.EncodedSrgb ? space : BlendSpace.Linear : null, Math.Max(i - 1, 0), count, edges);
             _indices.Add(new(step), i);
             count += step.NumberCount;
             Blurs |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow;
+            (HasEdges, Repeats) = (HasEdges || edges != ImageTile.None, Repeats || edges == ImageTile.Repeat);
         }
         _numbers = new double[count];
         for (var i = 0; i < _nodes.Length; i++)
@@ -73,6 +76,12 @@ internal sealed class FilterGraph
 
     /// <summary>Gets whether it has a step that makes a slow change of a hard edge.</summary>
     public bool Blurs { get; }
+
+    /// <summary>Gets whether a step reads more than nothing beside the area of a backdrop.</summary>
+    public bool HasEdges { get; }
+
+    /// <summary>Gets whether a step can read the last pixels of such an area for the first ones.</summary>
+    public bool Repeats { get; }
 
     /// <summary>Replaces some numbers.</summary>
     /// <param name="change">The change.</param>

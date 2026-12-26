@@ -398,6 +398,10 @@ public sealed class BlurDrawingTests
                         _recorder.FillRect(new(40, 40 + frame, 90, 100), Colors.Gold);
                     }
                 }
+                using (_recorder.Layer(new LayerOptions { BackdropFilter = blur, BackdropArea = new RectF64(30, 30, 200, 120), Opacity = 0.9, Blur = frame % 2 * 3 }, [new(blur, 5 + frame * 0.1)]))
+                {
+                    _recorder.FillRect(new(50, 50 + frame, 80, 80), Colors.Teal);
+                }
                 using (_recorder.Layer(new LayerOptions { Filter = shadow }, [new(inversion, ColorMatrix.CreateInversion(frame * 0.05)), new(shadow, new(frame, 3), frame * 0.5, Colors.Teal)]))
                 {
                     _recorder.FillRect(new(150, 40, 250, 100), Colors.Gold);
@@ -411,7 +415,7 @@ public sealed class BlurDrawingTests
     public void WithoutMemory_ABlurIsLeftOut()
     {
         // The rest is there, and so is the blur in the next frame of a renderer with enough memory.
-        foreach (var (isBackdrop, filter) in ((bool, LayerFilter?)[])[(false, null), (true, null), (false, new DropShadowFilter(new(9, 9), 30, Colors.Black))])
+        foreach (var (isBackdrop, filter) in ((bool, LayerFilter?)[])[(false, null), (true, null), (false, new DropShadowFilter(new(9, 9), 30, Colors.Black)), (true, new BlurFilter(20))])
         {
             _recorder.Clear();
             Draw(hasBlur: false, isBackdrop, filter);
@@ -428,7 +432,11 @@ public sealed class BlurDrawingTests
         {
             _recorder.FillRect(new(10, 10, 200, 150), Colors.White);
             _recorder.FillEllipse(new(30, 30, 90, 90), Colors.Red);
-            if (hasBlur && isBackdrop)
+            if (hasBlur && isBackdrop && filter is not null)
+            {
+                using var layer = _recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new RectF64(60, 20, 120, 100) });
+            }
+            else if (hasBlur && isBackdrop)
             {
                 _recorder.DrawBackdrop(new RectF64(60, 20, 120, 100), new Backdrop { Blur = 20 });
             }

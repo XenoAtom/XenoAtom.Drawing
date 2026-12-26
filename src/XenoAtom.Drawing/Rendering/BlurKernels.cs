@@ -196,7 +196,7 @@ internal sealed class BlurKernels
 
     private void BlurColumns(LightSurface source, LightSurface target, ReadOnlySpan<float> weights, bool repeatsEdge, int firstRow, int endRow)
     {
-        // Only a source that repeats its edge can have fewer columns than the target. All columns beside it are as its last one, so that one is always blurred.
+        // A source can have fewer columns than the target. If it repeats its edge, all columns beside it are as its last one, so that one is always blurred.
         var (left, columnCount) = (target.Pixels.Left - source.Pixels.Left, source.Pixels.Width);
         var first = Math.Clamp(left, 0, columnCount - 1);
         var count = Math.Clamp(left + target.Pixels.Width, first + 1, columnCount) - first;
@@ -210,8 +210,12 @@ internal sealed class BlurKernels
             {
                 AddProduct(GetRow(source, (long)y - i, repeatsEdge).Slice(first, count), GetRow(source, (long)y + i, repeatsEdge).Slice(first, count), weights[i], result);
             }
-            row[..start].Fill(result[0]);
-            row[(start + count)..].Fill(result[^1]);
+            row[..start].Fill(repeatsEdge ? result[0] : default);
+            row[(start + count)..].Fill(repeatsEdge ? result[^1] : default);
+            if (!repeatsEdge && (left >= columnCount || left + target.Pixels.Width <= 0))
+            {
+                result.Clear(); // Not one column of the source is in the target
+            }
         }
     }
 

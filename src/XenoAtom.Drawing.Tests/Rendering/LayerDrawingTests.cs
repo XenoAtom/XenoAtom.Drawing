@@ -480,6 +480,10 @@ public sealed class LayerDrawingTests
                         {
                             options = options with { Blur = 0, ColorMatrix = null, TintColor = null, Filter = RandomFilters.Create(() => random.Next(0, 1), 4, maxBlur, 20) };
                         }
+                        if (hasGraphs && maxBlur > 0 && random.NextInt(4) == 0)
+                        {
+                            options = options with { BackdropFilter = RandomFilters.Create(() => random.Next(0, 1), 3, maxBlur, 20), BackdropArea = new(rect, 12) };
+                        }
                         using (recorder.Layer(options))
                         {
                             AddItems(recorder, depth + 1);

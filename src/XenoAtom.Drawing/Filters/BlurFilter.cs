@@ -33,7 +33,20 @@ public sealed class BlurFilter(SizeF64 blur) : LayerFilter
         init => InputOrSource = value;
     }
 
+    /// <summary>
+    /// Gets what is beside the area of the input, as <c>edgeMode</c> of SVG. The default is <see cref="ImageTile.None"/>: nothing, so the picture fades at its
+    /// edge. A value that does not exist counts as this one.
+    /// </summary>
+    /// <remarks>
+    /// Only what lies below a layer has an area: its <see cref="LayerOptions.BackdropArea"/>, as whole pixels. It stays the same through all steps of the
+    /// <see cref="LayerOptions.BackdropFilter"/>. In a <see cref="LayerOptions.Filter"/>, this property has no effect. The <c>blur()</c> of a
+    /// <c>backdrop-filter</c> in CSS needs <see cref="ImageTile.Mirror"/>.
+    /// </remarks>
+    public ImageTile Edges { get; init; } = ImageTile.None;
+
     internal override FilterNodeKind Kind => FilterNodeKind.Blur;
+
+    internal override ImageTile EdgesOfInput => Edges;
 
     internal override int NumberCount => 2;
 

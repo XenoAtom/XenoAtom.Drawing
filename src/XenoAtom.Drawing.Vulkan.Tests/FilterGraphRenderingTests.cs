@@ -93,9 +93,9 @@ public sealed class FilterGraphRenderingTests
         return worst;
     }
 
-    private static string GetText(LayerFilter filter) => filter switch
+    internal static string GetText(LayerFilter filter) => filter switch
     {
-        BlurFilter blur => string.Create(CultureInfo.InvariantCulture, $"{GetText(blur.Input)} > Blur({blur.Blur}, {blur.Space})"),
+        BlurFilter blur => string.Create(CultureInfo.InvariantCulture, $"{GetText(blur.Input)} > Blur({blur.Blur}, {blur.Space}, {blur.Edges})"),
         ColorMatrixFilter matrix => $"{GetText(matrix.Input)} > Matrix({matrix.Matrix}, {matrix.Space})",
         DropShadowFilter shadow => string.Create(CultureInfo.InvariantCulture, $"{GetText(shadow.Input)} > Shadow({shadow.Offset}, {shadow.Blur}, {shadow.Color}, {shadow.Space})"),
         _ => "Source",

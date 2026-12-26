@@ -33,22 +33,27 @@ public sealed class FilterGraphRecordingTests
     [TestMethod]
     public void AGraph_HasItsStepsInOrder()
     {
-        var blur = new BlurFilter(new SizeF64(8, 4)) { Space = (BlendSpace)77 };
+        var blur = new BlurFilter(new SizeF64(8, 4)) { Space = (BlendSpace)77, Edges = ImageTile.Mirror };
         var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Input = blur, Space = BlendSpace.EncodedSrgb };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Teal) { Input = gray };
         var graph = shadow.Graph;
         Assert.AreSame(graph, shadow.Graph);
         FilterNode[] expected =
         [
-            new(FilterNodeKind.Source, null, 0, 0), new(FilterNodeKind.Blur, BlendSpace.Linear, 0, 0), new(FilterNodeKind.ColorMatrix, BlendSpace.EncodedSrgb, 1, 2),
-            new(FilterNodeKind.DropShadow, null, 2, 22),
+            new(FilterNodeKind.Source, null, 0, 0, ImageTile.None), new(FilterNodeKind.Blur, BlendSpace.Linear, 0, 0, ImageTile.Mirror),
+            new(FilterNodeKind.ColorMatrix, BlendSpace.EncodedSrgb, 1, 2, ImageTile.None), new(FilterNodeKind.DropShadow, null, 2, 22, ImageTile.None),
         ];
         CollectionAssert.AreEqual(expected, graph.Nodes.ToArray());
         CollectionAssert.AreEqual((double[])[8, 4], graph.Numbers[..2].ToArray());
         CollectionAssert.AreEqual((double[])[1, 2, 3, 3], graph.Numbers[22..26].ToArray());
         Assert.AreEqual(30, graph.Numbers.Length);
-        Assert.IsTrue(graph.Blurs);
-        Assert.IsFalse(new ColorMatrixFilter(ColorMatrix.Identity).Graph.Blurs);
+        Assert.AreEqual((true, true, false), (graph.Blurs, graph.HasEdges, graph.Repeats));
+        graph = new ColorMatrixFilter(ColorMatrix.Identity).Graph;
+        Assert.AreEqual((false, false, false), (graph.Blurs, graph.HasEdges, graph.Repeats));
+        Assert.IsTrue(new ColorMatrixFilter(ColorMatrix.Identity) { Input = new BlurFilter(3) { Edges = ImageTile.Repeat } }.Graph.Repeats);
+
+        // An edge that does not exist is the default one.
+        Assert.AreEqual((ImageTile.None, false), (new BlurFilter(3).Edges, new BlurFilter(3) { Edges = (ImageTile)77 }.Graph.HasEdges));
     }
 
     [TestMethod]

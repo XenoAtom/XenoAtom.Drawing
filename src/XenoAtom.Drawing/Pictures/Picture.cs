@@ -202,6 +202,7 @@ public sealed class Picture
 
     internal PictureContent Content => new()
     {
+        Owner = this,
         Commands = _commands,
         Numbers = _numbers,
         Transforms = _transforms,

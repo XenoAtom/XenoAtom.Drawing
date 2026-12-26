@@ -42,8 +42,7 @@ internal sealed partial class FrameBuilder
         var isEmpty = true;
         if (!visible.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            var target = Layers.TargetSize;
-            var limits = new FilterLimits(_view, Math.Max(2L * target.Width * target.Height, FilterPlan.MinMaxPixels), _maxLength);
+            var limits = GetLimits(_view);
             var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
             if (layer.Style.Filter.HasGraph)
             {
@@ -59,6 +58,8 @@ internal sealed partial class FrameBuilder
             AddTransparent(mode, area, clip);
         }
     }
+
+    private FilterLimits GetLimits(Size32 view) => new(view, Math.Max(2L * Layers.TargetSize.Width * Layers.TargetSize.Height, FilterPlan.MinMaxPixels), _maxLength);
 
     // Draws the short form of a filter, which also counts as a blur without one. The matrix moves the layer to the pixels of the target, not to the ones of
     // the page. Says whether the content is empty.
@@ -125,6 +126,7 @@ internal sealed partial class FrameBuilder
     private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
+        _below.Halvings = (step.HalvingsX, step.HalvingsY);
         AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
     }
 

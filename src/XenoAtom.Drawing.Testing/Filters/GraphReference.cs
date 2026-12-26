@@ -10,7 +10,8 @@ namespace XenoAtom.Drawing.Testing.Filters;
 /// <param name="source">What the layer has drawn, in the numbers of the frame. It needs as much room around what can be seen as the filter reaches.</param>
 /// <param name="space">The numbers of the frame.</param>
 /// <param name="scale">How many pixels a unit of the layer has.</param>
-public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF64 scale)
+/// <param name="isArea">Whether the picture is the area of a backdrop. Each step ends there, and a blur sees its edges.</param>
+public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF64 scale, bool isArea = false)
 {
     // Of a place between two pixels, a renderer knows 8 bits.
     private const double PlacesPerPixel = 256;
@@ -46,17 +47,20 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
         switch (step)
         {
             case BlurFilter blur:
-                return (Blur(Convert(GetResult(blur.Input), spaceOfStep), blur.Blur), spaceOfStep);
+                return (Blur(Convert(GetResult(blur.Input), spaceOfStep), blur.Blur, isArea ? blur.Edges : ImageTile.None), spaceOfStep);
             case ColorMatrixFilter filter:
                 return (Convert(GetResult(filter.Input), spaceOfStep).Change(color => ApplyMatrix(color, filter.Matrix)), spaceOfStep);
             case DropShadowFilter shadow:
                 var input = Convert(GetResult(shadow.Input), spaceOfStep);
-                var (blurred, light) = (Blur(input, shadow.Blur), shadow.Color.ToLinear());
+                var (light, x, y) = (shadow.Color.ToLinear(), Round(shadow.Offset.Width * scale.Width), Round(shadow.Offset.Height * scale.Height));
                 Vector4D color = new(Encode(light.X) * light.W, Encode(light.Y) * light.W, Encode(light.Z) * light.W, light.W);
-                var (x, y) = (Round(shadow.Offset.Width * scale.Width), Round(shadow.Offset.Height * scale.Height));
+
+                // The blur also reaches what is beside the picture, and the shadow can move from there into it.
+                var (moreX, moreY) = ((int)Math.Ceiling(Math.Abs(x)) + 1, (int)Math.Ceiling(Math.Abs(y)) + 1);
+                var blurred = Blur(new(input.Width + 2 * moreX, input.Height + 2 * moreY, (column, row) => input[column - moreX, row - moreY]), shadow.Blur, ImageTile.None);
                 return (new(input.Width, input.Height, (column, row) =>
                 {
-                    var (alpha, above) = (GetAlpha(blurred, column - x, row - y), input[column, row]);
+                    var (alpha, above) = (GetAlpha(blurred, column - x + moreX, row - y + moreY), input[column, row]);
                     return above + color * alpha * (1 - above.W);
                 }), spaceOfStep);
             default:
@@ -77,14 +81,14 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
             + (pixels[column, row + 1].W * (1 - shareX) + pixels[column + 1, row + 1].W * shareX) * shareY;
     }
 
-    private FilterPixels Blur(FilterPixels pixels, SizeF64 blur)
+    private FilterPixels Blur(FilterPixels pixels, SizeF64 blur, ImageTile edges)
     {
         var colors = new Vector4[pixels.Width * pixels.Height];
         for (var i = 0; i < colors.Length; i++)
         {
             colors[i] = (Vector4)pixels[i % pixels.Width, i / pixels.Width];
         }
-        var result = BlurReference.Blur(colors, pixels.Width, pixels.Area, pixels.Area, new(blur.Width / 2 * scale.Width, blur.Height / 2 * scale.Height), ImageTile.None);
+        var result = BlurReference.Blur(colors, pixels.Width, pixels.Area, pixels.Area, new(blur.Width / 2 * scale.Width, blur.Height / 2 * scale.Height), edges);
         return new(pixels.Width, pixels.Height, (x, y) => result[y * pixels.Width + x]);
     }
 

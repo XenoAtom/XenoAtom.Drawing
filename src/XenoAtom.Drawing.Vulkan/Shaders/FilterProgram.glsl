@@ -17,6 +17,25 @@ const uint OperationEncode = 2;
 const uint OperationDecode = 3;
 const uint OperationTint = 4;
 const uint OperationOver = 5;
+const uint OperationClamp = 6;
+const uint OperationRepeat = 7;
+const uint OperationMirror = 8;
+
+// The pixel whose color this one gets.
+vec2 Place;
+
+// The same as FilterTiles.GetPixel. The area has whole pixels, so the center of one stays a center.
+vec2 GetPlaceInArea(vec4 area, uint operation)
+{
+    vec2 size = area.zw - area.xy, place = Place - area.xy;
+    if (operation == OperationClamp)
+    {
+        return area.xy + clamp(place, vec2(0.5), size - 0.5);
+    }
+    vec2 period = operation == OperationMirror ? 2 * size : size;
+    place -= floor(place / period) * period;
+    return area.xy + min(place, 2 * size - place);
+}
 
 // The same as ReadLayer and ReadPixel for one of the two pictures.
 vec4 ReadPicture(bool isSecond, Filter layer, vec2 place)
@@ -35,7 +54,7 @@ vec4 ReadPixelOfPicture(bool isSecond, Filter layer, vec2 place)
 // In each direction, a picture can be moved by a part of a pixel, or be halved. Then the spline of GetBlurredColor makes it smooth.
 vec4 GetPicture(bool isSecond, Filter layer)
 {
-    vec2 place = gl_FragCoord.xy * layer.Scale + layer.Offset;
+    vec2 place = Place * layer.Scale + layer.Offset;
     if (layer.Step == vec2(0))
     {
         return ReadPixelOfPicture(isSecond, layer, place);
@@ -64,6 +83,7 @@ void main()
 
     // The last color, and the one before it. A program never needs more.
     vec4 color = vec4(0), below = vec4(0);
+    Place = gl_FragCoord.xy;
     for (uint i = first; i < end; i++)
     {
         vec4 numbers = Stops[i].Color;
@@ -88,6 +108,11 @@ void main()
                 break;
             case OperationOver:
                 color += below * (1 - color.a);
+                break;
+            case OperationClamp:
+            case OperationRepeat:
+            case OperationMirror:
+                Place = GetPlaceInArea(numbers, uint(Stops[i].Offset));
                 break;
         }
     }

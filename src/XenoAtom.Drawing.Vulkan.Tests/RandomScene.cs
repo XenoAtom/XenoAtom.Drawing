@@ -40,6 +40,9 @@ public enum RandomSceneParts
 
     /// <summary>Layers with a graph of steps in the place of <see cref="Filters"/>. They are not in <see cref="All"/> either.</summary>
     FilterGraphs = 65536,
+
+    /// <summary>Layers with a graph of steps for what is below them. They are not in <see cref="All"/> either.</summary>
+    LayerBackdrops = 131072,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -268,7 +271,7 @@ internal sealed class RandomScene
         GroupKind[] kinds =
         [
             .. Has(RandomSceneParts.Clips) ? (GroupKind[])[GroupKind.ClipRect, GroupKind.ClipPath, GroupKind.ClipOut] : [],
-            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless | RandomSceneParts.Filters | RandomSceneParts.FilterGraphs) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
+            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless | RandomSceneParts.Filters | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
             .. Has(RandomSceneParts.Pictures) ? (GroupKind[])[GroupKind.Picture] : [],
         ];
         if (depth == MaxDepth || kinds.Length == 0 || _random.Next(3) != 0)
@@ -309,8 +312,13 @@ internal sealed class RandomScene
         {
             group.Options = group.Options with { Blur = 0, ColorMatrix = null, Filter = RandomFilters.Create(_random.NextDouble, 4, 30, 15) };
         }
+        if (Has(RandomSceneParts.LayerBackdrops) && _random.Next(3) != 0)
+        {
+            group.Options = group.Options with { BackdropFilter = RandomFilters.Create(_random.NextDouble, 3, 30, 15), BackdropArea = new(NextRect(center, 80), Next(0, 20)) };
+        }
         if (group.Kind == GroupKind.Layer)
         {
+            Use(RandomSceneParts.LayerBackdrops, group.Options.BackdropFilter is not null);
             Use(RandomSceneParts.FilterGraphs, group.Options.Filter is not null);
             Use(RandomSceneParts.Modes, group.Options.BlendMode != BlendMode.SourceOver);
             Use(RandomSceneParts.Seamless, group.Options.IsSeamless);

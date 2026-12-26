@@ -22,7 +22,7 @@ public static class RandomFilters
             BlendSpace? space = (int)(next() * 3) switch { 0 => BlendSpace.Linear, 1 => BlendSpace.EncodedSrgb, _ => null };
             filter = (int)(next() * 5) switch
             {
-                0 when maxBlur > 0 => new BlurFilter(NextBlur()) { Input = filter, Space = space },
+                0 when maxBlur > 0 => new BlurFilter(NextBlur()) { Input = filter, Space = space, Edges = (ImageTile)(int)(next() * 4) }, // In a layer, they have no effect
                 0 or 1 or 2 => new ColorMatrixFilter(NextMatrix()) { Input = filter, Space = space },
                 _ => new DropShadowFilter(new(NextOffset(), NextOffset()), NextBlur(), Color.FromSrgbF32((float)next(), (float)next(), (float)next(), (float)(0.3 + 0.7 * next()))) { Input = filter, Space = space },
             };

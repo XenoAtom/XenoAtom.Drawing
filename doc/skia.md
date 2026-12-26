@@ -10,7 +10,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `concat`, `translate`, `scale` | The matrix is a parameter of each call |
 | `clipRect`, `clipRRect`, `clipPath` | `Clip`, and `ClipOut` for `SkClipOp::kDifference`. A clip ends with its `using` |
 | `saveLayer` | `Layer` with `LayerOptions`, see [Layers](layers.md) |
-| `saveLayer` with a backdrop | `DrawBackdrop`, see [Frosted glass](effects.md#frosted-glass) |
+| `saveLayer` with a backdrop | `LayerOptions.BackdropFilter`, see [Glass in a layer](effects.md#glass-in-a-layer), or `DrawBackdrop` if no layer is needed |
 | `SkBlendMode` | `LayerOptions.BlendMode`. The GPU mostly draws a single shape [without a layer](layers.md#what-a-layer-costs) |
 | `SkPaint` | `Paint`: a color, a gradient or an image. The stroke is a value of its own, `Stroke` |
 | `SkGradientShader` | `LinearGradient`, `RadialGradient` for one or two circles, and `SweepGradient`, see [Paints](paints.md) |

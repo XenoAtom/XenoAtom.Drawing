@@ -375,7 +375,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     }
 
     // A backdrop shows what is below it, also in other pixels. So the changes until now are changes of the ones above them, in the order in which they are
-    // drawn. Those in layers do not count.
+    // drawn. Of the ones in a layer, only its own backdrop shows something of that.
     private bool TryAddBackdrops(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, int depth)
     {
         if ((content.Effects & PictureEffects.HasBackdrop) == 0 || _area.IsEmpty)
@@ -392,7 +392,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 return false;
             }
-            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop))
+            var backdrop = default(PictureCommand);
+            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop)
+                && !(command.Kind == PictureCommandKind.Layer && content.TryGetBackdropOfLayer(content.GetLayer(command), out backdrop)))
             {
                 continue;
             }
@@ -406,11 +408,20 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 }
                 continue;
             }
-            var (filter, pixels, changes) = (content.GetBackdrop(command.Shape), RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area);
-            var reach = ToInsets(filter.GetReach(transform));
-            for (var i = 0; i < changes.Count && filter.Deviation > 0; i++)
+            var (pixels, changes) = (RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area);
+            Size32 reach;
+            if (command.Kind == PictureCommandKind.Layer)
             {
-                _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach), pixels).RoundOut());
+                ref readonly var layer = ref content.GetLayer(command);
+                (pixels, reach) = (RectF64.Intersect(pixels, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform));
+            }
+            else
+            {
+                reach = content.GetReachOfBackdrop(command, transform);
+            }
+            for (var i = 0; i < changes.Count && reach != default; i++)
+            {
+                _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(ToInsets(reach)), pixels).RoundOut());
             }
         }
         return true;
@@ -467,7 +478,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return HasSameNumbers(pair, 13);
             case PictureCommandKind.Shadow:
                 return HasSameNumbers(pair, 17);
-            case PictureCommandKind.Backdrop:
+            case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
             case PictureCommandKind.Picture:
                 return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);

@@ -208,6 +208,56 @@ public sealed class FilterPlanTests
         Assert.IsGreaterThan(4000, count);
     }
 
+    /// <summary>What lies below a layer is in the target already. So steps that change colors read it, and a blur only needs a pass for what is beside its area.</summary>
+    [TestMethod]
+    public void ABackdrop_ReadsTheTarget()
+    {
+        var colors = new ColorMatrixFilter(ColorMatrix.CreateInversion(1));
+        Check("Content, Points", colors);
+        Check("Content, Points", new BlurFilter(0)); // A pass of its own, or the panel would read what it draws over
+        Check("Content, Points, BlurRows, BlurColumns", new BlurFilter(4) { Edges = ImageTile.Mirror });
+        Check("Content, Points, BlurRows, BlurColumns", new BlurFilter(4));
+        Check("Content, Points, BlurRows, BlurColumns", new BlurFilter(4) { Input = colors, Edges = ImageTile.Clamp });
+        Check("Content, Points, BlurRows, BlurColumns, Points", new ColorMatrixFilter(ColorMatrix.CreateSaturation(2)) { Input = new BlurFilter(4) });
+        Check("Content, Points, BlurRows, BlurColumns, Points", new DropShadowFilter(new(5, 5), 4, Colors.Black));
+
+        static void Check(string expected, LayerFilter filter)
+        {
+            var (plan, area) = (new FilterPlan(), new Rect32(100, 50, 300, 200));
+            Assert.IsTrue(TryBuildBackdrop(plan, filter, area, s_view, s_view, Matrix3x2F64.Identity, s_limits));
+            Assert.AreEqual(expected, GetKinds(plan));
+            Assert.AreEqual((area, area), (plan.LastStep.Pixels, plan.FirstStep.Pixels), "Nothing beside the area is read or shown");
+
+            // One panel of a page that is larger than its window: the target ends in the area.
+            Assert.IsTrue(TryBuildBackdrop(plan, filter, area, new(0, 0, 200, 120), new(0, 0, 200, 120), Matrix3x2F64.Identity, s_limits));
+            Assert.AreEqual((new Rect32(100, 50, 200, 120), new Rect32(100, 50, 200, 120)), (plan.LastStep.Pixels, plan.FirstStep.Pixels));
+
+            // Nothing is there, or nobody sees it.
+            Assert.IsFalse(TryBuildBackdrop(plan, filter, area, s_view, new(0, 0, 100, 400), Matrix3x2F64.Identity, s_limits));
+            Assert.IsFalse(TryBuildBackdrop(plan, filter, default, s_view, s_view, Matrix3x2F64.Identity, s_limits));
+            Assert.IsFalse(TryBuildBackdrop(plan, filter, new(-300, 0, -200, 100), s_view, s_view, Matrix3x2F64.Identity, s_limits));
+        }
+    }
+
+    [TestMethod]
+    public void OnlyPixelsThatABackdropShows_AreDrawn()
+    {
+        // A small part of a large area: the blur reads around it, and at the edge of the area it reads the pixels that stand for the ones beside it.
+        var (plan, area, reach) = (new FilterPlan(), new Rect32(100, 50, 500, 350), BlurFormula.GetReach(2.0));
+        foreach (var edges in (ImageTile[])[ImageTile.None, ImageTile.Clamp, ImageTile.Mirror])
+        {
+            var filter = new BlurFilter(4) { Edges = edges };
+            Assert.IsTrue(TryBuildBackdrop(plan, filter, area, s_view, new(300, 200, 310, 210), Matrix3x2F64.Identity, s_limits));
+            Assert.AreEqual((new Rect32(300, 200, 310, 210), new Rect32(300 - reach, 200 - reach, 310 + reach, 210 + reach)), (plan.LastStep.Pixels, plan.FirstStep.Pixels), $"{edges}");
+            Assert.IsTrue(TryBuildBackdrop(plan, filter, area, s_view, new(90, 200, 101, 210), Matrix3x2F64.Identity, s_limits));
+            Assert.AreEqual((new Rect32(100, 200, 101, 210), new Rect32(100, 200 - reach, 101 + reach, 210 + reach)), (plan.LastStep.Pixels, plan.FirstStep.Pixels), $"{edges}");
+        }
+
+        // With repeated edges, the first column reads the last ones.
+        Assert.IsTrue(TryBuildBackdrop(plan, new BlurFilter(4) { Edges = ImageTile.Repeat }, area, s_view, new(100, 200, 101, 210), Matrix3x2F64.Identity, s_limits));
+        Assert.AreEqual(new Rect32(100, 200 - reach, 500, 210 + reach), plan.FirstStep.Pixels);
+    }
+
     /// <summary>What a layer with a filter shows of its content does not depend on how large this content is.</summary>
     [TestMethod]
     public void AContentWithoutAnEnd_HasTheViewOfASmallOne()
@@ -225,8 +275,108 @@ public sealed class FilterPlanTests
         Assert.IsLessThan(2 * FilterPlan.MinMaxPixels, (long)plan.ContentView.Width * plan.ContentView.Height);
     }
 
+    /// <summary>A pixel of a layer can be larger than the area of its backdrop. Beside this area, nothing is drawn for it.</summary>
+    [TestMethod]
+    [DataRow(ImageTile.None)]
+    [DataRow(ImageTile.Clamp)]
+    [DataRow(ImageTile.Repeat)]
+    [DataRow(ImageTile.Mirror)]
+    public void ALargePixelOfALayer_NeedsOnlyTheAreaOfItsBackdrop(ImageTile edges)
+    {
+        var plan = new FilterPlan();
+        var filter = new BlurFilter(27) { Edges = edges, Input = new ColorMatrixFilter(s_fill) };
+        Assert.IsTrue(TryBuildBackdrop(plan, filter, new(127, 14, 139, 51), new(0, 0, 600, 400), new(0, 0, 1 << 14, 1 << 14), Matrix3x2F64.Identity, s_limits, (14, 14)));
+        Assert.AreEqual((14, 14), (plan.LastStep.HalvingsX, plan.LastStep.HalvingsY));
+        var largest = 37 + 4 * BlurFormula.GetReach(13.5);
+        foreach (ref readonly var pass in plan.Passes)
+        {
+            Assert.IsTrue(pass.Step.Pixels.Width <= largest && pass.Step.Pixels.Height <= largest, $"{pass.Step.Kind} with {pass.Step.Pixels}");
+        }
+    }
+
+    [TestMethod]
+    public void AnyNumbers_GivePassesOfABackdropWithALimit()
+    {
+        var random = new RandomNumbers(9);
+        var plan = new FilterPlan();
+        var visibleCount = 0;
+        for (var i = 0; i < 20_000; i++)
+        {
+            var target = new Size32(1 + random.NextInt(i % 10 == 0 ? 16384 : 300), 1 + random.NextInt(i % 10 == 0 ? 16384 : 300));
+            var (drawn, visible) = (CreateRect(target), CreateRect(target));
+            var bounds = i % 2 == 0
+                ? RectF64.FromPoints(new(random.NextFinite(), random.NextFinite()), new(random.NextFinite(), random.NextFinite()))
+                : RectF64.FromPoints(new(random.Next(-500, 500), random.Next(-500, 500)), new(random.Next(-500, 500), random.Next(-500, 500)));
+            var matrix = i % 3 == 0 ? new(random.NextFinite(), random.NextFinite(), random.NextFinite(), random.NextFinite(), 0, 0)
+                : new Matrix3x2F64(random.Next(-3, 3), random.Next(-3, 3), random.Next(-3, 3), random.Next(-3, 3), 0, 0);
+            var limits = new FilterLimits(target, Math.Max(2L * target.Width * target.Height, FilterPlan.MinMaxPixels), 16384);
+            LayerFilter filter = i % 4 == 0
+                ? new BlurFilter(new SizeF64(random.NextFinite(), random.NextFinite())) { Edges = (ImageTile)random.NextInt(4) }
+                : RandomFilters.Create(() => random.Next(0, 1), maxSteps: 6, maxBlur: 100, maxOffset: 200);
+            var (area, halvings) = (FilterPlan.GetAreaOfBackdrop(bounds), i % 5 == 0 ? (random.NextInt(4), random.NextInt(4)) : (0, 0));
+            if (!TryBuildBackdrop(plan, filter, area, drawn, visible, matrix, limits, halvings, isEncoded: i % 7 < 3))
+            {
+                continue;
+            }
+            visibleCount++;
+            Assert.IsLessThan(10 * 25 + 30, plan.Passes.Length);
+            Assert.IsTrue(Rect32.Intersect(area, drawn).Contains(plan.FirstStep.Pixels), $"{plan.FirstStep.Pixels} of {area} in {drawn}");
+            for (var j = 0; j < plan.Passes.Length; j++)
+            {
+                ref readonly var pass = ref plan.Passes[j];
+                var pixels = pass.Step.Pixels;
+                Assert.IsTrue(j == 0 || pixels.IsEmpty || pixels is { Width: <= 16384, Height: <= 16384 }, $"{pixels} for {target}");
+                Assert.AreEqual(j == 0, pass.Step.Kind == FilterStepKind.Content);
+                Assert.IsTrue(pass.First.Pass < j && pass.Second.Pass < j && (j == 0 || pass.First.Pass >= 0));
+                Assert.IsTrue(j == 0 || pixels.IsEmpty || plan.Passes[pass.First.Pass].LastReader >= j);
+            }
+            Assert.IsTrue(plan.LastStep.HalvingsX >= halvings.Item1 && plan.LastStep.HalvingsY >= halvings.Item2);
+            Assert.AreNotEqual(0, plan.Result);
+        }
+        Assert.IsGreaterThan(2000, visibleCount);
+
+        Rect32 CreateRect(Size32 target)
+        {
+            var (left, top) = (random.NextInt(target.Width), random.NextInt(target.Height));
+            return new(left, top, left + 1 + random.NextInt(target.Width - left), top + 1 + random.NextInt(target.Height - top));
+        }
+    }
+
+    /// <summary>A part of a frame has the same passes as the whole one, and reads nothing beyond the reach that a renderer knows before.</summary>
+    [TestMethod]
+    public void PassesOfABackdrop_DoNotDependOnWhatIsVisible()
+    {
+        var random = new RandomNumbers(10);
+        var (whole, part, count) = (new FilterPlan(), new FilterPlan(), 0);
+        for (var i = 0; i < 5000; i++)
+        {
+            var target = new Size32(200 + random.NextInt(2000), 200 + random.NextInt(2000));
+            var (limits, all) = (new FilterLimits(target, 2L * target.Width * target.Height, 16384), new Rect32(0, 0, target.Width, target.Height));
+            var bounds = RectF64.FromPoints(new(random.Next(-9000, 100), random.Next(-9000, 100)), new(random.Next(200, 9000), random.Next(200, 9000)));
+            var (left, top) = (random.NextInt(target.Width), random.NextInt(target.Height));
+            var visible = new Rect32(left, top, left + 1 + random.NextInt(target.Width - left), top + 1 + random.NextInt(target.Height - top));
+            var matrix = i % 3 == 0 ? Matrix3x2F64.CreateRotation(random.Next(-3, 3)) : Matrix3x2F64.CreateScale(random.Next(0.2, 3));
+            var filter = RandomFilters.Create(() => random.Next(0, 1), maxSteps: 4, maxBlur: 300, maxOffset: 200);
+            var area = FilterPlan.GetAreaOfBackdrop(bounds);
+            Assert.IsTrue(TryBuildBackdrop(whole, filter, area, all, all, matrix, limits));
+            if (!TryBuildBackdrop(part, filter, area, all, visible, matrix, limits))
+            {
+                continue;
+            }
+            count++;
+            Assert.AreEqual((whole.Halvings, whole.Result, GetKinds(whole)), (part.Halvings, part.Result, GetKinds(part)));
+            var reach = FilterPlan.GetReachOfBackdrop(filter.Graph, filter.Graph.Numbers, matrix, bounds.Size);
+            var needed = new Rect32(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height);
+            Assert.IsTrue(needed.Contains(part.FirstStep.Pixels), $"Graph {i}: {part.FirstStep.Pixels} for {visible}, which reaches {reach}");
+        }
+        Assert.IsGreaterThan(4000, count);
+    }
+
     private static string GetKinds(FilterPlan plan) => string.Join(", ", plan.Passes.ToArray().Select(static pass => pass.Step.Kind));
 
     private static bool TryBuild(FilterPlan plan, LayerFilter filter, RectF64 content, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, bool hasMargin = false, bool isEncoded = false)
         => plan.TryBuild(filter.Graph, filter.Graph.Numbers, content, hasMargin, visible, matrix, limits, isEncoded, isClipped: true);
+
+    private static bool TryBuildBackdrop(FilterPlan plan, LayerFilter filter, Rect32 area, Rect32 drawn, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, (int, int) halvings = default, bool isEncoded = false)
+        => plan.TryBuildBackdrop(filter.Graph, filter.Graph.Numbers, area, drawn, visible, halvings, matrix, limits, isEncoded, isClipped: true);
 }

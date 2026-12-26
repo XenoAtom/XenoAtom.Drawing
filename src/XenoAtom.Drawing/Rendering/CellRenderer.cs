@@ -21,7 +21,6 @@ internal sealed class CellRenderer
 
     // The parts of the target that are not drawn yet. The last one is the next.
     private UnsafeList<Rect32> _parts = new();
-    private UnsafeList<FilterStep> _steps = new();
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="limits">How much memory it can take.</param>
@@ -126,7 +125,7 @@ internal sealed class CellRenderer
     public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view)
     {
         var isLimited = _shared.DivisionsLeft <= 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited) || (Frame.LacksMemory && IsLarge(view)) || !TryDrawBackdrops(isLimited && !IsLarge(view)))
+        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited) || (Frame.LacksMemory && IsLarge(view)) || !TryDrawBackdrops(content, isLimited && !IsLarge(view)))
         {
             return false;
         }
@@ -134,32 +133,14 @@ internal sealed class CellRenderer
         return true;
     }
 
-    // Draws what is below the blurred backdrops, and blurs it. The first one comes first, because the others can read it.
-    private bool TryDrawBackdrops(bool isLimited)
+    // Draws what the backdrops read, and changes it. The first one comes first, because the others can read it.
+    private bool TryDrawBackdrops(in PictureContent content, bool isLimited)
     {
         for (var i = 0; i < Frame.Backdrops.Count; i++)
         {
-            ref readonly var backdrop = ref Frame.Backdrops.UnsafeGetRefAt(i);
-            if (backdrop.FirstRowBelow < 0)
+            if (!Frame.TryDrawBackdrop(i, content) && !isLimited)
             {
-                continue; // There was no place for its rows
-            }
-            _steps.Clear();
-            backdrop.AddSteps(Frame.Way, ref _steps);
-            var surface = _shared.Surfaces.TryRent(_steps[_steps.Count - 1].Pixels);
-            if (surface is not null)
-            {
-                _shared.Rows.DrawBelow(Frame, i, new(surface, Frame.Way));
-                surface = _shared.TryBlur(_steps.AsSpan(), surface);
-            }
-            Frame.Blurs.UnsafeGetRefAt(backdrop.Blur).Surface = surface;
-            if (surface is null)
-            {
-                Frame.LacksMemory = true;
-                if (!isLimited)
-                {
-                    return false;
-                }
+                return false;
             }
         }
         return true;

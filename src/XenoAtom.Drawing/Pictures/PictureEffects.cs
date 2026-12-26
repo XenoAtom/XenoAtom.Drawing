@@ -13,7 +13,7 @@ internal enum PictureEffects : byte
 {
     None = 0,
 
-    /// <summary>It has a layer with another mode than <see cref="BlendMode.SourceOver"/>, or a <see cref="Backdrop"/>.</summary>
+    /// <summary>It has a layer with another mode than <see cref="BlendMode.SourceOver"/>, or a backdrop: a <see cref="Backdrop"/>, or the one of a layer.</summary>
     Blends = 1,
 
     /// <summary>One of these modes also changes the pixels where the layer is empty, so the bounds do not say what changes.</summary>
@@ -22,7 +22,7 @@ internal enum PictureEffects : byte
     /// <summary>Its layer stays, also if its shapes give the same picture without it: a clip around it has to cut them once, and not each one.</summary>
     IsCutOnce = 4,
 
-    /// <summary>It has a <see cref="Backdrop"/>, which also sees the pixels beside what was drawn.</summary>
+    /// <summary>It has a backdrop, which also sees the pixels beside what was drawn.</summary>
     HasBackdrop = 8,
 
     /// <summary>
@@ -31,7 +31,7 @@ internal enum PictureEffects : byte
     /// </summary>
     HasSlowChanges = 16,
 
-    /// <summary>It has a <see cref="Backdrop"/> with a blur, also in its layers. Who draws only a part of it needs more than this part.</summary>
+    /// <summary>It has a backdrop that reads the pixels beside its own ones, also in its layers. Who draws only a part of it needs more than this part.</summary>
     HasBlurredBackdrop = 32,
 
     /// <summary>A shadow whose reach in pixels depends on the final transform.</summary>

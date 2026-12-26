@@ -301,6 +301,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Backdrop:
                 AddBackdrop(content, command, transform, clip);
                 break;
+            case PictureCommandKind.BackdropOfLayer:
+                var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), _clips[clip].Rect);
+                if (!bounds.IsEmpty)
+                {
+                    AddBackdropWithGraph(content, command, _below, bounds.RoundOut(), clip);
+                }
+                break;
             default:
                 AddImageShape(content, command, transform, clip);
                 break;

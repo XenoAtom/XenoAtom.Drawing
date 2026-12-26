@@ -27,6 +27,9 @@ internal sealed class FilterKernels
     private UnsafeList<Vector4> _source = new();
     private UnsafeList<BlurKernels.SplinePlace> _places = new();
 
+    // Where the colors of a row come from, if they are the ones of other pixels.
+    private UnsafeList<int> _columns = new();
+
     private long _listSize;
 
     /// <summary>Gets the bytes needed for the largest row since the last call.</summary>
@@ -48,67 +51,110 @@ internal sealed class FilterKernels
     public void Draw(FilterPlan plan, in FilterPass pass, LightSurface? first, LightSurface? second, LightSurface target, int firstRow, int endRow)
     {
         var (width, left) = (target.Pixels.Width, target.Pixels.Left);
+        var program = plan.Program.Slice(pass.FirstItem, pass.ItemCount);
+        _columns.Clear();
+        _source.Clear();
+        _places.Clear();
+        if (pass.Tile != ImageTile.None)
+        {
+            DrawTiled(plan, pass, program[0].Color, program[1..], first, second, target, firstRow, endRow);
+            return;
+        }
+        for (var y = firstRow; y < endRow; y++)
+        {
+            Compute(plan, pass, program, first, second, left, y, width).CopyTo(target.GetRow(y));
+        }
+    }
+
+    // Each pixel gets the color of another one, which is in the area.
+    private void DrawTiled(FilterPlan plan, in FilterPass pass, Vector4 area, ReadOnlySpan<GpuGradientStop> program, LightSurface? first, LightSurface? second, LightSurface target, int firstRow, int endRow)
+    {
+        var (pixels, start, end) = (target.Pixels, (int)area.X, (int)area.Z);
+        _columns.UnsafeSetCount(pixels.Width);
+        var columns = _columns.AsSpan();
+
+        // Two pixels beside each other can stand for the ones at both ends of a large area. All between them would be read too, so each copy of the area is a part.
+        var hasParts = pass.Tile != ImageTile.Clamp && end - (long)start > columns.Length;
+        for (var from = 0; from < columns.Length;)
+        {
+            var to = hasParts ? (int)Math.Min(FilterTiles.GetEndOfCopy(pixels.Left + from, start, end) - pixels.Left, columns.Length) : columns.Length;
+            var (left, right) = FilterTiles.GetPixels(pixels.Left + from, pixels.Left + to, start, end, pass.Tile);
+            for (var x = from; x < to; x++)
+            {
+                columns[x] = FilterTiles.GetPixel(pixels.Left + x, start, end, pass.Tile) - left;
+            }
+            for (var y = firstRow; y < endRow; y++)
+            {
+                var colors = Compute(plan, pass, program, first, second, left, FilterTiles.GetPixel(y, (int)area.Y, (int)area.W, pass.Tile), right - left);
+                var row = target.GetRow(y);
+                for (var x = from; x < to; x++)
+                {
+                    row[x] = colors[columns[x]];
+                }
+            }
+            from = to;
+        }
+    }
+
+    // Runs a program for a part of a row. The colors are there until the next call.
+    private ReadOnlySpan<Vector4> Compute(FilterPlan plan, in FilterPass pass, ReadOnlySpan<GpuGradientStop> program, LightSurface? first, LightSurface? second, int left, int y, int width)
+    {
         var length = (width + 3) & ~3;
         _colors.UnsafeSetCount(length);
         _others.UnsafeSetCount(length);
         Span<Vector4> below = _colors.AsSpan(), top = _others.AsSpan();
-        var program = plan.Program.Slice(pass.FirstItem, pass.ItemCount);
-        _source.Clear();
-        _places.Clear();
-        for (var y = firstRow; y < endRow; y++)
+        var count = 0;
+        for (var i = 0; i < program.Length; i++)
         {
-            var count = 0;
-            for (var i = 0; i < program.Length; i++)
+            ref readonly var item = ref program[i];
+            var pixels = count == 2 ? top : below; // Of the last color of the stack
+            switch ((FilterOperation)item.Offset)
             {
-                ref readonly var item = ref program[i];
-                var pixels = count == 2 ? top : below; // Of the last color of the stack
-                switch ((FilterOperation)item.Offset)
-                {
-                    case FilterOperation.Read:
-                        Debug.Assert(count < 2);
-                        pixels = count++ == 0 ? below : top;
-                        var (surface, read) = item.Color.X == 0 ? (first, pass.First) : (second, pass.Second);
-                        if (item.Color.X >= 2 || surface is null)
-                        {
-                            pixels.Clear();
-                        }
-                        else
-                        {
-                            Read(surface, plan.Passes[read.Pass].Step, read, left, y, pixels[..width]);
-                            pixels[width..].Clear();
-                        }
-                        break;
-                    case FilterOperation.Matrix:
-                        ApplyMatrix(program.Slice(i, 5), pixels);
-                        i += 4;
-                        break;
-                    case FilterOperation.Encode:
-                        Encode(pixels);
-                        break;
-                    case FilterOperation.Decode:
-                        Decode(pixels);
-                        break;
-                    case FilterOperation.Tint:
-                        foreach (ref var pixel in pixels)
-                        {
-                            pixel = item.Color * pixel.W;
-                        }
-                        break;
-                    case FilterOperation.Over:
-                        count--;
-                        for (var x = 0; x < below.Length; x++)
-                        {
-                            below[x] = top[x] + below[x] * (1 - top[x].W);
-                        }
-                        break;
-                    default:
-                        throw new UnreachableException();
-                }
+                case FilterOperation.Read:
+                    Debug.Assert(count < 2);
+                    pixels = count++ == 0 ? below : top;
+                    var (surface, read) = item.Color.X == 0 ? (first, pass.First) : (second, pass.Second);
+                    if (item.Color.X >= 2 || surface is null)
+                    {
+                        pixels.Clear();
+                    }
+                    else
+                    {
+                        Read(surface, plan.Passes[read.Pass].Step, read, left, y, pixels[..width]);
+                        pixels[width..].Clear();
+                    }
+                    break;
+                case FilterOperation.Matrix:
+                    ApplyMatrix(program.Slice(i, 5), pixels);
+                    i += 4;
+                    break;
+                case FilterOperation.Encode:
+                    Encode(pixels);
+                    break;
+                case FilterOperation.Decode:
+                    Decode(pixels);
+                    break;
+                case FilterOperation.Tint:
+                    foreach (ref var pixel in pixels)
+                    {
+                        pixel = item.Color * pixel.W;
+                    }
+                    break;
+                case FilterOperation.Over:
+                    count--;
+                    for (var x = 0; x < below.Length; x++)
+                    {
+                        below[x] = top[x] + below[x] * (1 - top[x].W);
+                    }
+                    break;
+                default:
+                    throw new UnreachableException();
             }
-            Debug.Assert(count == 1);
-            below[..width].CopyTo(target.GetRow(y));
         }
-        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (2 * length + _source.Count) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * _places.Count);
+        Debug.Assert(count == 1);
+        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (2 * length + _source.Count) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * _places.Count
+            + (long)sizeof(int) * _columns.Count);
+        return below[..width];
     }
 
     // Reads a row of a picture that can be halved and moved.

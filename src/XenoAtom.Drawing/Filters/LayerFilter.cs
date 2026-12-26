@@ -65,6 +65,9 @@ public abstract class LayerFilter
     /// <summary>What it does.</summary>
     internal abstract FilterNodeKind Kind { get; }
 
+    /// <summary>What it reads beside the area of its input.</summary>
+    internal virtual ImageTile EdgesOfInput => ImageTile.None;
+
     /// <summary>How many numbers it has that can change.</summary>
     internal abstract int NumberCount { get; }
 

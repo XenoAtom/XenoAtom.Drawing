@@ -18,6 +18,9 @@ internal sealed partial class FrameBuilder
     private long _openPlanSize;
     private long _graphListSize;
 
+    // For the first command of a layer with a backdrop.
+    private LayerBelow _below;
+
     // Where the pictures of their passes are.
     private UnsafeList<PassPlace> _passes = new();
 
@@ -28,11 +31,7 @@ internal sealed partial class FrameBuilder
         isEmpty = true;
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
         var (inner, hasMargin, back) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
-        if (_planCount == _plans.Count)
-        {
-            _plans.Add(new());
-        }
-        var (plan, firstPass) = (_plans[_planCount++], _passes.Count);
+        var (plan, firstPass) = (BeginPlan(), _passes.Count);
         var allPixels = default(Rect32);
         if (visible != use.Pixels && plan.TryBuild(graph, numbers, inner, hasMargin, use.Pixels.Offset(back), matrix, limits, IsEncoded, _isClipped))
         {
@@ -41,16 +40,69 @@ internal sealed partial class FrameBuilder
         if (plan.TryBuild(graph, numbers, inner, hasMargin, visible.Offset(back), matrix, limits, IsEncoded, _isClipped))
         {
             plan.Passes[0].Step.AllPixels = allPixels;
-            for (var i = 0; i < plan.Passes.Length; i++)
-            {
-                _passes.Add(default);
-            }
-            _openPlanSize += plan.ListSize;
-            _graphListSize = Math.Max(_graphListSize, _openPlanSize + (long)Unsafe.SizeOf<PassPlace>() * _passes.Count);
+            AddPlacesOfPasses(plan);
             AddPasses(content, layer, use, plan, firstPass, matrix, clip, out isEmpty);
-            _openPlanSize -= plan.ListSize;
-            _passes.AsSpan()[firstPass..].Clear();
-            _passes.UnsafeSetCount(firstPass);
+            RemovePlacesOfPasses(plan, firstPass);
+        }
+        _planCount--;
+    }
+
+    private FilterPlan BeginPlan()
+    {
+        if (_planCount == _plans.Count)
+        {
+            _plans.Add(new());
+        }
+        return _plans[_planCount++];
+    }
+
+    private void AddPlacesOfPasses(FilterPlan plan)
+    {
+        for (var i = 0; i < plan.Passes.Length; i++)
+        {
+            _passes.Add(default);
+        }
+        _openPlanSize += plan.ListSize;
+        _graphListSize = Math.Max(_graphListSize, _openPlanSize + (long)Unsafe.SizeOf<PassPlace>() * _passes.Count);
+    }
+
+    private void RemovePlacesOfPasses(FilterPlan plan, int firstPass)
+    {
+        _openPlanSize -= plan.ListSize;
+        _passes.AsSpan()[firstPass..].Clear();
+        _passes.UnsafeSetCount(firstPass);
+    }
+
+    // What is drawn next can be a layer with a backdrop. This remembers what lies below it.
+    private LayerBelow GetBelow(in Matrix3x2F64 transform)
+        => new() { Level = Layers.Level, Way = _way, View = _view, Drawn = _cut, Matrix = GetMatrixInTarget(transform) };
+
+    // Draws the graph for what lies below a layer, and shows it in this layer, or over what it has read if there is no layer.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddBackdropWithGraph(in PictureContent content, in PictureCommand command, in LayerBelow below, Rect32 pixels, int clip)
+    {
+        // The pixels of the layer can be larger than the ones below it.
+        var graph = content.GetFilterGraph(content.GetBackdrop(command.Shape), out var numbers);
+        var (visible, (halvingsX, halvingsY), back) = (GetVisible(pixels).Offset(new(-_way.Width, -_way.Height)), below.Halvings, new Size32(-below.Way.Width, -below.Way.Height));
+        visible = new(visible.Left << halvingsX, visible.Top << halvingsY, visible.Right << halvingsX, visible.Bottom << halvingsY);
+        var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
+        var (plan, firstPass) = (BeginPlan(), _passes.Count);
+        if (plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
+            && TryFinishBelow(plan.Passes[0].Step.Pixels.Offset(below.Way), below.Level) && TryReserveSteps(plan.Passes.Length - 1, plan.Passes.Length))
+        {
+            _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
+            AddPlacesOfPasses(plan);
+            _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
+            var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
+            if (TryDrawPasses(plan, firstPass, use.Group))
+            {
+                ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
+                var step = plan.LastStep;
+                (step.HalvingsX, step.HalvingsY) = (step.HalvingsX - halvingsX, step.HalvingsY - halvingsY);
+                ReadPass(result);
+                AddLastStep(content, default, use, step, result.Place, plan.HasBlur, clip);
+            }
+            RemovePlacesOfPasses(plan, firstPass);
         }
         _planCount--;
     }
@@ -68,28 +120,51 @@ internal sealed partial class FrameBuilder
         AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, transform, plan.ContentView);
         isEmpty = !Layers.HasDraws(Draws.Count);
 
-        // Each pass has a paint for each of its two pictures.
-        var isVisible = !isEmpty && HasPlaceForSteps(2 * count, blurs: count, plan.Program.Length);
         _passes[firstPass].Result = Layers.EndResult(Draws.Count);
-        for (var i = 1; i < count && isVisible; i++)
+        if (!isEmpty && TryDrawPasses(plan, firstPass, use.Group) && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level)))
+        {
+            ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
+            ReadPass(result);
+            var hasSlowChanges = plan.HasBlur || (layer.Style.Effects & PictureEffects.HasSlowChanges) != 0;
+            AddLastStep(content, layer.Style.Filter, use, plan.LastStep, result.Place, hasSlowChanges, clip);
+        }
+    }
+
+    // Draws all passes after the first one, which is there already.
+    private bool TryDrawPasses(FilterPlan plan, int firstPass, int group)
+    {
+        // Each one has a paint for each of its two pictures.
+        var count = plan.Passes.Length;
+        if (!HasPlaceForSteps(2 * count, blurs: count, plan.Program.Length))
+        {
+            return false;
+        }
+        for (var i = 1; i < count; i++)
         {
             if (plan.Passes[i].Step.Pixels.IsEmpty)
             {
                 continue; // Nobody sees something in it
             }
-            isVisible = TryBeginPass(plan, i, firstPass);
-            if (isVisible)
+            if (!TryBeginPass(plan, i, firstPass))
             {
-                AddPass(plan, i, firstPass, use.Group);
-                _passes[firstPass + i].Result = Layers.EndResult(Draws.Count);
+                return false;
             }
+            AddPass(plan, i, firstPass, group);
+            _passes[firstPass + i].Result = Layers.EndResult(Draws.Count);
         }
-        if (isVisible && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level)))
+        return true;
+    }
+
+    // Says that the next draw reads a pass.
+    private void ReadPass(in PassPlace pass)
+    {
+        if (pass.Result < 0)
         {
-            ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
-            Layers.Read(result.Result);
-            var hasSlowChanges = plan.HasBlur || (layer.Style.Effects & PictureEffects.HasSlowChanges) != 0;
-            AddLastStep(content, layer.Style.Filter, use, plan.LastStep, result.Place, hasSlowChanges, clip);
+            Layers.ReadBelow(~pass.Result);
+        }
+        else
+        {
+            Layers.Read(pass.Result);
         }
     }
 
@@ -110,9 +185,9 @@ internal sealed partial class FrameBuilder
 
         void AddSource(FilterRead read, Span<int> sources)
         {
-            if (HasPicture(plan, read))
+            if (HasPicture(plan, read) && _passes[firstPass + read.Pass].Result is >= 0 and var result)
             {
-                sources[count++] = _passes[firstPass + read.Pass].Result;
+                sources[count++] = result;
             }
         }
     }
@@ -128,7 +203,7 @@ internal sealed partial class FrameBuilder
         if (pass.Step.Kind != FilterStepKind.Points)
         {
             ref readonly var before = ref _passes.UnsafeGetRefAt(firstPass + pass.First.Pass);
-            Layers.Read(before.Result);
+            ReadPass(before);
             AddStep(pass.Step, place, plan.Passes[pass.First.Pass].Step, before.Place, group);
             return;
         }
@@ -137,6 +212,11 @@ internal sealed partial class FrameBuilder
         LayerPage? firstPage = null, secondPage = null;
         var (first, second) = (Create(pass.First, ref firstPage), Create(pass.Second, ref secondPage));
         (first.FirstStop, first.Count) = ((uint)Paints.AddProgram(plan.Program.Slice(pass.FirstItem, pass.ItemCount)), (uint)pass.ItemCount);
+        if (pass.Tile != ImageTile.None)
+        {
+            ref var area = ref Paints.Stops.UnsafeGetRefAt((int)first.FirstStop); // It is in the page too
+            area = new(area.Color + new Vector4(place.Way.Width, place.Way.Height, place.Way.Width, place.Way.Height), area.Offset);
+        }
         var paint = Paints.Add(first);
         Paints.Add(second);
         if (firstPage is not null)
@@ -153,7 +233,7 @@ internal sealed partial class FrameBuilder
             }
             ref readonly var source = ref _passes.UnsafeGetRefAt(firstPass + read.Pass);
             ref readonly var step = ref plan.Passes[read.Pass].Step;
-            Layers.Read(source.Result);
+            ReadPass(source);
             page = source.Place.Page;
             page.HasFilter = true;
             var filter = CreateFilter(step, source.Place.Way, step.HalvingsX, step.HalvingsY, place.Way);
@@ -169,6 +249,28 @@ internal sealed partial class FrameBuilder
     private struct PassPlace
     {
         public FilterPlace Place;
+
+        /// <summary>The result, or the complement of a level if this is what lies below a layer.</summary>
         public int Result;
+    }
+
+    /// <summary>What lies below a layer: the target, or the layer around it.</summary>
+    private struct LayerBelow
+    {
+        /// <summary>How many layers are around what is below.</summary>
+        public int Level;
+
+        /// <summary>How far its pixels are moved in its page, and how many of them can be visible.</summary>
+        public Size32 Way;
+        public Size32 View;
+
+        /// <summary>The pixels in its page that belong to it.</summary>
+        public Rect32 Drawn;
+
+        /// <summary>Moves the layer to these pixels, without the way in the page.</summary>
+        public Matrix3x2F64 Matrix;
+
+        /// <summary>How often the columns and the rows of the layer are halved.</summary>
+        public (int X, int Y) Halvings;
     }
 }

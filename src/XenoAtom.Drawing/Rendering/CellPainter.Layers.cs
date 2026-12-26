@@ -150,13 +150,14 @@ internal sealed partial class CellPainter
         {
             return; // There was no place for its picture
         }
-        var flags = _level == 0 ? CellFlags.HasLayers | CellFlags.HasModes : CellFlags.HasLayers;
+        var replaces = item.BlendMode == BlendMode.Source;
+        var flags = _level == 0 && replaces ? CellFlags.HasLayers | CellFlags.HasModes : CellFlags.HasLayers;
         var (first, end) = GetColumns(item.Pixels);
         for (var column = first; column < end; column++)
         {
             var count = _entries.Count;
             var isWhole = IsWhole(rect, column, row);
-            Add(column, index, isWhole ? WholeCell : 0, closes: isWhole && blur > 0, clip);
+            Add(column, index, isWhole ? WholeCell : 0, closes: isWhole && blur > 0 && replaces, clip);
             if (_entries.Count > count)
             {
                 _flags[column] |= _hiddenFrom[column] == _level ? flags | CellFlags.IsReplaced : flags;
@@ -188,6 +189,10 @@ internal sealed partial class CellPainter
                 case CellItemKind.LayerEnd:
                     var layer = level;
                     level = _levels[--depth];
+                    if (item.HasBackdrop)
+                    {
+                        level.ResolveSamples();
+                    }
                     DrawLayer(frame, entry, item, column, left, top, layer, level);
                     continue;
                 case CellItemKind.Backdrop:
@@ -202,6 +207,10 @@ internal sealed partial class CellPainter
                     }
                     DrawSubpixels(frame, item, left, top, level.GetPixels(), level.IsOpaque);
                     continue;
+            }
+            if (item.HasBackdrop)
+            {
+                level.ResolveSamples();
             }
             if (entry.IsWhole && item.Paint == 0 && !level.HasPixels)
             {
@@ -318,16 +327,18 @@ internal sealed partial class CellPainter
         }
     }
 
-    // Changes what is below a backdrop. Its pixels are replaced, and not drawn over the ones below.
+    // Changes what is below a backdrop. The short form replaces these pixels. A graph is drawn over them.
     private void DrawBackdrop(CellFrame frame, in Entry entry, in CellItem item, int column, int left, int top, Level below)
     {
         ref readonly var filter = ref frame.Filters.UnsafeGetRefAt(item.Paint - 1);
-        var box = TileBox.All;
-        if (!entry.IsWhole && !TryGetCoverage(frame, entry, item, column, left, top, out box))
+        var (box, hasShare) = (TileBox.All, false);
+        var hasSamples = item.IsSeamless && !entry.IsWhole;
+        if (hasSamples ? !TryGetSamples(frame, entry, item, column, left, top, out box, out hasShare) : !entry.IsWhole && !TryGetCoverage(frame, entry, item, column, left, top, out box))
         {
             return;
         }
-        below.IsOpaque = false;
+        var replaces = item.BlendMode == BlendMode.Source;
+        below.IsOpaque &= !replaces;
         if (filter.Blur > 0)
         {
             BlurKernels.ReadCell(frame.Blurs[filter.Blur - 1], left - frame.Way.Width, top - frame.Way.Height, box, _colors);
@@ -349,7 +360,22 @@ internal sealed partial class CellPainter
         {
             GradientKernels.AddPattern(_colors, box, left, top, frame.Paints.Target);
         }
-        LayerKernels.Blend(BlendMode.Source, below.GetPixels(), entry.IsWhole ? default : _coverage, _colors, box, frame.IsClipped);
+        if (replaces)
+        {
+            LayerKernels.Blend(BlendMode.Source, below.GetPixels(), entry.IsWhole ? default : _coverage, _colors, box, frame.IsClipped);
+        }
+        else if (hasSamples)
+        {
+            below.BlendSamples(_samples, hasShare ? _coverage : default, default, _colors, box);
+        }
+        else if (entry.IsWhole)
+        {
+            TileBlendKernels.Blend(below.GetPixels(), _colors, below.IsOpaque);
+        }
+        else
+        {
+            TileBlendKernels.Blend(below.GetPixels(), _coverage, _colors, box, below.IsOpaque);
+        }
     }
 
     private bool TryGetCoverage(CellFrame frame, in Entry entry, in CellItem item, int column, int left, int top, out TileBox box)
@@ -398,11 +424,17 @@ internal sealed partial class CellPainter
                 HasPixels = true;
                 TileBlendKernels.Fill(cell, Color);
             }
-            else if (HasSamples)
+            ResolveSamples();
+            return cell;
+        }
+
+        /// <summary>Gives the pixels that have samples the mean of them.</summary>
+        public void ResolveSamples()
+        {
+            if (HasSamples)
             {
                 _samples!.Resolve(cell);
             }
-            return cell;
         }
 
         /// <summary>Draws over the samples of some pixels, as <see cref="SampledCell"/> says.</summary>

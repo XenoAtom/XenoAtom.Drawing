@@ -61,7 +61,7 @@ public sealed class FeaturePairTests
         RandomSceneParts[] features =
         [
             .. Enum.GetValues<RandomSceneParts>().Where(static part => BitOperations.IsPow2((int)part) && RandomSceneParts.All.HasFlag(part)),
-            IsPrecise, RandomSceneParts.TextLooks, RandomSceneParts.FilterGraphs,
+            IsPrecise, RandomSceneParts.TextLooks, RandomSceneParts.FilterGraphs, RandomSceneParts.LayerBackdrops,
         ];
         RandomSceneParts[] pairs = [.. from first in features from second in features where first <= second select first | second];
         for (var i = test; i < pairs.Length; i += TestCount)
@@ -130,7 +130,7 @@ public sealed class FeaturePairTests
             var second = target.Draw<uint>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options));
 
             // A graph that can read far beyond such a small target has larger pixels, in both renderers.
-            var expected = new RenderResult { ReducedBy = scene.Used.HasFlag(RandomSceneParts.FilterGraphs) ? result.ReducedBy & RenderLimitKinds.LayerPixels : RenderLimitKinds.None };
+            var expected = new RenderResult { ReducedBy = (scene.Used & (RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops)) != 0 ? result.ReducedBy & RenderLimitKinds.LayerPixels : RenderLimitKinds.None };
             Assert.AreEqual(expected, result, message);
             Assert.AreEqual(expected, Draw(bitmapRenderer, whole, PixelArea.Everything), $"{message}, without a GPU");
             foreach (var area in (PixelArea[])[changed, new Rect32(random.Next(Width / 2), random.Next(Height / 2), random.Next(Width / 2, Width), random.Next(Height / 2, Height))])

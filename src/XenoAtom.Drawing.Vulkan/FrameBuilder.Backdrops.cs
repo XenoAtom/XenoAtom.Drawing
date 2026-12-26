@@ -19,20 +19,31 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        var (filter, firstStep) = (content.GetBackdrop(command.Shape), _steps.Count);
+        var filter = content.GetBackdrop(command.Shape);
+        if (filter.HasGraph)
+        {
+            AddBackdropWithGraph(content, command, GetBelow(transform), bounds.RoundOut(), clip);
+            ContinueSeamless();
+            return;
+        }
+        var firstStep = _steps.Count;
         var back = new Size32(-_way.Width, -_way.Height);
         BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps);
         AddPlaces();
-        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
+        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way), Layers.Level))
         {
             AddStepsOfBackdrop(content, filter, pixels, firstStep, clip);
-            if (_isSeamless && !Layers.IsSeamless(Layers.Level))
-            {
-                // There was no room for the steps, so no draw has ended the interruption.
-                Layers.ContinueSeamless(Draws.Count);
-            }
+            ContinueSeamless(); // If there was no room for the steps, no draw has ended the interruption
         }
         RemoveSteps(firstStep);
+    }
+
+    private void ContinueSeamless()
+    {
+        if (_isSeamless && !Layers.IsSeamless(Layers.Level))
+        {
+            Layers.ContinueSeamless(Draws.Count);
+        }
     }
 
     private static bool HasBackdrop(PictureEffects effects) => (effects & PictureEffects.HasBackdrop) != 0;
@@ -52,9 +63,8 @@ internal sealed partial class FrameBuilder
     }
 
     // Finishes what is below some pixels. Several backdrops beside each other read the same page. Returns false if there is nothing.
-    private bool TryFinishBelow(Rect32 pixels)
+    private bool TryFinishBelow(Rect32 pixels, int level)
     {
-        var level = Layers.Level;
         var isDrawn = IsDrawn(pixels, level);
         return (isDrawn || Layers.HasDrawsBefore(level)) && (!(isDrawn || Layers.IsSeamless(level)) || Layers.TryInterrupt(level, Draws.Count));
     }

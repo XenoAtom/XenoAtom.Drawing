@@ -8,49 +8,13 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>A blurred <see cref="Backdrop"/>.</summary>
-internal struct CellBackdrop
-{
-    /// <summary>The pixels that it changes. If only a part of a frame is drawn, the ones that this part needs.</summary>
-    public Rect32 Pixels;
-
-    /// <summary>The pixels that it can read. Beyond them, the ones at the edge are repeated.</summary>
-    public Rect32 Cut;
-
-    /// <summary>How far it blurs them from left to right and from top to bottom, in pixels.</summary>
-    public BlurEllipse Ellipse;
-
-    /// <summary>The pixels that it reads.</summary>
-    public Rect32 Source;
-
-    /// <summary>The index of its picture in <see cref="CellFrame.Blurs"/>.</summary>
-    public int Blur;
-
-    /// <summary>How many layers are around it. It only reads what is in the innermost one.</summary>
-    public int LayerCount;
-
-    /// <summary>Whether this layer has samples.</summary>
-    public bool IsInSeamlessLayer;
-
-    /// <summary>
-    /// The index in <see cref="CellFrame.RowsBelow"/> for the first row of cells of <see cref="Source"/>, or -1 if there was no place for its rows.
-    /// </summary>
-    public int FirstRowBelow;
-
-    /// <summary>Adds the steps of its blur, from the last one to the pixels that it reads.</summary>
-    /// <param name="way">How far the pixels of the frame are from the ones in which the blur begins.</param>
-    /// <param name="steps">The steps are added here.</param>
-    public readonly void AddSteps(Size32 way, ref UnsafeList<FilterStep> steps)
-    {
-        var back = new Size32(-way.Width, -way.Height);
-        BlurPlan.AddStepsOfBackdrop(Pixels.Offset(back), Ellipse, Cut.Offset(back), ref steps);
-    }
-}
-
 // The blurs and the graphs of filters. The content of such a layer is drawn at once, by a renderer for it alone, and then it is changed. So the frame has a
-// layer that only shows this picture. What a backdrop reads is in the frame itself: the painter draws it when all rows are there, and then the backdrop gets its picture.
+// layer that only shows this picture.
 internal sealed partial class CellFrame
 {
+    // So many pictures drawn over each other take as long as a blur.
+    private const int CopiesPerBlur = 8;
+
     // How many pixels something takes that has no room.
     private const int PixelsWithoutRoom = 1 << 12;
 
@@ -63,75 +27,16 @@ internal sealed partial class CellFrame
     // The pixels of the layer around the next item, or of the target.
     private Rect32 _cut;
 
-    // All blurred backdrops of the frame, in their order. Only the ones that this part of it needs still have pixels.
-    private UnsafeList<CellBackdrop> _allBackdrops = new();
-    private BackdropWalk _backdropWalk;
-    private int _backdropCount;
-
-    /// <summary>The finished pictures of blurs.</summary>
+    /// <summary>The finished pictures of blurs and of graphs.</summary>
     public UnsafeList<CellBlur> Blurs = new();
 
-    /// <summary>The blurred backdrops of the items.</summary>
-    public UnsafeList<CellBackdrop> Backdrops = new();
-
-    /// <summary>For each row of cells that a backdrop reads, the topmost item below it in <see cref="RowItems"/>, or -1.</summary>
-    public UnsafeList<int> RowsBelow = new();
-
     /// <summary>Gets or sets whether there was no place for the picture of a blur. In a smaller part of the frame, there can be one.</summary>
-    public bool LacksMemory { get; set; }
-
-    private enum BackdropWalk
-    {
-        // The whole frame is drawn, or there are too many backdrops. So each one has all of its pixels.
-        None,
-
-        // This walk only finds the backdrops.
-        Find,
-
-        // It has found them.
-        Known,
-    }
-
-    // Finds which pixels are needed for some pixels of the target. A backdrop reads what is around its own pixels, and another one can be there.
-    private Rect32 GetPixelsToBuild(in PictureContent content, Rect32 view)
-    {
-        _backdropWalk = BackdropWalk.None;
-        var visible = _options.Visible;
-        if (view == visible || _options.IsLeftOut || (content.Effects & PictureEffects.HasBlurredBackdrop) == 0)
-        {
-            return view;
-        }
-        _backdropWalk = BackdropWalk.Find;
-        _allBackdrops.Clear();
-        AddAll(content, view, isLeftOut: true);
-        if (_backdropWalk == BackdropWalk.None)
-        {
-            return visible;
-        }
-        for (var i = _allBackdrops.Count - 1; i >= 0; i--)
-        {
-            ref var backdrop = ref _allBackdrops.UnsafeGetRefAt(i);
-            backdrop.Pixels = Rect32.Intersect(backdrop.Pixels, view);
-            if (!backdrop.Pixels.IsEmpty)
-            {
-                view = Rect32.Union(view, GetCells(GetSource(backdrop), visible));
-            }
-        }
-        _backdropWalk = BackdropWalk.Known;
-        return view;
-    }
-
-    private Rect32 GetSource(in CellBackdrop backdrop)
-    {
-        _steps.Clear();
-        backdrop.AddSteps(_options.Way, ref _steps);
-        return _steps[_steps.Count - 1].Pixels.Offset(_options.Way);
-    }
+    public bool LacksMemory { get; private set; }
 
     // Counts the pixels that a blur reads in a complete frame, so that each part of one leaves out the same ones.
-    private bool TryTakePixels(Rect32 pixels)
+    private bool TryTakePixels(Rect32 pixels, int copiesBelow = 0)
     {
-        var count = (long)pixels.Width * pixels.Height;
+        var count = (long)((double)pixels.Width * pixels.Height * (1 + (double)copiesBelow / CopiesPerBlur));
         if (count > _blurredPixelsLeft)
         {
             // It takes something all the same. So a million of them do not all look for their pixels, only to find no room for them.
@@ -152,59 +57,6 @@ internal sealed partial class CellFrame
         }
         AddLimit(RenderLimitKinds.LayerPixels);
         return false;
-    }
-
-    // Finds the pixels of a blurred backdrop that are needed. Each walk comes here for the same ones.
-    private bool TryGetNeededPixels(ref CellBackdrop backdrop)
-    {
-        if (!TryTakePixels(GetSource(backdrop)))
-        {
-            return false;
-        }
-        var index = _backdropCount++;
-        if (_backdropWalk == BackdropWalk.Known)
-        {
-            backdrop.Pixels = _allBackdrops[index].Pixels;
-        }
-        else if (_backdropWalk == BackdropWalk.Find)
-        {
-            if (index < _limits.Items)
-            {
-                _allBackdrops.Add(backdrop);
-            }
-            else
-            {
-                _backdropWalk = BackdropWalk.None;
-            }
-            return false;
-        }
-        return !backdrop.Pixels.IsEmpty;
-    }
-
-    // Prepares the picture of a backdrop. Returns the filter that reads it.
-    private CellFilter AddBlur(CellBackdrop backdrop, in CellFilter filter)
-    {
-        (backdrop.Source, backdrop.Blur, backdrop.LayerCount, backdrop.IsInSeamlessLayer, backdrop.FirstRowBelow) = (GetSource(backdrop), Blurs.Count, _layerCount, _isSeamless, -1);
-        LacksMemory |= (long)backdrop.Source.Width * backdrop.Source.Height > _shared.Surfaces.MaxPixelsOfOne;
-        Backdrops.Add(backdrop);
-        Blurs.Add(new(_steps[0], null));
-        return filter with { Blur = Blurs.Count };
-    }
-
-    // Remembers what is below a backdrop in the rows that it reads. Returns false if there are too many of them.
-    private bool TryAddRowsBelow(ref CellBackdrop backdrop)
-    {
-        var cells = GetCellIndices(backdrop.Source);
-        if (RowsBelow.Count > _limits.RowItems - cells.Height)
-        {
-            return false;
-        }
-        backdrop.FirstRowBelow = RowsBelow.Count;
-        for (var row = cells.Top; row < cells.Bottom; row++)
-        {
-            RowsBelow.Add(GetTopItem(row));
-        }
-        return true;
     }
 
     // Draws what is in a layer and its steps, and adds an item that shows the last picture. Returns false if there is no room for it. Then the whole layer must
@@ -234,48 +86,90 @@ internal sealed partial class CellFrame
         {
             return false;
         }
-        options.MaxBlurredPixels = _blurredPixelsLeft;
-        var isGraph = layer.Steps.HasGraph;
-        _reducedBy |= isGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
+        _reducedBy |= layer.Steps.HasGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
 
-        LightSurface? surface = null;
-        var hasRoom = true;
-        if (!isLeftOut && HasPlace() && TryFindSteps(content, layer, matrix, Rect32.Intersect(pixels, _view).Offset(back), out first, out _))
+        // The content can show what is below the layer. This is not drawn yet, so the content has to wait. If there is no room for the backdrop, the layer has none.
+        var (backdrop, isWaiting) = (new CellBackdrop { Pixels = pixels }, false);
+        if (_below is { } below && content.Commands is [{ Kind: PictureCommandKind.BackdropOfLayer } command, ..])
         {
-            surface = _shared.Surfaces.TryRent(first.Pixels);
-            hasRoom = surface is not null;
+            backdrop = below with { IsOfLayer = true, Halvings = (first.HalvingsX, first.HalvingsY), Reach = GetReachOfContent(content, layer, transform) };
+            SetGraph(ref backdrop, content, command, pixels);
+            isWaiting = TryGetNeededPixels(ref backdrop, content);
+        }
+        _below = null;
+        options.MaxBlurredPixels = _blurredPixelsLeft;
+        var visible = Rect32.Intersect(backdrop.Pixels, _view);
+        var isVisible = !isLeftOut && !visible.IsEmpty && HasPlace() && TryFindSteps(content, layer, matrix, visible.Offset(back), out first, out _);
+        var hasRoom = true;
+        var picture = default(CellBlur);
+        if (isVisible && !isWaiting)
+        {
+            hasRoom = TryDrawSteps(content, layer, options, first, default, out picture);
             LacksMemory |= !hasRoom;
         }
+        else
+        {
+            DrawContent(content, options, null, default); // Its commands and its clips still count
+        }
+        (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+        isWaiting &= isVisible;
+        if (isWaiting)
+        {
+            backdrop.WaitingLayer = _waitingLayers.Count;
+            _waitingLayers.Add(new(layer, options));
+            AddPicture(backdrop, content, default);
+        }
+        else if (picture.Surface is not null)
+        {
+            Blurs.Add(picture);
+        }
+        if (isWaiting || picture.Surface is not null)
+        {
+            _paints.Add(new GpuFilter { Flags = (uint)GpuPaintKind.FilteredLayer, Texture = (uint)(Blurs.Count - 1) });
+            AddPixels(new() { Kind = CellItemKind.Rect, Color = new(0, 0, 0, 1), Paint = _paints.Paints.Length, HasBackdrop = layer.HasBackdrop }, pixels, Everything);
+            ref var added = ref Items.UnsafeGetRefAt(Items.Count - 1);
+            added.Pixels = Rect32.Intersect(added.Pixels, visible);
+        }
+        return hasRoom;
+    }
 
-        // Without a picture, its commands and its clips still count.
-        _inner ??= new(_limits.GetInner(), _shared);
-        options.IsLeftOut = surface is null;
-        _inner.Result = default;
-        var hasContent = surface is null
-            ? _inner.Draw(content, options, new(0, 0, 1, 1), default)
-            : _inner.Draw(content, options, surface.Pixels.Offset(options.Way), new(surface, options.Way));
-        (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
-        (_itemLimits, _reducedBy) = (_itemLimits | _inner.Result.OmittedBy, _reducedBy | _inner.Result.ReducedBy);
-        _inner.Frame.Clear(); // Its pictures can be used again
+    // How far the content of a layer reads what is below it, for the pixels of the finished layer. A backdrop in the content can read the whole layer.
+    private static Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
+        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, transform);
+
+    // Draws the content of a layer, and its steps. There is no picture if the content is empty. Returns false if there is no room for one.
+    private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, in CellBlur below, out CellBlur picture)
+    {
+        picture = default;
+        var surface = _shared.Surfaces.TryRent(first.Pixels);
+        var hasContent = DrawContent(content, options, surface, below);
         if (surface is null)
         {
-            return hasRoom;
+            return false;
         }
         if (!hasContent)
         {
             _shared.Surfaces.Return(surface);
             return true;
         }
-        surface = isGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface);
-        if (surface is null)
-        {
-            LacksMemory = true;
-            return false;
-        }
-        _paints.Add(new GpuFilter { Flags = (uint)GpuPaintKind.FilteredLayer, Texture = (uint)Blurs.Count });
-        Blurs.Add(new(isGraph ? _plan!.LastStep : _steps[0], surface));
-        AddPixels(new() { Kind = CellItemKind.Rect, Color = new(0, 0, 0, 1), Paint = _paints.Paints.Length }, pixels, Everything);
-        return true;
+        surface = layer.Steps.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface);
+        picture = new(layer.Steps.HasGraph ? _plan!.LastStep : _steps[0], surface);
+        return surface is not null;
+    }
+
+    // Draws the content of a layer with steps into a picture. Without one, it only counts. Returns whether there is something in it.
+    private bool DrawContent(in PictureContent content, CellFrameOptions options, LightSurface? surface, in CellBlur below)
+    {
+        _inner ??= new(_limits.GetInner(), _shared);
+        options.IsLeftOut = surface is null;
+        (_inner.Result, _inner.Frame.PictureBelow) = (default, below);
+        var hasContent = surface is null
+            ? _inner.Draw(content, options, new(0, 0, 1, 1), default)
+            : _inner.Draw(content, options, surface.Pixels.Offset(options.Way), new(surface, options.Way));
+        (_itemLimits, _reducedBy) = (_itemLimits | _inner.Result.OmittedBy, _reducedBy | _inner.Result.ReducedBy);
+        _inner.Frame.Clear(); // Its pictures can be used again
+        _inner.Frame.PictureBelow = default;
+        return hasContent;
     }
 
     // Finds the steps for some pixels, and the first one, which is the content. Returns false if nothing can be seen.
@@ -327,14 +221,13 @@ internal sealed partial class CellFrame
     {
         foreach (ref readonly var blur in Blurs.AsSpan())
         {
-            if (blur.Surface is { } surface)
+            if (blur.Surface is { } surface && surface != PictureBelow.Surface)
             {
                 _shared.Surfaces.Return(surface);
             }
         }
         Blurs.Clear();
-        Backdrops.Clear();
-        RowsBelow.Clear();
+        ClearBackdrops();
         LacksMemory = false;
     }
 }
