@@ -16,7 +16,7 @@ public sealed class RarePaintTests
     private const int Height = 64;
 
     // FrameContent.AllPaints, whose shader draws everything but the effects
-    private const int AllPaints = 3;
+    private const int AllPaints = 4;
 
     private static readonly RectF64 s_rect = new(8, 4, 88, 60);
     private static readonly Bitmap s_image = TestImages.CreateSmooth(new(1), new(40, 28), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
@@ -324,6 +324,83 @@ public sealed class RarePaintTests
             foreach (var paint in paints)
             {
                 recorder.FillRect(new(4.5, 4.5, 60.5, 50.5), paint);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void OnlyShapesInClips_HaveTheShaderForClips(bool hasDepth)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedReference = RentReference(out var reference);
+        Paint color = Colors.Teal.WithAlpha(0.5f), gradient = new LinearGradient(new(0, 0), new(Width, 0), Colors.Red.WithAlpha(0.5f), Colors.Blue);
+        Paint image = new ImagePattern(Bitmap.Create(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) => new Random(1).NextBytes(pixels))) { TileX = ImageTile.Clamp, TileY = ImageTile.Clamp };
+        var rare = new LinearGradient(new(0, 0), new(5, 5), Colors.Red.WithAlpha(0.5f), Colors.Blue) { Spread = GradientSpread.Repeat };
+
+        Check(1, recorder => Fill(recorder, color));
+        Check(1, recorder => FillInClip(recorder, color, gradient));
+        foreach (var paint in (Paint[])[color, gradient, image, Colors.Orange])
+        {
+            // In the middle of a run. With a depth, the inside of an opaque shape has a draw call of its own.
+            Check(hasDepth && paint == Colors.Orange ? 4 : 3, recorder =>
+            {
+                Fill(recorder, color);
+                FillInClip(recorder, paint);
+                Fill(recorder, gradient);
+            });
+        }
+
+        // The shader for all paints knows the clips too.
+        Check(3, recorder =>
+        {
+            Fill(recorder, color);
+            FillInClip(recorder, rare);
+            Fill(recorder, color);
+        });
+        Check(5, recorder =>
+        {
+            Fill(recorder, color);
+            FillInClip(recorder, color, rare, color);
+            Fill(recorder, color);
+        });
+
+        // With many groups, all shapes have the shader for clips.
+        Check(2 * InstanceRuns.MaxSeparateGroups, recorder => TakeTurns(recorder, InstanceRuns.MaxSeparateGroups));
+        Check(1, recorder => TakeTurns(recorder, InstanceRuns.MaxSeparateGroups + 1));
+
+        void TakeTurns(PictureRecorder recorder, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                FillInClip(recorder, i % 2 == 0 ? color : image);
+                Fill(recorder, gradient);
+            }
+        }
+
+        void Check(int expected, Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(expected, renderer.PipelineChanges);
+            var expectedPixels = target.Draw(commands => reference.Render(commands, target.Framebuffer, recorder, default));
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                Assert.IsLessThanOrEqualTo(1e-3f, Vector4.Distance(expectedPixels[i], pixels[i]), $"Pixel {i % Width}, {i / Width}: {pixels[i]} instead of {expectedPixels[i]}");
+            }
+        }
+
+        static void Fill(PictureRecorder recorder, Paint paint) => recorder.FillRoundedRect(new(new RectF64(4.5, 4.5, 60.5, 50.5), 6), paint);
+
+        static void FillInClip(PictureRecorder recorder, params ReadOnlySpan<Paint> paints)
+        {
+            using var clip = recorder.Clip(new RoundedRectF64(new(10.5, 8.5, 50.5, 44.5), 12));
+            foreach (var paint in paints)
+            {
+                Fill(recorder, paint);
             }
         }
     }

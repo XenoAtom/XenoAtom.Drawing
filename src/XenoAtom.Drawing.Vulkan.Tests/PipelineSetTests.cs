@@ -408,7 +408,7 @@ public class PipelineSetTests
                 AddShape(recorder, i % 4);
             }
             Vector4[]? expected = null;
-            for (var content = Math.Min(i % 4, 2); content < 5; content++)
+            for (var content = Math.Min(i % 4, 2); content < 6; content++)
             {
                 // Without a later one, a frame creates its own. Shadows have their own pipeline, so they need no other one.
                 renderer.MinContent = content;

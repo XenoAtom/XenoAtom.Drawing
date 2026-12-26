@@ -81,13 +81,13 @@ public sealed class InstanceRunsTests
             }
             var (before, solids) = (builder.Instances.AsSpan().ToArray(), builder.Solids.AsSpan().ToArray());
 
-            builder.CompleteDraws(minClipPixels);
+            builder.CompleteDraws(minClipPixels, int.MaxValue);
 
             Assert.IsNotEmpty(before);
             changes += before.AsSpan().SequenceEqual(builder.Instances.AsSpan()) ? 0 : 1;
             CollectionAssert.AreEquivalent(before, builder.Instances.AsSpan().ToArray());
             CollectionAssert.AreEquivalent(solids, builder.Solids.AsSpan().ToArray());
-            foreach (var range in builder.RareDraws.ToArray())
+            foreach (var range in (DrawRange[])[.. builder.RareDraws, .. builder.ClipDraws])
             {
                 foreach (var instances in new[] { builder.Instances.AsSpan().ToArray(), builder.Solids.AsSpan().ToArray() })
                 {
@@ -136,6 +136,46 @@ public sealed class InstanceRunsTests
             count = builder.Draws.Count;
             return builder.RareDraws.ToArray();
         }
+    }
+
+    [TestMethod]
+    public void DrawsInClipsWithAShape_AreFound()
+    {
+        var (view, found, many) = (new Rect32(0, 0, 256, 192), 0, 0);
+        for (var seed = 0; seed < 100; seed++)
+        {
+            var recorder = new PictureRecorder();
+            new RandomScene(seed, new(view.Width, view.Height), 40, RandomSceneParts.Clips | RandomSceneParts.Text | RandomSceneParts.Gradients).Record(recorder);
+            var builder = new FrameBuilder(new(new()));
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: seed % 2 == 0);
+            builder.Layers.Complete(builder.Draws.Count);
+            builder.CompleteDraws(1, int.MaxValue);
+            Assert.IsFalse(builder.HasCommonClips);
+            var (rareDraws, clipDraws) = (builder.RareDraws.ToArray(), builder.ClipDraws.ToArray());
+            for (var i = 0; i < builder.Draws.Count; i++)
+            {
+                if (!Contains(rareDraws, i))
+                {
+                    var hasShape = builder.Clips[(int)builder.Draws[i].Clip].Shape != GpuShape.None;
+                    Assert.AreEqual(hasShape, Contains(clipDraws, i), $"Scene {seed}, draw {i}");
+                    found += hasShape ? 1 : 0;
+                }
+            }
+
+            // If there are more groups than the limit, the rare ones are still separate.
+            var groups = rareDraws.Length + clipDraws.Length;
+            builder.CompleteDraws(1, groups);
+            Assert.HasCount(clipDraws.Length, builder.ClipDraws.ToArray());
+            builder.CompleteDraws(1, groups - 1);
+            Assert.AreEqual(clipDraws.Length > 0, builder.HasCommonClips);
+            Assert.IsTrue(builder.ClipDraws.IsEmpty);
+            CollectionAssert.AreEqual(rareDraws, builder.RareDraws.ToArray());
+            many += builder.HasCommonClips ? 1 : 0;
+        }
+        Assert.IsGreaterThan(100, found);
+        Assert.IsGreaterThan(20, many);
+
+        static bool Contains(DrawRange[] ranges, int draw) => ranges.Any(range => draw >= range.First && draw < range.End);
     }
 
     [TestMethod]

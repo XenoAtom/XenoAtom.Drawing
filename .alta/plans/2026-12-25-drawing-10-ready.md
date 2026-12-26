@@ -24,6 +24,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] The sampler reads images, but [not at their edges](#what-we-did-not-take). The seamless layers, which call the paint once for each shape near a pixel, take as long as before.
   - [x] The CPU renderer has taken the pieces, and the old way is gone.
   - [x] A picture that begins with its background does not run a shader for it. [The clear](#a-background-as-a-clear) takes 2 to 8 % off a still frame in six of ten scenes.
+  - [x] Clips with a shape have a pipeline of their own. [What it gives](#clips-with-a-shape): 3 to 13 % less time for still frames with many small shapes.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
 - [x] **Many small paths.** `Icons` takes 6 to 8 % more cycles than before the clips with a profile of the JIT, and 21 to 22 % more without one. The loop waits more for values, in many places at once, so there is no single line to repair. [Where the cycles go](#many-small-paths).
 - [x] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. Both renderers give memory back after a huge frame, and `Trim` frees what a hidden window does not need. A `BitmapRenderer` then makes everything again: the next frame takes as long as the first one of a new renderer, up to 5 ms longer than usual in seven scenes of the benchmarks. With small areas only, what the last complete frame needed stays, and so does what the last area of at least a quarter of the target after it needed: a window shows a spinner for some seconds and then scrolls, and this must not allocate everything again. Before, a window with 40,000 ellipses allocated 27 MB without a GPU and 19 MB with one each time, which took 2 to 6 ms.
@@ -287,6 +288,27 @@ With the steps so far, one repeated image or one clip by a path gave the shader 
 - **A seamless layer** still has one pipeline, because a pixel there looks at all shapes at once. It takes the one for all paints only if this layer has a rare shape.
 - **A pipeline of its own for clips by a path** would come on top of this. It is not needed: what the clip does not cut has the fast shader already.
 
+#### Clips with a shape
+
+A rounded rectangle or an ellipse as a clip is a formula in the shader. Every small shape paid for this code, also in a frame without such a clip. Now only the shapes in these clips have a pipeline with it. They have draw calls of their own, with the runs of the rare shapes. Times of the GPU for a still frame in ms, on the same Mac:
+
+| Scene | Before | Now | |
+| :--- | --: | --: | --: |
+| `Map` | 0.694 | 0.606 | -13 % |
+| `Icons` | 0.306 | 0.285 | -7 % |
+| `Moving shapes` | 0.470 | 0.445 | -5 % |
+| `Dashboard` | 0.327 | 0.311 | -5 % |
+| `Board` | 0.323 | 0.308 | -4 % |
+| `Page` | 0.292 | 0.282 | -3 % |
+| `List`, which lies in a rounded clip as a whole | 0.293 | 0.294 | |
+
+- **GPUs of AMD should gain more.** For them, the compiler of Mesa makes 1,000 instructions and 40 registers from the shader without clips, and 4,481 instructions and 96 registers with them. So 24 groups of pixels fit on the GPU at once, and not 10. This was only compiled, and not measured.
+- **Draw calls:** a still frame of these scenes has as many as before. When everything changes, `List` has 4 changes of the pipeline in place of 2, and the others have no more than before.
+- **Up to 16 groups** of rare shapes and shapes in clips are divided, as above. With more of them, all common shapes take the pipeline with the clips, as before.
+- **Instructions:** the renderer looks once more at the draws of a frame with such a clip. A still frame of `Dashboard` takes about 0.1 % more instructions than before the three changes here, and `Moving shapes`, `Map`, `Icons` and `Board` take a little less. `List` takes 2.4 to 3 % more, which are about 40,000. To skip all draws in the same clip at once still left 1.6 %, so the code stays without it.
+- **The start:** a new `VulkanRenderer` takes 6 ms, as before. The first frame of a new process takes about 10 ms less if it has only colors, gradients or images. With a rounded clip it takes 65 ms in place of 47, because the shader for clips also knows gradients and images, and the process has 8 MB more.
+- **A seamless layer** keeps this code in all its shaders.
+
 **What stays above 1.5 times Ganesh,** in the study, with large areas:
 
 | Large area | Times Ganesh | Without our pattern |
@@ -339,6 +361,7 @@ Many pictures begin with a rectangle that fills the target. [`PictureBackground`
 - **The paint from the vertex shader, for small shapes:** a gradient takes 5 to 14 % longer than now, and an image with its own size 21 %.
 - **The sampler at the edges of images:** 4 to 7 % less time for frames with small images, and 17 % for a large reduced one. But then the sampler also reads what is beside the image in its texture, and it depends on the driver how much of that gets in. The place was kept inside by 2⁻²² of the size of the texture. The Mac rounds a place to 1/256 of a pixel, so nothing was seen there. Lavapipe does not round: 1/4096 of the neighbor got in, an image looked different at another place of its texture, and NaN beside an image made its pixel NaN. The last one would also happen with a share of 0. That nothing beside an image has a share in it is a promise, so the shader reads the edges itself.
 - **Repeated images in the shader for common images:** 2 to 5 % more time for frames with plain images. What is common does not pay for what is rare.
+- **A shorter formula for a rounded rectangle that is not turned:** 69 instructions in place of 144 for an AMD GPU. Before the clips had a pipeline of their own, no scene got faster on the Mac with it. Now `Moving shapes` takes 8 % less time and `List` 5 % less, with the same pixels. So it comes as a change of its own.
 - **A pipeline for each kind of gradient:** 0.002 to 0.004 ns. This can come later, if it matters on another GPU.
 
 ### Decisions
