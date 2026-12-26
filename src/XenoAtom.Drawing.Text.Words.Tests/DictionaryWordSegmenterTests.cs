@@ -46,6 +46,18 @@ public sealed class DictionaryWordSegmenterTests
     }
 
     [TestMethod]
+    public void WordsAtTheEnd_AreTheSameAfterALongText()
+    {
+        // Each part of the row can be divided in two ways, and only its end decides which one is better.
+        var row = string.Concat(Enumerable.Repeat("กน", 60));
+        var expected = Divide(UnicodeScript.Thai, row);
+        foreach (var length in new[] { 13, 200, 900, 939, 940, 1000, 5000 })
+        {
+            Assert.AreEqual($"{string.Join('|', Enumerable.Repeat('ฃ', length))}|{expected}", Divide(UnicodeScript.Thai, new string('ฃ', length) + row), $"{length}");
+        }
+    }
+
+    [TestMethod]
     public void OtherScripts_AreNotKnown()
     {
         var starts = new bool[4];
@@ -62,7 +74,7 @@ public sealed class DictionaryWordSegmenterTests
         Assert.AreEqual("isWordStart", exception.ParamName);
     }
 
-    /// <summary>The library goes through a graph, piece by piece. Here are sets of words, and the whole text at once.</summary>
+    /// <summary>The library goes through a graph. Here are sets of words.</summary>
     [TestMethod]
     public void RandomTexts_AreDividedAsBySets()
     {

@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Text.Words;
 
@@ -26,12 +27,10 @@ namespace XenoAtom.Drawing.Text.Words;
 /// </example>
 public sealed class DictionaryWordSegmenter : IWordSegmenter
 {
-    // A long text is divided piece by piece, so that the memory stays the same. A piece does not decide about its last letters, because the next one knows more.
-    private const int PieceLength = 1024;
-    private const int UndecidedLength = 64; // Longer than each word
+    private const int MaximumLengthOnStack = 255;
 
-    // More than all words of a piece
-    private const int CostOfUnknown = PieceLength + 1;
+    // More than all words of a text
+    private const long CostOfUnknown = 1L << 32;
 
     private const int MaximumLengthOfUnknownWord = 12;
 
@@ -68,38 +67,48 @@ public sealed class DictionaryWordSegmenter : IWordSegmenter
         {
             return false;
         }
-        FindWords(text, list.Value, isWordStart);
+        if (text.Length <= MaximumLengthOnStack)
+        {
+            FindShortText(text, list.Value, isWordStart);
+        }
+        else
+        {
+            using var steps = new PooledBuffer<Step>(text.Length + 1);
+            FindWords(text, list.Value, steps.Span, isWordStart);
+        }
         return true;
     }
 
     [SkipLocalsInit]
-    private static void FindWords(ReadOnlySpan<char> text, WordList list, Span<bool> isWordStart)
+    private static void FindShortText(ReadOnlySpan<char> text, WordList list, Span<bool> isWordStart)
     {
-        Span<Step> steps = stackalloc Step[PieceLength + 1];
+        Span<Step> steps = stackalloc Step[MaximumLengthOnStack + 1];
+        FindWords(text, list, steps, isWordStart);
+    }
+
+    /// <param name="text">The whole text, because its end can decide about words far before it.</param>
+    /// <param name="list">The words.</param>
+    /// <param name="steps">Memory for one more value than the text has letters.</param>
+    /// <param name="isWordStart">Receives where words start.</param>
+    private static void FindWords(ReadOnlySpan<char> text, WordList list, Span<Step> steps, Span<bool> isWordStart)
+    {
+        FindSteps(text, list, steps);
         var (unknownStart, unknownCount) = (0, 0);
-        for (var start = 0; start < text.Length;)
+        for (var index = 0; index < text.Length;)
         {
-            var piece = text.Slice(start, Math.Min(PieceLength, text.Length - start));
-            FindSteps(piece, list, steps);
-            var decided = piece.Length == text.Length - start ? piece.Length : PieceLength - UndecidedLength;
-            var index = 0;
-            while (index < decided)
+            var step = steps[index];
+            if (!step.IsWord && !IsSignOfWordBefore(text[index]))
             {
-                var step = steps[index];
-                if (!step.IsWord && !IsSignOfWordBefore(piece[index]))
-                {
-                    unknownStart = unknownCount == 0 ? start + index : unknownStart;
-                    unknownCount++;
-                }
-                else
-                {
-                    EndUnknown(text, unknownStart, start + index, unknownCount, isWordStart);
-                    unknownCount = 0;
-                    isWordStart[start + index] = step.IsWord;
-                }
-                index += step.Length;
+                unknownStart = unknownCount == 0 ? index : unknownStart;
+                unknownCount++;
             }
-            start += index;
+            else
+            {
+                EndUnknown(text, unknownStart, index, unknownCount, isWordStart);
+                unknownCount = 0;
+                isWordStart[index] = step.IsWord;
+            }
+            index += step.Length;
         }
         EndUnknown(text, unknownStart, text.Length, unknownCount, isWordStart);
     }
@@ -180,16 +189,16 @@ public sealed class DictionaryWordSegmenter : IWordSegmenter
     private static bool IsSignOfWordBefore(char letter) => letter is '\u0E2F' or '\u0E46' or '\u0EAF' or '\u0EC6' or '\u17D7';
 
     /// <summary>The best word at a place of a text.</summary>
-    private readonly struct Step(int cost, int length, bool isWord)
+    private readonly struct Step(long cost, int length, bool isWord)
     {
         /// <summary>The <see cref="Cost"/> of a place where no word can start.</summary>
         public const int NoStart = -1;
 
         /// <summary>The cost of the way from here to the end.</summary>
-        public readonly int Cost = cost;
+        public readonly long Cost = cost;
 
         /// <summary>The length of the word, or of a single letter if there is none.</summary>
-        public readonly short Length = (short)length;
+        public readonly int Length = length;
 
         public readonly bool IsWord = isWord;
     }
