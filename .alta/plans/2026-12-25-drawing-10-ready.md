@@ -347,6 +347,8 @@ A profile on the AMD Ryzen 9 9950X shows where the processor waits while it prep
 | One number for each run of large glyphs (`8f7aed9c`) | `Page` turned: -34 % and -48 %, `Editor` turned: -22 % and -35 % |
 | Each key knows the next one, and the dictionary only has hash codes (`998ca03d`) | `Icons` scrolled: -13 % and -34 %, `Map` scrolled: -7.5 % and -22 % |
 | Random keys for the images of glyphs (`ef6d4993`) | `Page` with new images: -1.1 % instructions |
+| The methods that find and add tiles no longer clear their stack | `Page` turned: -2.2 % and -3.9 %, `Icons` scrolled: -1.1 % and -3.2 % |
+| New tiles and their work are written in their place in the lists | `Moving shapes`: -1.1 % and -2.1 %, `Icons` with new shapes: -0.7 % and -1.2 % (five pairs) |
 
 - **The gain of the first change is different in each process.** Hash codes decide which runs share a place, and with NativeAOT they are random. In the three runs, `Page` needed 43 to 61 % fewer instructions, and `Editor` 6 to 15 %. After the change, the number is the same in each process.
 - **The table that knows the next key has a price** when nothing comes back: up to 0.4 % more instructions, and 5.8 % in `Page` if the atlas has no room. With the JIT, in a single run, these were 0.9 % and 6.7 %.
