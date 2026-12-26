@@ -206,6 +206,12 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets or sets whether a frame waits for the pipelines of large areas. Tests need them in the first one.</summary>
     internal bool WaitsForAreas { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether a frame only draws with the pipelines that it would create as the first one, and not with others that can draw more. So tests
+    /// that share a renderer get the same pixels, to the last bit of a float, whatever it has drawn before.
+    /// </summary>
+    internal bool HasExactPipelines { get; set; }
+
     /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
     internal int TargetChanges { get; private set; }
 
@@ -806,7 +812,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         areas ??= GetPipelines(target, hasSubpixels).Areas;
                         var color = _frame.Draws[use.FirstDraw].Color;
                         var content = (int)GetContentOfArea(color);
-                        if ((WaitsForAreas ? areas.Get(content) : areas.TryGet(content)) is not { } area)
+                        if ((WaitsForAreas ? GetItem(areas, content) : areas.TryGet(content)) is not { } area)
                         {
                             DrawShapes(batch, pipelines.Others, pipelines.HasImages, first, end);
                             return;
@@ -956,7 +962,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
     // Those for what the pass has, or others that can draw more until these are ready.
     private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
-        => GetPipelines(target, hasSubpixels).Shapes.Get(Math.Max((int)GetContent(pass), MinContent));
+        => GetItem(GetPipelines(target, hasSubpixels).Shapes, Math.Max((int)GetContent(pass), MinContent));
 
     // What a large area has, from the color of its draw.
     private AreaContent GetContentOfArea(Vector4 color)
@@ -981,8 +987,10 @@ public sealed partial class VulkanRenderer : IDisposable
             content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
         }
         _seamlessPipelines ??= CreateSeamlessPipelines(target.OutputDescription);
-        return _seamlessPipelines.Get(Math.Max(content, MinContent));
+        return GetItem(_seamlessPipelines, Math.Max(content, MinContent));
     }
+
+    private Pipelines GetItem(PipelineSet<Pipelines> pipelines, int content) => HasExactPipelines ? pipelines.GetExact(content) : pipelines.Get(content);
 
     private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output)
     {

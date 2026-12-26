@@ -47,7 +47,8 @@ public sealed class AreaRenderingTests
     {
         // The pixels alone do not show it, because two shaders can give the same colors on one GPU and not on another one.
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = 100 * 100, WaitsForAreas = true };
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.MinAreaPixels, renderer.WaitsForAreas) = (100 * 100, true);
         var gradient = new LinearGradient(new(0, 0), new(Width, Height), Colors.Red.WithAlpha(0.5f), Colors.Blue.WithAlpha(0.3f));
         var image = Bitmap.Create(new(20, 15), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => new Random(1).NextBytes(pixels));
         PixelArea small = new Rect32(60, 50, 80, 58);
@@ -96,14 +97,14 @@ public sealed class AreaRenderingTests
     private static int CheckScenes(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long? minAreaPixels)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, format);
-        using var complete = new VulkanRenderer(GpuTarget.Device);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rentedComplete = RendererPool.Rent(out var complete);
+        using var rented = RendererPool.Rent(out var renderer);
         var largeAreas = 0;
         if (minAreaPixels is { } pixels)
         {
             (complete.MinAreaPixels, complete.WaitsForAreas, renderer.MinAreaPixels, renderer.WaitsForAreas) = (pixels, true, pixels, true);
         }
-        using var other = new VulkanRenderer(GpuTarget.Device);
+        using var rentedOther = RendererPool.Rent(out var other);
         var (random, size, recorder, oldRecorder) = (new Random(1), new Size32(Width, Height), new PictureRecorder(), new PictureRecorder());
         new RandomScene(1000, size, 40, RandomSceneParts.Gradients).Record(oldRecorder);
         RenderOptions oldOptions = new() { Background = Colors.Fuchsia };
@@ -178,8 +179,8 @@ public sealed class AreaRenderingTests
     {
         // These have more digits than a color needs, so they show each number that is rounded in another way.
         using var target = new GpuTarget(Width, Height, format: format);
-        using var complete = new VulkanRenderer(GpuTarget.Device);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rentedComplete = RendererPool.Rent(out var complete);
+        using var rented = RendererPool.Rent(out var renderer);
         var (random, size, recorder) = (new Random(2), new Size32(Width, Height), new PictureRecorder());
         var ground = new RgbaFloat(0.125f, 0.25f, 0.5f, 0.75f);
         for (var seed = 0; seed < 12; seed++)
@@ -212,7 +213,7 @@ public sealed class AreaRenderingTests
         // Something beside the area has changed. The blur in the area reads its new pixels, but the target keeps the old ones there. In a layer, the
         // backdrop reads the texture of this layer, and the picture is drawn into the target without a texture between them.
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var (before, after) = (Record(60, Colors.Red), Record(65, Colors.Blue));
         RenderOptions options = new() { Background = Colors.White };
         PixelArea area = new Rect32(110, 70, 130, 90);
@@ -247,7 +248,7 @@ public sealed class AreaRenderingTests
     public void SeamlessLayer_KeepsItsSamplesAcrossPages()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var recorder = new PictureRecorder();
         using (recorder.Layer(new LayerOptions { IsSeamless = true }))
         {
@@ -272,7 +273,7 @@ public sealed class AreaRenderingTests
     public void SeamlessLayer_MovingAModeChangesTheSharedEdge()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var history = new RedrawHistory();
         var recorder = new PictureRecorder();
         RenderOptions options = new() { Background = Colors.White };
@@ -306,7 +307,7 @@ public sealed class AreaRenderingTests
     public void SkewedShadow_IncludesTheWidthOfAPixel(bool nested)
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var recorder = new PictureRecorder();
         recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
         if (nested)
@@ -329,7 +330,7 @@ public sealed class AreaRenderingTests
     public void EarlierLayers_DoNotMoveASharedEdge(bool nested)
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var recorder = new PictureRecorder();
         using (nested ? recorder.Layer(new LayerOptions { IsSeamless = true }) : default)
         using (nested ? recorder.Layer(0.75f) : default)
@@ -371,7 +372,7 @@ public sealed class AreaRenderingTests
     public void SkewedShadow_LayerBoundsCanChangeItsReach()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var history = new RedrawHistory();
         var recorder = new PictureRecorder();
         RenderOptions options = new() { Background = Colors.White };
@@ -406,7 +407,7 @@ public sealed class AreaRenderingTests
     public void SkewedShadow_BlendedDirectlyReachesBeyondTheLayer()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var recorder = new PictureRecorder();
         using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
         {
@@ -423,7 +424,7 @@ public sealed class AreaRenderingTests
     public void BackdropInAClippedPicture_ReadsPastTheClip()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var recorder = new PictureRecorder();
         recorder.DrawBackdrop(new RectF64(40, 30, 180, 160), new Backdrop { Blur = 20 });
         var picture = recorder.Finish();
@@ -449,7 +450,7 @@ public sealed class AreaRenderingTests
         // The two triangles have a common side. After a mode anywhere in the layer, the second one does not know the samples of the first one any more.
         // The area does not touch the mode, but its pixels must still be the ones of the complete frame.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         RenderOptions options = new() { Background = Colors.White };
         PixelArea area = new Rect32(40, 30, 80, 70);
         var expected = Draw(Record(hasMode: true), PixelArea.Everything);
@@ -491,7 +492,7 @@ public sealed class AreaRenderingTests
     {
         // The clear of a pass and a shape can round a color in another way.
         using var target = new GpuTarget(Width, Height, hasDepth: true, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var (random, empty) = (new Random(3), new PictureRecorder());
         PixelArea area = new Rect32(10, 10, 200, 100);
         for (var i = 0; i < 64; i++)
@@ -510,7 +511,7 @@ public sealed class AreaRenderingTests
     public void EmptyArea_ChangesNothing()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Colors.White);
         foreach (var area in (PixelArea[])[PixelArea.Empty, new Rect32(Width, 0, Width + 10, 10), new Rect32(-10, -10, 0, 0), new Rect32(int.MinValue, 0, 0, int.MaxValue)])
@@ -527,7 +528,7 @@ public sealed class AreaRenderingTests
     public void AreaWithoutABackground_IsRefused()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Colors.White);
         var pixels = target.Draw(commands =>
@@ -545,7 +546,7 @@ public sealed class AreaRenderingTests
     public void WholeTargetAsAnArea_IsACompleteFrame()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         new RandomScene(1, new(Width, Height), 20, RandomSceneParts.All).Record(recorder);
         RenderOptions options = new() { Background = Colors.Gold };
@@ -564,7 +565,7 @@ public sealed class AreaRenderingTests
     {
         // The pass of a small area does not have the other pixels. What the program does next must reach them.
         using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Colors.White);
         var pixels = target.Draw<uint>(commands =>
@@ -580,8 +581,8 @@ public sealed class AreaRenderingTests
     {
         // In a complete frame, text without an image is gray for once. In an area, this would stay beside letters with colors.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var complete = new VulkanRenderer(GpuTarget.Device);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1 << 10, minAtlasCapacity: 1 << 9);
+        using var rentedComplete = RendererPool.Rent(out var complete);
+        using var rented = RendererPool.Rent(out var renderer, minEdgeCapacity: 1 << 10, minAtlasCapacity: 1 << 9);
         RenderOptions options = new() { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb };
         var (recorder, random) = (new PictureRecorder(), new Random(4));
         for (var i = 0; i < 40; i++)

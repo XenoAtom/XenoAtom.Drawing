@@ -195,7 +195,7 @@ public sealed class SeamlessLayerTests
     {
         // Everything that a layer can have, with few pages for the layers in it.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(s_view, Colors.White);
         using (recorder.Clip(new RoundedRectF64(new(3.5, 3.5, Width - 3.5, Height - 3.5), 20)))
@@ -218,7 +218,7 @@ public sealed class SeamlessLayerTests
         var expected = Draw(target, renderer, recorder);
         Assert.AreEqual((4, 4), (renderer.Layers.Passes.Length, renderer.TargetChanges));
 
-        using var other = new VulkanRenderer(GpuTarget.Device);
+        using var rentedOther = RendererPool.Rent(out var other);
         other.Layers.MaxPagesPerLevel = 1;
         Compare(expected, Draw(target, other, recorder), Error, "One page for each depth");
     }
@@ -227,7 +227,7 @@ public sealed class SeamlessLayerTests
     public void TheListsStay_AsLongAsNothingChanges()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         using (recorder.Layer(s_seamless))
         {
@@ -243,7 +243,7 @@ public sealed class SeamlessLayerTests
         Assert.AreEqual(1, renderer.ListsCount);
         foreach (var offset in new[] { 0.3, 5, 5.5, 0 })
         {
-            using var other = new VulkanRenderer(GpuTarget.Device);
+            using var rentedOther = RendererPool.Rent(out var other);
             CollectionAssert.AreEqual(DrawAt(other, offset), DrawAt(renderer, offset), $"Offset {offset}");
         }
         Assert.AreEqual(5, renderer.ListsCount);
@@ -300,8 +300,8 @@ public sealed class SeamlessLayerTests
     public void AnAreaOfTheFrame_HasItsOwnSmallLists()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var complete = new VulkanRenderer(GpuTarget.Device);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rentedComplete = RendererPool.Rent(out var complete);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         using (recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = 0.8f }))
         {
@@ -341,7 +341,7 @@ public sealed class SeamlessLayerTests
     public void TheLists_AreFreedWhenNoFrameNeedsThem()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         using (recorder.Layer(s_seamless))
         {
@@ -372,9 +372,9 @@ public sealed class SeamlessLayerTests
     public void WhatHasNoPlaceInTheLists_IsDrawnWithSeams()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var limited = new VulkanRenderer(GpuTarget.Device);
-        using var few = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1024, minAtlasCapacity: 1024, maxTextures: 2); // Several draws
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedLimited = RendererPool.Rent(out var limited);
+        using var rentedFew = RendererPool.Rent(out var few, minEdgeCapacity: 1024, minAtlasCapacity: 1024, maxTextures: 2); // Several draws
         var images = Enumerable.Range(0, 5).Select(i => Bitmap.Create(new(1100, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (byte)(50 * i), static (pixels, value) => pixels.Fill(value))).ToArray();
         var recorder = new PictureRecorder();
 
@@ -451,8 +451,8 @@ public sealed class SeamlessLayerTests
     {
         // With two textures for a draw call, the seamless layer has several ones, each over the one before it.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var few = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1024, minAtlasCapacity: 1024, maxTextures: 2);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedFew = RendererPool.Rent(out var few, minEdgeCapacity: 1024, minAtlasCapacity: 1024, maxTextures: 2);
         var recorder = new PictureRecorder();
         using (recorder.Layer(s_seamless))
         {
@@ -487,7 +487,7 @@ public sealed class SeamlessLayerTests
     {
         // The layers in it are as large as the target, so they need more pages than there are.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         renderer.Layers.MaxPagesPerLevel = 1;
         var recorder = new PictureRecorder();
         using (recorder.Layer(s_seamless))
@@ -586,8 +586,8 @@ public sealed class SeamlessLayerTests
     public void AfterAnExceptionInTheLayer_TheNextFrameIsNotInIt()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var otherRenderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedOtherRenderer = RendererPool.Rent(out var otherRenderer);
         var source = new ThrowingSource();
         var glyphs = new GlyphRun(source, 20, [1], [new PointF64(10, 50)]);
         var recorder = new PictureRecorder();
@@ -613,7 +613,7 @@ public sealed class SeamlessLayerTests
         // The layers in the seamless one are open for so long that a mode would need another pass there, and this frame can have none. So the
         // seamless layer has no pixels of its own.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(s_window, Colors.White);
         var expected = Draw(target, renderer, recorder);
@@ -644,7 +644,7 @@ public sealed class SeamlessLayerTests
     public void LargeInnerPages_LeaveAfterTheLastSeamlessFrame()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         using (recorder.Layer(s_seamless))
         {

@@ -27,7 +27,7 @@ public sealed class BackgroundRenderingTests
     public void OpaqueBackground_IsLikeAShapeBelowAll(PixelFormat format, bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var background = Color.FromSrgb(40, 90, 200);
         var (picture, pictureWithShape) = (new PictureRecorder(), new PictureRecorder());
         pictureWithShape.FillRect(new(0, 0, Width, Height), background);
@@ -47,7 +47,7 @@ public sealed class BackgroundRenderingTests
     public void TransparentBackground_ReplacesWhatIsThere(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var picture = new PictureRecorder();
         picture.FillRect(new(10, 10, 20, 20), Color.FromLinear(1, 0, 0, 0.5f));
         picture.FillRect(new(30, 10, 40, 20), Colors.White);
@@ -77,7 +77,7 @@ public sealed class BackgroundRenderingTests
     public void PictureThatDrawsNothing_LeavesTheBackground(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var picture = new PictureRecorder();
         picture.FillRect(new(10, 10, 20, 20), Colors.White);
         var background = Color.FromSrgb(200, 100, 50).WithAlpha(0.5f);
@@ -118,7 +118,7 @@ public sealed class BackgroundRenderingTests
     {
         // Something that is almost transparent keeps nearly all of it. An infinite number would be no number after it.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(10, 10, 20, 20), Colors.White.WithAlpha(0.25f));
         recorder.FillRect(new(30, 10, 40, 20), Colors.White);
@@ -161,7 +161,7 @@ public sealed class BackgroundRenderingTests
     {
         // Over nothing, each of these modes gives the color itself. Over the white background, the difference would be black.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         foreach (var mode in (BlendMode[])[BlendMode.Multiply, BlendMode.Difference, BlendMode.Overlay])
         {
             var recorder = new PictureRecorder();
@@ -179,7 +179,7 @@ public sealed class BackgroundRenderingTests
     public void Layers_NeedNoPassMoreForIt()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         using (recorder.Layer(0.5f))
         {

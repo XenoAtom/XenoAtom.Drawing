@@ -35,7 +35,7 @@ public sealed class BlendingTests
         }
 
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0));
         recorder.FillRect(new(10, 10, 50.5, 50), Color.FromLinear(1, 1, 1, 0.5f));
@@ -89,7 +89,7 @@ public sealed class BlendingTests
         int Draw(PixelFormat format, RenderOptions options)
         {
             using var target = new GpuTarget(Width, Height, format: format);
-            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            using var rented = RendererPool.Rent(out var renderer);
             return (int)Math.Round(BlendingTests.Draw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options))[0].X * 255);
         }
     }
@@ -103,8 +103,8 @@ public sealed class BlendingTests
     {
         using var target = new GpuTarget(Width, Height, format: format, hasDepth: true);
         using var floatTarget = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var floatRenderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedFloatRenderer = RendererPool.Rent(out var floatRenderer);
 
         // The limits below have room for a device that mixes with the alpha of the shader, or with the nearest one of 16 bits. This is what another
         // device adds. A number with 8 bits only shows it up to its own step, which is this much light in dark colors.
@@ -163,7 +163,7 @@ public sealed class BlendingTests
     public void WhatIsBelowThePicture_Stays()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(10, 10, 20, 20), Colors.White);
         recorder.FillRect(new(30, 10, 40, 20), Color.FromLinear(1, 1, 1, 0.5f));
@@ -190,7 +190,7 @@ public sealed class BlendingTests
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 0, 0));
         recorder.FillRect(new(10, 10, 20.5, 20), Color.FromLinear(2, 0, 0));
         recorder.FillRect(new(30, 10, 40, 20), Color.FromLinear(-0.2f, 1, 0));
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         using var floatTarget = new GpuTarget(Width, Height);
         foreach (var options in (RenderOptions[])[default, s_encoded])
         {
@@ -219,7 +219,7 @@ public sealed class BlendingTests
     public void AnAlphaAbove1_CountsAs1(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0.2f, 0.2f, 0.2f));
         recorder.FillRect(new(10, 10, 20.5, 20), Color.FromLinear(0.5f, 0.25f, 0, 2));
@@ -240,7 +240,7 @@ public sealed class BlendingTests
     {
         // Recorded one after the other, submitted in another order, and twice.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recordings = new List<(CommandBuffer Commands, byte Red)>();
         for (var i = 0; i < 6; i++)
         {
@@ -286,7 +286,7 @@ public sealed class BlendingTests
     [TestMethod]
     public void FramebufferThatIsNotSupported_Throws()
     {
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var description = TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.RenderTarget);
         using var texture = GpuTarget.Device.CreateTexture(description);
         using var otherTexture = GpuTarget.Device.CreateTexture(description);
@@ -305,7 +305,7 @@ public sealed class BlendingTests
     private static double MeasureAlphaError(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(1, 1, 1));
         for (var i = 0; i < Width * Height; i++)

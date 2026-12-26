@@ -1,3 +1,4 @@
+using System.Reflection;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
@@ -19,8 +20,8 @@ public sealed class TrimTests
     public void TheNextFrame_HasTheSamePixels(int seed, PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var other = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true };
+        using var rented = RendererPool.Rent(out var other);
         var scene = new RandomScene(seed, new(Width, Height), 20, RandomSceneParts.All);
         var recorder = new PictureRecorder();
         var options = RedrawRenderingTests.GetOptions(seed);
@@ -42,6 +43,58 @@ public sealed class TrimTests
             CollectionAssert.AreEqual(expected, target.DrawOver<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, areaOptions)), $"Area of frame {frame}");
             scene.Change();
         }
+    }
+
+    [TestMethod]
+    [DataRow(0, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(3, PixelFormat.B8_G8_R8_A8_UNorm)]
+    public void ARentedRenderer_IsLikeANewOne(int seed, PixelFormat format)
+    {
+        // The other tests rely on it: whatever was drawn with a renderer of the pool, and with which settings, it does the same work as a new one.
+        using var target = new GpuTarget(Width, Height, hasDepth: true, format);
+        var recorder = new PictureRecorder();
+        VulkanRenderer used;
+        using (RendererPool.Rent(out used))
+        {
+            (used.MinAreaPixels, used.WaitsForAreas, used.MinContent, used.HasSecondColor) = (1, true, 1, false);
+            (used.Layers.MaxPagesPerLevel, used.Layers.MaxInterrupts) = (1, 2);
+            var textures = 0;
+            used.ImageStore.TextureCreated = _ => textures++;
+            DrawFrames(seed + 1, 40, 5, _ => Draw(used));
+            Assert.AreNotEqual(0, textures);
+            used.ImageStore.TextureCreated = static _ => Assert.Fail("A setting of the test before.");
+        }
+
+        using var rented = RendererPool.Rent(out var renderer);
+        Assert.AreSame(used, renderer);
+        using var other = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true };
+        DrawFrames(seed, 20, 5, frame =>
+        {
+            CollectionAssert.AreEqual(Draw(other), Draw(renderer), $"Frame {frame}");
+            Assert.AreEqual(GetNumbers(other), GetNumbers(renderer), $"Frame {frame}");
+        });
+
+        void DrawFrames(int sceneSeed, int count, int frames, Action<int> draw)
+        {
+            var scene = new RandomScene(sceneSeed, new(Width, Height), count, RandomSceneParts.All);
+            for (var frame = 0; frame < frames; frame++)
+            {
+                recorder.Clear();
+                scene.Record(recorder);
+                draw(frame);
+                draw(frame); // The second time, the tiles come from the atlas
+                scene.Change();
+            }
+        }
+
+        uint[] Draw(VulkanRenderer renderer) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, RedrawRenderingTests.GetOptions(seed)));
+
+        // All settings and counters, also those that come later.
+        static string GetNumbers(VulkanRenderer renderer) => string.Join(", ",
+            from item in new object[] { renderer, renderer.Layers }
+            from property in item.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            where property.PropertyType == typeof(int) || property.PropertyType == typeof(long) || property.PropertyType == typeof(bool)
+            select $"{property.Name} {property.GetValue(item)}");
     }
 
     [TestMethod]

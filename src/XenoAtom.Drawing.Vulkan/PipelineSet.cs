@@ -42,6 +42,10 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposab
         return item;
     }
 
+    /// <summary>Gets an item, and never a later one. If it is not there, this call creates it, or waits until the other thread has created it.</summary>
+    /// <remarks>If this fails, the next call tries it again.</remarks>
+    public T GetExact(int index) => Volatile.Read(ref _items[index]) ?? Create(index);
+
     /// <summary>Gets an item, or a later one if it is not there yet. If there is none, the other thread creates the item for the next calls.</summary>
     public T? TryGet(int index)
     {

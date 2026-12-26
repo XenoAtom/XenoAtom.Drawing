@@ -90,8 +90,8 @@ public sealed class PathRenderingTests
         var clip = hasClip ? new Rect32(0, 0, 128, 96) : small;
         double[] sidesX = [0, 128, 160, 256, 320], sidesY = [0, 96, 128, 192, 240];
         double[] offsets = [-1, -0.7, -0.5, -0.4, -0.1, 0, 0.1, 0.4, 0.5, 0.7, 1];
-        using var painter = new TestPainter(kind, small.Width, small.Height, CreateRenderer);
-        using var largePainter = new TestPainter(kind, 2 * small.Width, 2 * small.Height, CreateRenderer);
+        using var painter = new TestPainter(kind, small.Width, small.Height, minAtlasCapacity: AtlasStore.MaxCapacity);
+        using var largePainter = new TestPainter(kind, 2 * small.Width, 2 * small.Height, minAtlasCapacity: AtlasStore.MaxCapacity);
         var random = new RandomNumbers(5);
         for (var i = 0; i < 60; i++)
         {
@@ -146,8 +146,6 @@ public sealed class PathRenderingTests
         double NextNumber(double[] sides, double end) => random.NextInt(3) == 0
             ? random.Next(-100, end)
             : sides[random.NextInt(sides.Length)] + offsets[random.NextInt(offsets.Length)] / TileBuilder.UnitsPerPixel;
-
-        static VulkanRenderer CreateRenderer() => new(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
     }
 
     [TestMethod]
