@@ -40,6 +40,12 @@ public sealed unsafe class TextShaper : IDisposable
     /// <summary>After a text of more characters, the buffer is given back instead of kept.</summary>
     private const int MaximumKeptLength = 1 << 16;
 
+    /// <summary>
+    /// A font that makes more glyphs of a character is a broken one. HarfBuzz only stops at 65,536 glyphs, which would take 1.5 MB for each letter of a page. The
+    /// most that a usual font needs are the 18 letters of U+FDFA.
+    /// </summary>
+    internal const int MaximumGlyphsPerCharacter = 64;
+
     /// <summary>HarfBuzz numbers the syllables of a text from 1 to this number, and then again from 1.</summary>
     private const int MaximumSyllableNumber = 15;
 
@@ -310,7 +316,7 @@ public sealed unsafe class TextShaper : IDisposable
 
         // A broken font can make more and more glyphs of a few characters. HarfBuzz stops it, and what is in the buffer has no meaning then.
         var result = hb_buffer_allocation_successful(buffer) != 0 ? ReadBuffer(request, isReversed) : CreateMissing(request);
-        if (request.Length > MaximumKeptLength || hb_buffer_allocation_successful(buffer) == 0)
+        if (Math.Max(request.Length, (int)hb_buffer_get_length(buffer)) > MaximumKeptLength || hb_buffer_allocation_successful(buffer) == 0)
         {
             DestroyBuffer();
         }
@@ -443,11 +449,15 @@ public sealed unsafe class TextShaper : IDisposable
         var glyphCount = (uint)request.Instance.Face.GlyphCount;
         var clusterCount = 0;
         var hasMissing = false;
+        var (lastCluster, count, mostGlyphs) = (-1, 0, 0);
         for (var i = 0; i < glyphs.Length; i++)
         {
             ref readonly var info = ref infos[i];
             ref readonly var position = ref positions[i];
             var cluster = (int)info.cluster;
+            count = cluster == lastCluster ? count + 1 : 1;
+            lastCluster = cluster;
+            mostGlyphs = Math.Max(mostGlyphs, count);
 
             // A damaged font can give the number of a glyph that it does not have.
             var id = info.codepoint < glyphCount ? info.codepoint : 0;
@@ -469,6 +479,10 @@ public sealed unsafe class TextShaper : IDisposable
             }
         }
 
+        if (mostGlyphs > MaximumGlyphsPerCharacter && HasTooManyGlyphs(glyphs, flags))
+        {
+            return CreateMissing(request);
+        }
         if (HasWrongFlags(request, isReversed, glyphs))
         {
             MarkUnsafe(flags);
@@ -478,6 +492,31 @@ public sealed unsafe class TextShaper : IDisposable
             ReadCharacters(request, glyphs, advances, flags, hasMissing);
         }
         return new ShapedGlyphs(request, glyphs, advances, flags);
+    }
+
+    /// <summary>
+    /// Tests for a cluster with more than <see cref="MaximumGlyphsPerCharacter"/>. The number for the whole text does not count, because a part of the text must
+    /// have the same answer.
+    /// </summary>
+    private static bool HasTooManyGlyphs(ReadOnlySpan<ShapedGlyph> glyphs, ReadOnlySpan<CharacterFlags> flags)
+    {
+        for (int first = 0, next; first < glyphs.Length; first = next)
+        {
+            var start = glyphs[first].Cluster;
+            for (next = first + 1; next < glyphs.Length && glyphs[next].Cluster == start; next++)
+            {
+            }
+            var end = start + 1;
+            while (end < flags.Length && (flags[end] & CharacterFlags.ClusterStart) == 0)
+            {
+                end++;
+            }
+            if (next - first > (long)MaximumGlyphsPerCharacter * (end - start))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

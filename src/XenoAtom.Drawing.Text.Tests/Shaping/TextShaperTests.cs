@@ -321,6 +321,34 @@ public sealed class TextShaperTests
     }
 
     [TestMethod]
+    [DataRow(6, 64)]
+    [DataRow(7, 0)]
+    [DataRow(16, 0)]
+    public void ACharacter_HasAtMost64Glyphs(int lookupCount, int glyphCount)
+    {
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        using var shaper = new TextShaper();
+        var letter = (ushort)shaper.ShapeGlyphs("a", 0, 1, s_latin, false, UnicodeScript.Latin, null).Glyphs[0].Id;
+        var font = new Font(FontFace.Load(FontBuilder.WithTable(data, "GSUB", CreateDoublingLookups(letter, lookupCount))), 16);
+        foreach (var direction in new[] { TextDirection.LeftToRight, TextDirection.RightToLeft })
+        {
+            // It does not matter how much other text there is, so a part of the text has the same glyphs as the text alone.
+            var text = new string('b', 500) + "a" + new string('b', 500);
+            var options = new ShapingOptions { Direction = direction };
+            var whole = shaper.Shape(text, new(0, text.Length), font, options);
+            foreach (var part in new TextRange[] { new(500, 501), new(499, 502), new(0, text.Length) })
+            {
+                foreach (var shaped in new[] { shaper.Shape(text, part, font, options), shaper.Cut(whole, part) })
+                {
+                    Assert.AreEqual(glyphCount == 0, shaped.HasMissingGlyphs);
+                    Assert.AreEqual(glyphCount == 0 ? part.Length : part.Length - 1 + glyphCount, shaped.GlyphCount);
+                }
+            }
+            Assert.IsFalse(shaper.Cut(whole, new(0, 500)).HasMissingGlyphs, "The other letters are as in any font.");
+        }
+    }
+
+    [TestMethod]
     public void DamagedFonts_NeverCrash()
     {
         var random = new Random(2);
