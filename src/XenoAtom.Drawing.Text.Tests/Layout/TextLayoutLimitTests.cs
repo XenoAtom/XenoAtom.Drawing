@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Tests.Shaping;
 
 namespace XenoAtom.Drawing.Text.Tests.Layout;
@@ -131,5 +132,36 @@ public sealed class TextLayoutLimitTests
             var expected = text.Length * (sizeof(char) + 1 + sizeof(double) + sizeof(uint) + 2 * sizeof(double));
             Assert.IsLessThan(expected + 160 * layout.Lines.Length + 320 * layout.Runs.Length + 2000, all, $"{count} paragraphs");
         }
+    }
+
+    [TestMethod]
+    public void Clear_GivesBackAllBuffersOfALongText()
+    {
+        // The text changes the direction and the script all the time, so every buffer gets long.
+        var text = string.Concat(Enumerable.Repeat("ab \u05D0\u05D1 (c) \u2067d\u2069 ", 1 << 14));
+        using var builder = new TextLayoutBuilder(s_fonts);
+        builder.Append(text.AsSpan(0, 100), s_latin).Build();
+        var first = Measure();
+        var second = Measure();
+        Assert.IsGreaterThan(first * 0.99, second, "Something was still there.");
+
+        long Measure()
+        {
+            builder.Clear();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            builder.Append(text, s_latin).Build();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    [TestMethod]
+    public void LongUnitsOfText_AreNotKept()
+    {
+        // One letter can have any number of marks, and the number of entries does not limit them.
+        var cache = new FallbackCache();
+        cache.Add(new string('a', 256), s_latin.Font, null, null);
+        Assert.AreEqual(1, cache.Count);
+        cache.Add(new string('a', 257), s_latin.Font, null, null);
+        Assert.AreEqual(1, cache.Count);
     }
 }
