@@ -430,6 +430,10 @@ public sealed partial class VulkanRenderer : IDisposable
                 commands.SetFullScissorRects();
                 commands.SetRenderArea(0, 0, framebuffer.Width, framebuffer.Height);
             }
+            if (!_device.IsClipSpaceYInverted)
+            {
+                commands.SetFullViewports(); // The one of the caller has the direction of the device
+            }
         }
         _hasFailed = false;
 
@@ -626,7 +630,7 @@ public sealed partial class VulkanRenderer : IDisposable
             {
                 commands.ClearColorTarget(0, value);
             }
-            commands.SetFullViewports();
+            SetViewport(commands, target);
             commands.SetFullScissorRects();
             if (target.OutputDescription.DepthAttachment is not null)
             {
@@ -823,6 +827,17 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
+    // In the shaders, -1 is the top. On a device with GraphicsDeviceOptions.PreferStandardClipSpaceYDirection it is the bottom of a viewport, so there the
+    // viewport is upside down.
+    private void SetViewport(CommandBuffer commands, Framebuffer framebuffer)
+    {
+        commands.SetFullViewports();
+        if (!_device.IsClipSpaceYInverted)
+        {
+            commands.SetViewport(0, new(0, framebuffer.Height, framebuffer.Width, -(float)framebuffer.Height, 0, 1));
+        }
+    }
+
     private static void SetScissor(CommandBuffer commands, Rect32 pixels)
         => commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
 
@@ -847,7 +862,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             commands.ClearColorTarget(0, default); // Every pixel is written, so the GPU need not load the old ones
         }
-        commands.SetFullViewports();
+        SetViewport(commands, framebuffer);
         commands.SetPipeline(pipeline);
         commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1));
         commands.SetGraphicsResources(0, source);
