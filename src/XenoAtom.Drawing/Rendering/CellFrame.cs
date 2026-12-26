@@ -33,6 +33,9 @@ internal struct CellItem
     /// <summary>The index of the rectangle, of the formula, or of the result of the <see cref="TileBatch"/>.</summary>
     public int Index;
 
+    /// <summary>The index of its clip, or 0 if none hides a part of it.</summary>
+    public int Clip;
+
     public CellItemKind Kind;
 
     public FillRule FillRule;
@@ -56,8 +59,8 @@ internal struct CellRowItem
 }
 
 /// <summary>How much memory a frame can take. An area that needs more is divided, and drawn in parts.</summary>
-/// <param name="Items">How many things that are drawn, without the ones below an opaque rectangle over the whole area.</param>
-/// <param name="Edges">How many edges in tiles.</param>
+/// <param name="Items">How many things that are drawn, without the ones below an opaque rectangle over the whole area, and how many clips.</param>
+/// <param name="Edges">How many edges in tiles, and as many again in the tiles of clips.</param>
 /// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
 /// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
 /// <param name="Divisions">
@@ -75,9 +78,8 @@ internal readonly record struct CellLimits(int Items, int Edges, int RowItems, i
 /// It leaves out what the renderer for the GPU leaves out, and takes a formula where that one does. It moves a side of a rectangle that nobody
 /// sees in the same way too.
 /// </remarks>
-/// <param name="batch">What makes the tiles. They have to lie on one grid.</param>
 /// <param name="limits">How much memory the frame can take.</param>
-internal sealed class CellFrame(TileBatch batch, CellLimits limits)
+internal sealed partial class CellFrame(CellLimits limits)
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int TileShift = 4;
@@ -85,9 +87,9 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     // As many as the smallest device has for the renderer of the GPU.
     private const int MaxCommands = 1 << 22;
 
-    private readonly TileBatch _batch = batch;
+    // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
+    private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
     private Rect32 _view;
-    private Rect32 _visible;
     private RectF64 _viewRect;
     private int _commandsLeft;
     private bool _isEncoded;
@@ -157,21 +159,28 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     public bool TryBuild(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, Rect32 visible, bool isEncoded, bool isClipped, bool isLimited)
     {
         Clear();
-        (_view, _viewRect, _visible, _commandsLeft) = (view, view, visible, MaxCommands);
+        (_view, _viewRect, _commandsLeft) = (view, view, MaxCommands);
         (_isEncoded, _isClipped, _lastColor, _lastValues) = (isEncoded, isClipped, default, default);
         (FirstColumn, FirstRow) = (view.Left >> TileShift, view.Top >> TileShift);
         ColumnCount = GetCellCount(view.Left, view.Right);
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
         _rows.AsSpan().Fill(-1);
+        BeginClips(visible);
         if (matrix.IsFinite)
         {
-            Add(content, matrix);
+            Add(content, matrix, Everything);
         }
         if (IsFull && !isLimited)
         {
             return false;
         }
-        _batch.Run(limits.Edges, view == visible ? null : view);
+        Rect32? keptPixels = view == visible ? null : view;
+        _clipBatch.Run(limits.Edges, keptPixels);
+        if (!isLimited && !HasAllClips())
+        {
+            return false;
+        }
+        _batch.Run(limits.Edges, keptPixels);
         return TryAddRows(isLimited);
     }
 
@@ -179,6 +188,7 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     public void Clear()
     {
         ClearItems();
+        ClearClips();
         RowItems.Clear();
         _rows.Clear();
         Bounds = Rect32.Empty;
@@ -193,8 +203,12 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Add(in PictureContent content, in Matrix3x2F64 matrix)
+    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
+        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        {
+            return;
+        }
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
@@ -203,29 +217,34 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
                 break;
             }
             _commandsLeft--;
-            var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (command.Clip != 0 || command.HasSource)
+            if (command.HasSource)
             {
                 throw new NotImplementedException();
             }
+            var clip = GetClip(command.Clip, firstClip, outerClip);
+            if (clip == Nothing)
+            {
+                continue;
+            }
+            var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
             if (command.Kind <= PictureCommandKind.Path)
             {
                 if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
                 {
-                    AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command);
+                    AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, clip);
                 }
                 else if (!IsFull)
                 {
-                    AddShapeOrPath(content, command, transform);
+                    AddShapeOrPath(content, command, transform, clip);
                 }
             }
             else if (command.Kind == PictureCommandKind.Picture)
             {
-                // A blend mode in it can change pixels outside of its bounds.
+                // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
                 var picture = (Picture)content.Objects[command.Shape];
-                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _visible).IsEmpty)
+                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), Clips[clip].Rect).IsEmpty)
                 {
-                    Add(picture.Content, transform);
+                    Add(picture.Content, transform, clip);
                 }
             }
             else
@@ -233,16 +252,15 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
                 throw new NotImplementedException();
             }
         }
+        _clipIndices.UnsafeSetCount(firstClip);
     }
 
-    private bool IsOutside(RectF64 bounds) => RectF64.Intersect(bounds, _viewRect).IsEmpty;
-
     [SkipLocalsInit]
-    private void AddShapeOrPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private void AddShapeOrPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         if (command.Kind == PictureCommandKind.Path)
         {
-            AddPath(content, command, transform);
+            AddPath(content, command, transform, clip);
             return;
         }
         ShapeFormula formula;
@@ -262,52 +280,68 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
 
         if (isFormula)
         {
-            AddFormula(formula, content, command);
+            AddFormula(formula, content, command, clip);
         }
         else
         {
-            AddShapeAsPath(content, command, transform);
+            AddShapeAsPath(content, command, transform, clip);
         }
     }
 
-    private void AddPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private void AddPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var path = (GeometryPath)content.Objects[command.Shape];
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
-        if (GetVisible(path.Bounds, stroke, transform) is { IsEmpty: false } visible)
+        if (stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, _visible), visible);
+            return;
+        }
+        if (GetPixels(path.Bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
+        {
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, Clips[clip].Pixels), pixels, clip);
         }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddShapeAsPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    private void AddShapeAsPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var (from, to) = content.GetLine(command.Shape);
         var bounds = command.Kind == PictureCommandKind.Line ? RectF64.FromPoints(from, to) : content.GetRect(command.Shape);
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
-        if (GetVisible(bounds, stroke, transform) is { IsEmpty: false } visible)
+        if (GetPixels(bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, _visible), visible);
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, Clips[clip].Pixels), pixels, clip);
         }
     }
 
-    // The pixels of a shape or its stroke that are in the view.
-    private Rect32 GetVisible(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform)
+    // The pixels of a shape or its stroke that can be seen through a clip. Empty if none of them is in the view.
+    private Rect32 GetPixels(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, int clip)
     {
         bounds = stroke is null ? transform.TransformBounds(bounds) : PathTiler.GetStrokeBounds(bounds, stroke.GetValueOrDefault(), transform);
-        return bounds.IsFinite && !IsOutside(bounds) ? Rect32.Intersect(bounds.RoundOut(), _view) : Rect32.Empty;
+        if (!bounds.IsFinite || RectF64.Intersect(bounds, _viewRect).IsEmpty)
+        {
+            return Rect32.Empty;
+        }
+        var pixels = Rect32.Intersect(bounds.RoundOut(), Clips[clip].Pixels);
+        return pixels.IntersectsWith(_view) ? pixels : Rect32.Empty;
     }
 
     // A rectangle whose sides are horizontal and vertical, of any size. A side that is outside of the view can be anywhere, so let it be at the
     // end of the view: then the cells there are covered completely.
-    private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command)
+    private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, int clip)
     {
-        if (IsOutside(rect))
+        ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
+        if (state.Shape == 0)
+        {
+            // What can be seen of it is a rectangle too.
+            rect = RectF64.Intersect(rect, state.Rect);
+            clip = Everything;
+        }
+        if (RectF64.Intersect(rect, _viewRect).IsEmpty)
         {
             return;
         }
-        if (rect.Contains(_viewRect) && content.IsOpaque(command))
+        if (clip == Everything && rect.Contains(_viewRect) && content.IsOpaque(command))
         {
             // Nobody sees what is below it.
             ClearItems();
@@ -316,30 +350,45 @@ internal sealed class CellFrame(TileBatch batch, CellLimits limits)
         {
             return;
         }
+        var pixels = Rect32.Intersect(rect.RoundOut(), Clips[clip].Pixels);
+        if (!pixels.IntersectsWith(_view))
+        {
+            return;
+        }
         rect = new(rect.Left <= _viewRect.Left ? _viewRect.Left : rect.Left, rect.Top <= _viewRect.Top ? _viewRect.Top : rect.Top,
             rect.Right >= _viewRect.Right ? _view.Right + TileSize : rect.Right, rect.Bottom >= _viewRect.Bottom ? _view.Bottom + TileSize : rect.Bottom);
         Rects.Add(rect);
-        AddItem(content, command, CellItemKind.Rect, Rects.Count - 1, Rect32.Intersect(rect.RoundOut(), _view));
+        AddItem(content, command, CellItemKind.Rect, Rects.Count - 1, pixels, clip);
     }
 
-    private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command)
+    private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, int clip)
     {
-        var pixels = Rect32.Intersect(CellShape.GetPixels(formula), _view);
-        if (!pixels.IsEmpty)
+        clip = LeaveClipOfSameShape(formula.Shape, clip);
+        var pixels = Rect32.Intersect(CellShape.GetPixels(formula), Clips[clip].Pixels);
+        if (pixels.IntersectsWith(_view))
         {
             Shapes.Add(new(formula.Shape));
-            AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels);
+            AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels, clip);
         }
     }
 
-    private void AddItem(in PictureContent content, in PictureCommand command, CellItemKind kind, int index, Rect32 pixels)
+    // The pixels are the ones that can be seen through the clip, also outside of the view.
+    private void AddItem(in PictureContent content, in PictureCommand command, CellItemKind kind, int index, Rect32 pixels, int clip)
     {
+        // In most lists that scroll, the clip only cuts the first and the last lines. If the view decided this, the last bit of a pixel would depend
+        // on how a frame is divided.
+        if (Clips.UnsafeGetRefAt(clip).Solid.Contains(pixels))
+        {
+            clip = Everything;
+        }
+        pixels = Rect32.Intersect(pixels, _view);
         Bounds = Rect32.Union(Bounds, pixels);
         Items.Add(new()
         {
             Color = GetValues(command.Color),
             Pixels = pixels,
             Index = index,
+            Clip = clip,
             Kind = kind,
             FillRule = kind == CellItemKind.Tiles && command.Kind == PictureCommandKind.Path && command.Stroke == 0 ? command.FillRule : FillRule.NonZero,
             IsOpaque = content.IsOpaque(command),
