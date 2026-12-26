@@ -101,6 +101,67 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void ScaledImage_HasTheSameBytesInEachWay(BlendSpace blendSpace)
+    {
+        // An image that is not turned is read row by row. With a turn that is too small to move a pixel, each pixel is read alone. And an opaque image that is
+        // alone in a cell needs no numbers between it and the target. Below a shape that changes nothing, it does.
+        (BitmapFormat Format, BitmapAlpha Alpha)[] formats =
+        [
+            (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque),
+            (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque),
+        ];
+        var random = new RandomNumbers(6);
+        foreach (var (format, alpha) in formats)
+        {
+            var image = CreateImage(4, new(90, 70), format, alpha);
+            if (format == BitmapFormat.RgbaF16Linear)
+            {
+                // Numbers from -0.5 to 1.5. Most targets cut some of them off.
+                Half[] numbers = [.. MemoryMarshal.Cast<byte, Half>(image.Pixels).ToArray().Select(x => (Half)((float)x * 2 - 0.5f))];
+                image = new Bitmap(image.Size, format, alpha, MemoryMarshal.AsBytes(numbers.AsSpan()));
+            }
+            for (var i = 0; i < 15; i++)
+            {
+                double scaleX = Math.Exp(random.Next(-1.8, 1.2)), scaleY = i % 3 == 0 ? scaleX : Math.Exp(random.Next(-1.8, 1.2));
+                double x = random.Next(-10, 30), y = random.Next(-10, 30);
+                var rect = i % 2 == 0 ? new RectF64(-5, -5, 300, 300) : new RectF64(10.5, 7.25, 170.75, 131);
+                var pictures = new List<Picture>();
+                foreach (var turn in (double[])[0, 1e-30])
+                {
+                    var matrix = new Matrix3x2F64(i % 5 == 4 ? -scaleX : scaleX, turn, turn, i % 5 == 3 ? -scaleY : scaleY, x, y);
+                    var pattern = new ImagePattern(image) { Transform = matrix, Filter = (ImageFilter)(i % 4), TileX = (ImageTile)(i % 3), TileY = (ImageTile)(i / 3 % 3) };
+                    _recorder.Clear();
+                    _recorder.FillRect(rect, pattern);
+                    pictures.Add(_recorder.Finish());
+                    _recorder.FillRect(rect, pattern);
+                    _recorder.FillRect(new(-10, -10, 400, 400), Colors.Black.WithAlpha(1e-30f));
+                    pictures.Add(_recorder.Finish());
+                }
+                foreach (var target in Enum.GetValues<BitmapFormat>())
+                {
+                    var expected = Render(pictures[^1]);
+                    for (var way = 0; way < pictures.Count - 1; way++)
+                    {
+                        var actual = Render(pictures[way]);
+                        var first = actual.AsSpan().CommonPrefixLength(expected);
+                        Assert.AreEqual(expected.Length, first, $"{format} to {target}, image {i}, way {way}: byte {first % (s_size.Width * target.BytesPerPixel)} of row {first / (s_size.Width * target.BytesPerPixel)}");
+                    }
+
+                    byte[] Render(Picture picture)
+                    {
+                        var pixels = new byte[s_size.Width * s_size.Height * target.BytesPerPixel];
+                        var alphaOfTarget = target.HasAlpha ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.Opaque;
+                        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * target.BytesPerPixel, target, alphaOfTarget), picture, new() { BlendSpace = blendSpace, Background = Colors.White });
+                        return pixels;
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void OpaqueImage_HidesWhatIsBelow()
     {
         // The fourth byte of somebody else means nothing. All pixels are opaque then, also if some are mixed.

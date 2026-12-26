@@ -244,7 +244,18 @@ internal static class TileBlendKernels
     /// <param name="colors">The 256 colors, column by column.</param>
     /// <param name="box">The pixels that are needed. Up to three rows above and below them are written too.</param>
     /// <param name="cell">Gets the colors.</param>
-    public static void WriteColumns(ReadOnlySpan<Vector4> colors, TileBox box, Span<float> cell)
+    [MethodImpl(MethodImplOptions.NoInlining)] // The large method of a blur has no registers left for this loop.
+    public static void WriteColumns(ReadOnlySpan<Vector4> colors, TileBox box, Span<float> cell) => WriteColors(colors, TileSize, 1, box, cell);
+
+    /// <summary>The same with colors that are row by row.</summary>
+    /// <param name="colors">The 256 colors.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them are written too.</param>
+    /// <param name="cell">Gets the colors.</param>
+    public static void WriteRows(ReadOnlySpan<Vector4> colors, TileBox box, Span<float> cell) => WriteColors(colors, 1, TileSize, box, cell);
+
+    // The next column and the next row of the colors are so many colors further.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteColors(ReadOnlySpan<Vector4> colors, nuint toNextColumn, nuint toNextRow, TileBox box, Span<float> cell)
     {
         ref var pixels = ref MemoryMarshal.GetReference(cell[..CellLength]);
         ref var source = ref Unsafe.As<Vector4, uint>(ref MemoryMarshal.GetReference(colors[..(TileSize * TileSize)]));
@@ -253,9 +264,9 @@ internal static class TileBlendKernels
         {
             for (var row = firstRow; row <= lastRow; row += 4)
             {
-                var from = (column * TileSize + row) * 4;
-                Vector128<uint> first = Vector128.LoadUnsafe(ref source, from), second = Vector128.LoadUnsafe(ref source, from + 4);
-                Vector128<uint> third = Vector128.LoadUnsafe(ref source, from + 8), fourth = Vector128.LoadUnsafe(ref source, from + 12);
+                var from = (column * toNextColumn + row * toNextRow) * 4;
+                Vector128<uint> first = Vector128.LoadUnsafe(ref source, from), second = Vector128.LoadUnsafe(ref source, from + toNextRow * 4);
+                Vector128<uint> third = Vector128.LoadUnsafe(ref source, from + toNextRow * 8), fourth = Vector128.LoadUnsafe(ref source, from + toNextRow * 12);
                 Vector128<uint> odd = Vector128Helper.ZipLower(first, third), even = Vector128Helper.ZipLower(second, fourth);
                 var i = column * ColumnLength + row;
                 Vector128Helper.ZipLower(odd, even).AsSingle().StoreUnsafe(ref pixels, i);

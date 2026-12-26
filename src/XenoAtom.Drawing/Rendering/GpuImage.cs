@@ -97,6 +97,9 @@ internal struct GpuImage
     /// <summary>Gets a rectangle whose corners are pairs.</summary>
     public static Rect32 UnpackRect(uint first, uint end) => new((int)(first & 0xFFFF), (int)(first >> 16), (int)(end & 0xFFFF), (int)(end >> 16));
 
+    /// <summary>Gets what the target needs instead of colors in linear light.</summary>
+    public readonly GpuPaintTarget Target => (GpuPaintTarget)(Flags >> 16 & 0xF);
+
     /// <summary>Finds out whether each pixel shows exactly one of the largest level, without a scale and on whole pixels.</summary>
     /// <param name="way">How far a pixel of the image is from the one of the target.</param>
     public readonly bool TryGetCopy(out Point32 way)

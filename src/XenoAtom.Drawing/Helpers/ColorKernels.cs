@@ -257,6 +257,40 @@ internal static class ColorKernels
         }
     }
 
+    /// <summary>Writes opaque colors in linear light with the bytes that <see cref="WriteEncoded"/> gives for their numbers of sRGB.</summary>
+    /// <param name="colors">The colors. Each alpha is 1, or was rounded beside it.</param>
+    /// <param name="format">The format of the pixels, with four numbers of 8 bits.</param>
+    /// <param name="row">The pixels.</param>
+    /// <remarks>
+    /// A table is faster than the power that gives a number of sRGB. The table is exact, and the power nearly: for all floats, they give another byte only up to
+    /// 12 floats beside the middle of two bytes. There the power decides, as it does everywhere else.
+    /// </remarks>
+    public static void WriteLightAsEncoded(ReadOnlySpan<Vector4> colors, BitmapFormat format, Span<byte> row)
+    {
+        Debug.Assert(format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+        var pixels = MemoryMarshal.Cast<byte, uint>(row)[..colors.Length];
+        for (var i = 0; i < colors.Length; i++)
+        {
+            var color = colors[i].AsVector128();
+            var pixel = SrgbKernels.EncodeOpaque(color, out var isNearMiddle);
+            pixels[i] = isNearMiddle ? EncodeOpaque(color) : pixel;
+        }
+        if (format == BitmapFormat.Bgra8Srgb)
+        {
+            PixelKernels.SwapRedBlue(row, row);
+        }
+
+        // As GradientKernels.ToTarget and WriteEncoded do it for a whole cell.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static uint EncodeOpaque(Vector128<float> color)
+        {
+            var alpha = Vector128.Create(color[3]);
+            var steps = GetSteps(VectorMath.EncodeSrgb(color / alpha) * alpha);
+            var values = Vector128.Narrow(steps, steps);
+            return Vector128.Narrow(values, values).AsUInt32().ToScalar() | 0xFF000000;
+        }
+    }
+
     // The functions for sRGB give any number for NaN. Here it stays, so that it becomes 0 at the end.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Encode(Vector128<float> light) => Vector128.ConditionalSelect(Vector128.Equals(light, light), VectorMath.EncodeSrgb(light), light);

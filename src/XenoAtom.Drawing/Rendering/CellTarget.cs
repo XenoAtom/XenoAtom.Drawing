@@ -60,6 +60,9 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// <summary>Gets whether the pixels are the ones of a bitmap, and not of a <see cref="LightSurface"/>.</summary>
     public bool IsBitmap => _surface is null;
 
+    /// <summary>Gets whether <see cref="WriteLight"/> can be used.</summary>
+    public bool CanWriteLight => IsBitmap && (!_isEncoded || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
     /// <param name="row">The row of cells.</param>
@@ -205,6 +208,31 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         for (var y = area.Top; y < area.Bottom; y++)
         {
             pixels.CopyTo(GetPixels(area.Left, y, area.Width));
+        }
+    }
+
+    /// <summary>Replaces a cell with opaque colors in linear light. The bytes are the ones of <see cref="Write"/>, also if the cells have the numbers of sRGB.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="colors">The 256 colors, row by row. Their alpha is not read. They contain anything afterwards.</param>
+    [SkipLocalsInit]
+    public void WriteLight(int column, int row, Span<Vector4> colors)
+    {
+        Span<byte> pixels = stackalloc byte[TileSize * TileSize * MaxBytesPerPixel];
+        pixels = pixels[..(colors.Length * _bytesPerPixel)];
+        if (_isEncoded)
+        {
+            ColorKernels.WriteLightAsEncoded(colors, _format, pixels);
+        }
+        else
+        {
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, BitmapAlpha.Opaque, pixels);
+        }
+        var area = GetArea(column, row);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            var first = (y - row * TileSize) * TileSize + area.Left - column * TileSize;
+            pixels.Slice(first * _bytesPerPixel, area.Width * _bytesPerPixel).CopyTo(GetPixels(area.Left, y, area.Width));
         }
     }
 

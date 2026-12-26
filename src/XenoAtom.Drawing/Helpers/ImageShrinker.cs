@@ -16,8 +16,11 @@ namespace XenoAtom.Drawing.Helpers;
 /// <param name="Alpha">What their alpha means.</param>
 internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFormat Format, BitmapAlpha Alpha)
 {
+    /// <summary>Gets the number of bytes of a pixel.</summary>
+    public int BytesPerPixel { get; } = Format.BytesPerPixel;
+
     /// <summary>Gets the number of bytes of a row.</summary>
-    public int Stride => Size.Width * Format.BytesPerPixel;
+    public int Stride => Size.Width * BytesPerPixel;
 
     /// <summary>Gets the bytes of a row.</summary>
     public ReadOnlySpan<byte> GetRow(int y) => Bytes.AsSpan(y * Stride, Stride);
@@ -104,6 +107,13 @@ internal static class ImageShrinker
     /// <param name="colors">Gets the colors, one for each pixel.</param>
     public static void ReadRow(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Vector4> colors)
     {
+        if (alpha == BitmapAlpha.Opaque && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb)
+        {
+            // Photos nearly always are like this.
+            SrgbKernels.DecodeOpaque(MemoryMarshal.Cast<byte, uint>(row), format == BitmapFormat.Bgra8Srgb, colors);
+            return;
+        }
+
         // Colors that are multiplied stay as they are.
         ColorKernels.Read(row, format, BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
         if (format == BitmapFormat.RgbaF16Linear)
