@@ -22,11 +22,12 @@ internal sealed partial class FrameBuilder
         var (filter, firstStep) = (content.GetBackdrop(command.Shape), _steps.Count);
         var back = new Size32(-_way.Width, -_way.Height);
         BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurFormula.GetDeviations(filter.Deviation, transform), _cut.Offset(back), ref _steps);
+        AddPlaces();
         if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
         {
             AddStepsOfBackdrop(content, filter, pixels, firstStep, clip);
         }
-        _steps.UnsafeSetCount(firstStep);
+        RemoveSteps(firstStep);
     }
 
     private static bool HasBackdrop(PictureEffects effects) => (effects & PictureEffects.HasBackdrop) != 0;
@@ -66,8 +67,8 @@ internal sealed partial class FrameBuilder
         if (isVisible)
         {
             Layers.ReadBelow(level);
-            (_steps[firstStep + count].Page, _steps[firstStep + count].Way) = (Layers.GetPage(level), _way);
-            AddStep(_steps[firstStep + count - 1], _steps[firstStep + count], use.Group);
+            (_places[firstStep + count].Page, _places[firstStep + count].Way) = (Layers.GetPage(level), _way);
+            AddStep(firstStep + count - 1, use.Group);
         }
         FinishSteps(content, filter, use, firstStep, begun, isVisible, hasSlowChanges: filter.Deviation > 0, clip);
     }
