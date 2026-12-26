@@ -187,6 +187,29 @@ public sealed class GlyphPainterTests
         }
     }
 
+    [TestMethod]
+    public void RawPixels_AreDividedByTheirAlpha()
+    {
+        // A row for each alpha, with all numbers for blue
+        var pixels = new byte[256 * 256 * 4];
+        for (var i = 0; i < 256 * 256; i++)
+        {
+            (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 3]) = ((byte)i, 255, (byte)(i >> 8));
+        }
+        var source = new PaintedSource(target => target.DrawBitmap(GlyphBitmap.FromPixels(pixels, new(256, 256), new(0, -1, 1, 0))));
+        Assert.IsTrue(new GlyphPainter().TryRecord(source, 0, Colors.Black, out var picture));
+        var image = (Bitmap)picture.Content.GetImage(picture.Content.Commands[0]);
+        Assert.AreEqual((BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (image.Format, image.Alpha));
+        for (var i = 0; i < 256 * 256; i++)
+        {
+            // More than the alpha is no color. It counts as the largest one.
+            var (blue, alpha) = (i & 255, i >> 8);
+            var expected = alpha == 0 ? 0 : (byte)Math.Min(Math.Round(blue * 255.0 / alpha, MidpointRounding.AwayFromZero), 255);
+            var actual = image.Pixels.Slice(i * 4, 4);
+            Assert.IsTrue(actual.SequenceEqual((byte[])[(byte)expected, (byte)(alpha == 0 ? 0 : 255), 0, (byte)alpha]), $"{blue} with the alpha {alpha}: {actual[0]} instead of {expected}");
+        }
+    }
+
     // The kinds of the commands, with the ones in a layer behind its mode. The first clips are around everything.
     private static string Describe(PictureContent content, int clipCount)
     {

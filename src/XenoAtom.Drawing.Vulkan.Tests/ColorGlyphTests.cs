@@ -194,6 +194,29 @@ public sealed class ColorGlyphTests
         CheckPixels(expected, actual, 1 / 255.0, $"Alpha {alpha}");
     }
 
+    // The raw pixels of a font are multiplied by the alpha after encoding, and the ones of a file are not multiplied.
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void BitmapsWithAnAlpha_HaveTheColorsOfTheFont(PainterKind kind, BlendSpace blendSpace)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var (raw, color) in ((byte[], ColorRgba8)[])[([0, 128, 0, 128], new(0, 255, 0, 128)), ([32, 64, 128, 128], new(255, 128, 64, 128)), ([9, 80, 200, 255], new(200, 80, 9))])
+        {
+            var file = new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, [color.R, color.G, color.B, color.A]).Encode(new PngEncodeOptions());
+            foreach (var font in (GlyphSource[])[new OnePixelFont(isFile: false, raw), new OnePixelFont(isFile: true, file)])
+            {
+                var recorder = new PictureRecorder();
+                recorder.DrawGlyphs(new(font, 40, [0], [new(20, 80)]), Colors.Black);
+                var actual = painter.Draw(recorder, s_exact with { BlendSpace = blendSpace })[60 * Width + 40];
+                var expected = Color.FromSrgb(color.R, color.G, color.B, color.A).ToPremultiplied();
+                Assert.IsLessThan(1 / 255.0, GetError(expected, actual), $"{font}, {color}: {actual} instead of {expected}");
+            }
+        }
+    }
+
     // What an emoji draws can be in a pass of its own, or need the last place for a texture. The letters after it still have the image of the text.
     [TestMethod]
     [DataRow(PainterKind.Gpu, 30, 1f)]
@@ -513,6 +536,24 @@ public sealed class ColorGlyphTests
             painter.DrawBitmap(GlyphBitmap.FromFile(new byte[] { 1, 2, 3 }, GetBounds(glyph)));
             return true;
         }
+    }
+
+    // Each glyph is a square with one color, as a bitmap of one pixel.
+    private sealed class OnePixelFont(bool isFile, byte[] data) : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Painting;
+
+        public override RectF64 GetBounds(uint glyph) => new(0, -1, 1, 0);
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => false;
+
+        public override bool TryPaint(uint glyph, IGlyphPainter painter)
+        {
+            painter.DrawBitmap(isFile ? GlyphBitmap.FromFile(data, GetBounds(glyph)) : GlyphBitmap.FromPixels(data, new(1, 1), GetBounds(glyph)));
+            return true;
+        }
+
+        public override string ToString() => isFile ? "A file" : "Raw pixels";
     }
 
     // Each glyph is a square, and a second one that is blended with it.
