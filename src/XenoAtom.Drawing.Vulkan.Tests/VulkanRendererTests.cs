@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -19,6 +20,44 @@ public sealed class VulkanRendererTests
         var picture = recorder.Finish();
         CollectionAssert.AreEqual(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture)));
         Assert.AreNotEqual(Vector4.Zero, expected[8 * 32 + 16]);
+    }
+
+    /// <summary>The table of the formats in <c>doc/vulkan.md</c>.</summary>
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm_SRgb, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm_SRgb, BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_Float, BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_Float, BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque)]
+    public void Render_DrawsThePixelsOfABitmap(PixelFormat textureFormat, BitmapFormat format, BitmapAlpha alpha)
+    {
+        using var target = new GpuTarget(32, 20, format: textureFormat);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            recorder.FillRect(new RectF64(0, 0, 32, 20), Colors.White);
+        }
+        recorder.FillEllipse(new RectF64(2, 1, 20, 18), Color.FromSrgb(200, 100, 50));
+        recorder.FillRect(new RectF64(10, 5, 30, 12), Color.FromSrgb(20, 90, 200).WithAlpha(0.6f));
+        var picture = recorder.Finish();
+
+        void Draw(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, picture);
+        ReadOnlySpan<byte> pixels = format == BitmapFormat.RgbaF16Linear ? MemoryMarshal.AsBytes<ulong>(target.Draw<ulong>(Draw)) : MemoryMarshal.AsBytes<uint>(target.Draw<uint>(Draw));
+        var expected = picture.ToBitmap(32, 20);
+        var actual = new Bitmap(new Size32(32, 20), format, alpha, pixels).ConvertTo(expected.Format, expected.Alpha);
+        for (var i = 0; i < expected.Pixels.Length; i++)
+        {
+            // Where the alpha is small, 8 bits do not say a premultiplied color exactly
+            if (i % 4 == 3 || expected.Pixels[i | 3] >= 127)
+            {
+                Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[i] - actual.Pixels[i]), $"Byte {i}: {expected.Pixels[i]} and {actual.Pixels[i]}");
+            }
+        }
     }
 
     [TestMethod]

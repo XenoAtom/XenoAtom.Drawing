@@ -75,7 +75,18 @@ var bitmap = new Bitmap(new Size32(1280, 720), BitmapFormat.Rgba8Srgb, BitmapAlp
 device.Unmap(staging);
 ```
 
-If the background is not opaque, the bitmap is `BitmapAlpha.Premultiplied`.
+A texture with another format needs the `BitmapFormat` with the same pixels:
+
+| `PixelFormat` of the texture | `BitmapFormat` | `BitmapAlpha` |
+| :--- | :--- | :--- |
+| `R8_G8_B8_A8_UNorm_SRgb` | `Rgba8Srgb` | `Opaque`, or `Premultiplied` |
+| `B8_G8_R8_A8_UNorm_SRgb` | `Bgra8Srgb` | `Opaque`, or `Premultiplied` |
+| `R16_G16_B16_A16_Float` | `RgbaF16Linear` | `Opaque`, or `Premultiplied` |
+| `R8_G8_B8_A8_UNorm` | `Rgba8Srgb` | `Opaque` |
+| `B8_G8_R8_A8_UNorm` | `Bgra8Srgb` | `Opaque` |
+| `R10_G10_B10_A2_UNorm` | `Rgb10Srgb` | `Opaque` |
+
+The bitmap is `Opaque` if the `Background` is. A transparent picture needs one of the first three formats: in the others, its colors are multiplied by their alpha after they were encoded for sRGB, and a `Bitmap` has them multiplied before.
 
 ## Four things that make it fast
 
