@@ -37,5 +37,5 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 | | A texture for targets that need a [conversion](vulkan.md#colors-and-formats) | 4 | After 120 frames without use |
 | | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
 
-The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB, until it is disposed.
+The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB for each of their two kinds, and releases what the last 120 submissions have not used.
 
