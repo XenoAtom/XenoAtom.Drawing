@@ -330,7 +330,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var oldCount = 0;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            oldCount += entry.LastFrame < _frame - MaxAge && entry.LastFrame != _keptFrame ? 1 : 0;
+            oldCount += IsKept(entry, _frame - 1 - MaxAge) ? 0 : 1;
         }
         return oldCount * 2 > _entries.Count;
     }
@@ -376,7 +376,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var keptEdges = 0L;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            keptEdges += IsKept(entry) ? entry.EdgeCount : 0;
+            keptEdges += IsKept(entry, minFrame) ? entry.EdgeCount : 0;
         }
         if (keptEdges > maxEdges)
         {
@@ -391,7 +391,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var cells = _cells.AsSpan();
         foreach (ref readonly var old in entries)
         {
-            if (!IsKept(old))
+            if (!IsKept(old, minFrame))
             {
                 _newIndices.Add(-1);
                 continue;
@@ -428,9 +428,10 @@ internal sealed partial class TileCache(TileBatch batch)
         KeepIndices(ref _shapes, ref _otherShapes);
         KeepIndices(ref _glyphs, ref _otherGlyphs);
         return _copies.AsSpan();
-
-        bool IsKept(in CachedTiles entry) => entry.LastFrame >= (entry.IsReused ? minFrame : lastFrame) || entry.LastFrame == _keptFrame;
     }
+
+    // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.
+    private bool IsKept(in CachedTiles entry, long minFrame) => entry.LastFrame >= (entry.IsReused ? minFrame : _frame - 1) || entry.LastFrame == _keptFrame;
 
     /// <summary>Gets the tiles of a path.</summary>
     /// <param name="path">The path.</param>
