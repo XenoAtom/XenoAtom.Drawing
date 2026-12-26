@@ -204,6 +204,41 @@ public static class TextAnalysis
         RemoveInsideCharacters(boundaries);
     }
 
+    /// <summary>Finds which characters stand upright in a vertical line, and which are turned with the line, with the rules of UAX #50.</summary>
+    /// <remarks>
+    /// This is what CSS calls <c>text-orientation: mixed</c>. Upright text is shaped with <see cref="ShapingOptions.IsVertical"/>. The other text is shaped as in a
+    /// horizontal line, and drawn with a matrix that turns it by 90°. Brackets and the long vowel mark of Katakana count as upright: the shaper takes their
+    /// glyph for vertical text, or turns the one that the font has.
+    /// </remarks>
+    /// <param name="text">The text.</param>
+    /// <param name="isUpright">Receives the answer for each unit. All units of a character have the same one.</param>
+    /// <exception cref="ArgumentException"><paramref name="isUpright"/> is shorter than the text.</exception>
+    public static void GetUprights(ReadOnlySpan<char> text, Span<bool> isUpright)
+    {
+        CheckLength(text.Length, isUpright.Length, nameof(isUpright));
+        using var buffer = new PropertiesBuffer(text);
+        var properties = buffer.Properties;
+        var places = ArrayPool<TextBoundaries>.Shared.Rent(text.Length + 1);
+        var boundaries = places.AsSpan(0, text.Length + 1);
+        boundaries.Clear();
+        ClusterBreaker.Find(properties, boundaries);
+        for (var start = 0; start < text.Length;)
+        {
+            var end = start + 1;
+            while ((boundaries[end] & TextBoundaries.Character) == 0)
+            {
+                end++;
+            }
+
+            // The first character decides. But something in a circle, a square or a key is a sign, whatever it is.
+            var value = properties[start].VerticalOrientation != VerticalOrientation.R
+                || text[start..end].ContainsAnyInRange('\u20DD', '\u20E0') || text[start..end].ContainsAnyInRange('\u20E2', '\u20E4');
+            isUpright[start..end].Fill(value);
+            start = end;
+        }
+        ArrayPool<TextBoundaries>.Shared.Return(places);
+    }
+
     /// <summary>
     /// Tests whether a character looks like a colored picture and not like a text, with the rules of UTS #51. It needs a font with colors then, see
     /// <see cref="FontCollection.TryGetFallback(ReadOnlySpan{char}, double, FontStyle, string?, out Font?, out int)"/>.

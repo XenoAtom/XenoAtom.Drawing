@@ -89,7 +89,9 @@ public sealed class ShapedTextTests
         Assert.IsFalse(text.TryFindMissing(0, out _));
         text.CopyAdvances([]);
         text.CopyGlyphs(default, [], []);
-        text.CopyGlyphs(default, [], [], []);
+        text.CopyGlyphs(default, Array.Empty<double>(), [], []);
+        text.CopyGlyphs(default, Array.Empty<uint>(), [], []);
+        Assert.IsFalse(text.IsVertical);
         text.CopyClusters([]);
         Assert.AreEqual(default, text);
         Assert.AreEqual(default(ShapedText).GetHashCode(), text.GetHashCode());
@@ -195,7 +197,7 @@ public sealed class ShapedTextTests
         var shapedAgain = 0;
         foreach (var test in ShapingCase.All)
         {
-            Rune[] runes = [.. test.Text.EnumerateRunes(), new('1'), new(0x661), new(' '), new(0x1F1EB)];
+            Rune[] runes = [.. test.Text.EnumerateRunes(), new('1'), new(0x661), new(' '), new(0x1F1EB), new(0x300C), new(0x30FC)];
             for (var round = 0; round < 60; round++)
             {
                 var paragraph = round == 0 ? test.Paragraph : string.Concat(random.GetItems(runes, random.Next(2, 40)).Select(rune => rune.ToString()));
@@ -203,7 +205,11 @@ public sealed class ShapedTextTests
 
                 // Sometimes against the direction of the script, as numbers in an Arabic text and what stands behind U+202D.
                 var isRightToLeft = test.IsRightToLeft != (random.Next(3) == 0);
-                var options = new ShapingOptions { Direction = isRightToLeft ? TextDirection.RightToLeft : TextDirection.LeftToRight, Script = test.Script, Language = test.Language };
+                var options = new ShapingOptions
+                {
+                    Direction = isRightToLeft ? TextDirection.RightToLeft : TextDirection.LeftToRight, Script = test.Script, Language = test.Language,
+                    IsVertical = random.Next(4) == 0,
+                };
                 TextFeature[] features = random.Next(3) > 0 ? [] :
                 [
                     new(new FontFeature("liga", 0), RandomRange()), new(new FontFeature("kern", random.Next(2)), RandomRange()), new(new FontFeature("smcp", 1), RandomRange()),
@@ -248,6 +254,7 @@ public sealed class ShapedTextTests
                 Assert.AreEqual(expectedRun.Positions[i].X, actualRun.Positions[i].X, 1e-9, message);
                 Assert.AreEqual(expectedRun.Positions[i].Y, actualRun.Positions[i].Y, 1e-9, message);
             }
+            CollectionAssert.AreEqual(expectedRun.Rotations.ToArray(), actualRun.Rotations.ToArray(), message);
             var (expectedAdvances, actualAdvances) = (new double[expected.Range.Length], new double[expected.Range.Length]);
             expected.CopyAdvances(expectedAdvances);
             actual.CopyAdvances(actualAdvances);

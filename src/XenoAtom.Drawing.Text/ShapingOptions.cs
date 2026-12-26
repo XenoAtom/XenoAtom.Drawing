@@ -11,7 +11,10 @@ namespace XenoAtom.Drawing.Text;
 /// </remarks>
 public readonly record struct ShapingOptions
 {
-    /// <summary>Gets the direction. With <see cref="TextDirection.Auto"/>, it is the one of the first letter of the shaped text.</summary>
+    /// <summary>
+    /// Gets the direction. With <see cref="TextDirection.Auto"/>, it is the one of the first letter of the shaped text. For vertical text, that is always from
+    /// the left to the right, which is down, and <see cref="TextDirection.RightToLeft"/> goes up.
+    /// </summary>
     public TextDirection Direction { get; init; }
 
     /// <summary>
@@ -25,4 +28,17 @@ public readonly record struct ShapingOptions
     /// or longer than 63 characters is ignored.
     /// </summary>
     public string? Language { get; init; }
+
+    /// <summary>Gets whether the glyphs stand upright below each other, as Chinese and Japanese do in a vertical line.</summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="TextAnalysis.GetUprights"/> says which characters stand so. Text that lies on its side, such as English in a Japanese line, does not have this
+    /// option: draw it as it is, with a matrix that turns it.
+    /// </para>
+    /// <para>
+    /// A font has other glyphs for some characters in a vertical line. The ones that cannot stand upright, such as brackets, are turned if it has none.
+    /// Letters that join stand alone.
+    /// </para>
+    /// </remarks>
+    public bool IsVertical { get; init; }
 }

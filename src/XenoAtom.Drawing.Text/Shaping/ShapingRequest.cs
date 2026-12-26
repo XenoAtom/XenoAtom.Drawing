@@ -34,6 +34,9 @@ internal readonly ref struct ShapingRequest
 
     public required bool IsRightToLeft { get; init; }
 
+    /// <summary>Whether the glyphs stand below each other. From right to left is from bottom to top then.</summary>
+    public required bool IsVertical { get; init; }
+
     public required UnicodeScript Script { get; init; }
 
     /// <summary>The language, as a tag of BCP 47. It is empty when it is not known.</summary>
@@ -52,11 +55,12 @@ internal readonly ref struct ShapingRequest
     /// <param name="features">The features for the whole text.</param>
     /// <param name="partFeatures">The features for its parts.</param>
     /// <param name="isRightToLeft">Whether the text goes from right to left.</param>
+    /// <param name="isVertical">Whether the glyphs stand below each other.</param>
     /// <param name="script">The script.</param>
     /// <param name="language">The language, or an empty text.</param>
     public static ShapingRequest Create(
         ReadOnlySpan<char> paragraph, int start, int length, int before, int after, bool isParagraphStart, FontInstance instance, FontFeature[] features,
-        ReadOnlySpan<TextFeature> partFeatures, bool isRightToLeft, UnicodeScript script, string language)
+        ReadOnlySpan<TextFeature> partFeatures, bool isRightToLeft, bool isVertical, UnicodeScript script, string language)
     {
         var text = paragraph.Slice(start, length);
         var canJoin = TextShaper.CanJoin(script);
@@ -73,6 +77,7 @@ internal readonly ref struct ShapingRequest
             Features = features,
             PartFeatures = partFeatures,
             IsRightToLeft = isRightToLeft,
+            IsVertical = isVertical,
             Script = script,
             Language = language,
         };
@@ -82,7 +87,7 @@ internal readonly ref struct ShapingRequest
     {
         // The hash of a text is random for each process, so nobody can make many texts with the same one.
         var hash = HashCode.Combine(
-            string.GetHashCode(Text), Before, After, Instance, Script, (IsRightToLeft ? 1 : 0) | (IsParagraphStart ? 2 : 0), Language);
+            string.GetHashCode(Text), Before, After, Instance, Script, (IsRightToLeft ? 1 : 0) | (IsParagraphStart ? 2 : 0) | (IsVertical ? 4 : 0), Language);
         foreach (var feature in Features)
         {
             hash = HashCode.Combine(hash, feature);

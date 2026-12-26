@@ -12,9 +12,14 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// </summary>
 internal sealed class ShapedGlyphs
 {
+    private static readonly GlyphRotation s_quarterTurn = new(Math.PI / 2);
+
     private readonly ShapedGlyph[] _glyphs;
     private readonly long[] _advances;
     private readonly CharacterFlags[] _flags;
+
+    // Which glyphs are turned by 90 degrees, in a vertical text that has some
+    private readonly bool[]? _turned;
 
     // The request, for a part that is shaped again
     private readonly string _text;
@@ -26,8 +31,9 @@ internal sealed class ShapedGlyphs
     private readonly UnicodeScript _script;
     private readonly string _language;
 
-    public ShapedGlyphs(in ShapingRequest request, ShapedGlyph[] glyphs, long[] advances, CharacterFlags[] flags)
+    public ShapedGlyphs(in ShapingRequest request, ShapedGlyph[] glyphs, long[] advances, CharacterFlags[] flags, bool[]? turned = null)
     {
+        _turned = turned;
         _glyphs = glyphs;
         _advances = advances;
         _flags = flags;
@@ -41,6 +47,7 @@ internal sealed class ShapedGlyphs
         _language = request.Language;
         Instance = request.Instance;
         IsRightToLeft = request.IsRightToLeft;
+        IsVertical = request.IsVertical;
         foreach (var advance in advances)
         {
             Width += advance;
@@ -70,6 +77,9 @@ internal sealed class ShapedGlyphs
 
     public bool IsRightToLeft { get; }
 
+    /// <summary>Gets whether the glyphs stand below each other. What is said about left and right is above and below then.</summary>
+    public bool IsVertical { get; }
+
     /// <summary>Gets the length of the text in UTF-16 units.</summary>
     public int Length => _advances.Length;
 
@@ -92,7 +102,7 @@ internal sealed class ShapedGlyphs
     /// <summary>Gets about how many bytes the arrays take.</summary>
     public unsafe long Size =>
         2L * _text.Length + 2L * _language.Length + (long)sizeof(FontFeature) * _features.Length + (long)sizeof(TextFeature) * _partFeatures.Length
-        + (long)sizeof(ShapedGlyph) * _glyphs.Length + (sizeof(long) + 1L) * _advances.Length;
+        + (long)sizeof(ShapedGlyph) * _glyphs.Length + (sizeof(long) + 1L) * _advances.Length + (_turned?.Length ?? 0);
 
     /// <summary>Tests whether these are the glyphs for a request.</summary>
     public bool Matches(in ShapingRequest request) =>
@@ -100,6 +110,7 @@ internal sealed class ShapedGlyphs
         && _after == request.After
         && _isParagraphStart == request.IsParagraphStart
         && IsRightToLeft == request.IsRightToLeft
+        && IsVertical == request.IsVertical
         && Instance == request.Instance
         && _script == request.Script
         && request.Text.SequenceEqual(_text)
@@ -116,7 +127,16 @@ internal sealed class ShapedGlyphs
     /// <param name="partFeatures">The features of <see cref="PartFeatures"/> for the part, with places that count from its start.</param>
     public ShapingRequest CreateRequest(int start, int length, ReadOnlySpan<TextFeature> partFeatures) =>
         ShapingRequest.Create(
-            _text, start, length, _before, _after, _isParagraphStart && start == 0, Instance, _features, partFeatures, IsRightToLeft, _script, _language);
+            _text, start, length, _before, _after, _isParagraphStart && start == 0, Instance, _features, partFeatures, IsRightToLeft, IsVertical, _script,
+            _language);
+
+    /// <summary>Gets the same text with some glyphs that are turned.</summary>
+    /// <param name="request">The request of this text.</param>
+    /// <param name="glyphs">All glyphs.</param>
+    /// <param name="advances">The advances.</param>
+    /// <param name="turned">Which glyphs are turned by 90 degrees.</param>
+    public ShapedGlyphs WithTurnedGlyphs(in ShapingRequest request, ShapedGlyph[] glyphs, long[] advances, bool[] turned) =>
+        new(request, glyphs, advances, _flags, turned);
 
     /// <summary>Gets the features for parts of the text.</summary>
     public ReadOnlySpan<TextFeature> PartFeatures => _partFeatures;
@@ -207,7 +227,9 @@ internal sealed class ShapedGlyphs
             {
                 ref readonly var glyph = ref glyphs[i];
                 ids[i] = glyph.Id;
-                places[i] = new PointF64(origin.X + (x + glyph.OffsetX * scale), origin.Y + glyph.OffsetY * scale);
+                places[i] = IsVertical
+                    ? new PointF64(origin.X + glyph.OffsetX * scale, origin.Y + (x + glyph.OffsetY * scale))
+                    : new PointF64(origin.X + (x + glyph.OffsetX * scale), origin.Y + glyph.OffsetY * scale);
                 x += glyph.Advance * scale;
             }
         }
@@ -231,6 +253,43 @@ internal sealed class ShapedGlyphs
         return x;
     }
 
+    /// <summary>The same for a vertical text.</summary>
+    /// <inheritdoc cref="CopyGlyphs(ReadOnlySpan{ShapedGlyph}, double, PointF64, Span{uint}, Span{PointF64})"/>
+    public static void CopyVerticalGlyphs(ReadOnlySpan<ShapedGlyph> glyphs, double scale, PointF64 origin, Span<uint> ids, Span<PointF64> places)
+    {
+        ids = ids[..glyphs.Length];
+        places = places[..glyphs.Length];
+        var y = 0L;
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            ref readonly var glyph = ref glyphs[i];
+            ids[i] = glyph.Id;
+            places[i] = new PointF64(origin.X + glyph.OffsetX * scale, origin.Y + (y + glyph.OffsetY) * scale);
+            y += glyph.Advance;
+        }
+    }
+
+    /// <summary>Gets how the glyphs of a piece of the text are turned.</summary>
+    /// <param name="start">The start of the piece.</param>
+    /// <param name="end">Its end.</param>
+    /// <param name="rotations">Receives the rotation of each glyph.</param>
+    public void CopyRotations(int start, int end, Span<GlyphRotation> rotations)
+    {
+        var (first, count) = FindGlyphs(start, end);
+        rotations = rotations[..count];
+        rotations.Clear();
+        if (_turned is not null)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                if (_turned[first + i])
+                {
+                    rotations[i] = s_quarterTurn;
+                }
+            }
+        }
+    }
+
     /// <summary>Gets the part of the text that each glyph shows.</summary>
     /// <param name="glyphs">Some of the glyphs.</param>
     /// <param name="offset">What is added to the places of the text.</param>
@@ -251,7 +310,7 @@ internal sealed class ShapedGlyphs
     }
 
     /// <summary>Finds the end of the text whose glyphs start at a place: the place where those of the next text start.</summary>
-    private int GetClusterEnd(int start)
+    public int GetClusterEnd(int start)
     {
         do
         {

@@ -133,7 +133,7 @@ public sealed unsafe class TextShaper : IDisposable
         var text = paragraph[range.Start..range.End];
         var isRightToLeft = options.Direction switch
         {
-            TextDirection.Auto => TextAnalysis.GetDirection(text) == TextDirection.RightToLeft,
+            TextDirection.Auto => !options.IsVertical && TextAnalysis.GetDirection(text) == TextDirection.RightToLeft,
             TextDirection.LeftToRight => false,
             TextDirection.RightToLeft => true,
             _ => throw new ArgumentOutOfRangeException(nameof(options), "The direction is not a valid value."),
@@ -143,7 +143,8 @@ public sealed unsafe class TextShaper : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(options), "The script is not a valid value.");
         }
-        return new ShapedText(ShapeGlyphs(paragraph, range.Start, range.Length, font, isRightToLeft, script, options.Language, features), font, range.Start, range);
+        var glyphs = ShapeGlyphs(paragraph, range.Start, range.Length, font, isRightToLeft, options.IsVertical, script, options.Language, features);
+        return new ShapedText(glyphs, font, range.Start, range);
     }
 
     /// <summary>Gets a part of a text as it looks when a line starts and ends there.</summary>
@@ -177,10 +178,11 @@ public sealed unsafe class TextShaper : IDisposable
 
     /// <summary>Finds the glyphs of a piece of a paragraph, without its place in it.</summary>
     internal ShapedGlyphs ShapeGlyphs(ReadOnlySpan<char> paragraph, int start, int length, Font font, bool isRightToLeft, UnicodeScript script, string? language) =>
-        ShapeGlyphs(paragraph, start, length, font, isRightToLeft, script, language, []);
+        ShapeGlyphs(paragraph, start, length, font, isRightToLeft, isVertical: false, script, language, []);
 
     private ShapedGlyphs ShapeGlyphs(
-        ReadOnlySpan<char> paragraph, int start, int length, Font font, bool isRightToLeft, UnicodeScript script, string? language, ReadOnlySpan<TextFeature> features)
+        ReadOnlySpan<char> paragraph, int start, int length, Font font, bool isRightToLeft, bool isVertical, UnicodeScript script, string? language,
+        ReadOnlySpan<TextFeature> features)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)start, (uint)paragraph.Length, nameof(start));
@@ -196,6 +198,7 @@ public sealed unsafe class TextShaper : IDisposable
             font.FeatureArray,
             ClipFeatures(features, start, length),
             isRightToLeft,
+            isVertical,
             script,
             language is { Length: <= MaximumLanguageLength } ? language : ""));
     }
@@ -225,24 +228,25 @@ public sealed unsafe class TextShaper : IDisposable
     /// <summary>Gets the features for a piece of a text, with places that count from its start. The result is valid until the next call.</summary>
     private ReadOnlySpan<TextFeature> ClipFeatures(ReadOnlySpan<TextFeature> features, int start, int length)
     {
-        if (features.IsEmpty)
-        {
-            return [];
-        }
         if (_partFeatures.Length < features.Length)
         {
             _partFeatures = new TextFeature[Math.Max(features.Length, 2 * _partFeatures.Length)];
         }
+        return ClipFeatures(features, start, length, _partFeatures);
+    }
+
+    private static ReadOnlySpan<TextFeature> ClipFeatures(ReadOnlySpan<TextFeature> features, int start, int length, TextFeature[] result)
+    {
         var count = 0;
         foreach (ref readonly var feature in features)
         {
             var range = new TextRange(Math.Clamp(feature.Range.Start, start, start + length) - start, Math.Clamp(feature.Range.End, start, start + length) - start);
             if (range.Length > 0)
             {
-                _partFeatures[count++] = new TextFeature(feature.Feature, range);
+                result[count++] = new TextFeature(feature.Feature, range);
             }
         }
-        return _partFeatures.AsSpan(0, count);
+        return result.AsSpan(0, count);
     }
 
     /// <summary>Finds the first script in a text that is not only for signs and marks.</summary>
@@ -276,7 +280,7 @@ public sealed unsafe class TextShaper : IDisposable
         var direction = GetDirection(request);
         var script = hb_script_from_iso15924_tag(UnicodeData.GetScriptTag(request.Script));
         var scriptDirection = hb_script_get_horizontal_direction(script);
-        var isReversed = scriptDirection != direction && scriptDirection != hb_direction_t.HB_DIRECTION_INVALID;
+        var isReversed = request.IsVertical ? request.IsRightToLeft : scriptDirection != direction && scriptDirection != hb_direction_t.HB_DIRECTION_INVALID;
         AddText(request, isReversed);
         if (hb_buffer_get_length(buffer) == 0 || hb_buffer_allocation_successful(buffer) == 0)
         {
@@ -311,13 +315,89 @@ public sealed unsafe class TextShaper : IDisposable
         }
         GC.KeepAlive(this);
         GC.KeepAlive(request.Instance);
-        return result;
+        return request.IsVertical ? TurnGlyphs(request, result) : result;
+    }
+
+    /// <summary>
+    /// Turns the glyphs of the characters that cannot stand upright, such as a bracket or a long vowel mark, if the font has no other glyph for vertical text.
+    /// </summary>
+    private ShapedGlyphs TurnGlyphs(in ShapingRequest request, ShapedGlyphs upright)
+    {
+        ShapedGlyph[]? glyphs = null;
+        long[] advances = [];
+        bool[] turned = [];
+        for (int start = 0, end; start < request.Length; start = end)
+        {
+            end = upright.GetClusterEnd(start);
+            if (!HasTurnedCharacter(request.Text[start..end]))
+            {
+                continue;
+            }
+
+            // The font has a glyph for vertical text if the one for horizontal text is another one.
+            var features = request.PartFeatures.IsEmpty ? [] : ClipFeatures(request.PartFeatures, start, end - start, new TextFeature[request.PartFeatures.Length]);
+            var sideways = GetGlyphs(ShapingRequest.Create(
+                request.Text, start, end - start, before: 0, after: 0, isParagraphStart: false, request.Instance, request.Features, features, request.IsRightToLeft,
+                isVertical: false, request.Script, request.Language));
+            var (first, count) = upright.FindGlyphs(start, end);
+            if (sideways.HasMissingGlyphs || !HasSameGlyphs(sideways.Glyphs, upright.Glyphs.Slice(first, count)))
+            {
+                continue;
+            }
+
+            if (glyphs is null)
+            {
+                glyphs = upright.Glyphs.ToArray();
+                advances = upright.Advances.ToArray();
+                turned = new bool[glyphs.Length];
+            }
+
+            // As text that lies on its side: the top of the glyph is on the right, and the middle between the ascent and the descent is in the middle of the line.
+            ref readonly var metrics = ref request.Instance.UnitMetrics;
+            var baseline = (int)Math.Round((metrics.Descent - metrics.Ascent) / 2 * request.Instance.PartsPerEm);
+            for (var i = 0; i < count; i++)
+            {
+                ref readonly var glyph = ref sideways.Glyphs[i];
+                glyphs[first + i] = new ShapedGlyph(glyph.Id, start, glyph.Advance, baseline - glyph.OffsetY, glyph.OffsetX);
+                turned[first + i] = true;
+            }
+            sideways.Advances.CopyTo(advances.AsSpan(start));
+        }
+        return glyphs is null ? upright : upright.WithTurnedGlyphs(request, glyphs, advances, turned);
+
+        static bool HasTurnedCharacter(ReadOnlySpan<char> text)
+        {
+            foreach (var rune in text.EnumerateRunes())
+            {
+                if (UnicodeData.GetProperties(rune.Value).VerticalOrientation == VerticalOrientation.Tr)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool HasSameGlyphs(ReadOnlySpan<ShapedGlyph> glyphs, ReadOnlySpan<ShapedGlyph> others)
+        {
+            if (glyphs.Length != others.Length)
+            {
+                return false;
+            }
+            for (var i = 0; i < glyphs.Length; i++)
+            {
+                if (glyphs[i].Id != others[i].Id)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>Gives the text to HarfBuzz, with the characters that it joins.</summary>
     /// <param name="request">The request.</param>
     /// <param name="isReversed">
-    /// Whether the text has not the direction of its script. HarfBuzz turns such a text around before it joins the letters, but not what
+    /// Whether the text has not the direction of its script, or goes up. HarfBuzz turns such a text around before it joins the letters, but not what
     /// stands around it, so that has to change sides here.
     /// </param>
     private void AddText(in ShapingRequest request, bool isReversed)
@@ -370,8 +450,9 @@ public sealed unsafe class TextShaper : IDisposable
 
             // A damaged font can give the number of a glyph that it does not have.
             var id = info.codepoint < glyphCount ? info.codepoint : 0;
-            glyphs[i] = new ShapedGlyph(id, cluster, position.x_advance, position.x_offset, -position.y_offset);
-            advances[cluster] += position.x_advance;
+            var advance = request.IsVertical ? -position.y_advance : position.x_advance;
+            glyphs[i] = new ShapedGlyph(id, cluster, advance, position.x_offset, -position.y_offset);
+            advances[cluster] += advance;
 
             ref var flag = ref flags[cluster];
             clusterCount += flag == CharacterFlags.None ? 1 : 0;
@@ -628,7 +709,8 @@ public sealed unsafe class TextShaper : IDisposable
             var advance = request.Instance.PartsPerEm / 2;
             advances[place] = advance;
             flags[place] = CharacterFlags.ClusterStart;
-            glyphs[request.IsRightToLeft ? glyphCount - 1 - i : i] = new ShapedGlyph(0, place, advance, 0, 0);
+            glyphs[request.IsRightToLeft ? glyphCount - 1 - i : i] =
+                request.IsVertical ? new ShapedGlyph(0, place, advance, -advance / 2, advance) : new ShapedGlyph(0, place, advance, 0, 0);
             Rune.DecodeFromUtf16(request.Text[place..], out _, out var length);
             place += length;
         }
@@ -642,7 +724,8 @@ public sealed unsafe class TextShaper : IDisposable
     }
 
     private static hb_direction_t GetDirection(in ShapingRequest request) =>
-        request.IsRightToLeft ? hb_direction_t.HB_DIRECTION_RTL : hb_direction_t.HB_DIRECTION_LTR;
+        request.IsVertical ? (request.IsRightToLeft ? hb_direction_t.HB_DIRECTION_BTT : hb_direction_t.HB_DIRECTION_TTB)
+            : request.IsRightToLeft ? hb_direction_t.HB_DIRECTION_RTL : hb_direction_t.HB_DIRECTION_LTR;
 
     private hb_language_t GetLanguage(string language)
     {

@@ -17,6 +17,10 @@ namespace XenoAtom.Drawing.Text;
 /// both directions of the text.
 /// </para>
 /// <para>
+/// In a vertical text (<see cref="IsVertical"/>), all lengths along the line go down, the glyphs go from top to bottom, and what is said about the left end is
+/// about the upper one.
+/// </para>
+/// <para>
 /// A value never changes, and several threads can use it. It stays valid when its shaper is cleared or disposed. Nothing here allocates, except
 /// <see cref="CreateRun(PointF64)"/> and <see cref="CreateRun(PointF64, ReadOnlySpan{double})"/>.
 /// </para>
@@ -49,6 +53,9 @@ public readonly struct ShapedText : IEquatable<ShapedText>
 
     /// <summary>Gets whether the text goes from right to left.</summary>
     public bool IsRightToLeft => _glyphs is { IsRightToLeft: true };
+
+    /// <summary>Gets whether the glyphs stand upright below each other: see <see cref="ShapingOptions.IsVertical"/>.</summary>
+    public bool IsVertical => _glyphs is { IsVertical: true };
 
     /// <summary>Gets whether the font does not have a part of the text. <see cref="TryFindMissing"/> says which one.</summary>
     public bool HasMissingGlyphs => _glyphs is { HasMissingGlyphs: true } && TryFindMissing(_range.Start, out _);
@@ -201,12 +208,16 @@ public readonly struct ShapedText : IEquatable<ShapedText>
     }
 
     /// <summary>Creates a run of all glyphs, to draw it.</summary>
-    /// <param name="origin">The left end of the text on the baseline, in both directions of the text.</param>
+    /// <param name="origin">
+    /// The left end of the text on the baseline, in both directions of the text. For a vertical text, it is the upper end in the middle of the line.
+    /// </param>
     /// <exception cref="InvalidOperationException">This is <c>default</c>, which has no font.</exception>
     public GlyphRun CreateRun(PointF64 origin) => CreateRun(origin, default, hasAdvances: false);
 
     /// <summary>Creates a run of all glyphs with another space for each character, such as for letter spacing or a justified line.</summary>
-    /// <param name="origin">The left end of the text on the baseline, in both directions of the text.</param>
+    /// <param name="origin">
+    /// The left end of the text on the baseline, in both directions of the text. For a vertical text, it is the upper end in the middle of the line.
+    /// </param>
     /// <param name="advances">
     /// The values of <see cref="CopyAdvances"/> with what is added to them. The space that is added to a character is after it: on its left side in a
     /// text from right to left.
@@ -220,12 +231,38 @@ public readonly struct ShapedText : IEquatable<ShapedText>
     /// <param name="glyphs">Receives the number of each glyph, <see cref="GlyphCount"/> values.</param>
     /// <param name="positions">Receives the place of each glyph.</param>
     /// <exception cref="ArgumentException"><paramref name="glyphs"/> or <paramref name="positions"/> is too short.</exception>
+    /// <exception cref="InvalidOperationException">The text is vertical, so its glyphs can be turned. The other method gives their rotations.</exception>
     public void CopyGlyphs(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions)
+    {
+        CheckHorizontal();
+        CopyPlaces(origin, glyphs, positions);
+    }
+
+    /// <summary>Gets what <see cref="CreateRun(PointF64)"/> has, without a run. This is for a text that can be vertical.</summary>
+    /// <param name="origin">The left end of the text on the baseline, or the upper end in the middle of a vertical line.</param>
+    /// <param name="glyphs">Receives the number of each glyph, <see cref="GlyphCount"/> values.</param>
+    /// <param name="positions">Receives the place of each glyph.</param>
+    /// <param name="rotations">Receives how each glyph is turned. In a horizontal text, none is.</param>
+    /// <exception cref="ArgumentException"><paramref name="glyphs"/>, <paramref name="positions"/> or <paramref name="rotations"/> is too short.</exception>
+    public void CopyGlyphs(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions, Span<GlyphRotation> rotations)
+    {
+        CopyPlaces(origin, glyphs, positions);
+        CopyRotations(rotations);
+    }
+
+    private void CopyPlaces(PointF64 origin, Span<uint> glyphs, Span<PointF64> positions)
     {
         var source = Glyphs;
         CheckLength(glyphs.Length, source.Length, nameof(glyphs));
         CheckLength(positions.Length, source.Length, nameof(positions));
-        ShapedGlyphs.CopyGlyphs(source, Scale, origin, glyphs, positions);
+        if (IsVertical)
+        {
+            ShapedGlyphs.CopyVerticalGlyphs(source, Scale, origin, glyphs, positions);
+        }
+        else
+        {
+            ShapedGlyphs.CopyGlyphs(source, Scale, origin, glyphs, positions);
+        }
     }
 
     /// <summary>Gets what <see cref="CreateRun(PointF64, ReadOnlySpan{double})"/> has, without a run. This is for a text that changes in each frame.</summary>
@@ -237,7 +274,32 @@ public readonly struct ShapedText : IEquatable<ShapedText>
     /// <paramref name="advances"/> has not one value for each UTF-16 unit of the text, or <paramref name="glyphs"/> or <paramref name="positions"/> is too
     /// short.
     /// </exception>
+    /// <exception cref="InvalidOperationException">The text is vertical, so its glyphs can be turned. The other method gives their rotations.</exception>
     public void CopyGlyphs(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions)
+    {
+        CheckHorizontal();
+        CopyPlaces(origin, advances, glyphs, positions);
+    }
+
+    /// <summary>
+    /// Gets what <see cref="CreateRun(PointF64, ReadOnlySpan{double})"/> has, without a run. This is for a text that can be vertical.
+    /// </summary>
+    /// <param name="origin">The left end of the text on the baseline, or the upper end in the middle of a vertical line.</param>
+    /// <param name="advances">The values of <see cref="CopyAdvances"/> with what is added to them.</param>
+    /// <param name="glyphs">Receives the number of each glyph, <see cref="GlyphCount"/> values.</param>
+    /// <param name="positions">Receives the place of each glyph.</param>
+    /// <param name="rotations">Receives how each glyph is turned. In a horizontal text, none is.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="advances"/> has not one value for each UTF-16 unit of the text, or <paramref name="glyphs"/>, <paramref name="positions"/> or
+    /// <paramref name="rotations"/> is too short.
+    /// </exception>
+    public void CopyGlyphs(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions, Span<GlyphRotation> rotations)
+    {
+        CopyPlaces(origin, advances, glyphs, positions);
+        CopyRotations(rotations);
+    }
+
+    private void CopyPlaces(PointF64 origin, ReadOnlySpan<double> advances, Span<uint> glyphs, Span<PointF64> positions)
     {
         if (advances.Length != _range.Length)
         {
@@ -247,6 +309,12 @@ public readonly struct ShapedText : IEquatable<ShapedText>
         CheckLength(glyphs.Length, source.Length, nameof(glyphs));
         CheckLength(positions.Length, source.Length, nameof(positions));
         _glyphs?.CopyGlyphs(_range.Start - _origin, source, Scale, origin, advances, glyphs, positions);
+    }
+
+    private void CopyRotations(Span<GlyphRotation> rotations)
+    {
+        CheckLength(rotations.Length, GlyphCount, nameof(rotations));
+        _glyphs?.CopyRotations(_range.Start - _origin, _range.End - _origin, rotations);
     }
 
     /// <summary>Gets the part of the paragraph that each glyph shows, for a <see cref="GlyphRun"/> that keeps its text.</summary>
@@ -305,6 +373,15 @@ public readonly struct ShapedText : IEquatable<ShapedText>
         }
     }
 
+    // Also if no glyph is turned: with another font, one would be.
+    private void CheckHorizontal()
+    {
+        if (IsVertical)
+        {
+            throw new InvalidOperationException("The text is vertical, so its glyphs can be turned. Call the method that gives their rotations too.");
+        }
+    }
+
     private static void CheckLength(int length, int needed, string name)
     {
         if (length < needed)
@@ -323,13 +400,18 @@ public readonly struct ShapedText : IEquatable<ShapedText>
         {
             if (hasAdvances)
             {
-                CopyGlyphs(origin, advances, glyphs, positions);
+                CopyPlaces(origin, advances, glyphs, positions);
             }
             else
             {
-                CopyGlyphs(origin, glyphs, positions);
+                CopyPlaces(origin, glyphs, positions);
             }
-            return new GlyphRun(font.Instance, font.Size, glyphs.AsSpan(0, count), positions.AsSpan(0, count));
+            var rotations = IsVertical ? new GlyphRotation[count] : [];
+            if (IsVertical)
+            {
+                CopyRotations(rotations);
+            }
+            return new GlyphRun(font.Instance, font.Size, glyphs.AsSpan(0, count), positions.AsSpan(0, count), rotations) { IsVertical = IsVertical };
         }
         finally
         {
