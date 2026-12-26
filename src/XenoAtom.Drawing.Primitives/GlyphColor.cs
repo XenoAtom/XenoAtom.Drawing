@@ -15,7 +15,7 @@ public readonly struct GlyphColor : IEquatable<GlyphColor>
     /// <param name="color">The color.</param>
     public GlyphColor(Color color) => _color = color;
 
-    private GlyphColor(float alpha)
+    private GlyphColor(double alpha)
     {
         _color = Colors.Black.WithAlpha(alpha);
         IsTextColor = true;
@@ -23,7 +23,7 @@ public readonly struct GlyphColor : IEquatable<GlyphColor>
 
     /// <summary>Creates the color of the text.</summary>
     /// <param name="alpha">What to multiply its alpha with, from 0 to 1.</param>
-    public static GlyphColor FromText(float alpha) => new(alpha);
+    public static GlyphColor FromText(double alpha) => new(alpha);
 
     /// <summary>
     /// Gets whether this is the color of the text. It is always one color: if a gradient paints the text, the one of its first stop, and if an

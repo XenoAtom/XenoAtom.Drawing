@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>The space in which <see cref="Color.Lerp(Color, Color, float, ColorInterpolation)"/> goes from one color to another.</summary>
+/// <summary>The space in which <see cref="Color.Lerp(Color, Color, double, ColorInterpolation)"/> goes from one color to another.</summary>
 public enum ColorInterpolation
 {
     /// <summary>Linear light: the mix of two lights, and what blending does. The dark colors take little of the way.</summary>

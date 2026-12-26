@@ -64,9 +64,9 @@ using (recorder.Clip(new RectF64(0, 40, 300, 600)))
 ```csharp
 using (recorder.ClipOut(card))
 {
-    recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.2f), Blur = 12 });
+    recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.2), Blur = 12 });
 }
-recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
+recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 ```
 
 - Clips can be in each other, and then all of them count. A clip can have a matrix too, and a path has a `FillRule`.

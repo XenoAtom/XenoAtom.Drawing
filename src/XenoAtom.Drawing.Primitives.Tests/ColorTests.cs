@@ -507,6 +507,29 @@ public sealed class ColorTests
     }
 
     [TestMethod]
+    public void Numbers_AreRoundedToFloat()
+    {
+        // 0.1 and 0.7 are other numbers as float and as double.
+        Assert.AreEqual(new Vector4(0.1f, 0.3f, 0.6f, 0.7f), Color.FromLinear(0.1, 0.3, 0.6, 0.7).ToLinear());
+        Assert.AreEqual(new Vector4(0.1f, 0.3f, 0.6f, 1), Color.FromLinear(0.1, 0.3, 0.6).ToLinear());
+        Assert.AreEqual(Color.FromLinear(1, 0, 0, 0.7f), Colors.Red.WithAlpha(0.7));
+        Assert.AreEqual(0.7f, GlyphColor.FromText(0.7).Alpha);
+        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        {
+            Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.7f, interpolation), Color.Lerp(Colors.Red, Colors.Blue, 0.7, interpolation));
+        }
+
+        // The other spaces are computed with double, and only the result is rounded.
+        AreEqual(ColorSpaces.FromDisplayP3(0.1, 0.3, 0.6), Color.FromDisplayP3(0.1, 0.3, 0.6, 0.7));
+        AreEqual(ColorSpaces.FromRec2020(0.1, 0.3, 0.6), Color.FromRec2020(0.1, 0.3, 0.6, 0.7));
+        AreEqual(ColorSpaces.FromHsl(210.1, 0.3, 0.6), Color.FromHsl(210.1, 0.3, 0.6, 0.7));
+        AreEqual(ColorSpaces.FromOklab(0.6, 0.1, -0.1), Color.FromOklab(0.6, 0.1, -0.1, 0.7));
+
+        static void AreEqual((double R, double G, double B) expected, Color actual)
+            => Assert.AreEqual(new Vector4((float)expected.R, (float)expected.G, (float)expected.B, 0.7f), actual.ToLinear());
+    }
+
+    [TestMethod]
     public void Numbers_StayWhereTheyAre()
     {
         var color = Color.FromLinear(1, 2, 3, 4);

@@ -77,7 +77,8 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 
 ### Numbers
 
-- Everything a caller sees is `double`: layout, matrices, points of a path. The renderer converts once to `float`, in a batch, after the matrix.
+- What a caller gives is `double`: layout, matrices, points of a path, and also alphas, opacities and amounts, so that `0.5` compiles everywhere. The renderer converts coordinates once to `float`, in a batch, after the matrix.
+- `float` is what a `Color` and a `ColorMatrix` store and give back, what a `Vector4` has, and what has `F32` in its name.
 - `Color` is four `float` in linear light with the primaries of sRGB, not premultiplied. Values outside of 0 to 1 are the colors of wider gamuts. Other color spaces are converted when a color is made, so there is no color space to carry around. A target with 16-bit floats keeps values outside of 0 to 1, negative ones too, until the last conversion. A normalized target cannot: there, each color is clipped to sRGB before it is blended.
 - Left and top edges belong to a rectangle, right and bottom edges do not.
 

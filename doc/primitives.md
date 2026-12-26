@@ -11,7 +11,7 @@ var zoom = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(100, 0);
 Rect32 pixels = zoom.TransformBounds(card).RoundOut();
 
 Color accent = Color.Parse("#336699");
-Color hover = Color.Lerp(accent, Colors.White, 0.2f);
+Color hover = Color.Lerp(accent, Colors.White, 0.2);
 ColorRgba8 stored = (ColorRgba8)hover;
 ```
 

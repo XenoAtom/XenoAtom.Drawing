@@ -51,7 +51,7 @@ public static class CallingConventionCallers
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     [StackLimit("System V passes a struct with vectors in memory", UnixX64 = 2)]
-    public static Color Color(Color from, Color to, float amount) => Drawing.Color.Lerp(from, to, amount);
+    public static Color Color(Color from, Color to, double amount) => Drawing.Color.Lerp(from, to, amount);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static ColorRgba8 ColorRgba8(ColorRgba8 color, byte alpha) => color.WithAlpha(alpha);

@@ -7,10 +7,10 @@ internal sealed class ShadowsPage : Page
 {
     private static readonly Shadow[] s_shadows =
     [
-        new() { Color = Colors.Black.WithAlpha(0.35f), Offset = new SizeF64(0, 2), Blur = 4 },
-        new() { Color = Colors.Black.WithAlpha(0.35f), Offset = new SizeF64(0, 8), Blur = 24 },
-        new() { Color = Colors.Black.WithAlpha(0.45f), Offset = new SizeF64(10, 10) },
-        new() { Color = Colors.MediumSlateBlue.WithAlpha(0.45f), Spread = 8 },
+        new() { Color = Colors.Black.WithAlpha(0.35), Offset = new SizeF64(0, 2), Blur = 4 },
+        new() { Color = Colors.Black.WithAlpha(0.35), Offset = new SizeF64(0, 8), Blur = 24 },
+        new() { Color = Colors.Black.WithAlpha(0.45), Offset = new SizeF64(10, 10) },
+        new() { Color = Colors.MediumSlateBlue.WithAlpha(0.45), Spread = 8 },
     ];
 
     private readonly LinearGradient _button = new(new(0, 292), new(0, 344), Colors.MediumSlateBlue, Colors.SlateBlue);
@@ -33,13 +33,13 @@ internal sealed class ShadowsPage : Page
 
         // A button that shines on what is below it
         var button = new RoundedRectF64(new RectF64(60, 292, 210, 344), 26);
-        recorder.DrawShadow(button, new Shadow { Color = Colors.MediumSlateBlue.WithAlpha(0.7f), Offset = new SizeF64(0, 10), Blur = 26, Spread = -4 });
+        recorder.DrawShadow(button, new Shadow { Color = Colors.MediumSlateBlue.WithAlpha(0.7), Offset = new SizeF64(0, 10), Blur = 26, Spread = -4 });
         recorder.FillRoundedRect(button, _button);
 
         // A field that is pressed in: the shadow comes after the shape
         var field = new RoundedRectF64(new RectF64(250, 292, 390, 344), 12);
         recorder.FillRoundedRect(field, Colors.White);
-        recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.35f), Offset = new SizeF64(0, 3), Blur = 8, IsInner = true });
+        recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.35), Offset = new SizeF64(0, 3), Blur = 8, IsInner = true });
 
         // The same material as the ground
         var soft = new RoundedRectF64(new RectF64(446, 266, 550, 370), 26);
@@ -48,8 +48,8 @@ internal sealed class ShadowsPage : Page
         recorder.FillRoundedRect(soft, Color.Parse("#e9ecf5"));
 
         var sheet = new RoundedRectF64(new RectF64(622, 266, 750, 370), 14);
-        recorder.DrawShadow(sheet, new Shadow { Color = Colors.Black.WithAlpha(0.16f), Offset = new SizeF64(0, 18), Blur = 36 });
-        recorder.DrawShadow(sheet, new Shadow { Color = Colors.Black.WithAlpha(0.22f), Offset = new SizeF64(0, 2), Blur = 5 });
+        recorder.DrawShadow(sheet, new Shadow { Color = Colors.Black.WithAlpha(0.16), Offset = new SizeF64(0, 18), Blur = 36 });
+        recorder.DrawShadow(sheet, new Shadow { Color = Colors.Black.WithAlpha(0.22), Offset = new SizeF64(0, 2), Blur = 5 });
         recorder.FillRoundedRect(sheet, Colors.White);
     }
 }

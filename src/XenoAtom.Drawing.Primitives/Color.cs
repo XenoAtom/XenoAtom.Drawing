@@ -18,7 +18,7 @@ namespace XenoAtom.Drawing;
 /// of sRGB: <see cref="FromSrgb(byte, byte, byte)"/> and <see cref="Parse(string)"/> take those. Blending and gradients are right in linear light.
 /// </para>
 /// <para>
-/// Red, green and blue are the primaries of sRGB. Colors of a wider gamut, as from <see cref="FromDisplayP3(float, float, float)"/>, have
+/// Red, green and blue are the primaries of sRGB. Colors of a wider gamut, as from <see cref="FromDisplayP3(double, double, double)"/>, have
 /// numbers below 0 or above 1. Nothing clips them before they are converted to <see cref="ColorRgba8"/>.
 /// </para>
 /// <para>
@@ -75,7 +75,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="g">The linear light of green.</param>
     /// <param name="b">The linear light of blue.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Color FromLinear(float r, float g, float b) => new(Vector128.Create(r, g, b, 1));
+    public static Color FromLinear(double r, double g, double b) => new(Vector128.Create((float)r, (float)g, (float)b, 1));
 
     /// <summary>Creates a color from linear light. The numbers of <c>#rrggbbaa</c> belong into <see cref="FromSrgb(byte, byte, byte, byte)"/>.</summary>
     /// <param name="r">The linear light of red, not multiplied by the alpha.</param>
@@ -83,7 +83,11 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="b">The linear light of blue, not multiplied by the alpha.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Color FromLinear(float r, float g, float b, float alpha) => new(Vector128.Create(r, g, b, alpha));
+    public static Color FromLinear(double r, double g, double b, double alpha) => new(Vector128.Create((float)r, (float)g, (float)b, (float)alpha));
+
+    // The named colors use this one. With numbers of double, the JIT without tiers finds their properties too large to inline them.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Color FromLinearF32(float r, float g, float b) => new(Vector128.Create(r, g, b, 1));
 
     /// <summary>Creates a color from linear light in a vector.</summary>
     /// <param name="value">Red, green, blue and alpha. The light is not multiplied by the alpha: <see cref="FromPremultiplied"/> takes such a vector.</param>
@@ -151,20 +155,20 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="r">Red, from 0 to 1.</param>
     /// <param name="g">Green, from 0 to 1.</param>
     /// <param name="b">Blue, from 0 to 1.</param>
-    public static Color FromDisplayP3(float r, float g, float b) => FromDisplayP3(r, g, b, 1);
+    public static Color FromDisplayP3(double r, double g, double b) => FromDisplayP3(r, g, b, 1);
 
     /// <summary>Creates a color from the encoded numbers of Display P3, the gamut of many screens.</summary>
     /// <param name="r">Red, from 0 to 1.</param>
     /// <param name="g">Green, from 0 to 1.</param>
     /// <param name="b">Blue, from 0 to 1.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromDisplayP3(float r, float g, float b, float alpha) => FromValues(ColorSpaces.FromDisplayP3(r, g, b), alpha);
+    public static Color FromDisplayP3(double r, double g, double b, double alpha) => FromValues(ColorSpaces.FromDisplayP3(r, g, b), alpha);
 
     /// <summary>Creates an opaque color from the encoded numbers of Rec. 2020, the gamut of television with a high dynamic range.</summary>
     /// <param name="r">Red, from 0 to 1.</param>
     /// <param name="g">Green, from 0 to 1.</param>
     /// <param name="b">Blue, from 0 to 1.</param>
-    public static Color FromRec2020(float r, float g, float b) => FromRec2020(r, g, b, 1);
+    public static Color FromRec2020(double r, double g, double b) => FromRec2020(r, g, b, 1);
 
     /// <summary>Creates a color from the encoded numbers of Rec. 2020, the gamut of television with a high dynamic range.</summary>
     /// <param name="r">Red, from 0 to 1.</param>
@@ -172,46 +176,46 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="b">Blue, from 0 to 1.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
     /// <remarks>The curve is the power 2.4 of a reference display, as in CSS, and not the one of a camera.</remarks>
-    public static Color FromRec2020(float r, float g, float b, float alpha) => FromValues(ColorSpaces.FromRec2020(r, g, b), alpha);
+    public static Color FromRec2020(double r, double g, double b, double alpha) => FromValues(ColorSpaces.FromRec2020(r, g, b), alpha);
 
     /// <summary>Creates an opaque color of sRGB from a hue, a saturation and a lightness.</summary>
     /// <param name="hueDegrees">The hue in degrees: 0 is red, 120 is green, 240 is blue. Every angle is valid.</param>
     /// <param name="saturation">The saturation: 0 is gray, 1 is the strongest color.</param>
     /// <param name="lightness">The lightness: 0 is black, 0.5 has the strongest colors, 1 is white.</param>
-    public static Color FromHsl(float hueDegrees, float saturation, float lightness) => FromHsl(hueDegrees, saturation, lightness, 1);
+    public static Color FromHsl(double hueDegrees, double saturation, double lightness) => FromHsl(hueDegrees, saturation, lightness, 1);
 
     /// <summary>Creates a color of sRGB from a hue, a saturation and a lightness.</summary>
     /// <param name="hueDegrees">The hue in degrees: 0 is red, 120 is green, 240 is blue. Every angle is valid.</param>
     /// <param name="saturation">The saturation: 0 is gray, 1 is the strongest color.</param>
     /// <param name="lightness">The lightness: 0 is black, 0.5 has the strongest colors, 1 is white.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromHsl(float hueDegrees, float saturation, float lightness, float alpha) => FromValues(ColorSpaces.FromHsl(hueDegrees, saturation, lightness), alpha);
+    public static Color FromHsl(double hueDegrees, double saturation, double lightness, double alpha) => FromValues(ColorSpaces.FromHsl(hueDegrees, saturation, lightness), alpha);
 
     /// <summary>Creates an opaque color from Oklab, a space where equal steps look equal.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
     /// <param name="a">From green, about -0.4, to red, about 0.4.</param>
     /// <param name="b">From blue, about -0.4, to yellow, about 0.4.</param>
-    public static Color FromOklab(float lightness, float a, float b) => FromOklab(lightness, a, b, 1);
+    public static Color FromOklab(double lightness, double a, double b) => FromOklab(lightness, a, b, 1);
 
     /// <summary>Creates a color from Oklab, a space where equal steps look equal.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
     /// <param name="a">From green, about -0.4, to red, about 0.4.</param>
     /// <param name="b">From blue, about -0.4, to yellow, about 0.4.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromOklab(float lightness, float a, float b, float alpha) => FromValues(ColorSpaces.FromOklab(lightness, a, b), alpha);
+    public static Color FromOklab(double lightness, double a, double b, double alpha) => FromValues(ColorSpaces.FromOklab(lightness, a, b), alpha);
 
     /// <summary>Creates an opaque color from Oklch, which is Oklab with a hue: the way to choose colors that belong together.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
     /// <param name="chroma">The strength of the color: 0 is gray, and sRGB ends at about 0.3.</param>
     /// <param name="hueDegrees">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
-    public static Color FromOklch(float lightness, float chroma, float hueDegrees) => FromOklch(lightness, chroma, hueDegrees, 1);
+    public static Color FromOklch(double lightness, double chroma, double hueDegrees) => FromOklch(lightness, chroma, hueDegrees, 1);
 
     /// <summary>Creates a color from Oklch, which is Oklab with a hue: the way to choose colors that belong together.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
     /// <param name="chroma">The strength of the color: 0 is gray, and sRGB ends at about 0.3.</param>
     /// <param name="hueDegrees">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromOklch(float lightness, float chroma, float hueDegrees, float alpha)
+    public static Color FromOklch(double lightness, double chroma, double hueDegrees, double alpha)
     {
         var (sin, cos) = Math.SinCos(double.DegreesToRadians(hueDegrees % 360));
         return FromValues(ColorSpaces.FromOklab(lightness, chroma * cos, chroma * sin), alpha);
@@ -220,7 +224,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <summary>Returns this color with another alpha. Its light stays the same.</summary>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Color WithAlpha(float alpha) => new(_values.WithElement(3, alpha));
+    public Color WithAlpha(double alpha) => new(_values.WithElement(3, (float)alpha));
 
     /// <summary>Returns the linear light and the alpha as a vector, in the order red, green, blue, alpha.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -237,7 +241,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         return ((float)r, (float)g, (float)b);
     }
 
-    /// <summary>Returns the numbers of Oklab, as <see cref="FromOklab(float, float, float)"/> takes them.</summary>
+    /// <summary>Returns the numbers of Oklab, as <see cref="FromOklab(double, double, double)"/> takes them.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (float Lightness, float A, float B) ToOklab()
     {
@@ -245,7 +249,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         return ((float)lightness, (float)a, (float)b);
     }
 
-    /// <summary>Returns the numbers of Oklch, as <see cref="FromOklch(float, float, float)"/> takes them.</summary>
+    /// <summary>Returns the numbers of Oklch, as <see cref="FromOklch(double, double, double)"/> takes them.</summary>
     /// <returns>The numbers, with a hue from 0 up to, but not including 360. A gray has no hue: its chroma and its hue are 0.</returns>
     public (float Lightness, float Chroma, float HueDegrees) ToOklch()
     {
@@ -291,9 +295,9 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <see cref="Colors.Transparent"/> only changes the alpha, and does not become darker.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Color Lerp(Color from, Color to, float amount)
+    public static Color Lerp(Color from, Color to, double amount)
     {
-        var (alpha, weight) = LerpAlpha(from.A, to.A, amount);
+        var (alpha, weight) = LerpAlpha(from.A, to.A, (float)amount);
         return new(VectorHelper.Lerp(from._values, to._values, weight).WithElement(3, alpha));
     }
 
@@ -304,10 +308,10 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="interpolation">The space in which the way is a straight line.</param>
     /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="interpolation"/> is not a value of the enumeration.</exception>
-    /// <remarks>A color counts as much as its alpha, as in <see cref="Lerp(Color, Color, float)"/>, which is much faster than the other spaces.</remarks>
+    /// <remarks>A color counts as much as its alpha, as in <see cref="Lerp(Color, Color, double)"/>, which is much faster than the other spaces.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Color Lerp(Color from, Color to, float amount, ColorInterpolation interpolation)
-        => interpolation == ColorInterpolation.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, amount, interpolation);
+    public static Color Lerp(Color from, Color to, double amount, ColorInterpolation interpolation)
+        => interpolation == ColorInterpolation.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, (float)amount, interpolation);
 
     /// <inheritdoc cref="IEquatable{T}.Equals(T)"/>
     /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
@@ -450,7 +454,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         return FromValues(isOklab ? ColorSpaces.FromOklab(x, y, z) : ColorSpaces.FromSrgb(x, y, z), alpha);
     }
 
-    private static Color FromValues((double R, double G, double B) values, float alpha) => new(Vector128.Create((float)values.R, (float)values.G, (float)values.B, alpha));
+    private static Color FromValues((double R, double G, double B) values, double alpha) => FromLinear(values.R, values.G, values.B, alpha);
 
     // The alpha, and how much of the way the light goes: its share in the premultiplied color. Without any alpha, both colors count the same.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

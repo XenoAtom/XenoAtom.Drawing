@@ -40,7 +40,7 @@ internal sealed class ColorFontsPage : Page
         // The paint of the text has no effect on the colors of an emoji, but its opacity has one
         for (var i = 0; i < 7; i++)
         {
-            recorder.DrawGlyphs(_thumb, Colors.Black.WithAlpha(1 - i * 0.15f), Matrix3x2F64.CreateTranslation(528 - _row.Width / 2 + i * _row.Width / 7, 284));
+            recorder.DrawGlyphs(_thumb, Colors.Black.WithAlpha(1 - i * 0.15), Matrix3x2F64.CreateTranslation(528 - _row.Width / 2 + i * _row.Width / 7, 284));
         }
 
         _sentence.Draw(recorder, new PointF64(400 - _sentence.Width / 2, 412));

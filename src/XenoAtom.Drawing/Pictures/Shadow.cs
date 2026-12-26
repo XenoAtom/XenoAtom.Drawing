@@ -15,12 +15,12 @@ namespace XenoAtom.Drawing;
 /// <example>
 /// <code>
 /// // A card that floats
-/// recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25f), Offset = new SizeF64(0, 4), Blur = 16 });
+/// recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25), Offset = new SizeF64(0, 4), Blur = 16 });
 /// recorder.FillRoundedRect(card, Colors.White);
 ///
 /// // A field that is pressed in
 /// recorder.FillRoundedRect(field, Colors.White);
-/// recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3f), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true });
+/// recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true });
 /// </code>
 /// </example>
 public readonly struct Shadow
