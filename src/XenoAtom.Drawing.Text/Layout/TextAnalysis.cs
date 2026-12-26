@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Matching;
 using XenoAtom.Drawing.Text.Shaping;
@@ -205,9 +206,11 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     }
 
     /// <summary>Tests whether a character is a space that hangs over the end of a line.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsSpace(CharacterProperties properties) =>
         !properties.IsTrailingUnit && properties.BidiClass is BidiClass.WS or BidiClass.S or BidiClass.B && properties.LineBreak != LineBreakClass.GL;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsLineBreak(CharacterProperties properties) =>
         !properties.IsTrailingUnit && (properties.BidiClass == BidiClass.B || properties.LineBreak is LineBreakClass.BK or LineBreakClass.CR or LineBreakClass.LF or LineBreakClass.NL);
 
@@ -299,6 +302,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private TextItemKind GetKind(int index)
     {
         var properties = _properties[index];
@@ -339,6 +343,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         return boxes[low];
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsEmoji(int start, int end) =>
         (_properties[start].IsEmojiPresentation || end > start + 1) && EmojiLook.IsEmoji(Text[start..end], _properties.AsSpan(start, end - start));
 
@@ -515,6 +520,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         return Math.Min(next, end);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetClusterEnd(int start)
     {
         do

@@ -53,6 +53,10 @@ internal static class ScriptItemizer
             {
                 continue;
             }
+            if (first.Script <= UnicodeScript.Unknown && first.ScriptExtensions == 0 && first.BracketOffset == 0 && end == start + 1)
+            {
+                continue; // Such as a space: it joins any run.
+            }
 
             var (scripts, clusterScript) = GetScripts(properties[start..end]);
             if (first.BracketOffset != 0)
