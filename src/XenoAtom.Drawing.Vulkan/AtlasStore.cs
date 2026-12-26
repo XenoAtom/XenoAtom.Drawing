@@ -30,9 +30,8 @@ internal sealed class AtlasStore : IDisposable
     private const TextureUsage Usage = TextureUsage.Sampled | TextureUsage.Storage;
 
     private readonly GraphicsDevice _device;
+    private readonly OwnedObjects _objects = new(); // All but the pages
     private readonly CommandBuffer _commands;
-    private readonly ResourceLayout _layout;
-    private readonly Shader _shader;
     private readonly Pipeline _pipeline;
     private readonly List<Page> _freePages = [];
     private Page _page;
@@ -40,14 +39,22 @@ internal sealed class AtlasStore : IDisposable
     public AtlasStore(GraphicsDevice device, int capacity)
     {
         _device = device;
-        _commands = device.CreateCommandBuffer();
-        _shader = device.CreateShader(new ShaderDescription(ShaderStages.Compute, CompiledShaders.Shaders.Atlas_comp));
-        _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
-            new ResourceLayoutElementDescription("TileBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadWrite, ShaderStages.Compute)));
-        _pipeline = device.CreateComputePipeline(new ComputePipelineDescription(_shader, _layout));
-        _page = new(device, capacity);
+        try
+        {
+            _commands = _objects.Add(device.CreateCommandBuffer());
+            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, CompiledShaders.Shaders.Atlas_comp)));
+            var layout = _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(
+                new ResourceLayoutElementDescription("TileBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
+                new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
+                new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadWrite, ShaderStages.Compute))));
+            _pipeline = _objects.Add(device.CreateComputePipeline(new ComputePipelineDescription(shader, layout)));
+            _page = new(device, capacity);
+        }
+        catch
+        {
+            _objects.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Gets the pixel of the texture in the upper left corner of a slot.</summary>
@@ -122,10 +129,7 @@ internal sealed class AtlasStore : IDisposable
             page.Texture.Dispose();
         }
         _freePages.Clear();
-        _pipeline.Dispose();
-        _layout.Dispose();
-        _shader.Dispose();
-        _commands.Dispose();
+        _objects.Dispose();
     }
 
     private sealed class Page(GraphicsDevice device, int capacity)
