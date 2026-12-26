@@ -39,7 +39,7 @@ const float PlacesPerPixel = 256;
 vec4 ReadLayer(Filter layer, vec2 place)
 {
     place = clamp(place + layer.Step * (0.25 / PlacesPerPixel), layer.Limits.xy, layer.Limits.zw);
-    return textureLod(TEXTURE(layer.Texture), place / textureSize(TEXTURE(layer.Texture), 0), 0);
+    return textureLod(SAMPLED_TEXTURE(layer.Texture), place / textureSize(TEXTURE(layer.Texture), 0), 0);
 }
 
 vec2 RoundPlace(vec2 place) { return floor(place * PlacesPerPixel + 0.5) / PlacesPerPixel; }

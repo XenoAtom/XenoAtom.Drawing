@@ -57,7 +57,7 @@ Look for more while you know the code: does anything in the presets, formats or 
 
 - A `RecordingToken` stays unreleased until its command buffer begins again, is reset or is disposed. It does not say whether a recording ran or was dropped.
 - LCD text needs `GraphicsFeatures.DualSourceBlend`, and a single color target.
-- In a shader with an array of textures, `nonuniformEXT` belongs around the index **and** around the `sampler2D`. With only one, it compiles and works on some drivers.
+- In a shader with an array of textures, `nonuniformEXT` belongs around the index, right where the texture is taken: `Textures[nonuniformEXT(index)]`. Around the `sampler2D`, it marks a copy, and a compiler of AMD for Windows then reads the texture of another pixel. `Image.glsl` says what is still missing without it.
 - Each texture of an array costs the CPU about 7 ns per pass. A texture cannot be in the array while it is the target.
 - For linear colors, `MelodySwapchain` needs `TextureUsage.MutableFormat` and the new overload of `SetImages`; for partial frames, `AcquireState` and `IsContentKept`.
 - The search of the loader on macOS belongs in `XenoAtom.Interop.vulkan`: task `vscg` there.
