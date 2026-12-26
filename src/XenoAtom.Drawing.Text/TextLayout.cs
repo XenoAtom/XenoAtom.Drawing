@@ -115,6 +115,39 @@ public sealed class TextLayout
         }
     }
 
+    /// <summary>Draws the text with its lines below and through it, all in one color instead of those of the styles.</summary>
+    /// <inheritdoc cref="Draw(ITextTarget, in Matrix3x2F64, Color)" path="/remarks" />
+    /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
+    /// <param name="position">The place of the top left corner of the layout.</param>
+    /// <param name="color">The color. Emoji and other glyphs that have colors of their own keep them.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+    public void Draw(ITextTarget target, PointF64 position, Color color) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y), color);
+
+    /// <summary>Draws the text with its lines below and through it, all in one color instead of those of the styles.</summary>
+    /// <remarks>
+    /// This is for a text whose color changes while its lines stay, such as the label of a button under the mouse: the layout can be drawn again as it
+    /// is. Inline boxes are not drawn: <see cref="InlineBoxes"/> says where they are.
+    /// </remarks>
+    /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
+    /// <param name="transform">The matrix from the space of the layout to the one of the target.</param>
+    /// <param name="color">The color. Emoji and other glyphs that have colors of their own keep them.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+    public void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        foreach (ref readonly var run in Runs)
+        {
+            if (run.Glyphs is { } glyphs)
+            {
+                target.DrawGlyphs(glyphs, color, transform);
+            }
+        }
+        foreach (ref readonly var line in Decorations)
+        {
+            target.FillRect(line.Bounds, color, transform);
+        }
+    }
+
     /// <summary>Finds what is at a point.</summary>
     /// <param name="point">The point. Outside of the text, the nearest line and the nearest character in it are taken.</param>
     /// <returns>The place for a caret, and the character.</returns>

@@ -866,6 +866,29 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Draw_WithAColor_IgnoresThoseOfTheStyles()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var layout = builder.Append("One\t", s_latin with { Color = Colors.Red, Decorations = TextDecorations.Underline })
+            .Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough }).Build();
+        Assert.HasCount(2, layout.DecorationArray);
+
+        var target = new TextTarget();
+        layout.Draw(target, Matrix3x2F64.CreateScale(2), Colors.Teal);
+        CollectionAssert.AreEqual(GetCalls(Matrix3x2F64.CreateScale(2)), target.Calls);
+
+        target.Calls.Clear();
+        layout.Draw(target, new PointF64(3, 4), Colors.Teal);
+        CollectionAssert.AreEqual(GetCalls(Matrix3x2F64.CreateTranslation(3, 4)), target.Calls);
+
+        object[] GetCalls(Matrix3x2F64 transform) =>
+        [
+            .. layout.RunArray.Where(run => run.Glyphs is not null).Select(run => (object)(run.Glyphs, Colors.Teal, transform)),
+            .. layout.DecorationArray.Select(line => (object)(line.Bounds, Colors.Teal, transform)),
+        ];
+    }
+
+    [TestMethod]
     public void Create_IsTheLayoutOfABuilder()
     {
         const string Text = "Some words\nin two lines";
@@ -906,6 +929,7 @@ public sealed class TextLayoutTests
             {
                 recorder.Clear();
                 layout.Draw(recorder, new PointF64(i, 5));
+                layout.Draw(recorder, new PointF64(i, 5), Colors.Red);
             }
         }
     }
@@ -945,6 +969,8 @@ public sealed class TextLayoutTests
         var layout = Build("abc", s_latin);
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, default(PointF64)));
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity));
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, default(PointF64), Colors.Red));
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity, Colors.Red));
         foreach (var index in new[] { -1, 4 })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index)));

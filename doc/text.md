@@ -43,7 +43,13 @@ layout.Draw(recorder, new PointF64(20, y));
 
 Without this, the lines jump by a pixel, each at another moment, because a renderer can round the place of each glyph. Move everything that scrolls together by the same rounded number, and draw the same `TextLayout` object again: then a frame needs nothing new.
 
-Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.InlineBoxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
+**A text that only changes its color**, such as the label of a button under the mouse, needs no new layout. One color is then for all of the text and for the lines below and through it; emoji keep their own:
+
+```csharp
+layout.Draw(recorder, new PointF64(20, 40), Colors.Gray);
+```
+
+`Draw` also takes a matrix instead of a point. It does not draw inline boxes: `TextLayout.InlineBoxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
 
 It also answers the questions of an editor:
 
@@ -56,7 +62,7 @@ RectF64[] area = layout.GetSelection(word);             // several ones for seve
 
 ## Text with a gradient
 
-`Draw` fills each glyph with the color of its style. For another paint, draw the runs of the layout yourself:
+`Draw` takes only colors. For another paint, draw the runs of the layout yourself:
 
 ```csharp
 var sunset = new LinearGradient(new(0, 0), new(layout.Width, 0), Colors.DeepPink, Colors.Orange);
