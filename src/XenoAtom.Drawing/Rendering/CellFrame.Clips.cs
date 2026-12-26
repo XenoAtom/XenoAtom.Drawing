@@ -158,11 +158,11 @@ internal sealed partial class CellFrame
             if (shape.IsRect && transform.IsAxisAligned)
             {
                 var rect = transform.TransformBounds(shape.Rect);
-                return AddClip(rect, RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
+                return AddClip(rect, ShapeFormula.RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
             }
             if (ShapeFormula.TryCreate(shape, transform, out var formula))
             {
-                return AddClip(formula.Bounds, RoundIn(formula.Inner), ref formula.Shape, parent);
+                return AddClip(formula.Bounds, ShapeFormula.RoundIn(formula.Inner), ref formula.Shape, parent);
             }
         }
         return AddTileClip(content, clip, transform, parent);
@@ -285,7 +285,4 @@ internal sealed partial class CellFrame
         }
         return true;
     }
-
-    // The pixels that are completely in a rectangle.
-    private static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();
 }

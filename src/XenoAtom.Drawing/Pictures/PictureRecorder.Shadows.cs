@@ -6,9 +6,6 @@ namespace XenoAtom.Drawing;
 
 public sealed partial class PictureRecorder
 {
-    // How far a shadow can be seen from its shape, in standard deviations of its blur.
-    private const double ReachOfShadow = 3;
-
     /// <summary>Draws the shadow of a rectangle with round corners, but not the rectangle.</summary>
     /// <param name="shape">The rectangle and its corners.</param>
     /// <param name="shadow">What the shadow looks like.</param>
@@ -57,7 +54,7 @@ public sealed partial class PictureRecorder
         }
         else if (blur > 0 && !source.IsEmpty)
         {
-            AddShadow(source.Rect.Inflate(blur * (0.5 * ReachOfShadow)), source, blur * 0.5, shadow.Color, transform);
+            AddShadow(source.Rect.Inflate(blur * (0.5 * ShadowFormula.Reach)), source, blur * 0.5, shadow.Color, transform);
         }
         else
         {
