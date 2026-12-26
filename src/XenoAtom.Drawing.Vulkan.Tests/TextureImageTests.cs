@@ -68,6 +68,104 @@ public sealed class TextureImageTests
     }
 
     [TestMethod]
+    [DataRow("image")]
+    [DataRow("pattern")]
+    [DataRow("picture")]
+    [DataRow("layer")]
+    [DataRow("mode")]
+    [DataRow("blur")]
+    [DataRow("matrix")]
+    [DataRow("backdrop")]
+    [DataRow("seamless")]
+    public void CommandsThatWriteATexture_CanBeSubmittedLateTwiceOrNever(string place)
+    {
+        // Each command buffer writes the texture and then draws the same picture, which shows it somewhere inside. So whenever it is submitted, the picture
+        // has its own color, whatever was recorded or submitted meanwhile.
+        using var target = new GpuTarget(Width, Height);
+        using var view = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var viewFramebuffer = Device.CreateFramebuffer(new FramebufferDescription(null, view));
+        using var renderer = new VulkanRenderer(Device);
+        RgbaFloat[] colors = [RgbaFloat.Red, RgbaFloat.Green, RgbaFloat.Blue, RgbaFloat.White, RgbaFloat.Yellow];
+        var picture = CreatePicture(new TextureImage(view, BitmapAlpha.Opaque), place);
+        var recordings = Array.ConvertAll(colors, _ => Device.CreateCommandBuffer());
+        for (var i = 0; i < colors.Length; i++)
+        {
+            target.Record(recordings[i], commands =>
+            {
+                commands.SetFramebuffer(viewFramebuffer);
+                commands.ClearColorTarget(0, colors[i]);
+                renderer.Render(commands, target.Framebuffer, picture, default);
+            });
+        }
+        foreach (var i in new[] { 3, 0, 2, 0, 3 }) // Never 1 and 4
+        {
+            var color = colors[i];
+            byte[] bytes = [(byte)(color.R * 255), (byte)(color.G * 255), (byte)(color.B * 255), 255];
+            var bitmap = Bitmap.Create(new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, bytes, static (pixels, bytes) =>
+            {
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    pixels[j] = bytes[j % 4];
+                }
+            });
+            var pixels = target.Submit<Vector4>(recordings[i]);
+            using var rented = RendererPool.Rent(out var other);
+            var expected = target.Draw(commands => other.Render(commands, target.Framebuffer, CreatePicture(bitmap, place), default));
+            Assert.IsGreaterThan(0.1f, expected.Max(pixel => pixel.W));
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                var difference = Vector4.Abs(expected[j] - pixels[j]);
+                Assert.IsLessThan(1e-3f, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"{color}, pixel {j}: {expected[j]}, {pixels[j]}");
+            }
+        }
+        Array.ForEach(recordings, commands => commands.Dispose());
+        GpuDevice.CheckMessages();
+
+        static Picture CreatePicture(ImageSource image, string place)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height / 2), Colors.Gray);
+            var part = new RectF64(5, 6, Width - 7.5, Height - 8);
+            switch (place)
+            {
+                case "pattern":
+                    recorder.FillEllipse(part, new ImagePattern(image));
+                    break;
+                case "picture":
+                    recorder.DrawImage(image, part);
+                    var inner = recorder.Finish();
+                    recorder.Draw(inner, Matrix3x2F64.CreateScale(0.5));
+                    var outer = recorder.Finish();
+                    recorder.Draw(outer, Matrix3x2F64.CreateTranslation(8, 4));
+                    break;
+                case "layer" or "mode" or "blur" or "matrix" or "seamless":
+                    var options = place switch
+                    {
+                        "mode" => new LayerOptions { BlendMode = BlendMode.Multiply },
+                        "blur" => new() { Blur = 3 },
+                        "matrix" => new() { ColorMatrix = ColorMatrix.CreateSaturation(0.5f) },
+                        "seamless" => new() { IsSeamless = true },
+                        _ => new() { Opacity = 0.5 },
+                    };
+                    using (recorder.Layer(options))
+                    {
+                        recorder.DrawImage(image, part);
+                        recorder.FillRect(new(20, 10, 30, 20), Colors.Orange);
+                    }
+                    break;
+                case "backdrop":
+                    recorder.DrawImage(image, part);
+                    recorder.DrawBackdrop(new RectF64(10, 10, 50, 30), new Backdrop { Blur = 4 });
+                    break;
+                default:
+                    recorder.DrawImage(image, part);
+                    break;
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
@@ -239,6 +337,16 @@ public sealed class TextureImageTests
         commands.Begin();
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, framebuffer, recorder, default));
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, framebuffer, recorder, new() { IsPrecise = true }));
+
+        // Also where the picture does not show it itself, but another one in it, or a layer whose pixels the target gets later.
+        var inner = recorder.Finish();
+        using (recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            recorder.Draw(inner);
+        }
+        inner = recorder.Finish();
+        recorder.Draw(inner);
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, framebuffer, recorder, default));
         commands.End();
         GpuDevice.CheckMessages();
     }

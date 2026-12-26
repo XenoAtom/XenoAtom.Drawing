@@ -7,7 +7,7 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>A texture of a frame in which layers have their places. All of them are equally deep in each other.</summary>
+/// <summary>A texture of a frame in which layers have their places. None of them reads another one, as <see cref="LayerPlan"/> says.</summary>
 internal sealed class LayerPage : TexturePage
 {
     // A frame can have millions of layers, so not every one looks at all rows.
@@ -22,7 +22,10 @@ internal sealed class LayerPage : TexturePage
     /// <summary>Gets the pixels that are in use, from the upper left corner on.</summary>
     public Size32 Size { get; private set; }
 
-    /// <summary>The page before this one for layers that are as deep, or null.</summary>
+    /// <summary>Gets the number of its results, or 0 for a page of other layers.</summary>
+    public int Number { get; private set; }
+
+    /// <summary>The page before this one for layers that are as deep, or for results with the same number, or null.</summary>
     public LayerPage? Previous;
 
     /// <summary>
@@ -47,11 +50,13 @@ internal sealed class LayerPage : TexturePage
     public override BindableResource Resource => Target!.Texture;
 
     /// <summary>Starts with an empty page.</summary>
-    public void Clear(LayerPage? previous)
+    /// <param name="previous">The page before it, or null.</param>
+    /// <param name="number">The number of its results, or 0 for other layers.</param>
+    public void Clear(LayerPage? previous, int number)
     {
         _shelves.Clear();
         Size = default;
-        Previous = previous;
+        (Previous, Number) = (previous, number);
         HasFilter = false;
         (FirstPass, LastPass) = (-1, -1);
     }
