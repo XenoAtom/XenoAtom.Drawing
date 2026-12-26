@@ -48,7 +48,7 @@ public enum RenderLimitKinds
     /// <summary>None.</summary>
     None = 0,
 
-    /// <summary>Too many shapes, glyphs, clips, colors of gradients, or edges of paths. The last ones are omitted.</summary>
+    /// <summary>Too many shapes, glyphs, clips, colors of gradients, or edges of paths in a frame. The last ones are omitted.</summary>
     Shapes = 1,
 
     /// <summary>Clips, layers or pictures that are too deep in each other. What is in the innermost ones is omitted.</summary>
@@ -72,7 +72,8 @@ public enum RenderLimitKinds
     ImageSize = 64,
 
     /// <summary>
-    /// No memory of the GPU for an image or a layer, which is omitted. The next frame that draws it tries again: see <see cref="RedrawHistory.EndFrame"/>.
+    /// With a GPU, no memory for an image or a layer, or too many new glyphs in one frame. They are omitted, and the next frame that draws them tries again:
+    /// see <see cref="RedrawHistory.EndFrame(RenderResult)"/>.
     /// </summary>
     Memory = 128,
 }

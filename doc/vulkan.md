@@ -203,4 +203,4 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
 | Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp | `ImageSize` |
 
-If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The kind is `Memory`.
+If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The same is true for small glyphs that are new in a frame, if their outlines have too many edges together. The kind is `Memory`.

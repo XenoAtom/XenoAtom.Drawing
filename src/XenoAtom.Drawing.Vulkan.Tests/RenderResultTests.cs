@@ -237,7 +237,9 @@ public sealed class RenderResultTests
     }
 
     [TestMethod]
-    public void AnImageWithoutMemory_ComesBackAfterInvalidate()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnImageWithoutMemory_ComesBack(bool knowsResult)
     {
         var hasMemory = false;
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
@@ -263,17 +265,28 @@ public sealed class RenderResultTests
         // The picture stays the same, so the history knows of no change. Only the program can say that the frame was not complete.
         hasMemory = true;
         history.Update(recorder, options);
-        Assert.IsFalse(history.HasChanges(s_view.Size));
-        history.Invalidate();
-        Assert.IsTrue(history.HasChanges(s_view.Size));
+        Assert.AreEqual(knowsResult, history.HasChanges(s_view.Size));
+        if (!knowsResult)
+        {
+            history.Invalidate();
+        }
         Assert.AreEqual((default(RenderResult), 1), DrawFrame());
+        history.Update(recorder, options);
+        Assert.IsFalse(history.HasChanges(s_view.Size));
 
         (RenderResult Result, float Red) DrawFrame()
         {
             var result = default(RenderResult);
             var area = history.GetArea(s_view.Size, age: 1);
             var pixels = target.DrawOver<Vector4>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area }));
-            history.EndFrame();
+            if (knowsResult)
+            {
+                history.EndFrame(result);
+            }
+            else
+            {
+                history.EndFrame();
+            }
             Assert.IsTrue(pixels.All(pixel => pixel == pixels[0]));
             return (result, pixels[0].X);
         }

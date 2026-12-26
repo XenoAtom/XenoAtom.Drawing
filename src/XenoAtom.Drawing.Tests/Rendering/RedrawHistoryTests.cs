@@ -374,6 +374,87 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    [DataRow(RenderLimitKinds.Shapes)]
+    [DataRow(RenderLimitKinds.Memory)]
+    [DataRow(RenderLimitKinds.Paths | RenderLimitKinds.Memory)]
+    public void AFrameThatLacksSomething_IsDrawnAgain(RenderLimitKinds limits)
+    {
+        var (history, hasMemory) = (new RedrawHistory(), (limits & RenderLimitKinds.Memory) == 0);
+        var (complete, incomplete) = (new RenderResult { ReducedBy = limits }, new RenderResult { OmittedBy = limits });
+        Rect32 change = new(10, 10, 20, 20);
+        DrawFrame(complete);
+        DrawFrame(complete, change);
+        Assert.IsFalse(history.HasChanges(s_size), "A lower quality is no reason to draw it again.");
+
+        // Something else can have left room for what is missing, or the memory can be there now.
+        DrawFrame(incomplete, change);
+        Assert.AreEqual(!hasMemory, history.HasChanges(s_size));
+        history.Add(new Rect32(s_size.Width, 0, s_size.Width + 5, 5));
+        Assert.AreEqual(!hasMemory, history.HasChanges(s_size), "This change is outside.");
+        DrawFrame(incomplete, change, isEverything: true);
+        DrawFrame(incomplete, change, isEverything: true);
+
+        // A frame that is dropped changes nothing.
+        history.Add(change);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+        DrawFrame(complete, change, isEverything: true);
+        Assert.IsFalse(history.HasChanges(s_size));
+
+        // An image that was not shown for two frames needs the complete one between them.
+        history.Add(change);
+        Assert.IsFalse(history.GetArea(s_size, 1).IsEverything);
+        Assert.IsTrue(history.GetArea(s_size, 2).IsEverything);
+        DrawFrame(complete, change);
+
+        // Without a change, an image with an older frame only gets what it lacks. The next change still draws everything.
+        DrawFrame(new() { OmittedBy = RenderLimitKinds.Shapes }, change);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
+        Assert.AreEqual(new PixelArea(change), history.GetArea(s_size, 2));
+        history.EndFrame(complete);
+        DrawFrame(complete, change, isEverything: true);
+        DrawFrame(complete, change);
+
+        void DrawFrame(RenderResult result, Rect32 change = default, bool isEverything = false)
+        {
+            history.Add(change);
+            if (change != default)
+            {
+                Assert.AreEqual(isEverything ? PixelArea.Everything : new PixelArea(change), history.GetArea(s_size, 1));
+            }
+            Assert.IsTrue(history.HasChanges(s_size));
+            history.EndFrame(result);
+        }
+    }
+
+    [TestMethod]
+    public void AShapeWithoutAPlace_ComesBackWhenOthersLeaveIt()
+    {
+        // The last shape has no place because of many others beside it. When they leave, nothing changes at its own place.
+        const int count = 400;
+        var renderer = new BitmapRenderer(CellLimits.Default with { Items = count });
+        var target = new WritableBitmap(new(64, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var options = new RenderOptions { Background = Colors.Black };
+        var (history, recorder) = (new RedrawHistory(), new PictureRecorder());
+        Assert.AreEqual((RenderLimitKinds.Shapes, false), DrawFrame(count));
+        Assert.AreEqual((RenderLimitKinds.None, true), DrawFrame(1));
+
+        (RenderLimitKinds OmittedBy, bool HasLast) DrawFrame(int others)
+        {
+            recorder.Clear();
+            for (var i = 0; i < others; i++)
+            {
+                recorder.FillEllipse(new(0, 0, 6, 6), Colors.Red.WithAlpha(0.5));
+            }
+            recorder.FillEllipse(new(8, 8, 16, 16), Colors.White); // In the same cell, so no part of the frame has less of them
+            history.Update(recorder, options);
+            var result = renderer.Render(target, recorder, options with { Area = history.GetArea(target.Size, 1) });
+            history.EndFrame(result);
+            using var pixels = target.LockRead();
+            return (result.OmittedBy, pixels.GetRow(12)[12 * 4] == byte.MaxValue);
+        }
+    }
+
+    [TestMethod]
     public void TheSameContent_ChangesNothing()
     {
         var path = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(50, 0)).LineTo(new(0, 50)).Close().Build();
