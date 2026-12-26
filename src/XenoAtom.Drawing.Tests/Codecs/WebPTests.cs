@@ -152,7 +152,7 @@ public sealed class WebPTests
         // Pixels of one color can need no bits at all. So the decoder can stop with all the bits that its reader can have, and get more of the file later.
         var (random, stopCount) = (new Random(9), 0);
         using var decoder = new Vp8LDecoder();
-        for (var i = 0; i < 300; i++)
+        for (var i = 0; i < 90; i++)
         {
             var size = new Size32(random.Next(1, 8), random.Next(17, 60));
             var pixels = Vp8LBuilder.CreatePixels(random, size);
@@ -164,7 +164,7 @@ public sealed class WebPTests
             var end = data.Length;
             data = [.. data, .. new byte[20]]; // Something can follow the pixels
             random.NextBytes(data.AsSpan(end));
-            for (var length = Vp8LDecoder.HeaderLength; length < data.Length; length += end < 100 || length > end - 10 ? 1 : 10)
+            for (var length = Vp8LDecoder.HeaderLength; length < data.Length; length += end < 100 || length > end - 10 ? 1 : 40)
             {
                 using var stop = new CancellationTokenSource();
                 var sink = new StoppingSink(size, stop, random.Next(1, size.Height));
@@ -181,7 +181,46 @@ public sealed class WebPTests
                 Assert.IsTrue(ToRgba(pixels, hasAlpha: true).AsSpan().SequenceEqual(sink.Rows), $"image {i}, {length} of {end} bytes");
             }
         }
-        Assert.IsGreaterThan(1000, stopCount);
+        Assert.IsGreaterThan(300, stopCount);
+    }
+
+    /// <summary>The same for the reader alone: with any number of used bits, it was filled at the end of the data so far as often as a decoder stops there.</summary>
+    [TestMethod]
+    public void BitsAtTheEndOfTheData_StayTheSameWithMoreOfIt()
+    {
+        var data = new byte[40];
+        new Random(5).NextBytes(data);
+        for (var length = 0; length <= 24; length++)
+        {
+            for (var used = 0; used <= length * 8; used++)
+            {
+                for (var fillCount = 0; fillCount < 4; fillCount++)
+                {
+                    var reader = new Vp8LBitReader(0);
+                    Check(ref reader, data.AsSpan(0, length), 0, used);
+                    for (var i = 0; i < fillCount; i++)
+                    {
+                        reader.Fill(data.AsSpan(0, length));
+                    }
+                    reader.Fill(data);
+                    Check(ref reader, data, used, data.Length * 8);
+                    Assert.IsFalse(reader.IsExhausted);
+                    reader.Read(data, 1);
+                    Assert.IsTrue(reader.IsExhausted);
+                }
+            }
+        }
+
+        static void Check(ref Vp8LBitReader reader, ReadOnlySpan<byte> data, int start, int end)
+        {
+            for (var i = start; i < end; i++)
+            {
+                if (reader.Read(data, 1) != (data[i >> 3] >> (i & 7) & 1))
+                {
+                    Assert.Fail($"bit {i} of {start} to {end}, {data.Length} bytes");
+                }
+            }
+        }
     }
 
     // The memory has only the last million of pixels

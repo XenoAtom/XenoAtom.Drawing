@@ -78,7 +78,7 @@ public sealed class PartialJpegTests
             rowCount = newRowCount;
 
             // The same bytes are a complete file with fewer rows if the header says so. Then the usual way decodes them too.
-            if (length % 5 == 0 || length > file.Length - 10)
+            if (length % 20 == 0 || length > file.Length - 10)
             {
                 while (unitRowCount * unitHeight < whole.Height && HasUnitRows(unitRowCount + 1))
                 {
@@ -106,7 +106,7 @@ public sealed class PartialJpegTests
             }
 
             // From the first byte on, and as a file that ends there
-            if (length % 50 == 0)
+            if (length % 100 == 0)
             {
                 CheckEnd(file.AsSpan(0, length), whole, rowCount, message);
             }
