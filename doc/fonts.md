@@ -10,7 +10,7 @@ Font larger = body.WithSize(20);
 Font own = new Font(FontFace.Load("NotoSans.ttf"), size: 16);
 ```
 
-The size is the one of CSS and of other programs: the height of the square in which the glyphs are designed. Its unit is the one of the picture. The size 0 is allowed, such as for a text that grows from nothing: this text has no width, and nothing is drawn.
+The size is the one of CSS and of other programs: the height of the square in which the glyphs are designed. Its unit is the one of the picture. The size 0 is allowed, such as for a text that grows from nothing: nothing is drawn, and the letters have no width. Tabs and the spacing of a [`TextStyle`](text.md) stay.
 
 ## Fonts by their name
 
@@ -53,7 +53,7 @@ bool hasOmega = face.HasCharacter('Ω');
 
 ## Variable fonts and features
 
-`FontOptions` has what a `Font` chooses from its face: `Variations`, `Features` and a `Palette`. `font.Options` gives them back, and `new Font(other, 16, font.Options)` uses them for another face.
+`FontOptions` has what a `Font` chooses from its face: `Variations`, `Features` and a `Palette`. `font.Options` gives them back. For another face, use `new Font(other, 16, font.Options with { Palette = 0 })`: an axis or a feature that it does not have is ignored, but a palette that it does not have throws an `ArgumentOutOfRangeException`.
 
 - **A `FontVariation` is a place on an axis**, such as `wght` 650. `FontFace.Axes` lists the axes with their ranges. A value outside becomes the nearest one inside, and an axis that the face does not have is ignored. A collection sets the axes for the weight, the width and the slant itself.
 - The axis `opsz` is for forms that are made for a size. It follows the size of the font, unless you set it.

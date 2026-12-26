@@ -20,7 +20,10 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Creates a font.</summary>
     /// <param name="face">The face.</param>
-    /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>. With 0, a text has no width and nothing is drawn.</param>
+    /// <param name="size">
+    /// The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>. With 0, nothing is drawn and the letters have no width. What a
+    /// text adds between them stays, such as <see cref="TextStyle.LetterSpacing"/>.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     public Font(FontFace face, double size)
@@ -30,7 +33,10 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Creates a font with places on the axes of a variable face, with features or with a palette.</summary>
     /// <param name="face">The face.</param>
-    /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>. With 0, a text has no width and nothing is drawn.</param>
+    /// <param name="size">
+    /// The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>. With 0, nothing is drawn and the letters have no width. What a
+    /// text adds between them stays, such as <see cref="TextStyle.LetterSpacing"/>.
+    /// </param>
     /// <param name="options">What the font chooses from its face.</param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
