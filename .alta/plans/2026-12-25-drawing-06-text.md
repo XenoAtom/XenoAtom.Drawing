@@ -1,6 +1,6 @@
 ---
 title: "Drawing 6: text"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: Fonts and fallback, shaping with HarfBuzz, line breaking and mixed directions, paragraphs with hit testing, a glyph atlas with grayscale and LCD coverage, color glyphs.
 ---
