@@ -23,15 +23,19 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
     // The last one was used last.
     private readonly List<WorkingTarget> _targets = [];
 
-    private long _frame;
+    private FrameClock _clock;
 
     /// <summary>Says that a frame begins, whether it needs a target or not.</summary>
-    public void BeginFrame()
+    /// <param name="extent">How much of its target it draws.</param>
+    public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        _frame++;
-        while (_targets.Count > 0 && _targets[0].LastFrame < _frame - MaxAge)
+        _clock.Begin(extent);
+        for (var i = _targets.Count - 1; i >= 0; i--)
         {
-            RemoveFirst();
+            if (_clock.IsOld(_targets[i].LastUse, MaxAge))
+            {
+                Remove(i);
+            }
         }
     }
 
@@ -57,11 +61,11 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
         {
             if (_targets.Count == MaxCount)
             {
-                RemoveFirst();
+                Remove(0);
             }
             result = new(_device, width, height, format);
         }
-        result.LastFrame = _frame;
+        result.LastUse = _clock.Use(result.LastUse);
         _targets.Add(result);
         return result;
     }
@@ -79,10 +83,10 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
         _targets.Clear();
     }
 
-    private void RemoveFirst()
+    private void Remove(int index)
     {
-        _targets[0].Dispose();
-        _targets.RemoveAt(0);
+        _targets[index].Dispose();
+        _targets.RemoveAt(index);
     }
 }
 
@@ -125,8 +129,8 @@ internal sealed class WorkingTarget : IDisposable
 
     public Framebuffer Framebuffer { get; }
 
-    /// <summary>Gets or sets the last frame that used it.</summary>
-    public long LastFrame { get; set; }
+    /// <summary>Gets or sets when a frame used it.</summary>
+    public FrameUse LastUse { get; set; }
 
     /// <inheritdoc />
     public void Dispose()

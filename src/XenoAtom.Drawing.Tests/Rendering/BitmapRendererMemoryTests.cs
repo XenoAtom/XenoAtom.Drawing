@@ -93,6 +93,57 @@ public sealed class BitmapRendererMemoryTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void LargeFrameAfterManySmallAreas_AllocatesNothing(bool isComplete)
+    {
+        // A window shows a spinner for some seconds, and then it scrolls: all of it, or what is below a toolbar. The first frame has nothing yet.
+        var size = new Size32(640, 400);
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var image = new WritableBitmap(new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var layers = new PictureRecorder();
+        LayerDrawingTests.DrawRandomLayers(layers, new(3), 60, maxBlur: 10);
+        var picture = layers.Finish();
+        var recorder = new PictureRecorder();
+        var complete = new RenderOptions { Background = Colors.White };
+        PixelArea small = new Rect32(16, 16, 48, 40), large = isComplete ? PixelArea.Everything : new Rect32(0, 100, size.Width, size.Height);
+        renderer.Render(target, recorder, complete);
+        DrawFrames(5, large);
+        for (var round = 0; round < 3; round++)
+        {
+            var allocated = DrawFrames(300, small);
+            Assert.IsTrue(round == 0 || allocated == 0, $"{allocated} bytes for small areas, round {round}"); // The first small area is something new
+            Assert.AreEqual(0, DrawFrames(1, large), $"Round {round}");
+        }
+
+        long DrawFrames(int count, PixelArea area)
+        {
+            var allocated = 0L;
+            for (var frame = 0; frame < count; frame++)
+            {
+                recorder.Clear();
+                recorder.FillRect(new(16, 16, 48, 40), Colors.Teal);
+                recorder.Draw(picture, Matrix3x2F64.CreateTranslation(200, 150));
+                recorder.DrawImage(image, new RectF64(20, 200, 180, 300));
+                for (var i = 0; i < 20_000; i++)
+                {
+                    recorder.FillEllipse(RectF64.FromSize(i % 630, 110 + i / 630 * 5, 5, 5), i % 2 == 0 ? Colors.Teal : Colors.Red);
+                }
+                for (var i = 0; i < 50; i++)
+                {
+                    // An animation creates its gradients again in each frame.
+                    recorder.FillRect(RectF64.FromSize(i * 12, 380, 10, 10), new LinearGradient(new(0, 0), new(0, 400), Colors.Red.WithAlpha(i / 50f), Colors.Blue));
+                }
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                renderer.Render(target, recorder, complete with { Area = area });
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            return allocated;
+        }
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(4)]
     public void TheFrameAfterTrim_HasTheSamePixels(int maxThreads)
