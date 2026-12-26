@@ -145,7 +145,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 
 **Collections**
 
-- The first call that needs the fonts of `FontCollection.System` reads the names of all of them. That takes some tenths of a second. It can be `GetFont`, or the layout of a text with a character that its font does not have. An application that shows text at its start can do it on another thread before: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
+- The first call that needs the fonts of `FontCollection.System` reads the names of all of them. That takes about 0.05 s on an Apple M4 Pro, and longer when the system has not read the files lately. It can be `GetFont`, or the layout of a text with a character that its font does not have. An application that shows text at its start can do it on another thread before: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
 - Installed fonts are different on each computer, and a container of Linux often has none. An application that must look the same everywhere brings its fonts and uses `FromFolder` or `FromFaces`.
 - `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files up to eight folders deep. A damaged face in a collection file does not prevent loading its other faces.
 - In `Combine`, the first collection that has the family gives the font.

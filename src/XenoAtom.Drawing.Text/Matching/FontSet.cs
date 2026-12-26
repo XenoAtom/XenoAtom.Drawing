@@ -3,6 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Text.Shaping;
+using XenoAtom.Interop;
+using static XenoAtom.Interop.harfbuzz;
 
 namespace XenoAtom.Drawing.Text.Matching;
 
@@ -44,12 +47,32 @@ internal sealed class FontSet
         var fonts = new UnsafeList<FontEntry>(files.Length);
         foreach (var file in files)
         {
+            AddFonts(file, ref fonts);
+        }
+        return new FontSet(fonts.AsSpan());
+    }
+
+    // All fonts of a file share its memory, because opening it takes longer than reading what an entry needs.
+    private static void AddFonts(string file, ref UnsafeList<FontEntry> fonts)
+    {
+        hb_blob_t data;
+        try
+        {
+            data = FontData.Create(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return; // The file is empty, disappeared, or must not be read
+        }
+
+        try
+        {
             var count = 1;
             for (var i = 0; i < count; i++)
             {
                 try
                 {
-                    var face = FontFace.Load(file, i, out count);
+                    var face = FontFace.Load(hb_blob_reference(data), i, out count);
                     if (CanUse(face))
                     {
                         fonts.Add(new FontEntry(face, file));
@@ -59,13 +82,12 @@ internal sealed class FontSet
                 {
                     // Another face in the same file may still work.
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
-                {
-                    break; // The file disappeared or changed.
-                }
             }
         }
-        return new FontSet(fonts.AsSpan());
+        finally
+        {
+            hb_blob_destroy(data);
+        }
     }
 
     /// <summary>Gets the fonts of a family.</summary>

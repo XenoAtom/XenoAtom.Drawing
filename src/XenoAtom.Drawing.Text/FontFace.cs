@@ -93,7 +93,7 @@ public sealed unsafe class FontFace
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        return Load(path, index, out _);
+        return Load(FontData.Create(path), index, out _);
     }
 
     /// <summary>Loads the first font of a stream.</summary>
@@ -143,10 +143,8 @@ public sealed unsafe class FontFace
         return Load(FontData.Create(data), index, out _);
     }
 
-    // A collection can have a damaged first face. Give the caller the count even if the face fails to load.
-    internal static FontFace Load(string path, int index, out int faceCount) => Load(FontData.Create(path), index, out faceCount);
-
-    private static FontFace Load(hb_blob_t blob, int index, out int faceCount)
+    // This takes the reference of the blob. A collection can have a damaged first face, so the caller gets the count even if the face fails to load.
+    internal static FontFace Load(hb_blob_t blob, int index, out int faceCount)
     {
         try
         {

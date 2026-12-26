@@ -21,7 +21,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [ ] After plan 8: the shaders with the pieces, the shorter pattern against bands, and the sampler for images. The new seamless layers call the paint once for each shape near a pixel, so they are measured too.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
 - [ ] **Many small paths.** `Icons` draws 5,000 small paths that can all be seen. An unchanged frame takes 10 to 16 % longer than before the clips with a profile, and 11 to 12 % without one, with only 3 % more instructions (plan 7). But one program with the same code took 229 µs in one process and 271 µs in the next. So one run says little: compare at least ten processes for each build, and look first at what differs between two processes, such as where the buffers lie in memory. When plan 8 no longer changes the loop, find where the cycles go, on ARM64 and x64. Fix it if the cause is in the source. Since the tolerance is 0.1 pixels, a frame where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
-- [ ] **Memory and start.** Time and memory of a small program until its first frame. Budgets of all caches are documented in one place.
+- [ ] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. A renderer for Vulkan gives memory back after a huge frame, and `Trim` frees what a hidden window does not need. Still open: the same for `BitmapRenderer`.
 - [ ] **Long run.** Ten minutes of a changing scene: no growth of memory, no validation message, and no allocation in any thread for frames that are drawn without a snapshot. A lost device is reported as one error and can be recovered from.
 - [x] **Samples.** `samples/HelloDrawing` is the quick start in one file. `samples/Gallery` shows each feature on a page of its own and draws PNG files without a window. The CI publishes it with NativeAOT on Linux and draws all pages. It has a window on Windows only, because the library for it, `NWindows` 0.1.0, supports no other system. Its frame loop only draws what has changed. On Linux, the CI runs the same loop with a surface that nothing shows, and checks that its frames allocate nothing, once a page has drawn its largest one. Nobody has tried the window itself yet.
 - [x] **The SVG test.** A small SVG reader in the test helpers draws 1,311 files of resvg and compares the pictures. 983 agree, 72 differ and have [a line with the reason](../../src/XenoAtom.Drawing.Testing/Svg/Suite/differences.txt), and 256 need something that the reader or the library does not have, mostly other filters. It is not a product. What it changed in the library: an ellipse starts on the right, the lines of a curve are the same from both ends and for each view, their default tolerance is 0.1 pixels, and letter spacing is as in CSS.
@@ -42,6 +42,25 @@ The rules for numbers and structs that came out of it are in [the overview](2026
 - **`TextRun.Glyphs` is null for a tab.** An empty run would be one more object for each font, and one more call that draws nothing.
 - **`ColorMatrix` takes the numbers that the frame mixes,** as the blend modes do, so a picture has one answer to "which numbers?". The [Filter Effects](https://www.w3.org/TR/filter-effects-1/) of the W3C have a fixed space. Of the 156 files of resvg whose filters we can draw, up to 19 depend on the space, 16 of them because of a matrix.
 - **The last row of a `ColorMatrix` stays a factor.** So a pixel without a color stays empty, and the layer keeps its bounds. In SVG, the row gives the new alpha, and each row can read the old one. Two files of resvg need that (`feColorMatrix/without-a-type` and `invalid-type`). We can draw them where a pixel is opaque, but not at smooth edges.
+
+## The first frame
+
+The picture of `HelloDrawing` at 1280 × 720 pixels, on an Apple M4 Pro, each time in a new process. Medians of 12 starts, in ms:
+
+| Until the first frame | JIT | ReadyToRun | NativeAOT | Process with NativeAOT |
+|---|---:|---:|---:|---:|
+| `VulkanRenderer` | 408 | 327 | 267 | 295 MB |
+| Skia with Metal | 66 | 58 | 43 | 231 MB |
+| `BitmapRenderer` | 270 | 177 | 73 | 30 MB |
+| Skia without a GPU | 47 | 41 | 26 | 11 MB |
+
+Three steps have nearly all of the time with NativeAOT:
+
+- **The `GraphicsManager`, 114 ms:** the system loads KosmicKrisp, the driver that translates Vulkan to Metal. A second one takes 1 ms. Creating it on another thread, while the program reads the fonts, saved only 17 ms, so the docs do not name it.
+- **Two pipelines, 91 ms.** With the data of an earlier run it is about 5 ms, and [the docs](../../doc/vulkan.md#a-faster-start) show how. Creating both at the same time would save less, and change more code.
+- **The fonts of the system, 47 ms.** They take 36 ms since all fonts of a file share one mapping. Skia only asks for one family. [Plan 6](2026-12-25-drawing-06-text.md) says why there are no threads.
+
+The very first start of a newly built program took 2.5 to 3 s, twice, and every later one was fast.
 
 ## Partial redraws
 

@@ -120,7 +120,7 @@ A font without outlines or bitmaps that HarfBuzz reads is left out, such as the 
 
 A character for private use gets no fallback, as in CSS: each font has another picture for it.
 
-**Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 0.3 s, and 0.05 to 0.14 s with NativeAOT. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayoutBuilder` remembers the answers.
+**Speed** on an Apple M4 Pro with 455 families: the first use of the system takes 48 ms, and 36 ms with NativeAOT, for 480 files. It takes longer when macOS has not read the files lately. All fonts of a file share one mapping: a mapping for each font took 11 ms more. Four threads would save another 16 to 17 ms and eight 17 to 20 ms, which is not worth the code. A fallback from the lists takes up to about 1 ms for the first text of a script. The first one that has to look at all fonts takes about 60 ms, because it reads their characters. `TextLayoutBuilder` remembers the answers.
 
 **Tests of the systems:** Windows and macOS must find four families that each of them has, the generic names, and a fallback. A Linux can be without fonts, so there the search gets temporary folders, with folders in folders and links that lead back, and must give the exact files.
 
