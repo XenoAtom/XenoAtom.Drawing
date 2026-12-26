@@ -64,14 +64,17 @@ public sealed class ImageDrawingTests
         {
             // The fourth byte of an opaque image can be anything.
             var image = CreateImage(3, new(170, 131), format, BitmapAlpha.Opaque);
+            var slot = new ImageSlot(image.Size);
+            slot.SetContent(image, new Rect32(10, 5, 163, 125));
             for (var i = 0; i < 12; i++)
             {
                 // Some parts of the image are drawn, so its other pixels are beside them and may not be read. The last ones are not on whole pixels.
                 int left = random.NextInt(60), top = random.NextInt(50), width = 60 + random.NextInt(50), height = 40 + random.NextInt(40);
                 var (x, y) = (random.NextInt(90) - 20 + (i >= 10 ? 0.25 : 0), random.NextInt(80) - 20);
                 var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 4) };
+                ImageSource shown = i % 4 == 1 ? slot : image; // Only a part of the slot is valid
                 _recorder.Clear();
-                _recorder.DrawImage(image, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
+                _recorder.DrawImage(shown, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
                 _recorder.FillRoundedRect(new(new RectF64(150, 20, 190, 60), 12), new ImagePattern(image) { Transform = Matrix3x2F64.CreateTranslation(100, i), TileX = ImageTile.Repeat });
                 var picture = _recorder.Finish();
                 _recorder.Draw(picture);
