@@ -1054,6 +1054,7 @@ public sealed class TextLayoutTests
     {
         using var builder = new TextLayoutBuilder(s_fonts);
         Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        Assert.ThrowsExactly<InvalidOperationException>(() => builder.Measure());
         builder.Append("office ", s_latin).Append("office", s_latin);
         Assert.AreEqual(13, builder.Length);
         Assert.AreEqual(1, builder.Build().Lines.Length);
@@ -1067,7 +1068,20 @@ public sealed class TextLayoutTests
         builder.Dispose();
         builder.Dispose();
         Assert.ThrowsExactly<ObjectDisposedException>(() => builder.Build());
+        Assert.ThrowsExactly<ObjectDisposedException>(() => builder.Measure());
         Assert.AreEqual(new TextRange(0, 1), layout.GetWord(0), "The layout does not need the builder.");
+    }
+
+    [TestMethod]
+    public void Measure_GivesTheSizeWithoutALayout()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        builder.Append("office office", s_latin);
+        var line = builder.Measure();
+        Assert.AreEqual(new SizeF64(Build("office office", s_latin).Width, Build("office office", s_latin).Height), line);
+        Assert.AreEqual(new SizeF64(Build("office", s_latin).Width, 2 * line.Height), builder.Measure(new TextLayoutOptions { MaxWidth = 60 }));
+        Assert.AreEqual(line, builder.Measure(), "The text stays.");
+        Assert.AreEqual(new SizeF64(0, line.Height), builder.Clear().Append("", s_latin).Measure());
     }
 
     [TestMethod]
@@ -1185,6 +1199,7 @@ public sealed class TextLayoutTests
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.Append("a", null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.AppendInlineBox(default, 0, null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.Build(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => builder.Measure(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => new TextStyle(null!));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(new SizeF64(-1, 0), 0, s_latin));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(new SizeF64(0, double.NaN), 0, s_latin));

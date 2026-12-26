@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing.Text.Layout;
 /// both sides are shaped again, which can change the width: then the end moves, and the line is measured again.
 /// <para>
 /// With letter spacing, the width depends on the characters that stand at the sides, which only the order of the pieces says. So
-/// <see cref="Measure"/> cuts the line into its pieces already.
+/// <see cref="MeasureLine"/> cuts the line into its pieces already.
 /// </para>
 /// </remarks>
 internal sealed class LineComposer(TextAnalysis analysis)
@@ -59,8 +59,13 @@ internal sealed class LineComposer(TextAnalysis analysis)
     // The hyphen or the ellipsis that was used last, because lines often need the same one again.
     private AddedText? _lastAdded;
 
-    /// <summary>A text at the end of a line that is not in the text of the user.</summary>
-    private sealed record AddedText(string Text, ResolvedStyle Style, bool IsRightToLeft, ShapedText Shaped, Font Font, double Width);
+    // The lines so far, also when they are only measured.
+    private int _lineCount;
+    private double _widest;
+    private double _bottom;
+
+    /// <summary>A text at the end of a line that is not in the text of the user. It is a struct because a line can try several styles.</summary>
+    private readonly record struct AddedText(string Text, ResolvedStyle Style, bool IsRightToLeft, ShapedText Shaped, Font Font, double Width);
 
     /// <summary>A part of a line before it is in its visual order.</summary>
     private struct Piece
@@ -91,10 +96,9 @@ internal sealed class LineComposer(TextAnalysis analysis)
 
     private bool HasLetterSpacing => analysis.LargestLetterSpacing != 0;
 
+    /// <summary>Makes the layout of the text.</summary>
     public TextLayout Compose(TextLayoutOptions options)
     {
-        _options = options;
-        _tabWidth = options.TabWidth;
         _lines.Clear();
         _runs.Clear();
         _glyphIds.Clear();
@@ -104,43 +108,28 @@ internal sealed class LineComposer(TextAnalysis analysis)
         _decorations.Clear();
 
         var advances = new double[analysis.Text.Length];
-        var hardEnd = 0;
-        var isTruncated = false;
-        foreach (var paragraph in analysis.Paragraphs.AsSpan())
-        {
-            _paragraph = paragraph;
-            var start = paragraph.Start;
-            do
-            {
-                if (_lines.Count == options.MaxLines)
-                {
-                    isTruncated = true;
-                    break;
-                }
-                if (hardEnd <= start)
-                {
-                    hardEnd = FindHardEnd(start);
-                }
-                start = AddLine(start, hardEnd, advances, ref isTruncated);
-            }
-            while (start < paragraph.End);
-        }
-
-        var width = Align();
+        var isTruncated = AddLines(options, advances);
+        Align();
         AddBoxesAndDecorations();
         var text = analysis.Text.ToString();
         var runs = CreateRuns(text);
-        ref readonly var last = ref _lines[_lines.Count - 1];
         return new TextLayout(text, analysis.Boundaries.ToArray(), advances)
         {
-            Width = width,
-            Height = last.Top + last.Height,
+            Width = _widest,
+            Height = _bottom,
             IsTruncated = isTruncated,
             LineArray = _lines.ToArray(),
             RunArray = runs,
             InlineBoxArray = _boxes.ToArray(),
             DecorationArray = _decorations.ToArray(),
         };
+    }
+
+    /// <summary>Gets the size of the layout that <see cref="Compose"/> makes.</summary>
+    public SizeF64 Measure(TextLayoutOptions options)
+    {
+        AddLines(options, null);
+        return new SizeF64(_widest, _bottom);
     }
 
     /// <summary>Gives back the buffers of a long text.</summary>
@@ -162,12 +151,44 @@ internal sealed class LineComposer(TextAnalysis analysis)
         (_added, _lastAdded) = (null, null);
     }
 
+    /// <summary>Cuts the text into lines.</summary>
+    /// <param name="options">The width of the lines and all that belongs to it.</param>
+    /// <param name="advances">Receives the space of each unit of the text. If it is <see langword="null"/>, the lines are only measured.</param>
+    /// <returns>Whether a part of the text is not shown.</returns>
+    private bool AddLines(TextLayoutOptions options, double[]? advances)
+    {
+        _options = options;
+        _tabWidth = options.TabWidth;
+        (_lineCount, _widest, _bottom) = (0, 0, 0);
+        var hardEnd = 0;
+        var isTruncated = false;
+        foreach (var paragraph in analysis.Paragraphs.AsSpan())
+        {
+            _paragraph = paragraph;
+            var start = paragraph.Start;
+            do
+            {
+                if (_lineCount == options.MaxLines)
+                {
+                    return true;
+                }
+                if (hardEnd <= start)
+                {
+                    hardEnd = FindHardEnd(start);
+                }
+                start = AddLine(start, hardEnd, advances, ref isTruncated);
+            }
+            while (start < paragraph.End);
+        }
+        return isTruncated;
+    }
+
     /// <summary>Adds a line.</summary>
     /// <returns>The start of the next line.</returns>
-    private int AddLine(int start, int hardEnd, Span<double> advances, ref bool isTruncated)
+    private int AddLine(int start, int hardEnd, double[]? advances, ref bool isTruncated)
     {
         var end = FitLine(start, hardEnd);
-        var isLast = _lines.Count + 1 == _options.MaxLines && end < analysis.Text.Length;
+        var isLast = _lineCount + 1 == _options.MaxLines && end < analysis.Text.Length;
         var shownEnd = end;
         var hasEllipsis = !string.IsNullOrEmpty(_options.Ellipsis) && (isLast || _width > _options.MaxWidth);
         if (hasEllipsis)
@@ -176,9 +197,26 @@ internal sealed class LineComposer(TextAnalysis analysis)
         }
         isTruncated |= hasEllipsis || isLast;
 
-        // The text after the last line belongs to it, so that each place in the text has a line.
-        BuildLine(start, shownEnd, isLast ? analysis.Text.Length : end, hasEllipsis, isParagraphEnd: end == hardEnd);
-        _advances.AsSpan(0, shownEnd - start).CopyTo(advances[start..]);
+        Debug.Assert(_measuredEnd == shownEnd);
+        if (!HasLetterSpacing)
+        {
+            AddPieces(start, shownEnd);
+        }
+        if (_options.Alignment == TextAlignment.Justify && end != hardEnd && !hasEllipsis)
+        {
+            Justify(start);
+        }
+        var (ascent, height) = GetExtents(start);
+        if (advances is not null)
+        {
+            // The text after the last line belongs to it, so that each place in the text has a line.
+            BuildLine(start, shownEnd, isLast ? analysis.Text.Length : end, hasEllipsis, ascent, height);
+            _advances.AsSpan(0, shownEnd - start).CopyTo(advances.AsSpan(start));
+        }
+
+        _lineCount++;
+        _widest = Math.Max(_widest, _width);
+        _bottom += height;
         return end;
     }
 
@@ -200,12 +238,12 @@ internal sealed class LineComposer(TextAnalysis analysis)
         var maximum = _options.MaxWidth;
         if (_options.Wrapping == TextWrapping.NoWrap || double.IsPositiveInfinity(maximum))
         {
-            Measure(start, hardEnd, hardEnd);
+            MeasureLine(start, hardEnd, hardEnd);
             return hardEnd;
         }
 
         var end = FindEnd(start, hardEnd, AddRoom(maximum), out var isInWord);
-        Measure(start, end, hardEnd);
+        MeasureLine(start, end, hardEnd);
         return _width <= maximum ? MoveEndForward(start, end, hardEnd, isInWord) : MoveEndBack(start, end, hardEnd, isInWord);
     }
 
@@ -302,10 +340,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 break; // The widths are exact.
             }
 
-            Measure(start, next, hardEnd);
+            MeasureLine(start, next, hardEnd);
             if (_width > _options.MaxWidth)
             {
-                Measure(start, end, hardEnd);
+                MeasureLine(start, end, hardEnd);
                 break;
             }
             end = next;
@@ -330,7 +368,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 {
                     // A ligature can have room for several characters whose separate glyphs do not fit.
                     end = KeepsWords ? FindNext(start, firstEnd, TextBoundaries.Line) : FirstCharacterEnd(start, firstEnd);
-                    Measure(start, end, hardEnd);
+                    MeasureLine(start, end, hardEnd);
                     return end;
                 }
                 isInWord = true;
@@ -339,7 +377,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
             }
 
             end = previous;
-            Measure(start, end, hardEnd);
+            MeasureLine(start, end, hardEnd);
             if (_width <= _options.MaxWidth)
             {
                 return end;
@@ -417,11 +455,11 @@ internal sealed class LineComposer(TextAnalysis analysis)
         return end;
 
         void MeasureWithEllipsis(int stop) =>
-            Measure(start, stop, stop, GetAdded(_options.Ellipsis!, FindPrevious(stop, start, TextBoundaries.Cluster), _paragraph.Level));
+            MeasureLine(start, stop, stop, GetAdded(_options.Ellipsis!, FindPrevious(stop, start, TextBoundaries.Cluster), _paragraph.Level));
     }
 
     /// <summary>Measures a line as it will be: with new glyphs where it cuts a text, with tabs, and with an ellipsis or a hyphen.</summary>
-    private void Measure(int start, int end, int hardEnd, AddedText? ellipsis = null)
+    private void MeasureLine(int start, int end, int hardEnd, AddedText? ellipsis = null)
     {
         if (_advances.Length < end - start)
         {
@@ -432,7 +470,11 @@ internal sealed class LineComposer(TextAnalysis analysis)
         analysis.Advances[start..end].CopyTo(advances);
         var contentLength = FindContentEnd(start, end) - start;
         var text = analysis.Text[start..end];
-        _added = ellipsis ?? (end < hardEnd && end > start && text[^1] == SoftHyphen ? GetAdded("\u2010", end - 1, analysis.Levels[end - 1]) : null);
+        _added = ellipsis;
+        if (ellipsis is null && end < hardEnd && end > start && text[^1] == SoftHyphen)
+        {
+            _added = GetAdded("\u2010", end - 1, analysis.Levels[end - 1]);
+        }
         _measuredEnd = end;
         _contentEnd = start + contentLength;
         var addedWidth = _added?.Width ?? 0;
@@ -501,7 +543,9 @@ internal sealed class LineComposer(TextAnalysis analysis)
         }
 
         var (shaped, font) = analysis.ShapeOther(text, style, isRightToLeft);
-        return _lastAdded = new AddedText(text, style, isRightToLeft, shaped, font, shaped.Width * (font.Size / shaped.Instance.PartsPerEm));
+        var added = new AddedText(text, style, isRightToLeft, shaped, font, shaped.Width * (font.Size / shaped.Instance.PartsPerEm));
+        _lastAdded = added;
+        return added;
     }
 
     private double GetTabAdvance(double x)
@@ -563,18 +607,8 @@ internal sealed class LineComposer(TextAnalysis analysis)
     }
 
     /// <summary>Gives the measured line its runs and glyphs.</summary>
-    private void BuildLine(int start, int end, int rangeEnd, bool hasEllipsis, bool isParagraphEnd)
+    private void BuildLine(int start, int end, int rangeEnd, bool hasEllipsis, double ascent, double height)
     {
-        Debug.Assert(_measuredEnd == end);
-        if (!HasLetterSpacing)
-        {
-            AddPieces(start, end);
-        }
-        if (_options.Alignment == TextAlignment.Justify && !isParagraphEnd && !hasEllipsis)
-        {
-            Justify(start);
-        }
-
         var firstRun = _runs.Count;
         var isRightToLeft = (_paragraph.Level & 1) != 0;
         var x = 0.0;
@@ -593,8 +627,6 @@ internal sealed class LineComposer(TextAnalysis analysis)
             MergeLastRun(firstRun);
         }
 
-        var (ascent, height) = GetExtents(start);
-        var top = _lines.Count > 0 ? _lines[_lines.Count - 1].Top + _lines[_lines.Count - 1].Height : 0;
         var shownEnd = end;
         while (shownEnd > start && TextAnalysis.IsLineBreak(analysis.Properties[shownEnd - 1]))
         {
@@ -605,10 +637,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
             Range = new TextRange(start, rangeEnd),
             ContentEnd = _contentEnd,
             ShownEnd = shownEnd,
-            Top = top,
+            Top = _bottom,
             Width = _width,
             Height = height,
-            Baseline = top + ascent,
+            Baseline = _bottom + ascent,
             IsRightToLeft = isRightToLeft,
             HasEllipsis = hasEllipsis,
             FirstRun = firstRun,
@@ -1006,16 +1038,9 @@ internal sealed class LineComposer(TextAnalysis analysis)
     }
 
     /// <summary>Moves the lines to their side.</summary>
-    /// <returns>The width of the widest line.</returns>
-    private double Align()
+    private void Align()
     {
-        var width = 0.0;
-        foreach (ref readonly var line in _lines.AsSpan())
-        {
-            width = Math.Max(width, line.Width);
-        }
-
-        var room = double.IsPositiveInfinity(_options.MaxWidth) ? width : _options.MaxWidth;
+        var room = double.IsPositiveInfinity(_options.MaxWidth) ? _widest : _options.MaxWidth;
         foreach (ref var line in _lines.AsSpan())
         {
             var rest = room - line.Width;
@@ -1035,7 +1060,6 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 run.X += left;
             }
         }
-        return width;
     }
 
     /// <summary>Makes the runs that the layout gets, with the glyphs at their places in it.</summary>

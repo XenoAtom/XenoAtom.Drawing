@@ -70,6 +70,7 @@ TextLayout warning = builder
 
 - A `TextStyle` has the font, the color, lines below or through the text, a language, and space between letters and words.
 - `Build` keeps the text until `Clear`. So the same text can get another width with a second `Build`.
+- `Measure` gives only the size, exactly the one that `Build` gives with the same options. An interface that tries several widths calls it for each of them, and `Build` once at the end. A second call with the same text and options allocates nothing.
 - `AppendInlineBox` keeps a place for something in the text, such as an icon. `Draw` does not draw it: `TextLayout.InlineBoxes` says where it belongs.
 
 ## Other colors
