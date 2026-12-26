@@ -59,7 +59,7 @@ public sealed partial class PictureRecorder
             opacity = 0;
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
-        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
+        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, Data = GetDataCounts() });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
         return new(this, _recording, _layer, 0);
@@ -157,7 +157,13 @@ public sealed partial class PictureRecorder
         var (firstClip, bounds, content, style) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects });
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
         _layers.RemoveFrom(_layerCount);
-        var hasContent = open.Opacity >= Paint.MinAlpha && _commands.Count > open.Command + 1 && style.BlendMode != BlendMode.Clear
+
+        // A command that is alone gets the opacity itself.
+        var commands = _commands.AsSpan()[(open.Command + 1)..];
+        var clips = _clips.AsSpan()[firstClip..];
+        var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }] && !PictureClip.CanHide(commands[0].Clip, clips);
+        var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
+            && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
             && TryAddGlyphBounds(style.Filter.GetBounds(bounds), style.Filter.GetBounds(content));
         if (hasContent)
         {
@@ -168,16 +174,17 @@ public sealed partial class PictureRecorder
                 return;
             }
         }
-
-        var commands = hasContent ? _commands.AsSpan()[(open.Command + 1)..] : [];
-        var clips = hasContent ? _clips.AsSpan()[firstClip..] : [];
-        _commands.UnsafeSetCount(open.Command);
-        if (style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [var command] && command.CanHaveOpacityOfLayer && !PictureClip.CanHide(command.Clip, clips))
+        else
         {
-            if (command.Opacity * open.Opacity >= Paint.MinAlpha)
-            {
-                _commands.Add(command.MultiplyOpacity(open.Opacity, _clip));
-            }
+            commands = [];
+            clips = [];
+            RemoveData(open.Data);
+        }
+
+        _commands.UnsafeSetCount(open.Command);
+        if (hasContent && isAlone)
+        {
+            _commands.Add(commands[0].MultiplyOpacity(open.Opacity, _clip));
         }
         else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), Matrix3x2F64.Identity))
         {
@@ -187,6 +194,21 @@ public sealed partial class PictureRecorder
             _effects |= style.BlendMode.GetEffects();
         }
         _clips.UnsafeSetCount(firstClip);
+    }
+
+    private DataCounts GetDataCounts() => new(_numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, _source, _layerCount, _depth, _hasLiveImages);
+
+    // Forgets what only the commands of a layer needed that is not drawn. So it keeps no image alive, and no later picture is too deep because of it.
+    private void RemoveData(in DataCounts counts)
+    {
+        _numbers.UnsafeSetCount(counts.Numbers);
+        _transforms.UnsafeSetCount(counts.Transforms);
+        _strokes.AsSpan()[counts.Strokes..].Clear(); // Their dashes are an array
+        _strokes.UnsafeSetCount(counts.Strokes);
+        _objects.AsSpan()[counts.Objects..].Clear();
+        _objects.UnsafeSetCount(counts.Objects);
+        (_source, _layerCount, _depth, _hasLiveImages) = (counts.Source, counts.Layers, counts.Depth, counts.HasLiveImages);
+        _layers.RemoveFrom(_layerCount);
     }
 
     // Moves the commands and the clips of the last layer to what is around it.
@@ -239,6 +261,9 @@ public sealed partial class PictureRecorder
         return bounds;
     }
 
+    // How much of each kind there is in the recorder, and what this means for the picture.
+    private readonly record struct DataCounts(int Numbers, int Transforms, int Strokes, int Objects, int Source, int Layers, int Depth, bool HasLiveImages);
+
     private struct OpenLayer
     {
         public float Opacity;
@@ -257,5 +282,8 @@ public sealed partial class PictureRecorder
         /// <summary>The bounds of what was recorded around it.</summary>
         public RectF64 Bounds;
         public RectF64 GlyphBounds;
+
+        /// <summary>What the recorder had when the layer began. The numbers of its own color matrix are in it.</summary>
+        public DataCounts Data;
     }
 }

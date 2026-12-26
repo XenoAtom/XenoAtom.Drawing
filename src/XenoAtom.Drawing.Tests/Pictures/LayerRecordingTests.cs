@@ -276,6 +276,59 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
+    [DataRow("opacity")]
+    [DataRow("clip")]
+    [DataRow("mode")]
+    [DataRow("faint")]
+    public void ADiscardedLayer_LeavesNothingBehind(string reason)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_rect, Colors.Red);
+        var deep = recorder.Finish();
+        for (var depth = 1; depth < Picture.MaxDepth - 1; depth++)
+        {
+            recorder.Draw(deep);
+            deep = recorder.Finish();
+        }
+
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        recorder.FillRect(s_rect, gradient);
+        using (recorder.Clip(reason == "clip" ? new(5000, 5000, 5100, 5100) : new RectF64(-1000, -1000, 1000, 1000)))
+        using (recorder.Layer(new LayerOptions { Opacity = reason switch { "opacity" => 0, "faint" => 1e-30f, _ => 0.5f }, BlendMode = reason == "mode" ? BlendMode.Destination : BlendMode.SourceOver }))
+        {
+            if (reason == "faint")
+            {
+                recorder.FillRect(new(0, 0, 500, 500), new Paint(new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Blue)).MultiplyOpacity(1e-20f));
+            }
+            else
+            {
+                recorder.DrawImage(new WritableBitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RectF64(0, 0, 4, 4));
+                recorder.StrokeRect(new(0, 0, 500, 500), new Stroke(3), Colors.Red, Matrix3x2F64.CreateScale(2));
+                using (recorder.Layer(0.5f))
+                {
+                    recorder.Draw(deep);
+                    recorder.FillEllipse(s_rect, new LinearGradient(new(0, 0), new(50, 0), Colors.Red, Colors.Blue));
+                }
+            }
+        }
+        recorder.FillEllipse(s_rect, gradient);
+        Assert.AreEqual(s_rect, recorder.Bounds);
+
+        var picture = recorder.Finish();
+        Assert.AreEqual(1, picture.Depth);
+        Assert.IsFalse(picture.HasLiveImages);
+        CollectionAssert.AreEqual((object[])[gradient], picture.Content.Objects.ToArray());
+        Assert.AreEqual(12, picture.Content.Numbers.Length); // Two shapes and the clip
+        Assert.AreEqual(0, picture.Content.Transforms.Length);
+        Assert.AreEqual(0, picture.Content.Strokes.Length);
+        Assert.IsNull(picture.Content.Layers);
+
+        // With the depth of the layer, this would be too deep.
+        recorder.Draw(picture);
+        Assert.IsFalse(recorder.IsEmpty);
+    }
+
+    [TestMethod]
     public void ASingleShape_GetsTheOpacity()
     {
         var recorder = new PictureRecorder();
