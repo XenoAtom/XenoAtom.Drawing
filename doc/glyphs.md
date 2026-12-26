@@ -42,6 +42,10 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned, also for a slice without a turned glyph. The paint of the run does not turn with a glyph.
 
+**Vertical lines.** `IsVertical` says that the line of the run goes down. The positions say so already, and this only matters for small glyphs: a renderer moves them to whole pixels across the line, and to quarters of a pixel along it.
+
+**Ink.** `GetInk` finds where the ink of the glyphs lies between two heights, for [an underline with gaps](text-lines.md#lines-below-the-text).
+
 **Text.** Nobody needs the text of a run to draw it. But a file in which somebody can search or copy needs it, and it cannot be found again from the numbers of the glyphs. So a run can have it:
 
 - `Text` is the whole text, such as a paragraph, also for a run that shows only a part of it. `Clusters` has the part of it for each glyph. Both are missing if nobody gave them: a `TextLayout` does with `IncludeTextInGlyphs`.
@@ -55,7 +59,7 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Threads.** Several threads can use a source and a run at the same time.
 
-**Memory.** A source adds an outline to the `PathBuilder` of the caller, who can use one for many glyphs. To give an outline again, a source allocates nothing. `PathBuilder.AddGlyphs` adds the outlines of a whole run at their places, for a stroke or a clip.
+**Memory.** A source adds an outline to the `PathBuilder` of the caller, who can use one for many glyphs. To give an outline again, a source allocates nothing. `PathBuilder.AddGlyphs` adds the outlines of a whole run at their places, for a stroke or a clip. Whatever the font does, their outer contours go clockwise, as those of `AddRect` and the other shapes of the builder do. So with `FillRule.NonZero`, a shape over a letter makes no hole.
 
 **Glyph 0** is a normal glyph: the box for a missing character. It is drawn.
 

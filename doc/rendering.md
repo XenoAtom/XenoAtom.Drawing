@@ -61,7 +61,7 @@ At 12 pixels, an x of most fonts is between 6 and 7 pixels high, so its top edge
 | `IsSmallTextFitted = false` | ![The tops of small letters are gray](img/text-small-exact.png) |
 | `SubpixelOrder = SubpixelOrder.Rgb` | ![The sides of the letters have colors](img/text-small-lcd.png) |
 
-Set `IsSmallTextFitted` to `false` while the size of a small text is animated, because the heights change by whole pixels.
+While a small text moves slowly or changes its size, it jumps by whole pixels. Draw it with [`GlyphOptions.IsExact`](text-lines.md#rules) until it stands still again: then its letters are exactly where they belong, without a fitted height. `IsSmallTextFitted` is for the whole frame, and only for the heights.
 
 ### Text for LCD screens
 
@@ -70,7 +70,7 @@ Each pixel of most screens has a red, a green and a blue part side by side. With
 - Everything below the text is opaque. With an opaque `Background`, a window is.
 - The target goes to the screen as it is: not a texture that is drawn again at another size, or moved by parts of a pixel.
 
-Text is still gray if it is turned, slanted or larger than 64 pixels, and in a [layer](layers.md).
+Text is still gray if it is turned, slanted or larger than 64 pixels, and in a [layer](layers.md). So is a glyph at the edge of a clip that ends in the middle of a pixel. For one text over something else, such as a video, `GlyphOptions.IsGray` does the same.
 
 ### The weight of text
 

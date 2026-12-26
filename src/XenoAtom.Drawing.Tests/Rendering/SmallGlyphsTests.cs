@@ -34,8 +34,40 @@ public sealed class SmallGlyphsTests
     [DataRow(-3.6, -7.4, -3.5, -7.0)]
     public void Position_HasFourPlacesAlongTheLine_AndOneAcross(double x, double y, double expectedX, double expectedY)
     {
-        Assert.AreEqual(new PointF64(expectedX, expectedY), SmallGlyphs.RoundPosition(new(x, y), s_upright));
-        Assert.AreEqual(new PointF64(expectedY, expectedX), SmallGlyphs.RoundPosition(new(y, x), s_turned));
+        Assert.AreEqual(new PointF64(expectedX, expectedY), SmallGlyphs.RoundPosition(new(x, y), GlyphPlaces.AlongX));
+        Assert.AreEqual(new PointF64(expectedY, expectedX), SmallGlyphs.RoundPosition(new(y, x), GlyphPlaces.AlongY));
+    }
+
+    [TestMethod]
+    [DataRow(10.0, 10.0)]
+    [DataRow(10.03, 10.0)]
+    [DataRow(10.03125, 10.0625)] // The middle goes to the right, and down
+    [DataRow(10.98, 11.0)]
+    [DataRow(-0.03125, 0.0)]
+    [DataRow(-0.04, -0.0625)]
+    public void ExactPosition_HasSixteenPlacesInBothDirections(double value, double expected)
+    {
+        var position = SmallGlyphs.RoundPosition(new(value, value + 3), GlyphPlaces.Exact);
+        Assert.AreEqual(new PointF64(expected, expected + 3), position);
+
+        // The key of an image has a place for each of them.
+        var fraction = SmallGlyphs.GetFraction(position, out var pixel);
+        Assert.AreEqual(position, SmallGlyphs.GetMatrix(s_upright, fraction).Transform(new PointF64(0, 0)) + new SizeF64(pixel.X, pixel.Y));
+    }
+
+    [TestMethod]
+    public void Places_FollowTheLineOnTheScreen()
+    {
+        var exact = new GlyphOptions { IsExact = true };
+        foreach (var options in (GlyphOptions[])[default, new() { IsGray = true }])
+        {
+            Assert.AreEqual(GlyphPlaces.AlongX, SmallGlyphs.GetPlaces(s_upright, options, isVertical: false));
+            Assert.AreEqual(GlyphPlaces.AlongY, SmallGlyphs.GetPlaces(s_turned, options, isVertical: false));
+            Assert.AreEqual(GlyphPlaces.AlongY, SmallGlyphs.GetPlaces(s_upright, options, isVertical: true));
+            Assert.AreEqual(GlyphPlaces.AlongX, SmallGlyphs.GetPlaces(s_turned, options, isVertical: true));
+        }
+        Assert.AreEqual(GlyphPlaces.Exact, SmallGlyphs.GetPlaces(s_upright, exact, isVertical: false));
+        Assert.AreEqual(GlyphPlaces.Exact, SmallGlyphs.GetPlaces(s_turned, exact, isVertical: true));
     }
 
     [TestMethod]
@@ -82,14 +114,24 @@ public sealed class SmallGlyphsTests
     public void Look_IsForUprightTextOfItsSizes()
     {
         var look = new GlyphLook(SubpixelOrder.Rgb, true);
-        Assert.AreEqual(look, SmallGlyphs.GetLook(look, s_upright));
-        Assert.AreEqual(default, SmallGlyphs.GetLook(look, s_turned));
-        Assert.AreEqual(look with { IsFitted = false }, SmallGlyphs.GetLook(look, Matrix3x2F64.CreateScale(4)));
-        Assert.AreEqual(look, SmallGlyphs.GetLook(look, Matrix3x2F64.CreateScale(4.01)));
-        Assert.AreEqual(look, SmallGlyphs.GetLook(look, Matrix3x2F64.CreateScale(19.99)));
-        Assert.AreEqual(look with { IsFitted = false }, SmallGlyphs.GetLook(look, Matrix3x2F64.CreateScale(20)));
-        Assert.AreEqual(look with { IsFitted = false }, SmallGlyphs.GetLook(look, new(12, 0, 0, -12, 0, 0)));
-        Assert.AreEqual(default, SmallGlyphs.GetLook(default, s_upright));
+        Assert.AreEqual(look, GetLook(look, s_upright));
+        Assert.AreEqual(default, GetLook(look, s_turned));
+        Assert.AreEqual(look with { IsFitted = false }, GetLook(look, Matrix3x2F64.CreateScale(4)));
+        Assert.AreEqual(look, GetLook(look, Matrix3x2F64.CreateScale(4.01)));
+        Assert.AreEqual(look, GetLook(look, Matrix3x2F64.CreateScale(19.99)));
+        Assert.AreEqual(look with { IsFitted = false }, GetLook(look, Matrix3x2F64.CreateScale(20)));
+        Assert.AreEqual(look with { IsFitted = false }, GetLook(look, new(12, 0, 0, -12, 0, 0)));
+        Assert.AreEqual(default, GetLook(default, s_upright));
+
+        // A run can only take something away.
+        Assert.AreEqual(look with { Order = SubpixelOrder.None }, GetLook(look, s_upright, new() { IsGray = true }));
+        Assert.AreEqual(look with { IsFitted = false }, GetLook(look, s_upright, new() { IsExact = true }));
+        Assert.AreEqual(look with { IsFitted = false }, GetLook(look, s_upright, isVertical: true), "No baseline is on a whole pixel");
+        Assert.AreEqual(default, GetLook(look, s_turned, isVertical: true));
+        Assert.AreEqual(default, GetLook(default, s_upright, new() { IsGray = true, IsExact = true }));
+
+        static GlyphLook GetLook(GlyphLook look, Matrix3x2F64 matrix, GlyphOptions options = default, bool isVertical = false)
+            => SmallGlyphs.GetLook(look, matrix, options, SmallGlyphs.GetPlaces(matrix, options, isVertical));
     }
 
     [TestMethod]

@@ -75,7 +75,7 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 
 - Clips can be in each other, and then all of them count.
 - The edges of a clip are smooth. A shape in a clip of the same shape stays as it is, and what `Clip` and `ClipOut` show of a shape is together the whole shape.
-- To clip by a text, take the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`.
+- To clip by a text, take the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`. `TextLayout.AddOutline` adds those of a whole text.
 
 A [layer](layers.md) is a scope too. It draws what is in it as one picture, for example with an opacity.
 

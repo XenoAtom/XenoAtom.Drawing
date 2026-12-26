@@ -12,6 +12,12 @@ internal sealed class RunImages
     /// <summary>From the space of a glyph to pixels, without a translation.</summary>
     public Matrix3x2F64 Matrix;
 
+    /// <summary>What the frame wanted for its texts.</summary>
+    public GlyphLook TextLook;
+
+    /// <summary>What the command wanted. Both, the matrix and the run give the <see cref="Look"/>, and the places to which the images were moved.</summary>
+    public GlyphOptions Options;
+
     /// <summary>What else makes the images.</summary>
     public GlyphLook Look;
 

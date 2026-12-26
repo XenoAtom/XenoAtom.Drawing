@@ -83,21 +83,24 @@ TextLayout warning = builder
 layout.Draw(recorder, new PointF64(20, 40), Colors.Gray);
 ```
 
-**A gradient or an image** is for the runs of the layout:
+**A gradient or an image** over the whole text needs a target with this paint:
 
 ```csharp
 var sunset = new LinearGradient(new(0, 0), new(layout.Width, 0), Colors.DeepPink, Colors.Orange);
-var move = Matrix3x2F64.CreateTranslation(20, 40);
-foreach (var run in layout.Runs)
-{
-    if (run.Glyphs is { } glyphs) // a tab has none
-    {
-        recorder.DrawGlyphs(glyphs, sunset, move);
-    }
-}
+layout.Draw(recorder.CreateTextTarget(sunset), new PointF64(20, 40));
 ```
 
-The points of the gradient are in the space of the layout, which starts at (0, 0). For a text that is centered or on the right, take the edges from the `Bounds` of its `Lines`. The lines below and through the text are in `TextLayout.Decorations`: fill their `Bounds` with the same paint and matrix. Where two glyphs overlap, a transparent paint is there twice.
+The points of the gradient are in the space of the layout, which starts at (0, 0). For a text that is centered or on the right, take the edges from the `Bounds` of its `Lines`. The lines below and through the text have the same paint. Where two glyphs overlap, a transparent paint is there twice. A program that draws in each frame can keep the target.
+
+**The outline of the text** is for a stroke around the letters, or for a [clip](drawing.md):
+
+```csharp
+var builder = new PathBuilder();
+layout.AddOutline(builder);
+recorder.Stroke(builder.Build(), new Stroke(2) { Join = LineJoin.Round }, Colors.Black, Matrix3x2F64.CreateTranslation(20, 40));
+```
+
+Emoji have no outline. Keep the path as long as the text stays the same.
 
 ## A text along a path
 

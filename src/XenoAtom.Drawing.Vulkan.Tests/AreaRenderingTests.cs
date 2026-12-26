@@ -17,6 +17,7 @@ public sealed class AreaRenderingTests
     [DataRow(RandomSceneParts.LongPaths | RandomSceneParts.Clips, 16, true, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.LongPaths | RandomSceneParts.Gradients | RandomSceneParts.Layers, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.Text | RandomSceneParts.Pictures, 16, true, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Text | RandomSceneParts.TextLooks | RandomSceneParts.Clips, 16, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.Images | RandomSceneParts.Pictures, 16, false, PixelFormat.R10_G10_B10_A2_UNorm)]
     [DataRow(RandomSceneParts.Clips | RandomSceneParts.Shadows, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.Layers | RandomSceneParts.Seamless | RandomSceneParts.Gradients, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]

@@ -120,6 +120,39 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void GrayText_IsTheOneOfAFrameWithoutSubpixels(PainterKind kind)
+    {
+        // One run with both looks in turns, side by side.
+        using var painter = CreatePainter(kind);
+        using var other = CreatePainter(kind);
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburg", 16);
+        for (var frame = 0; frame < 4; frame++)
+        {
+            var isFirstGray = frame % 2 == 0;
+            var pixels = Draw(painter, Record(isFirstGray, !isFirstGray), new() { SubpixelOrder = SubpixelOrder.Rgb });
+            var gray = Draw(other, Record(false, false), default);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                if (i % Width < Width / 2 == isFirstGray)
+                {
+                    CheckPixel(gray[i], pixels[i], 1e-5, $"Frame {frame}", i);
+                }
+            }
+            Assert.IsTrue(pixels.Where((pixel, i) => i % Width < Width / 2 != isFirstGray).Any(static pixel => Math.Abs(pixel.X / s_ground.R - pixel.Z / s_ground.B) > 0.1f), "The other one has colors");
+        }
+
+        PictureRecorder Record(bool isFirstGray, bool isSecondGray)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(run, Colors.Black, new() { IsGray = isFirstGray }, Matrix3x2F64.CreateTranslation(5.3, 30));
+            recorder.DrawGlyphs(run, Colors.Black, new() { IsGray = isSecondGray }, Matrix3x2F64.CreateTranslation(Width / 2 + 5.3, 30));
+            return recorder;
+        }
+    }
+
+    [TestMethod]
     public void Text_IsGray_InATargetOfTheRenderer()
     {
         // With 8 bits, both options draw into another target first. With floats, IsPrecise changes nothing.

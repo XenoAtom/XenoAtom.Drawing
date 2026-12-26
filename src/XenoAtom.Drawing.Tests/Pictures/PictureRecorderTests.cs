@@ -86,6 +86,55 @@ public sealed class PictureRecorderTests
     }
 
     [TestMethod]
+    public void TextTarget_DrawsAllWithItsPaint()
+    {
+        var transform = Matrix3x2F64.CreateScale(2);
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        var (recorder, expected) = (new PictureRecorder(), new PictureRecorder());
+        var target = recorder.CreateTextTarget(gradient);
+        for (var i = 0; i < 2; i++)
+        {
+            // It stays valid.
+            recorder.Clear();
+            target.DrawGlyphs(s_glyphs, Colors.Blue, transform);
+            target.FillRect(s_rect, Colors.Transparent, transform);
+        }
+        expected.DrawGlyphs(s_glyphs, gradient, transform);
+        expected.FillRect(s_rect, gradient, transform);
+        CollectionAssert.AreEqual(expected.Content.Commands.ToArray(), recorder.Content.Commands.ToArray());
+        CollectionAssert.AreEqual(expected.Content.Objects.ToArray(), recorder.Content.Objects.ToArray());
+    }
+
+    [TestMethod]
+    public void OptionsOfGlyphs_AreInTheirCommand()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        GlyphOptions[] all = [default, new() { IsGray = true }, new() { IsExact = true }, new() { IsGray = true, IsExact = true }];
+        foreach (var options in all)
+        {
+            recorder.DrawGlyphs(s_glyphs, Colors.Red, options, Matrix3x2F64.Identity);
+            recorder.DrawGlyphs(s_glyphs, gradient, options, Matrix3x2F64.Identity);
+        }
+        recorder.DrawGlyphs(s_glyphs, Colors.Red);
+        var commands = recorder.Content.Commands;
+        for (var i = 0; i < all.Length; i++)
+        {
+            foreach (var command in (PictureCommand[])[commands[i * 2], commands[i * 2 + 1], commands[i * 2].MultiplyOpacity(0.5f, 7), commands[i * 2].WithTransform(3)])
+            {
+                Assert.AreEqual((PictureCommandKind.Glyphs, all[i]), (command.Kind, command.GlyphOptions));
+            }
+            Assert.AreEqual(Colors.Red, commands[i * 2].Color);
+            Assert.AreSame(gradient, recorder.Content.GetSource(commands[i * 2 + 1]));
+            for (var j = 0; j < all.Length; j++)
+            {
+                Assert.AreEqual(i == j, commands[i * 2].HasSameValues(commands[j * 2]), "So a frame with other options is drawn again");
+            }
+        }
+        Assert.IsTrue(commands[0].HasSameValues(commands[^1]));
+    }
+
+    [TestMethod]
     public void Paths_WithASimpleShape_BecomeThisShape()
     {
         var rect = new PathBuilder().AddRect(s_rect).Build();
@@ -438,6 +487,7 @@ public sealed class PictureRecorderTests
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Fill(null!, Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Stroke(null!, new(1), Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawGlyphs(null!, Colors.Red));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawGlyphs(null!, Colors.Red, new() { IsGray = true }, Matrix3x2F64.Identity));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Clip(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.ClipOut(null!));

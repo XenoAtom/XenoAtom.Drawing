@@ -18,8 +18,8 @@ public sealed class FeaturePairTests
 
     // How many pixels of a scene can differ by more than one step of 8 bits, and by how much. A GPU rounds in another order, so a place that is nearly between
     // two samples or between two pixels of an image can go to the other one: see SingleShapesWithOverlaps_DifferInFewPixels and RandomImages_LookTheSame.
-    // On an Apple M4 Pro, 42 of the 546 scenes have such pixels, mostly one by a few steps. The most are 8, and the largest difference is 22, with a color matrix
-    // that makes the alpha from the color.
+    // On an Apple M4 Pro, 42 of the 546 scenes without TextLooks have such pixels, mostly one by a few steps. The most are 8, and the largest difference is 22,
+    // with a color matrix that makes the alpha from the color.
     private const int MaxDifferentPixels = 16;
     private const int MaxDifference = 32;
 
@@ -58,11 +58,12 @@ public sealed class FeaturePairTests
         using var floats = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer); // Only one, because Lavapipe needs about 19 MB for each pipeline
         // Slots are not one of them, because they are empty until many changes fill them: see RedrawRenderingTests.
-        RandomSceneParts[] features = [.. Enum.GetValues<RandomSceneParts>().Where(static part => BitOperations.IsPow2((int)part) && RandomSceneParts.All.HasFlag(part)), IsPrecise];
+        RandomSceneParts[] features = [.. Enum.GetValues<RandomSceneParts>().Where(static part => BitOperations.IsPow2((int)part) && RandomSceneParts.All.HasFlag(part)), IsPrecise, RandomSceneParts.TextLooks];
         RandomSceneParts[] pairs = [.. from first in features from second in features where first <= second select first | second];
         for (var i = test; i < pairs.Length; i += TestCount)
         {
-            var (parts, options) = (pairs[i] & RandomSceneParts.All, new RenderOptions { Background = Color.FromSrgb(142, 183, 179), IsPrecise = pairs[i].HasFlag(IsPrecise) });
+            var parts = pairs[i] & ~IsPrecise;
+            var options = new RenderOptions { Background = Color.FromSrgb(142, 183, 179), IsPrecise = pairs[i].HasFlag(IsPrecise) };
             var name = options.IsPrecise ? $"IsPrecise, {parts}" : $"{parts}";
             for (int seed = 0, count = 0; count < ScenesOfPair; seed++)
             {
@@ -73,6 +74,11 @@ public sealed class FeaturePairTests
                     continue;
                 }
                 options = options with { BlendSpace = count % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb, Transform = count % 3 == 2 ? Matrix3x2F64.CreateRotation(0.1) : Matrix3x2F64.Identity };
+
+                // A gray text is only something else in a frame with colors at the edges. In EncodedSrgb, the GPU draws into another image first, and never has them.
+                // Where a clip cuts a glyph, the whole glyph is gray on the GPU, and only the cells of the cut without one.
+                var hasColors = parts.HasFlag(RandomSceneParts.TextLooks) && !parts.HasFlag(RandomSceneParts.Clips) && options.BlendSpace == BlendSpace.Linear;
+                options = options with { SubpixelOrder = hasColors ? SubpixelOrder.Rgb : SubpixelOrder.None };
                 var message = $"{name}, seed {seed}";
                 var recorder = new PictureRecorder();
                 scene.Record(recorder);

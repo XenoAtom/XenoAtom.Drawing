@@ -4,7 +4,7 @@ A [`TextLayout`](text.md) makes the lines of a paragraph, and that is enough for
 
 | Type | What it does |
 | :--- | :--- |
-| `TextAnalysis` | Says what the rules of Unicode know about a text: directions, scripts, and where characters, words, sentences and lines end |
+| `TextAnalysis` | Says what the rules of Unicode know about a text: directions, scripts, what stands upright in a vertical line, and where characters, words, sentences and lines end |
 | `TextShaper` | Finds the glyphs of a piece of text with one font, one direction and one script |
 | `ShapedText` | Such a piece: its glyphs, its lengths, the places of carets, and what the font does not have |
 | `FontCollection.TryGetFallback` | Finds another font for what the font does not have |
@@ -207,6 +207,67 @@ void DrawLine(List<ShapedText> line, int start, int end)
 }
 ```
 
+## Vertical lines
+
+In a vertical line of Japanese or Chinese, most characters stand upright below each other, and words with Latin letters are turned to the right. `GetUprights` says which is which. So a piece also ends where this changes, beside the font, the direction and the script, which this example leaves out:
+
+```csharp
+string column = "縦書きの「スーパー」とEnglish";
+var isUpright = new bool[column.Length];
+TextAnalysis.GetUprights(column, isUpright);
+
+using var shaper = new TextShaper();
+var (middle, y) = (100.0, 20.0);
+for (int start = 0, end; start < column.Length; start = end)
+{
+    end = start + 1;
+    while (end < column.Length && isUpright[end] == isUpright[start])
+    {
+        end++;
+    }
+    ShapedText piece = shaper.Shape(column, new TextRange(start, end), font, new ShapingOptions { IsVertical = isUpright[start] });
+    if (piece.IsVertical)
+    {
+        recorder.DrawGlyphs(piece.CreateRun(new PointF64(middle, y)), Colors.Black);
+    }
+    else
+    {
+        // Turned to the right, with the middle between ascent and descent on the middle of the line
+        double baseline = middle - (font.Metrics.Ascent - font.Metrics.Descent) / 2;
+        var turn = Matrix3x2F64.CreateRotation(Math.PI / 2) * Matrix3x2F64.CreateTranslation(baseline, y);
+        recorder.DrawGlyphs(piece.CreateRun(default), Colors.Black, turn);
+    }
+    y += piece.Advance;
+}
+```
+
+- **All lengths are along the line.** So `Advance`, `GetOffset`, `CopyAdvances`, `Cut` and the search for the end of a line work as in a horizontal one, and only the axes change places.
+- **Brackets and the `ー` of Katakana need a glyph for vertical text.** If the font has none, the shaper turns the normal one. So `CopyGlyphs` of a vertical piece also gives rotations.
+- **A line for upright Latin letters** (`text-orientation: upright` in CSS) gives `IsVertical` for all pieces. Letters that join stand alone in it.
+- `TextLayout` has no vertical lines.
+
+## Lines below the text
+
+An underline of a web page leaves gaps where letters such as g and p cross it. `GlyphRun.GetInk` finds these places between the upper and the lower edge of the line:
+
+```csharp
+using var shaper = new TextShaper();
+GlyphRun run = shaper.Shape("Typography", new TextRange(0, 10), font, default).CreateRun(new PointF64(20, 40));
+var (top, bottom) = (42.0, 43.5);
+var ink = new (double Start, double End)[run.Count];
+int count = run.GetInk(top, bottom, ink);
+
+double from = 20, margin = 1;
+foreach (var (start, end) in ink.AsSpan(0, count))
+{
+    recorder.FillRect(new RectF64(from, top, Math.Max(from, start - margin), bottom), Colors.Black);
+    from = end + margin;
+}
+recorder.FillRect(new RectF64(from, top, Math.Max(from, run.Bounds.Right), bottom), Colors.Black);
+```
+
+How wide the gaps are, and which scripts have none, is up to the engine. Do this when a line is made and not for each frame, because it reads the outlines.
+
 ## Rules
 
 **Pieces**
@@ -235,6 +296,11 @@ void DrawLine(List<ShapedText> line, int start, int end)
 - `Language` matters for Chinese and Japanese with `Loose` and `Normal`.
 - **`overflow-wrap` is no option**, because it depends on the width. It cuts a word only if the word is longer than a whole line: look for the last place with `TextBoundaries.Line` that fits, and only if there is none for the last one with `TextBoundaries.Character`. `LineBreakStrictness.Anywhere` is `line-break: anywhere`, which cuts words also where a space comes before them. For the smallest width of a box, `overflow-wrap: anywhere` counts the places between characters, and `break-word` does not.
 - **Thai, Lao, Khmer and Burmese** have no spaces between words. An `IWordSegmenter` knows the words. Without one, or for a language that it does not know, a line can end between any two of their characters.
+
+**How a run is drawn**
+
+- `DrawGlyphs` takes `GlyphOptions`, for what one text does not take from the frame. `IsGray` is for a text over something that is not opaque, and it is all that `-webkit-font-smoothing: antialiased` means here. `IsExact` is for a text that moves or zooms slowly.
+- **For `-webkit-text-stroke` or `background-clip: text`,** add the outlines to a path with `PathBuilder.AddGlyphs`. A stroke of it or a clip is then as any other.
 
 **A text that is new in each frame**
 

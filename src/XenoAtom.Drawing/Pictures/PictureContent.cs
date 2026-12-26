@@ -60,8 +60,10 @@ internal enum PictureCommandKind
 /// <summary>One call of a recorder.</summary>
 internal readonly struct PictureCommand
 {
-    // The kind in the lowest 4 bits, then the rule or the filter.
+    // The kind in the lowest 4 bits, then the rule, the filter or the options of glyphs.
     private readonly uint _kind;
+
+    private const uint IsGray = 1 << 4, IsExact = 1 << 5;
 
     public readonly int Shape;
     public readonly int Stroke;
@@ -119,6 +121,12 @@ internal readonly struct PictureCommand
         Clip = clip;
     }
 
+    private PictureCommand(in PictureCommand command, uint kind)
+    {
+        this = command;
+        _kind = kind;
+    }
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
@@ -131,6 +139,9 @@ internal readonly struct PictureCommand
 
     /// <summary>The filter of an image.</summary>
     public ImageFilter Filter => (ImageFilter)(_kind >> 4);
+
+    /// <summary>How glyphs are drawn.</summary>
+    public GlyphOptions GlyphOptions => new() { IsGray = (_kind & IsGray) != 0, IsExact = (_kind & IsExact) != 0 };
 
     /// <summary>Whether the paint has a source. Then it has no color.</summary>
     public bool HasSource => _color.W < 0;
@@ -145,11 +156,14 @@ internal readonly struct PictureCommand
     public float Opacity => Math.Abs(_color.W);
 
     /// <summary>
-    /// Gets whether another command draws the same kind of thing with the same rule, filter, color and opacity. What the indices stand for is not
-    /// compared.
+    /// Gets whether another command draws the same kind of thing with the same rule, filter, options, color and opacity. What the indices stand for is
+    /// not compared.
     /// </summary>
     public bool HasSameValues(in PictureCommand other)
         => _kind == other._kind && (HasSource ? other.HasSource && _color.W.Equals(other._color.W) : _color.Equals(other._color));
+
+    /// <summary>Gets the same command for glyphs, drawn in another way.</summary>
+    public PictureCommand WithGlyphOptions(GlyphOptions options) => new(this, (uint)Kind | (options.IsGray ? IsGray : 0) | (options.IsExact ? IsExact : 0));
 
     /// <summary>Gets the same command with another clip.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>

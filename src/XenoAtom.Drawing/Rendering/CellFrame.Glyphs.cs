@@ -63,7 +63,7 @@ internal sealed partial class CellFrame
         }
         if (SmallGlyphs.AreSmall(matrix))
         {
-            AddSmallGlyphs(run, text, content.GetTextColor(command), matrix, transform, clip);
+            AddSmallGlyphs(run, text, content.GetTextColor(command), command.GlyphOptions, matrix, transform, clip);
             return;
         }
         var positions = run.Positions;
@@ -98,10 +98,11 @@ internal sealed partial class CellFrame
         return true;
     }
 
-    private void AddSmallGlyphs(GlyphRun run, in CellItem text, Color textColor, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, int clip)
+    private void AddSmallGlyphs(GlyphRun run, in CellItem text, Color textColor, GlyphOptions options, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, int clip)
     {
         var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out _);
-        var look = SmallGlyphs.GetLook(_textLook, matrix);
+        var places = SmallGlyphs.GetPlaces(matrix, options, run.IsVertical);
+        var look = SmallGlyphs.GetLook(_textLook, matrix, options, places);
         var visible = Clips[clip].Pixels;
         RectF64 near = visible.Offset(new(-origin.Width, -origin.Height));
         near = near.Inflate(PictureContent.RoomOfGlyphs);
@@ -124,11 +125,11 @@ internal sealed partial class CellFrame
                 // No image reaches the clip from here, but an outline that is far away from its origin does. No common font has one.
                 if (hasFarInk && matrix.TransformBounds(source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run, i, text, textColor, matrix, SmallGlyphs.RoundPosition(position, matrix) + origin, clip, look.IsFitted);
+                    AddGlyphOrPainting(run, i, text, textColor, matrix, SmallGlyphs.RoundPosition(position, places) + origin, clip, look.IsFitted);
                 }
                 continue;
             }
-            position = SmallGlyphs.RoundPosition(position, matrix);
+            position = SmallGlyphs.RoundPosition(position, places);
             var fraction = SmallGlyphs.GetFraction(position, out var pixel);
             var isSeen = seen.Contains(position) && !_isLeftOut;
             var index = isSeen ? Glyphs.GetIndex(strike ??= Glyphs.GetStrike(source, matrix, look), source, glyphs[i], fraction, matrix, look) : -1;

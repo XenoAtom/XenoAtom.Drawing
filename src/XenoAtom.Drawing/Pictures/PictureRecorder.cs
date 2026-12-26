@@ -331,7 +331,17 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
-    public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform)
+    public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, paint, default, transform);
+
+    /// <summary>Draws glyphs, such as those of a text, and says how.</summary>
+    /// <param name="glyphs">
+    /// The glyphs with their places. They are drawn one after the other, so where two of them overlap, a transparent paint is there twice.
+    /// </param>
+    /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
+    /// <param name="options">What this text does not take from the frame, such as the <see cref="RenderOptions.SubpixelOrder"/>.</param>
+    /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    public void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
 
@@ -342,8 +352,26 @@ public sealed partial class PictureRecorder : ITextTarget
         if (!bounds.IsEmpty && paint.IsVisible && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(room))))
         {
             Add(PictureCommandKind.Glyphs, AddObject(glyphs), 0, paint, transform);
+            if (options != default)
+            {
+                ref var command = ref _commands.UnsafeGetRefAt(_commands.Count - 1);
+                command = command.WithGlyphOptions(options);
+            }
         }
     }
+
+    /// <summary>
+    /// Creates a target that draws a whole text with one paint, such as a gradient over all of its lines: <c>layout.Draw(target, position)</c>.
+    /// </summary>
+    /// <param name="paint">
+    /// What fills the glyphs and the lines below and through them. The colors of the text do not count, except those of an emoji. The points of a gradient are in
+    /// the space of the text, so (0, 0) is its upper left corner.
+    /// </param>
+    /// <returns>
+    /// A small object that draws to this recorder. It stays valid after <see cref="Finish"/> and <see cref="Clear"/>, so a program that draws in each frame can
+    /// keep it.
+    /// </returns>
+    public ITextTarget CreateTextTarget(Paint paint) => new PaintTarget(this, paint);
 
     /// <summary>Draws an image into a rectangle.</summary>
     /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
@@ -408,6 +436,13 @@ public sealed partial class PictureRecorder : ITextTarget
     void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);
 
     void ITextTarget.FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => FillRect(rect, color, transform);
+
+    private sealed class PaintTarget(PictureRecorder recorder, Paint paint) : ITextTarget
+    {
+        public void DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => recorder.DrawGlyphs(glyphs, paint, transform);
+
+        public void FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => recorder.FillRect(rect, paint, transform);
+    }
 
     /// <summary>Draws another picture.</summary>
     /// <param name="picture">The picture.</param>

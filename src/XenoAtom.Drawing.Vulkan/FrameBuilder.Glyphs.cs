@@ -101,22 +101,22 @@ internal sealed partial class FrameBuilder
         var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out var isNear);
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
         var visible = clipState.Pixels;
-        var look = SmallGlyphs.GetLook(_textLook, matrix);
-        var weight = look.Order == SubpixelOrder.None ? _textWeight : _textWeight | GpuDraw.HasSubpixels;
+        var options = command.GlyphOptions;
 
         // While the atlas is full, each glyph is counted, which says whether it is worth to start again.
         if (isNear && run.Count <= MaxGlyphsOfKeptRuns && !_cache.IsAtlasFull && FindRun(run) is { } images)
         {
-            if (images.Generation != _cache.Generation || images.Look != look || images.Matrix != matrix || images.Fraction != new PointF64(toPlace.M31, toPlace.M32))
+            if (images.Generation != _cache.Generation || images.TextLook != _textLook || images.Options != options || images.Matrix != matrix
+                || images.Fraction != new PointF64(toPlace.M31, toPlace.M32))
             {
-                Complete(images, run, matrix, toPlace, look);
+                Complete(images, run, matrix, toPlace, options);
             }
             var bounds = images.Bounds.Offset(origin);
             if (images.IsComplete && clipState.Solid.Contains(Rect32.Intersect(bounds, visible)) && _commandsLeft >= run.Count
                 && images.Count <= _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
             {
                 _commandsLeft -= run.Count;
-                Draws.Add(new(color, bounds.TopLeft, clip, weight));
+                Draws.Add(new(color, bounds.TopLeft, clip, GetWeight(images.Look)));
                 var count = Instances.Count;
                 Instances.UnsafeSetCount(count + images.Count);
                 GpuInstance.PlaceAll(images.Instances, Instances.AsSpan()[count..], 0, Draws.Count - 1);
@@ -132,6 +132,8 @@ internal sealed partial class FrameBuilder
         var near = new RectF64(visible.Left, visible.Top, visible.Right, visible.Bottom).Inflate(RoomOfGlyphs);
         var reach = near.Inflate(SmallGlyphs.Reach);
         var hasFarInk = run.ReachOfGlyphs >= SmallGlyphs.Reach / SmallGlyphs.MaxSize;
+        var places = SmallGlyphs.GetPlaces(matrix, options, run.IsVertical);
+        var look = SmallGlyphs.GetLook(_textLook, matrix, options, places);
         var first = new Point32(visible.Left - SmallGlyphs.MaxWidth, visible.Top - SmallGlyphs.MaxWidth);
         var strike = _cache.GetStrike(run.Source, matrix, look);
         var glyphs = run.Glyphs;
@@ -147,12 +149,12 @@ internal sealed partial class FrameBuilder
                 // line has many glyphs outside of the view.
                 if (hasFarInk && matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run, i, ref tileStrike, matrix, SmallGlyphs.RoundPosition(position, matrix) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
+                    AddGlyphOrPainting(run, i, ref tileStrike, matrix, SmallGlyphs.RoundPosition(position, places) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
                     draw = -1;
                 }
                 continue;
             }
-            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, look, ref position, out var place);
+            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, look, places, ref position, out var place);
             if (image.Size == 0)
             {
                 continue;
@@ -188,15 +190,18 @@ internal sealed partial class FrameBuilder
             if (draw < 0)
             {
                 draw = Draws.Count;
-                Draws.Add(new(color, first + origin, inner, weight));
+                Draws.Add(new(color, first + origin, inner, GetWeight(look)));
             }
             Instances.Add(GpuInstance.CreateGlyph(pixels.Left - first.X, pixels.Top - first.Y, image.Size, image.Place, draw));
         }
     }
 
-    private ref readonly GlyphImage GetGlyph(uint strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, GlyphLook look, ref PointF64 position, out Point32 place)
+    private uint GetWeight(GlyphLook look) => look.Order == SubpixelOrder.None ? _textWeight : _textWeight | GpuDraw.HasSubpixels;
+
+    private ref readonly GlyphImage GetGlyph(
+        uint strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, GlyphLook look, GlyphPlaces places, ref PointF64 position, out Point32 place)
     {
-        position = SmallGlyphs.RoundPosition(position, matrix);
+        position = SmallGlyphs.RoundPosition(position, places);
         return ref _cache.GetImage(strike, source, glyph, SmallGlyphs.GetFraction(position, out place), matrix, look);
     }
 
@@ -235,10 +240,13 @@ internal sealed partial class FrameBuilder
     }
 
     // Finds the images of all glyphs, also of those that nobody sees now.
-    private void Complete(RunImages images, GlyphRun run, in Matrix3x2F64 matrix, in Matrix3x2F64 toPlace, GlyphLook look)
+    private void Complete(RunImages images, GlyphRun run, in Matrix3x2F64 matrix, in Matrix3x2F64 toPlace, GlyphOptions options)
     {
         const int maxDistance = 1 << 28;
-        (images.Matrix, images.Look, images.Fraction, images.Generation, images.IsComplete, images.Count) = (matrix, look, new(toPlace.M31, toPlace.M32), _cache.Generation, false, 0);
+        var places = SmallGlyphs.GetPlaces(matrix, options, run.IsVertical);
+        var look = SmallGlyphs.GetLook(_textLook, matrix, options, places);
+        (images.Matrix, images.TextLook, images.Options, images.Fraction, images.Look) = (matrix, _textLook, options, new(toPlace.M31, toPlace.M32), look);
+        (images.Generation, images.IsComplete, images.Count) = (_cache.Generation, false, 0);
         var all = toPlace.TransformBounds(run.Bounds).Inflate(SmallGlyphs.Reach);
         if (!(Math.Max(Math.Abs(all.Left), Math.Abs(all.Top)) < maxDistance && Math.Max(all.Width, all.Height) < ushort.MaxValue))
         {
@@ -263,7 +271,7 @@ internal sealed partial class FrameBuilder
             {
                 return;
             }
-            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, look, ref position, out var place);
+            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, look, places, ref position, out var place);
             if (image.Size == 0)
             {
                 continue;

@@ -29,6 +29,9 @@ public enum RandomSceneParts
 
     /// <summary>Pictures that are shown as images, some of them in each other. They are not in <see cref="All"/> either, and need <see cref="Images"/>.</summary>
     PictureImages = 8192,
+
+    /// <summary>Text with options of its own, or with vertical lines. It is not in <see cref="All"/> either.</summary>
+    TextLooks = 16384,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -40,6 +43,13 @@ internal sealed class RandomScene
     [
         .. from size in (double[])[9, 12.5, 24, 70] select GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv 0123", size),
         .. from size in (double[])[15, 30] select GlyphRenderingTests.Turn(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv 0123", size), i => i * 0.3),
+    ]);
+
+    private static readonly Lazy<GlyphRun[]> s_verticalRuns = new(() =>
+    [
+        .. from size in (double[])[11, 16.5, 27, 70]
+           let run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", size)
+           select new GlyphRun(run.Source, size, run.Glyphs, [.. Enumerable.Range(0, run.Count).Select(i => new PointF64(0, i * size * 0.9))]) { IsVertical = true },
     ]);
 
     private readonly Random _random;
@@ -320,7 +330,7 @@ internal sealed class RandomScene
             return _random.Next(3) == 0 ? recorder => recorder.Fill(longPath, rule, paint, matrix) : recorder => recorder.Stroke(longPath, longStroke, paint, matrix);
         }
         var kind = _random.Next(14);
-        if (kind is 9 or 10 && !Has(RandomSceneParts.Text) || kind is 11 or 12 && !Has(RandomSceneParts.Images) || kind == 13 && !Has(RandomSceneParts.Shadows))
+        if (kind is 9 or 10 && !Has(RandomSceneParts.Text | RandomSceneParts.TextLooks) || kind is 11 or 12 && !Has(RandomSceneParts.Images) || kind == 13 && !Has(RandomSceneParts.Shadows))
         {
             kind = _random.Next(9);
         }
@@ -348,6 +358,13 @@ internal sealed class RandomScene
                 Use(RandomSceneParts.Text);
                 var run = s_runs.Value[_random.Next(s_runs.Value.Length)];
                 matrix *= Matrix3x2F64.CreateTranslation(center.X - 40, center.Y);
+                if (Has(RandomSceneParts.TextLooks) && _random.Next(3) != 0)
+                {
+                    Use(RandomSceneParts.TextLooks);
+                    var look = new GlyphOptions { IsGray = _random.Next(2) == 0, IsExact = _random.Next(2) == 0 };
+                    run = _random.Next(2) == 0 ? run : s_verticalRuns.Value[_random.Next(s_verticalRuns.Value.Length)];
+                    return recorder => recorder.DrawGlyphs(run, paint, look, matrix);
+                }
                 return recorder => recorder.DrawGlyphs(run, paint, matrix);
             case 11 or 12:
                 Use(RandomSceneParts.Images);

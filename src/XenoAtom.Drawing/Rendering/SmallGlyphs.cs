@@ -6,6 +6,19 @@ using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
 
+/// <summary>At which places within a pixel the images of a run can be.</summary>
+internal enum GlyphPlaces : byte
+{
+    /// <summary>Four from left to right, and one from top to bottom: for a line that goes to the right or to the left on the screen.</summary>
+    AlongX,
+
+    /// <summary>One from left to right, and four from top to bottom: for a line that goes down or up.</summary>
+    AlongY,
+
+    /// <summary>16 in both directions.</summary>
+    Exact,
+}
+
 /// <summary>Where the glyphs of a small text are, and which pixels they have. All renderers follow these rules, or a text would look different.</summary>
 /// <remarks>
 /// A text draws the same letters again and again. So a small glyph that is not turned is an image, and it is moved to one of a few places within a pixel.
@@ -39,13 +52,29 @@ internal static class SmallGlyphs
     public static bool AreSmall(in Matrix3x2F64 matrix)
         => matrix.IsAxisAligned && Math.Max(Math.Abs(matrix.M11) + Math.Abs(matrix.M12), Math.Abs(matrix.M21) + Math.Abs(matrix.M22)) <= MaxSize;
 
+    /// <summary>Gets at which places the images of a run can be.</summary>
+    /// <param name="matrix">Moves the outlines to pixels, with the size of the font.</param>
+    /// <param name="options">What the run wants.</param>
+    /// <param name="isVertical">Whether the line of the run goes down before the matrix turns it.</param>
+    public static GlyphPlaces GetPlaces(in Matrix3x2F64 matrix, GlyphOptions options, bool isVertical)
+    {
+        // Where letters follow each other, their distances matter: there are four places within a pixel. In the other direction there is one, so that a
+        // line looks the same everywhere, and letters stand on the same row.
+        return options.IsExact ? GlyphPlaces.Exact : matrix.IsScaleTranslation != isVertical ? GlyphPlaces.AlongX : GlyphPlaces.AlongY;
+    }
+
     /// <summary>Gets what a run can have of the look of a frame.</summary>
     /// <param name="look">What the frame wants for its texts.</param>
     /// <param name="matrix">Moves the outlines to pixels, with the size of the font.</param>
-    public static GlyphLook GetLook(GlyphLook look, in Matrix3x2F64 matrix)
+    /// <param name="options">What the run wants.</param>
+    /// <param name="places">What <see cref="GetPlaces"/> gave.</param>
+    public static GlyphLook GetLook(GlyphLook look, in Matrix3x2F64 matrix, GlyphOptions options, GlyphPlaces places)
     {
-        // The colors of a pixel lie side by side, and only the heights of letters are fitted. So both need an upright text.
-        return matrix.IsScaleTranslation ? new(look.Order, look.IsFitted && matrix.M22 is > GlyphFit.MinSize and < GlyphFit.MaxSize) : default;
+        // The colors of a pixel lie side by side, and only the heights of letters are fitted. So both need upright letters. And a height that is fitted to
+        // whole pixels needs a baseline that is on one.
+        return matrix.IsScaleTranslation
+            ? new(options.IsGray ? SubpixelOrder.None : look.Order, look.IsFitted && places == GlyphPlaces.AlongX && matrix.M22 is > GlyphFit.MinSize and < GlyphFit.MaxSize)
+            : default;
     }
 
     /// <summary>Splits the position of a run into whole pixels and the rest.</summary>
@@ -66,17 +95,17 @@ internal static class SmallGlyphs
 
     /// <summary>Rounds the position of a glyph to one that has an image.</summary>
     /// <param name="position">The position in pixels.</param>
-    /// <param name="matrix">Moves the outlines to pixels.</param>
+    /// <param name="places">What <see cref="GetPlaces"/> gave.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static PointF64 RoundPosition(PointF64 position, in Matrix3x2F64 matrix)
+    public static PointF64 RoundPosition(PointF64 position, GlyphPlaces places)
     {
-        // Where letters follow each other, their distances matter: there are four places within a pixel. In the other direction there is one, so that a
-        // line looks the same everywhere, and letters stand on the same row.
-        return matrix.IsScaleTranslation
-            ? new(Quarter(position.X), Math.Floor(position.Y + 0.5))
-            : new(Math.Floor(position.X + 0.5), Quarter(position.Y));
+        return places == GlyphPlaces.AlongX ? new(Quarter(position.X), Math.Floor(position.Y + 0.5))
+            : places == GlyphPlaces.AlongY ? new(Math.Floor(position.X + 0.5), Quarter(position.Y))
+            : new(Sixteenth(position.X), Sixteenth(position.Y));
 
         static double Quarter(double value) => Math.Floor(value * 4 + 0.5) * 0.25;
+
+        static double Sixteenth(double value) => Math.Floor(value * 16 + 0.5) * 0.0625;
     }
 
     /// <summary>Gets the place of a glyph within a pixel.</summary>

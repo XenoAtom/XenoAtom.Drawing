@@ -60,6 +60,67 @@ public sealed class GlyphRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void EachLook_HasItsOwnPlaces(PainterKind kind)
+    {
+        // One run with each look in turns, so what is kept for one of them must not show up in another. Along a vertical line, there are four places from top
+        // to bottom. In each frame, all glyphs are somewhere else within a pixel.
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(5);
+        var run = CreateRun(TestFonts.NotoSans, "Ham burg", 14);
+        var vertical = new GlyphRun(run.Source, 14, run.Glyphs, [.. run.Positions.ToArray().Select(static (_, i) => new PointF64(0.3, i * 14.4))]) { IsVertical = true };
+        var quarter = new Matrix3x2F64(0, 1, -1, 0, 0, 0);
+        for (var i = 0; i < 24; i++)
+        {
+            var isFitted = i % 2 == 0;
+            var place = Matrix3x2F64.CreateTranslation(random.Next(20, 40), random.Next(15, 25));
+            var recorder = new PictureRecorder();
+            var runs = new List<(GlyphRun, Color, Matrix3x2F64, GlyphOptions)>();
+            foreach (var options in (GlyphOptions[])[default, new() { IsExact = true }, new() { IsGray = true }])
+            {
+                place *= Matrix3x2F64.CreateTranslation(random.Next(20, 21), 0);
+                runs.Add((vertical, Colors.White, place, options));
+                runs.Add((run, Colors.White, quarter * place * Matrix3x2F64.CreateTranslation(80, 0), options));
+                runs.Add((run, Colors.White, place * Matrix3x2F64.CreateTranslation(-20, 105 + (runs.Count / 3) * 1.3), options));
+            }
+            Check(painter, [.. runs], $"Frame {i}", isFitted);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ExactText_MovesWithoutJumps(PainterKind kind)
+    {
+        // The middle of the ink moves as far as the text, to 1/32 of a pixel. Without the option, it goes from pixel to pixel.
+        using var painter = new TestPainter(kind, Width, Height);
+        var run = CreateRun(TestFonts.NotoSans, "Slow text", 13);
+        var (start, largest, largestWithout) = (GetMiddle(0, isExact: true), 0.0, 0.0);
+        var startWithout = GetMiddle(0, isExact: false);
+        for (var i = 1; i < 40; i++)
+        {
+            var move = i * 0.0471;
+            var (exact, without) = (GetMiddle(move, isExact: true), GetMiddle(move, isExact: false));
+            largest = Math.Max(largest, Math.Max(Math.Abs(exact.X - start.X - move), Math.Abs(exact.Y - start.Y - move)));
+            largestWithout = Math.Max(largestWithout, Math.Abs(without.Y - startWithout.Y - move));
+        }
+        Assert.IsLessThan(0.07, largest);
+        Assert.IsGreaterThan(0.4, largestWithout);
+
+        PointF64 GetMiddle(double move, bool isExact)
+        {
+            var pixels = painter.Draw(recorder => recorder.DrawGlyphs(run, Colors.White, new() { IsExact = isExact }, Matrix3x2F64.CreateTranslation(20 + move, 40 + move)), s_exact);
+            var (x, y, sum) = (0.0, 0.0, 0.0);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                (x, y, sum) = (x + pixels[i].W * (i % Width), y + pixels[i].W * (i / Width), sum + pixels[i].W);
+            }
+            return new(x / sum, y / sum);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void TurnedGlyphs_AreTheirTurnedOutlines(PainterKind kind)
     {
         // Also the glyphs beside a turned one are exact: not at a quarter of a pixel, and not fitted.
@@ -225,7 +286,7 @@ public sealed class GlyphRenderingTests
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, gradient, matrix);
         var pixels = painter.Draw(recorder, s_exact);
-        var expected = DrawReference([(run, Colors.White, matrix)]);
+        var expected = DrawReference([(run, Colors.White, matrix, default)]);
         for (var i = 0; i < pixels.Length; i++)
         {
             var place = (float)Math.Clamp((i % Width + 0.5 - 3) / 1.5 / 120, 0, 1);
@@ -244,7 +305,7 @@ public sealed class GlyphRenderingTests
         var bands = new Bitmap(new(4, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]);
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, new ImagePattern(bands) { Transform = Matrix3x2F64.CreateScale(30), Filter = ImageFilter.Nearest }, matrix);
-        var expected = DrawReference([(run, Colors.White, matrix)]);
+        var expected = DrawReference([(run, Colors.White, matrix, default)]);
         for (var frame = 0; frame < 3; frame++)
         {
             var pixels = painter.Draw(recorder, s_exact);
@@ -548,28 +609,31 @@ public sealed class GlyphRenderingTests
 
     // Returns whether contours of a glyph overlap. There, 16 samples decide.
     private static bool Check(TestPainter painter, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message, bool isFitted = false)
+        => Check(painter, [.. runs.Select(static run => (run.Run, run.Color, run.Matrix, default(GlyphOptions)))], message, isFitted);
+
+    private static bool Check(TestPainter painter, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix, GlyphOptions Options)[] runs, string message, bool isFitted = false)
     {
         var recorder = new PictureRecorder();
-        foreach (var (run, color, matrix) in runs)
+        foreach (var (run, color, matrix, options) in runs)
         {
-            recorder.DrawGlyphs(run, color, matrix);
+            recorder.DrawGlyphs(run, color, options, matrix);
         }
         var pixels = painter.Draw(recorder, isFitted ? s_fitted : s_exact);
         var expected = DrawReference(runs, FillRule.NonZero, isFitted);
         var hasOverlaps = !expected.SequenceEqual(DrawReference(runs, FillRule.EvenOdd, isFitted));
-        CheckPixels(expected, pixels, message, hasOverlaps);
+        CheckPixels(expected, pixels, message, hasOverlaps, painter.Error);
         return hasOverlaps;
     }
 
     // One glyph over the other, each with its exact coverage.
-    private static Vector4[] DrawReference((GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, FillRule fillRule = FillRule.NonZero, bool isFitted = false)
+    private static Vector4[] DrawReference((GlyphRun Run, Color Color, Matrix3x2F64 Matrix, GlyphOptions Options)[] runs, FillRule fillRule = FillRule.NonZero, bool isFitted = false)
     {
         var pixels = new Vector4[Width * Height];
-        foreach (var (run, color, matrix) in runs)
+        foreach (var (run, color, matrix, options) in runs)
         {
             for (var i = 0; i < run.Count; i++)
             {
-                var coverage = Flatten(run, i, matrix, isFitted: isFitted).ToRasterizer().Rasterize(s_view, fillRule);
+                var coverage = Flatten(run, i, matrix, isFitted: isFitted, isExact: options.IsExact).ToRasterizer().Rasterize(s_view, fillRule);
                 for (var j = 0; j < pixels.Length; j++)
                 {
                     var source = color.ToPremultiplied() * (float)coverage[j % Width, j / Width];
@@ -605,20 +669,23 @@ public sealed class GlyphRenderingTests
     }
 
     // The renderer rounds the position of a small glyph that is not turned, also not by its run. The outline can be moved after that, by parts of a pixel.
-    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0, bool isFitted = false, double? tolerance = null)
+    internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0, bool isFitted = false, bool isExact = false, double? tolerance = null)
     {
         var builder = new PathBuilder();
         run.Source.TryGetOutline(run.Glyphs[index], builder);
         var isTurned = !run.Rotations.IsEmpty;
         var fitted = new PathBuilder();
-        if (isFitted && !isTurned && matrix is { M12: 0, M21: 0 } && new GlyphFit(run.Source, run.Size * matrix.M22).TryFit(builder, fitted))
+        if (isFitted && !isTurned && !isExact && !run.IsVertical && matrix is { M12: 0, M21: 0 } && new GlyphFit(run.Source, run.Size * matrix.M22).TryFit(builder, fitted))
         {
             builder = fitted;
         }
         var position = matrix.Transform(run.Positions[index]);
         if (!isTurned && matrix.IsAxisAligned && run.Size * Math.Max(Math.Abs(matrix.M11), Math.Abs(matrix.M12)) <= 64)
         {
-            var steps = matrix.M12 == 0 ? new PointF64(4, 1) : new(1, 4);
+            // The place of the run comes first, to 1/4096 of a pixel. This can decide where a glyph goes that is nearly between two places.
+            const double unitsPerPixel = 4096;
+            position += new SizeF64(Math.Round(matrix.M31 * unitsPerPixel) / unitsPerPixel - matrix.M31, Math.Round(matrix.M32 * unitsPerPixel) / unitsPerPixel - matrix.M32);
+            var steps = isExact ? new PointF64(16, 16) : (matrix.M12 == 0) != run.IsVertical ? new(4, 1) : new(1, 4);
             position = new(Math.Floor(position.X * steps.X + 0.5) / steps.X, Math.Floor(position.Y * steps.Y + 0.5) / steps.Y);
         }
         var lines = new LineRecorder();
@@ -629,13 +696,14 @@ public sealed class GlyphRenderingTests
         return lines;
     }
 
-    private static void CheckPixels(Vector4[] expected, Vector4[] actual, string message, bool hasOverlaps = false)
+    // The error of the painter comes on top, because it rounds the colors of an area that is rounded too.
+    private static void CheckPixels(Vector4[] expected, Vector4[] actual, string message, bool hasOverlaps = false, double painterError = 0)
     {
         var differences = 0;
         for (var i = 0; i < expected.Length; i++)
         {
-            CheckPixel(expected[i], actual[i], hasOverlaps ? 0.17 : AreaError, message, i);
-            differences += Math.Abs(expected[i].W - actual[i].W) > AreaError ? 1 : 0;
+            CheckPixel(expected[i], actual[i], hasOverlaps ? 0.17 : AreaError + painterError, message, i);
+            differences += Math.Abs(expected[i].W - actual[i].W) > AreaError + painterError ? 1 : 0;
         }
         Assert.IsLessThanOrEqualTo(expected.Length / 300, differences, message);
     }
