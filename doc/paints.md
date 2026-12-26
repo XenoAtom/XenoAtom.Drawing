@@ -77,9 +77,9 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new Image
 
 ## How colors are mixed
 
-`Interpolation` says what is between two colors of a gradient:
+The `Interpolation` of a gradient says what is between two of its colors:
 
-| Value | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
+| `ColorInterpolation` | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
 | :--- | :--- | :--- | :--- |
 | `Oklab`, the default | Numbers that were made so that equal steps look equal | For most gradients: the colors in the middle stay strong | ![Mixed in Oklab](img/interpolation-oklab.png) |
 | `EncodedSrgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-encodedsrgb.png) |

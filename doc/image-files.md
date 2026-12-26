@@ -21,7 +21,7 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 - **Alpha.** A decoded bitmap is `Opaque` if every pixel has the full alpha, and otherwise `Straight`.
 - **Streams.** `Bitmap.Load(stream)` reads to the end of the stream. `BitmapInfo.Read(stream)` reads ahead: to decode from the same stream afterwards, return to the start of the image. Both leave it open.
 - **PNG.** All kinds of files can be read. 16 bits are kept in `RgbaF16Linear`, and rounded in the other formats. Writing keeps every pixel. Only linear light becomes sRGB with 16 bits, and premultiplied colors are divided by their alpha.
-- **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha: draw it over a color first, or drop the alpha.
+- **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha. So draw a picture for it with a `Background`, and a bitmap that has an alpha over a color first.
 
 ## Files that you do not trust
 

@@ -90,7 +90,7 @@ So a part that stays the same, such as the content of a list that scrolls, is re
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
 
-**A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. This allocates nothing, and a [`RedrawHistory`](redraw.md) finds out which pixels differ from the last frame:
+**A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. It keeps its memory, so later frames allocate nothing. A [`RedrawHistory`](redraw.md) finds out what has to be drawn again:
 
 ```csharp
 recorder.Clear();

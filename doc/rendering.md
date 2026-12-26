@@ -43,7 +43,7 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 
 ### Many transparent layers
 
-A target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory.
+On the GPU, a target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory. Without a GPU, it is always so.
 
 ## Text
 
