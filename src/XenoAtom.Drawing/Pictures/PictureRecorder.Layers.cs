@@ -13,7 +13,6 @@ public sealed partial class PictureRecorder
 {
     private readonly PictureLayers _layers = new();
     private UnsafeList<OpenLayer> _openLayers = new();
-    private int _layerCount;
 
     // The number of the innermost open layer, or 0. No number comes twice in a recording.
     private int _layer;
@@ -21,6 +20,9 @@ public sealed partial class PictureRecorder
 
     // Where the clips of this layer begin. All indices of clips count from there.
     private int _firstClip;
+
+    // A copy of this recorder in which the open layers have ended, for a renderer that draws it before they do.
+    private PictureRecorder? _ended;
 
     /// <summary>Starts a layer: what is drawn next becomes one picture, and this is then drawn with an opacity.</summary>
     /// <param name="opacity">What its alpha is multiplied with, from 0 to 1. With 0 or <c>NaN</c>, nothing of the layer is drawn.</param>
@@ -160,7 +162,6 @@ public sealed partial class PictureRecorder
         var open = _openLayers.RemoveLast();
         var (firstClip, bounds, content, style) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects });
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
-        _layers.RemoveFrom(_layerCount);
 
         // A command that is alone gets the opacity itself.
         var commands = _commands.AsSpan()[(open.Command + 1)..];
@@ -194,14 +195,13 @@ public sealed partial class PictureRecorder
         else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), Matrix3x2F64.Identity))
         {
             _commands.Add(new(_layers.Add(hasContent ? content : default, commands, clips, style), hasContent ? open.Opacity : 1, _clip));
-            _layerCount++;
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
         }
         _clips.UnsafeSetCount(firstClip);
     }
 
-    private DataCounts GetDataCounts() => new(_numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, _source, _layerCount, _depth, _hasLiveImages);
+    private DataCounts GetDataCounts() => new(_numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, _source, _layers.Layers.Count, _depth, _hasLiveImages);
 
     // Forgets what only the commands of a layer needed that is not drawn. So it keeps no image alive, and no later picture is too deep because of it.
     private void RemoveData(in DataCounts counts)
@@ -212,8 +212,8 @@ public sealed partial class PictureRecorder
         _strokes.UnsafeSetCount(counts.Strokes);
         _objects.AsSpan()[counts.Objects..].Clear();
         _objects.UnsafeSetCount(counts.Objects);
-        (_source, _layerCount, _depth, _hasLiveImages) = (counts.Source, counts.Layers, counts.Depth, counts.HasLiveImages);
-        _layers.RemoveFrom(_layerCount);
+        (_source, _depth, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasLiveImages);
+        _layers.RemoveFrom(counts.Layers);
     }
 
     // Moves the commands and the clips of the last layer to what is around it.
@@ -248,22 +248,28 @@ public sealed partial class PictureRecorder
         return layer.Style.BlendMode.ReachesOut() && (layer.Clip == 0 || !_clips[layer.FirstClip + layer.Clip - 1].Bounds.IsEmpty);
     }
 
-    // What was recorded if all layers ended here. They stay open: their commands are copied, until the next layer ends.
+    // What was recorded if all layers ended here. They stay open: they only end in a copy, and by the same code. So the pixels are the same as later.
     private PictureContent GetContentWithOpenLayers()
     {
-        _layers.RemoveFrom(_layerCount);
-        var (commandCount, clipCount, firstClip, bounds, effects) = (_commands.Count, _clips.Count, _firstClip, OuterBounds, _effects);
-        for (var i = _openLayers.Count - 1; i >= 0; i--)
-        {
-            ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            var hasContent = open.Opacity >= Paint.MinAlpha && open.Style.BlendMode != BlendMode.Clear;
-            var commands = hasContent ? _commands.AsSpan()[(open.Command + 1)..commandCount] : [];
-            var clips = hasContent ? _clips.AsSpan()[firstClip..clipCount] : [];
-            var layer = _layers.Add(hasContent ? bounds : default, commands, clips, open.Style with { Effects = effects });
-            _commands[open.Command] = new(layer, hasContent ? open.Opacity : 1, open.Clip);
-            (commandCount, clipCount, firstClip, bounds, effects) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(open.Style.Filter.GetBounds(bounds), RectF64.Union(open.Bounds, open.GlyphBounds)), open.Style.Effects | (open.Style with { Effects = effects }).OuterEffects);
-        }
-        return GetContent(commandCount, clipCount, effects);
+        _ended ??= new();
+        _ended.Set(this);
+        _ended.EndLayers(0);
+        return _ended.Content;
+    }
+
+    private void Set(PictureRecorder other)
+    {
+        Clear();
+        PictureLayers.Append(ref _commands, other._commands.AsSpan());
+        PictureLayers.Append(ref _numbers, other._numbers.AsSpan());
+        PictureLayers.Append(ref _transforms, other._transforms.AsSpan());
+        PictureLayers.Append(ref _clips, other._clips.AsSpan());
+        PictureLayers.Append(ref _strokes, other._strokes.AsSpan());
+        PictureLayers.Append(ref _objects, other._objects.AsSpan());
+        PictureLayers.Append(ref _openLayers, other._openLayers.AsSpan());
+        _layers.Append(other._layers);
+        (_bounds, _glyphBounds, _effects, _depth, _hasLiveImages) = (other._bounds, other._glyphBounds, other._effects, other._depth, other._hasLiveImages);
+        (_layer, _firstClip, _clip, _source) = (other._layer, other._firstClip, other._clip, other._source);
     }
 
     // The bounds with the ones of all open layers.

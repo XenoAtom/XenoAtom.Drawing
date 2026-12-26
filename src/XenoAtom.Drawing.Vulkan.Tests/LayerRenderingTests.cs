@@ -35,6 +35,37 @@ public sealed class LayerRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnOpenLayer_GivesThePixelsOfAFinishedOne(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        LayerOptions[] options =
+        [
+            default, new() { Opacity = 0.5 }, new() { Opacity = 0 }, new() { IsSeamless = true }, new() { BlendMode = BlendMode.Multiply },
+            new() { BlendMode = BlendMode.Clear }, new() { TintColor = Colors.Teal.WithAlpha(0.5) },
+        ];
+        foreach (var (outer, inner) in from a in options from b in options select (a, b))
+        {
+            // Both clips have pixels that they cover in part, and there, it matters whether they cut the layer or each shape.
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, 100, 100), Colors.Gold);
+            recorder.Clip(new RoundedRectF64(new RectF64(10.5, 10.5, 90.5, 90.5), 12));
+            var scope = recorder.Layer(outer);
+            recorder.FillRect(new(0, 0, 70, 100), Colors.Red);
+            recorder.FillRect(new(0, 0, 100, 70), Colors.Blue.WithAlpha(0.7));
+            recorder.Clip(new RectF64(20.5, 20.5, 80.25, 80.25));
+            recorder.Layer(inner);
+            recorder.FillEllipse(new(20, 20, 90, 90), Colors.Lime);
+            recorder.FillRect(new(0, 30, 100, 100), Colors.White);
+
+            var open = painter.Draw(recorder);
+            scope.Dispose(); // This also ends the layer in it
+            CollectionAssert.AreEqual(painter.Draw(recorder), open, $"{outer.Opacity}, {outer.BlendMode} around {inner.Opacity}, {inner.BlendMode}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, false, 4)]
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, true, 4)]
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear, true, 1)]

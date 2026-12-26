@@ -16,7 +16,8 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Use a recorder again after <see cref="Finish"/>: it keeps its memory, so the only thing to allocate is the picture. A renderer also draws
-/// what is in a recorder without a picture, and then there is nothing to allocate. One thread at a time can use a recorder.
+/// what is in a recorder without a picture, and then there is nothing to allocate. A layer that is still open is drawn as if it ended there.
+/// One thread at a time can use a recorder.
 /// </para>
 /// <para>
 /// Nothing throws because of what is drawn. A shape draws nothing if a point, its paint, its matrix or the width of its stroke has a number
@@ -78,7 +79,18 @@ public sealed partial class PictureRecorder : ITextTarget
     internal int Depth => _depth;
 
     /// <summary>Gets what was recorded. It is only valid until the next call.</summary>
-    internal PictureContent Content => _openLayers.Count == 0 ? GetContent(_commands.Count, _clips.Count, _effects) : GetContentWithOpenLayers();
+    internal PictureContent Content => _openLayers.Count > 0 ? GetContentWithOpenLayers() : new()
+    {
+        Commands = _commands.AsSpan(),
+        Numbers = _numbers.AsSpan(),
+        Transforms = _transforms.AsSpan(),
+        Clips = _clips.AsSpan(),
+        Strokes = _strokes.AsSpan(),
+        Objects = _objects.AsSpan(),
+        Layers = _layers,
+        Effects = _effects,
+        HasLiveImages = _hasLiveImages,
+    };
 
     // The bounds with room for what a renderer changes.
     private RectF64 OuterBounds => RectF64.Union(_bounds, _glyphBounds);
@@ -471,22 +483,10 @@ public sealed partial class PictureRecorder : ITextTarget
         _source = -1;
         _layers.RemoveFrom(0);
         _openLayers.Clear();
-        (_layer, _lastLayer, _layerCount, _firstClip) = (0, 0, 0, 0);
+        (_layer, _lastLayer, _firstClip) = (0, 0, 0);
+        _ended?.Clear();
         _recording++;
     }
-
-    private PictureContent GetContent(int commandCount, int clipCount, PictureEffects effects) => new()
-    {
-        Commands = _commands.AsSpan()[..commandCount],
-        Numbers = _numbers.AsSpan(),
-        Transforms = _transforms.AsSpan(),
-        Clips = _clips.AsSpan()[..clipCount],
-        Strokes = _strokes.AsSpan(),
-        Objects = _objects.AsSpan(),
-        Layers = _layers,
-        Effects = effects,
-        HasLiveImages = _hasLiveImages,
-    };
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
         => stroke.Width > 0 && shape.Left <= shape.Right && shape.Top <= shape.Bottom && TryAddBounds(shape.Inflate(reach), paint, transform);

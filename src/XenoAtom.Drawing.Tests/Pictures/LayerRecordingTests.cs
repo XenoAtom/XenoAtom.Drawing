@@ -263,8 +263,7 @@ public sealed class LayerRecordingTests
             recorder.FillRect(s_rect, Colors.Blue);
 
             // A frame while the layer is open does not have it either.
-            var content = recorder.Content;
-            Assert.IsTrue(content.GetLayer(content.Commands[0]).Bounds.IsEmpty);
+            Assert.IsTrue(recorder.Content.Commands.IsEmpty);
         }
         using (recorder.Layer(0.5f))
         {
