@@ -97,6 +97,8 @@ The bitmap is `Opaque` if the `Background` is. A transparent picture needs one o
 
 ## What stays on the GPU
 
+This part says what makes the next frame fast. [Memory](memory.md) has a table with all limits.
+
 The renderer cuts each path and each stroke into tiles of 16 × 16 pixels, and keeps them on the GPU. If a later frame draws the same `GeometryPath` object, it finds them, as long as only this has changed:
 
 - the color, the clip, and what is drawn before and after it,
