@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -41,12 +42,6 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     public bool IsShared { get; } = isShared;
 
-    /// <summary>Gets the size of an image that is too large for a texture, so that the largest level is a smaller copy. It is empty for all others.</summary>
-    public Size32 ReducedFrom { get; init; }
-
-    /// <summary>Gets whether its largest level is a smaller copy of the image.</summary>
-    public bool IsReduced => ReducedFrom != default;
-
     /// <summary>
     /// Gets whether it has a picture that is drawn again by the commands of each frame, because it shows a texture of the application. Then one texture is
     /// enough: each recording writes it before it reads it.
@@ -61,6 +56,9 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
+
+    /// <summary>The age for the budget. The small copy is the last to leave when a view zooms in.</summary>
+    public long LastUse => Window is { IsSmallCopy: true } copy ? copy.Image.LastFrame : LastFrame;
 
     /// <summary>The last frame that has looked for changes of its pixels.</summary>
     public long LastUpdate;
@@ -82,6 +80,9 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     /// <summary>Gets the view of ours that this texture needs, because nothing may look at its alpha, or null if it needs none.</summary>
     public TextureViewDescription? OpaqueView { get; } = source?.OpaqueView;
+
+    /// <summary>Gets what it has of a large image, or null for all others.</summary>
+    public ImageWindow? Window { get; init; }
 
     /// <summary>The view for <see cref="OpaqueView"/>, or null if there is none yet. Only <c>ImageStore</c> sets it.</summary>
     public TextureView? View;
@@ -202,6 +203,15 @@ internal struct CachedImage
     /// <summary>The last frame that drew it.</summary>
     public long LastFrame;
 
+    /// <summary>
+    /// How often the image was halved for the largest level, if each pixel has 2^n × 2^n of the image. Otherwise it is 0, also for an image that was halved and
+    /// is stretched.
+    /// </summary>
+    public int Reduction;
+
+    /// <summary>The image if it is too large for one texture, or null for all others. Its pixels are in other pages.</summary>
+    public LargeImage? Large;
+
     /// <summary>What its pixels show if it is a <see cref="PictureImage"/>, or null for all others.</summary>
     public PictureImageState? State;
 
@@ -210,7 +220,9 @@ internal struct CachedImage
 
     /// <summary>Gets what a paint needs to know of it.</summary>
     /// <param name="canAddLevels">Whether levels that are not there yet can be read too.</param>
-    public readonly ImagePlace GetPlace(bool canAddLevels = true) => new(Place, Size, HasLevels || canAddLevels ? Levels : 1, Colors);
+    /// <param name="isStretched">Whether a smaller copy is stretched, so that copies side by side have the distance of the image.</param>
+    public readonly ImagePlace GetPlace(bool canAddLevels = true, bool isStretched = false)
+        => new(Place, Size, HasLevels || canAddLevels ? Levels : 1, Colors, isStretched ? 0 : Reduction);
 }
 
 /// <summary>
@@ -223,6 +235,10 @@ internal struct CachedImage
 /// <para>
 /// An image gets its smaller levels when a draw needs them for the first time, see <see cref="UseLevels"/>. A page of its own has no memory for them before.
 /// A shared page always has it, but nobody makes levels that are not needed.
+/// </para>
+/// <para>
+/// An image that is larger than a texture, or that needs more than the budget with all levels, is a <see cref="LargeImage"/>. A draw of it gets a page with
+/// the part that it shows, or one with a small copy of the image.
 /// </para>
 /// <para>
 /// A place is written once. When most of a shared page is of no use any more, the page leaves, and the images that are drawn again get a place in
@@ -249,6 +265,10 @@ internal sealed class ImageCache : IPictureImagePixels
     // The smallest level of a shared image has 4 to 7 pixels in its longer direction. This is the number for the largest shared image.
     private const int SharedLevels = 7;
 
+    // The small copy of a large image, and the image itself for patterns, are images of their own. No ImageSource.Id is so large.
+    private const long SmallCopyKey = 1L << 62;
+    private const long WholeImageKey = 1L << 61;
+
     // The time between two looks for images that nobody has any more. With 60 frames in a second, these are 2 seconds.
     private const int SweepInterval = 120;
 
@@ -257,6 +277,8 @@ internal sealed class ImageCache : IPictureImagePixels
     private readonly Comparison<int> _comparison;
     private readonly List<ImagePage> _pages = [];
     private readonly List<ImagePage> _oldPages = [];
+    private readonly ImagePage _pageOfLargeImages = new(-1, default, 1, isFloat: false, isShared: false); // It has nothing
+    private readonly List<LargeImage> _largeImages = [];
     private UnsafeDictionary<long, int> _indices = new();
     private UnsafeList<CachedImage> _images = new();
     private UnsafeList<int> _freeIndices = new();
@@ -270,7 +292,8 @@ internal sealed class ImageCache : IPictureImagePixels
     private FrameSlots? _slots;
     private RenderOptions _options;
     private long _pageCount;
-    private int _reducedPages;
+    private long _build;
+    private int _largeCount;
 
     /// <summary>Creates a cache without images.</summary>
     /// <param name="maxTextureSize">The largest width and height of a texture.</param>
@@ -281,6 +304,9 @@ internal sealed class ImageCache : IPictureImagePixels
         _maxBytes = maxBytes;
         _comparison = (left, right) => this[left].Page!.Order.CompareTo(this[right].Page!.Order);
     }
+
+    /// <summary>Gets what the windows of large images can have.</summary>
+    public ImageWindowLimits WindowLimits => new(_maxTextureSize, _maxBytes);
 
     /// <summary>Gets the largest width and height of a picture image: one that the GPU can also draw into.</summary>
     public int MaxPictureSize { get; init; } = ushort.MaxValue;
@@ -320,6 +346,15 @@ internal sealed class ImageCache : IPictureImagePixels
     /// </summary>
     public ReadOnlySpan<int> ImagesWithoutLevels => _imagesWithoutLevels.AsSpan();
 
+    /// <summary>Gets whether the cache knows any large image, even if this frame has not drawn it yet.</summary>
+    public bool HasLargeImages => _largeCount != 0;
+
+    /// <summary>Gets the large images of this frame. Their pages can lack pixels.</summary>
+    public List<LargeImage> LargeImages => _largeImages;
+
+    /// <summary>Gets how many windows of large images this frame does not have, because there was no memory for them.</summary>
+    public int FailedWindows { get; private set; }
+
     /// <summary>Gets the number of the frame, which all of its parts have.</summary>
     public long FrameNumber => _firstFrame;
 
@@ -332,11 +367,18 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <summary>Gets whether an image of this frame lacks its smaller levels, because there was no memory for them.</summary>
     public bool HasFailedLevels { get; private set; }
 
-    /// <summary>Gets whether a page has <see cref="ImagePage.IsReduced"/>. Most programs never have one.</summary>
-    public bool HasReducedImages => _reducedPages > 0;
-
     /// <summary>Whether this frame prepared the image. Skipping a failed image can make room for commands beyond the original paint limit.</summary>
-    public bool IsPrepared(ImageSource source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame == _frame && this[index].Page is not null;
+    /// <param name="source">The image.</param>
+    /// <param name="isWhole">Whether the draw needs all of it, see <see cref="GetWholeImage"/>.</param>
+    public bool IsPrepared(ImageSource source, bool isWhole)
+    {
+        return IsReady(source.Id, out var index) && (!isWhole || this[index].Large is not { } large || IsLargerThanTexture(large.Size) || IsReady(source.Id | WholeImageKey, out _));
+
+        bool IsReady(long id, out int index) => _indices.TryGetValue(id, out index) && this[index].LastFrame == _frame && this[index].Page is not null;
+    }
+
+    /// <summary>Gets whether this frame draws something from a page.</summary>
+    public bool IsInFrame(ImagePage page) => page.LastFrame == _frame;
 
     /// <summary>Gets whether no part of this frame has looked for changes in a page yet, and notes that one does now.</summary>
     public bool IsFirstUpdate(ImagePage page)
@@ -360,7 +402,9 @@ internal sealed class ImageCache : IPictureImagePixels
         _firstFrame = isPart ? _firstFrame : _frame;
         _liveImages.Clear();
         _imagesWithoutLevels.Clear();
+        _largeImages.Clear();
         HasFailedLevels = false;
+        FailedWindows = 0;
         foreach (var index in _failedImages.AsSpan())
         {
             Remove(index); // The next draw tries again
@@ -396,15 +440,102 @@ internal sealed class ImageCache : IPictureImagePixels
         {
             index = AddImage(source, isFloat, isLive);
         }
-        ref var image = ref this[index];
+        Use(index, isLive);
+        return index;
+    }
+
+    /// <summary>Starts to build a frame, or builds it again.</summary>
+    public void BeginBuild() => _build++;
+
+    /// <summary>Says that this frame draws a large image, before any other question about it.</summary>
+    public void Use(LargeImage image)
+    {
         if (image.LastFrame != _frame)
         {
-            image.LastFrame = _frame;
-            image.Page!.LastFrame = _frame;
-            if (isLive)
+            image.BeginFrame(_frame);
+            _largeImages.Add(image);
+        }
+    }
+
+    /// <summary>Counts a window outside the redraw area, without giving it a page.</summary>
+    public void CountWindow(LargeImage image, in LargeImageDraw draw)
+        => image.TryGetWindow(draw, WindowLimits, _build, out _, out _);
+
+    /// <summary>Gets the page with the part of a large image that a draw reads.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="draw">What the draw reads.</param>
+    /// <returns>The page, or null if the frame needs too many of them. Then the draw gets the small copy.</returns>
+    public ImagePage? GetWindow(LargeImage image, in LargeImageDraw draw)
+    {
+        if (!image.TryGetWindow(draw, WindowLimits, _build, out var page, out var next))
+        {
+            return null;
+        }
+        if (page is null)
+        {
+            var window = new ImageWindow(image, next.Level, next.Area, isSmallCopy: false);
+            var size = window.IsCrop ? ImageReducer.GetPixels(new(Point32.Zero, next.Area.Size), next.Level).Size : ImageWindow.GetTextureSize(next.Area, next.Level);
+            page = new(_pageCount++, size, next.LevelCount, image.IsFloat, isShared: false)
             {
-                _liveImages.Add(index);
+                Window = window,
+                LiveArea = 1, // It stays until its image leaves
+            };
+            _pages.Add(page);
+            image.Pages.Add(page);
+        }
+        page.Window!.Need(draw.Area, isFirst: page.LastFrame != _frame);
+        page.LastFrame = _frame;
+        return page;
+    }
+
+    /// <summary>Gets the small copy of a large image.</summary>
+    /// <param name="image">The image.</param>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetSmallCopy(LargeImage image)
+    {
+        var source = GetSource(image);
+        if (!_indices.TryGetValue(source.Id | SmallCopyKey, out var index))
+        {
+            var area = new Rect32(Point32.Zero, image.Size);
+            var size = ImageReducer.GetPixels(area, image.SmallLevel).Size;
+            var levels = ImageLevels.GetCount(size, isShared: false);
+            var page = new ImagePage(_pageCount++, size, levels, image.IsFloat, isShared: false) { Window = new(image, image.SmallLevel, area, isSmallCopy: true) };
+            _pages.Add(page);
+            image.Pages.Add(page);
+            index = AddImage(new()
+            {
+                Source = image.Source, Id = source.Id | SmallCopyKey, Page = page, Size = size, Levels = levels, HasLevels = true, Colors = image.Colors, Reduction = image.SmallLevel, Area = (long)size.Width * size.Height,
+            });
+            _indices.Add(source.Id | SmallCopyKey, index);
+        }
+        Use(index, isLive: false); // Whoever writes the windows also writes the copy
+        return index;
+    }
+
+    /// <summary>Gets a large image as a whole, for a draw that reads all of it. If it is larger than a texture, this is the small copy.</summary>
+    /// <param name="image">The image.</param>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetWholeImage(LargeImage image)
+    {
+        if (IsLargerThanTexture(image.Size))
+        {
+            return GetSmallCopy(image);
+        }
+        var source = GetSource(image);
+        var isLive = source is WritableBitmap;
+        if (!_indices.TryGetValue(source.Id | WholeImageKey, out var index))
+        {
+            index = AddImage(Create(source, image.Size, image.IsFloat, isLive) with { Id = source.Id | WholeImageKey });
+            _indices.Add(source.Id | WholeImageKey, index);
+            if (!isLive)
+            {
+                _newImages.Add(index);
             }
+        }
+        Use(index, isLive: false); // The windows and the whole image are updated together
+        if (isLive)
+        {
+            image.WholeIndex = index;
         }
         return index;
     }
@@ -550,7 +681,7 @@ internal sealed class ImageCache : IPictureImagePixels
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
-                if (page.LastFrame < _firstFrame && page.Bytes > 0 && (oldest is null || page.LastFrame < oldest.LastFrame))
+                if (page.LastUse < _firstFrame && page.Bytes > 0 && (oldest is null || page.LastUse < oldest.LastUse))
                 {
                     oldest = page;
                 }
@@ -567,9 +698,20 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <summary>Says that the new images have their pixels and views.</summary>
     public void OnUploaded() => _newImages.Clear();
 
+    /// <summary>Says that the images have the smaller levels that they need, or that there was no memory.</summary>
+    public void OnLevelsAdded() => _imagesWithoutLevels.Clear();
+
     /// <summary>Says that there is no memory for a page. Its images have none until the next frame, which tries again.</summary>
     public void Fail(ImagePage page)
     {
+        if (page.Window is { IsSmallCopy: false, IsCrop: false } window)
+        {
+            // A smaller copy needs less.
+            window.Image.Fail(window.Level);
+            FailedWindows++;
+            RemovePage(page);
+            return;
+        }
         for (var i = 0; i < _images.Count; i++)
         {
             if (this[i].Page != page)
@@ -587,6 +729,12 @@ internal sealed class ImageCache : IPictureImagePixels
             }
         }
         RemovePage(page);
+        if (page.Window is { Image: { } large } && _indices.TryGetValue(GetSource(large).Id, out var index) && this[index].Page is not null)
+        {
+            // There is nothing smaller, so nothing of the image is drawn.
+            this[index].Page = null;
+            _failedImages.Add(index);
+        }
     }
 
     /// <summary>Says that there is no memory for the smaller levels of a page with one image. The next frame that needs them tries again.</summary>
@@ -613,7 +761,7 @@ internal sealed class ImageCache : IPictureImagePixels
     {
         _pages.Remove(page);
         _oldPages.Add(page);
-        _reducedPages -= page.IsReduced ? 1 : 0;
+        page.Window?.Image.Pages.Remove(page);
     }
 
     /// <summary>
@@ -630,8 +778,31 @@ internal sealed class ImageCache : IPictureImagePixels
         _liveImages.Clear();
         _imagesWithoutLevels.Clear();
         _failedImages.Clear();
+        _largeImages.Clear();
+        _largeCount = 0;
         HasFailedLevels = false;
-        _reducedPages = 0;
+    }
+
+    /// <summary>Gets whether no texture can have a size.</summary>
+    public bool IsLargerThanTexture(Size32 size) => Math.Max(size.Width, size.Height) > _maxTextureSize;
+
+    // The picture that is drawn keeps it alive.
+    private static ImageSource GetSource(LargeImage image)
+        => image.Source.TryGetTarget(out var source) ? source : throw new InvalidOperationException("An image of the frame is not there any more.");
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Use(int index, bool isLive)
+    {
+        ref var image = ref this[index];
+        if (image.LastFrame != _frame)
+        {
+            image.LastFrame = _frame;
+            image.Page!.LastFrame = _frame;
+            if (isLive)
+            {
+                _liveImages.Add(index);
+            }
+        }
     }
 
     // Finds a page. The size can be less than the one of a picture image, which then says itself that it is reduced.
@@ -649,19 +820,15 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         else
         {
-            size = Reduce(size, _maxTextureSize);
-
             // An image that has left its shared page looks as before.
             image.Levels = ImageLevels.GetCount(size, isShared: source is PictureImage { Picture.HasLiveImages: false } && ImageLevels.IsShared(size, isLive: false));
             image.Area = (long)size.Width * size.Height;
             image.HasLevels = source is VideoImage; // It has room for all, and makes the ones that a frame reads: ImagePage.NeededLevels
             image.Page = new(_pageCount++, size, image.HasLevels ? image.Levels : 1, isFloat, isShared: false)
             {
-                ReducedFrom = size == source.Size || source is PictureImage ? default : source.Size,
                 IsDrawnByFrames = isDrawnByFrames,
                 IsVideo = source is VideoImage,
             };
-            _reducedPages += image.Page.IsReduced ? 1 : 0;
             _pages.Add(image.Page);
         }
         image.Size = size;
@@ -681,6 +848,17 @@ internal sealed class ImageCache : IPictureImagePixels
     [MethodImpl(MethodImplOptions.NoInlining)]
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
     {
+        if (source is Bitmap or WritableBitmap && IsLarge(source.Size, isFloat, isLive))
+        {
+            var smallLevel = 1;
+            while (!IsSmallCopy(ImageReducer.GetPixels(new(Point32.Zero, source.Size), smallLevel).Size, isFloat))
+            {
+                smallLevel++;
+            }
+            _largeCount++;
+            return AddImage(new() { Source = new(source), Id = source.Id, Page = _pageOfLargeImages, Size = source.Size, Large = new(source, source.Colors, isFloat, smallLevel) });
+        }
+
         var index = AddImage(Create(source, source.Size, isFloat, isLive));
         if (!isLive)
         {
@@ -688,6 +866,14 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         return index;
     }
+
+    // Whether a texture with all levels is not possible, or takes more than all images should have.
+    public bool IsLarge(Size32 size, bool isFloat, bool isLive) => !ImageLevels.IsShared(size, isLive)
+        && (IsLargerThanTexture(size) || ImagePage.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat) > _maxBytes);
+
+    // It leaves most of the memory to the windows. A copy with one pixel always has to be good enough.
+    private bool IsSmallCopy(Size32 size, bool isFloat)
+        => !IsLargerThanTexture(size) && (ImagePage.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat) <= _maxBytes / 4 || Math.Max(size.Width, size.Height) == 1);
 
     private int AddImage(in CachedImage image)
     {
@@ -740,6 +926,22 @@ internal sealed class ImageCache : IPictureImagePixels
         if (image.Page is not null)
         {
             image.Page.LiveArea -= image.Area;
+        }
+        if (image.Large is { } large)
+        {
+            _largeCount--;
+            for (var i = large.Pages.Count - 1; i >= 0; i--)
+            {
+                var page = large.Pages[i];
+                if (page.Window!.IsSmallCopy)
+                {
+                    Leave(page); // Also remove its own entry. It cannot stay with a link to the old image.
+                }
+                else
+                {
+                    RemovePage(page);
+                }
+            }
         }
         _indices.Remove(image.Id);
         image = default;

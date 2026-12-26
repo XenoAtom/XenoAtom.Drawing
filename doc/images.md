@@ -67,6 +67,31 @@ Down to 0.71 of its size, an image is read alone. Below that, `LinearMipmap` mix
 - **Text and photos stay sharp.** Very fine and regular lines, such as a fabric or a fence in a photo, can show a weak pattern that is not in the image.
 - **At exactly 1/2, 1/4 and so on,** on whole pixels, only the copy of this size is read. Each pixel is then the mean of the ones that it covers. Without a GPU, this takes about half the time.
 
+### Very large images
+
+You can zoom into a scan or a map until you see each pixel. If the image is larger than a texture, or needs more than 256 MB with its smaller copies, `DrawImage` puts only the visible part on the GPU. It keeps a margin around it. When you scroll, the next part takes the pixels that it can from the last one.
+
+**The first frame can take time.** To show the whole image, the renderer reads every pixel. On an Apple M4 Pro, a square of 23,000 × 23,000 pixels in a window of 1920 × 1080 took 48 ms with 8 bits per channel and no alpha, 84 ms with alpha, and 194 ms with 10 bits. This includes the upload and the work of the GPU.
+
+**If the window must not wait,** prepare a small copy on another thread. For a JPEG or an icon, ask for a [`MinSize`](image-files.md) when you load it. For a bitmap that you have already, here is how to make a copy of the square above:
+
+```csharp
+var small = new PictureRecorder();
+small.DrawImage(photo, new RectF64(0, 0, 3000, 3000));
+Bitmap preview = small.ToBitmap(3000, 3000);
+```
+
+Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. This moves work off the thread of the window, but costs more. For the opaque image above, making the copy took 1.66 s and allocated 732 MB. With 10 bits it took 2.75 s and allocated 1427 MB. The copy has 8 bits. A zoom can still take time when it first needs a sharper level.
+
+- **At small sizes,** the renderer keeps a small copy of the whole image. It keeps it while you zoom in, so that zooming out needs no new copy.
+- **On a screen from 3840 × 2160 pixels,** the [copy at 1/2](#smaller-copies) is read alone from 0.5 of the size and not from 0.35, because the part would need too much memory. A frame that still needs more than 256 MB gets it.
+- **`Linear` and `Nearest`** also read a smaller copy, if the part that they need would take too much memory. So they skip fewer pixels than with a usual image.
+- **A frame can show up to 16 parts** that are far from each other. The others are drawn from the small copy. If no pixel of that copy is entirely inside the valid area of a slot, the part is left out. On a first draw or after `Trim()`, a [partial redraw](redraw.md) can stay below this limit when a complete frame would reach it.
+- **[Patterns](#patterns-and-images-in-other-shapes) and [nine parts](#nine-parts)** read all of the image. If it is larger than a texture can be, they are drawn from the small copy.
+- **Without a GPU,** the renderer reads the bitmap where it is. Only an image with more than 65,535 pixels in one direction has to be drawn from a smaller copy.
+
+The [`RenderResult`](rendering.md#when-something-is-missing) has `ImageSize` if an image is less sharp because of its size.
+
 ### Nine parts
 
 A button or a frame of any size can come from one small image. `NineSliceCenter` is the part of the image that stretches, and the corners around it keep their size:

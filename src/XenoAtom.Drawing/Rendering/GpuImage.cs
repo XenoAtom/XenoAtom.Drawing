@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace XenoAtom.Drawing;
@@ -38,12 +39,40 @@ internal enum ImageColors : byte
 /// <param name="size">The size of the largest level. It can be smaller than the image.</param>
 /// <param name="levels">The number of levels, with the largest one.</param>
 /// <param name="colors">Which numbers its pixels can have.</param>
-internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors)
+/// <param name="reduction">
+/// How often the image was halved, if each pixel has 2^n × 2^n of the image, and only the last ones have fewer. If this is 0 and the image is larger, its
+/// smaller copy is stretched.
+/// </param>
+internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors, int reduction = 0)
 {
     public readonly Point32 Place = place;
     public readonly Size32 Size = size;
     public readonly int Levels = levels;
     public readonly ImageColors Colors = colors;
+    public readonly int Reduction = reduction;
+
+    /// <summary>Gets what shows a part of the image, in pixels of <see cref="Size"/>.</summary>
+    /// <param name="part">The part, in pixels of the image. It is not empty.</param>
+    /// <param name="image">The size of the image.</param>
+    public RectF64 GetPart(RectF64 part, Size32 image)
+    {
+        if (Reduction > 0)
+        {
+            // As for each level, only pixels that show nothing outside of the part, if there is one.
+            var pixels = ImageLevels.GetHalvedPixels(ImageLevels.GetPixels(image, part), image, Reduction);
+            if (!pixels.IsEmpty)
+            {
+                return new(pixels.Left, pixels.Top, pixels.Right, pixels.Bottom);
+            }
+            var share = 1.0 / (1L << Reduction);
+            return new(part.Left * share, part.Top * share, part.Right * share, part.Bottom * share);
+        }
+        return Size == image ? part : new(ScaleEdge(part.Left, image.Width, Size.Width), ScaleEdge(part.Top, image.Height, Size.Height),
+            ScaleEdge(part.Right, image.Width, Size.Width), ScaleEdge(part.Bottom, image.Height, Size.Height));
+
+        // Divide last so that a whole pixel stays whole when ImageLevels rounds out. Outside, avoid overflow for very large edges.
+        static double ScaleEdge(double edge, int from, int to) => edge >= 0 && edge <= from ? edge * to / from : edge * ((double)to / from);
+    }
 }
 
 /// <summary>An image that a draw shows, or a part of it. It has the size of a <see cref="GpuPaint"/>, and a place among them.</summary>
@@ -58,8 +87,14 @@ internal struct GpuImage
     private const double MaxCopyScaleError = 1e-10;
     private const double MaxCopyMoveError = 1e-5;
 
-    // Where the ImageColors are in the flags.
+    // Where the ImageColors are in the flags. They have two bits.
     private const int ColorsShift = 28;
+
+    /// <summary>
+    /// The bit of <see cref="Flags"/> for a part of a large image, see <c>LargeImageDraw</c>. Its matrix leads to the pixels of <see cref="Level"/>, and
+    /// <see cref="Place"/> and <see cref="Size"/> are the way from there to the pixels of the texture.
+    /// </summary>
+    public const uint WindowFlag = 1u << 30;
 
     /// <summary>From pixels to the ones of the largest level of the image: the two columns.</summary>
     public Vector4 Matrix;
@@ -100,12 +135,12 @@ internal struct GpuImage
     /// <summary>The share of the next level.</summary>
     public float NextShare;
 
-    // GpuPaint.IsRare, for an image. It is common without tiles, with a simple filter, and with colors that no target has to cut off.
+    // GpuPaint.IsRare, for an image. It is common as a whole, without tiles, with a simple filter, and with colors that no target has to cut off.
     internal static bool IsRare(uint flags) => (ImageTile)((flags >> 8) & 0xF) != ImageTile.Clamp || (ImageTile)((flags >> 24) & 0xF) != ImageTile.Clamp
-        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || GetColors(flags) != ImageColors.Srgb;
+        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || flags >> ColorsShift != 0;
 
     /// <summary>Gets which numbers the pixels can have.</summary>
-    public static ImageColors GetColors(uint flags) => (ImageColors)(flags >> ColorsShift);
+    public static ImageColors GetColors(uint flags) => (ImageColors)((flags >> ColorsShift) & 3);
 
     /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
     public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
@@ -150,6 +185,26 @@ internal struct GpuImage
         static float Clamp(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
     }
 
+    /// <summary>
+    /// Gets whether it draws a smaller copy of an image larger than this copy, so that the image has pixels that would make it sharper. If it also reads a level
+    /// that is smaller than the copy, it would do the same with all of the image.
+    /// </summary>
+    /// <param name="copy">The size of the copy, which is the largest level.</param>
+    /// <param name="image">The size of the image.</param>
+    public readonly bool EnlargesCopy(Size32 copy, Size32 image) => !HasNextLevels && Enlarges(copy, image);
+
+    /// <summary>Gets whether it draws a level of an image larger than this level, in a direction in which the image has more pixels.</summary>
+    /// <param name="level">The size of the level.</param>
+    /// <param name="image">The size of the image.</param>
+    public readonly bool Enlarges(Size32 level, Size32 image)
+    {
+        // An image with one row only has fewer columns, and one that is stretched can need them alone, so each side counts for itself. One of nine parts can be empty.
+        return Matrix != default && ((level.Width < image.Width && IsEnlarged(Matrix.X, Matrix.Z)) || (level.Height < image.Height && IsEnlarged(Matrix.Y, Matrix.W)));
+
+        // How far one goes in the columns, or in the rows, with a step to the next pixel.
+        static bool IsEnlarged(float x, float y) => new Vector2(x, y).Length() < 1 - MaxScaleError;
+    }
+
     /// <summary>Lets it read only some of the pixels that it could read until now. It stays at a larger level if a smaller one has none of them.</summary>
     /// <param name="image">What the renderer has of the image.</param>
     /// <param name="part">The pixels of the largest level. It is not empty.</param>
@@ -176,44 +231,35 @@ internal struct GpuImage
     {
         var size = source.Size;
         var toPixels = matrix;
-        if (image.Size != size)
+        if (image.Reduction > 0)
         {
-            part = new(ScaleEdge(part.Left, size.Width, image.Size.Width), ScaleEdge(part.Top, size.Height, image.Size.Height),
-                ScaleEdge(part.Right, size.Width, image.Size.Width), ScaleEdge(part.Bottom, size.Height, image.Size.Height));
+            var share = 1.0 / (1L << image.Reduction);
+            part = image.GetPart(part, size);
+            toPixels *= Matrix3x2F64.CreateScale(share, share);
+        }
+        else if (image.Size != size)
+        {
+            part = image.GetPart(part, size);
             toPixels *= Matrix3x2F64.CreateScale((double)image.Size.Width / size.Width, (double)image.Size.Height / size.Height);
         }
-        var scale = Math.Max(Math.Sqrt(toPixels.M11 * toPixels.M11 + toPixels.M12 * toPixels.M12), Math.Sqrt(toPixels.M21 * toPixels.M21 + toPixels.M22 * toPixels.M22));
-        if (!toPixels.IsFinite || scale >= 1e30)
+        var scale = GetScale(toPixels);
+        if (!IsUsable(toPixels, scale))
         {
             // The whole image is in much less than a pixel. A large translation alone does not change its size.
             toPixels = new(0, 0, 0, 0, part.Center.X, part.Center.Y);
             scale = double.PositiveInfinity;
         }
 
-        var step = scale is > 1.5 and < 1 << 17 ? 1 << Math.ILogB(scale * 1.25) : 1; // The nearest of 1, 2, 4 and so on
-        var isAligned = TryAlign(ref toPixels, step);
-        var isCopy = isAligned && step == 1;
-        var isSmaller = scale > 1 + MaxScaleError;
+        var isAligned = TryAlign(ref toPixels, scale, out var step);
+        var isSmaller = IsSmaller(scale);
         var level = isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic ? ImageLevels.GetLevel(image.Size, image.Levels, part, isAligned ? step : scale, isAligned) : 0;
         var levels = new ImageLevels(image.Size, part, level);
-        var gpuFilter = filter switch
-        {
-            ImageFilter.Nearest => GpuImageFilter.Nearest,
-            ImageFilter.Cubic when !isSmaller => GpuImageFilter.Cubic, // It also cuts a color off at its alpha, so it is never a plain copy
-
-            // Each pixel shows exactly one of the image. To read only this one gives the same as a linear filter, and is the fastest.
-            _ when isCopy => GpuImageFilter.Nearest,
-            _ => GpuImageFilter.Linear,
-        };
-        if (image.Colors == ImageColors.Srgb)
-        {
-            target &= ~GpuPaintTarget.Clipped; // It is already
-        }
+        var gpuFilter = GetFilter(filter, isSmaller, isCopy: isAligned && step == 1);
         return new()
         {
             Matrix = new((float)toPixels.M11, (float)toPixels.M12, (float)toPixels.M21, (float)toPixels.M22),
             Offset = new((float)Reduce(toPixels.M31, image.Size.Width, columns), (float)Reduce(toPixels.M32, image.Size.Height, rows)),
-            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (uint)image.Colors << ColorsShift,
+            Flags = CreateFlags(gpuFilter, image.Colors, target, columns, rows),
             First = Pack(levels.Pixels.Left, levels.Pixels.Top),
             End = Pack(levels.Pixels.Right, levels.Pixels.Bottom),
             NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top),
@@ -224,24 +270,72 @@ internal struct GpuImage
             NextShare = levels.NextShare,
         };
 
-        // Whether an image has its own size or 1/2, 1/4 and so on of it, is not turned, and has whole pixels in each pixel. The matrix then becomes exact.
-        static bool TryAlign(ref Matrix3x2F64 matrix, int step)
-        {
-            var (x, y) = (Math.Round(matrix.M31 / step) * step, Math.Round(matrix.M32 / step) * step);
-            if (!(Math.Abs(matrix.M11 - step) <= MaxCopyScaleError && Math.Abs(matrix.M12) <= MaxCopyScaleError && Math.Abs(matrix.M21) <= MaxCopyScaleError
-                && Math.Abs(matrix.M22 - step) <= MaxCopyScaleError && Math.Abs(matrix.M31 - x) <= MaxCopyMoveError && Math.Abs(matrix.M32 - y) <= MaxCopyMoveError))
-            {
-                return false;
-            }
-            matrix = new(step, 0, 0, step, x, y);
-            return true;
-        }
-
-        // Divide last so that a whole pixel stays whole when ImageLevels rounds out. Outside, avoid overflow for very large edges.
-        static double ScaleEdge(double edge, int from, int to) => edge >= 0 && edge <= from ? edge * to / from : edge * ((double)to / from);
-
         // Take the remainder before rounding to float. For a distant pattern even a double can lose the last period in a subtraction.
         static double Reduce(double offset, int size, ImageTile tile)
             => tile is ImageTile.Repeat or ImageTile.Mirror ? offset % (2.0 * size) : Math.Clamp(offset, -float.MaxValue, float.MaxValue);
     }
+
+    /// <summary>Gets how many pixels of the image are in one pixel of the target, in the direction that has more of them.</summary>
+    /// <param name="toPixels">Moves a pixel of the target to the pixels of the image.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double GetScale(in Matrix3x2F64 toPixels)
+        => Math.Max(Math.Sqrt(toPixels.M11 * toPixels.M11 + toPixels.M12 * toPixels.M12), Math.Sqrt(toPixels.M21 * toPixels.M21 + toPixels.M22 * toPixels.M22));
+
+    /// <summary>Gets whether a matrix gives places in the image. With a larger scale, the whole image is in much less than a pixel.</summary>
+    /// <param name="toPixels">Moves a pixel of the target to the pixels of the image.</param>
+    /// <param name="scale">Its <see cref="GetScale"/>.</param>
+    public static bool IsUsable(in Matrix3x2F64 toPixels, double scale) => toPixels.IsFinite && !(scale >= 1e30);
+
+    /// <summary>Gets whether an image is drawn smaller than it is.</summary>
+    /// <param name="scale">The <see cref="GetScale"/> of its matrix.</param>
+    public static bool IsSmaller(double scale) => scale > 1 + MaxScaleError;
+
+    /// <summary>Finds out whether an image has its own size or 1/2, 1/4 and so on of it, is not turned, and has whole pixels in each pixel. The matrix then becomes exact.</summary>
+    /// <param name="toPixels">Moves a pixel of the target to the pixels of the image.</param>
+    /// <param name="scale">Its <see cref="GetScale"/>.</param>
+    /// <param name="step">The nearest of 1, 2, 4 and so on.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool TryAlign(ref Matrix3x2F64 toPixels, double scale, out int step)
+    {
+        step = scale is > 1.5 and < 1 << 17 ? 1 << Math.ILogB(scale * 1.25) : 1;
+        var (x, y) = (Math.Round(toPixels.M31 / step) * step, Math.Round(toPixels.M32 / step) * step);
+        if (!(Math.Abs(toPixels.M11 - step) <= MaxCopyScaleError && Math.Abs(toPixels.M12) <= MaxCopyScaleError && Math.Abs(toPixels.M21) <= MaxCopyScaleError
+            && Math.Abs(toPixels.M22 - step) <= MaxCopyScaleError && Math.Abs(toPixels.M31 - x) <= MaxCopyMoveError && Math.Abs(toPixels.M32 - y) <= MaxCopyMoveError))
+        {
+            return false;
+        }
+        toPixels = new(step, 0, 0, step, x, y);
+        return true;
+    }
+
+    /// <summary>Gets the <see cref="Flags"/>.</summary>
+    /// <param name="filter">How the shader reads the image.</param>
+    /// <param name="colors">Which numbers its pixels can have.</param>
+    /// <param name="target">What the target gets.</param>
+    /// <param name="columns">What is at the left and at the right of the image.</param>
+    /// <param name="rows">What is above and below the image.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint CreateFlags(GpuImageFilter filter, ImageColors colors, GpuPaintTarget target, ImageTile columns = ImageTile.Clamp, ImageTile rows = ImageTile.Clamp)
+    {
+        if (colors == ImageColors.Srgb)
+        {
+            target &= ~GpuPaintTarget.Clipped; // It is already
+        }
+        return (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)filter << 20 | (uint)rows << 24 | (uint)colors << ColorsShift;
+    }
+
+    /// <summary>Gets how the shader reads an image.</summary>
+    /// <param name="filter">What the picture asks for.</param>
+    /// <param name="isSmaller">Whether the image is drawn smaller than it is.</param>
+    /// <param name="isCopy">Whether each pixel shows exactly one of the image.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static GpuImageFilter GetFilter(ImageFilter filter, bool isSmaller, bool isCopy) => filter switch
+    {
+        ImageFilter.Nearest => GpuImageFilter.Nearest,
+        ImageFilter.Cubic when !isSmaller => GpuImageFilter.Cubic, // It also cuts a color off at its alpha, so it is never a plain copy
+
+        // To read only this pixel gives the same as a linear filter, and is the fastest.
+        _ when isCopy => GpuImageFilter.Nearest,
+        _ => GpuImageFilter.Linear,
+    };
 }

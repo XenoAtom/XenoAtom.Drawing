@@ -67,7 +67,7 @@ internal sealed class PictureImageState(bool drawsFallbacks)
 
     // There can be more memory now, and another thread can have more stack for what is deep. If it had its turn in between, it can also have drawn an image in
     // this one again.
-    private bool CanLackLess(long turn) => (Result.OmittedBy & RenderLimitKinds.Memory) != 0 || ((Result.OmittedBy & RenderLimitKinds.Nesting) != 0 && _turn != turn);
+    private bool CanLackLess(long turn) => ((Result.OmittedBy | Result.ReducedBy) & RenderLimitKinds.Memory) != 0 || ((Result.OmittedBy & RenderLimitKinds.Nesting) != 0 && _turn != turn);
 
     // All options of the frame that change the pixels.
     private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted);

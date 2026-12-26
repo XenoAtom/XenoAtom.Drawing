@@ -125,32 +125,6 @@ public sealed class ImageStoreTests
     }
 
     [TestMethod]
-    public void ImageLargerThanATexture_IsSmaller()
-    {
-        // The device can have it, but the cache thinks that it cannot.
-        foreach (var (format, alpha) in s_formats)
-        {
-            using var images = new Images(100);
-            var bitmap = TestImages.CreateSmooth(new Random(3), new(357, 201), format == BitmapFormat.RgbaF16Linear ? BitmapFormat.Rgba8Srgb : format, alpha).ConvertTo(format);
-            var live = new WritableBitmap(bitmap);
-            images.Draw(bitmap, live);
-            Assert.AreEqual(new Size32(89, 50), images.Get(bitmap).Size);
-
-            // Two levels of the whole image are the largest one here.
-            var expected = Reduce(Reduce(ReadExact(bitmap), bitmap.Size), new(178, 100));
-            foreach (var source in new ImageSource[] { bitmap, live })
-            {
-                var pixels = images.ReadLevel(source, 0);
-                for (var i = 0; i < pixels.Length; i++)
-                {
-                    AssertNear(expected[i], pixels[i], 1.2, $"{format}, {alpha}, pixel {i}");
-                }
-            }
-        }
-        GpuDevice.CheckMessages();
-    }
-
-    [TestMethod]
     public void ShrinkingHalfFloats_CleansEachPixelBeforeMultiplyingItsAlpha()
     {
         var bitmap = Bitmap.Create(new(2, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight, 0, static (pixels, _) =>
@@ -162,7 +136,8 @@ public sealed class ImageStoreTests
             values[3] = (Half)0.5;
             values[4..].Fill((Half)2);
         });
-        var small = ImageShrinker.Shrink(bitmap.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, new(1, 1));
+        var half = ImageShrinker.Halve(bitmap.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha);
+        var small = Bitmap.FromArray(half.Bytes, half.Size, half.Format, half.Alpha);
         var expected = Reduce(ReadExact(bitmap), bitmap.Size);
         AssertNear(expected[0], ReadExact(small)[0], 0.26, "Half floats");
     }
@@ -345,9 +320,35 @@ public sealed class ImageStoreTests
     }
 
     [TestMethod]
+    public void APatternAndAWindow_StillAgreeAfterDrawingAPicture()
+    {
+        using var images = new Images(2048, maxBytes: 512 << 10);
+        using var commands = Device.CreateCommandBuffer();
+        var live = new WritableBitmap(new(1536, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var cache = images.Cache;
+        cache.BeginFrame();
+        for (var part = 0; part < 2; part++)
+        {
+            cache.BeginFrame(isPart: true);
+            cache.BeginBuild();
+            var image = images.Get(live).Large!;
+            cache.Use(image);
+            var whole = cache[cache.GetWholeImage(image)].Page!;
+            Assert.IsTrue(LargeImageDraw.TryCreate(image, cache.WindowLimits, new(0, 0, 1536, 128), Matrix3x2F64.Identity, ImageFilter.Nearest,
+                new(0, 0, 64, 32), new(64, 32), default, out var draw));
+            var window = cache.GetWindow(image, draw)!;
+            cache.EndFrame();
+            images.Store.Upload(cache, commands);
+            Assert.AreEqual(whole.Texture!.Revision, window.Texture!.Revision);
+            using var write = live.LockWrite(new(0, 0, 1, 1));
+            write.GetRow(0)[0] = 255;
+        }
+    }
+
+    [TestMethod]
     public void OldPages_LoseTheirTextures()
     {
-        using var images = new Images(4096, maxBytes: 1);
+        using var images = new Images(4096, maxBytes: 40_000); // Each image takes 24,000 bytes, and 32,000 with all levels
         var bitmaps = Enumerable.Range(0, 3).Select(i => TestImages.CreateRandom(new Random(i), new(300, 20), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque)).ToArray();
         foreach (var bitmap in (Bitmap[])[.. bitmaps, .. bitmaps])
         {

@@ -35,6 +35,17 @@ internal static class ImagePaints
         return Create(content.GetImage(command), pixels, destination, command.Filter, transform.TryInvert(out var toShape) ? toShape : s_noMatrix, image, target);
     }
 
+    /// <summary>Gets what a command shows that draws an image as a whole.</summary>
+    /// <param name="content">The picture.</param>
+    /// <param name="command">The command.</param>
+    /// <param name="transform">The matrix from the space of the command to the pixels.</param>
+    /// <returns>The pixels of the image, and the matrix from the pixels of the target to them.</returns>
+    public static (RectF64 Pixels, Matrix3x2F64 Matrix) GetPart(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
+        var (pixels, destination) = content.GetImageRects(command.Shape);
+        return (pixels, GetMatrix(pixels, destination, transform.TryInvert(out var toShape) ? toShape : s_noMatrix));
+    }
+
     /// <summary>Lets the finished paints of a command that draws an image as a whole read only some of its pixels. The border of these then goes on.</summary>
     /// <param name="paints">What was added to the paints for the command.</param>
     /// <param name="content">The picture.</param>
@@ -44,10 +55,7 @@ internal static class ImagePaints
     public static void Cut(Span<GpuPaint> paints, in PictureContent content, in PictureCommand command, in ImagePlace image, Rect32 valid)
     {
         var (pixels, _) = content.GetImageRects(command.Shape);
-        var size = content.GetImage(command).Size;
-        var (left, right) = GetPixels(pixels.Left, pixels.Right, size.Width, image.Size.Width, valid.Left, valid.Right);
-        var (top, bottom) = GetPixels(pixels.Top, pixels.Bottom, size.Height, image.Size.Height, valid.Top, valid.Bottom);
-        var part = new RectF64(left, top, right, bottom);
+        var part = Cut(image.GetPart(pixels, content.GetImage(command).Size), valid);
         foreach (ref var paint in paints)
         {
             if ((GpuPaintKind)(paint.Flags & 0xFF) == GpuPaintKind.Image)
@@ -55,12 +63,21 @@ internal static class ImagePaints
                 Unsafe.As<GpuPaint, GpuImage>(ref paint).SetPart(image, part);
             }
         }
+    }
 
-        // The pixels that a part of the image touches, and always at least one of the valid ones, however narrow the part is
-        static (int Start, int End) GetPixels(double start, double end, int from, int to, int first, int last)
+    /// <summary>Gets the pixels that a part of an image touches, but only some of them: always at least one, however narrow the part is.</summary>
+    /// <param name="part">The part, in pixels of the image.</param>
+    /// <param name="valid">The pixels that can be read. There is at least one.</param>
+    public static RectF64 Cut(RectF64 part, Rect32 valid)
+    {
+        var (left, right) = GetPixels(part.Left, part.Right, valid.Left, valid.Right);
+        var (top, bottom) = GetPixels(part.Top, part.Bottom, valid.Top, valid.Bottom);
+        return new(left, top, right, bottom);
+
+        static (int Start, int End) GetPixels(double start, double end, int first, int last)
         {
-            var newStart = (int)Math.Clamp(Math.Floor(start * to / from), first, last - 1);
-            return (newStart, (int)Math.Clamp(Math.Ceiling(end * to / from), newStart + 1, last));
+            var newStart = (int)Math.Clamp(Math.Floor(start), first, last - 1);
+            return (newStart, (int)Math.Clamp(Math.Ceiling(end), newStart + 1, last));
         }
     }
 
@@ -100,9 +117,13 @@ internal static class ImagePaints
 
     private static GpuPaint Create(ImageSource source, RectF64 pixels, RectF64 destination, ImageFilter filter, in Matrix3x2F64 matrix, in ImagePlace image, GpuPaintTarget target)
     {
+        return AsPaint(GpuImage.Create(image, source, pixels, GetMatrix(pixels, destination, matrix), filter, ImageTile.Clamp, ImageTile.Clamp, target));
+    }
+
+    private static Matrix3x2F64 GetMatrix(RectF64 pixels, RectF64 destination, in Matrix3x2F64 matrix)
+    {
         var (x, y) = (pixels.Width / destination.Width, pixels.Height / destination.Height);
-        var toImage = matrix * new Matrix3x2F64(x, 0, 0, y, pixels.Left - destination.Left * x, pixels.Top - destination.Top * y);
-        return AsPaint(GpuImage.Create(image, source, pixels, toImage, filter, ImageTile.Clamp, ImageTile.Clamp, target));
+        return matrix * new Matrix3x2F64(x, 0, 0, y, pixels.Left - destination.Left * x, pixels.Top - destination.Top * y);
     }
 
     /// <summary>Gets the paint for the table, which has the same size.</summary>

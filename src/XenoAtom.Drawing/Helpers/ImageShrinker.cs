@@ -26,29 +26,13 @@ internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFor
     public ReadOnlySpan<byte> GetRow(int y) => Bytes.AsSpan(y * Stride, Stride);
 }
 
-/// <summary>Makes smaller images with the processor: for a renderer without a GPU, and for what is too large for a texture.</summary>
+/// <summary>Makes smaller images for a renderer without a GPU. The levels of a <c>LargeImage</c> come from <see cref="ImageReducer"/>.</summary>
 internal static class ImageShrinker
 {
     // The number of new pixels of a row that are made at once. Their colors stay in the cache of the processor.
     private const int PartLength = 512;
 
-    /// <summary>Halves the width and the height until an image has a size. Each pixel is the mean of what it covers, in linear light.</summary>
-    /// <param name="pixels">All rows of the image.</param>
-    /// <param name="size">Its size.</param>
-    /// <param name="format">The format of the pixels.</param>
-    /// <param name="alpha">What their alpha means.</param>
-    /// <param name="newSize">The size of the result: the old one, halved and rounded down at least once.</param>
-    public static Bitmap Shrink(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Size32 newSize)
-    {
-        var result = Halve(pixels, size, format, alpha);
-        while (result.Size != newSize)
-        {
-            result = Halve(result.Bytes, result.Size, result.Format, result.Alpha);
-        }
-        return Bitmap.FromArray(result.Bytes, result.Size, result.Format, result.Alpha);
-    }
-
-    /// <summary>Halves the width and the height of an image, rounded down, but not below 1.</summary>
+    /// <summary>Halves the width and the height of an image, rounded down, but not below 1. Each pixel is the mean of what it covers, in linear light.</summary>
     /// <param name="pixels">All rows of the image.</param>
     /// <param name="size">Its size.</param>
     /// <param name="format">The format of the pixels.</param>
@@ -58,7 +42,8 @@ internal static class ImageShrinker
     public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-        var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : format == BitmapFormat.Rgba8DisplayP3 ? format : BitmapFormat.Rgba8Srgb;
+        // Half of a long gray line can still have more pixels than an array of four bytes per pixel can hold.
+        var nextFormat = format == BitmapFormat.Gray8Srgb && Math.Max(next.Width, next.Height) > ushort.MaxValue ? format : ImageReducer.GetFormat(format);
         var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
         var (pixelSize, nextPixelSize) = (format.BytesPerPixel, nextFormat.BytesPerPixel);
         var (stride, nextStride) = (size.Width * pixelSize, next.Width * nextPixelSize);
