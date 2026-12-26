@@ -23,6 +23,14 @@ internal static class LayoutChecker
             }
         }
         LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
+        for (var i = 0; i < text.Length; i++)
+        {
+            // They end a paragraph, though the rules for lines do not say so.
+            if (text[i] is >= '\u001C' and <= '\u001E')
+            {
+                boundaries[i + 1] |= TextBoundaries.Line | TextBoundaries.MandatoryLine;
+            }
+        }
 
         var lines = layout.Lines.ToArray();
         Assert.IsNotEmpty(lines, message);
