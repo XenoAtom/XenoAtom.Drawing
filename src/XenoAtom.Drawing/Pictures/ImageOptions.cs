@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>How <see cref="PictureRecorder"/> draws an image. The default value draws all of it, without a change.</summary>
@@ -15,7 +17,7 @@ namespace XenoAtom.Drawing;
 /// recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { NineSliceCenter = new RectF64(16, 16, 48, 48), NineSlicePixelsPerUnit = 2 });
 /// </code>
 /// </example>
-public readonly struct ImageOptions
+public readonly struct ImageOptions : IEquatable<ImageOptions>
 {
     private readonly double? _opacity;
     private readonly double? _nineSlicePixelsPerUnit;
@@ -58,4 +60,27 @@ public readonly struct ImageOptions
         get => _opacity ?? 1;
         init => _opacity = value;
     }
+
+    /// <inheritdoc />
+    public bool Equals(ImageOptions other)
+        => Nullable.Equals(Source, other.Source) && Nullable.Equals(NineSliceCenter, other.NineSliceCenter)
+           && NineSlicePixelsPerUnit.Equals(other.NineSlicePixelsPerUnit) && Filter == other.Filter && Opacity.Equals(other.Opacity);
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is ImageOptions other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Source, NineSliceCenter, NineSlicePixelsPerUnit, (int)Filter, Opacity);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if all their values are equal.</returns>
+    public static bool operator ==(in ImageOptions left, in ImageOptions right) => left.Equals(right);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if a value differs.</returns>
+    public static bool operator !=(in ImageOptions left, in ImageOptions right) => !left.Equals(right);
 }

@@ -2,10 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>How <see cref="PictureRecorder"/> draws a layer when it ends. The default value changes nothing.</summary>
-public readonly struct LayerOptions
+public readonly struct LayerOptions : IEquatable<LayerOptions>
 {
     private readonly double? _opacity;
 
@@ -71,4 +73,27 @@ public readonly struct LayerOptions
     /// </summary>
     /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
     public Color? TintColor { get; init; }
+
+    /// <inheritdoc />
+    public bool Equals(LayerOptions other)
+        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && Blur.Equals(other.Blur)
+           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && Nullable.Equals(TintColor, other.TintColor);
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is LayerOptions other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, Blur, ColorMatrix, TintColor);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if all their values are equal.</returns>
+    public static bool operator ==(in LayerOptions left, in LayerOptions right) => left.Equals(right);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if a value differs.</returns>
+    public static bool operator !=(in LayerOptions left, in LayerOptions right) => !left.Equals(right);
 }
