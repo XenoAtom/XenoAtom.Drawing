@@ -32,6 +32,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 //                                           --once image does it for one kind of content, once, as in a program that has just started
 // dotnet run -c Release -- windows          two windows with one renderer: what the next frame of a quiet one takes after a video in the other one. Names of
 //                                           scenes can follow
+// dotnet run -c Release -- motion           content that moves, turns or grows, as a picture and as a PictureImage. Names of scenes can follow
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
 //
 // On a computer with several GPUs, the variable XENOATOM_DRAWING_GPU chooses one for all of them, with its number or a part of its name.
@@ -119,6 +120,12 @@ if (args is ["pipelines", .. var pipelineArguments])
 if (args is ["windows", .. var windowArguments])
 {
     WindowStudy.Run(windowArguments);
+    return 0;
+}
+
+if (args is ["motion", .. var motionArguments])
+{
+    MotionStudy.Run(motionArguments);
     return 0;
 }
 
