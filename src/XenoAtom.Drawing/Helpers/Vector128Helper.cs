@@ -92,6 +92,14 @@ internal static class Vector128Helper
         return Vector128.Narrow(Vector128.WidenLower(a) * Vector128.WidenLower(b) >>> 16, Vector128.WidenUpper(a) * Vector128.WidenUpper(b) >>> 16);
     }
 
+    /// <summary>
+    /// Puts the numbers of two vectors into one, as <see cref="Vector128.Narrow(Vector128{ushort}, Vector128{ushort})"/> does, if all of them fit.
+    /// That method drops the upper bits of larger numbers, which x64 has no single instruction for.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> NarrowFitting(Vector128<ushort> lower, Vector128<ushort> upper)
+        => Sse2.IsSupported ? Sse2.PackUnsignedSaturate(lower.AsInt16(), upper.AsInt16()) : Vector128.Narrow(lower, upper);
+
     /// <summary>Exchanges the rows and the columns of a block of 4 × 4 numbers.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transpose(ref Vector128<float> r0, ref Vector128<float> r1, ref Vector128<float> r2, ref Vector128<float> r3)

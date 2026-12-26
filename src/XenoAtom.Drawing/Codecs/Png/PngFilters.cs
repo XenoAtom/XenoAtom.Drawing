@@ -6,6 +6,9 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Png;
 
@@ -108,12 +111,37 @@ internal static class PngFilters
                 last = Vector128.Shuffle(value, repeatLast);
             }
         }
+        else if (bytesPerPixel == 3)
+        {
+            i = RemoveSub<Bytes3>(row);
+        }
+        else if (bytesPerPixel == 6)
+        {
+            i = RemoveSub<Bytes6>(row);
+        }
 
         var distance = (nuint)bytesPerPixel;
         for (i = Math.Max(i, distance); i < length; i++)
         {
             Unsafe.Add(ref x, i) += Unsafe.Add(ref x, i - distance);
         }
+    }
+
+    // For pixels that do not fill a vector. Returns how many bytes are done.
+    private static nuint RemoveSub<TPixel>(Span<byte> row) where TPixel : struct, IPixelBytes
+    {
+        ref var x = ref MemoryMarshal.GetReference(row);
+        nuint i = 0, length = (nuint)row.Length;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var left = Vector128<byte>.Zero;
+            for (; i + (nuint)TPixel.LoadCount <= length; i += (nuint)TPixel.Count)
+            {
+                left += TPixel.Load(ref Unsafe.Add(ref x, i));
+                TPixel.Store(left, ref Unsafe.Add(ref x, i));
+            }
+        }
+        return i;
     }
 
     internal static void RemoveAverage(Span<byte> row, ReadOnlySpan<byte> above, int bytesPerPixel)
@@ -166,23 +194,30 @@ internal static class PngFilters
         }
     }
 
-    // Each pixel needs the one at its left, so a vector holds one pixel.
+    // Each pixel needs the one at its left, so a vector holds one pixel. The time is that of the steps from one pixel to the next.
     private static void RemoveAverage<TPixel>(Span<byte> row, ReadOnlySpan<byte> above) where TPixel : struct, IPixelBytes
     {
         ref var x = ref MemoryMarshal.GetReference(row);
         ref var b = ref MemoryMarshal.GetReference(above);
         nuint i = 0, length = (nuint)row.Length;
         var distance = (nuint)TPixel.Count;
-        if (Vector128.IsHardwareAccelerated && TPixel.Count > 2)
+        if (Sse2.IsSupported && TPixel.Count > 2)
+        {
+            // x64 only has an average that is rounded up. That of the complements is the complement of the one that is rounded down. So with
+            // the complement of the left pixel, there are only two steps to the next one.
+            var left = Vector128<byte>.AllBitsSet;
+            for (; i + (nuint)TPixel.LoadCount <= length; i += distance)
+            {
+                left = Sse2.Average(left, ~TPixel.Load(ref Unsafe.Add(ref b, i))) - TPixel.Load(ref Unsafe.Add(ref x, i));
+                TPixel.Store(~left, ref Unsafe.Add(ref x, i));
+            }
+        }
+        else if (Vector128.IsHardwareAccelerated && TPixel.Count > 2)
         {
             var left = Vector128<byte>.Zero;
             for (; i + (nuint)TPixel.LoadCount <= length; i += distance)
             {
-                var up = TPixel.Load(ref Unsafe.Add(ref b, i));
-
-                // The half of the sum, rounded down, without a ninth bit.
-                var average = (left & up) + ((left ^ up) >>> 1);
-                left = TPixel.Load(ref Unsafe.Add(ref x, i)) + average;
+                left = TPixel.Load(ref Unsafe.Add(ref x, i)) + GetAverage(left, TPixel.Load(ref Unsafe.Add(ref b, i)));
                 TPixel.Store(left, ref Unsafe.Add(ref x, i));
             }
         }
@@ -208,13 +243,12 @@ internal static class PngFilters
             Vector128<short> left = default, upLeft = default;
             for (; i + (nuint)TPixel.LoadCount <= length; i += distance)
             {
+                // All numbers stay wide, so that the next pixel does not wait for a change of their size. The sum is one of bytes: their upper
+                // halves are 0, and stay so.
                 var up = Vector128.WidenLower(TPixel.Load(ref Unsafe.Add(ref b, i))).AsInt16();
-
-                var nearest = GetPaeth(left, up, upLeft);
-                var value = TPixel.Load(ref Unsafe.Add(ref x, i)) + Vector128.Narrow(nearest.AsUInt16(), nearest.AsUInt16());
-                TPixel.Store(value, ref Unsafe.Add(ref x, i));
-                left = Vector128.WidenLower(value).AsInt16();
+                left = (Vector128.WidenLower(TPixel.Load(ref Unsafe.Add(ref x, i))).AsByte() + GetPaeth(left, up, upLeft).AsByte()).AsInt16();
                 upLeft = up;
+                TPixel.Store(Vector128Helper.NarrowFitting(left.AsUInt16(), left.AsUInt16()), ref Unsafe.Add(ref x, i));
             }
         }
 
@@ -335,7 +369,7 @@ internal static class PngFilters
         public static byte Get(int left, int up, int upLeft) => (byte)((left + up) >> 1);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft) => (left & up) + ((left ^ up) >>> 1);
+        public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft) => GetAverage(left, up);
     }
 
     private readonly struct GuessPaeth : IGuess
@@ -344,23 +378,25 @@ internal static class PngFilters
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<byte> Get(Vector128<byte> left, Vector128<byte> up, Vector128<byte> upLeft)
-            => Vector128.Narrow(
+            => Vector128Helper.NarrowFitting(
                 GetPaeth(Vector128.WidenLower(left).AsInt16(), Vector128.WidenLower(up).AsInt16(), Vector128.WidenLower(upLeft).AsInt16()).AsUInt16(),
                 GetPaeth(Vector128.WidenUpper(left).AsInt16(), Vector128.WidenUpper(up).AsInt16(), Vector128.WidenUpper(upLeft).AsInt16()).AsUInt16());
     }
 
-    // left + up - upLeft is the guess. Takes the neighbor that is the nearest to it: left before up before upLeft.
+    // The half of the sum, rounded down, without a ninth bit.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> GetAverage(Vector128<byte> left, Vector128<byte> up)
+        => AdvSimd.IsSupported ? AdvSimd.FusedAddHalving(left, up) : (left & up) + ((left ^ up) >>> 1);
+
+    // The same as for single numbers, in the form of Fabian Giesen, which is in stb_image: it has the fewest steps after the left number is known.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> GetPaeth(Vector128<short> left, Vector128<short> up, Vector128<short> upLeft)
     {
-        var distanceLeft = up - upLeft;
-        var distanceUp = left - upLeft;
-        var distanceUpLeft = Vector128.Abs(distanceLeft + distanceUp);
-        distanceLeft = Vector128.Abs(distanceLeft);
-        distanceUp = Vector128.Abs(distanceUp);
-        var smallest = Vector128.Min(distanceLeft, Vector128.Min(distanceUp, distanceUpLeft));
-        return Vector128.ConditionalSelect(Vector128.Equals(smallest, distanceLeft), left,
-            Vector128.ConditionalSelect(Vector128.Equals(smallest, distanceUp), up, upLeft));
+        var threshold = upLeft + upLeft + upLeft - up - left;
+        var smaller = Vector128.Min(left, up);
+        var larger = Vector128.Max(left, up);
+        var nearest = Vector128.ConditionalSelect(Vector128.GreaterThan(larger, threshold), upLeft, smaller);
+        return Vector128.ConditionalSelect(Vector128.GreaterThan(threshold, smaller), nearest, larger);
     }
 
     /// <summary>The number of bytes of a pixel, as a constant for the JIT.</summary>
