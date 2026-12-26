@@ -34,9 +34,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    P10["10 Ready to use"] --> R(["0.1.0"])
-    P11["11 Contracts"] --> R
-    P11 --> P12["12 Pages"] --> P13["13 Filters"]
+    P10["10 Ready to use"] --> R(["1.0.0"])
+    P11["11 Contracts"] --> P12["12 Pages"] --> P13["13 Filters"]
     P13 --> P18["18 Planes in space"]
     P13 & P15 -. "canvas" .-> P17
     P10 -- "rare shapes" --> P14
@@ -44,10 +43,10 @@ flowchart LR
     P11 --> P15["15 Text"]
     P11 --> P16["16 Images"]
     S["19 Scenes"] -. "judge all plans" .-> P12
-    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>PDF, guide"]
+    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>PDF, guide"] --> R
 ```
 
-- **0.1.0 waits for plan 11**, because it has all that would break a caller later. It does not wait for the others, which only add. What we promise is that programs still compile and run, and that a picture keeps its look. Single pixels can change by a rounding, and text with a new version of HarfBuzz or Unicode.
+- **The first release is 1.0.0, with all plans**, decided with the owner of the project on 2026-12-26. There are no packages before it. So a plan may still change the public API of an earlier one when the whole becomes simpler, and its report names each such change. From 1.0.0 on, programs still compile and run, and a picture keeps its look. Single pixels can change by a rounding, and text with a new version of HarfBuzz or Unicode.
 - **What can be built at the same time:** 12, 15 and 16, and the scenes of 19. Then 13, and then 18, because a plane with a backdrop needs what 13 decides about its areas. Both start when the base of 12 has passed its tests. 14 comes when the rare shapes of plan 10 have draw calls of their own.
 - **Three things are decided once, for all:** the contract of what changes and is kept ([plan 12](2026-12-26-drawing-12-pages.md#decisions), also for 16 and 17), the price of work ([plan 19](2026-12-26-drawing-19-pages-of-the-web.md#2-pages-that-want-to-harm)), and the space in which something is mixed ([plan 17](2026-12-26-drawing-17-surfaces.md#2-the-colors-of-the-screen), also for 13, 14 and 16).
 - **At most three of these plans at once**, because all sessions share one Mac for their measurements.

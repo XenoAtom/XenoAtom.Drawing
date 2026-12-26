@@ -2,14 +2,14 @@
 title: "Drawing 11: what must be right before the first packages"
 status: done
 created: 2026-12-26
-summary: The few changes of the API and of pixels that a web engine needs and that would break callers after 0.1.0 - a complete color matrix, a result of Render, glyphs with a rotation and their text, options of a font, shadows and gradient stops as in CSS.
+summary: The few changes of the API and of pixels that a web engine needs and that would break callers after the first release - a complete color matrix, a result of Render, glyphs with a rotation and their text, options of a font, shadows and gradient stops as in CSS.
 ---
 
 # Drawing 11: what must be right before the first packages
 
 Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web).
 
-Nobody uses the packages yet, so a change costs nothing today. This plan has only what would later break a caller, or change the pixels of a picture without an error of the compiler. All else that a web engine needs is an addition, and has a plan of its own. **0.1.0 waits for this plan.**
+Nobody uses the packages yet, so a change costs nothing today. This plan has only what would later break a caller, or change the pixels of a picture without an error of the compiler. All else that a web engine needs is an addition, and has a plan of its own.
 
 ## What changes
 
