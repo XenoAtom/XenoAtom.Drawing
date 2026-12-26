@@ -47,7 +47,7 @@ internal sealed partial class FrameBuilder
 
     // Whether the shape can be mixed without a page: less coverage or opacity must be the same as less of the change that the mode makes. This is
     // so for all modes, but some of them also change the pixels around the shape.
-    private static bool CanBlendDirectly(in PictureContent content, in PictureCommand command, BlendMode mode, in Matrix3x2F64 transform, Rect32 area)
+    private bool CanBlendDirectly(in PictureContent content, in PictureCommand command, BlendMode mode, in Matrix3x2F64 transform, Rect32 area)
     {
         if (!command.CanHaveOpacityOfLayer || PictureClip.CanHide(command.Clip, content.Clips))
         {
@@ -60,6 +60,10 @@ internal sealed partial class FrameBuilder
         if (command.Kind is not (PictureCommandKind.Rect or PictureCommandKind.Image) || command.Stroke != 0)
         {
             return false;
+        }
+        if (command.HasSource && FrameSlots.GetImage(content, command) is ImageSlot slot && !Slots.Get(slot).IsWhole)
+        {
+            return false; // It draws nothing, or only a part of its rectangle
         }
         var matrix = content.GetTransform(command.Transform) * transform;
         return matrix.IsAxisAligned && matrix.TransformBounds(content.GetRect(command.Shape)).Contains(new RectF64(area.Left, area.Top, area.Right, area.Bottom));

@@ -31,7 +31,6 @@ internal sealed class PngHeader
     private const uint gAMA = 0x67414D41;
     private const uint cHRM = 0x6348524D;
 
-
     // Where the next chunk starts
     private int _position = Signature.Length;
 

@@ -645,7 +645,9 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
-    public void FailedUpload_DoesNotIntroduceUnpreparedImagesOnRebuild()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FailedUpload_DoesNotIntroduceUnpreparedImagesOnRebuild(bool isInSlot)
     {
         // Only the first command fits. Without it there is room for the second, but the upload has already ended.
         var cache = new ImageCache(4096);
@@ -653,8 +655,8 @@ public sealed class ImageRenderingTests
         var first = CreateImage(1, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
         var next = CreateImage(2, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
         var recorder = new PictureRecorder();
-        recorder.DrawImage(first, s_all, new() { NineSliceCenter = new(1, 1, 2, 2) });
-        recorder.DrawImage(next, s_all);
+        recorder.DrawImage(Get(first), s_all, new() { NineSliceCenter = new(1, 1, 2, 2) });
+        recorder.DrawImage(Get(next), s_all);
         var picture = recorder.Finish();
         recorder.Draw(picture);
 
@@ -667,6 +669,14 @@ public sealed class ImageRenderingTests
         Build();
         Assert.IsTrue(cache.NewImages.IsEmpty);
         Assert.IsTrue(builder.Images.Uses.IsEmpty);
+        Assert.AreEqual(RenderLimitKinds.Memory, builder.GetResult().OmittedBy & RenderLimitKinds.Memory);
+
+        ImageSource Get(Bitmap image)
+        {
+            var slot = new ImageSlot(image.Size);
+            slot.SetContent(image);
+            return isInSlot ? slot : image;
+        }
 
         void Build() => builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
     }

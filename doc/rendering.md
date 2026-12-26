@@ -28,6 +28,7 @@ The size is the one of the target in pixels. A new bitmap is transparent where n
 | `TextWeightCorrection` | How much the [weight of text](#the-weight-of-text) is corrected, from 0 to 1 | 1 |
 | `IsPrecise` | Whether colors are mixed with [more than 8 bits](#many-transparent-layers) | `false` |
 | `Area` | [The part of the target](redraw.md) that is drawn | Everything |
+| `History` | The `RedrawHistory` whose contents [an `ImageSlot`](redraw.md#images-that-another-thread-replaces) shows | None: the ones of this moment |
 
 ## Colors
 
@@ -110,7 +111,7 @@ if (!result.IsComplete)
 | Kind | Too many of these | What happens |
 | :--- | :--- | :--- |
 | `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
-| `Nesting` | Clips, layers or pictures in each other | What is in the innermost ones is missing |
+| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` that contains itself | What is in the innermost ones is missing |
 | `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |

@@ -791,6 +791,32 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void MatricesThatAreNotFinite_DrawEverything()
+    {
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { Blur = 3 }))
+        {
+            recorder.DrawImage(bitmap, new(0, 0, 10, 10));
+        }
+        recorder.FillRect(new(20, 0, 40, 10), new ImagePattern(bitmap));
+        var picture = recorder.Finish();
+        foreach (var value in (double[])[double.NaN, double.PositiveInfinity, double.MaxValue, 0])
+        {
+            var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(value) };
+            var history = new RedrawHistory();
+            history.Update(picture, options);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+            history.EndFrame();
+            using (bitmap.LockWrite())
+            {
+            }
+            history.Update(picture, options);
+            Assert.IsTrue(double.IsFinite(value) || history.GetArea(s_size, 1).IsEverything);
+        }
+    }
+
+    [TestMethod]
     public void OnlyTheWrittenPixels_OfABitmapChange()
     {
         var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
@@ -807,15 +833,16 @@ public sealed class RedrawHistoryTests
         recorder.FillEllipse(new(1500, 500, 1600, 600), new ImagePattern(bitmap));
         var picture = recorder.Finish();
 
+        // The first frame draws everything, also with another matrix. After it, the pixels of the bitmap are known.
         var history = new RedrawHistory();
-        for (var i = 0; i < 2; i++)
+        foreach (var options in (RenderOptions[])[new() { Transform = Move(1, 0) }, default])
         {
-            history.Update(picture, default);
-            history.GetArea(s_size, 1);
+            history.Update(picture, options);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
             history.EndFrame();
+            history.Update(picture, options);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
         }
-        history.Update(picture, default);
-        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
 
         using (bitmap.LockWrite(new(50, 50, 60, 52)))
         {

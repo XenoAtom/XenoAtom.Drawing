@@ -117,6 +117,19 @@ internal struct GpuImage
         static float Clamp(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
     }
 
+    /// <summary>Lets it read only some of the pixels that it could read until now. It stays at a larger level if a smaller one has none of them.</summary>
+    /// <param name="image">What the renderer has of the image.</param>
+    /// <param name="part">The pixels of the largest level. It is not empty.</param>
+    public void SetPart(in ImagePlace image, RectF64 part)
+    {
+        var levels = new ImageLevels(image.Size, image.Levels, part, Math.Pow(2, Level + (double)NextShare)); // The scale that belongs to its levels
+        First = Pack(levels.Pixels.Left, levels.Pixels.Top);
+        End = Pack(levels.Pixels.Right, levels.Pixels.Bottom);
+        NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top);
+        NextEnd = Pack(levels.NextPixels.Right, levels.NextPixels.Bottom);
+        (Level, NextShare) = ((uint)levels.Level, levels.NextShare);
+    }
+
     /// <summary>Creates an image, without its texture.</summary>
     /// <param name="image">What the renderer has of it.</param>
     /// <param name="source">The image.</param>

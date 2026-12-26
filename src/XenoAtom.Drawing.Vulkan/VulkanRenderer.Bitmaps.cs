@@ -79,7 +79,7 @@ public sealed partial class VulkanRenderer
     public Bitmap RenderToBitmap(Picture picture, int width, int height, in RenderOptions options, out RenderResult result)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return RenderToBitmap(picture.Content, width, height, options, out result);
+        return RenderToBitmap(picture.Content, width, height, options, options.GetSlots(picture), out result);
     }
 
     /// <summary>Draws what is in a recorder into a new bitmap, and waits for the GPU. A unit of the picture is a pixel.</summary>
@@ -137,10 +137,10 @@ public sealed partial class VulkanRenderer
     public Bitmap RenderToBitmap(PictureRecorder recorder, int width, int height, in RenderOptions options, out RenderResult result)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        return RenderToBitmap(recorder.Content, width, height, options, out result);
+        return RenderToBitmap(recorder.Content, width, height, options, options.GetSlots(recorder), out result);
     }
 
-    private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options, out RenderResult result)
+    private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -157,7 +157,7 @@ public sealed partial class VulkanRenderer
         using var staging = _device.CreateTexture(description with { Usage = TextureUsage.Staging });
         using var commands = _device.CreateCommandBuffer();
         commands.Begin();
-        result = Render(commands, framebuffer, content, options with { Background = options.Background ?? default(Color) }); // A new target is transparent too
+        result = Render(commands, framebuffer, content, options with { Background = options.Background ?? default(Color) }, slots); // A new target is transparent too
         commands.CopyTexture(texture, staging);
         commands.End();
         _device.Submit(commands).Wait();
