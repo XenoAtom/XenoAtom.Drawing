@@ -1,11 +1,4 @@
-// The shapes of a seamless layer. A pixel has the 16 samples of TileCoverage.glsl, and a shape writes the ones that it covers, with its
-// whole color. So where two shapes share an edge, nothing of what is below them is left. The target only has 4 samples for a pixel, because not
-// every device has more. So the layer is drawn 4 times, with other samples each time.
-
-layout(push_constant) uniform Constants
-{
-    layout(offset = 16) uint FirstSample; // Of the 4 that are drawn
-};
+// The samples of a pixel that a shape covers. They are the 16 of TileCoverage.glsl.
 
 // The edges of two shapes can be rounded differently, by one step of their tiles. So what is visible of each is larger by this part of a pixel,
 // which is two steps, and no sample is lost between them. What a clip hides is smaller.
@@ -115,17 +108,4 @@ uint GetSamples(vec4 color, out float share)
         mask &= isOut ? ~inside & 0xFFFFu : inside;
     }
     return mask;
-}
-
-void main()
-{
-    vec4 color = GetColor(InColor);
-    float share = 1;
-    uint mask = InTile.x == KindWhole ? 0xFu : (GetSamples(color, share) >> FirstSample) & 0xFu;
-    if (mask == 0 || share <= 0)
-    {
-        discard;
-    }
-    gl_SampleMask[0] = int(mask);
-    OutColor = color * share;
 }

@@ -184,29 +184,24 @@ The last column is what can flicker when small bright points move.
 - Random pictures with blurs and backdrops in layers, once whole and once in a clip: the same bytes for shapes on whole pixels, and at most one step of 255 for all others.
 - Tiny limits, no memory, wrong numbers, and no allocations.
 
-## The design of seamless layers without a target for samples
+## The design of seamless layers
 
-Today, the content of a seamless layer is drawn four times into a target with 4 samples for each pixel, and an average follows each time. For the map this is 2 GB of memory traffic in a frame. No other option costs as much: the plain map takes 0.34 ms on an RTX 4070 and 0.47 on an RX 7600 XT, and the seamless one 5.13 and 10.93. Skia has no such layer, so there is nothing to compare with. A target that averages inside of a pass would leave less than half of the traffic, and only on GPUs that work in tiles.
-
-**The samples do not need to be stored.** From the front to the back, a pixel only has to know how much light each of its 16 samples still lets through. So one fragment shader looks at all shapes of a pixel, from the last to the first:
+**No target has samples.** From the front to the back, a pixel only has to know how much light each of its 16 samples still lets through. So one fragment shader looks at all shapes of a pixel, from the last to the first:
 
 1. It begins with 16 shares of 1, and with no color.
-2. For each shape, it finds the mask of the samples that the shape and its clips cover, with the functions of today, and the color of the paint.
+2. For each shape, it finds the mask of the samples that the shape and its clips cover, and the color of the paint.
 3. The color counts with the sum of the shares in the mask, divided by 16. Then each of these shares is multiplied by 1 − alpha.
 4. If no share is left, it stops. What is behind opaque shapes costs nothing, as with a depth.
 
-What comes out is the color of the group and its alpha, so it is blended like any other shape. The 16 shares stay in the registers. Each pixel is written once, with 8 bytes in place of about 320.
+The 16 shares stay in the registers, and each pixel of the page is written once.
 
 **Which shapes a pixel looks at:** the processor sorts the instances of the layer into lists.
-- The cells of a list have 16 × 16 pixels, the size of the tiles of paths, so most instances are in one list. An instance that is larger than a block of 16 × 16 cells goes into the list of each block. The shader goes through the list of its cell and the one of its block together, by the number of the draw.
+- A cell has 16 × 16 pixels, the size of the tiles of paths, so most instances are in one list. A large instance is in the lists of blocks of 256 × 256 pixels. The shader goes through the list of its cell and the one of its block together, by the number of the instance.
 - The lists are filled from the last instance to the first. Behind an opaque rectangle that covers a whole cell or block, nothing is added any more.
-- One quad for each cell with a list. Empty cells draw nothing.
+- Each cell with a list is a quad. Empty cells draw nothing.
+- The lists stay as long as the instances, the clips and the shapes of the frame are the same, byte for byte.
 
-**What goes away:** the target with samples and the one for its average, the four draws, the parts of 2048 × 1024 pixels, and `HasSamples` in `LayerPlan`. A seamless layer that only has shapes needs no page: its cells are drawn into the target around it, with the opacity of the layer. With a blend mode in it, it gets a page like any other layer, and what is between two modes is drawn as one group each.
-
-**Open, to be measured first:** the time of the processor for the lists, the time of the shader where many transparent shapes are on top of each other, and what a device does that cannot choose a texture in an array: there, each other image ends a group.
-
-**Tests:** the ones of today stay as they are, and random groups are compared with a reference that has 16 samples in `double`. Limits of the lists are tested with small numbers.
+**The limits:** all lists of a frame have at most 4,194,304 entries. A layer whose lists do not fit is drawn like any other one, so with seams. If a layer has more images than one draw call can have, each batch of images is drawn alone, and there can be a seam between two of them.
 
 ## Steps
 
@@ -222,7 +217,7 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [x] Large transparent areas with a pipeline of their own.
 - [x] Shadows by a formula.
-- [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
+- [x] Seamless layers without a target for samples: the shapes of each square of 16 × 16 pixels are in a list, and one shader goes through it.
 - [x] Blur and color matrix of a layer.
 - [x] The backdrop.
 - [x] Filters that the SVG files of resvg need. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. **Decided: none of the others.** Light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7) and displacement (2) are effects of image editors, not of an interface or a chart. `doc/skia.md` refuses them.
@@ -393,33 +388,65 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 
 ### Seamless layers
 
-- **16 samples are 4 draws with 4 samples each.** The plan had a target with 8 or 16 samples, but Vulkan only guarantees 4 of them, and this Mac has no more. So the content is drawn four times, each time with other samples, and the average of each draw is added to the page of the layer. This gives the same picture on every device, and the target with samples needs 32 bytes for each pixel in place of 128.
+- **The first version drew the content four times**, into a target with 4 samples for each pixel, with an average after each time. Vulkan guarantees no more than 4, and this Mac has no more. The target took 2 GB of memory traffic in a frame of the map, and 13.3 ms. The version with lists replaced it completely.
 - **The samples are those of the tiles**, so a shape and a clip by a path decide at the same places. What is visible of a shape is larger by 1/1024 of a pixel, and what a clip hides is smaller. This is two steps of the coordinates in a tile, so the same edge cannot be rounded into a gap.
 - **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a tenth of a pixel away from the formula.
-- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which meet at whole pixels. Their pixels count four times in the limit of a frame.
 - **Without a depth and without the atlas:** the atlas has a coverage for each pixel and no samples.
 - **A layer in such a layer** is a finished picture with a coverage. If a seamless layer is interrupted, because the ones in it need more pages than there are, there are seams between the shapes before and after it. This needs more than 4 pages for one depth.
 
-**What it costs**, for the map of plan 4 over 3072 × 2048 pixels, the time of the GPU in ms:
+**How exact it is**, against 16 samples for each pixel in `double`, in steps of 255. Up to 20,000 random pixels of each picture are those in which the two versions differ. In the table are the ones without a sample at an edge, because there the rounding of the edge decides and not the version:
 
-| | Map | The same map, seamless |
+| | Pixels that differ | First version, mean | Lists, mean | Lists, largest |
+| :--- | --: | --: | --: | --: |
+| The map of plan 4 | 125,186 | 0.57 | 0.45 | 0.57 |
+| A map of Paris, 50,620 shapes | 178,478 | 0.57 | 0.44 | 0.63 |
+| 10,000 transparent shapes in one cell | 215 | 23.45 | 0.48 | 0.48 |
+| 300 transparent shapes as large as the target | 6,288,046 | 4.75 | 0.42 | 0.61 |
+| 2,000 long lines | 835,676 | 0.56 | 0.48 | 0.81 |
+| A large transparent shape before 20,000 small ones | 515,844 | 0.55 | 0.46 | 0.58 |
+| A large opaque shape before 20,000 small ones | 6,291,456 | 0.56 | 0.45 | 0.45 |
+| 300 images | 0 | 0 | 0 | 0 |
+
+A target with 8 bits cannot be nearer than half a step. The first version rounded to 16-bit floats after each shape, and with many transparent shapes these errors add up. Where a sample is at an edge, both versions are equally far from the exact picture.
+
+**What it takes**, in ms on an Apple M4 Pro with a target of 3072 × 2048 pixels, first version → lists. In a frame with a change, everything is sorted again:
+
+| | GPU, nothing changed | GPU, all changed | CPU, nothing changed | CPU, all changed |
+| :--- | --: | --: | --: | --: |
+| The map of plan 4 | 13.31 → 3.27 | 13.62 → 3.33 | 0.71 → 0.33 | 1.86 → 3.21 |
+| A map of Paris, 50,620 shapes | 57.8 → 8.99 | 58.4 → 9.11 | 6.9 → 5.6 | 18.1 → 17.1 |
+| 10,000 transparent shapes in one cell | 165.3 → 33.5 | 164.3 → 33.6 | 1.30 → 1.08 | 4.30 → 3.33 |
+| 300 transparent shapes as large as the target | 1215 → 288 | 1132 → 274 | 0.30 → 0.12 | 0.29 → 0.56 |
+| 2,000 long lines | 33.70 → 11.15 | 30.98 → 10.59 | 0.46 → 0.15 | 0.45 → 1.82 |
+| A large transparent shape before 20,000 small ones | 28.56 → 5.25 | 27.44 → 5.07 | 4.44 → 3.14 | 11.21 → 8.95 |
+| A large opaque shape before 20,000 small ones | 27.89 → 0.65 | 26.83 → 0.79 | 5.72 → 3.10 | 11.73 → 7.89 |
+| 300 images | 3.53 → 1.31 | 4.47 → 1.56 | 0.31 → 0.10 | 0.29 → 0.38 |
+
+- **The GPU is faster in all of them**, by 2.7 to 43 times. Without the layer, the map takes 0.61 ms and Paris 3.25 ms.
+- **The CPU takes up to 1.4 ms more for a frame with a change** (the map and the long lines), because it sorts the shapes into the lists. This is accepted: the slower side of a changed map goes from 13.6 ms to 3.3 ms. Threads could share this work, which plan 10 looks at together with many small paths.
+- **The lists** have about 182,000 entries for the map and 521,000 for Paris. The limit is 4,194,304.
+- **A frame has 2 passes** in place of 25 (9 for the shapes in one cell).
+
+**Frames without such layers do not pay on the GPU.** The time in ms, before the lists and with them, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Fading rows | Small groups | Shadows |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.252 → 0.251 | 0.217 → 0.217 | 0.252 → 0.252 | 0.608 → 0.609 | 0.417 → 0.417 | 0.140 → 0.139 | 0.240 → 0.239 | 0.426 → 0.423 | 0.483 → 0.483 | 0.853 → 0.856 |
+| With a depth, all changed | 0.454 → 0.455 | 0.290 → 0.292 | 0.589 → 0.592 | 0.928 → 0.924 | 0.487 → 0.488 | 0.154 → 0.152 | 0.243 → 0.243 | 0.494 → 0.497 | 0.502 → 0.507 | 0.813 → 0.814 |
+| Without a depth | 0.329 → 0.327 | 0.614 → 0.613 | 0.273 → 0.273 | 0.737 → 0.737 | 0.452 → 0.453 | 0.166 → 0.165 | 0.258 → 0.259 | 0.498 → 0.498 | 0.549 → 0.550 | 1.728 → 1.733 |
+
+**And not on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
 | :--- | --: | --: |
-| Passes | 1 | 25 |
-| With a depth, nothing changed | 0.624 | 13.403 |
-| With a depth, all changed | 0.933 | 13.480 |
-| Without a depth | 0.754 | 13.411 |
+| Dashboard | 766,146 → 766,145 | 710,340 → 710,387 |
+| List | 812,553 → 812,624 | 730,968 → 730,099 |
+| Icons | 4,802,257 → 4,803,391 | 4,173,229 → 4,174,727 |
+| Map | 4,656,140 → 4,656,187 | 4,290,376 → 4,322,437 |
+| Moving shapes | 9,342,249 → 9,342,310 | 8,663,905 → 8,664,589 |
+| Board | 5,303,857 → 5,305,941 | 4,842,989 → 4,842,684 |
 
-These are 2.1 ns for each pixel, 18 times as much as without a depth. It is no way to draw a whole window in each frame, and the docs say so. Four draws of the map would only take about 3 ms. Most of the rest must be memory: each of the four writes 32 bytes for each pixel, reads them again for the average, and adds this to 8 bytes. That is 2 GB for a frame, by calculation. A GPU that works in tiles could build the average before it writes anything, if XenoAtom.Graphics had a target for it in a pass and samples that are not stored. This would leave less than half of the memory traffic. It is not tried.
-
-**Frames without such layers do not pay.** The time in ms, before and after, as the fastest of 4 rounds in turns:
-
-| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Fading rows |
-| :--- | --: | --: | --: | --: | --: | --: | --: | --: |
-| With a depth, nothing changed | 0.267 → 0.268 | 0.234 → 0.256 | 0.269 → 0.268 | 0.605 → 0.606 | 0.429 → 0.429 | 0.157 → 0.157 | 0.256 → 0.257 | 0.404 → 0.400 |
-| With a depth, all changed | 0.470 → 0.472 | 0.308 → 0.308 | 0.609 → 0.608 | 0.932 → 0.931 | 0.502 → 0.501 | 0.174 → 0.175 | 0.261 → 0.259 | 0.468 → 0.470 |
-| Without a depth | 0.367 → 0.371 | 0.640 → 0.640 | 0.320 → 0.318 | 0.755 → 0.754 | 0.485 → 0.488 | 0.202 → 0.203 | 0.299 → 0.302 | 0.480 → 0.484 |
-
-`List` without a change is no loss: this case takes 0.23 to 0.51 ms in both versions, and the measurement of the layers has the same spread.
+`Map` with a profile takes 0.7 % more. Two rounds of the same version differ by 0.5 % there, and without a profile there is no difference, so this is most likely the profile and not the code.
 
 ### Blend modes
 

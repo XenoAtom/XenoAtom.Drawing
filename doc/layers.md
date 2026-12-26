@@ -98,11 +98,11 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 }
 ```
 
-In such a layer, a pixel has 16 samples. A shape gives its color to the samples that it covers, and none is left between two shapes with the same edge. This takes much more time than another layer, so do not use it for a window that changes in each frame.
+In such a layer, a pixel has 16 samples. A shape gives its color to the samples that it covers, and none is left between two shapes with the same edge. This takes more time than another layer, so put only the shapes into it that share edges.
 
 - **The edges must be the same:** the same points, and the same curves between them. The direction does not matter. A shape and what is around it in a [`ClipOut`](drawing.md#clips) of the same shape have no seam either.
 - **An edge has 17 steps** in place of 256. Small text only knows how much of a pixel it covers, and keeps its smooth edges.
-- **It costs much more than another layer:** its content is drawn four times, and each pixel needs memory for its samples. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 13 ms of the GPU in place of 0.8 ms. Put only the shapes that share edges into it.
+- **It costs more than another layer:** a pixel looks at all shapes that are near it, from the front to the back, until nothing behind them can be seen. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 3.3 ms of the GPU in place of 0.6 ms. Many transparent shapes on top of each other cost the most. If something in the frame changes, the processor also sorts the shapes again, which takes about 1 ms for this map.
 - **Another layer in it** is one picture with smooth edges, as an image is. So there are seams between the shapes of two different layers.
 
 ## What a layer costs

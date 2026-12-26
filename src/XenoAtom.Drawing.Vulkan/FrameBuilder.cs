@@ -71,6 +71,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="text">How glyphs are drawn.</param>
     public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default)
     {
+        KeepLastFrame();
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
@@ -487,7 +488,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             return;
         }
 
-        // The atlas only has whole pixels, and no samples.
+        // The atlas only has whole pixels, and a seamless layer needs their samples.
         var visible = _clips[clip].Pixels;
         var region = tiles.Region.Offset(item.Place);
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));

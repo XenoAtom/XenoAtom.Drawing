@@ -38,7 +38,7 @@ internal sealed partial class FrameBuilder
         else
         {
             var use = new LayerUse { Opacity = opacity, IsSeamless = layer.Style.IsSeamless, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
-            AddLayerInParts(content, use, transform, clip);
+            AddLayerWithPage(content, use, transform, clip);
         }
     }
 
@@ -115,10 +115,10 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    /// <summary>Prepares a level for draws with another mode: they can need what is below them, and they have no samples.</summary>
+    /// <summary>Prepares a level for draws with another mode: they can need what is below them, and they are not seamless.</summary>
     /// <returns>Whether the frame can have them.</returns>
     private bool TryBeginBlending(BlendMode mode, Rect32 pixels, int level)
-        => Layers.HasSamples(level) || (BlendUse.GetWay(mode, HasSecondColor) == BlendWay.Copy && IsDrawn(pixels, level)) ? Layers.TryInterrupt(level, Draws.Count) : true;
+        => Layers.IsSeamless(level) || (BlendUse.GetWay(mode, HasSecondColor) == BlendWay.Copy && IsDrawn(pixels, level)) ? Layers.TryInterrupt(level, Draws.Count) : true;
 
     private void EndBlending(BlendMode mode, Rect32 pixels, int group, int firstDraw)
     {
@@ -128,7 +128,7 @@ internal sealed partial class FrameBuilder
         }
         if (_isSeamless)
         {
-            Layers.ContinueWithSamples(Draws.Count);
+            Layers.ContinueSeamless(Draws.Count);
         }
     }
 

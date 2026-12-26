@@ -71,14 +71,11 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
-    [DataRow(2048, 1024)]
-    [DataRow(61, 37)]
-    public void RandomPolygons_AreTheSameAsTheReference(int maxWidth, int maxHeight)
+    public void RandomPolygons_AreTheSameAsTheReference()
     {
         // The reference blends each of the 16 samples for itself.
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        renderer.Layers.MaxSizeWithSamples = new(maxWidth, maxHeight);
         var random = new RandomNumbers(8);
         var (edgeCount, skippedCount) = (0, 0);
         for (var i = 0; i < 12; i++)
@@ -189,9 +186,9 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
-    public void Parts_GiveTheSamePicture()
+    public void FewPages_GiveTheSamePicture()
     {
-        // Everything that a layer can have, in one with a limited size, and with few pages for the layers in it.
+        // Everything that a layer can have, with few pages for the layers in it.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var recorder = new PictureRecorder();
@@ -214,18 +211,142 @@ public sealed class SeamlessLayerTests
             }
         }
         var expected = Draw(target, renderer, recorder);
-        Assert.AreEqual(4, renderer.Layers.Passes.Length);
+        Assert.AreEqual((4, 4), (renderer.Layers.Passes.Length, renderer.TargetChanges));
 
-        // A layer with samples is drawn four times, and each time its average goes into the page.
-        Assert.AreEqual(2 + 2 * 8, renderer.TargetChanges);
-        foreach (var (size, maxPages) in new[] { (new Size32(64, 50), 4), (new Size32(2048, 1024), 1), (new Size32(41, 200), 1) })
+        using var other = new VulkanRenderer(GpuTarget.Device);
+        other.Layers.MaxPagesPerLevel = 1;
+        Compare(expected, Draw(target, other, recorder), Error, "One page for each depth");
+    }
+
+    [TestMethod]
+    public void TheListsStay_AsLongAsNothingChanges()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(s_seamless))
+        {
+            AddParts(recorder, "Curves", 0, null!);
+            recorder.Fill(CreateBlob(), new RadialGradient(new(80, 60), 50, Colors.White, Colors.Teal));
+        }
+        var picture = recorder.Finish();
+        var expected = DrawAt(renderer, 0);
+        for (var i = 0; i < 3; i++)
+        {
+            CollectionAssert.AreEqual(expected, DrawAt(renderer, 0));
+        }
+        Assert.AreEqual(1, renderer.ListsCount);
+        foreach (var offset in new[] { 0.3, 5, 5.5, 0 })
         {
             using var other = new VulkanRenderer(GpuTarget.Device);
-            other.Layers.MaxSizeWithSamples = size;
-            other.Layers.MaxPagesPerLevel = maxPages;
-            Compare(expected, Draw(target, other, recorder), Error, $"{size.Width} x {size.Height}, {maxPages} pages");
-            Assert.IsGreaterThan(size.Width > Width ? 3 : 4, other.Layers.Passes.Length);
+            CollectionAssert.AreEqual(DrawAt(other, offset), DrawAt(renderer, offset), $"Offset {offset}");
         }
+        Assert.AreEqual(5, renderer.ListsCount);
+
+        // A frame without such a layer in between.
+        target.Draw(commands => renderer.Render(commands, target.Framebuffer, Picture.Empty, default));
+        CollectionAssert.AreEqual(expected, DrawAt(renderer, 0));
+
+        Vector4[] DrawAt(VulkanRenderer renderer, double offset)
+            => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, new() { Transform = Matrix3x2F64.CreateTranslation(offset, 0) }));
+    }
+
+    [TestMethod]
+    public void WhatHasNoPlaceInTheLists_IsDrawnWithSeams()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var limited = new VulkanRenderer(GpuTarget.Device);
+        using var few = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1024, minAtlasCapacity: 1024, maxTextures: 2); // Several draws
+        var images = Enumerable.Range(0, 5).Select(i => Bitmap.Create(new(1100, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (byte)(50 * i), static (pixels, value) => pixels.Fill(value))).ToArray();
+        var recorder = new PictureRecorder();
+
+        // The second layer is small, and the third one is in the first one.
+        var all = Record((true, true, true));
+        var expected = Draw(target, renderer, all);
+        var needed = renderer.Lists.Entries.Count;
+        Assert.IsGreaterThan(500, needed);
+        var (withFirst, withSecond) = (Draw(target, renderer, Record((true, false, true))), Draw(target, renderer, Record((false, true, false))));
+        var none = Draw(target, renderer, Record((false, false, false)));
+        CollectionAssert.AreNotEqual(expected, withFirst);
+        CollectionAssert.AreNotEqual(expected, withSecond);
+        limited.Lists.MaxEntries = needed;
+        CollectionAssert.AreEqual(expected, Draw(target, limited, all));
+        foreach (var limit in new[] { needed - 1, needed / 2, needed / 4, 100, 10, 1, 0 })
+        {
+            limited.Lists.MaxEntries = limit;
+            var isKnown = false;
+            var pixels = Draw(target, limited, all);
+            Assert.IsLessThanOrEqualTo(limit, limited.Lists.Entries.Count);
+
+            // Each layer is as a whole one or the other. No shape is lost.
+            foreach (var first in new[] { true, false })
+            {
+                foreach (var second in new[] { true, false })
+                {
+                    foreach (var third in new[] { true, false })
+                    {
+                        isKnown |= GetDifference(Draw(target, renderer, Record((first, second, third))), pixels) <= 0.006;
+                    }
+                }
+            }
+            Assert.IsTrue(isKnown, $"{limit} entries");
+        }
+        Assert.IsLessThanOrEqualTo(0.006, GetDifference(none, Draw(target, limited, all)));
+        few.Lists.MaxEntries = 0;
+        Assert.IsLessThanOrEqualTo(0.006, GetDifference(none, Draw(target, few, all)));
+        limited.Lists.MaxEntries = needed;
+        CollectionAssert.AreEqual(expected, Draw(target, limited, all));
+
+        Picture Record((bool First, bool Second, bool Third) isSeamless)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            using (recorder.Layer(new LayerOptions { IsSeamless = isSeamless.First, Opacity = 0.9f }))
+            {
+                AddParts(recorder, "Lines", 0.4, null!);
+                for (var i = 0; i < 40; i++)
+                {
+                    recorder.Fill(new PathBuilder().AddPolygon(new(i * 3, 0), new(i * 4 + 9, 50), new(i, 100)).Build(), Colors.Blue.WithAlpha(0.2f));
+                }
+                for (var i = 0; i < images.Length; i++)
+                {
+                    recorder.DrawImage(images[i], new RectF64(10 + i * 25, 100, 35 + i * 25, 115));
+                }
+                using var layer = recorder.Layer(new LayerOptions { IsSeamless = isSeamless.Third, Opacity = 0.5f });
+                AddTwo(20.4, 60.2);
+            }
+            using (recorder.Layer(new LayerOptions { IsSeamless = isSeamless.Second, Opacity = 0.7f }))
+            {
+                AddTwo(100.4, 20.2);
+            }
+            return recorder.Finish();
+        }
+
+        void AddTwo(double x, double y)
+        {
+            recorder.Fill(new PathBuilder().AddPolygon(new(x, y), new(x + 20, y + 1), new(x + 3, y + 20)).Build(), Colors.Teal);
+            recorder.Fill(new PathBuilder().AddPolygon(new(x + 20, y + 1), new(x + 21, y + 22), new(x + 3, y + 20)).Build(), Colors.Teal);
+        }
+    }
+
+    [TestMethod]
+    public void ImagesOfSeveralDraws_AreInTheirOrder()
+    {
+        // With two textures for a draw call, the seamless layer has several ones, each over the one before it.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var few = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1024, minAtlasCapacity: 1024, maxTextures: 2);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(s_seamless))
+        {
+            for (var i = 0; i < 9; i++)
+            {
+                var image = Bitmap.Create(new(1100, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (byte)(25 * i), static (pixels, value) => pixels.Fill(value));
+                recorder.DrawImage(image, new RectF64(i * 11, i * 7, i * 11 + 60, i * 7 + 50));
+                recorder.FillRect(new(i * 11 + 5, i * 7 + 5, i * 11 + 20, i * 7 + 20), Colors.Red.WithAlpha(0.5f));
+            }
+        }
+        Compare(Draw(target, renderer, recorder), Draw(target, few, recorder), Error, "Two textures");
     }
 
     [TestMethod]
@@ -280,6 +401,49 @@ public sealed class SeamlessLayerTests
             using var layer = recorder.Layer(options);
             recorder.DrawGlyphs(glyphs, Colors.Black);
             recorder.DrawGlyphs(glyphs, Colors.Red, Matrix3x2F64.CreateTranslation(0, 30));
+        }
+    }
+
+    [TestMethod]
+    public void WhatReachesBeyondTheTilesOfAClip_IsCut()
+    {
+        // The clip ends between two of its own tiles, so all pixels of it are inside. But the tiles of the path and of the glyph go on. The square is
+        // not in the clip, so the layer does not end with it.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var clipPath = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(64, 64), new(0, 64), new(20, 32)).Build();
+        var path = new PathBuilder().AddPolygon(new(0, 0), new(30, 3), new(17, 19)).Build();
+        var font = new InventedFont().Add(1, new PathBuilder().AddPolygon(new(0, 0), new(600, 50), new(300, 700)).Build());
+        var expected = DrawInLayer(null);
+        Assert.IsGreaterThan(100, expected.Index().Count(static item => item.Index % Width >= 64 && item.Item.W > 0));
+        var pixels = DrawInLayer(clipPath);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var (y, x) = Math.DivRem(i, Width);
+            if (x is >= 64 and < 100 || y is >= 64 and < 100)
+            {
+                Assert.AreEqual(Vector4.Zero, pixels[i], $"Pixel {x}, {y}");
+            }
+            else if (x >= 24)
+            {
+                CheckPixel(expected[i], pixels[i], Error, $"Pixel {x}, {y}");
+            }
+        }
+
+        Vector4[] DrawInLayer(GeometryPath? clip)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(s_seamless))
+            {
+                recorder.FillRect(new(100, 100, 110, 110), s_red);
+                using var scope = clip is null ? default : recorder.Clip(clip);
+                for (var i = 0; i < 4; i++)
+                {
+                    recorder.Fill(path, s_red, Matrix3x2F64.CreateTranslation(43 + i * 1.3, 5 + i * 14));
+                    recorder.DrawGlyphs(new GlyphRun(font, 60, [1], [new(0, 0)]), s_red, Matrix3x2F64.CreateTranslation(45, 70 - i * 13));
+                }
+            }
+            return Draw(target, renderer, recorder);
         }
     }
 
@@ -342,14 +506,10 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
-    [DataRow(0)]
-    [DataRow(1)]
-    [DataRow(3)]
-    public void WithoutMemory_TheRestIsDrawn(int failing)
+    public void WithoutMemory_TheRestIsDrawn()
     {
-        // The target with samples, the one for its average, and the page. The third texture is for the first layer in it.
         var textures = new List<Texture>();
-        var isFailing = false;
+        var failing = -1;
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
         {
             OnResourceCreated = resource =>
@@ -357,7 +517,7 @@ public sealed class SeamlessLayerTests
                 if (resource is Texture { Format: PixelFormat.R16_G16_B16_A16_Float } texture)
                 {
                     textures.Add(texture);
-                    if (isFailing && textures.Count == failing + 1)
+                    if (textures.Count == failing + 1)
                     {
                         throw new GraphicsException("There is no memory.");
                     }
@@ -365,28 +525,46 @@ public sealed class SeamlessLayerTests
             },
         });
         using var target = new GpuTarget(Width, Height, device: device);
-        using var renderer = new VulkanRenderer(device);
-        renderer.Layers.MaxPagesPerLevel = 1;
-        var recorder = new PictureRecorder();
-        Record(hasLayer: false);
-        var expected = Draw(target, renderer, recorder);
+        var (without, with) = (new PictureRecorder(), new PictureRecorder());
+        Record(without, hasLayer: false);
+        Record(with, hasLayer: true);
+        var expected = DrawNew(without);
         Assert.IsEmpty(textures);
-
-        Record(hasLayer: true);
-        isFailing = true;
-        CollectionAssert.AreEqual(expected, Draw(target, renderer, recorder));
-        Assert.IsGreaterThan(failing, textures.Count);
-
-        isFailing = false;
-        var all = Draw(target, renderer, recorder);
-        using var otherRenderer = new VulkanRenderer(device);
-        otherRenderer.Layers.MaxPagesPerLevel = 1;
-        CollectionAssert.AreEqual(Draw(target, otherRenderer, recorder), all);
+        var all = DrawNew(with);
         CollectionAssert.AreNotEqual(expected, all);
 
-        void Record(bool hasLayer)
+        // The pages: one for the seamless layer, and some for the ones in it.
+        var count = textures.Count;
+        Assert.IsGreaterThanOrEqualTo(2, count);
+        var hidden = 0;
+        for (var i = 0; i < count; i++)
         {
-            recorder.Clear();
+            using var renderer = CreateRenderer();
+            textures.Clear();
+            failing = i;
+            var pixels = Draw(target, renderer, with);
+            CollectionAssert.AreNotEqual(all, pixels, $"Texture {i}");
+            hidden += pixels.AsSpan().SequenceEqual(expected) ? 1 : 0;
+            failing = -1;
+            CollectionAssert.AreEqual(all, Draw(target, renderer, with), $"After texture {i}");
+        }
+        Assert.AreEqual(1, hidden);
+
+        Vector4[] DrawNew(PictureRecorder recorder)
+        {
+            using var renderer = CreateRenderer();
+            return Draw(target, renderer, recorder);
+        }
+
+        VulkanRenderer CreateRenderer()
+        {
+            var renderer = new VulkanRenderer(device);
+            renderer.Layers.MaxPagesPerLevel = 1;
+            return renderer;
+        }
+
+        static void Record(PictureRecorder recorder, bool hasLayer)
+        {
             recorder.FillRect(s_view, Colors.White);
             if (hasLayer)
             {
@@ -506,6 +684,10 @@ public sealed class SeamlessLayerTests
     }
 
     private static GeometryPath CreateBlob() => new PathBuilder().MoveTo(new(20, 90)).QuadraticTo(new(60, -40), new(90, 60)).CubicTo(new(140, 100), new(60, 130), new(130, 20)).Close().Build();
+
+    private static double GetDifference(Vector4[] expected, Vector4[] actual) => expected.Zip(actual, static (left, right) => Vector4D.GetError((Vector4D)left, right)).Max();
+
+    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Picture picture) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
 
     private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, PictureRecorder recorder) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
 

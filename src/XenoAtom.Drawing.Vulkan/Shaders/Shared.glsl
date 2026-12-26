@@ -53,6 +53,53 @@ struct Clip
     uint Reserved2;
 };
 
+// What a pixel must know of an instance: its kind, its data, its first edge, its shape or its place in the atlas, and whether the clip cuts pixels
+// (1 bit) with the weight of the draw.
+uvec4 GetTile(Instance instance, Draw draw, Clip clip)
+{
+    uint kind = instance.Draw >> 24, first = instance.First;
+    bool isCut = fract(clip.Rect) != vec4(0) || kind == KindTurnedShape;
+    if (kind == KindAtlas)
+    {
+        uint slot = instance.Data >> 16;
+        first = (slot % AtlasColumns * TileSize) | ((slot / AtlasColumns * TileSize) << 16);
+    }
+    else if (kind == KindGlyph)
+    {
+        kind = KindAtlas; // For a pixel, there is no difference
+    }
+    else if (kind == KindSolid && !isCut && clip.Shape == None)
+    {
+        kind = KindWhole;
+    }
+    return uvec4(kind, instance.Data, first, (isCut ? 1 : 0) | (draw.Weight << 1));
+}
+
+// The pixel in its upper left corner.
+ivec2 GetCorner(Instance instance, Draw draw)
+{
+    return draw.Origin + ivec2(instance.Place & 0xFFFFu, instance.Place >> 16);
+}
+
+// The lists of a seamless layer: for each cell of so many pixels in each direction, and for the block around it with the large instances.
+const uint CellSize = 16;
+const uint BlockSize = 256;
+
+struct Cell
+{
+    uint Place;        // The column, and the row in the upper 16 bits
+    uint First;        // The first of its entries
+    uint Count;
+    uint FirstOfBlock; // The same for the block
+    uint CountOfBlock;
+};
+
+struct CellEntry
+{
+    uint Instance; // Its index and 1, or 0 after the last one
+    uint Box;      // The pixels of the cell or of the block that it can cover: the first column and row, and the last ones, with 8 bits each
+};
+
 // What a clip shows of a tile.
 const uint CellHidden = 0;
 const uint CellInside = 1;

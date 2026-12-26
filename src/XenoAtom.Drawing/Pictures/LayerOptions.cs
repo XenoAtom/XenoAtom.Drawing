@@ -42,8 +42,8 @@ public readonly struct LayerOptions
     /// background is left, and this is the seam. In a seamless layer, a pixel has 16 samples, and each one gets the color of the last shape that
     /// covers it. So an edge has 17 steps and not 256. Small text keeps its smooth edges.
     /// <para>
-    /// The content is drawn four times, so the layer takes much more time and memory than another one. Put only the shapes into it that share
-    /// edges, and do not use it for a whole window that changes in each frame.
+    /// Each pixel looks at all shapes that are near it, so the layer takes more time than another one. Put only the shapes into it that share edges.
+    /// If there are too many for the lists of a renderer, its docs say when, they are drawn as in any other layer.
     /// </para>
     /// </remarks>
     public bool IsSeamless { get; init; }

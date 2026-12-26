@@ -330,7 +330,6 @@ public sealed class LayerFilterRenderingTests
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        renderer.Layers.MaxSizeWithSamples = new(50, 40);
         foreach (var blur in new[] { 0, 3, 40 })
         {
             var options = new LayerOptions { Blur = blur, ColorMatrix = ColorMatrix.CreateBrightness(0.5f) };

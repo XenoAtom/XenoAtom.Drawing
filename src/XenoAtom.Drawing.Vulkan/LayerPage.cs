@@ -26,11 +26,6 @@ internal sealed class LayerPage : TexturePage
     public LayerPage? Previous;
 
     /// <summary>
-    /// Whether its layers are seamless. Then they are drawn into <see cref="LayerTargets.Samples"/>, and the page gets the average of the samples.
-    /// </summary>
-    public bool HasSamples;
-
-    /// <summary>
     /// Whether a filter reads it between its pixels. Then its texture has a length that <see cref="LayerTargets.GetExactLength"/> gives, so that a layer
     /// has the same colors wherever it is in the page.
     /// </summary>
@@ -52,12 +47,11 @@ internal sealed class LayerPage : TexturePage
     public override BindableResource Resource => Target!.Texture;
 
     /// <summary>Starts with an empty page.</summary>
-    public void Clear(LayerPage? previous, bool hasSamples)
+    public void Clear(LayerPage? previous)
     {
         _shelves.Clear();
         Size = default;
         Previous = previous;
-        HasSamples = hasSamples;
         HasFilter = false;
         (FirstPass, LastPass) = (-1, -1);
     }

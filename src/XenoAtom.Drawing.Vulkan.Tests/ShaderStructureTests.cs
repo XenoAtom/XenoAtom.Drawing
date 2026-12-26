@@ -21,7 +21,14 @@ public sealed class ShaderStructureTests
         Check<GpuGradientStop>(fragment[7]);
         Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Single().Stride);
         Check<GpuShape>(ReadBuffers(CompiledShaders.Shaders.SubpixelShape_frag)[3]);
-        Check<GpuShape>(ReadBuffers(CompiledShaders.Shaders.SampledShape_frag)[3]);
+        Check<GpuCell>(ReadBuffers(CompiledShaders.Shaders.SeamlessShapes_vert)[9]);
+        foreach (var seamless in new[] { ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImages_frag) })
+        {
+            Check<GpuInstance>(seamless[0]);
+            Check<GpuDraw>(seamless[1]);
+            Check<GpuClip>(seamless[2]);
+            Check<GpuCellEntry>(seamless[8]);
+        }
         var solid = ReadBuffers(CompiledShaders.Shaders.Solid_vert);
         Check<GpuInstance>(solid[0]);
         Check<GpuDraw>(solid[1]);
@@ -33,7 +40,7 @@ public sealed class ShaderStructureTests
                      ReadBuffers(CompiledShaders.Shaders.ShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.ShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SolidWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SolidWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImages_frag),
-                     ReadBuffers(CompiledShaders.Shaders.SampledShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SampledShapeWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag),
                  })

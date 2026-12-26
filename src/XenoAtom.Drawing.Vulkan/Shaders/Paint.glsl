@@ -190,7 +190,7 @@ vec4 GetColorOfStops(uint first, uint count, float place, out bool isChanging)
 
 // Whether the draws can have an effect: a shadow, or a layer with a filter. The code for it would make all other shapes slower, so effects have a pipeline
 // of their own.
-layout(constant_id = 3) const bool HasEffects = true;
+layout(constant_id = 2) const bool HasEffects = true;
 
 // The color of the pixel, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes. Only in a fragment shader.
 vec4 GetColorOfPaint(Paint paint, out bool isChanging)

@@ -88,43 +88,11 @@ internal sealed partial class FrameBuilder
         var pixels = GetPixelsOfLayer(transform.TransformBounds(outerBounds), content.Effects, clip);
         if (!pixels.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            AddLayerInParts(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);
+            AddLayerWithPage(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);
         }
     }
 
-    private void AddLayerInParts(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
-    {
-        var pixels = use.Pixels;
-        if (!use.IsSeamless)
-        {
-            AddLayer(content, pixels, use, transform, clip);
-            return;
-        }
-
-        // The target with samples has a limited size. Whole pixels have no seams, so a larger layer is several ones.
-        var size = Layers.MaxSizeWithSamples;
-        for (var top = pixels.Top; top < pixels.Bottom; top += size.Height)
-        {
-            for (var left = pixels.Left; left < pixels.Right; left += size.Width)
-            {
-                var part = Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height));
-                if (part.TopLeft == pixels.TopLeft)
-                {
-                    AddLayer(content, part, use, transform, clip);
-                }
-                else if (TryReserveDraws(clip))
-                {
-                    AddLayer(content, part, use with { Pixels = part, Area = part }, transform, clip);
-                }
-                else
-                {
-                    return;
-                }
-            }
-        }
-    }
-
-    // A layer is one command, and each of its other parts needs a draw too.
+    // For a draw that has no command of its own.
     private bool TryReserveDraws(int clip)
     {
         if (_commandsLeft == 0)
@@ -135,11 +103,11 @@ internal sealed partial class FrameBuilder
         return TryReserveInnerDraw(clip);
     }
 
-    // Draws the layer, or one of its parts. The first part also draws around the whole layer.
-    private void AddLayer(in PictureContent content, Rect32 pixels, in LayerUse use, in Matrix3x2F64 transform, int clip)
+    // Draws the content into a page, and then the page.
+    private void AddLayerWithPage(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
     {
-        var firstDraw = Draws.Count;
-        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, use.IsSeamless, out var page, out var place))
+        var pixels = use.Pixels;
+        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), Draws.Count, use.IsSeamless, out var page, out var place))
         {
             return;
         }
@@ -174,12 +142,12 @@ internal sealed partial class FrameBuilder
             Images.Add(Draws.Count, page, index, 1);
             color = new(index, 0, 0, -use.Opacity);
         }
-        AddFinishedLayer(use, pixels, color, isEffect: false, clip);
+        AddFinishedLayer(use, color, isEffect: false, clip);
     }
 
     private int AddClipOfLayer(Rect32 pixels) => AddClip(new ClipState { Rect = pixels, Pixels = pixels, Solid = pixels, Shape = GpuShape.None });
 
-    // Draws what is in a layer. In it, nothing opaque is below a text, and only the last target gets a pattern. The target with samples has no depth.
+    // Draws what is in a layer. In it, nothing opaque is below a text, and only the last target gets a pattern. In a seamless layer, nothing is hidden by its depth.
     // With some bounds, the content is a seamless layer in this one.
     private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, in Matrix3x2F64 transform, Size32 way, Size32 view, int clip)
     {
@@ -198,9 +166,10 @@ internal sealed partial class FrameBuilder
         (_hasDepth, _isSeamless, _textLook, Paints.Target, _area, _way, _view) = outer;
     }
 
-    // Shows some pixels of a finished layer with a paint, or removes something from the ones below if it is empty.
-    private void AddFinishedLayer(in LayerUse use, Rect32 pixels, Vector4 paint, bool isEffect, int clip)
+    // Shows a finished layer with a paint, or removes something from the ones below if it is empty.
+    private void AddFinishedLayer(in LayerUse use, Vector4 paint, bool isEffect, int clip)
     {
+        var pixels = use.Pixels;
         var firstDraw = Draws.Count;
         var draw = AddDraw(paint, pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
@@ -217,7 +186,7 @@ internal sealed partial class FrameBuilder
         }
         else
         {
-            AddTransparentAround(use.Pixels, use.Area, clip);
+            AddTransparentAround(pixels, use.Area, clip);
             EndBlending(use.Mode, use.Area, use.Group, firstDraw);
         }
     }

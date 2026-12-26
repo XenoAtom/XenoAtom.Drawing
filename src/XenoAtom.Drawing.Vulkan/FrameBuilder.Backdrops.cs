@@ -51,7 +51,7 @@ internal sealed partial class FrameBuilder
     {
         var level = Layers.Level;
         var isDrawn = IsDrawn(pixels, level);
-        return (isDrawn || Layers.HasDrawsBefore(level)) && (!(isDrawn || Layers.HasSamples(level)) || Layers.TryInterrupt(level, Draws.Count));
+        return (isDrawn || Layers.HasDrawsBefore(level)) && (!(isDrawn || Layers.IsSeamless(level)) || Layers.TryInterrupt(level, Draws.Count));
     }
 
     private void AddStepsOfBackdrop(in PictureContent content, in PictureLayerFilter filter, Rect32 pixels, int firstStep, int clip)

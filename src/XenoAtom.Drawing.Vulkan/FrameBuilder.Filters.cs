@@ -131,7 +131,7 @@ internal sealed partial class FrameBuilder
     {
         const int border = BlurPlan.Border;
         var pixels = step.Pixels;
-        if (!Layers.TryBeginLayer(new(pixels.Width + 2 * border, pixels.Height + 2 * border), Draws.Count, hasSamples: false, out step.Page, out var place))
+        if (!Layers.TryBeginLayer(new(pixels.Width + 2 * border, pixels.Height + 2 * border), Draws.Count, isSeamless: false, out step.Page, out var place))
         {
             return false;
         }
@@ -180,7 +180,7 @@ internal sealed partial class FrameBuilder
             _commandsLeft = 0; // This was the last one that has a place
         }
         AddPage(Draws.Count, before, index);
-        AddFinishedLayer(use, use.Pixels, new(index, 0, 0, -use.Opacity), isEffect: true, clip);
+        AddFinishedLayer(use, new(index, 0, 0, -use.Opacity), isEffect: true, clip);
     }
 
     // Says which page a draw reads.

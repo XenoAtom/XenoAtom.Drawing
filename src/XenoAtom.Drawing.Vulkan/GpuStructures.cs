@@ -147,6 +147,21 @@ internal readonly struct GpuInstance
         }
     }
 
+    /// <summary>Gets the same without the pixels of a tile that nothing touches.</summary>
+    public Rect32 PixelBounds
+    {
+        get
+        {
+            var kind = (GpuInstanceKind)(Draw >> 24);
+            if (kind is GpuInstanceKind.Edges or GpuInstanceKind.Coverage && (Data >> 24 & FlagBox) != 0)
+            {
+                int x = (int)(Place & 0xFFFF), y = (int)(Place >> 16);
+                return new(x + (int)(Data & 15), y + (int)(Data >> 4 & 15), x + (int)(Data >> 8 & 15) + 1, y + (int)(Data >> 12 & 15) + 1);
+            }
+            return Bounds;
+        }
+    }
+
     private GpuInstance(uint place, uint data, uint first, uint draw)
     {
         Place = place;
