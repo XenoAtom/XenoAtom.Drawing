@@ -34,7 +34,7 @@ internal static class IccReader
         {
             return ColorProfile.CreateUnsupported(name);
         }
-        return ColorProfile.Create(name, [red, green, blue], ColorMatrix.ToSrgb(redColor, greenColor, blueColor));
+        return ColorProfile.Create(name, [red, green, blue], ColorSpaceMatrix.ToSrgb(redColor, greenColor, blueColor));
     }
 
     // Empty if there is no such tag, or if it is not completely inside of the profile.

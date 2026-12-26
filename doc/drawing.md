@@ -113,6 +113,7 @@ void DrawFrame(PictureRecorder recorder)
 - **What stays the same must be the same object:** a `Picture`, a `GeometryPath`, a `GlyphRun`, a gradient or an image. For another object with the same content, its pixels count as changed. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
 - **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
 - Of a `WritableBitmap`, only the pixels that were written count. A texture of the application always counts as changed.
+- A change in a [layer with a blur](effects.md) counts as far as the blur can bring it, and one below or beside a `Backdrop` also changes this one. If a blurred layer gets another size, all of it counts.
 - Other `RenderOptions` change everything, and so does a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip. If a frame has more than 1,024 changes in one picture, all of this picture counts.
 - For changes that a program knows better, `Add` takes an area. `Add(PixelArea.Everything)` draws everything again.
 - Call `EndFrame` only for a frame that was shown. The changes of a dropped one come again with the next.

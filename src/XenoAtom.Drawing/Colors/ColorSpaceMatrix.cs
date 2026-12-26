@@ -11,8 +11,8 @@ internal readonly record struct ColorVector(double X, double Y, double Z)
     public static ColorVector FromChromaticity(double x, double y) => new(x / y, 1, (1 - x - y) / y);
 }
 
-/// <summary>A matrix that is multiplied by a color at its right side, stored as its three columns.</summary>
-internal readonly record struct ColorMatrix(ColorVector Column0, ColorVector Column1, ColorVector Column2)
+/// <summary>A matrix between two color spaces. It is multiplied by a color at its right side, and stored as its three columns.</summary>
+internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVector Column1, ColorVector Column2)
 {
     /// <summary>The white of sRGB and of most displays, in XYZ.</summary>
     public static readonly ColorVector D65 = ColorVector.FromChromaticity(0.3127, 0.3290);
@@ -21,12 +21,12 @@ internal readonly record struct ColorMatrix(ColorVector Column0, ColorVector Col
     public static readonly ColorVector D50 = new(0.9642, 1, 0.8249);
 
     // From XYZ to something like the three kinds of cones in the eye. White is adapted there, as ICC recommends it.
-    private static readonly ColorMatrix s_bradford = new(new(0.8951, -0.7502, 0.0389), new(0.2664, 1.7135, -0.0685), new(-0.1614, 0.0367, 1.0296));
+    private static readonly ColorSpaceMatrix s_bradford = new(new(0.8951, -0.7502, 0.0389), new(0.2664, 1.7135, -0.0685), new(-0.1614, 0.0367, 1.0296));
 
-    private static readonly ColorMatrix s_srgbToXyz = FromPrimaries(new(0.3127, 0.3290), new(0.64, 0.33), new(0.30, 0.60), new(0.15, 0.06));
+    private static readonly ColorSpaceMatrix s_srgbToXyz = FromPrimaries(new(0.3127, 0.3290), new(0.64, 0.33), new(0.30, 0.60), new(0.15, 0.06));
 
-    private static readonly ColorMatrix s_xyzToSrgb = s_srgbToXyz.Invert();
-    private static readonly ColorMatrix s_xyzD50ToSrgb = s_xyzToSrgb * Adapt(D50, D65);
+    private static readonly ColorSpaceMatrix s_xyzToSrgb = s_srgbToXyz.Invert();
+    private static readonly ColorSpaceMatrix s_xyzD50ToSrgb = s_xyzToSrgb * Adapt(D50, D65);
 
     /// <summary>Gets the matrix from red, green and blue with some primaries to those of sRGB, all in linear light.</summary>
     /// <param name="white">The chromaticity of white. It becomes the white of sRGB.</param>
@@ -34,11 +34,11 @@ internal readonly record struct ColorMatrix(ColorVector Column0, ColorVector Col
     /// <param name="green">The chromaticity of green.</param>
     /// <param name="blue">The chromaticity of blue.</param>
     /// <returns>A matrix with numbers that are not finite if there are no such primaries.</returns>
-    public static ColorMatrix ToSrgb((double X, double Y) white, (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue)
+    public static ColorSpaceMatrix ToSrgb((double X, double Y) white, (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue)
         => s_xyzToSrgb * Adapt(ColorVector.FromChromaticity(white.X, white.Y), D65) * FromPrimaries(white, red, green, blue);
 
     /// <summary>Gets the matrix from red, green and blue to those of sRGB, from the three colors of an ICC profile.</summary>
-    public static ColorMatrix ToSrgb(ColorVector red, ColorVector green, ColorVector blue) => s_xyzD50ToSrgb * new ColorMatrix(red, green, blue);
+    public static ColorSpaceMatrix ToSrgb(ColorVector red, ColorVector green, ColorVector blue) => s_xyzD50ToSrgb * new ColorSpaceMatrix(red, green, blue);
 
     /// <summary>Gets whether all numbers are finite, and none is so large that no real primaries can have it.</summary>
     public bool IsUsable
@@ -64,16 +64,16 @@ internal readonly record struct ColorMatrix(ColorVector Column0, ColorVector Col
         }
     }
 
-    public static ColorVector operator *(ColorMatrix matrix, ColorVector color) => new(
+    public static ColorVector operator *(ColorSpaceMatrix matrix, ColorVector color) => new(
         matrix.Column0.X * color.X + matrix.Column1.X * color.Y + matrix.Column2.X * color.Z,
         matrix.Column0.Y * color.X + matrix.Column1.Y * color.Y + matrix.Column2.Y * color.Z,
         matrix.Column0.Z * color.X + matrix.Column1.Z * color.Y + matrix.Column2.Z * color.Z);
 
     /// <summary>Gets the matrix that does what the right one does, and then what the left one does.</summary>
-    public static ColorMatrix operator *(ColorMatrix left, ColorMatrix right) => new(left * right.Column0, left * right.Column1, left * right.Column2);
+    public static ColorSpaceMatrix operator *(ColorSpaceMatrix left, ColorSpaceMatrix right) => new(left * right.Column0, left * right.Column1, left * right.Column2);
 
     // The numbers are not finite if there is no inverse.
-    private ColorMatrix Invert()
+    private ColorSpaceMatrix Invert()
     {
         var (a, b, c) = (Column0, Column1, Column2);
         var (row0, row1, row2) = (Cross(b, c), Cross(c, a), Cross(a, b));
@@ -84,19 +84,19 @@ internal readonly record struct ColorMatrix(ColorVector Column0, ColorVector Col
     }
 
     // To XYZ, with the brightness of each primary such that all three together are white.
-    private static ColorMatrix FromPrimaries((double X, double Y) white, (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue)
+    private static ColorSpaceMatrix FromPrimaries((double X, double Y) white, (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue)
     {
-        var colors = new ColorMatrix(ColorVector.FromChromaticity(red.X, red.Y), ColorVector.FromChromaticity(green.X, green.Y), ColorVector.FromChromaticity(blue.X, blue.Y));
+        var colors = new ColorSpaceMatrix(ColorVector.FromChromaticity(red.X, red.Y), ColorVector.FromChromaticity(green.X, green.Y), ColorVector.FromChromaticity(blue.X, blue.Y));
         var (r, g, b) = colors.Invert() * ColorVector.FromChromaticity(white.X, white.Y);
         return new(Scale(colors.Column0, r), Scale(colors.Column1, g), Scale(colors.Column2, b));
 
         static ColorVector Scale(ColorVector color, double scale) => new(color.X * scale, color.Y * scale, color.Z * scale);
     }
 
-    private static ColorMatrix Adapt(ColorVector from, ColorVector to)
+    private static ColorSpaceMatrix Adapt(ColorVector from, ColorVector to)
     {
         var (source, target) = (s_bradford * from, s_bradford * to);
-        var scale = new ColorMatrix(new(target.X / source.X, 0, 0), new(0, target.Y / source.Y, 0), new(0, 0, target.Z / source.Z));
+        var scale = new ColorSpaceMatrix(new(target.X / source.X, 0, 0), new(0, target.Y / source.Y, 0), new(0, 0, target.Z / source.Z));
         return s_bradford.Invert() * scale * s_bradford;
     }
 }

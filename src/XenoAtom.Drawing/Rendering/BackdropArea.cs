@@ -1,0 +1,133 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Finds what a renderer must draw for a part of a frame, if it has a <see cref="Backdrop"/> with a blur.</summary>
+/// <remarks>
+/// Such a backdrop reads the pixels around its own ones. If only a part of them was drawn again, it would mix the colors of two frames. So where the part
+/// touches a backdrop, this one is drawn completely, with all that it reads. This can touch another one.
+/// </remarks>
+internal static class BackdropArea
+{
+    // Each one finds the backdrops that touch the ones of the last one. More of them in a row are rare, and then the frame is drawn completely.
+    private const int MaxPasses = 8;
+
+    // As in PictureComparer: pictures can draw each other, and a thread can have too little stack.
+    private const int MaxVisits = 1 << 20;
+    private const int MaxDepth = 128;
+
+    /// <summary>Gets the pixels that have to be drawn, so that all of them have the colors of the whole frame.</summary>
+    /// <param name="content">The frame.</param>
+    /// <param name="matrix">Moves it to pixels.</param>
+    /// <param name="area">The pixels that are needed.</param>
+    /// <param name="view">The pixels of the target.</param>
+    /// <returns>These pixels in the target, and more of them around backdrops.</returns>
+    public static PixelArea GetAreaToDraw(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, Rect32 view)
+    {
+        var result = area.Intersect(view);
+        if ((content.Effects & PictureEffects.HasBlurredBackdrop) == 0)
+        {
+            return result;
+        }
+        var visits = MaxVisits;
+        for (var i = 0; i < MaxPasses; i++)
+        {
+            if (result.IsEmpty || (result.Count == 1 && result[0] == view))
+            {
+                return result;
+            }
+            var hasMore = false;
+            if (!TryAdd(content, matrix, view, default, view, 0, ref visits, ref result, ref hasMore))
+            {
+                break;
+            }
+            if (!hasMore)
+            {
+                return result;
+            }
+        }
+        return PixelArea.Everything.Intersect(view);
+    }
+
+    // Reach is how far the blurs of the layers around it move what is in this content. Returns false if this takes too long.
+    private static bool TryAdd(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, SizeF64 reach, Rect32 view, int depth, ref int visits, ref PixelArea area, ref bool hasMore)
+    {
+        if ((content.Effects & PictureEffects.HasBlurredBackdrop) == 0 || visible.IsEmpty)
+        {
+            return true;
+        }
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return false;
+        }
+        foreach (ref readonly var command in content.Commands)
+        {
+            if (--visits < 0)
+            {
+                return false;
+            }
+            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop))
+            {
+                continue;
+            }
+            var transform = content.GetTransform(command.Transform) * matrix;
+            var inner = content.GetVisible(command, matrix, visible);
+            switch (command.Kind)
+            {
+                case PictureCommandKind.Picture:
+                    if (!TryAdd(((Picture)content.Objects[command.Shape]).Content, transform, inner, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                    {
+                        return false;
+                    }
+                    break;
+                case PictureCommandKind.Layer:
+                    ref readonly var layer = ref content.GetLayer(command);
+                    SizeF64 blur = layer.Style.Filter.GetReach(matrix);
+                    var pixels = Inflate(RectF64.Intersect(inner, matrix.TransformBounds(layer.OuterBounds).Inflate(1)), blur);
+                    if (!TryAdd(content.GetContent(layer), matrix, pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+                    {
+                        return false;
+                    }
+                    break;
+                default:
+                    AddBackdrop(RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), content.GetBackdrop(command.Shape).GetReach(transform), ref area, ref hasMore);
+                    break;
+            }
+        }
+        return true;
+
+        // What the backdrop reads is in the layer around it. The blur of this layer reads that for the pixels beside it.
+        void AddBackdrop(RectF64 pixels, SizeF64 blur, ref PixelArea area, ref bool hasMore)
+        {
+            if (blur == default || pixels.IsEmpty)
+            {
+                return;
+            }
+            var (seen, isTouched) = (Inflate(pixels, reach), false);
+            for (var i = 0; i < area.Count; i++)
+            {
+                isTouched |= seen.IntersectsWith(area[i]);
+            }
+            if (!isTouched)
+            {
+                return;
+            }
+            var needed = Rect32.Intersect(Inflate(RectF64.Intersect(Inflate(pixels, blur), visible), reach).RoundOut(), view);
+            for (var i = 0; i < area.Count; i++)
+            {
+                if (area[i].Contains(needed))
+                {
+                    return;
+                }
+            }
+            (area, hasMore) = (area.Union(needed), true);
+        }
+    }
+
+    private static RectF64 Inflate(RectF64 rect, SizeF64 reach)
+        => rect.IsEmpty ? default : new(rect.Left - reach.Width, rect.Top - reach.Height, rect.Right + reach.Width, rect.Bottom + reach.Height);
+}

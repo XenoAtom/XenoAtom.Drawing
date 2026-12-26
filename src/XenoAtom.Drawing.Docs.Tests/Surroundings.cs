@@ -28,6 +28,7 @@ public abstract class Surroundings
 
     // What is drawn
     protected Picture list = null!;
+    protected Picture mask = null!;
     protected double scroll;
     protected RectF64 card;
     protected RectF64 field;

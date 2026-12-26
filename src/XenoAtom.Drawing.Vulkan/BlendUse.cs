@@ -20,15 +20,18 @@ internal enum BlendWay
     Area,
 
     /// <summary>
-    /// The GPU, as for all other shapes, but with the shader that can draw everything: a shadow. What only a few shapes need would make the shader of
-    /// all others slower.
+    /// The GPU, as for all other shapes, but with the shader that can draw everything: a shadow, or a layer with a filter. What only a few shapes need
+    /// would make the shader of all others slower.
     /// </summary>
     Effect,
+
+    /// <summary>Nothing is mixed: a step of a filter, whose shader has the final numbers of a page.</summary>
+    Filter,
 }
 
 /// <summary>
 /// Draws that follow each other and have another pipeline: they are mixed with another mode than <see cref="BlendMode.SourceOver"/>, are a large area,
-/// or have an effect.
+/// have an effect, or are a step of a filter.
 /// </summary>
 internal struct BlendUse
 {
