@@ -32,6 +32,15 @@ internal static class ClusterBreaker
         for (var i = 0; i < text.Length; i++)
         {
             var properties = text[i];
+            if (properties.IsPlainCluster && before == GraphemeBreakClass.Other)
+            {
+                // Most characters are like this. Nothing before them matters to what follows.
+                boundaries[i] |= TextBoundaries.Cluster; // GB999
+                isConjunct = false;
+                emoji = EmojiSequence.None;
+                isOddIndicator = false;
+                continue;
+            }
             if (properties.IsTrailingUnit)
             {
                 continue;

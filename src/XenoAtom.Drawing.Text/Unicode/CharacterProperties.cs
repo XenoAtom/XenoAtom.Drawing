@@ -66,6 +66,12 @@ internal readonly struct CharacterProperties
 
     public GraphemeBreakClass GraphemeBreak => (GraphemeBreakClass)((uint)_bits >> 17 & 0xF);
 
+    /// <summary>
+    /// Gets whether only the rule GB999 of UAX #29 is about this character: <see cref="GraphemeBreak"/>, <see cref="IndicConjunctBreak"/> and
+    /// <see cref="IsExtendedPictographic"/> have their default values, and it is not a trailing unit.
+    /// </summary>
+    public bool IsPlainCluster => ((uint)_bits & (0x7F << 17 | 1)) == 1;
+
     public IndicConjunctBreak IndicConjunctBreak => (IndicConjunctBreak)((uint)_bits >> 21 & 3);
 
     public bool IsExtendedPictographic => ((uint)_bits & 1 << 23) != 0;

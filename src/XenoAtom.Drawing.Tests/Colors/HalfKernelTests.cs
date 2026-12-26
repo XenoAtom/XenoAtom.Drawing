@@ -16,6 +16,8 @@ public sealed class HalfKernelTests
             var result = HalfKernels.ToSingle(Vector128.Create((uint)bits, 0, 0x3C00, 0x8000));
             Assert.AreEqual(Vector128.Create(expected, 0, 1, -0.0f).AsUInt32().WithElement(0, 0u), result.AsUInt32().WithElement(0, 0u));
             AssertSame(expected, result[0], $"{bits:X4}");
+            var wide = HalfKernels.ToSingle(Vector128.Create((ushort)0, 0, 0, 0, (ushort)bits, 0, 0x3C00, 0x8000));
+            Assert.AreEqual(result.AsUInt32(), wide.GetUpper().AsUInt32());
         }
 
         static void AssertSame(float expected, float result, string message)
@@ -50,13 +52,19 @@ public sealed class HalfKernelTests
         static void Check(float a, float b, float c, float d)
         {
             var source = Vector128.Create(a, b, c, d);
-            var result = HalfKernels.ToHalf(source);
+            var other = Vector128.Create(d, c, b, a);
+            var result = HalfKernels.ToFiniteHalf(source, other);
+            Assert.AreEqual(result, HalfKernels.ToFiniteHalf(Vector256.Create(source, other)));
+            Assert.AreEqual(result, Vector128.Shuffle(result, Vector128.Create((ushort)7, 6, 5, 4, 3, 2, 1, 0)));
             for (var i = 0; i < 4; i++)
             {
-                var half = BitConverter.UInt16BitsToHalf(checked((ushort)result[i]));
-                if (float.IsNaN(source[i]) ? !Half.IsNaN(half) : BitConverter.HalfToUInt16Bits((Half)source[i]) != result[i])
+                // Each NaN keeps its sign.
+                var expected = float.IsNaN(source[i])
+                    ? (ushort)(float.IsNegative(source[i]) ? 0xFE00 : 0x7E00)
+                    : BitConverter.HalfToUInt16Bits((Half)Math.Clamp(source[i], -65504, 65504));
+                if (expected != result[i])
                 {
-                    Assert.Fail($"{source[i]:R} is {half} instead of {(Half)source[i]}.");
+                    Assert.Fail($"{source[i]:R} is {BitConverter.UInt16BitsToHalf(result[i])} instead of {BitConverter.UInt16BitsToHalf(expected)}.");
                 }
             }
         }
