@@ -130,7 +130,7 @@ Bitmaps in any size, whole or in parts, from a file or with pixels that a progra
 
 ![A picture of a bird with four ways to go on around it, a present, a candy cane, the word YUM filled with fruits, and waves](img/gallery/patterns.png)
 
-An image can paint a shape, a line or a text. [Source](../samples/Gallery/Pages/PatternsPage.cs) · [Patterns](images.md#patterns-and-images-in-other-shapes)
+An image can paint a shape, a line or a text. The fruits are a [picture that is drawn once as an image](images.md#a-picture-as-an-image). [Source](../samples/Gallery/Pages/PatternsPage.cs) · [Patterns](images.md#patterns-and-images-in-other-shapes)
 
 ### Layers
 
