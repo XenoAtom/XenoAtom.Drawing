@@ -78,6 +78,10 @@ public readonly struct ShapedText : IEquatable<ShapedText>
     /// <summary>Gets the font, and <see langword="null"/> for <c>default</c>.</summary>
     internal Font? FontOrNull => _font;
 
+    /// <summary>Gets the same glyphs with a font that differs only in its measures for a line, if this one does.</summary>
+    internal ShapedText WithMeasuresOf(Font font) =>
+        _font is null || ReferenceEquals(_font, font) || !_font.ShapesLike(font) ? this : new ShapedText(_glyphs!, font, _origin, _range);
+
     /// <summary>Gets the advance of each unit, in parts of <see cref="FontInstance.PartsPerEm"/>.</summary>
     internal ReadOnlySpan<long> Parts => _glyphs is null ? [] : _glyphs.Advances.Slice(_range.Start - _origin, _range.Length);
 

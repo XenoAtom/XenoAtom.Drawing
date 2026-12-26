@@ -121,9 +121,9 @@ double down = small.GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Ha
 ```
 
 - They are numbers of the font, in the unit of its size, and not a box around the glyphs, which can reach out of it: that is `Bounds` of a `GlyphRun`.
-- **The overrides are parts of the size**, so 0.93 is `ascent-override: 93%` of CSS. They change the lines of a `TextLayout`, but not the glyphs, and not the fonts that help out. For `size-adjust`, use another size.
+- **The overrides are parts of the size**, so 0.93 is `ascent-override: 93%` of CSS. They change the horizontal lines of a `TextLayout`, but not the glyphs, not `VerticalMetrics`, and not the fonts that help out. For `size-adjust`, use another size.
 - `VerticalMetrics` has the numbers for a [line that goes down](text-lines.md#vertical-lines). They count from its middle.
-- `GetBaseline` gives the height of the line on which the letters of a script stand or hang, above the one of Latin letters. It asks the font each time, so keep the number.
+- `GetBaseline` gives the height of the line on which the letters of a script stand or hang, above the one of Latin letters. It asks the font each time, so keep the number. It is for horizontal lines: in a vertical one, upright text stands around the middle of the line.
 - What a font does not say is guessed as in the browsers.
 
 ## Color fonts

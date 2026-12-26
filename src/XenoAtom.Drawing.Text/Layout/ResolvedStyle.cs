@@ -35,7 +35,7 @@ internal sealed class ResolvedStyle
     /// <summary>Gets the space that the font wants in a line.</summary>
     public (double Ascent, double Descent, double LineGap) LineMetrics { get; }
 
-    /// <summary>Tests whether text of both styles can be shaped together. It may have different colors and spaces.</summary>
+    /// <summary>Tests whether text of both styles can be shaped together. It may have different colors, spaces and measures of its line.</summary>
     public bool ShapesLike(ResolvedStyle other) =>
-        ReferenceEquals(this, other) || (Style.Language == other.Style.Language && ShapingFont.Equals(other.ShapingFont));
+        ReferenceEquals(this, other) || (Style.Language == other.Style.Language && ShapingFont.ShapesLike(other.ShapingFont));
 }

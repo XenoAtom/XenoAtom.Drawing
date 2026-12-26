@@ -710,9 +710,10 @@ internal sealed class LineComposer(ContentAnalysis analysis)
                 {
                     next++; // A character has the style and the direction of its first unit.
                 }
+                var pieceStyle = styles[style].Style;
                 _pieces.AddByRef(new Piece
                 {
-                    Start = place, End = next, Kind = item.Kind, Level = level, Style = styles[style].Style, Shaped = shaped,
+                    Start = place, End = next, Kind = item.Kind, Level = level, Style = pieceStyle, Shaped = shaped.WithMeasuresOf(pieceStyle.ShapingFont),
                 });
                 _pieceLevels.Add(level);
                 place = next;

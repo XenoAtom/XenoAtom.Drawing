@@ -146,6 +146,10 @@ public sealed class Font : IEquatable<Font>
         && Size.Equals(other.Size)
         && _options.Equals(other._options);
 
+    /// <summary>Tests whether a text has the same glyphs at the same places in both fonts. Their measures for a line can be different.</summary>
+    internal bool ShapesLike(Font other) =>
+        ReferenceEquals(this, other) || Instance == other.Instance && Size.Equals(other.Size) && FeatureArray.AsSpan().SequenceEqual(other.FeatureArray);
+
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => Equals(obj as Font);
 

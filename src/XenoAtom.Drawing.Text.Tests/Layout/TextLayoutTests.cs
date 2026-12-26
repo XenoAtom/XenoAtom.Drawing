@@ -722,6 +722,36 @@ public sealed class TextLayoutTests
         }
     }
 
+    /// <summary>Fonts that only have other measures, as with <c>ascent-override</c> of a page, are the same font for the glyphs.</summary>
+    [TestMethod]
+    public void OtherMeasures_ChangeTheLine_AndNotTheGlyphs()
+    {
+        var plain = s_latin.Font;
+        var changed = new Font(plain.Face, plain.Size, new FontOptions { AscentOverride = 0.5, DescentOverride = 0.1, LineGapOverride = 0 });
+        using var builder = new TextLayoutBuilder(s_fonts);
+
+        // A ligature and a pair of letters that stand closer go over the border.
+        var expected = Build("office AV", s_latin);
+        var layout = builder.Append("of", s_latin).Append("fice A", new TextStyle(changed)).Append("V", s_latin).Build();
+        Assert.AreEqual(expected.Width, layout.Width, Tolerance);
+        Assert.AreEqual(expected.Height, layout.Height, Tolerance);
+        CollectionAssert.AreEqual(GetGlyphs(expected), GetGlyphs(layout));
+        Assert.HasCount(1, layout.Lines.ToArray());
+
+        // Each line has the measures of its own fonts, whichever font has shaped the text.
+        foreach (var (first, second) in new[] { (plain, changed), (changed, plain) })
+        {
+            layout = builder.Clear().Append("office ", new TextStyle(first)).Append("office", new TextStyle(second)).Build(new TextLayoutOptions { MaxWidth = 60 });
+            Assert.AreEqual(2, layout.Lines.Length);
+            Assert.AreEqual(Build("office", new TextStyle(first)).Height, layout.Lines[0].Height, Tolerance);
+            Assert.AreEqual(Build("office", new TextStyle(second)).Height, layout.Lines[1].Height, Tolerance);
+            Assert.AreEqual(first, layout.Runs[0].Font);
+            Assert.AreEqual(second, layout.Runs[^1].Font);
+        }
+
+        static uint[] GetGlyphs(TextLayout layout) => [.. layout.Runs.ToArray().SelectMany(static run => run.Glyphs!.Glyphs.ToArray())];
+    }
+
     [TestMethod]
     public void CharactersAndWords_AreThoseOfUnicode()
     {
