@@ -204,6 +204,31 @@ public sealed class RedrawFilterTests
         }
     }
 
+    /// <summary>A layer shows what is below it in its backdrop, and another backdrop in the layer brings this farther.</summary>
+    [TestMethod]
+    public void AChangeBelowALayer_IsSeenInTheBackdropsInIt()
+    {
+        var recorder = new PictureRecorder();
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1));
+        CheckArea([new(500, 100, 900, 800)], GetArea(Record(520, Colors.Red, Blur), Record(520, Colors.Blue, Blur)));
+        CheckArea([new(520, 300, 530, 310)], GetArea(Record(520, Colors.Red, 0), Record(520, Colors.Blue, 0)));
+
+        // The layer never sees what is beside the area of its backdrop.
+        CheckArea([new(400, 300, 410, 310)], GetArea(Record(400, Colors.Red, Blur), Record(400, Colors.Blue, Blur)));
+        CheckArea([new(850, 300, 860, 310)], GetArea(Record(850, Colors.Red, Blur), Record(850, Colors.Blue, Blur)));
+
+        Picture Record(double left, Color below, double blur)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            recorder.FillRect(new(left, 300, left + 10, 310), below);
+            using (recorder.Layer(new LayerOptions { BackdropFilter = inversion, BackdropArea = new RectF64(500, 100, 700, 800), Opacity = 0.5 }))
+            {
+                recorder.DrawBackdrop(new RectF64(500, 100, 900, 800), new Backdrop { Blur = blur, ColorMatrix = s_gray });
+            }
+            return recorder.Finish();
+        }
+    }
+
     [TestMethod]
     public void TheSameMatrix_CanHaveAnotherPlaceInThePicture()
     {

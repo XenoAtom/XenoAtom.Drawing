@@ -376,7 +376,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     }
 
     // A backdrop shows what is below it, also in other pixels. So the changes until now are changes of the ones above them, in the order in which they are
-    // drawn. Of the ones in a layer, only its own backdrop shows something of that.
+    // drawn. Of the ones in a layer, only its own backdrop shows something of that, and what is above it there can bring it farther.
     private bool TryAddBackdrops(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, int depth)
     {
         if ((content.Effects & PictureEffects.HasBackdrop) == 0 || _area.IsEmpty)
@@ -409,20 +409,22 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 }
                 continue;
             }
-            var (pixels, changes) = (RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area);
+            var (pixels, changes, all) = (RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area, default(RectF64));
             Size32 reach;
             if (command.Kind == PictureCommandKind.Layer)
             {
                 ref readonly var layer = ref content.GetLayer(command);
+                all = (layer.Style.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? pixels : default;
                 (pixels, reach) = (RectF64.Intersect(pixels, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform));
             }
             else
             {
                 reach = content.GetReachOfBackdrop(command, transform);
             }
-            for (var i = 0; i < changes.Count && reach != default; i++)
+            for (var i = 0; i < changes.Count && (reach != default || !all.IsEmpty); i++)
             {
-                _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(ToInsets(reach)), pixels).RoundOut());
+                var changed = RectF64.Intersect(((RectF64)changes[i]).Inflate(ToInsets(reach)), pixels);
+                _area = _area.Union((changed.IsEmpty || all.IsEmpty ? changed : all).RoundOut());
             }
         }
         return true;
