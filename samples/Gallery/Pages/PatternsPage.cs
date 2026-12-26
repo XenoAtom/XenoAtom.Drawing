@@ -20,7 +20,7 @@ internal sealed class PatternsPage : Page
 
     private readonly Picture _captions = Captions.Create("Patterns", "An image can paint a shape, a line or a text, once or again and again",
         ("`ImageTile.Clamp`", 118, 246), ("`ImageTile.Repeat`", 306, 246), ("`ImageTile.Mirror`", 494, 246), ("`ImageTile.None`", 682, 246),
-        ("`Transform`: small and turned", 118, 446), ("along a line", 306, 446), ("in a text", 494, 446), ("`TileX` repeats, `TileY` mirrors", 682, 446));
+        ("`Transform`: small and turned", 118, 446), ("along a line", 306, 446), ("a `PictureImage` in a text", 494, 446), ("`TileX` repeats, `TileY` mirrors", 682, 446));
 
     public PatternsPage()
     {
@@ -78,7 +78,7 @@ internal sealed class PatternsPage : Page
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(608, 296, 756, 434), 8), _border);
     }
 
-    private static ImagePattern CreateRepeated(Bitmap image, Matrix3x2F64 transform) => new(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Transform = transform };
+    private static ImagePattern CreateRepeated(ImageSource image, Matrix3x2F64 transform) => new(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Transform = transform };
 
     private static Bitmap CreateBird()
     {
@@ -112,7 +112,8 @@ internal sealed class PatternsPage : Page
         return recorder.ToBitmap(48, 48);
     }
 
-    private static Bitmap CreateFruit()
+    // The renderer draws this picture once, and then it is an image. So it never has to go through a bitmap
+    private static PictureImage CreateFruit()
     {
         var recorder = new PictureRecorder();
         recorder.FillRect(new RectF64(0, 0, 72, 72), Color.Parse("#ffe9ee"));
@@ -124,7 +125,7 @@ internal sealed class PatternsPage : Page
             recorder.FillEllipse(GetCircle(new(x - size * 0.35, y - size * 0.35), size * 0.25), Colors.White.WithAlpha(0.7));
             recorder.Fill(leaf, Color.Parse("#3aa65a"), Matrix3x2F64.CreateScale(size / 13) * Matrix3x2F64.CreateTranslation(x, y - size + 2));
         }
-        return recorder.ToBitmap(72, 72);
+        return new PictureImage(recorder.Finish(), new RectF64(0, 0, 72, 72), new(72, 72));
     }
 
     private static Bitmap CreateWave()

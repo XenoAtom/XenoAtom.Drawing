@@ -96,7 +96,7 @@ public sealed class LostDeviceTests
     private static Picture CreatePicture(int seed)
     {
         var recorder = new PictureRecorder();
-        new RandomScene(seed, new(Width, Height), 30, RandomSceneParts.All).Record(recorder);
+        new RandomScene(seed, new(Width, Height), 30, RandomSceneParts.All | RandomSceneParts.PictureImages).Record(recorder);
         return recorder.Finish();
     }
 }

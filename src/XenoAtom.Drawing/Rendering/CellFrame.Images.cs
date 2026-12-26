@@ -16,26 +16,30 @@ internal sealed partial class CellFrame
     /// <summary>Gets the images that the paints show. <see cref="GpuImage.Texture"/> is the index of one.</summary>
     public ReadOnlySpan<ImagePyramid> Images => _images.AsSpan();
 
-    // Draws a command with a slot. Returns false if it has none, or if it is drawn as if the slot were an image.
+    // Draws a command with a slot, and leaves out a picture image without pixels. Returns false for all others, which the loop draws.
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryAddSlot(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
     {
-        if (FrameSlots.GetImage(content, command) is not ImageSlot slot)
+        if (FrameSlots.GetImage(content, command) is not { IsSlot: true } slot)
         {
-            return false;
+            return FrameSlots.GetImage(content, command) is PictureImage picture && !HasPixels(picture, content, command, matrix, clip);
         }
         var shown = _shared.Images.Slots.Get(slot);
         if (shown.IsCyclic && !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), GetView(clip)).IsEmpty)
         {
             AddLimit(RenderLimitKinds.Nesting);
         }
+        if (shown.Image is PictureImage inner && !HasPixels(inner, content, command, matrix, clip))
+        {
+            return true;
+        }
         if (command.Kind != PictureCommandKind.Image)
         {
             return !shown.IsWhole;
         }
         Span<double> numbers = stackalloc double[8];
-        if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var inner))
+        if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var part))
         {
             return true;
         }
@@ -44,22 +48,42 @@ internal sealed partial class CellFrame
         var innerContent = content with { Numbers = numbers, Objects = new(in image) };
         if (shown.IsWhole)
         {
-            AddImageShape(innerContent, inner, transform, clip);
+            AddImageShape(innerContent, part, transform, clip);
             return true;
         }
-        var (levels, size, hasExtendedRange) = GetLevels(shown.Image!);
+        var (levels, size, colors) = GetLevels(shown.Image!);
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, levels.Size);
         if (!valid.IsEmpty)
         {
             var (first, clearCount) = (_paints.Paints.Length, _clearCount);
-            AddImageShape(innerContent, inner, transform, clip);
+            AddImageShape(innerContent, part, transform, clip);
             if (clearCount != _clearCount)
             {
                 first = 0; // It hides all that was there, so the list began anew
             }
-            ImagePaints.Cut(_paints.Paints[first..], innerContent, inner, new(Point32.Zero, levels.Size, levels.LevelCount, hasExtendedRange), valid);
+            ImagePaints.Cut(_paints.Paints[first..], innerContent, part, new(Point32.Zero, levels.Size, levels.LevelCount, colors), valid);
         }
         return true;
+    }
+
+    // Whether a picture image can be drawn here. If something is missing in it, the frame says so too.
+    private bool HasPixels(PictureImage image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
+    {
+        if (RectF64.Intersect(content.GetBoundsInPixels(command, matrix), GetView(clip)).IsEmpty)
+        {
+            return false; // Then it may have no pixels
+        }
+        if (_shared.Images.Slots.GetInfo(image).IsCyclic)
+        {
+            AddLimit(RenderLimitKinds.Nesting);
+            return false;
+        }
+        if (_shared.Images.GetState(image) is not { } state)
+        {
+            return false;
+        }
+        AddLimits(state.Result);
+        return state.HasPixels;
     }
 
     // An image is a rectangle with a paint.
@@ -128,7 +152,7 @@ internal sealed partial class CellFrame
     // Finds the pixels of an image, and puts it into the list of the frame.
     private ImagePlace GetPlace(ImageSource source, out int index)
     {
-        var (levels, _, colors) = GetLevels(source is ImageSlot slot ? _shared.Images.Slots.Get(slot).Image! : source);
+        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source);
         index = _images.Count - 1;
         if (index < 0 || _images[index] != levels)
         {
@@ -143,6 +167,7 @@ internal sealed partial class CellFrame
     {
         Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
+        PictureImage image => (_shared.Images.Get(image), image.PixelSize, image.Colors),
         { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };

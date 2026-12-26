@@ -111,12 +111,12 @@ if (!result.IsComplete)
 | Kind | Too many of these | What happens |
 | :--- | :--- | :--- |
 | `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
-| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` that contains itself | What is in the innermost ones is missing |
+| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` or a `PictureImage` that contains itself | What is in the innermost ones is missing |
 | `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
-| `ImageSize` | Pixels of an image in one direction, with a GPU | The image is less sharp |
+| `ImageSize` | Pixels of an image in one direction, with a GPU. Pixels of a `PictureImage` | The image is less sharp |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).

@@ -26,6 +26,9 @@ public enum RandomSceneParts
 
     /// <summary>Images whose content changes, besides those of <see cref="Images"/>. They are not in <see cref="All"/>, so that its scenes stay the same.</summary>
     Slots = 4096,
+
+    /// <summary>Pictures that are shown as images, some of them in each other. They are not in <see cref="All"/> either, and need <see cref="Images"/>.</summary>
+    PictureImages = 8192,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -65,6 +68,10 @@ internal sealed class RandomScene
         {
             _slots = [new(new(40, 30)), new(new(150, 100)), new(new(7, 9))];
             _images = [.. _images, .. _slots, .. _slots];
+        }
+        for (var i = 0; i < 6 && Has(RandomSceneParts.PictureImages); i++)
+        {
+            _images = [.. _images, CreatePictureImage()]; // It can show those before it
         }
         for (var i = 0; i < count; i++)
         {
@@ -222,6 +229,18 @@ internal sealed class RandomScene
         2 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateScale(Next(0.5, 1.5), Next(0.5, 1.5)) * Matrix3x2F64.CreateRotation(Next(-3, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
         _ => Matrix3x2F64.Identity,
     };
+
+    private PictureImage CreatePictureImage()
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 3; i++)
+        {
+            CreateShape()(recorder);
+        }
+        recorder.DrawImage(_images[_random.Next(_images.Length)], NextRect(NextPoint(), 60), NextMatrix(NextPoint()));
+        var center = new PointF64(Next(0.3, 0.7) * _size.Width, Next(0.3, 0.7) * _size.Height);
+        return new(recorder.Finish(), new(center.X - 60, center.Y - 50, center.X + 60, center.Y + 50), new(_random.Next(1, 300), _random.Next(1, 200)));
+    }
 
     private Item CreateItem(int depth)
     {

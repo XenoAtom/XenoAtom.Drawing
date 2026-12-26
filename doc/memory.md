@@ -48,11 +48,13 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB, for each thread | The oldest ones, when there are more |
 | | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the lists of a frame, or with the renderer |
 | | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
+| | Pixels of each [`PictureImage`](images.md#a-picture-as-an-image), and smaller copies of it | 256 MB, or what one frame needs. The smaller copies come on top | After 120 frames without use, and the oldest ones when there are more |
 | | Pictures of blurs | What the largest frame needs, up to 640 MB | After 60 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use, but only when their buffer is full or more than half of them are so old |
 | | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | All, when there is no more place. The next frames make what they need again |
 | | Lists of the images of a `GlyphRun` | 32 MB | When there are more, or with the run |
-| | Textures of images | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` is gone |
+| | Textures of images, also of each [`PictureImage`](images.md#a-picture-as-an-image) | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` or `PictureImage` is gone |
+| | Textures into which a `PictureImage` is drawn, before it is copied to its place | The size of the largest one, or two of them if it has a blend mode | After 120 frames without use |
 | | Textures of layers | What the layers of a frame need | After 120 frames without use |
 | | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | 32 MB on the GPU | After 120 frames without use |
 | | A texture for targets that need a [conversion](vulkan.md#formats) | 4 | After 120 frames without use |

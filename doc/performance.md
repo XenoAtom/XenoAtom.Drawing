@@ -23,6 +23,21 @@ What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
 
 **One renderer can draw several windows,** and they share all of this. But it counts the frames of all of them. If one window plays a video, what a quiet one needs is gone after two seconds, and its next frame has to prepare it again. On an Apple M4 Pro, this took up to 2.5 ms more, once, for a map or a dashboard of 3072 × 2048 pixels. It takes nothing more if the window with the video only draws [what has changed](redraw.md).
 
+## Content that moves
+
+A picture that moves by whole pixels keeps what is prepared for it. If it moves by parts of a pixel, grows or turns, its paths, and often its text, are prepared again in each frame. The pixels of a [`PictureImage`](images.md#a-picture-as-an-image) stay, and only the image moves. These are the times in ms of the processor and of the GPU, for 3072 × 2048 pixels on an Apple M4 Pro:
+
+| In each frame, it | Page of text, picture | Page of text, image | Map, picture | Map, image |
+|:--|--:|--:|--:|--:|
+| moves by whole pixels | 0.05 + 0.31 | 0.03 + 0.35 | 0.21 + 0.64 | 0.03 + 0.35 |
+| moves by parts of a pixel | 0.87 + 0.33 | 0.05 + 0.38 | 0.29 + 1.12 | 0.02 + 0.35 |
+| grows | 0.54 + 0.35 | 0.02 + 0.34 | 2.10 + 0.82 | 0.03 + 0.33 |
+| turns | 7.06 + 2.75 | 0.03 + 0.73 | 2.53 + 2.30 | 0.02 + 0.73 |
+
+- **Take an image for something large that turns or grows,** with much text or many paths in it. Its first frame takes longer: 1.2 ms of the GPU for the page and 1.6 ms for the map, and not 0.3 and 0.7 ms.
+- **Draw the picture if it moves by whole pixels,** as a list that scrolls. An image saves less than half a millisecond then, needs memory, and has no LCD text.
+- **Draw the picture if it is small.** A part of 800 × 600 pixels took less than 1 ms in each of these cases, except for text that turns, with 2.4 ms. The picture stays sharp, and an image that grows does not.
+
 ## Pipelines
 
 The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
@@ -48,4 +63,5 @@ A [layer](layers.md) is drawn into a texture, and this one is then drawn like an
 - **Blend modes up to `Screen`, and `Exclusion`,** cost as much as a layer without a mode. **The others** read what is below them, so the GPU has to stop and copy these pixels. Layers beside each other share one stop, and layers on top of each other need one each.
 - **A picture with a blend mode outside of any layer** is drawn into a texture of the size of the target first, and has no LCD text. Put a layer with an opacity of 1 around the part that needs the mode.
 - **A matrix or a color** costs as much as a layer without them. **A blur** costs a few layers more, and a large one not much more than a small one. One that a matrix stretches and turns can take four times as long.
+- **A [mask](layers.md#masks)** costs as much as one more layer. For a list of 1200 × 1600 pixels, this was 0.1 ms of the GPU on an Apple M4 Pro.
 - **A [backdrop](effects.md#frosted-glass)** costs a stop and a blur. Backdrops beside each other share them.

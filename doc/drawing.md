@@ -94,6 +94,8 @@ recorder.Draw(picture, Matrix3x2F64.CreateScale(0.5) * Matrix3x2F64.CreateTransl
 
 So a part that stays the same, such as the content of a list that scrolls, is recorded only once. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture](vulkan.md#textures-of-the-application) in a picture can still change, and what an [`ImageSlot`](images.md#images-that-are-replaced) shows.
 
+A picture that is drawn very often, or a large one that turns or grows, can be [kept as pixels](images.md#a-picture-as-an-image).
+
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn, and the [result of each frame](rendering.md#when-something-is-missing) with this picture says so.
 
 **A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. It keeps its memory, so later frames allocate nothing. A [`RedrawHistory`](redraw.md) finds out what has to be drawn again:

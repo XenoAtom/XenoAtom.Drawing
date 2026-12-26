@@ -182,6 +182,9 @@ public sealed class TextureImage : ImageSource
     internal override Bitmap? FallbackBitmap => Fallback;
 
     /// <inheritdoc />
+    internal override bool CanBeKept => false;
+
+    /// <inheritdoc />
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque && Fallback is not { IsOpaque: false };
 
     /// <inheritdoc />

@@ -115,8 +115,11 @@ public sealed class ImageSlot : ImageSource
         _ => content.ToString(),
     };
 
-    /// <summary>Gets what the slot shows now, for a frame. Nobody asks the content while the slot is locked, because it can be a slot that has this one.</summary>
-    internal SlotState Read()
+    /// <inheritdoc />
+    internal override bool IsSlot => true;
+
+    /// <inheritdoc />
+    internal override SlotState ReadSlot()
     {
         lock (_lock)
         {

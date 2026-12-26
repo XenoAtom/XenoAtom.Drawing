@@ -77,8 +77,41 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         cache.OnUploaded();
         foreach (var index in cache.LiveImages)
         {
-            Update(cache, index);
+            if (cache[index] is { State: null, Page: { } page } && cache.IsFirstUpdate(page))
+            {
+                Update(cache, index);
+            }
         }
+    }
+
+    /// <summary>Gets a texture for the pixels of a picture image, which are drawn next. If it is not a shared one, no recording reads it.</summary>
+    /// <param name="page">The page of the image. Whoever draws the pixels gives it the texture then.</param>
+    /// <returns>The texture, or null if there is no memory for it.</returns>
+    public ImageTexture? GetTarget(ImagePage page)
+    {
+        if (page.IsShared || page.IsDrawnByFrames)
+        {
+            return page.Texture is not null || TryCreateTexture(page) ? page.Texture : null;
+        }
+        var next = GetFreeTexture(page);
+        DisposeFreeTextures(page, next);
+        return next is not null || TryCreateTexture(page, out next) ? next : null;
+    }
+
+    /// <summary>Makes the smaller levels of pictures that were drawn into a texture.</summary>
+    /// <param name="commands">What has drawn them.</param>
+    /// <param name="texture">What <see cref="GetTarget"/> gave.</param>
+    /// <param name="cache">The images.</param>
+    /// <param name="indices">The pictures in the cache. All of them are in this texture.</param>
+    public void AddLevels(CommandBuffer commands, ImageTexture texture, ImageCache cache, ReadOnlySpan<int> indices)
+    {
+        _writer.BeginLevels();
+        foreach (var index in indices)
+        {
+            ref readonly var image = ref cache[index];
+            _writer.AddLevels(image.Size, new(Point32.Zero, image.Size), image.Place, image.Levels);
+        }
+        _writer.DrawLevels(commands, texture);
     }
 
     /// <summary>Says that a recording reads the images of this frame.</summary>
@@ -172,27 +205,8 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         // As long as the pixels are the same, nobody waits for a thread that writes the next ones.
         var isNew = page.Texture?.Revision != bitmap.Revision;
         var next = isNew ? null : page.Texture;
-        if (next is null)
-        {
-            // The one with the newest pixels needs the smallest area.
-            foreach (var texture in page.Textures)
-            {
-                if ((next is null || texture.Revision > next.Revision) && !texture.Readers.HasAny())
-                {
-                    next = texture;
-                }
-            }
-        }
-
-        // Also when a video has stopped, the recordings that needed so many textures are over at some time.
-        for (var i = page.Textures.Count - 1; i >= 0 && page.Textures.Count > MaxTextures; i--)
-        {
-            if (page.Textures[i] != next && !page.Textures[i].Readers.HasAny())
-            {
-                page.Textures[i].Dispose();
-                page.Textures.RemoveAt(i);
-            }
-        }
+        next ??= GetFreeTexture(page);
+        DisposeFreeTextures(page, next);
         if (!isNew)
         {
             return;
@@ -212,6 +226,33 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
         next.Revision = reader.Revision;
         page.Texture = next;
+    }
+
+    // One that no recording needs, or null. The one with the newest pixels needs the smallest area.
+    private static ImageTexture? GetFreeTexture(ImagePage page)
+    {
+        ImageTexture? result = null;
+        foreach (var texture in page.Textures)
+        {
+            if ((result is null || texture.Revision > result.Revision) && !texture.Readers.HasAny())
+            {
+                result = texture;
+            }
+        }
+        return result;
+    }
+
+    // Also when a video has stopped, the recordings that needed so many textures are over at some time.
+    private static void DisposeFreeTextures(ImagePage page, ImageTexture? next)
+    {
+        for (var i = page.Textures.Count - 1; i >= 0 && page.Textures.Count > MaxTextures; i--)
+        {
+            if (page.Textures[i] != next && !page.Textures[i].Readers.HasAny())
+            {
+                page.Textures[i].Dispose();
+                page.Textures.RemoveAt(i);
+            }
+        }
     }
 
     private bool TryCreateTexture(ImagePage page)

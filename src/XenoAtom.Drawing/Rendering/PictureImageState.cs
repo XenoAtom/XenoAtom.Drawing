@@ -1,0 +1,69 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+/// <summary>What the pixels of a <see cref="PictureImage"/> show that a renderer keeps.</summary>
+internal sealed class PictureImageState
+{
+    private PictureComparer? _comparer;
+    private Look _look;
+
+    /// <summary>Gets whether there are pixels, and the last call of <see cref="Update"/> has found no reason to draw them again.</summary>
+    public bool HasPixels { get; private set; }
+
+    /// <summary>Gets what is missing in the pixels, or why there are none.</summary>
+    public RenderResult Result { get; private set; }
+
+    /// <summary>Compares the picture with the pixels, once in each frame that needs them.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="options">The options of the frame.</param>
+    /// <param name="slots">The table of the frame.</param>
+    /// <param name="canBeKept">Whether the pixels are the right ones as long as there is no change. If not, there are none in this frame yet.</param>
+    public void Update(PictureImage image, in RenderOptions options, FrameSlots slots, bool canBeKept)
+    {
+        HasPixels &= canBeKept && _look == GetLook(image, options) && (Result.OmittedBy & RenderLimitKinds.Memory) == 0; // There can be more memory now
+        if (canBeKept && image.Picture.HasLiveImages)
+        {
+            // Also without pixels: from now on, it knows what the ones have that are drawn next.
+            var content = image.Picture.Content;
+            _comparer ??= new();
+            var changes = _comparer.Compare(content, content, image.GetMatrix(image.PixelSize), slots);
+            HasPixels &= changes.Intersect(new Rect32(Point32.Zero, image.PixelSize)).IsEmpty;
+        }
+    }
+
+    /// <summary>Says that the pixels are drawn.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="options">The options of the frame.</param>
+    /// <param name="result">What is missing in them.</param>
+    /// <param name="isReduced">Whether there are fewer than the image has.</param>
+    public void SetDrawn(PictureImage image, in RenderOptions options, RenderResult result, bool isReduced)
+    {
+        _look = GetLook(image, options);
+        (HasPixels, Result) = (true, isReduced ? result with { ReducedBy = result.ReducedBy | RenderLimitKinds.ImageSize } : result);
+    }
+
+    /// <summary>Says that there are no pixels.</summary>
+    /// <param name="reason">Why.</param>
+    public void LeaveOut(RenderLimitKinds reason) => (HasPixels, Result) = (false, new() { OmittedBy = reason });
+
+    /// <summary>Gets the options for the picture, which is a frame of its own.</summary>
+    /// <param name="image">The image, or one of several that are drawn together.</param>
+    /// <param name="options">The options of the frame that shows the image.</param>
+    /// <param name="transform">Moves the picture to pixels.</param>
+    public static RenderOptions GetOptions(PictureImage image, in RenderOptions options, in Matrix3x2F64 transform) => new()
+    {
+        Transform = transform,
+        Background = default(Color),
+        BlendSpace = image.BlendSpace ?? options.BlendSpace,
+        TextWeightCorrection = options.TextWeightCorrection,
+        IsSmallTextFitted = options.IsSmallTextFitted,
+    };
+
+    private static Look GetLook(PictureImage image, in RenderOptions options) => new(image.BlendSpace ?? options.BlendSpace, options.TextWeightCorrection, options.IsSmallTextFitted);
+
+    // All options that change the pixels.
+    private readonly record struct Look(BlendSpace BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted);
+}

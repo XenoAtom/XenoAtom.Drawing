@@ -129,7 +129,7 @@ The texture is 2D and has `TextureUsage.Sampled` and one sample per pixel. Its f
 
 ## Recordings
 
-`Render` records the picture and does not submit it. Only the tiles and the images that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
+`Render` records the picture and does not submit it. Only what it prepares goes to the GPU at once, with commands of its own: tiles, images, and the pixels of each [`PictureImage`](images.md#a-picture-as-an-image). One that shows a texture of the application is drawn by your commands, so it has the pixels that the texture has then. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
 
 One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport, the scissor and the render area of all its pixels, but other pipelines and resources.
 
@@ -204,5 +204,6 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | Blend modes and backdrops on top of each other | 256. The ones beside each other count as one | `Blending` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
 | Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp | `ImageSize` |
+| Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |
 
 If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The same is true for small glyphs that are new in a frame, if their outlines have too many edges together. The kind is `Memory`.

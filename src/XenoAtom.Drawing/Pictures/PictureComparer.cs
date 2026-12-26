@@ -51,18 +51,22 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Whether there is a picture or a layer with such images in it that was not compared.
     private bool _hasUnreadImages;
 
+    private readonly FrameSlots _ownSlots = new();
+
+    public PictureComparer() => Slots = _ownSlots;
+
     /// <summary>Gets what the slots showed when they were compared the last time.</summary>
-    public FrameSlots Slots { get; } = new();
+    public FrameSlots Slots { get; private set; }
 
     /// <summary>Compares two pictures.</summary>
     /// <param name="before">What was drawn.</param>
     /// <param name="after">What will be drawn. Its live images are compared with the pixels that they had when this was called the last time.</param>
     /// <param name="matrix">Moves both to pixels.</param>
+    /// <param name="slots">The table of the frame, if this is a part of one that has it already. Otherwise, the slots are read again.</param>
     /// <returns>An area with all pixels that can differ.</returns>
-    public PixelArea Compare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix)
+    public PixelArea Compare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix, FrameSlots? slots = null)
     {
-        BeginImages();
-        (_area, _way, _visitsLeft, _hasUnreadImages) = (PixelArea.Empty, 0, MaxVisits, false);
+        Begin(slots);
         var visible = new Rect32(0, 0, 1 << 30, 1 << 30);
         var isKnown = TryCompare(before, after, matrix, visible, 0) && TryAddBackdrops(after, matrix, visible, 0);
         if (!isKnown || _hasUnreadImages)
@@ -77,18 +81,20 @@ internal sealed class PictureComparer : ILiveImageVisitor
     /// <param name="content">What will be drawn.</param>
     public void Read(in PictureContent content)
     {
-        BeginImages();
+        Begin(null);
         _finder.Find(content, this);
         EndImages();
     }
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => GetChanges(image);
 
-    private void BeginImages()
+    private void Begin(FrameSlots? slots)
     {
+        (_area, _way, _visitsLeft, _hasUnreadImages) = (PixelArea.Empty, 0, MaxVisits, false);
         (_lastImages, _images) = (_images, _lastImages);
         _images.Clear();
-        Slots.Clear();
+        _ownSlots.Clear();
+        Slots = slots ?? _ownSlots;
     }
 
     // Both tables grow in the same frame.
@@ -509,9 +515,13 @@ internal sealed class PictureComparer : ILiveImageVisitor
         if (!exists)
         {
             _lastImages.TryGetValue(image.Id, out live);
-            if (image is ImageSlot slot)
+            if (image.IsSlot)
             {
-                return GetChanges(slot, live); // Its content comes into the table too, and then the reference is not valid any more
+                return GetChangesOfSlot(image, live); // Its content comes into the table too, and then the reference is not valid any more
+            }
+            if (image is PictureImage picture)
+            {
+                return GetChanges(picture, live); // The same is true for the images in it
             }
             live.Changes = image.GetChangesSince(ref live.Revision);
         }
@@ -520,7 +530,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     // The pixels of a slot that changed: another content, another valid area, or other pixels in its content.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private Rect32 GetChanges(ImageSlot slot, LiveImage last)
+    private Rect32 GetChangesOfSlot(ImageSource slot, LiveImage last)
     {
         var all = new Rect32(Point32.Zero, slot.Size);
         var shown = Slots.Get(slot);
@@ -565,8 +575,49 @@ internal sealed class PictureComparer : ILiveImageVisitor
         return changes;
     }
 
+    // The pixels of a picture image that changed: where something in its picture did.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Rect32 GetChanges(PictureImage image, LiveImage last)
+    {
+        var all = new Rect32(Point32.Zero, image.Size);
+        var scale = GetScale(image.Size, image);
+        _images[image.Id] = new() { Revision = 1, Changes = all, LargestScale = scale };
+        if (Slots.GetInfo(image).IsCyclic || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return all; // As a slot
+        }
+
+        var changes = Rect32.Empty;
+        if (image.Picture.HasLiveImages)
+        {
+            // In the pixels with which it is drawn, because one of them can cover several of the image
+            var (size, pixels) = (image.Size, image.PixelSize);
+            var content = image.Picture.Content;
+            var (matrix, area, way) = (image.GetMatrix(pixels), _area, _way);
+            var visible = new Rect32(Point32.Zero, pixels);
+            (_area, _way) = (PixelArea.Empty, 0);
+            changes = TryCompare(content, content, matrix, visible, 0) && TryAddBackdrops(content, matrix, visible, 0) ? GetBounds(_area.Intersect(visible)) : visible;
+            (_area, _way) = (area, way);
+            var (scaleX, scaleY) = (size.Width / (double)pixels.Width, size.Height / (double)pixels.Height);
+            changes = Rect32.Intersect(all, new RectF64(changes.Left * scaleX, changes.Top * scaleY, changes.Right * scaleX, changes.Bottom * scaleY).RoundOut());
+        }
+        changes = last.Revision > 0 ? changes : all;
+        _images[image.Id] = new() { Revision = 1, Changes = changes, LargestScale = scale };
+        return changes;
+    }
+
+    private static Rect32 GetBounds(in PixelArea area)
+    {
+        var bounds = Rect32.Empty;
+        for (var i = 0; i < area.Count; i++)
+        {
+            bounds = Rect32.Union(bounds, area[i]);
+        }
+        return bounds;
+    }
+
     // The pixels of a slot that show some of its content. A slot can have more pixels than an area of the target, so nothing is rounded with its limits.
-    private static Rect32 GetPixels(ImageSlot slot, in SlotContent shown, Rect32 area)
+    private static Rect32 GetPixels(ImageSource slot, in SlotContent shown, Rect32 area)
     {
         if (shown.State.Content is not { } content || area.IsEmpty)
         {
@@ -588,7 +639,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var result = (X: 1.0, Y: 1.0);
         if (image is not null)
         {
-            Add(image.Size);
+            Add(image is PictureImage picture ? picture.PixelSize : image.Size);
             Add(image.FallbackBitmap?.Size ?? image.Size);
         }
         return result;
@@ -644,7 +695,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         // a size that is not a power of two. A filter mixes two of them on each side of a place, and rounds to whole ones: see Reach.
         var scale = Math.Max(1, Math.Sqrt(inverse.M11 * inverse.M11 + inverse.M12 * inverse.M12 + inverse.M21 * inverse.M21 + inverse.M22 * inverse.M22));
         scale = Reach * Math.Max(scale, Math.Max(image.Size.Width, image.Size.Height) / MaxTextureSize);
-        var (reachX, reachY) = image is ImageSlot ? (scale * _images[image.Id].LargestScale.X, scale * _images[image.Id].LargestScale.Y) : (scale, scale);
+        var (reachX, reachY) = image.IsSlot || image is PictureImage ? (scale * _images[image.Id].LargestScale.X, scale * _images[image.Id].LargestScale.Y) : (scale, scale);
 
         // The border of an image goes on outside of it.
         var (left, top, right, bottom) = (changes.Left - reachX, changes.Top - reachY, changes.Right + reachX, changes.Bottom + reachY);
@@ -686,7 +737,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         public Rect32 ValidArea;
         public Rect32 Visible;
 
-        // Of a slot, see GetScale: now, and the larger one of now and before
+        // Of a slot, see GetScale: now, and the larger one of now and before. A picture image has only the second one, which never changes.
         public (double X, double Y) Scale;
         public (double X, double Y) LargestScale;
     }
