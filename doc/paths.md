@@ -67,7 +67,8 @@ struct LineCounter : ILineSink
 ## Strokes
 
 - The width is in the space of the path. A matrix that scales the path makes its line wider too, and an uneven scale makes it wider in one direction only. A width of 0, a negative one, an infinite one and `NaN` draw nothing. There is no width that means "one pixel".
-- A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG.
+- What you do not set has its default, so `new Stroke(2)` and `new Stroke { Width = 2 }` are equal.
+- A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG. The default is 4.
 - `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps, and a square with square caps. A gap of `double.MaxValue` never ends. The line is solid if a length is negative, if all are 0, or if a number is not finite.
 - Where a curve turns back on the spot, at a cusp, the stroke is round with any join.
 - A line shorter than 1/512 of the tolerance has no direction: it makes no corner. So a contour whose end misses its start by a rounding error has no spike there.

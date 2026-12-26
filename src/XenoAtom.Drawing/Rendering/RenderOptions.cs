@@ -11,7 +11,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
 {
     private readonly bool _hasTransform;
     private readonly Matrix3x2F64 _transform;
-    private readonly double _missingTextWeight;
+    private readonly double? _textWeightCorrection;
     private readonly bool _isSmallTextExact;
 
     /// <summary>Gets the options without a change.</summary>
@@ -86,14 +86,14 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <exception cref="ArgumentOutOfRangeException">The value is not from 0 to 1.</exception>
     public double TextWeightCorrection
     {
-        get => 1 - _missingTextWeight;
+        get => _textWeightCorrection ?? 1;
         init
         {
             if (!(value is >= 0 and <= 1))
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "The correction must be from 0 to 1.");
             }
-            _missingTextWeight = 1 - value;
+            _textWeightCorrection = value;
         }
     }
 
@@ -149,7 +149,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(Background);
         hash.Add(Area);
         hash.Add((int)BlendSpace);
-        hash.Add(_missingTextWeight);
+        hash.Add(TextWeightCorrection);
         hash.Add(_isSmallTextExact);
         hash.Add((int)SubpixelOrder);
         hash.Add(IsPrecise);
@@ -176,6 +176,6 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
 
     // Compares all but the transform and the area.
     private bool HasSameColors(in RenderOptions other)
-        => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
+        => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && TextWeightCorrection.Equals(other.TextWeightCorrection)
            && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
 }

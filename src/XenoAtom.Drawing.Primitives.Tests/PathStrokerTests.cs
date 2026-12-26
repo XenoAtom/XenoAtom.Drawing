@@ -420,6 +420,16 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void MiterLimit_HasTheSameDefaultInEachStroke()
+    {
+        Assert.AreEqual(4, default(Stroke).MiterLimit);
+        Assert.AreEqual(4, new Stroke(1).MiterLimit);
+        Assert.AreEqual(new Stroke(1), new Stroke { Width = 1 });
+        Assert.AreEqual(new Stroke(1).GetHashCode(), new Stroke(1) { MiterLimit = 4 }.GetHashCode());
+        Assert.AreNotEqual(new Stroke(1), new Stroke(1) { MiterLimit = 0 });
+    }
+
+    [TestMethod]
     public void HugeAndTinyInputs_StayWithinTheLimits()
     {
         // Every combination of extreme numbers ends, and gives finite points. The recorder checks that.
