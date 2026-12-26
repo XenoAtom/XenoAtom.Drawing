@@ -351,6 +351,15 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Range_IsNormalized()
+    {
+        Assert.AreEqual(new TextRange(2, 5), new TextRange(5, 2).Normalize());
+        Assert.AreEqual(new TextRange(2, 5), new TextRange(2, 5).Normalize());
+        Assert.AreEqual(new TextRange(3, 3), new TextRange(3, 3).Normalize());
+        Assert.IsTrue(new TextRange(5, 2).Normalize().Contains(2));
+    }
+
+    [TestMethod]
     public void Styles_HaveOneCaretBetweenThem()
     {
         // Both sides of a place come from other sums, whose rounding grows with the length of the runs.
