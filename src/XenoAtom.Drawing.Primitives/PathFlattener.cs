@@ -19,7 +19,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Three things end the promise. The points are rounded, which matters when a coordinate is more than about 10¹³ times the tolerance. A
-/// curve gets at most <see cref="MaxLinesPerCurve"/> lines, which are enough for one with a size of a billion times the tolerance. And one
+/// curve gets at most 65,536 lines, which are enough for one with a size of a billion times the tolerance. And one
 /// whose bend is too large to compute becomes a single line.
 /// </para>
 /// <para>
@@ -34,8 +34,8 @@ public static class PathFlattener
     /// </summary>
     public const double DefaultTolerance = 0.1;
 
-    /// <summary>The largest number of lines that a curve becomes.</summary>
-    public const int MaxLinesPerCurve = 1 << 16;
+    // The docs of this class say the number.
+    internal const int MaxLinesPerCurve = 1 << 16;
 
     // Enough for the lines of most contours, so that a sink gets them in one call.
     private const int BufferLength = CurveFlattener.MaxLineCount * 2;
@@ -64,7 +64,7 @@ public static class PathFlattener
     /// </param>
     /// <param name="view">
     /// The part that somebody sees, after the matrix. A piece of a curve that is completely above, below, at the left or at the right of it
-    /// can become one line. The view moves no point, unless a curve needs more lines than <see cref="MaxLinesPerCurve"/>.
+    /// can become one line. The view moves no point, unless a curve needs more than 65,536 lines.
     /// </param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
