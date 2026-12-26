@@ -34,7 +34,9 @@ Nobody uses the packages yet, so a change costs nothing today. This plan has onl
   - It has properties and no positional constructor, so members and kinds can come.
   - What a recorder leaves out is in the picture: also after `Finish`, in a picture in a picture, in open layers, and in a picture that is otherwise empty. `Clear` resets it. In a layer that nobody can see, nothing is missing.
   - A failure that a second try in the same frame repairs is not in the result. Nothing that is incomplete stays in a cache as complete.
-  - After a frame without memory, the caller has to call `RedrawHistory.Invalidate`, because the picture has not changed.
+  - `RedrawHistory.EndFrame(RenderResult)` draws again what was missing. The history cannot see it in the pictures: other shapes can leave their place, or the memory is there again, and nothing changes where something is missing. With the docs alone, a caller would need one rule for `Memory` and another one for all other limits.
+  - Too many edges of paths in a frame are the same in the next frame, so they are `Shapes`. The edges of images of small glyphs are only needed once, so a lack of them is `Memory`.
+  - A clip that has no place, or too many lines, hides all that is in it, also a `ClipOut`: nobody knows what it would have hidden.
 - **The stops of a gradient give a color $f(t)$ for each finite $t$**: before the first stop and after the last one, it is the color of this stop. `Pad` shows $f(t)$, also outside of 0 to 1. `Repeat` and `Reflect` repeat what $f$ has between 0 and 1, as today, so a stop outside only counts through the mix. The period stays the one of the geometry.
   - `GlyphPainter` moves the ends of a gradient to its first and last stop. This is right for color fonts only, because their format says so. `repeating-linear-gradient` of CSS needs the same, and the docs say how an engine does it.
   - A radial gradient takes $f$ at the smallest valid $t$, in the interpolation of the gradient. It gets no extra stop that is mixed in linear light.
@@ -68,6 +70,6 @@ Nobody uses the packages yet, so a change costs nothing today. This plan has onl
 - [x] `FontOptions`, the angle of `FontStyle`, the size 0. `FontMetrics` is documented as numbers for the layout, and never as the box of the ink. The tests of the angle: a font with only negative angles, 0, both sides of 11 degrees, and that `WithSize`, `WithPalette` and the fallback keep it.
 - [x] A field with a reference in `LayerOptions` and `RenderOptions`, with a test that code of a caller for the later versions already compiles today.
 - [x] What the docs promise is read once more: a `Bitmap` can get other primaries than sRGB, a target can get other colors, new kinds of things can appear in a picture, and caches know an object by its reference. Also: a color profile that is refused today can be read later, an image that is reduced today because it is too large can be sharp later, shaping can change with the version of HarfBuzz and of Unicode, and a `RenderResult` can have new kinds of limits.
-- [ ] The review of the API and the docs for these types.
+- [x] The review of the API and the docs for these types. It found ten points, which are corrected. One detail stays on purpose: while a stroke with too many dashes is kept, each frame looks for it among all kept shapes. Without such a stroke, no frame does.
 
 The two renderers must need no more instructions in the five scenes of the benchmarks.
