@@ -228,6 +228,30 @@ public sealed class TextLayout
         return Locate(position).Line;
     }
 
+    /// <summary>Gets the next place to the left on the screen, as the left arrow key moves a caret.</summary>
+    /// <remarks>
+    /// <para>
+    /// A step goes over one visible character, and the caret stays beside it. Where the text changes its direction, the index can jump, and in a text
+    /// from right to left it grows. <see cref="GetCharacter"/> gives the step in the order of the text.
+    /// </para>
+    /// <para>
+    /// At the side of a line, the step goes on to another one: from the end of a line to the start of the next, and from the start to the end of the line
+    /// before. The left side is the start, unless <see cref="TextLine.IsRightToLeft"/> is <see langword="true"/>. Where a text wraps, the end of a line
+    /// and the start of the next can be the same place in the text. Then the step takes the start of the next line.
+    /// </para>
+    /// </remarks>
+    /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
+    /// <returns>The next place, or <paramref name="position"/> without a change if there is none in the layout.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The index is not in the text or at its end.</exception>
+    public TextPosition GetPositionLeftOf(TextPosition position) => Step(position, toRight: false);
+
+    /// <summary>Gets the next place to the right on the screen, as the right arrow key moves a caret.</summary>
+    /// <inheritdoc cref="GetPositionLeftOf(TextPosition)" path="/remarks" />
+    /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
+    /// <returns>The next place, or <paramref name="position"/> without a change if there is none in the layout.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The index is not in the text or at its end.</exception>
+    public TextPosition GetPositionRightOf(TextPosition position) => Step(position, toRight: true);
+
     /// <summary>Gets the area of a selected text. An empty range selects nothing, even inside a character.</summary>
     /// <param name="range">The text. Its end can be before its start. A character that is in it in part counts as a whole.</param>
     /// <returns>
@@ -389,34 +413,166 @@ public sealed class TextLayout
         }
     }
 
+    /// <summary>Finds the next place on the screen.</summary>
+    private TextPosition Step(TextPosition position, bool toRight)
+    {
+        ThrowIfOutside(position.Index, nameof(position));
+        var (line, run, index) = Find(position);
+        if (TryCross(line, ref run, ref index, toRight))
+        {
+            return GetPlaceAfterStep(line, run, index, toRight);
+        }
+
+        if (toRight != LineArray[line].IsRightToLeft)
+        {
+            return line + 1 < LineArray.Length ? GetSide(line + 1, isEnd: false) : position;
+        }
+        if (line == 0)
+        {
+            return position;
+        }
+        line--;
+        var side = GetSide(line, isEnd: true);
+        if (!EndsWhereNextLineStarts(line))
+        {
+            // At the end of a paragraph, what somebody writes comes last, whatever the direction of its last word is.
+            var end = new TextPosition(LineArray[line].ShownEnd);
+            return IsSamePlace(end, side) ? end : side;
+        }
+        // The caret was at this place of the text already, so it goes over the last character too.
+        (_, run, index) = Find(side);
+        return TryCross(line, ref run, ref index, toRight) ? GetPlaceAfterStep(line, run, index, toRight) : GetSide(line, isEnd: false);
+    }
+
+    /// <summary>Goes over one character of a line, and over all without a width before it.</summary>
+    /// <param name="line">The line.</param>
+    /// <param name="run">The run with the place, or -1 if the line has none. It changes if there is such a character.</param>
+    /// <param name="index">The place in the text of the run. It changes if there is such a character.</param>
+    /// <param name="toRight">Whether to go to the right.</param>
+    private bool TryCross(int line, ref int run, ref int index, bool toRight)
+    {
+        if (run < 0)
+        {
+            return false;
+        }
+
+        var last = toRight ? LineArray[line].FirstRun + LineArray[line].RunCount - 1 : LineArray[line].FirstRun;
+        var (nextRun, place) = (run, index);
+        while (true)
+        {
+            var range = RunArray[nextRun].Range;
+            var isForward = toRight != RunArray[nextRun].IsRightToLeft;
+            if (place == (isForward ? range.End : range.Start))
+            {
+                if (nextRun == last)
+                {
+                    return false;
+                }
+                nextRun += toRight ? 1 : -1;
+                range = RunArray[nextRun].Range;
+                place = toRight == RunArray[nextRun].IsRightToLeft ? range.End : range.Start;
+                continue;
+            }
+
+            var start = isForward ? place : Math.Max(GetClusterStart(place - 1), range.Start);
+            var end = isForward ? Math.Min(GetClusterEnd(place), range.End) : place;
+            place = isForward ? end : start;
+            if (Sum(start, end) != 0)
+            {
+                (run, index) = (nextRun, place);
+                return true;
+            }
+        }
+    }
+
+    /// <summary>Gets the place beside the character that a step went over, or the one at the side of the line if it was the last character.</summary>
+    private TextPosition GetPlaceAfterStep(int line, int run, int index, bool toRight)
+    {
+        var position = new TextPosition(index) { IsAfterPrevious = toRight != RunArray[run].IsRightToLeft };
+        if (TryCross(line, ref run, ref index, toRight))
+        {
+            return Normalize(position);
+        }
+        var isEnd = toRight != LineArray[line].IsRightToLeft;
+        return isEnd && EndsWhereNextLineStarts(line) ? GetSide(line + 1, isEnd: false) : GetSide(line, isEnd);
+    }
+
+    /// <summary>Gets the place at one side of a line, beside the character that is there.</summary>
+    private TextPosition GetSide(int line, bool isEnd)
+    {
+        var (run, index) = FindSide(LineArray[line], isEnd);
+        return run < 0 ? new TextPosition(index) : Normalize(new TextPosition(index) { IsAfterPrevious = index == RunArray[run].Range.End });
+    }
+
+    /// <summary>Tests whether a line wraps so that its end and the start of the next line are the same place in the text.</summary>
+    private bool EndsWhereNextLineStarts(int line)
+    {
+        if (line + 1 == LineArray.Length)
+        {
+            return false;
+        }
+        var start = new TextPosition(LineArray[line + 1].Range.Start);
+        return IsSamePlace(GetSide(line, isEnd: true), start with { IsAfterPrevious = true }) && IsSamePlace(GetSide(line + 1, isEnd: false), start);
+    }
+
     /// <summary>Finds the line and the horizontal place of a caret.</summary>
     private (int Line, double X) Locate(TextPosition position)
+    {
+        var (lineIndex, runIndex, index) = Find(position);
+        if (runIndex < 0)
+        {
+            ref readonly var line = ref LineArray[lineIndex];
+            return (lineIndex, line.IsRightToLeft ? line.Left + line.Width : line.Left);
+        }
+        ref readonly var run = ref RunArray[runIndex];
+        var offset = Sum(run.Range.Start, index);
+        return (lineIndex, run.IsRightToLeft ? run.Left + run.Width - offset : run.Left + offset);
+    }
+
+    /// <summary>Finds the line of a caret, the run that it stands at, and its place in the text of this run.</summary>
+    /// <returns>The run is -1 if the line is empty, or shows nothing but an ellipsis.</returns>
+    private (int Line, int Run, int Index) Find(TextPosition position)
     {
         var index = GetClusterStart(position.Index);
         var isAfterPrevious = position.IsAfterPrevious && index > 0 && !IsLineBreak(Text[index - 1]);
         var lineIndex = FindLine(isAfterPrevious ? index - 1 : index);
         ref readonly var line = ref LineArray[lineIndex];
-        var runs = RunArray.AsSpan(line.FirstRun, line.RunCount);
         if (index > line.ShownEnd || (index == line.ShownEnd && !isAfterPrevious))
         {
-            if (!HasAddedRun(runs))
+            if (!HasAddedRun(RunArray.AsSpan(line.FirstRun, line.RunCount)))
             {
                 // The end of the line is where its paragraph ends.
-                return (lineIndex, runs.IsEmpty ? line.Left : line.IsRightToLeft ? runs[0].Left : runs[^1].Left + runs[^1].Width);
+                var (run, side) = FindSide(line, isEnd: true);
+                return (lineIndex, run, side);
             }
             (index, isAfterPrevious) = (line.ShownEnd, true); // Hidden text is before the ellipsis or the hyphen.
         }
 
         var unit = isAfterPrevious ? index - 1 : index;
-        foreach (ref readonly var run in runs)
+        for (var i = line.FirstRun; i < line.FirstRun + line.RunCount; i++)
         {
-            if (unit >= run.Range.Start && unit < run.Range.End)
+            if (unit >= RunArray[i].Range.Start && unit < RunArray[i].Range.End)
             {
-                var offset = Sum(run.Range.Start, index);
-                return (lineIndex, run.IsRightToLeft ? run.Left + run.Width - offset : run.Left + offset);
+                return (lineIndex, i, index);
             }
         }
-        return (lineIndex, line.IsRightToLeft ? line.Left + line.Width : line.Left); // The line shows nothing but an ellipsis.
+        return (lineIndex, -1, line.Range.Start);
+    }
+
+    /// <summary>Finds the run at one side of a line, and the place in its text that is at this side.</summary>
+    /// <returns>The run is -1 if the line is empty, or shows nothing but an ellipsis.</returns>
+    private (int Run, int Index) FindSide(in TextLine line, bool isEnd)
+    {
+        var isRight = isEnd != line.IsRightToLeft;
+        for (var i = 0; i < line.RunCount; i++)
+        {
+            var run = line.FirstRun + (isRight ? line.RunCount - 1 - i : i);
+            if (!RunArray[run].IsAdded)
+            {
+                return (run, isRight == RunArray[run].IsRightToLeft ? RunArray[run].Range.Start : RunArray[run].Range.End);
+            }
+        }
+        return (-1, line.Range.Start);
     }
 
     private static bool HasAddedRun(ReadOnlySpan<TextRun> runs)
@@ -435,9 +591,15 @@ public sealed class TextLayout
     private TextPosition Normalize(TextPosition position)
     {
         var other = new TextPosition(position.Index);
+        return IsSamePlace(position, other) ? other : position;
+    }
+
+    /// <summary>Tests whether a caret stands at the same place on the screen for two places in the text.</summary>
+    private bool IsSamePlace(TextPosition position, TextPosition other)
+    {
         var (line, x) = Locate(position);
         var (otherLine, otherX) = Locate(other);
-        return line == otherLine && Math.Abs(x - otherX) <= GetRounding(LineArray[line]) ? other : position;
+        return line == otherLine && Math.Abs(x - otherX) <= GetRounding(LineArray[line]);
     }
 
     /// <summary>

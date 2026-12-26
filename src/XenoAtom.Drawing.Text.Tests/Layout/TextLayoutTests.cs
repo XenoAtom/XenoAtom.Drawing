@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Tests.Shaping;
@@ -9,6 +10,7 @@ public sealed class TextLayoutTests
 {
     private const double Tolerance = 1e-9;
     private const string Shalom = "\u05E9\u05DC\u05D5\u05DD";
+    private const string Salam = "\u0633\u0644\u0627\u0645";
 
     private static readonly FontCollection s_fonts = FontCollection.FromFaces([.. TestFonts.All.Select(ShapingCase.GetFace)]);
     private static readonly TextStyle s_latin = new(new Font(ShapingCase.GetFace(TestFonts.NotoSans), 16));
@@ -500,6 +502,126 @@ public sealed class TextLayoutTests
         var left = layout.GetCaret(before).Left;
         Assert.AreEqual(before, layout.HitTest(new PointF64(left - 0.1, 1)).Position);
         Assert.AreEqual(2, layout.GetSelection(new TextRange(2, 5)).Length);
+    }
+
+    [TestMethod]
+    [DataRow("abc", "1 2 3")]
+    [DataRow("a\u0301b \U0001F468\u200D\U0001F469\u200D\U0001F467c", "2 3 4 12 13", DisplayName = "Characters with several units")]
+    [DataRow("office", "1 2 3 4 5 6", DisplayName = "Letters in one glyph")]
+    [DataRow("a\u200E\u200Bb\u200F", "1 4", DisplayName = "Characters without a width")]
+    [DataRow("a\tb", "1 2 3")]
+    [DataRow("abc" + Shalom, "1 2 3< 6 5 4 3", DisplayName = "abc SHALOM")]
+    [DataRow("abc" + Shalom + "de", "1 2 3< 6 5 4 3 8 9", DisplayName = "abc SHALOM de")]
+    [DataRow("a" + Salam + "12b", "1< 6 7< 4 3 2 1 8", DisplayName = "a SALAM 12 b")]
+    public void StepsToTheRight_GoOverEachVisibleCharacter(string text, string expected)
+    {
+        var layout = Build(text, s_latin, new TextLayoutOptions { Direction = TextDirection.LeftToRight });
+        Assert.AreEqual(expected, GetSteps(layout, default, toRight: true));
+    }
+
+    [TestMethod]
+    [DataRow(Shalom, "1 2 3 4", DisplayName = "SHALOM")]
+    [DataRow(Shalom + " 12 " + Shalom, "1 2 3 4 5< 6 5 8 9 10 11 12", DisplayName = "SHALOM 12 SHALOM")]
+    [DataRow(Shalom + " abc", "1 2 3 4 5< 7 6 5", DisplayName = "SHALOM abc")]
+    public void StepsToTheLeft_GoOnInATextFromRightToLeft(string text, string expected)
+    {
+        var layout = Build(text, s_latin);
+        Assert.IsTrue(layout.Lines[0].IsRightToLeft);
+        Assert.AreEqual(expected, GetSteps(layout, default, toRight: false));
+    }
+
+    [TestMethod]
+    public void Steps_GoOnAtTheSideOfALine()
+    {
+        // The end of the first line and the start of the second are one place in the text.
+        var layout = Build("abc def", s_latin, new TextLayoutOptions { MaxWidth = Build("abc d", s_latin).Width });
+        AssertTexts(["abc ", "def"], GetLines(layout));
+        Assert.AreEqual("1 2 3 4 5 6 7", GetSteps(layout, default, toRight: true));
+        Assert.AreEqual("6 5 4 3 2 1 0", GetSteps(layout, new TextPosition(7), toRight: false));
+        Assert.AreEqual(new TextPosition(4), layout.GetPositionRightOf(new TextPosition(4) { IsAfterPrevious = true }), "From the end of the first line");
+        Assert.AreEqual(new TextPosition(3), layout.GetPositionLeftOf(new TextPosition(4) { IsAfterPrevious = true }));
+
+        layout = Build("co\u00ADop", s_latin, new TextLayoutOptions { MaxWidth = Build("co\u2010", s_latin).Width });
+        AssertTexts(["co\u00AD", "op"], GetLines(layout));
+        Assert.AreEqual("1 3 4 5", GetSteps(layout, default, toRight: true));
+        Assert.AreEqual("4 3 1 0", GetSteps(layout, new TextPosition(5), toRight: false));
+
+        layout = Build($"{Shalom} {Shalom}", s_latin, new TextLayoutOptions { MaxWidth = Build(Shalom, s_latin).Width });
+        Assert.AreEqual(2, layout.Lines.Length);
+        Assert.AreEqual("1 2 3 4 5 6 7 8 9", GetSteps(layout, default, toRight: false));
+        Assert.AreEqual("8 7 6 5 4 3 2 1 0", GetSteps(layout, new TextPosition(9), toRight: true));
+
+        // The second line starts with the last letter of its Hebrew word on the left, which is another place in the text.
+        layout = Build($"abc {Shalom} d", s_latin, new TextLayoutOptions { MaxWidth = Build("abc ", s_latin).Width, Wrapping = TextWrapping.WrapWholeWords });
+        AssertTexts(["abc ", Shalom + " ", "d"], GetLines(layout));
+        Assert.AreEqual("1 2 3 4< 8< 7 6 5 4 9 10", GetSteps(layout, default, toRight: true));
+    }
+
+    [TestMethod]
+    public void Steps_GoOnInTheNextParagraph()
+    {
+        var layout = Build("ab\n\r\nc\n", s_latin);
+        Assert.AreEqual("1 2 3 5 6 7", GetSteps(layout, default, toRight: true));
+        Assert.AreEqual("6 5 3 2 1 0", GetSteps(layout, new TextPosition(7), toRight: false));
+
+        // In a paragraph from right to left, the right side is the start.
+        layout = Build($"ab\n{Shalom}", s_latin);
+        Assert.AreEqual(new TextPosition(3), layout.GetPositionRightOf(new TextPosition(2)));
+        Assert.AreEqual(new TextPosition(2), layout.GetPositionRightOf(new TextPosition(3)));
+        Assert.AreEqual("4 5 6 7", GetSteps(layout, new TextPosition(3), toRight: false));
+
+        // The end of a paragraph is where a text goes on, not beside the first letter of its last word.
+        layout = Build($"ab{Shalom}\nc", s_latin);
+        Assert.AreEqual(new TextPosition(6), layout.GetPositionLeftOf(new TextPosition(7)));
+    }
+
+    [TestMethod]
+    [DataRow(TextDirection.LeftToRight)]
+    [DataRow(TextDirection.RightToLeft)]
+    public void Steps_StayWhereNothingComes(TextDirection direction)
+    {
+        var options = new TextLayoutOptions { Direction = direction };
+        foreach (var text in new[] { "", "\u200E" })
+        {
+            var layout = Build(text, s_latin, options);
+            foreach (var position in new[] { default, new TextPosition(text.Length), new TextPosition(text.Length) { IsAfterPrevious = true } })
+            {
+                Assert.AreEqual(position, layout.GetPositionLeftOf(position));
+                Assert.AreEqual(position, layout.GetPositionRightOf(position));
+            }
+        }
+
+        // An ellipsis hides the rest of the text.
+        var cut = Build("abc def", s_latin, options with { MaxLines = 1, MaxWidth = Build("abc...", s_latin).Width + 1e-6, Ellipsis = "..." });
+        Assert.IsTrue(cut.IsTruncated);
+        Assert.AreEqual("1 2 3", GetSteps(cut, default, toRight: true));
+        foreach (var index in new[] { 3, 5, 7 })
+        {
+            Assert.AreEqual(new TextPosition(index), cut.GetPositionRightOf(new TextPosition(index)));
+            Assert.AreEqual(new TextPosition(2), cut.GetPositionLeftOf(new TextPosition(index)));
+        }
+        cut = Build("abc def", s_latin, options with { MaxLines = 1, MaxWidth = 0, Ellipsis = "..." });
+        Assert.AreEqual(default, cut.GetPositionRightOf(default));
+        Assert.AreEqual(default, cut.GetPositionLeftOf(default));
+    }
+
+    [TestMethod]
+    public void Steps_AllocateNothing()
+    {
+        var layout = Build($"abc {Shalom} 12 def\n{Shalom} abc", s_latin, new TextLayoutOptions { MaxWidth = 60 });
+        Walk();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Walk();
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Walk()
+        {
+            for (var i = 0; i <= layout.Text.Length; i++)
+            {
+                layout.GetPositionLeftOf(new TextPosition(i));
+                layout.GetPositionRightOf(new TextPosition(i));
+            }
+        }
     }
 
     [TestMethod]
@@ -1091,6 +1213,8 @@ public sealed class TextLayoutTests
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetLineIndex(new TextPosition(index)));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetPositionLeftOf(new TextPosition(index)));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetPositionRightOf(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(index, 0)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index), new RectF64[1]));
@@ -1115,6 +1239,23 @@ public sealed class TextLayoutTests
     {
         using var builder = new TextLayoutBuilder(s_fonts);
         return builder.Append(text, style).Build(options ?? TextLayoutOptions.Default);
+    }
+
+    /// <summary>Goes on until nothing comes any more. A place beside the character before it has a &lt;.</summary>
+    private static string GetSteps(TextLayout layout, TextPosition position, bool toRight)
+    {
+        var steps = new List<string>();
+        while (steps.Count < 100)
+        {
+            var next = toRight ? layout.GetPositionRightOf(position) : layout.GetPositionLeftOf(position);
+            if (next == position)
+            {
+                break;
+            }
+            steps.Add(next.Index.ToString(CultureInfo.InvariantCulture) + (next.IsAfterPrevious ? "<" : ""));
+            position = next;
+        }
+        return string.Join(' ', steps);
     }
 
     private static string[] GetLines(TextLayout layout) => [.. layout.Lines.ToArray().Select(line => layout.Text[line.Range.Start..line.Range.End])];

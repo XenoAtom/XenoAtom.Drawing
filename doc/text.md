@@ -166,6 +166,24 @@ using (recorder.Clip(field))
 - **Without an allocation:** `int count = layout.GetSelection(word, parts)` writes the rectangles into a `Span<RectF64>`. If `count` is larger than the length of the span, call it again with a longer one.
 - **A caret that blinks changes few pixels.** [Draw only these](redraw.md).
 
+### Keys that move the caret
+
+The left and right arrow keys move the caret on the screen, whatever the direction of the text is:
+
+```csharp
+TextPosition caret = layout.HitTest(mouse).Position;
+
+// The right arrow key. GetPositionLeftOf is for the left one
+TextPosition next = layout.GetPositionRightOf(caret);
+bool isAtSide = next == caret; // Nothing comes to the right in this layout
+caret = next;
+```
+
+- **A step goes over one visible character.** In Arabic and Hebrew, a step to the left goes forward in the text. Where the direction changes, the index jumps.
+- **At the side of a line, there is nothing to do.** The step goes on by itself: to the start of the next line, or to the end of the line before.
+- **At the side of the layout, the place stays the same.** If each paragraph has a layout of its own, go on there: the right arrow key goes to the start of the next paragraph, the left one to the end of the paragraph before. If `TextLine.IsRightToLeft` is `true` for the line of the caret, it is the other way round.
+- **Keys that delete go in the order of the text.** `layout.GetCharacter(caret.Index)` is the character that `Delete` removes, and `layout.GetCharacter(caret.Index - 1)` the one before the caret, if there is one.
+
 ## Rules
 
 **Lines**
