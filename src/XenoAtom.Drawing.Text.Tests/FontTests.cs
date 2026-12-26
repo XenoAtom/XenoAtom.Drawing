@@ -12,11 +12,14 @@ public sealed class FontTests
     {
         var metrics = new Font(s_latin, 12).Metrics;
         var same = new Font(s_latin, 12).Metrics;
+        Assert.IsTrue(AreEqual()); // The first comparison of the program creates an object that all others use
         var before = GC.GetAllocatedBytesForCurrentThread();
-        var areEqual = metrics.Equals(same) && metrics == same && metrics.GetHashCode() == same.GetHashCode();
+        var areEqual = AreEqual();
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.IsTrue(areEqual);
         Assert.AreNotEqual(new Font(s_latin, 13).Metrics, metrics);
+
+        bool AreEqual() => metrics.Equals(same) && metrics == same && metrics.GetHashCode() == same.GetHashCode();
     }
 
     [TestMethod]
