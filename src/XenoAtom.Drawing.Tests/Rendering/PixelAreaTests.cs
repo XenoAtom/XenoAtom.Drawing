@@ -29,6 +29,33 @@ public sealed class PixelAreaTests
     }
 
     [TestMethod]
+    public void EqualAreas_HaveTheSameRectangles()
+    {
+        // Both rectangles are far from each other, so they stay two.
+        Rect32 first = new(0, 0, 10, 10), second = new(1000, 1000, 1010, 1010);
+        var area = PixelArea.Empty.Union(first).Union(second);
+        PixelArea[] areas = [PixelArea.Everything, PixelArea.Empty, first, second, area, PixelArea.Empty.Union(second).Union(first)];
+        for (var i = 0; i < areas.Length; i++)
+        {
+            for (var j = 0; j < areas.Length; j++)
+            {
+                Assert.AreEqual(i == j, areas[i] == areas[j], $"{areas[i]} and {areas[j]}");
+                Assert.AreEqual(i != j, areas[i] != areas[j], $"{areas[i]} and {areas[j]}");
+            }
+        }
+        Assert.AreEqual(default(PixelArea), new PixelArea(new Rect32(0, 0, int.MaxValue, int.MaxValue)));
+
+        // How an area was made does not count.
+        foreach (var other in (PixelArea[])[area.Union(PixelArea.Empty), area.Intersect(new(0, 0, 5000, 5000)), new PixelArea(first).Union(new PixelArea(second))])
+        {
+            Assert.AreEqual(area, other);
+            Assert.AreEqual(area.GetHashCode(), other.GetHashCode());
+        }
+        Assert.AreEqual(new PixelArea(first), area.Intersect(first));
+        Assert.AreEqual(new PixelArea(first).GetHashCode(), area.Intersect(first).GetHashCode());
+    }
+
+    [TestMethod]
     public void AnEmptyArea_HasNoRectangle()
     {
         foreach (var area in (PixelArea[])[PixelArea.Empty, new(Rect32.Empty), new Rect32(5, 5, 5, 9), new Rect32(9, 9, 5, 5), new Rect32(-9, 0, 0, 9), PixelArea.Empty.Union(PixelArea.Empty),
