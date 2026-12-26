@@ -57,7 +57,7 @@ public static class MatrixCallers
     public static void TransformBounds(ref Matrix3x2F64 matrix, ref RectF64 rect) => rect = matrix.TransformBounds(rect);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [StackLimit("Without AVX, x64 has 16 vector registers for 8 output and 8 right half-rows; ARM64 and x64 with AVX use none.", UnixX64 = 4, WindowsX64 = 4)]
+    [StackLimit("Without AVX, x64 has 16 vector registers for 8 output and 8 right half-rows; ARM64 and x64 with AVX use none.", X64WithoutAvx = 4)]
     public static void Multiply4x4(ref Matrix4x4F64 left, ref Matrix4x4F64 right, ref Matrix4x4F64 result) => result = left * right;
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -49,13 +49,13 @@ So clips, blend modes and smooth edges work as they are. Only the paint is new, 
 
 ## Numbers
 
-`Matrix4x4F64`, Apple M4 Pro (ARM64, .NET 11.0.100), nanoseconds per value over 1000 values (undisturbed: 0.5 other cores, 0.2 % GPU):
+`Matrix4x4F64`, Apple M4 Pro (ARM64, .NET 11.0.100), nanoseconds per value over 1000 values (undisturbed: 0.4 other cores, 0.2 % GPU):
 
 | Operation | `Matrix4x4F64` (`double`) | `Matrix4x4` (`float`) |
 | :--- | ---: | ---: |
-| Multiply | 4.52 ns | 2.75 ns |
-| Invert (power-of-two row equilibration + `perm(\|A\|)` check) | 22.64 ns | 7.74 ns |
-| Transform `PointF64` to `(X, Y, Z, W)` | 0.99 ns | — |
+| Multiply | 4.48 ns | 2.73 ns |
+| Invert (power-of-two row equilibration + `perm(\|A\|)` check + exponent-separated fallback) | 24.15 ns | 7.61 ns |
+| Transform `PointF64` to `(X, Y, Z, W)` | 0.98 ns | — |
 
 Machine code instructions (body only, excluding frame saves/restores; ARM64 from RyuJIT `FullOpts`, x64 from `ilc` NativeAOT 11.0 for Linux and Windows):
 

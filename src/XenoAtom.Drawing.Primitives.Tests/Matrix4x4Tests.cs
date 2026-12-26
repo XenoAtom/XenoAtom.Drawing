@@ -177,6 +177,66 @@ public sealed class Matrix4x4Tests
         Assert.IsTrue(Matrix4x4F64.CreateScale(2, 2, 2).TryInvert(out var half));
         Assert.AreEqual("0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1", half.ToString());
 
+        // Regression cases for extreme exponent spreads and subnormal scales (direct component assertions).
+        {
+            // Singular matrix with identical rows whose unscaled 4-fold products would underflow.
+            var h = Math.ScaleB(1, 358);
+            Refuses(new Matrix4x4F64(
+                h, 1, 0.5, 0,
+                h, 2, 0, 0,
+                h, 1, 0.5, 0,
+                h, 0, 0, 1));
+        }
+        {
+            // Invertible matrix with 2^1200 spread where a 2x2 minor would underflow without separated exponents.
+            var h = Math.ScaleB(1, 600);
+            var t = 1 / h;
+            var m = new Matrix4x4F64(
+                h, 1, 0, 0,
+                0, 1, t, 0,
+                0, 0, t, 0,
+                0, 0, 0, 1);
+            Assert.IsTrue(m.TryInvert(out var inv));
+            Assert.AreEqual(new Matrix4x4F64(
+                t, -t, t, 0,
+                0, 1, -1, 0,
+                0, 0, h, 0,
+                0, 0, 0, 1), inv);
+            Assert.AreEqual(Matrix4x4F64.Identity, m * inv);
+        }
+        {
+            // Promoted 2D matrix with 2^1200 spread in row 0.
+            var h = Math.ScaleB(1, 600);
+            var t = 1 / h;
+            Matrix4x4F64 m = new Matrix3x2F64(h, t, 0, t, 0, 0);
+            Assert.IsTrue(m.TryInvert(out var inv));
+            Assert.AreEqual(new Matrix4x4F64(
+                t, -t, 0, 0,
+                0, h, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, 1), inv);
+            Assert.AreEqual(Matrix4x4F64.Identity, m * inv);
+        }
+        {
+            // Subnormal scale 2^-1023 whose inverse 2^1023 is finite.
+            var t = Math.ScaleB(1, -1023);
+            var expectedScale = Math.ScaleB(1, 1023);
+            Assert.IsTrue(Matrix4x4F64.CreateScale(t, t, t).TryInvert(out var invScale));
+            Assert.AreEqual(Matrix4x4F64.CreateScale(expectedScale, expectedScale, expectedScale), invScale);
+
+            var scaledIdentity = new Matrix4x4F64(
+                t, 0, 0, 0,
+                0, t, 0, 0,
+                0, 0, t, 0,
+                0, 0, 0, t);
+            Assert.IsTrue(scaledIdentity.TryInvert(out var invScaledIdentity));
+            Assert.AreEqual(new Matrix4x4F64(
+                expectedScale, 0, 0, 0,
+                0, expectedScale, 0, 0,
+                0, 0, expectedScale, 0,
+                0, 0, 0, expectedScale), invScaledIdentity);
+        }
+
         // Singular and near-singular matrices at every scale.
         foreach (var scale in new[] { 1e-150, 1, 1e150 })
         {

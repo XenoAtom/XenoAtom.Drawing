@@ -245,6 +245,7 @@ public sealed partial class MachineCodeTests
         var errors = new StringBuilder();
         var callers = Program.Callers.ToArray();
         Assert.IsGreaterThan(50, callers.Length);
+        var withoutAvx = environment.Any(e => e is ("DOTNET_EnableAVX", "0"));
         foreach (var caller in callers)
         {
             var name = $"{caller.DeclaringType!.FullName}:{caller.Name}";
@@ -255,7 +256,7 @@ public sealed partial class MachineCodeTests
             }
 
             var limit = caller.GetCustomAttribute<StackLimitAttribute>();
-            var (maxStack, maxCalls) = (GetStackLimit(limit), limit?.Calls ?? 0);
+            var (maxStack, maxCalls) = (GetStackLimit(limit, withoutAvx), limit?.Calls ?? 0);
             if (machineCode.StackInstructions.Count > maxStack || machineCode.Calls.Count > maxCalls)
             {
                 errors.AppendLine($"{name}: {machineCode.StackInstructions.Count} instructions use the stack (at most {maxStack}), {machineCode.Calls.Count} call a method (at most {maxCalls}).");
@@ -300,10 +301,17 @@ public sealed partial class MachineCodeTests
     // XenoAtom.Drawing.MachineCode.PointCallers:PointF64Move(byref,byref) without the parameters.
     private static string Name(string method) => method[..method.IndexOf('(')];
 
-    private static int GetStackLimit(StackLimitAttribute? limit) => limit switch
+    private static int GetStackLimit(StackLimitAttribute? limit, bool withoutAvx)
     {
-        null => 0,
-        _ when RuntimeInformation.ProcessArchitecture == Architecture.Arm64 => limit.Arm64,
-        _ => OperatingSystem.IsWindows() ? limit.WindowsX64 : limit.UnixX64,
-    };
+        if (limit is null)
+        {
+            return 0;
+        }
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+        {
+            return limit.Arm64;
+        }
+        var baseLimit = OperatingSystem.IsWindows() ? limit.WindowsX64 : limit.UnixX64;
+        return withoutAvx ? Math.Max(baseLimit, limit.X64WithoutAvx) : baseLimit;
+    }
 }

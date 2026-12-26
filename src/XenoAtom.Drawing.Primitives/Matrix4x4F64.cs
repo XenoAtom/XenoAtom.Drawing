@@ -345,7 +345,8 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
     /// <param name="distance">
     /// The distance from the plane <c>z = 0</c> to the viewer. Points at <c>z = 0</c> keep their coordinates; points with larger <c>z</c>
     /// grow until <c>z = distance</c>, where <c>w = 0</c>. <see cref="double.PositiveInfinity"/> gives <see cref="Identity"/>; <c>0</c>
-    /// or <c>NaN</c> gives a matrix that is not finite.
+    /// or <c>NaN</c> gives a matrix that is not finite. This uses the raw formula <c>M34 = -1 / distance</c>; CSS callers validate and clamp
+    /// distances below 1 px themselves.
     /// </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Matrix4x4F64 CreatePerspective(double distance) => new(
@@ -357,7 +358,8 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
     /// <summary>Creates a perspective matrix with a vanishing point, as CSS <c>perspective</c> and <c>perspective-origin</c> do.</summary>
     /// <param name="distance">
     /// The distance from the plane <c>z = 0</c> to the viewer. <see cref="double.PositiveInfinity"/> gives <see cref="Identity"/> if
-    /// <paramref name="origin"/> is finite; <c>0</c> or <c>NaN</c> gives a matrix that is not finite.
+    /// <paramref name="origin"/> is finite; <c>0</c> or <c>NaN</c> gives a matrix that is not finite. This uses the raw formula without CSS
+    /// distance clamping.
     /// </param>
     /// <param name="origin">The point on the plane <c>z = 0</c> toward which lines parallel to the z axis converge.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -397,10 +399,21 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
     /// </returns>
     public bool TryInvert(out Matrix4x4F64 result)
     {
-        if (!IsFinite)
+        // Fast path: every non-zero element lies in [2^-120, 2^120], so after power-of-two row equilibration every entry is in [2^-240, 2),
+        // every 4-fold product is >= 2^-960, and magnitude * 2^-48 >= 2^-1008 (normal, never underflows or overflows).
+        var minSafe = Vector128.Create(Math.ScaleB(1.0, -120));
+        var maxSafe = Vector128.Create(Math.ScaleB(1.0, 120));
+        var safe = IsSafeRange(_row0Low, minSafe, maxSafe)
+            & IsSafeRange(_row0High, minSafe, maxSafe)
+            & IsSafeRange(_row1Low, minSafe, maxSafe)
+            & IsSafeRange(_row1High, minSafe, maxSafe)
+            & IsSafeRange(_row2Low, minSafe, maxSafe)
+            & IsSafeRange(_row2High, minSafe, maxSafe)
+            & IsSafeRange(_row3Low, minSafe, maxSafe)
+            & IsSafeRange(_row3High, minSafe, maxSafe);
+        if (!VectorHelper.IsAllTrue(safe))
         {
-            result = default;
-            return false;
+            return TryInvertExtreme(out result);
         }
 
         // Power-of-two row equilibration: exact (zero mantissa rounding) and prevents 2x2 or 4x4 overflow/underflow.
@@ -453,6 +466,11 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
             return false;
         }
 
+        if (Math.Abs(determinant) < Math.ScaleB(1.0, -500))
+        {
+            return TryInvertExtreme(out result);
+        }
+
         // Since A = S * M, M^-1 = A^-1 * S: column j of adj(A) is scaled by s_j / det(A).
         var detVector = Vector128.Create(determinant);
         var scaleLow = Vector128.Create(s0Row, s1Row) / detVector;
@@ -475,6 +493,13 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
         return isFinite;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<double> IsSafeRange(Vector128<double> value, Vector128<double> minSafe, Vector128<double> maxSafe)
+        {
+            var abs = Vector128.Abs(value);
+            return Vector128.Equals(abs, Vector128<double>.Zero) | (Vector128.GreaterThanOrEqual(abs, minSafe) & Vector128.LessThanOrEqual(abs, maxSafe));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static double RowMaxAbs(Vector128<double> low, Vector128<double> high)
         {
             var max = Vector128.MaxNative(Vector128.Abs(low), Vector128.Abs(high));
@@ -486,6 +511,177 @@ public readonly struct Matrix4x4F64 : IEquatable<Matrix4x4F64>, ISpanFormattable
         {
             var exponent = Math.Clamp(Math.ILogB(value), -1022, 1022);
             return BitConverter.Int64BitsToDouble((long)(1023 - exponent) << 52);
+        }
+    }
+
+    // Exponent-separated fallback for matrices with extreme scales, tiny non-zero entries, or tiny determinants:
+    // no intermediate product or division can overflow or underflow.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryInvertExtreme(out Matrix4x4F64 result)
+    {
+        if (!IsFinite)
+        {
+            result = default;
+            return false;
+        }
+
+        ScaledDouble a00 = ScaledDouble.From(M11), a01 = ScaledDouble.From(M12), a02 = ScaledDouble.From(M13), a03 = ScaledDouble.From(M14);
+        ScaledDouble a10 = ScaledDouble.From(M21), a11 = ScaledDouble.From(M22), a12 = ScaledDouble.From(M23), a13 = ScaledDouble.From(M24);
+        ScaledDouble a20 = ScaledDouble.From(M31), a21 = ScaledDouble.From(M32), a22 = ScaledDouble.From(M33), a23 = ScaledDouble.From(M34);
+        ScaledDouble a30 = ScaledDouble.From(M41), a31 = ScaledDouble.From(M42), a32 = ScaledDouble.From(M43), a33 = ScaledDouble.From(M44);
+
+        var (s0, ms0) = Minor(a00, a11, a01, a10);
+        var (s1, ms1) = Minor(a00, a12, a02, a10);
+        var (s2, ms2) = Minor(a00, a13, a03, a10);
+        var (s3, ms3) = Minor(a01, a12, a02, a11);
+        var (s4, ms4) = Minor(a01, a13, a03, a11);
+        var (s5, ms5) = Minor(a02, a13, a03, a12);
+
+        var (c0, mc0) = Minor(a20, a31, a21, a30);
+        var (c1, mc1) = Minor(a20, a32, a22, a30);
+        var (c2, mc2) = Minor(a20, a33, a23, a30);
+        var (c3, mc3) = Minor(a21, a32, a22, a31);
+        var (c4, mc4) = Minor(a21, a33, a23, a31);
+        var (c5, mc5) = Minor(a22, a33, a23, a32);
+
+        var determinant = s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0;
+        var magnitude = ms0 * mc5 + ms1 * mc4 + ms2 * mc3 + ms3 * mc2 + ms4 * mc1 + ms5 * mc0;
+        if (determinant.Mantissa == 0 || !determinant.AbsGreaterThan(magnitude.ScaleExponent(-48)))
+        {
+            result = default;
+            return false;
+        }
+
+        var inverse = new Matrix4x4F64(
+            Cell(a11 * c5 - a12 * c4 + a13 * c3, determinant),
+            Cell(-a01 * c5 + a02 * c4 - a03 * c3, determinant),
+            Cell(a31 * s5 - a32 * s4 + a33 * s3, determinant),
+            Cell(-a21 * s5 + a22 * s4 - a23 * s3, determinant),
+            Cell(-a10 * c5 + a12 * c2 - a13 * c1, determinant),
+            Cell(a00 * c5 - a02 * c2 + a03 * c1, determinant),
+            Cell(-a30 * s5 + a32 * s2 - a33 * s1, determinant),
+            Cell(a20 * s5 - a22 * s2 + a23 * s1, determinant),
+            Cell(a10 * c4 - a11 * c2 + a13 * c0, determinant),
+            Cell(-a00 * c4 + a01 * c2 - a03 * c0, determinant),
+            Cell(a30 * s4 - a31 * s2 + a33 * s0, determinant),
+            Cell(-a20 * s4 + a21 * s2 - a23 * s0, determinant),
+            Cell(-a10 * c3 + a11 * c1 - a12 * c0, determinant),
+            Cell(a00 * c3 - a01 * c1 + a02 * c0, determinant),
+            Cell(-a30 * s3 + a31 * s1 - a32 * s0, determinant),
+            Cell(a20 * s3 - a21 * s1 + a22 * s0, determinant));
+
+        var isFinite = inverse.IsFinite;
+        result = isFinite ? inverse : default;
+        return isFinite;
+
+        static (ScaledDouble Value, ScaledDouble Bound) Minor(ScaledDouble x0, ScaledDouble y0, ScaledDouble x1, ScaledDouble y1)
+        {
+            var p = x0 * y0;
+            var q = x1 * y1;
+            return (p - q, p.Abs() + q.Abs());
+        }
+
+        static double Cell(ScaledDouble cofactor, ScaledDouble det) => 0 + (cofactor / det).ToDouble();
+    }
+
+    private readonly struct ScaledDouble(double mantissa, int exponent)
+    {
+        public readonly double Mantissa = mantissa;
+        public readonly int Exponent = exponent;
+
+        public static ScaledDouble From(double value)
+        {
+            if (value == 0)
+            {
+                return default;
+            }
+            var exponent = Math.ILogB(value);
+            return new(Math.ScaleB(value, -exponent), exponent);
+        }
+
+        public ScaledDouble Abs() => new(Math.Abs(Mantissa), Exponent);
+
+        public ScaledDouble ScaleExponent(int delta) => Mantissa == 0 ? default : new(Mantissa, Exponent + delta);
+
+        public bool AbsGreaterThan(ScaledDouble other)
+        {
+            var leftAbs = Math.Abs(Mantissa);
+            var rightAbs = Math.Abs(other.Mantissa);
+            if (leftAbs == 0)
+            {
+                return false;
+            }
+            if (rightAbs == 0)
+            {
+                return true;
+            }
+            return Exponent != other.Exponent ? Exponent > other.Exponent : leftAbs > rightAbs;
+        }
+
+        public double ToDouble() => Mantissa == 0 ? 0 : Math.ScaleB(Mantissa, Exponent);
+
+        public static ScaledDouble operator -(ScaledDouble value) => new(-value.Mantissa, value.Exponent);
+
+        public static ScaledDouble operator +(ScaledDouble left, ScaledDouble right)
+        {
+            if (left.Mantissa == 0)
+            {
+                return right;
+            }
+            if (right.Mantissa == 0)
+            {
+                return left;
+            }
+            if (left.Exponent < right.Exponent)
+            {
+                (left, right) = (right, left);
+            }
+            var difference = left.Exponent - right.Exponent;
+            if (difference > 60)
+            {
+                return left;
+            }
+            var sum = left.Mantissa + Math.ScaleB(right.Mantissa, -difference);
+            if (sum == 0)
+            {
+                return default;
+            }
+            var shift = Math.ILogB(sum);
+            return new(Math.ScaleB(sum, -shift), left.Exponent + shift);
+        }
+
+        public static ScaledDouble operator -(ScaledDouble left, ScaledDouble right) => left + (-right);
+
+        public static ScaledDouble operator *(ScaledDouble left, ScaledDouble right)
+        {
+            if (left.Mantissa == 0 || right.Mantissa == 0)
+            {
+                return default;
+            }
+            var product = left.Mantissa * right.Mantissa;
+            var exponent = left.Exponent + right.Exponent;
+            if (Math.Abs(product) >= 2.0)
+            {
+                product *= 0.5;
+                exponent++;
+            }
+            return new(product, exponent);
+        }
+
+        public static ScaledDouble operator /(ScaledDouble left, ScaledDouble right)
+        {
+            if (left.Mantissa == 0)
+            {
+                return default;
+            }
+            var quotient = left.Mantissa / right.Mantissa;
+            var exponent = left.Exponent - right.Exponent;
+            if (Math.Abs(quotient) < 1.0)
+            {
+                quotient *= 2.0;
+                exponent--;
+            }
+            return new(quotient, exponent);
         }
     }
 
