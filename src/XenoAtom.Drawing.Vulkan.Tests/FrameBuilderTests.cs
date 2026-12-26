@@ -512,10 +512,53 @@ public sealed class FrameBuilderTests
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             if (frame == 0)
             {
-                Assert.AreEqual(count, builder.Instances.Count);
+                // A run with the hash code of another one is already kept here, with its two other glyphs. One process of about 15 has such a pair, and
+                // more than a few pairs never happen.
+                Assert.IsInRange(count, count + 2 * 10, builder.Instances.Count);
             }
         }
         Assert.AreEqual(3 * count, builder.Instances.Count); // A run that is kept has all its glyphs, also those outside of the view
+    }
+
+    [TestMethod]
+    public void RunsWithTheSameHashCode_HaveTheirOwnImages()
+    {
+        // The hash code of an object has 26 bits, so two of about 10,000 runs have the same one. All of them have their first glyph at another place.
+        var runs = new Dictionary<int, GlyphRun>();
+        GlyphRun second;
+        do
+        {
+            second = new(s_font, 12, [0, 0, 0], [new(20 + runs.Count % 400, 40 + runs.Count / 400), new(5000, 40), new(6000, 40)]);
+        }
+        while (runs.TryAdd(RuntimeHelpers.GetHashCode(second), second));
+        var first = runs[RuntimeHelpers.GetHashCode(second)];
+
+        var cache = new TileCache(new());
+        cache.ResetAtlas(1 << 14);
+        var builder = new FrameBuilder(cache);
+        var expected = Build(new(cache), first.Slice(0, 1), second.Slice(0, 1));
+        Assert.HasCount(2, expected);
+        Assert.AreNotEqual(expected[0], expected[1]);
+
+        // The frame builder takes the second run for the first one that comes back, so it keeps the second one at once, with the glyphs outside of the view.
+        // The first one has to wait for its place.
+        foreach (var count in (int[])[1 + 3, 1 + 3, 3 + 3, 3 + 3])
+        {
+            CollectionAssert.AreEqual(expected, Build(builder, first, second));
+            Assert.AreEqual(count, builder.Instances.Count);
+        }
+
+        (Rect32, uint)[] Build(FrameBuilder builder, params GlyphRun[] runs)
+        {
+            var recorder = new PictureRecorder();
+            foreach (var run in runs)
+            {
+                recorder.DrawGlyphs(run, Colors.Red);
+            }
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            return GetImages(builder, s_view);
+        }
     }
 
     [TestMethod]
@@ -547,7 +590,6 @@ public sealed class FrameBuilderTests
         Assert.IsGreaterThan(1000, imageCount);
         Assert.IsGreaterThan(500, keptCount);
 
-        // Where the images are that can be seen, with their places in the atlas.
         (Rect32, uint)[] Build(params object[] arguments)
         {
             var (matrix, clip) = ((Matrix3x2F64)arguments[^2], (RectF64)arguments[^1]);
@@ -561,22 +603,27 @@ public sealed class FrameBuilderTests
             }
             cache.BeginFrame();
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            var pixels = Rect32.Intersect(clip.RoundOut(), s_view);
-            var images = new List<(Rect32, uint)>();
-            foreach (var instance in builder.Instances)
+            return GetImages(builder, Rect32.Intersect(clip.RoundOut(), s_view));
+        }
+    }
+
+    // Where the images are that can be seen, with their places in the atlas.
+    private static (Rect32, uint)[] GetImages(FrameBuilder builder, Rect32 pixels)
+    {
+        var images = new List<(Rect32, uint)>();
+        foreach (var instance in builder.Instances)
+        {
+            if (instance.Draw >> 24 == (uint)GpuInstanceKind.Glyph)
             {
-                if (instance.Draw >> 24 == (uint)GpuInstanceKind.Glyph)
+                var draw = builder.Draws[(int)(instance.Draw & 0xFFFFFF)];
+                var rect = Rect32.FromSize(draw.X + (int)(instance.Place & 0xFFFF), draw.Y + (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16));
+                if (!Rect32.Intersect(rect, pixels).IsEmpty)
                 {
-                    var draw = builder.Draws[(int)(instance.Draw & 0xFFFFFF)];
-                    var rect = Rect32.FromSize(draw.X + (int)(instance.Place & 0xFFFF), draw.Y + (int)(instance.Place >> 16), (int)(instance.Data & 0xFFFF), (int)(instance.Data >> 16));
-                    if (!Rect32.Intersect(rect, pixels).IsEmpty)
-                    {
-                        images.Add((rect, instance.First));
-                    }
+                    images.Add((rect, instance.First));
                 }
             }
-            return [.. images];
         }
+        return [.. images];
     }
 
     [TestMethod]

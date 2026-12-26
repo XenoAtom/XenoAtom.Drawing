@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -91,9 +92,10 @@ public sealed class TileTableTests
     {
         // A product of 64 bits keeps a change of the highest bits where it is. So in a chain of products, a change of the next part can take it back, whatever
         // the chain starts with: of these keys, 256 have the same hash code there each time.
+        var random = new Random(1);
         for (var round = 0; round < 10; round++)
         {
-            var hash = new TileHash();
+            var hash = new TileHash(random);
             var (codes, shortCodes) = (new HashSet<ulong>(), new HashSet<int>());
             for (var i = 0; i < 1 << 16; i++)
             {
@@ -149,7 +151,8 @@ public sealed class TileTableTests
         var keys = new List<Func<TileHash, ulong>>();
         if (kind is "Paths" or "Glyphs")
         {
-            var paths = Enumerable.Range(0, 100).Select(_ => new object()).ToArray();
+            // Two objects can have the same hash code, and then so have their keys.
+            var paths = Enumerable.Range(0, 200).Select(_ => new object()).DistinctBy(RuntimeHelpers.GetHashCode).Take(100).ToArray();
             for (var i = 0; i < count; i++)
             {
                 // Each path or glyph at some sizes and places within a pixel, as when a drawing is zoomed
@@ -218,7 +221,7 @@ public sealed class TileTableTests
     [TestMethod]
     public void EachPart_ChangesTheHashCode()
     {
-        var hash = new TileHash();
+        var hash = new TileHash(new Random(1));
         var codes = new HashSet<ulong>();
         for (var place = 0; place < TileHash.MaxParts; place++)
         {
@@ -231,7 +234,7 @@ public sealed class TileTableTests
             Assert.AreNotEqual(hash.Get(place, 1.0), hash.Get(place, -1.0));
         }
         Assert.HasCount(TileHash.MaxParts * 64, codes);
-        Assert.AreNotEqual(hash.Get(0, 1UL), new TileHash().Get(0, 1UL)); // Another table has other random numbers
+        Assert.AreNotEqual(new TileHash().Get(0, 1UL), new TileHash().Get(0, 1UL)); // Another table has other random numbers
     }
 
     private readonly struct Key(int number, ulong hashCount) : ITileKey<Key>
