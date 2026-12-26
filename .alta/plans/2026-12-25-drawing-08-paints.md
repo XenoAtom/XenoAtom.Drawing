@@ -159,6 +159,17 @@ A blur with a standard deviation $\sigma$ in pixels goes through smaller copies,
 
 The last column is what can flicker when small bright points move.
 
+- **The content is as large as the target.** Graphics programs often draw it at half or a quarter of the size when the blur is wide. This would save the largest passes, but a content is more than its finished pixels: an edge between two pixels of the target can be inside of a larger one. Then two shapes that share the edge let a quarter of the background through, and a color that is read at one place stands for the ones beside it. The largest error in steps of 255, for standard deviations of 12.8, 18 and 25.6 pixels, with the content once or twice halved so that two halvings are left after it:
+
+| Content | As large as the target | Smaller |
+| :--- | --: | --: |
+| Rows of a table, 23 pixels high | 0.02 | 4.0, 3.1, 8.1 |
+| A white rectangle that covers a black one | 0.35 | 4.6, 3.5, 3.9 |
+| Stripes of one pixel | 0.16 | 2.0, 1.4, 12.1 |
+| An image with `Nearest`, stripes of a gradient | 0.37 | 78 to 128 |
+
+A renderer cannot see in a content that it has such edges, and tables and lists behind a blur are the usual case. Only a content with more pixels than twice the target is drawn smaller, as before. `FineParts` in `XenoAtom.Drawing.Testing` has these pictures for the tests of both renderers.
+
 ### In the frame
 
 - **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.

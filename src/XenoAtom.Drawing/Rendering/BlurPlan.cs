@@ -127,7 +127,8 @@ internal static class BlurPlan
     }
 
     // How often the content is halved before it is drawn, because it would have too many pixels: a huge blur also needs what is far away. This must not
-    // depend on what is visible now, or a part of a frame would get other colors than the whole one.
+    // depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content would also save time, but edges
+    // that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them (FineParts in the tests).
     private static int GetFirst(SizeF64 content, SizeF64 deviation, int halvingsX, int halvingsY, in FilterLimits limits)
     {
         var width = Math.Min(content.Width, limits.View.Width + 2.0 * BlurFormula.GetReach(deviation.Width));
