@@ -1,6 +1,6 @@
 ---
 title: "Drawing 17: surfaces that keep their pixels, and the colors of the screen"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: What the canvas of HTML needs - drawing over old pixels with all blend modes, snapshots, reading back - and output to screens with wide gamut and high dynamic range, with what XenoAtom.Graphics lacks for it.
 ---
@@ -47,10 +47,12 @@ public sealed class DrawingSurface : IDisposable
 
 Steps:
 
+- [x] `PictureRecorder.RecordedBytes` and `ClearRect`. `Clear()` forgets a recording, so the erase has a name of its own. It is an empty `Clear` layer in a clip.
+  - Apple M4 Pro, Release, KosmicKrisp: 3,891 passed, 10 skipped, no warnings. A later erase and the count allocate nothing. Instructions against `4fb14d7e`, Dashboard, Moving shapes, Map, Board, Icons: 0.006, 0.004, 0.008, 0.016, 0.000 % without PGO and -0.094, 0.093, -0.059, 0.012, 0.000 % with it. Other programs used 1.7 cores and 20 % of the GPU.
 - [ ] `ContinuesTarget` in both renderers. Tests: the same recording twice, `Source` with nothing drawn, a backdrop as the first thing.
 - [ ] `DrawingSurface` with snapshots, also of a surface that is drawn into itself, and the same type for the renderer without a GPU.
 - [ ] `Write`, and `BeginRead` that asks whether it is finished, without a wait. Its memory is kept for the next call, until the GPU is done and the caller has let go of it.
-- [ ] `PictureRecorder.RecordedBytes`, `Clear(rect)`, and no limit for the number of modes that read the target: their pages can be used again, so only the memory counts.
+- [ ] No limit for the number of modes that read the target: their pages can be used again, so only the memory counts.
 - [ ] A test plays recorded calls of canvases: charts, a game, a drawing program. The cases of `html/canvas` of [web-platform-tests](https://github.com/web-platform-tests/wpt) are written as calls.
 
 **Zero allocations:** a canvas that is drawn, shown and read in each frame. Only a snapshot is a new object.

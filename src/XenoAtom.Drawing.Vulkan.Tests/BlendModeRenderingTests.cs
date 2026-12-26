@@ -210,6 +210,31 @@ public sealed class BlendModeRenderingTests
     [DataRow(PainterKind.GpuWithDepth, false)]
     [DataRow(PainterKind.GpuWithDepth, true)]
     [DataRow(PainterKind.Cpu, false)]
+    public void ClearRect_UsesItsMatrixAndTheOuterClip(PainterKind kind, bool hasSecondColor)
+    {
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = hasSecondColor);
+        var actual = painter.Draw(recorder =>
+        {
+            recorder.FillRect(s_view, Colors.Red);
+            using (recorder.Clip(new RectF64(4, 0, 40, 35)))
+            {
+                recorder.ClearRect(new RectF64(0, 0, 20.5, 50), Matrix3x2F64.CreateTranslation(2, 5));
+            }
+            recorder.FillRect(new(0, 8, 10, 9), Colors.Blue);
+        });
+        var erased = new RectF64(4, 5, 22.5, 35);
+        for (var i = 0; i < actual.Length; i++)
+        {
+            var blue = i / Width == 8 && i % Width < 10;
+            var expected = blue ? new Vector4D(0, 0, 1, 1) : new Vector4D(1, 0, 0, 1) * (1 - GetCoverage(erased, i));
+            Check(expected, actual[i], 0.001, $"Pixel {i % Width}, {i / Width}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    [DataRow(PainterKind.Cpu, false)]
     public void AModeWithoutContent_StillChangesWhatIsBelow(PainterKind kind, bool hasSecondColor)
     {
         // The layer is empty, or what is in it is outside of the window or of the clip, or has no opacity.

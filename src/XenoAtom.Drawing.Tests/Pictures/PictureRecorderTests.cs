@@ -22,6 +22,84 @@ public sealed class PictureRecorderTests
     }
 
     [TestMethod]
+    public void RecordedBytes_CountOnlyTheUsedPartsOfTheLists()
+    {
+        var recorder = new PictureRecorder();
+        var rect = Unsafe.SizeOf<PictureCommand>() + 4L * sizeof(double);
+        Assert.AreEqual(0L, recorder.RecordedBytes);
+        recorder.FillRect(s_rect, Colors.Red);
+        Assert.AreEqual(rect, recorder.RecordedBytes);
+        using (recorder.Layer(0.5))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+            Assert.IsGreaterThan(3 * rect, recorder.RecordedBytes);
+        }
+        Assert.AreEqual(3 * rect + Unsafe.SizeOf<PictureCommand>() + Unsafe.SizeOf<PictureLayer>(), recorder.RecordedBytes);
+        var picture = recorder.Finish();
+        Assert.AreEqual(0L, recorder.RecordedBytes);
+        recorder.Draw(picture);
+        Assert.AreEqual(Unsafe.SizeOf<PictureCommand>() + (long)IntPtr.Size, recorder.RecordedBytes);
+        recorder.Clear();
+        Assert.AreEqual(0L, recorder.RecordedBytes);
+    }
+
+    [TestMethod]
+    public void RecordedBytes_CountCopiedPathsAndGlyphsAndForgetDiscardedLayers()
+    {
+        var recorder = new PictureRecorder();
+        var path = new PathBuilder().MoveTo(new(1, 2)).LineTo(new(4, 5)).LineTo(new(5, 0)).Close();
+        var command = Unsafe.SizeOf<PictureCommand>();
+        recorder.Fill(path, Colors.Red);
+        var first = recorder.RecordedBytes;
+        Assert.IsGreaterThan(command + 3L * Unsafe.SizeOf<PointF64>(), first);
+        recorder.Fill(path, Colors.Blue); // The same points are not copied again.
+        Assert.AreEqual(first + command, recorder.RecordedBytes);
+        using (recorder.Layer(0))
+        {
+            recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [1, 0, 1], [new(0, 20), new(5, 20), new(20, 20)]), Colors.Red);
+            recorder.ClearRect(s_rect);
+        }
+        Assert.AreEqual(first + command, recorder.RecordedBytes);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [1, 0, 1], [new(0, 20), new(5, 20), new(20, 20)]), Colors.Red);
+        Assert.IsGreaterThan(first + 2 * command + 3L * (sizeof(uint) + Unsafe.SizeOf<PointF64>()), recorder.RecordedBytes);
+    }
+
+    [TestMethod]
+    public void ClearRect_RecordsAnEraseNotAReset()
+    {
+        var recorder = new PictureRecorder();
+        recorder.ClearRect(default);
+        recorder.ClearRect(s_rect, Matrix3x2F64.CreateScale(double.NaN));
+        recorder.ClearRect(s_rect, Matrix3x2F64.CreateScale(0));
+        recorder.ClearRect(new RectF64(0, 0, 1, double.PositiveInfinity));
+        Assert.IsTrue(recorder.IsEmpty);
+        Assert.AreEqual(0L, recorder.RecordedBytes);
+        recorder.ClearRect(s_rect);
+        Assert.IsFalse(recorder.IsEmpty);
+        Assert.IsTrue(recorder.Bounds.IsEmpty); // An erase adds no ink.
+        Assert.IsTrue(recorder.Content.Effects.HasFlag(PictureEffects.ReachesOut));
+        var size = recorder.RecordedBytes;
+        using (recorder.Clip(new RectF64(0, 0, 5, 5)))
+        {
+            var clipped = recorder.RecordedBytes;
+            recorder.ClearRect(s_rect);
+            Assert.AreEqual(clipped, recorder.RecordedBytes);
+        }
+        for (var i = 0; i < 10; i++)
+        {
+            recorder.Clear();
+            recorder.ClearRect(s_rect);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        recorder.Clear();
+        recorder.ClearRect(s_rect);
+        var after = recorder.RecordedBytes;
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(size, after);
+    }
+
+    [TestMethod]
     public void Shapes_KeepTheirNumbers()
     {
         var uniform = new RoundedRectF64(s_rect, new SizeF64(5, 3));

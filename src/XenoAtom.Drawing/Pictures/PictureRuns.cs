@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
@@ -19,6 +20,10 @@ internal sealed class PictureRuns
     private UnsafeList<GlyphRotation> _rotations = new();
 
     public int Count => _entries.Count;
+
+    /// <summary>Gets the bytes of the copies, without spare room in the lists.</summary>
+    public long RecordedBytes => (long)Unsafe.SizeOf<Entry>() * _entries.Count + (long)sizeof(uint) * _glyphs.Count
+        + (long)Unsafe.SizeOf<PointF64>() * _positions.Count + (long)Unsafe.SizeOf<GlyphRotation>() * _rotations.Count;
 
     /// <summary>Copies glyphs.</summary>
     /// <param name="run">The glyphs with their bounds.</param>

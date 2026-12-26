@@ -78,7 +78,17 @@ public sealed partial class PictureRecorder : ITextTarget
     /// </summary>
     public bool IsEmpty => _commands.Count == _openLayers.Count && !HasOpenLayerThatReachesOut();
 
-    /// <summary>Gets a rectangle that contains everything recorded until now. It can be larger than needed, for example for a stroke.</summary>
+    /// <summary>Gets the bytes used by the recording, including open layers, copied paths and copied glyphs.</summary>
+    /// <remarks>
+    /// Counts only the used parts of the lists, not spare room or the objects they refer to, such as pictures, images and fonts.
+    /// The count can go down when a layer ends. After <see cref="Clear"/> or <see cref="Finish"/> it is zero.
+    /// </remarks>
+    public long RecordedBytes => Unsafe.SizeOf<PictureCommand>() * (_commands.Count + (long)_layers.Commands.Count)
+        + Unsafe.SizeOf<PictureClip>() * (_clips.Count + (long)_layers.Clips.Count) + (long)Unsafe.SizeOf<PictureLayer>() * _layers.Layers.Count
+        + (long)Unsafe.SizeOf<OpenLayer>() * _openLayers.Count + (long)sizeof(double) * _numbers.Count + (long)Unsafe.SizeOf<Matrix3x2F64>() * _transforms.Count
+        + (long)Unsafe.SizeOf<Stroke>() * _strokes.Count + (long)IntPtr.Size * _objects.Count + CopiedPaths.RecordedBytes + CopiedRuns.RecordedBytes;
+
+    /// <summary>Gets a rectangle around what is drawn, as for <see cref="Picture.Bounds"/>. An erase can reach beyond it.</summary>
     public RectF64 Bounds => _openLayers.Count == 0 ? _bounds : GetBoundsWithOpenLayers();
 
     internal int Depth => _depth;
@@ -116,6 +126,30 @@ public sealed partial class PictureRecorder : ITextTarget
         {
             Add(PictureCommandKind.Rect, AddNumbers(rect), 0, paint, transform);
         }
+    }
+
+    /// <summary>Erases what the picture or layer has drawn in a rectangle, inside the current clip.</summary>
+    /// <remarks>
+    /// This records a drawing operation with <see cref="BlendMode.Clear"/>. To forget the recording, use <see cref="Clear"/>.
+    /// A rectangle that is empty or not finite erases nothing.
+    /// </remarks>
+    /// <param name="rect">The rectangle.</param>
+    public void ClearRect(RectF64 rect) => ClearRect(rect, Matrix3x2F64.Identity);
+
+    /// <summary>Erases what the picture or layer has drawn in a transformed rectangle, inside the current clip.</summary>
+    /// <inheritdoc cref="ClearRect(RectF64)" path="/remarks" />
+    /// <param name="rect">The rectangle.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture.</param>
+    public void ClearRect(RectF64 rect, in Matrix3x2F64 transform)
+    {
+        var bounds = rect.IsEmpty ? default : transform.TransformBounds(rect);
+        var visible = RectF64.Intersect(bounds, GetClipBounds());
+        if (!bounds.IsFinite || visible.IsEmpty)
+        {
+            return;
+        }
+        using var clip = AddClip(PictureClipKind.Inside, PictureCommandKind.Rect, AddNumbers(rect), FillRule.NonZero, AddTransform(transform), visible);
+        Layer(new LayerOptions { BlendMode = BlendMode.Clear }).Dispose();
     }
 
     /// <summary>Fills a rectangle with round corners.</summary>

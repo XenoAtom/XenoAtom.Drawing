@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
@@ -18,6 +19,10 @@ internal sealed class PicturePaths
     private UnsafeList<PointF64> _points = new();
 
     public int Count => _entries.Count;
+
+    /// <summary>Gets the bytes of the copies, without spare room in the lists.</summary>
+    public long RecordedBytes => (long)Unsafe.SizeOf<Entry>() * _entries.Count + (long)Unsafe.SizeOf<PathVerb>() * _verbs.Count
+        + (long)Unsafe.SizeOf<PointF64>() * _points.Count;
 
     /// <summary>Copies a path. If it is the same as the last one, this one is used again: many paths are filled and then stroked.</summary>
     /// <param name="verbs">The verbs of at least one contour.</param>

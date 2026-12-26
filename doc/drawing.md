@@ -98,6 +98,13 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 - To clip by a text, take the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`. `TextLayout.AddOutline` adds those of a whole text.
 - A clip that changes in each frame can stay in its [`PathBuilder`](#shapes), like any other path.
 
+**`ClearRect` erases inside a rectangle and the current clip.** It uses the [blend mode](layers.md#blend-modes) `Clear`, so it cuts a hole in what the picture or layer has drawn. The background shows through. The erase adds nothing to `Bounds`. Unlike `Clear`, it does not forget the recording.
+
+```csharp
+recorder.FillRect(new RectF64(0, 0, 100, 100), Colors.Red);
+recorder.ClearRect(new RectF64(10, 10, 90, 90)); // leaves a red frame
+```
+
 A [layer](layers.md) is a scope too. It draws what is in it as one picture, for example with an opacity.
 
 ## Pictures
@@ -125,6 +132,8 @@ Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not 
 recorder.Clear();
 DrawFrame(recorder);
 ```
+
+`recorder.RecordedBytes` says how many bytes the recording uses. It counts open layers, copied paths and copied glyphs, but not spare room or the pictures, images and fonts the recorder refers to. The number can go down when a layer ends. After `Clear` or `Finish` it is zero.
 
 One thread at a time can use a recorder. Several threads record with one each, and one of them draws the pictures into the picture of the frame.
 
