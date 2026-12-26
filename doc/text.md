@@ -108,18 +108,35 @@ Without this, the lines jump by a pixel, each at another moment, because a rende
 
 ## An editor
 
+All places in a layout count from its top left corner. This line of text is in a `field` and can scroll, so the `offset` is where it starts:
+
 ```csharp
-TextHit hit = layout.HitTest(mouse);                     // the nearest place for a caret, and the character there
-RectF64 caret = layout.GetCaret(hit.Position, width: 1); // the caret, to fill with a color
-TextRange word = layout.GetWord(hit.Character.Start);    // what a double click selects
-RectF64[] area = layout.GetSelection(word);              // several ones for several lines or directions
+var offset = new SizeF64(field.Left - scroll, field.Top);
+
+// A click sets the caret, and a double click selects a word
+TextHit hit = layout.HitTest(mouse - offset);
+TextPosition caret = hit.Position;
+TextRange word = layout.GetWord(hit.Character.Start);
+
+// For each frame
+var move = Matrix3x2F64.CreateTranslation(offset);
+using (recorder.Clip(field))
+{
+    foreach (RectF64 part in layout.GetSelection(word)) // several ones for several lines or directions
+    {
+        recorder.FillRect(part, Colors.LightSkyBlue, move);
+    }
+    layout.Draw(recorder, move);
+    recorder.FillRect(layout.GetCaret(caret, width: 1), Colors.Black, move);
+}
 ```
 
-- **These places are in the space of the layout.** Subtract the point where you draw it from the place of the mouse, and add it to the results.
+- **The `End` of a `TextRange` is after its last character.** So the caret behind the word is `new TextPosition(word.End) { IsAfterPrevious = true }`, and the one before it is `new TextPosition(word.Start)`.
 - **Places in the text count the `char` values of the `string`.** What a reader takes for one character can have several ones: a letter with an accent, or a family of emoji. A caret never stands inside of it.
 - **A selection can go backwards.** `GetSelection` takes a range whose end is before its start. `TextRange.Normalize` turns it around, to cut the text.
 - **Where two directions or two lines meet**, one place in the text has two places on the screen: after the character before it, and before the one after it. `TextPosition.IsAfterPrevious` chooses, and `HitTest` gives the side that was hit.
-- **Without an allocation:** give `GetSelection` a span. It returns how many rectangles the area has. If these are more than the span can take, call it again with a longer one.
+- **Without an allocation:** `int count = layout.GetSelection(word, parts)` writes the rectangles into a `Span<RectF64>`. If `count` is larger than the length of the span, call it again with a longer one.
+- **A caret that blinks changes few pixels.** [Draw only these](redraw.md).
 
 ## Rules
 
