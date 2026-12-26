@@ -35,6 +35,9 @@ internal enum PictureCommandKind
     /// <summary>A <see cref="GlyphRun"/>, which has no stroke.</summary>
     Glyphs,
 
+    /// <summary>The same, copied by the recorder: one of the <see cref="PictureRuns"/>. A finished picture has none.</summary>
+    GlyphsCopy,
+
     /// <summary>A part of an <see cref="ImageSource"/>: 8 numbers, where it goes and its pixels.</summary>
     Image,
 
@@ -127,10 +130,16 @@ internal readonly struct PictureCommand
         _kind = kind;
     }
 
+    private PictureCommand(in PictureCommand command, uint kind, int shape)
+        : this(command, kind) => Shape = shape;
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
+    /// <summary>Whether this draws glyphs, from an object or from a copy: see <see cref="PictureContent.GetRun"/>.</summary>
+    public bool HasGlyphs => Kind is PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy;
+
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => Kind is not (PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Layer or PictureCommandKind.Backdrop);
+    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop);
 
     public FillRule FillRule => (FillRule)(_kind >> 4);
 
@@ -160,7 +169,14 @@ internal readonly struct PictureCommand
     /// not compared.
     /// </summary>
     public bool HasSameValues(in PictureCommand other)
-        => _kind == other._kind && (HasSource ? other.HasSource && _color.W.Equals(other._color.W) : _color.Equals(other._color));
+        => ValuesOfKind == other.ValuesOfKind && (HasSource ? other.HasSource && _color.W.Equals(other._color.W) : _color.Equals(other._color));
+
+    // A copy of glyphs draws the same as an object.
+    private uint ValuesOfKind => Kind == PictureCommandKind.GlyphsCopy ? _kind - (PictureCommandKind.GlyphsCopy - PictureCommandKind.Glyphs) : _kind;
+
+    /// <summary>Gets the same command for a <see cref="GlyphRun"/> instead of a copy of its glyphs.</summary>
+    /// <param name="shape">The index of the object.</param>
+    public PictureCommand WithRun(int shape) => new(this, ValuesOfKind, shape);
 
     /// <summary>Gets the same command for glyphs, drawn in another way.</summary>
     public PictureCommand WithGlyphOptions(GlyphOptions options) => new(this, (uint)Kind | (options.IsGray ? IsGray : 0) | (options.IsExact ? IsExact : 0));
@@ -283,6 +299,17 @@ internal readonly ref struct PictureContent
 
     public ref readonly Stroke GetStroke(int index) => ref Strokes[index - 1];
 
+    /// <summary>
+    /// Gets the glyphs of a command that <see cref="PictureCommand.HasGlyphs"/>. They are large, and .NET clears them at the start of the method that gets them. So
+    /// this is never called in a method that all kinds of commands go through.
+    /// </summary>
+    public PictureRun GetRun(in PictureCommand command)
+        => command.Kind == PictureCommandKind.GlyphsCopy ? Layers!.Runs![command.Shape] : new((GlyphRun)Objects[command.Shape]);
+
+    /// <summary>Gets the bounds of the glyphs of a command that <see cref="PictureCommand.HasGlyphs"/>.</summary>
+    public RectF64 GetGlyphBounds(in PictureCommand command)
+        => command.Kind == PictureCommandKind.GlyphsCopy ? Layers!.Runs!.GetBounds(command.Shape) : ((GlyphRun)Objects[command.Shape]).Bounds;
+
     /// <summary>Gets what has the colors of a command, if its paint has a source.</summary>
     public PaintSource GetSource(in PictureCommand command) => (PaintSource)Objects[command.Source];
 
@@ -349,8 +376,8 @@ internal readonly ref struct PictureContent
             case PictureCommandKind.Path:
                 bounds = ((GeometryPath)Objects[command.Shape]).Bounds;
                 break;
-            case PictureCommandKind.Glyphs:
-                bounds = ((GlyphRun)Objects[command.Shape]).Bounds;
+            case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
+                bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
                 var picture = (Picture)Objects[command.Shape];

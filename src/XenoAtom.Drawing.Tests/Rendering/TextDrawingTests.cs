@@ -435,6 +435,41 @@ public sealed class TextDrawingTests
     }
 
     [TestMethod]
+    [DataRow(SubpixelOrder.None)]
+    [DataRow(SubpixelOrder.Bgr)]
+    public void GlyphsThatAreNewInEachFrame_AllocateNothing(SubpixelOrder order) => NewThread.Run(() =>
+    {
+        _renderer.MaxThreads = 1;
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
+        var options = new RenderOptions { SubpixelOrder = order };
+        var random = new RandomNumbers(1);
+        var glyphs = new uint[20];
+        var positions = new PointF64[glyphs.Length];
+        for (var i = 0; i < 100; i++)
+        {
+            Draw(); // Until each glyph was at each quarter of a pixel
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 50; i++)
+        {
+            Draw();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Draw()
+        {
+            for (var i = 0; i < glyphs.Length; i++)
+            {
+                glyphs[i] = (uint)random.NextInt(OutlineCount) + 1;
+                positions[i] = new(i * 14 + random.NextInt(8) / 8.0, 100 + random.NextInt(4));
+            }
+            _recorder.Clear();
+            _recorder.DrawGlyphs(new GlyphSpan(_font, 15, glyphs, positions), Colors.White);
+            _renderer.Render(target, _recorder, options);
+        }
+    });
+
+    [TestMethod]
     public void OneGlyph_AllocatesNothingWhenItsColorsGetATable()
     {
         _renderer.MaxThreads = 1;

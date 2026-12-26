@@ -92,6 +92,9 @@ internal sealed class RandomScene
     /// <summary>Gets what it has had until now. A part that it can have is not in each scene.</summary>
     public RandomSceneParts Used { get; private set; }
 
+    /// <summary>Gets or sets whether the glyphs are drawn as spans, which the recorder copies. This changes no pixel.</summary>
+    public bool HasSpans { get; set; }
+
     /// <summary>Draws all objects.</summary>
     public void Record(PictureRecorder recorder) => _root.Draw(recorder);
 
@@ -363,9 +366,9 @@ internal sealed class RandomScene
                     Use(RandomSceneParts.TextLooks);
                     var look = new GlyphOptions { IsGray = _random.Next(2) == 0, IsExact = _random.Next(2) == 0 };
                     run = _random.Next(2) == 0 ? run : s_verticalRuns.Value[_random.Next(s_verticalRuns.Value.Length)];
-                    return recorder => recorder.DrawGlyphs(run, paint, look, matrix);
+                    return recorder => DrawGlyphs(recorder, run, paint, look, matrix);
                 }
-                return recorder => recorder.DrawGlyphs(run, paint, matrix);
+                return recorder => DrawGlyphs(recorder, run, paint, default, matrix);
             case 11 or 12:
                 Use(RandomSceneParts.Images);
                 var image = _images[_random.Next(_images.Length)];
@@ -375,6 +378,18 @@ internal sealed class RandomScene
                 Use(RandomSceneParts.Shadows);
                 var shadow = new Shadow { Color = NextColor(), Offset = new(Next(-5, 5), Next(-5, 5)), Blur = Next(0, 25), Spread = Next(-3, 3), IsInner = _random.Next(3) == 0 };
                 return recorder => recorder.DrawShadow(new(rect, new SizeF64(6, 6)), shadow, matrix);
+        }
+    }
+
+    private void DrawGlyphs(PictureRecorder recorder, GlyphRun run, Paint paint, GlyphOptions options, in Matrix3x2F64 matrix)
+    {
+        if (HasSpans)
+        {
+            recorder.DrawGlyphs(GlyphRenderingTests.ToSpan(run), paint, options, matrix);
+        }
+        else
+        {
+            recorder.DrawGlyphs(run, paint, options, matrix);
         }
     }
 

@@ -538,6 +538,60 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void Glyphs_AreComparedByWhatTheyDraw()
+    {
+        var font = new Testing.InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 700)).Build()).Add(2, new PathBuilder().AddRect(new(0, 0, 400, 700)).Build());
+        var other = new Testing.InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 700)).Build());
+        uint[] glyphs = [1, 2, 1];
+        PointF64[] positions = [new(100, 50), new(110, 50), new(120, 50)];
+        var first = Record(new(font, 20, glyphs, positions));
+
+        // Another object, or none
+        Assert.IsTrue(GetArea(first, Record(new(font, 20, glyphs, positions)), default).IsEmpty);
+        Assert.IsTrue(GetArea(first, Record(new(font, 20, glyphs, positions, new GlyphRotation[3])), default).IsEmpty);
+
+        CheckChange(new(font, 20, [1, 1, 1], positions));
+        CheckChange(new(font, 20, glyphs, [positions[0], new(110.5, 50), positions[2]]));
+        CheckChange(new(font, 20, glyphs, positions, [default, default, new(0.1)]));
+        CheckChange(new(font, 20.5, glyphs, positions));
+        CheckChange(new(other, 20, glyphs, positions));
+        CheckChange(new(font, 20, glyphs[..2], positions.AsSpan(0, 2)));
+        CheckChange(new GlyphSpan(font, 20, glyphs, positions) { IsVertical = true });
+
+        // Too many to compare all of them: the last ones count as changed.
+        var many = new uint[600_000];
+        var places = new PointF64[many.Length];
+        Array.Fill(many, 1u);
+        Array.Fill(places, new(10, 20));
+        var area = GetArea(RecordTwo(), RecordTwo(), default);
+        Assert.IsFalse(area.IsEmpty || area.IsEverything);
+        Assert.AreEqual(1, area.Count);
+        Assert.IsGreaterThan(400, area[0].Left);
+
+        void CheckChange(GlyphSpan span)
+        {
+            var area = GetArea(first, Record(span), default);
+            Assert.AreEqual(1, area.Count);
+            Assert.IsTrue(new Rect32(70, 20, 160, 80).Contains(area[0]), $"{area}");
+        }
+
+        static Picture Record(GlyphSpan span)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(span, Colors.Red);
+            return recorder.Finish();
+        }
+
+        Picture RecordTwo()
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawGlyphs(new GlyphSpan(font, 20, many, places), Colors.Red);
+            recorder.DrawGlyphs(new GlyphSpan(font, 20, many, places), Colors.Red, Move(500, 0));
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     public void OneChange_IsAroundItsObject()
     {
         // Each case has one object between others, before and after.

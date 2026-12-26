@@ -44,21 +44,23 @@ internal sealed partial class CellFrame
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    private void AddGlyphs(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
+        var run = content.GetRun(command);
         if (RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(PictureContent.RoomOfGlyphs), Clips[clip].Rect).IsEmpty)
         {
             return;
         }
-        var size = run.Size;
+        ref readonly var span = ref run.Span;
+        var size = span.Size;
         var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
 
         // All glyphs have one paint. If there is no place for it, there is none for an item either.
         var text = IsFull ? default : CreateItem(content, command, transform);
         text.IsText = true;
-        if (run.HasRotations)
+        if (!span.Rotations.IsEmpty)
         {
-            AddTurnedGlyphs(run, text, content.GetTextColor(command), transform, clip);
+            AddTurnedGlyphs(span, text, content.GetTextColor(command), transform, clip);
             return;
         }
         if (SmallGlyphs.AreSmall(matrix))
@@ -66,22 +68,22 @@ internal sealed partial class CellFrame
             AddSmallGlyphs(run, text, content.GetTextColor(command), command.GlyphOptions, matrix, transform, clip);
             return;
         }
-        var positions = run.Positions;
+        var positions = span.Positions;
         for (var i = 0; i < positions.Length && TryTakeGlyph(); i++)
         {
-            AddGlyphOrPainting(run, i, text, content.GetTextColor(command), matrix, transform.Transform(positions[i]), clip, isFitted: false);
+            AddGlyphOrPainting(span, i, text, content.GetTextColor(command), matrix, transform.Transform(positions[i]), clip, isFitted: false);
         }
     }
 
     // Each glyph has a matrix of its own. The paint is the one of the whole run, and does not turn.
-    private void AddTurnedGlyphs(GlyphRun run, in CellItem text, Color textColor, in Matrix3x2F64 transform, int clip)
+    private void AddTurnedGlyphs(in GlyphSpan span, in CellItem text, Color textColor, in Matrix3x2F64 transform, int clip)
     {
-        for (var i = 0; i < run.Count && TryTakeGlyph(); i++)
+        for (var i = 0; i < span.Glyphs.Length && TryTakeGlyph(); i++)
         {
-            var toPixels = run.GetGlyphTransform(i) * transform;
+            var toPixels = span.GetGlyphTransform(i) * transform;
             if (toPixels.IsFinite)
             {
-                AddGlyphOrPainting(run, i, text, textColor, toPixels, new(toPixels.M31, toPixels.M32), clip, isFitted: false);
+                AddGlyphOrPainting(span, i, text, textColor, toPixels, new(toPixels.M31, toPixels.M32), clip, isFitted: false);
             }
         }
     }
@@ -98,10 +100,11 @@ internal sealed partial class CellFrame
         return true;
     }
 
-    private void AddSmallGlyphs(GlyphRun run, in CellItem text, Color textColor, GlyphOptions options, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, int clip)
+    private void AddSmallGlyphs(in PictureRun run, in CellItem text, Color textColor, GlyphOptions options, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, int clip)
     {
+        ref readonly var span = ref run.Span;
         var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out _);
-        var places = SmallGlyphs.GetPlaces(matrix, options, run.IsVertical);
+        var places = SmallGlyphs.GetPlaces(matrix, options, span.IsVertical);
         var look = SmallGlyphs.GetLook(_textLook, matrix, options, places);
         var visible = Clips[clip].Pixels;
         RectF64 near = visible.Offset(new(-origin.Width, -origin.Height));
@@ -113,10 +116,10 @@ internal sealed partial class CellFrame
         var scale = Math.Max(Math.Abs(matrix.M11) + Math.Abs(matrix.M12), Math.Abs(matrix.M21) + Math.Abs(matrix.M22));
         seen = seen.Inflate(PictureContent.RoomOfGlyphs + run.ReachOfGlyphs * scale);
         var hasFarInk = run.ReachOfGlyphs >= SmallGlyphs.Reach / SmallGlyphs.MaxSize;
-        var source = run.Source;
+        var source = span.Source;
         uint? strike = null; // Also takes a place, so only for a glyph that is seen
-        var glyphs = run.Glyphs;
-        var positions = run.Positions;
+        var glyphs = span.Glyphs;
+        var positions = span.Positions;
         for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
         {
             var position = toPlace.Transform(positions[i]);
@@ -125,7 +128,7 @@ internal sealed partial class CellFrame
                 // No image reaches the clip from here, but an outline that is far away from its origin does. No common font has one.
                 if (hasFarInk && matrix.TransformBounds(source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run, i, text, textColor, matrix, SmallGlyphs.RoundPosition(position, places) + origin, clip, look.IsFitted);
+                    AddGlyphOrPainting(span, i, text, textColor, matrix, SmallGlyphs.RoundPosition(position, places) + origin, clip, look.IsFitted);
                 }
                 continue;
             }
@@ -205,16 +208,16 @@ internal sealed partial class CellFrame
 
     // One glyph of which nothing is known.
     private void AddGlyphOrPainting(
-        GlyphRun run, int index, in CellItem text, Color textColor, in Matrix3x2F64 matrix, PointF64 position, int clip, bool isFitted)
+        in GlyphSpan span, int index, in CellItem text, Color textColor, in Matrix3x2F64 matrix, PointF64 position, int clip, bool isFitted)
     {
-        var glyph = run.Glyphs[index];
-        if (_shared.Paintings.IsPainting(run.Source, glyph))
+        var glyph = span.Glyphs[index];
+        if (_shared.Paintings.IsPainting(span.Source, glyph))
         {
-            AddPainting(run.Source, glyph, textColor, matrix, position, clip);
+            AddPainting(span.Source, glyph, textColor, matrix, position, clip);
         }
         else
         {
-            AddGlyph(text, run.Source, glyph, matrix, position, clip, isFitted);
+            AddGlyph(text, span.Source, glyph, matrix, position, clip, isFitted);
         }
     }
 

@@ -3,7 +3,8 @@
 **You do not need this page to draw a text:** see [Text](text.md). Read it to draw glyphs of your own, such as an icon font, or to write a renderer.
 
 - A `GlyphRun` has the numbers of glyphs, their positions and the size of the font. It can also turn each glyph. It never changes. `DrawGlyphs` of a recorder draws it with any paint, which goes over the whole run.
-- Its `GlyphSource` gives the shape of each glyph: a font with its axes and a palette, without a size.
+- A `GlyphSpan` has the same in memory of the caller, for [a text that is new in each frame](text-lines.md#rules).
+- Their `GlyphSource` gives the shape of each glyph: a font with its axes and a palette, without a size.
 - An `ITextTarget` is what a whole text is drawn to: runs and rectangles, each with a color and a matrix. A `PictureRecorder` is one.
 
 ```csharp

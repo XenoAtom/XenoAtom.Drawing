@@ -29,11 +29,11 @@ internal sealed partial class FrameBuilder
     private GlyphLook _textLook;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    private void AddGlyphs(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         if (HasTiles(clip))
         {
-            var visible = RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(RoomOfGlyphs), _clips[clip].Rect);
+            var visible = RectF64.Intersect(transform.TransformBounds(content.GetGlyphBounds(command)).Inflate(RoomOfGlyphs), _clips[clip].Rect);
             switch (GetCell(visible.RoundOut(), _clips[clip].TileClip))
             {
                 case ClipCell.Hidden:
@@ -44,13 +44,24 @@ internal sealed partial class FrameBuilder
             }
         }
 
-        var size = run.Size;
-        var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
-        var color = command.HasSource ? AddPaint(content, command, transform, run.Count) : GetValues(command.Color);
-        var isOpaque = _hasDepth && content.IsOpaque(command);
-        if (run.HasRotations)
+        // Nothing is known of a copy from the frame before.
+        if (command.Kind == PictureCommandKind.GlyphsCopy || !TryAddKeptImages((GlyphRun)content.Objects[command.Shape], content, command, transform, clip))
         {
-            AddTurnedGlyphs(run, content, command, transform, color, isOpaque, clip);
+            AddEachGlyph(content, command, transform, clip);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddEachGlyph(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var run = content.GetRun(command);
+        ref readonly var span = ref run.Span;
+        var matrix = GetMatrix(transform, span.Size);
+        var color = command.HasSource ? AddPaint(content, command, transform, span.Glyphs.Length) : GetValues(command.Color);
+        var isOpaque = _hasDepth && content.IsOpaque(command);
+        if (!span.Rotations.IsEmpty)
+        {
+            AddTurnedGlyphs(span, content, command, transform, color, isOpaque, clip);
             return;
         }
         if (SmallGlyphs.AreSmall(matrix))
@@ -59,25 +70,27 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        var glyphs = run.Glyphs;
-        var positions = run.Positions;
+        var positions = span.Positions;
         var strike = 0UL;
-        for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
+        for (var i = 0; i < positions.Length && TryTakeGlyph(); i++)
         {
-            AddGlyphOrPainting(run, i, ref strike, matrix, transform.Transform(positions[i]), content, command, transform, ref color, isOpaque, clip);
+            AddGlyphOrPainting(span, i, ref strike, matrix, transform.Transform(positions[i]), content, command, transform, ref color, isOpaque, clip);
         }
     }
 
+    // From the space of a glyph to pixels, without its place.
+    private static Matrix3x2F64 GetMatrix(in Matrix3x2F64 transform, double size) => new(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
+
     // Each glyph has a matrix of its own. The paint is the one of the whole run, and does not turn.
-    private void AddTurnedGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
+    private void AddTurnedGlyphs(in GlyphSpan span, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
     {
-        for (var i = 0; i < run.Count && TryTakeGlyph(); i++)
+        for (var i = 0; i < span.Glyphs.Length && TryTakeGlyph(); i++)
         {
-            var toPixels = run.GetGlyphTransform(i) * transform;
+            var toPixels = span.GetGlyphTransform(i) * transform;
             if (toPixels.IsFinite)
             {
                 var strike = 0UL;
-                AddGlyphOrPainting(run, i, ref strike, toPixels, new(toPixels.M31, toPixels.M32), content, command, transform, ref color, isOpaque, clip);
+                AddGlyphOrPainting(span, i, ref strike, toPixels, new(toPixels.M31, toPixels.M32), content, command, transform, ref color, isOpaque, clip);
             }
         }
     }
@@ -94,36 +107,52 @@ internal sealed partial class FrameBuilder
         return true;
     }
 
-    private void AddImages(
-        GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
+    // A run that comes back has the places of all its images, if nothing cuts them.
+    private bool TryAddKeptImages(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        // The images only depend on where the run is within a pixel.
+        var matrix = GetMatrix(transform, run.Size);
+        if (run.HasRotations || !SmallGlyphs.AreSmall(matrix))
+        {
+            return false;
+        }
+
+        // The images only depend on where the run is within a pixel. While the atlas is full, each glyph is counted, which says whether it is worth to start again.
         var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out var isNear);
+        if (!isNear || run.Count > MaxGlyphsOfKeptRuns || _cache.IsAtlasFull || FindRun(run) is not { } images)
+        {
+            return false;
+        }
+        var options = command.GlyphOptions;
+        if (images.Generation != _cache.Generation || images.TextLook != _textLook || images.Options != options || images.Matrix != matrix
+            || images.Fraction != new PointF64(toPlace.M31, toPlace.M32))
+        {
+            Complete(images, run, matrix, toPlace, options);
+        }
+        ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
+        var bounds = images.Bounds.Offset(origin);
+        if (!images.IsComplete || !clipState.Solid.Contains(Rect32.Intersect(bounds, clipState.Pixels)) || _commandsLeft < run.Count
+            || images.Count > _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
+        {
+            return false;
+        }
+
+        // The glyphs are taken before the paint. If it is the last one that has a place, nothing can follow them.
+        _commandsLeft -= run.Count;
+        Draws.Add(new(GetValues(content, command, transform), bounds.TopLeft, clip, GetWeight(images.Look)));
+        var count = Instances.Count;
+        Instances.UnsafeSetCount(count + images.Count);
+        GpuInstance.PlaceAll(images.Instances, Instances.AsSpan()[count..], 0, Draws.Count - 1);
+        return true;
+    }
+
+    private void AddImages(
+        in PictureRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
+    {
+        ref readonly var span = ref run.Span;
+        var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out _);
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
         var visible = clipState.Pixels;
         var options = command.GlyphOptions;
-
-        // While the atlas is full, each glyph is counted, which says whether it is worth to start again.
-        if (isNear && run.Count <= MaxGlyphsOfKeptRuns && !_cache.IsAtlasFull && FindRun(run) is { } images)
-        {
-            if (images.Generation != _cache.Generation || images.TextLook != _textLook || images.Options != options || images.Matrix != matrix
-                || images.Fraction != new PointF64(toPlace.M31, toPlace.M32))
-            {
-                Complete(images, run, matrix, toPlace, options);
-            }
-            var bounds = images.Bounds.Offset(origin);
-            if (images.IsComplete && clipState.Solid.Contains(Rect32.Intersect(bounds, visible)) && _commandsLeft >= run.Count
-                && images.Count <= _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
-            {
-                _commandsLeft -= run.Count;
-                Draws.Add(new(color, bounds.TopLeft, clip, GetWeight(images.Look)));
-                var count = Instances.Count;
-                Instances.UnsafeSetCount(count + images.Count);
-                GpuInstance.PlaceAll(images.Instances, Instances.AsSpan()[count..], 0, Draws.Count - 1);
-                return;
-            }
-        }
-
         visible = visible.Offset(new(-origin.Width, -origin.Height));
 
         // In a clip with tiles, only a glyph that is completely inside of them has an image.
@@ -132,12 +161,13 @@ internal sealed partial class FrameBuilder
         var near = new RectF64(visible.Left, visible.Top, visible.Right, visible.Bottom).Inflate(RoomOfGlyphs);
         var reach = near.Inflate(SmallGlyphs.Reach);
         var hasFarInk = run.ReachOfGlyphs >= SmallGlyphs.Reach / SmallGlyphs.MaxSize;
-        var places = SmallGlyphs.GetPlaces(matrix, options, run.IsVertical);
+        var places = SmallGlyphs.GetPlaces(matrix, options, span.IsVertical);
         var look = SmallGlyphs.GetLook(_textLook, matrix, options, places);
         var first = new Point32(visible.Left - SmallGlyphs.MaxWidth, visible.Top - SmallGlyphs.MaxWidth);
-        var strike = _cache.GetStrike(run.Source, matrix, look);
-        var glyphs = run.Glyphs;
-        var positions = run.Positions;
+        var source = span.Source;
+        var strike = _cache.GetStrike(source, matrix, look);
+        var glyphs = span.Glyphs;
+        var positions = span.Positions;
         var draw = -1;
         var tileStrike = 0UL;
         for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
@@ -147,14 +177,14 @@ internal sealed partial class FrameBuilder
             {
                 // No image reaches the view from here, but an outline that is far away from its origin does. No common font has one, and a long
                 // line has many glyphs outside of the view.
-                if (hasFarInk && matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
+                if (hasFarInk && matrix.TransformBounds(source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run, i, ref tileStrike, matrix, SmallGlyphs.RoundPosition(position, places) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
+                    AddGlyphOrPainting(span, i, ref tileStrike, matrix, SmallGlyphs.RoundPosition(position, places) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
                     draw = -1;
                 }
                 continue;
             }
-            ref readonly var image = ref GetGlyph(strike, run.Source, glyphs[i], matrix, look, places, ref position, out var place);
+            ref readonly var image = ref GetGlyph(strike, source, glyphs[i], matrix, look, places, ref position, out var place);
             if (image.Size == 0)
             {
                 continue;
@@ -163,7 +193,7 @@ internal sealed partial class FrameBuilder
             var onScreen = new PointF64(position.X + origin.Width, position.Y + origin.Height);
             if (image.IsPainting)
             {
-                AddPainting(run, i, matrix, onScreen, content, command, transform, ref color, clip);
+                AddPainting(span, i, matrix, onScreen, content, command, transform, ref color, clip);
                 draw = -1; // What follows is drawn over it
                 continue;
             }
@@ -182,7 +212,7 @@ internal sealed partial class FrameBuilder
             if (cell != ClipCell.Inside || image.Place == GlyphImage.NoPlace || !solid.Contains(part))
             {
                 // It is too large, the atlas has no room, or only a part of a pixel is visible. The tiles are at the same place.
-                AddGlyph(ref tileStrike, run.Source, glyphs[i], matrix, onScreen, color, isOpaque, cell == ClipCell.Inside ? inner : clip, look.IsFitted);
+                AddGlyph(ref tileStrike, source, glyphs[i], matrix, onScreen, color, isOpaque, cell == ClipCell.Inside ? inner : clip, look.IsFitted);
                 draw = -1;
                 continue;
             }
@@ -291,22 +321,22 @@ internal sealed partial class FrameBuilder
 
     // One glyph of which nothing is known.
     private void AddGlyphOrPainting(
-        GlyphRun run, int index, ref ulong strike, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform,
+        in GlyphSpan span, int index, ref ulong strike, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform,
         ref Vector4 color, bool isOpaque, int clip, bool isFitted = false)
     {
-        if (_cache.IsPainting(run.Source, run.Glyphs[index]))
+        if (_cache.IsPainting(span.Source, span.Glyphs[index]))
         {
-            AddPainting(run, index, matrix, position, content, command, transform, ref color, clip);
+            AddPainting(span, index, matrix, position, content, command, transform, ref color, clip);
         }
         else
         {
-            AddGlyph(ref strike, run.Source, run.Glyphs[index], matrix, position, color, isOpaque, clip, isFitted);
+            AddGlyph(ref strike, span.Source, span.Glyphs[index], matrix, position, color, isOpaque, clip, isFitted);
         }
     }
 
     // One glyph with colors of its own. Its bitmap needs a paint, and the one of the text can be the last that has a place.
     private void AddPainting(
-        GlyphRun run, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, in Matrix3x2F64 transform, ref Vector4 color, int clip)
+        in GlyphSpan span, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, in Matrix3x2F64 transform, ref Vector4 color, int clip)
     {
         if (Paints.IsFull)
         {
@@ -314,7 +344,7 @@ internal sealed partial class FrameBuilder
             return;
         }
         var textColor = content.GetTextColor(text);
-        if (_cache.Paintings.Get(run.Source, run.Glyphs[index], textColor) is not { } picture)
+        if (_cache.Paintings.Get(span.Source, span.Glyphs[index], textColor) is not { } picture)
         {
             return;
         }
@@ -339,7 +369,7 @@ internal sealed partial class FrameBuilder
         // A texture belongs to the draws that follow its paint in the same pass and the same batch. What was drawn here can be in another one.
         if (text.HasSource && content.GetSource(text) is ImagePattern && !Paints.IsFull)
         {
-            color = AddPaint(content, text, transform, run.Count - index - 1);
+            color = AddPaint(content, text, transform, span.Glyphs.Length - index - 1);
         }
     }
 

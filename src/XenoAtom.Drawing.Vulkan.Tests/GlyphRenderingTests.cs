@@ -86,6 +86,50 @@ public sealed class GlyphRenderingTests
         }
     }
 
+    /// <summary>Gets the glyphs of a run without the run, as they are in the memory of a program.</summary>
+    internal static GlyphSpan ToSpan(GlyphRun run) => new(run.Source, run.Size, run.Glyphs, run.Positions, run.Rotations) { IsVertical = run.IsVertical };
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void Spans_LookLikeTheirRuns(PainterKind kind)
+    {
+        const RandomSceneParts parts = RandomSceneParts.Text | RandomSceneParts.TextLooks | RandomSceneParts.Clips | RandomSceneParts.Gradients | RandomSceneParts.Pictures;
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        var history = new RedrawHistory();
+        var used = RandomSceneParts.None;
+        for (var seed = 0; seed < 25; seed++)
+        {
+            var scene = new RandomScene(seed, new(Width, Height), 12, parts);
+            Vector4[]? expected = null;
+            foreach (var hasSpans in (bool[])[false, true, true, false])
+            {
+                scene.HasSpans = hasSpans;
+                recorder.Clear();
+                scene.Record(recorder);
+                var pixels = painter.Draw(recorder);
+                Assert.AreEqual(default, painter.Result);
+                expected ??= pixels;
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    // An image from the atlas can have another last bit than its edges.
+                    var difference = Vector4.Abs(pixels[i] - expected[i]);
+                    Assert.IsLessThan(1 / 512f, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"Scene {seed}, spans: {hasSpans}, pixel {i}");
+                }
+
+                // Nothing has to be drawn again.
+                history.Update(recorder, default);
+                var area = history.GetArea(new(Width, Height), 1);
+                history.EndFrame();
+                Assert.IsTrue(ReferenceEquals(pixels, expected) || area.IsEmpty, $"Scene {seed}, spans: {hasSpans}, {area}");
+            }
+            used |= scene.Used;
+        }
+        Assert.AreEqual(parts, used & parts);
+    }
+
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]

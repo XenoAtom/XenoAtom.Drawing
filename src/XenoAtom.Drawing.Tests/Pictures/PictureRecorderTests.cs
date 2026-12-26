@@ -135,6 +135,107 @@ public sealed class PictureRecorderTests
     }
 
     [TestMethod]
+    public void GlyphsOfASpan_AreCopied()
+    {
+        var recorder = new PictureRecorder();
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        var (transform, gray) = (Matrix3x2F64.CreateScale(2), new GlyphOptions { IsGray = true });
+        uint[] glyphs = [1, 0, 1];
+        PointF64[] positions = [new(0, 20), new(5, 20), new(10, 25)];
+        GlyphRotation[] rotations = [default, new(1), default];
+        GlyphRun[] expected =
+        [
+            new(s_glyphs.Source, 10, glyphs, positions),
+            new(s_glyphs.Source, 11, glyphs, positions, rotations),
+            new(s_glyphs.Source, 12, glyphs.AsSpan(1), positions.AsSpan(1)) { IsVertical = true },
+        ];
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, glyphs, positions), Colors.Red);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 11, glyphs, positions, rotations), gradient, transform);
+        using (recorder.Layer(0.5f))
+        {
+            recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 12, glyphs.AsSpan(1), positions.AsSpan(1)) { IsVertical = true }, Colors.Blue, gray, transform);
+        }
+        glyphs.AsSpan().Fill(77);
+        positions.AsSpan().Fill(new(double.NaN, 0));
+        rotations.AsSpan().Fill(new(2));
+
+        var reference = new PictureRecorder();
+        reference.DrawGlyphs(expected[0], Colors.Red);
+        reference.DrawGlyphs(expected[1], gradient, transform);
+        using (reference.Layer(0.5f))
+        {
+            reference.DrawGlyphs(expected[2], Colors.Blue, gray, transform);
+        }
+        Assert.AreEqual(reference.Bounds, recorder.Bounds);
+        Check(recorder.Content, PictureCommandKind.GlyphsCopy);
+
+        // A finished picture has runs, which a renderer knows again. The recorder begins with nothing, also in memory that it has used.
+        var picture = recorder.Finish();
+        Check(picture.Content, PictureCommandKind.Glyphs);
+        Assert.AreEqual(reference.Finish().Bounds, picture.Bounds);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [0], [new(1, 1)]), Colors.Red);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [1], [new(1, 1)]), Colors.Red);
+        Assert.AreEqual(1, recorder.Content.Commands.Length);
+        Check(picture.Content, PictureCommandKind.Glyphs);
+
+        void Check(in PictureContent content, PictureCommandKind kind)
+        {
+            var layer = content.GetContent(content.GetLayer(content.Commands[2]));
+            CheckRun(content, content.Commands[0], kind, 0, Colors.Red, default);
+            CheckRun(content, content.Commands[1], kind, 1, null, default);
+            CheckRun(layer, layer.Commands[0], kind, 2, Colors.Blue, gray);
+            Assert.AreEqual(transform, content.Transforms[content.Commands[1].Transform - 1]);
+            Assert.AreSame(gradient, content.GetSource(content.Commands[1]));
+        }
+
+        void CheckRun(in PictureContent content, in PictureCommand command, PictureCommandKind kind, int index, Color? color, GlyphOptions options)
+        {
+            var run = content.GetRun(command);
+            var left = int.MaxValue;
+            Assert.AreEqual((kind, options), (command.Kind, command.GlyphOptions));
+            Assert.IsTrue(color is null || color == command.Color);
+            var expectedRun = new PictureRun(expected[index]);
+            Assert.IsTrue(expectedRun.HasSameContent(run, ref left), $"Glyphs {index}");
+            Assert.AreEqual((expectedRun.Bounds, expectedRun.ReachOfGlyphs), (run.Bounds, run.ReachOfGlyphs));
+        }
+    }
+
+    [TestMethod]
+    public void GlyphsOfASpan_InALayerThatNobodySees_AreForgotten()
+    {
+        var recorder = new PictureRecorder();
+        Draw(3);
+        using (recorder.Layer(0))
+        {
+            Draw(5);
+        }
+        Draw(7);
+        Assert.AreEqual(2, recorder.Content.Layers!.Runs!.Count);
+        var picture = recorder.Finish();
+        CollectionAssert.AreEqual((int[])[3, 7], picture.Content.Objects.ToArray().Select(static run => ((GlyphRun)run).Count).ToArray());
+        CollectionAssert.AreEqual((int[])[0, 1], picture.Content.Commands.ToArray().Select(static command => command.Shape).ToArray());
+
+        void Draw(int count) => recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [.. Enumerable.Repeat(1u, count)], new PointF64[count]), Colors.Red);
+    }
+
+    [TestMethod]
+    public void ASpanWithoutInk_IsNotRecorded()
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(default(GlyphSpan), Colors.Red);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 0, [1], [default]), Colors.Red);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [1], [new(double.NaN, 0)]), Colors.Red);
+        recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [1], [default]), Colors.Transparent);
+        using (recorder.Clip(new RectF64(500, 500, 600, 600)))
+        {
+            recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, [1], [default]), Colors.Red);
+        }
+        Assert.IsTrue(recorder.IsEmpty);
+        Assert.AreEqual(0, recorder.Content.Layers!.Runs!.Count);
+        Assert.AreSame(Picture.Empty, recorder.Finish());
+    }
+
+    [TestMethod]
     public void Paths_WithASimpleShape_BecomeThisShape()
     {
         var rect = new PathBuilder().AddRect(s_rect).Build();
@@ -511,6 +612,32 @@ public sealed class PictureRecorderTests
             recorder.Clear();
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [TestMethod]
+    public void RecordingSpans_AllocatesNothing_OnceWarm()
+    {
+        var recorder = new PictureRecorder();
+        uint[] glyphs = [1, 1, 0, 1];
+        var (positions, rotations) = (new PointF64[4], new GlyphRotation[4]);
+        Record(0);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 1; i < 100; i++)
+        {
+            Record(i);
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Record(int frame)
+        {
+            recorder.Clear();
+            for (var i = 0; i < 100; i++)
+            {
+                positions[i % 4] = new(frame, i);
+                rotations[1] = new(frame + 1);
+                recorder.DrawGlyphs(new GlyphSpan(s_glyphs.Source, 10, glyphs, positions, i % 2 == 0 ? rotations : []), Colors.Red);
+            }
+        }
     }
 
     [TestMethod]

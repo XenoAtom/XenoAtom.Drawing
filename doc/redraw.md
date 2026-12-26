@@ -134,7 +134,7 @@ history.EndFrame(result);
 
 ## What counts as a change
 
-- **The same path, `GlyphRun`, gradient or image must be the same object.** For another object with the same content, its pixels count as changed. So keep a `TextLayout` and a `GeometryPath`. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
+- **The same path, gradient or image must be the same object.** For another object with the same content, its pixels count as changed. So keep a `GeometryPath`. Rectangles, ellipses, lines, colors, strokes and glyphs are compared by their values, so a frame can be recorded again.
 - **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
 - **Content that moves belongs into a picture or a [layer with a matrix](layers.md#a-layer-with-a-matrix).** Then only its matrix changes. If each of its shapes gets a new place, each one is a change of its own.
 - Of a `WritableBitmap`, only the pixels that were written count.

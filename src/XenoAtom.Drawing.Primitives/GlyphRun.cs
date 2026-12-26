@@ -71,25 +71,13 @@ public sealed class GlyphRun
     /// <exception cref="ArgumentException">There are more or fewer positions than glyphs, or there are rotations, but not one for each glyph.</exception>
     public GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        if (!(size >= 0 && double.IsFinite(size)))
-        {
-            throw new ArgumentOutOfRangeException(nameof(size), size, "The size must be finite and not negative.");
-        }
-        if (glyphs.Length != positions.Length)
-        {
-            throw new ArgumentException($"There are {glyphs.Length} glyphs, but {positions.Length} positions.", nameof(positions));
-        }
-        if (!rotations.IsEmpty && glyphs.Length != rotations.Length)
-        {
-            throw new ArgumentException($"There are {glyphs.Length} glyphs, but {rotations.Length} rotations.", nameof(rotations));
-        }
-        Source = source;
-        Size = Math.Abs(size); // Not -0.0
+        var span = new GlyphSpan(source, size, glyphs, positions, rotations);
+        Source = span.Source;
+        Size = span.Size;
         Count = glyphs.Length;
         _glyphs = glyphs.ToArray();
         _positions = positions.ToArray();
-        _rotations = rotations.ContainsAnyExcept(default(GlyphRotation)) ? rotations.ToArray() : null;
+        _rotations = span.Rotations.IsEmpty ? null : rotations.ToArray();
     }
 
     /// <summary>Creates a run that has the text that it was made from.</summary>
@@ -223,10 +211,7 @@ public sealed class GlyphRun
     public Matrix3x2F64 GetGlyphTransform(int index)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Count, nameof(index));
-        var position = Positions[index];
-        var rotation = _rotations is null ? default : Rotations[index];
-        var (sin, cos) = (rotation.Sin * Size, rotation.Cos * Size);
-        return new(cos, sin, 0 - sin, cos, position.X, position.Y);
+        return new GlyphSpan(this).GetGlyphTransform(index);
     }
 
     /// <summary>Finds where the ink of the glyphs lies between two heights, such as for an underline with gaps around the descenders.</summary>
@@ -302,32 +287,8 @@ public sealed class GlyphRun
 
     private Extent FindExtent()
     {
-        if (Size == 0)
-        {
-            return new(default, 0); // The points where the glyphs would be are not the bounds of anything
-        }
-        var bounds = default(RectF64);
-        var reach = 0.0;
-        var positions = Positions;
-        for (var i = 0; i < positions.Length; i++)
-        {
-            var rotation = _rotations is null ? default : Rotations[i];
-            if (positions[i].IsFinite && double.IsFinite(rotation.Sin))
-            {
-                var box = Source.GetBounds(Glyphs[i]);
-                if (!rotation.IsIdentity)
-                {
-                    box = new Matrix3x2F64(rotation.Cos, rotation.Sin, 0 - rotation.Sin, rotation.Cos, 0, 0).TransformBounds(box);
-                }
-                bounds = RectF64.Union(bounds, (box * Size).Offset(positions[i] - default(PointF64)));
-                var reachOfGlyph = Math.Max(Math.Max(-box.Left, box.Right), Math.Max(-box.Top, box.Bottom));
-                if (reachOfGlyph > reach) // Not for NaN
-                {
-                    reach = reachOfGlyph;
-                }
-            }
-        }
-        return new(bounds, reach);
+        var bounds = new GlyphSpan(this).FindBounds(out var reachOfGlyphs);
+        return new(bounds, reachOfGlyphs);
     }
 
     // Takes the lines of an outline, and finds how far those between two heights go to the left and to the right.

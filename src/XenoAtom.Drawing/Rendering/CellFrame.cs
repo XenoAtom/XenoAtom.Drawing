@@ -478,9 +478,9 @@ internal sealed partial class CellFrame
                     Add(picture.Content, transform, clip);
                 }
             }
-            else if (command.Kind == PictureCommandKind.Glyphs)
+            else if (command.HasGlyphs)
             {
-                AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
+                AddGlyphs(content, command, transform, clip);
             }
             else if (command.Kind == PictureCommandKind.Layer)
             {

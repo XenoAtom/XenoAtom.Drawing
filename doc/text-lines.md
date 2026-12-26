@@ -304,4 +304,23 @@ How wide the gaps are, and which scripts have none, is up to the engine. Do this
 
 **A text that is new in each frame**
 
-`CopyGlyphs` writes the glyphs and their places into memory of the caller, without a `GlyphRun` and without an allocation.
+Letters that wave, or a label that follows the mouse with each letter, have other places in each frame. For them, `CopyGlyphs` writes the glyphs and their places into memory of the caller, and a `GlyphSpan` draws them from there:
+
+```csharp
+using var shaper = new TextShaper(); // Keep it: it knows the glyphs of a text that comes again
+ShapedText text = shaper.Shape("Wave", new TextRange(0, 4), font, default);
+Span<uint> glyphs = stackalloc uint[text.GlyphCount];
+Span<PointF64> positions = stackalloc PointF64[text.GlyphCount];
+text.CopyGlyphs(new PointF64(20, 40), glyphs, positions);
+
+double seconds = Environment.TickCount64 / 1000.0;
+for (int i = 0; i < positions.Length; i++)
+{
+    positions[i] += new SizeF64(0, 4 * Math.Sin(seconds * 6 + i));
+}
+recorder.DrawGlyphs(new GlyphSpan(font.GlyphSource, font.Size, glyphs, positions), Colors.Black);
+```
+
+- The recorder copies the glyphs, so the memory is free again after the call. Once its lists are large enough, nothing is allocated.
+- **A `GlyphRun` is faster for a text that stays, also if it moves as a whole.** A renderer knows it again in the next frame, with the places of its images. For a span, it looks for the image of each glyph in each frame.
+- The images themselves stay for the next frames in both cases. They belong to the font, the size, the look and the glyph, and not to a run.

@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing;
 // they leave, so what goes over the commands of a picture never sees the ones of a layer.
 public sealed partial class PictureRecorder
 {
-    private readonly PictureLayers _layers = new();
+    private readonly PictureLayers _layers = new() { Runs = new() };
     private UnsafeList<OpenLayer> _openLayers = new();
 
     // The number of the innermost open layer, or 0. No number comes twice in a recording.
@@ -245,7 +245,11 @@ public sealed partial class PictureRecorder
         _clips.UnsafeSetCount(firstClip);
     }
 
-    private DataCounts GetDataCounts() => new(_numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, _source, _layers.Layers.Count, _depth, _hasImages, _hasLiveImages);
+    // The glyphs of spans.
+    private PictureRuns CopiedRuns => _layers.Runs!;
+
+    private DataCounts GetDataCounts() => new(
+        _numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, CopiedRuns.Count, _source, _layers.Layers.Count, _depth, _hasImages, _hasLiveImages);
 
     // Forgets what only the commands of a layer needed that is not drawn. So it keeps no image alive, and no later picture is too deep because of it.
     private void RemoveData(in DataCounts counts)
@@ -256,6 +260,7 @@ public sealed partial class PictureRecorder
         _strokes.UnsafeSetCount(counts.Strokes);
         _objects.AsSpan()[counts.Objects..].Clear();
         _objects.UnsafeSetCount(counts.Objects);
+        CopiedRuns.RemoveFrom(counts.Runs);
         (_source, _depth, _hasImages, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasImages, counts.HasLiveImages);
         _layers.RemoveFrom(counts.Layers);
     }
@@ -348,7 +353,8 @@ public sealed partial class PictureRecorder
     }
 
     // How much of each kind there is in the recorder, and what this means for the picture.
-    private readonly record struct DataCounts(int Numbers, int Transforms, int Strokes, int Objects, int Source, int Layers, int Depth, bool HasImages, bool HasLiveImages);
+    private readonly record struct DataCounts(
+        int Numbers, int Transforms, int Strokes, int Objects, int Runs, int Source, int Layers, int Depth, bool HasImages, bool HasLiveImages);
 
     private struct OpenLayer
     {

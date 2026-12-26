@@ -46,6 +46,10 @@ public sealed class Picture
         _strokes = content.Strokes.ToArray();
         _objects = content.Objects.ToArray();
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
+        if (content.Layers?.Runs is { Count: > 0 } runs)
+        {
+            AddRuns(ref _objects, runs);
+        }
         Effects = content.Effects;
         HasSlantedShadow = content.HasSlantedShadow(Matrix3x2F64.Identity);
         HasImages = content.HasImages;
@@ -53,6 +57,31 @@ public sealed class Picture
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
+    }
+
+    // Makes an object of the glyphs that the recorder has copied, so that a renderer finds their images in the next frame.
+    private void AddRuns(ref object[] objects, PictureRuns runs)
+    {
+        var count = objects.Length;
+        Array.Resize(ref objects, count + runs.Count);
+        for (var i = 0; i < runs.Count; i++)
+        {
+            var span = runs[i].Span;
+            objects[count + i] = new GlyphRun(span.Source, span.Size, span.Glyphs, span.Positions, span.Rotations) { IsVertical = span.IsVertical };
+        }
+        SetRuns(_commands);
+        SetRuns(_layers is null ? [] : _layers.Commands.AsSpan());
+
+        void SetRuns(Span<PictureCommand> commands)
+        {
+            foreach (ref var command in commands)
+            {
+                if (command.Kind == PictureCommandKind.GlyphsCopy)
+                {
+                    command = command.WithRun(count + command.Shape);
+                }
+            }
+        }
     }
 
     private Picture() => (_commands, _numbers, _transforms, _clips, _strokes, _objects) = ([], [], [], [], [], []);

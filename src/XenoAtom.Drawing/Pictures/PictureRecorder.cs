@@ -324,6 +324,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="glyphs">The glyphs with their places.</param>
     /// <param name="paint">What fills them.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    [OverloadResolutionPriority(1)] // So DrawGlyphs(new(…), paint) makes a run
     public void DrawGlyphs(GlyphRun glyphs, Paint paint) => DrawGlyphs(glyphs, paint, Matrix3x2F64.Identity);
 
     /// <summary>Draws glyphs, such as those of a text.</summary>
@@ -333,6 +334,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    [OverloadResolutionPriority(1)]
     public void DrawGlyphs(GlyphRun glyphs, Paint paint, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, paint, default, transform);
 
     /// <summary>Draws glyphs, such as those of a text, and says how.</summary>
@@ -343,21 +345,46 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="options">What this text does not take from the frame, such as the <see cref="RenderOptions.SubpixelOrder"/>.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    [OverloadResolutionPriority(1)]
     public void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
-
-        // Nobody knows the size of a pixel here. But a renderer changes less than two pixels, and text that can be read is larger than that.
-        // The size of the run says nothing about a source with another square, such as icons of 24 units. There, the bounds do.
-        var bounds = glyphs.Bounds;
-        var room = Math.Max(glyphs.Size, Math.Min(bounds.Width, bounds.Height));
-        if (!bounds.IsEmpty && paint.IsVisible && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(room))))
+        if (paint.IsVisible && TryAddGlyphBounds(glyphs.Bounds, glyphs.Size, transform))
         {
-            Add(PictureCommandKind.Glyphs, AddObject(glyphs), 0, paint, transform);
-            if (options != default)
+            AddGlyphs(PictureCommandKind.Glyphs, AddObject(glyphs), paint, options, transform);
+        }
+    }
+
+    /// <summary>Draws glyphs that are new in each frame, such as those of a counter.</summary>
+    /// <param name="glyphs">The glyphs with their places. The recorder copies them, into memory that it uses again after <see cref="Clear"/>.</param>
+    /// <param name="paint">What fills them.</param>
+    public void DrawGlyphs(GlyphSpan glyphs, Paint paint) => DrawGlyphs(glyphs, paint, Matrix3x2F64.Identity);
+
+    /// <summary>Draws glyphs that are new in each frame, such as those of a counter.</summary>
+    /// <param name="glyphs">
+    /// The glyphs with their places. The recorder copies them, into memory that it uses again after <see cref="Clear"/>. They are drawn one after the other, so
+    /// where two of them overlap, a transparent paint is there twice.
+    /// </param>
+    /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
+    /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
+    public void DrawGlyphs(GlyphSpan glyphs, Paint paint, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, paint, default, transform);
+
+    /// <summary>Draws glyphs that are new in each frame, such as those of a counter, and says how.</summary>
+    /// <param name="glyphs">
+    /// The glyphs with their places. The recorder copies them, into memory that it uses again after <see cref="Clear"/>. They are drawn one after the other, so
+    /// where two of them overlap, a transparent paint is there twice.
+    /// </param>
+    /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
+    /// <param name="options">What this text does not take from the frame, such as the <see cref="RenderOptions.SubpixelOrder"/>.</param>
+    /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
+    public void DrawGlyphs(GlyphSpan glyphs, Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
+    {
+        if (paint.IsVisible)
+        {
+            var run = new PictureRun(glyphs);
+            if (TryAddGlyphBounds(run.Bounds, glyphs.Size, transform))
             {
-                ref var command = ref _commands.UnsafeGetRefAt(_commands.Count - 1);
-                command = command.WithGlyphOptions(options);
+                AddGlyphs(PictureCommandKind.GlyphsCopy, CopiedRuns.Add(run), paint, options, transform);
             }
         }
     }
@@ -533,6 +560,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _clips.Clear();
         _strokes.Clear();
         _objects.Clear();
+        CopiedRuns.RemoveFrom(0);
         _bounds = default;
         _glyphBounds = default;
         _depth = 0;
@@ -596,6 +624,24 @@ public sealed partial class PictureRecorder : ITextTarget
         _bounds = RectF64.Union(_bounds, RectF64.Intersect(bounds, clip));
         _glyphBounds = RectF64.Union(_glyphBounds, outerBounds);
         return true;
+    }
+
+    private bool TryAddGlyphBounds(RectF64 bounds, double size, in Matrix3x2F64 transform)
+    {
+        // Nobody knows the size of a pixel here. But a renderer changes less than two pixels, and text that can be read is larger than that.
+        // The size of the run says nothing about a source with another square, such as icons of 24 units. There, the bounds do.
+        var room = Math.Max(size, Math.Min(bounds.Width, bounds.Height));
+        return !bounds.IsEmpty && TryAddGlyphBounds(transform.TransformBounds(bounds), transform.TransformBounds(bounds.Inflate(room)));
+    }
+
+    private void AddGlyphs(PictureCommandKind kind, int shape, in Paint paint, in GlyphOptions options, in Matrix3x2F64 transform)
+    {
+        Add(kind, shape, 0, paint, transform);
+        if (options != default)
+        {
+            ref var command = ref _commands.UnsafeGetRefAt(_commands.Count - 1);
+            command = command.WithGlyphOptions(options);
+        }
     }
 
     private void Add(PictureCommandKind kind, int shape, int stroke, in Paint paint, in Matrix3x2F64 transform, FillRule fillRule = FillRule.NonZero)

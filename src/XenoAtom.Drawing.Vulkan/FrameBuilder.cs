@@ -210,8 +210,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             case PictureCommandKind.Picture:
                 return ((Picture)content.Objects[command.Shape]).OuterBounds;
-            case PictureCommandKind.Glyphs:
-                return ((GlyphRun)content.Objects[command.Shape]).Bounds;
+            case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
+                return content.GetGlyphBounds(command);
             case PictureCommandKind.Layer:
                 return content.GetLayer(command).OuterBounds;
             default:
@@ -254,8 +254,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Picture:
                 Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
                 break;
-            case PictureCommandKind.Glyphs:
-                AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
+            case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
+                AddGlyphs(content, command, transform, clip);
                 break;
             case PictureCommandKind.Layer:
                 AddLayer(content, command, transform, clip);

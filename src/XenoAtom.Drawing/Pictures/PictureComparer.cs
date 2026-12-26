@@ -22,6 +22,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // A picture can draw two copies of another, down to 64 levels.
     private const int MaxVisits = 1 << 20;
 
+    // How many glyphs are compared, if they are not the same object. These are 20 MB on each side, which takes about a millisecond. The ones after them count
+    // as changes.
+    private const int MaxPoints = 1 << 20;
+
     // Layers have no limit of their own. A thread can have too little stack for so many levels, so each one asks for it, too.
     private const int MaxDepth = 128;
 
@@ -42,6 +46,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private PixelArea _area;
     private int _way;
     private int _visitsLeft;
+    private int _pointsLeft;
 
     // The images whose pixels can change, by their Id: of this comparison, and of the one before.
     private UnsafeDictionary<long, LiveImage> _images = new();
@@ -116,7 +121,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     private void Begin(FrameSlots? slots)
     {
-        (_area, _way, _visitsLeft, _hasUnreadImages) = (PixelArea.Empty, 0, MaxVisits, false);
+        (_area, _way, _visitsLeft, _pointsLeft, _hasUnreadImages) = (PixelArea.Empty, 0, MaxVisits, MaxPoints, false);
         (_lastImages, _images) = (_images, _lastImages);
         _images.Clear();
         _ownSlots.Clear();
@@ -423,11 +428,11 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private static bool HasSameTransform(in Pair pair, int before, int after)
         => before == 0 || after == 0 ? before == after : pair.Before.Transforms[before - 1] == pair.After.Transforms[after - 1];
 
-    private static bool IsSame(ref Pair pair, int first, int second)
+    private bool IsSame(ref Pair pair, int first, int second)
     {
         ref readonly var before = ref pair.Before.Commands[first];
         ref readonly var after = ref pair.After.Commands[second];
-        if (!HasSamePlace(ref pair, before, after) || !HasSameShape(pair, before.Kind, before.Shape, after.Shape))
+        if (!HasSamePlace(ref pair, before, after) || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after) : HasSameShape(pair, before.Kind, before.Shape, after.Shape)))
         {
             return false;
         }
@@ -437,6 +442,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         return before.Stroke == 0 || after.Stroke == 0 ? before.Stroke == after.Stroke : pair.Before.GetStroke(before.Stroke) == pair.After.GetStroke(after.Stroke);
     }
+
+    private bool HasSameGlyphs(in Pair pair, in PictureCommand before, in PictureCommand after)
+        => pair.Before.GetRun(before).HasSameContent(pair.After.GetRun(after), ref _pointsLeft);
 
     private static bool HasSameShape(in Pair pair, PictureCommandKind kind, int before, int after)
     {
@@ -456,7 +464,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return HasSameNumbers(pair, 17);
             case PictureCommandKind.Backdrop:
                 return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
-            case PictureCommandKind.Path or PictureCommandKind.Glyphs or PictureCommandKind.Picture:
+            case PictureCommandKind.Path or PictureCommandKind.Picture:
                 return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);
             case PictureCommandKind.Layer:
                 // What is in it is compared later. These numbers only tell it from its neighbors.

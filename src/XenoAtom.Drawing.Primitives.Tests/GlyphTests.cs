@@ -52,6 +52,29 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Span_ShowsTheMemoryOfTheCaller()
+    {
+        var font = CreateFont();
+        uint[] glyphs = [Square, 0, Painted];
+        PointF64[] positions = [new(0, 0), new(80, 0), new(-10, 5)];
+        var span = new GlyphSpan(font, 12.5, glyphs, positions, [default, new(1), default]) { IsVertical = true };
+        Assert.AreSame(font, span.Source);
+        Assert.AreEqual((12.5, true), (span.Size, span.IsVertical));
+        Assert.IsTrue(span.Glyphs == glyphs && span.Positions == positions);
+        Assert.AreEqual(new GlyphRotation(1), span.Rotations[1]);
+        Assert.IsTrue(new GlyphSpan(font, 1, glyphs, positions, new GlyphRotation[3]).Rotations.IsEmpty, "None is turned");
+        Assert.IsTrue(default(GlyphSpan).Glyphs.IsEmpty);
+
+        Assert.ThrowsExactly<ArgumentNullException>(static () => new GlyphSpan(null!, 1, [], []));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphSpan(font, 1, [1, 2], [default]));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphSpan(font, 1, [1, 2], [default, default], [default]));
+        foreach (var size in new[] { -double.Epsilon, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new GlyphSpan(font, size, [], []));
+        }
+    }
+
+    [TestMethod]
     [DataRow(0.0)]
     [DataRow(-0.0)]
     public void Run_WithTheSizeZero_DrawsNothing(double size)

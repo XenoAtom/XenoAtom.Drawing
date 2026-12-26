@@ -521,6 +521,49 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void GlyphsThatAreNewInEachFrame_KeepTheirImages_AndAllocateNothing() => NewThread.Run(static () =>
+    {
+        // Each frame has other glyphs at other places. After some frames, each glyph has been at each quarter of a pixel.
+        var cache = new TileCache(new());
+        cache.ResetAtlas(1 << 14);
+        var builder = new FrameBuilder(cache);
+        var recorder = new PictureRecorder();
+        var random = new RandomNumbers(1);
+        var glyphs = new uint[40];
+        var positions = new PointF64[glyphs.Length];
+        var framesWithNewImages = 0;
+        for (var i = 0; i < 200; i++)
+        {
+            Draw();
+        }
+        framesWithNewImages = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 200; i++)
+        {
+            Draw();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(0, framesWithNewImages);
+
+        void Draw()
+        {
+            for (var i = 0; i < glyphs.Length; i++)
+            {
+                glyphs[i] = (uint)random.NextInt(s_paths.Length);
+                positions[i] = new(i * 5 + random.NextInt(8) / 8.0, 40 + random.NextInt(10));
+            }
+            recorder.Clear();
+            recorder.DrawGlyphs(new GlyphSpan(s_font, 12, glyphs, positions), Colors.Red);
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.IsInRange(1, glyphs.Length, builder.Instances.Count);
+            framesWithNewImages += cache.NewEdges.IsEmpty ? 0 : 1;
+            cache.OnUploaded();
+            cache.OnAtlasWritten();
+        }
+    });
+
+    [TestMethod]
     public void RunsWithTheSameHashCode_HaveTheirOwnImages()
     {
         // The hash code of an object has 26 bits, so two of about 10,000 runs have the same one. All of them have their first glyph at another place.
