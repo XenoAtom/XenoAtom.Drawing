@@ -57,12 +57,12 @@ jobs:
         env:
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
           DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
-      # Each new renderer compiles its shaders, on a single core. So four processes share the tests, about the same time each. A group has the
+      # Each new renderer compiles its shaders, on a single core. So five processes share the tests, about the same time each. A group has the
       # beginnings of the names of its classes, and the last process takes all that no group names.
       - name: Test the renderer
         if: ${{ runner.os == 'Linux' }}
         run: |
-          groups=('Reuse' 'Backdrop Blend Layer Seamless' 'Background Gradient Image PathClip Shadow Shape Subpixel TextureImage')
+          groups=('Reuse' 'Backdrop Blend Layer Seamless' 'Background Gradient Image PathClip Shadow Shape Subpixel TextureImage' 'Area LargeArea PartOfA Redraw')
           processes=()
           start() {
             dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --no-build --filter "$1" &
