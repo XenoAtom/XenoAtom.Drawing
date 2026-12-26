@@ -48,13 +48,17 @@ internal struct CellGlyph
 
     /// <summary>Gets how many bytes are from a pixel to its right neighbor.</summary>
     public readonly int Stride => Height + CellGlyphs.Room;
+
+    /// <summary>Gets how many bytes each of its parts has.</summary>
+    public readonly int SizeOfPart => CellGlyphs.Room + Width * Stride + CellGlyphs.RoomAtEnd;
 }
 
 /// <summary>Keeps the coverage of small glyphs for the renderer without a GPU: a text draws the same letters again and again.</summary>
 /// <remarks>
 /// <para>
 /// An image has one byte for each pixel, column by column, as the cells have their pixels. Above and below each column are three rows without coverage,
-/// because a vector has four. If each color has a coverage of its own, there are three such images, for red, green and blue.
+/// because a vector has four. Whoever looks at 16 rows at once finds more bytes after the last column too. If each color has a coverage of its own, there
+/// are three such images, for red, green and blue.
 /// </para>
 /// <para>
 /// The bytes only depend on the glyph, never on what else is drawn. Whoever draws a frame looks up all glyphs first, and then calls <see cref="Complete"/>.
@@ -67,6 +71,12 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
 {
     /// <summary>How many rows without coverage are between two columns.</summary>
     public const int Room = 3;
+
+    /// <summary>How many bytes there are after the room below the last column.</summary>
+    public const int RoomAtEnd = TileSize - 1 - Room;
+
+    // The coverage of a byte is a product with this.
+    private const float CoverageOfOne = 1f / byte.MaxValue;
 
     private const int TileSize = TileBuilder.TileSize;
 
@@ -213,7 +223,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
         {
             return true;
         }
-        var sizeOfPart = Room + image.Width * image.Stride;
+        var sizeOfPart = image.SizeOfPart;
         if (!HasPlace(sizeOfPart * image.PartCount))
         {
             return false;
@@ -323,13 +333,13 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
         int firstRow = box.Top & ~3, lastRow = box.LastRow;
 
         // From the three rows above the first pixel to the three below the last one of the part.
-        var bytes = _bytes.AsSpan().Slice(image.FirstByte + part * (Room + image.Width * stride), Room + image.Width * stride);
+        var bytes = _bytes.AsSpan().Slice(image.FirstByte + part * image.SizeOfPart, Room + image.Width * stride);
         int first = Room + (left + box.Left) * stride + top + firstRow, last = Room + (left + box.LastColumn) * stride + top + (lastRow & ~3);
         ArgumentOutOfRangeException.ThrowIfNegative(first);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(last, bytes.Length - 4);
         ref var source = ref Unsafe.Add(ref MemoryMarshal.GetReference(bytes), first);
         ref var result = ref MemoryMarshal.GetReference(coverage[..(TileSize * TileSize)]);
-        var scale = Vector128.Create(1f / byte.MaxValue);
+        var scale = Vector128.Create(CoverageOfOne);
 
         // Beside the image, all bytes are 0. But if a clip leaves only some rows of it, a vector also reads others.
         var (rowsAbove, rowsBelow) = (box.Top - firstRow, 3 - (lastRow & 3));
@@ -350,6 +360,24 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
             source = ref Unsafe.Add(ref source, stride);
         }
     }
+
+    /// <summary>Gets the coverage of each value that a byte of an image can have, with the bits that <see cref="Read"/> gives.</summary>
+    /// <param name="coverages">Gets the 256 coverages.</param>
+    public static void GetCoverages(Span<float> coverages)
+    {
+        for (var i = 0; i < coverages.Length; i++)
+        {
+            coverages[i] = i * CoverageOfOne;
+        }
+    }
+
+    /// <summary>Gets the bytes of an image, which are complete.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="column">The first pixel, from the left side of the image.</param>
+    /// <param name="row">Its row, from the upper side.</param>
+    /// <returns>The bytes from this pixel of the first part on, to the end of the last part. From each pixel of a part, one can read 16 bytes.</returns>
+    public ReadOnlySpan<byte> GetBytes(in CellGlyph image, int column, int row)
+        => _bytes.AsSpan().Slice(image.FirstByte, image.PartCount * image.SizeOfPart)[(Room + column * image.Stride + row)..];
 
     // An image that is seen, and whose bytes are not there yet.
     private readonly struct WaitingImage(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, bool isFitted, Size32 size, int firstByte)

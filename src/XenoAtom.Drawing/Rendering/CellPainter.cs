@@ -65,6 +65,7 @@ internal sealed partial class CellPainter(int maxEntries)
     {
         var top = frame.GetTopItem(row);
         PrepareLayers(frame.LayerDepth, frame.SeamlessLevels);
+        _textColors.Begin(target, frame.TextWeight);
         if (top >= 0 || target.Background is not null)
         {
             DrawCells(frame, top, row + frame.FirstRow, frame.FirstColumn, frame.ColumnCount, target);
@@ -80,6 +81,7 @@ internal sealed partial class CellPainter(int maxEntries)
         _hiddenFrom.UnsafeSetCount(columnCount);
         _hiddenFrom.AsSpan().Fill(Open);
         (_openCount, _level) = (columnCount, 0);
+        _textCells.Clear();
         if (frame.LayerDepth > 0 || frame.HasBackdrops)
         {
             BeginLayers(frame.LayerDepth);
@@ -150,6 +152,7 @@ internal sealed partial class CellPainter(int maxEntries)
         {
             target.Fill(firstColumn + start, row, count, last);
         }
+        DrawTextCells(frame, row, target);
     }
 
     // The columns count from the first one that is drawn, here and in all lists. What the clip shows of the cells is empty if it hides nothing.
@@ -296,7 +299,8 @@ internal sealed partial class CellPainter(int maxEntries)
     private (int First, int End) GetColumns(Rect32 pixels)
         => (Math.Max((pixels.Left >> TileShift) - _firstColumn, 0), Math.Min(((pixels.Right + TileSize - 1) >> TileShift) - _firstColumn, _columnCount));
 
-    // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once.
+    // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once. If small glyphs are over
+    // this color, they come later.
     private bool DrawCell(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
     {
         color = target.Background.GetValueOrDefault();
@@ -327,7 +331,18 @@ internal sealed partial class CellPainter(int maxEntries)
             color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
+        if (isOpaque && target.HasPixelsOfFourBytes && i >= 0 && TryAddTextCell(frame, column, target, i, color with { W = 1 }))
+        {
+            color.W = 1;
+            return true;
+        }
+        DrawPixels(frame, column, row, target, i, color, isOpaque);
+        return false;
+    }
 
+    // Draws some items over one color, and writes the cell.
+    private void DrawPixels(CellFrame frame, int column, int row, in CellTarget target, int i, Vector4 color, bool isOpaque)
+    {
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var cell = _cell.AsSpan();
         TileBlendKernels.Fill(cell, color);
@@ -336,9 +351,9 @@ internal sealed partial class CellPainter(int maxEntries)
         {
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
-            if (item.Kind == CellItemKind.Glyph && frame.GetGlyph(item, out _).PartCount > 1)
+            if (item.HasSubpixels)
             {
-                if (!isOpaque && !hasBackground && !hasBelow)
+                if (!isOpaque && target.Background is null && !hasBelow)
                 {
                     // A pixel with one alpha cannot say how much of each color is seen below it.
                     target.ReadBelow(_firstColumn + column, row, cell, _below);
@@ -351,7 +366,6 @@ internal sealed partial class CellPainter(int maxEntries)
             DrawItem(frame, entry, item, column, left, top, cell, isOpaque);
         }
         WriteCell(target, column, row, cell, isOpaque, hasBelow);
-        return false;
     }
 
     // Brings a finished cell to the target. If it already has what was there, only its changes count.

@@ -125,6 +125,62 @@ public sealed class TextDrawingTests
     }
 
     [TestMethod]
+    [DataRow(1, SubpixelOrder.None)]
+    [DataRow(12, SubpixelOrder.None)]
+    [DataRow(400, SubpixelOrder.None)]
+    [DataRow(1, SubpixelOrder.Bgr)]
+    [DataRow(12, SubpixelOrder.Rgb)]
+    [DataRow(400, SubpixelOrder.Rgb)]
+    public void TablesOfColors_GiveTheSamePixels(int colorCount, SubpixelOrder order)
+    {
+        // The pixels of small text over one color come from tables. In each cell below a shape, all is mixed and converted, also below one that
+        // changes nothing. Some glyphs overlap, and with many colors the tables take each other's place.
+        var random = new RandomNumbers(colorCount);
+        var colors = Enumerable.Range(0, colorCount).Select(_ => Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256))).ToArray();
+        _recorder.FillRect(new(-10, -10, 400, 400), Colors.White);
+        for (var i = 0; i < 12; i++)
+        {
+            double left = random.Next(-50, 250), top = random.Next(-50, 150);
+            _recorder.FillRect(new(left, top, left + random.Next(20, 200), top + random.Next(20, 100)), colors[random.NextInt(colorCount)]);
+        }
+        for (var i = 0; i < 90; i++)
+        {
+            var size = random.Next(5, 20);
+            var color = colors[random.NextInt(colorCount)].WithAlpha(i % 5 == 0 ? 0.6f : 1);
+            var (start, advance) = (new PointF64(random.Next(-20, 280), random.Next(0, 210)), size * random.Next(0.4, 1.2));
+            var glyphs = Enumerable.Range(0, 12).Select(_ => (uint)random.NextInt(OutlineCount) + 1).ToArray();
+            using var clip = i % 6 == 0 ? _recorder.Clip(new PathBuilder().AddPolygon(new(start.X, start.Y - 20), new(start.X + 90, start.Y), new(start.X, start.Y + 9)).Build()) : default;
+            _recorder.DrawGlyphs(new(_font, size, glyphs, [.. glyphs.Select((_, j) => new PointF64(start.X + j * advance, start.Y))]), color);
+        }
+        var picture = _recorder.Finish();
+        _recorder.Draw(picture);
+        _recorder.FillRect(new(-10, -10, 400, 400), Colors.Black.WithAlpha(1e-30f));
+        var pictureBelowAShape = _recorder.Finish();
+
+        // A row of the target does not have to begin at a multiple of 4 bytes, and an area not at a cell.
+        var stride = s_size.Width * 4 + 3;
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.Rgb10Srgb])
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            {
+                foreach (var options in (RenderOptions[])[new(), new() { TextWeightCorrection = 0.3 }, new() { Background = Colors.White, Area = new Rect32(5, 9, 283, 187) }])
+                {
+                    byte[] actual = Render(picture), expected = Render(pictureBelowAShape);
+                    var first = actual.AsSpan().CommonPrefixLength(expected);
+                    Assert.AreEqual(expected.Length, first, $"{format}, {blendSpace}, area {options.Area}, weight {options.TextWeightCorrection}: byte {first % stride} of row {first / stride}");
+
+                    byte[] Render(Picture picture)
+                    {
+                        var pixels = new byte[stride * s_size.Height];
+                        _renderer.Render(picture, new BitmapSpan(pixels, s_size, stride, format, format == BitmapFormat.Rgb10Srgb ? BitmapAlpha.Opaque : BitmapAlpha.Straight), options with { BlendSpace = blendSpace, SubpixelOrder = order });
+                        return pixels;
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(30.0)]
     [DataRow(90.0)]
     public void EmojiThatCoversEverything_KeepsTheRestOfItsText(double size)
