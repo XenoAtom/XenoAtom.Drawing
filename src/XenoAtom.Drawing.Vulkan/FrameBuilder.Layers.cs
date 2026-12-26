@@ -169,7 +169,7 @@ internal sealed partial class FrameBuilder
                 paintTarget &= ~GpuPaintTarget.Dithered;
             }
             var index = Paints.Paints.Count;
-            Paints.Paints.Add(AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)paintTarget << 16 }));
+            Paints.Paints.Add(ImagePaints.AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)paintTarget << 16 }));
             if (Paints.IsFull)
             {
                 _commandsLeft = 0; // This was the last one that has a place
