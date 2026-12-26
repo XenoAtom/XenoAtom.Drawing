@@ -6,37 +6,48 @@ using System.Buffers;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Text.WebFonts;
 using static XenoAtom.Interop.harfbuzz;
 
 namespace XenoAtom.Drawing.Text.Shaping;
 
-/// <summary>Gives the bytes of a font to HarfBuzz without a copy. They stay in place until HarfBuzz releases them.</summary>
+/// <summary>
+/// Gives the bytes of a font to HarfBuzz, without a copy unless they have to be unpacked. They stay in place until HarfBuzz releases them.
+/// </summary>
 internal static unsafe class FontData
 {
     /// <summary>Creates a blob for bytes that the caller does not change any more.</summary>
-    /// <exception cref="InvalidDataException">The data is too large.</exception>
-    public static hb_blob_t Create(ReadOnlyMemory<byte> data)
+    /// <exception cref="InvalidDataException">The data cannot be unpacked, or is too large.</exception>
+    public static hb_blob_t Create(ReadOnlyMemory<byte> data, FontLoadOptions options)
     {
+        if (WebFont.IsPacked(data.Span))
+        {
+            data = WebFont.Unpack(data.Span, options.MaxUnpackedBytes);
+        }
+
         var memory = new PinnedMemory(data);
         return Create((byte*)memory.Handle.Pointer, data.Length, memory);
     }
 
     /// <summary>Creates a blob for a file, which is mapped into the memory: only what is used is read.</summary>
-    /// <exception cref="InvalidDataException">The file is empty or too large.</exception>
-    public static hb_blob_t Create(string path)
+    /// <exception cref="InvalidDataException">The file is empty, too large, or cannot be unpacked.</exception>
+    public static hb_blob_t Create(string path, FontLoadOptions options)
     {
         var file = new MappedFile(path);
-        return Create(file.Pointer, file.Length, file);
-    }
-
-    private static hb_blob_t Create(byte* data, long length, IDisposable owner)
-    {
-        if (length > int.MaxValue)
+        var data = new ReadOnlySpan<byte>(file.Pointer, file.Length);
+        if (!WebFont.IsPacked(data))
         {
-            owner.Dispose();
-            throw new InvalidDataException("A font cannot have more than 2 GB.");
+            return Create(file.Pointer, file.Length, file);
         }
 
+        using (file)
+        {
+            return Create(WebFont.Unpack(data, options.MaxUnpackedBytes), options);
+        }
+    }
+
+    private static hb_blob_t Create(byte* data, int length, IDisposable owner)
+    {
         GCHandle<IDisposable> handle = default;
         try
         {
@@ -91,11 +102,12 @@ internal static unsafe class FontData
         {
             // Without HarfBuzz, whose own function for files takes the name in the code page of the process on Windows.
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 0);
-            Length = stream.Length;
-            if (Length == 0)
+            Length = stream.Length switch
             {
-                throw new InvalidDataException($"The file '{path}' is empty.");
-            }
+                0 => throw new InvalidDataException($"The file '{path}' is empty."),
+                > int.MaxValue => throw new InvalidDataException($"The file '{path}' has more than 2 GB, too many for a font."),
+                var length => (int)length,
+            };
 
             // The view stays when the file is closed.
             using var file = MemoryMappedFile.CreateFromFile(stream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
@@ -107,7 +119,7 @@ internal static unsafe class FontData
 
         public byte* Pointer { get; }
 
-        public long Length { get; }
+        public int Length { get; }
 
         public void Dispose()
         {

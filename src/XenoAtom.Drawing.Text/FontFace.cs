@@ -14,8 +14,8 @@ namespace XenoAtom.Drawing.Text;
 /// <summary>A font of a file, a stream or memory, without a size: its names, its style, its characters and its axes.</summary>
 /// <remarks>
 /// <para>
-/// It reads fonts of the formats TrueType and OpenType (<c>.ttf</c>, <c>.otf</c>), and collections of them (<c>.ttc</c>, <c>.otc</c>). It does
-/// not read the fonts of web pages (<c>.woff</c>, <c>.woff2</c>).
+/// It reads fonts of the formats TrueType and OpenType (<c>.ttf</c>, <c>.otf</c>), and collections of them (<c>.ttc</c>, <c>.otc</c>). Those of web
+/// pages (<c>.woff</c>, <c>.woff2</c>) are unpacked first, which takes memory: see <see cref="FontLoadOptions"/>.
 /// </para>
 /// <para>
 /// A face does not change, and several threads can use it. Load a font once and share it: two faces of the same file are different ones, and
@@ -77,28 +77,52 @@ public sealed unsafe class FontFace
     /// <summary>Loads the first font of a file.</summary>
     /// <param name="path">The path of the file.</param>
     /// <returns>The font.</returns>
-    /// <remarks>The file is mapped into the memory and must not change while the font is in use.</remarks>
+    /// <remarks>
+    /// The file is mapped into the memory and must not change while the font is in use. Only one in the format WOFF or WOFF2 is read at once, and
+    /// then no longer used.
+    /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
     /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
-    /// <exception cref="InvalidDataException">The file is not a supported font.</exception>
+    /// <exception cref="InvalidDataException">The file is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
     public static FontFace Load(string path) => Load(path, 0);
 
     /// <summary>Loads a font of a file.</summary>
     /// <param name="path">The path of the file.</param>
     /// <param name="index">The place of the font in a collection. It is 0 for a file with one font.</param>
     /// <returns>The font.</returns>
-    /// <remarks>The file is mapped into the memory and must not change while the font is in use.</remarks>
+    /// <remarks>
+    /// The file is mapped into the memory and must not change while the font is in use. Only one in the format WOFF or WOFF2 is read at once, and
+    /// then no longer used.
+    /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the file has not so many fonts.</exception>
     /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
-    /// <exception cref="InvalidDataException">The file is not a supported font.</exception>
-    public static FontFace Load(string path, int index)
+    /// <exception cref="InvalidDataException">The file is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
+    public static FontFace Load(string path, int index) => Load(path, index, FontLoadOptions.Default);
+
+    /// <summary>Loads a font of a file, with a limit for its memory.</summary>
+    /// <param name="path">The path of the file.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for a file with one font.</param>
+    /// <param name="options">How much the font may cost.</param>
+    /// <returns>The font.</returns>
+    /// <remarks>
+    /// The file is mapped into the memory and must not change while the font is in use. Only one in the format WOFF or WOFF2 is read at once, and
+    /// then no longer used.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty or not a path.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the file has not so many fonts.</exception>
+    /// <exception cref="IOException">The file does not exist or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file must not be read, or is a folder.</exception>
+    /// <exception cref="InvalidDataException">The file is not a supported font, or is larger than allowed.</exception>
+    public static FontFace Load(string path, int index, FontLoadOptions options)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        return Load(FontData.Create(path), index, out _);
+        ArgumentNullException.ThrowIfNull(options);
+        return Load(FontData.Create(path, options), index, out _);
     }
 
     /// <summary>Loads the first font of a stream.</summary>
@@ -108,7 +132,7 @@ public sealed unsafe class FontFace
     /// <exception cref="ObjectDisposedException">The stream is closed.</exception>
     /// <exception cref="NotSupportedException">The stream does not support reading.</exception>
     /// <exception cref="IOException">An error occurred while reading the stream.</exception>
-    /// <exception cref="InvalidDataException">The stream is not a supported font.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
     public static FontFace Load(Stream stream) => Load(stream, 0);
 
     /// <summary>Loads a font of a stream.</summary>
@@ -120,32 +144,66 @@ public sealed unsafe class FontFace
     /// <exception cref="ObjectDisposedException">The stream is closed.</exception>
     /// <exception cref="NotSupportedException">The stream does not support reading.</exception>
     /// <exception cref="IOException">An error occurred while reading the stream.</exception>
-    /// <exception cref="InvalidDataException">The stream is not a supported font.</exception>
-    public static FontFace Load(Stream stream, int index)
+    /// <exception cref="InvalidDataException">The stream is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
+    public static FontFace Load(Stream stream, int index) => Load(stream, index, FontLoadOptions.Default);
+
+    /// <summary>Loads a font of a stream, with a limit for its memory.</summary>
+    /// <param name="stream">The stream. It is read from its position to its end, and stays open. The limit does not count for its own length.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for a stream with one font.</param>
+    /// <param name="options">How much the font may cost.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the stream has not so many fonts.</exception>
+    /// <exception cref="ObjectDisposedException">The stream is closed.</exception>
+    /// <exception cref="NotSupportedException">The stream does not support reading.</exception>
+    /// <exception cref="IOException">An error occurred while reading the stream.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a supported font, or is larger than allowed.</exception>
+    public static FontFace Load(Stream stream, int index, FontLoadOptions options)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentNullException.ThrowIfNull(options);
         var data = new MemoryStream();
         stream.CopyTo(data);
-        return Load(data.GetBuffer().AsMemory(0, (int)data.Length), index);
+        return Load(data.GetBuffer().AsMemory(0, (int)data.Length), index, options);
     }
 
     /// <summary>Loads the first font of a piece of memory.</summary>
-    /// <param name="data">The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font.</param>
+    /// <param name="data">
+    /// The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font. Only those in the format WOFF or WOFF2
+    /// are no longer used once the method returns.
+    /// </param>
     /// <returns>The font.</returns>
-    /// <exception cref="InvalidDataException">The data is not a supported font.</exception>
+    /// <exception cref="InvalidDataException">The data is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
     public static FontFace Load(ReadOnlyMemory<byte> data) => Load(data, 0);
 
     /// <summary>Loads a font of a piece of memory.</summary>
-    /// <param name="data">The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font.</param>
+    /// <param name="data">
+    /// The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font. Only those in the format WOFF or WOFF2
+    /// are no longer used once the method returns.
+    /// </param>
     /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
     /// <returns>The font.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
-    /// <exception cref="InvalidDataException">The data is not a supported font.</exception>
-    public static FontFace Load(ReadOnlyMemory<byte> data, int index)
+    /// <exception cref="InvalidDataException">The data is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
+    public static FontFace Load(ReadOnlyMemory<byte> data, int index) => Load(data, index, FontLoadOptions.Default);
+
+    /// <summary>Loads a font of a piece of memory, with a limit for the memory that it needs besides.</summary>
+    /// <param name="data">
+    /// The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font. Only those in the format WOFF or WOFF2
+    /// are no longer used once the method returns.
+    /// </param>
+    /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
+    /// <param name="options">How much the font may cost.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
+    /// <exception cref="InvalidDataException">The data is not a supported font, or is larger than allowed.</exception>
+    public static FontFace Load(ReadOnlyMemory<byte> data, int index, FontLoadOptions options)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        return Load(FontData.Create(data), index, out _);
+        ArgumentNullException.ThrowIfNull(options);
+        return Load(FontData.Create(data, options), index, out _);
     }
 
     // This takes the reference of the blob. A collection can have a damaged first face, so the caller gets the count even if the face fails to load.

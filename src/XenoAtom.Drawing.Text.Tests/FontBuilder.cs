@@ -296,7 +296,8 @@ internal static class FontBuilder
         return data;
     }
 
-    private static SortedDictionary<string, byte[]> ReadTables(byte[] font)
+    /// <summary>Gets the tables of a font.</summary>
+    public static SortedDictionary<string, byte[]> ReadTables(byte[] font)
     {
         var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         for (var i = 0; i < GetTableCount(font); i++)

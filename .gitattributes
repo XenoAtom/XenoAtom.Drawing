@@ -5,3 +5,5 @@
 # Compressed files and fonts, which must not be taken for text
 *.br binary
 *.ttf binary
+*.woff binary
+*.woff2 binary

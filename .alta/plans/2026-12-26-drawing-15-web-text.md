@@ -60,7 +60,11 @@ How it is proven:
 
 **Fonts.** None of these holds back the API above or the drawing below.
 
-- [ ] **WOFF2 and WOFF**, unpacked by `FontFace.Load`. .NET has both decompressors, but WOFF2 also stores the outlines and the widths in [another form](https://www.w3.org/TR/WOFF2/#table_format-0), which is built back. The size in a header is not trusted, the limit is 128 MB by default. A fuzzer runs against the new decoder. WOFF2 is 65 % of the font files of the web.
+- [x] **WOFF2 and WOFF**, unpacked by `FontFace.Load`. .NET has both decompressors, but WOFF2 also stores the outlines and the widths in [another form](https://www.w3.org/TR/WOFF2/#table_format-0), which is built back. WOFF2 is 65 % of the font files of the web.
+  - **No size in a file is trusted.** Memory grows with the data that is really there, up to `FontLoadOptions.MaxUnpackedBytes`, 128 MB by default. The readers are safe code on spans, so a read outside of the data always throws.
+  - **The conformance tests of the W3C:** all 298 files of [`css/WOFF2`](https://github.com/web-platform-tests/wpt/tree/632168c8/css/WOFF2) give a font or an `InvalidDataException`, as they should, and 291 of the 292 files for WOFF. The last one, `directory-4-byte-002.woff`, lacks the padding after its last table, and browsers accept it too.
+  - **Against other tools:** 11 fonts packed by fonttools and by [Google's encoder](https://github.com/google/woff2/tree/116d85ce) come back with the same outlines, bounds and other tables. 50,000 damaged files give the same outlines as Google's decoder, or an exception where one of the two is stricter: we refuse a tag that is there twice, an unknown kind of font, a missing `head`, index formats that contradict each other, and fonts of a collection that share a table and describe it in different ways. We accept what browsers accept too: bytes behind the compressed data, and steps of an outline that are too large for a font.
+  - Unpacking takes 1.4 ms at most for a font of 95 KB. The repository has its own small fonts from both tools (`eng/fonts/pack.py`), and a test with 3,000 damaged files.
 - [ ] **A newer HarfBuzz.** 15.0.0 lacks fixes for flags on which breaking a line without shaping again rests, and for crashes and hangs with broken fonts. XenoAtom ships no native builds of its own, so this step waits for a newer version in Alpine and in the packages `HarfBuzzSharp.NativeAssets`, and the other steps do not wait for it. Until then, a test compares lines broken with these flags with lines that are shaped again, and where 15.0.0 is wrong, the line is shaped again.
 - [ ] **Synthetic bold and slant**, for a page that has only the regular face. HarfBuzz changes outlines, advances and the places of marks.
 - [ ] **Changed metrics** (`ascent-override` and others), vertical metrics, baselines, the numbers for sub- and superscript.
@@ -69,11 +73,13 @@ How it is proven:
 
 **Drawing**
 
-- [ ] **The look of a run**: without LCD, and at its exact place without fitting. Today both are options of the whole frame, and small glyphs lie on quarters of a pixel also without fitting. The exact place needs a way without the atlas, or finer places in it. Test: two runs that are less than a quarter apart. The rest is a few bits in the command and in the key of the atlas, and no change of a shader.
+- [x] **The look of a run**: `GlyphOptions` with `IsGray` and `IsExact`, two bits in the command. The exact place needs no way without the atlas, because the key of an image has 1/16 of a pixel in both directions already. `antialiased` of CSS is `IsGray` and nothing else: the weight of text stays a value of the frame.
 - [ ] **`DrawGlyphs` with spans** of glyphs, positions and rotations, which the recorder copies. A text that is new in each frame, such as a counter or a label on a canvas, then needs no `GlyphRun`.
-- [ ] **Gaps for `text-decoration-skip-ink`:** where the ink of a run lies between two heights. This is the default for each underlined link.
-- [ ] **Vertical text:** shaping from top to bottom, and which characters stay upright. In the atlas, places are rounded along the line, so a run says where its line goes: upright glyphs in a vertical line have the same matrix as in a horizontal one.
-- [ ] **One paint for a whole `TextLayout`, and the outline of all its glyphs.** Both are a loop over the runs today, which must know the runs without glyphs, and the lines below and through the text.
+- [x] **Gaps for `text-decoration-skip-ink`:** `GlyphRun.GetInk` gives where the ink lies between two heights. This is the default for each underlined link. Each glyph gives one part, as in the browsers, so a line does not go on inside of a letter. The margin and the gaps belong to the engine.
+- [x] **Vertical text:** `ShapingOptions.IsVertical` and `TextAnalysis.GetUprights`. In the atlas, places are rounded along the line, so a run says where its line goes: upright glyphs in a vertical line have the same matrix as in a horizontal one.
+  - **The shaper turns what has no glyph for vertical text**, such as `ー` with a font without `vert`. An engine that had to ask for this would forget it, and see it only with some fonts. The glyph takes its horizontal advance and lies across the middle of the line, as sideways text beside it does. Its run is drawn with tiles, which is rare enough.
+  - `RightToLeft` goes up, so pieces with an odd level keep their order without a rule of their own. `Auto` goes down.
+- [x] **One paint for a whole `TextLayout`, and the outline of all its glyphs:** `PictureRecorder.CreateTextTarget(paint)`, because the library for text does not know `Paint`, and `TextLayout.AddOutline`. `PathBuilder.AddGlyphs` now makes the outer contours clockwise for each font. Before, a line through a text with a TrueType font cut holes into its letters.
 - [ ] **Text that zooms:** first a benchmark of a page that grows in each frame, with new images of the glyphs and with tiles. Only if neither is fast enough, a design.
 
 **Languages without spaces**

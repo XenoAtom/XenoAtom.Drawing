@@ -62,7 +62,7 @@ internal sealed class FontSet
         hb_blob_t data;
         try
         {
-            data = FontData.Create(file);
+            data = FontData.Create(file, FontLoadOptions.Default);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {

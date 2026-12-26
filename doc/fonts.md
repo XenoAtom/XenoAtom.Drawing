@@ -50,9 +50,32 @@ byte[] math = face.ReadTable(new OpenTypeTag("MATH")); // empty if the font has 
 
 - **Load a file once and share the face.** Two faces of the same file are different ones, and each has its own caches. A face and a `Font` never change, several threads can use them, and there is nothing to dispose.
 - **The file, or the memory that you give to `Load`, is used without a copy.** It must not change while the font is in use.
-- The formats are TrueType and OpenType. For a file with several fonts, `Load(path, index)` takes one of its `FaceCount` fonts. The fonts of web pages, WOFF and WOFF2, are not supported.
+- The formats are TrueType and OpenType, and [WOFF and WOFF2](#fonts-of-web-pages). For a file with several fonts, `Load(path, index)` takes one of its `FaceCount` fonts.
 - `Metrics` has the numbers that place lines of text. They are not a box around the glyphs, which can reach out of it: that is `Bounds` of a `GlyphRun`.
 - Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored.
+
+## Fonts of web pages
+
+`Load` also reads WOFF and WOFF2. It knows them by their first bytes, not by the name of the file. For a font that comes from somebody else, set a limit:
+
+```csharp
+static FontFace? LoadFromPage(byte[] file)
+{
+    try
+    {
+        return FontFace.Load(file, index: 0, new FontLoadOptions { MaxUnpackedBytes = 32 << 20 });
+    }
+    catch (InvalidDataException)
+    {
+        return null; // damaged, or larger than 32 MB: the page takes its next font
+    }
+}
+```
+
+- **The font is unpacked at once, into memory of its own.** The file, or the memory that you gave, is not used after that. Unpacking 170 KB takes about 1 ms on an Apple M4 Pro.
+- **A small file can have a very large font.** Without options, the limit is 128 MB. The lengths in a file are not believed: memory is only taken for data that is there.
+- What the browsers refuse is refused here too, such as tables that overlap.
+- `FromFolder` does not look for `.woff` and `.woff2` files. Load them yourself, and use `FromFaces`.
 
 ## Variable fonts and features
 
