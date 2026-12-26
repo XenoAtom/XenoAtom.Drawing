@@ -31,7 +31,7 @@ public sealed class BitmapRendererTests
         // Shapes turned and not, over each other, on an opaque ground: besides the coverage, no pixel differs by more than one step of 8 bits. All
         // pictures have the same renderer, because a software driver compiles the shaders for each new one.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         for (var seed = 0; seed < 20; seed++)
         {
             // The ground of every second one is the background.
@@ -48,7 +48,7 @@ public sealed class BitmapRendererTests
     {
         // The same with paths whose contours overlap. See SingleShapesWithOverlaps_DifferInFewPixels for the reason of the limit.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var count = 0;
         const int pictureCount = 20;
         for (var seed = 0; seed < pictureCount; seed++)
@@ -71,7 +71,7 @@ public sealed class BitmapRendererTests
     {
         // They cut pixels between their sides, but need no samples. So nothing can differ by more than one step.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         for (var seed = 0; seed < 20; seed++)
         {
             var (_, largest, message) = Compare(target, renderer, CreatePicture(100 + seed, hasOverlaps: false, ClipsOfAPicture.Rectangles), new RenderOptions { BlendSpace = blendSpace });
@@ -87,7 +87,7 @@ public sealed class BitmapRendererTests
         // Where the edge of a shape and that of its clip go through the same pixel, its samples decide how much is in both. One that is almost on a
         // line can be on the other side of it, as in SingleShapesWithOverlaps_DifferInFewPixels.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var count = 0;
         const int pictureCount = 20;
         for (var seed = 0; seed < pictureCount; seed++)
@@ -110,7 +110,7 @@ public sealed class BitmapRendererTests
     {
         // Without hard changes, because a pixel on one can get either color. The bitmap has floats, so that no pattern against bands is added.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         for (var seed = 0; seed < 20; seed++)
         {
             var picture = CreatePicture(300 + seed, hasOverlaps: false, hasGradients: true);
@@ -126,7 +126,7 @@ public sealed class BitmapRendererTests
     {
         // Small and large ones, with corners that are all different.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(11);
         for (var i = 0; i < 40; i++)
         {
@@ -157,7 +157,7 @@ public sealed class BitmapRendererTests
     {
         // Each image covers the whole target, so only its colors count and no edge.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(8);
         var (count, largeCount) = (0, 0);
         const int pictureCount = 96;
@@ -214,7 +214,7 @@ public sealed class BitmapRendererTests
             Assert.Inconclusive("The device cannot blend with two colors.");
         }
         // Without a place for all glyphs, this renderer draws some of them gray.
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, 8 * AtlasStore.DefaultMinCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: 8 * AtlasStore.DefaultMinCapacity);
         var random = new RandomNumbers(11);
         (string Font, string Text)[] texts = [(TestFonts.NotoSans, "Hamburgefonstiv 0123456789 (@&%)"), (TestFonts.Arabic, "مرحبا بالعالم"), (TestFonts.Japanese, "日本語の文字")];
         const int pictureCount = 24;
@@ -285,7 +285,7 @@ public sealed class BitmapRendererTests
     private void CompareCoverage(double size, bool hasOverlaps, out int edgeCount, out int differentCount)
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
         var random = new RandomNumbers(7);
         var largest = 0f;

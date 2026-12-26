@@ -78,7 +78,7 @@ public sealed class LayerRenderingTests
     {
         // The recorder and a reference with double get the same shapes. The ones of the reference are rectangles, whose coverage is exact.
         using var target = new GpuTarget(Width, Height, hasDepth, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         renderer.Layers.MaxPagesPerLevel = maxPages;
         var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
         var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
@@ -263,8 +263,8 @@ public sealed class LayerRenderingTests
     {
         // Each draw call can have three textures, and each image and page has its own.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures: 3);
-        using var other = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer, maxTextures: 3);
+        using var rentedOther = RendererPool.Rent(out var other);
         renderer.Layers.MaxPagesPerLevel = 2;
         var images = Enumerable.Range(0, 10).Select(i => Bitmap.Create(new(300 + i, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, i, static (pixels, i) => pixels.Fill((byte)(i * 20 + 40)))).ToArray();
         var recorder = new PictureRecorder();
@@ -289,7 +289,7 @@ public sealed class LayerRenderingTests
     {
         // The layer hides the one below, so the target gets the slow gradient itself. A mean over 8 x 8 pixels is closer to it than one step.
         using var target = new GpuTarget(Width, Height, hasDepth: true, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         const float opacity = 0.75f;
         var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(104, 104, 104)) { Interpolation = ColorInterpolation.EncodedSrgb };
         var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
@@ -370,7 +370,7 @@ public sealed class LayerRenderingTests
     public void LayersOfTheNextFrames_UseTheSameTextures()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         for (var i = 0; i < 20; i++)
         {
             // Two layers in each other, whose size changes a little.
@@ -518,7 +518,7 @@ public sealed class LayerRenderingTests
     {
         // 4^12 copies of two layers. The frame ends, and what was drawn before the limit is right.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         for (var i = 0; i < 2; i++)
         {

@@ -73,6 +73,27 @@ public class PipelineSetTests
     }
 
     [TestMethod]
+    public void GetExact_TakesNoLaterItem()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 3);
+        factory.LetThrough(2);
+        factory.LetThrough(0);
+        Assert.AreEqual(2, set.GetExact(2).Index);
+        Assert.AreEqual(0, set.GetExact(0).Index);
+        Assert.AreEqual(2, set.Get(1).Index);
+
+        // That call has requested 1. This one waits for it, and does not create it a second time.
+        factory.WaitForBegin(1);
+        var waiting = Task.Run(() => set.GetExact(1));
+        Assert.IsFalse(waiting.Wait(50));
+        factory.LetThrough(1);
+        Assert.IsTrue(waiting.Wait(s_timeout));
+        Assert.AreEqual(1, waiting.Result.Index);
+        CollectionAssert.AreEqual(new[] { 2, 0, 1 }, factory.Begun);
+    }
+
+    [TestMethod]
     public void Dispose_WaitsForOneItem_AndBeginsNoOther()
     {
         var factory = new Factory();

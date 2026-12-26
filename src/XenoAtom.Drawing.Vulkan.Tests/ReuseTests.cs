@@ -25,7 +25,7 @@ public sealed class ReuseTests
     public void ManyFrames_AreTheSameAsWithANewRenderer(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var rented = RendererPool.Rent(out var renderer, MinCapacity, MinAtlasCapacity);
         var random = new RandomNumbers(1);
         for (var frame = 0; frame < 60; frame++)
         {
@@ -44,7 +44,7 @@ public sealed class ReuseTests
         // No shape comes back later, so the buffers and the textures keep their sizes and take turns, but not the ones that a recording waits
         // for. The coverage of a picture is in the atlas from its second frame on.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var rented = RendererPool.Rent(out var renderer, MinCapacity, MinAtlasCapacity);
         var random = new RandomNumbers(2);
         var waiting = new List<(CommandBuffer Commands, Picture Picture)>();
         Picture picture = null!;
@@ -81,7 +81,7 @@ public sealed class ReuseTests
     public void DroppedRecording_LeavesItsData()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var rented = RendererPool.Rent(out var renderer, MinCapacity, MinAtlasCapacity);
         using var dropped = GpuTarget.Device.CreateCommandBuffer();
         var random = new RandomNumbers(3);
         for (var frame = 0; frame < 30; frame++)
@@ -154,7 +154,7 @@ public sealed class ReuseTests
         var (edgeCount, differenceCount) = (0, 0);
         for (var i = 0; i < s_paths.Length; i++)
         {
-            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            using var rented = RendererPool.Rent(out var renderer);
             var recorder = new PictureRecorder();
             var fillRule = i % 2 == 0 ? FillRule.NonZero : FillRule.EvenOdd;
             recorder.Fill(s_paths[i], fillRule, Colors.White, Matrix3x2F64.CreateTranslation(i * 0.13, i * 0.07));
@@ -182,7 +182,7 @@ public sealed class ReuseTests
     {
         // The tiles are the same with and without the clip, which hides most of them.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var path = s_paths[0].Transform(Matrix3x2F64.CreateScale(1.5));
         var recorder = new PictureRecorder();
         recorder.Fill(path, Colors.White);
@@ -501,7 +501,7 @@ public sealed class ReuseTests
 
     private static Vector4[] DrawAlone(GpuTarget target, Picture picture)
     {
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
     }
 

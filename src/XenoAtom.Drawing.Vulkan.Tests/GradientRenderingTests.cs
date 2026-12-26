@@ -294,7 +294,7 @@ public sealed class GradientRenderingTests
     public void TargetsWithFewBits_HaveAPatternAgainstBands(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
 
         // The pattern moves a pixel by less than half a step, and the rounding by half a step at most. A block of the whole pattern has the right mean:
         // without the pattern, it is up to 0.5 away. What is left comes from colors that are not black and have less than one step to take away. For
@@ -427,7 +427,7 @@ public sealed class GradientRenderingTests
     {
         // The pattern changes the color and not the alpha, or a white would lose it over an opaque background. Each gradient can add a step.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(12);
         for (var i = 0; i < 300; i++)
         {
@@ -462,7 +462,7 @@ public sealed class GradientRenderingTests
     public void ThePatternAgainstBands_KeepsColorsOfTheTarget(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         CheckColorsBesideAGradient((recorder, blendSpace) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })));
     }
 
@@ -586,7 +586,7 @@ public sealed class GradientRenderingTests
     public void HugeColors_AreFinite(BlendSpace blendSpace)
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         foreach (var light in (float[])[1e10f, 1e20f, 1e30f, float.MaxValue])
         {
             foreach (var interpolation in Enum.GetValues<ColorInterpolation>())

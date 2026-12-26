@@ -21,11 +21,12 @@ internal sealed class TestPainter : IDisposable
 {
     private readonly GpuTarget? _target;
     private readonly VulkanRenderer? _renderer;
+    private readonly RendererPool.Rented? _rented;
     private readonly BitmapRenderer _bitmapRenderer = new();
     private readonly Half[] _pixels;
     private readonly Size32 _size;
 
-    public TestPainter(PainterKind kind, int width, int height, Func<VulkanRenderer>? createRenderer = null)
+    public TestPainter(PainterKind kind, int width, int height, Action<VulkanRenderer>? configure = null, int minAtlasCapacity = AtlasStore.DefaultMinCapacity, int maxTextures = 0)
     {
         Kind = kind;
         _size = new(width, height);
@@ -33,7 +34,8 @@ internal sealed class TestPainter : IDisposable
         if (kind != PainterKind.Cpu)
         {
             _target = new(width, height, hasDepth: kind == PainterKind.GpuWithDepth);
-            _renderer = createRenderer?.Invoke() ?? new(GpuTarget.Device);
+            _rented = RendererPool.Rent(out _renderer, minAtlasCapacity: minAtlasCapacity, maxTextures: maxTextures);
+            configure?.Invoke(_renderer);
         }
     }
 
@@ -92,7 +94,7 @@ internal sealed class TestPainter : IDisposable
 
     public void Dispose()
     {
-        _renderer?.Dispose();
+        _rented?.Dispose();
         _target?.Dispose();
     }
 }

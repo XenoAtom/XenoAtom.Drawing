@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -36,6 +37,52 @@ public sealed class GradientPiecesCacheTests
         var alone = new GradientPieces(Create(0, ColorInterpolation.EncodedSrgb, 0.5, Colors.Gold), isEncoded: false);
         Assert.IsTrue(alone.Pieces.SequenceEqual(others[1].Pieces, EqualityComparer<GradientPiece>.Create(static (left, right)
             => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3)));
+    }
+
+    [TestMethod]
+    public void TheUnusedBytesOfAStop_DoNotCount()
+    {
+        var cache = new GradientPiecesCache();
+        cache.BeginFrame();
+        var pieces = cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: false);
+        var other = Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold);
+        foreach (ref var stop in other.StopArray.AsSpan())
+        {
+            // All bytes are written, then the fields again.
+            var (offset, color) = stop;
+            MemoryMarshal.AsBytes(new Span<GradientStop>(ref stop)).Fill(0xA5);
+            GetOffset(ref stop) = offset;
+            GetColor(ref stop) = color;
+        }
+        Assert.IsTrue(other.Stops.SequenceEqual(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold).Stops));
+        Assert.AreSame(pieces, cache.GetPieces(other, isEncoded: false));
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Offset>k__BackingField")]
+        static extern ref double GetOffset(ref GradientStop stop);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Color>k__BackingField")]
+        static extern ref Color GetColor(ref GradientStop stop);
+    }
+
+    /// <summary>0 and -0 are equal, and so are all NaN. Equal keys need the same hash.</summary>
+    [TestMethod]
+    public void EqualNumbersWithOtherBits_ShareTheirPieces()
+    {
+        var cache = new GradientPiecesCache();
+        cache.BeginFrame();
+        var otherNaN = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(float.NaN) ^ 0x12345);
+        foreach (var (number, other) in (ReadOnlySpan<(float, float)>)[(0f, -0f), (float.NaN, otherNaN)])
+        {
+            Assert.AreNotEqual(BitConverter.SingleToInt32Bits(number), BitConverter.SingleToInt32Bits(other));
+            foreach (var isOffset in (ReadOnlySpan<bool>)[false, true])
+            {
+                var pieces = cache.GetPieces(CreateWith(number, isOffset), isEncoded: false);
+                Assert.AreSame(pieces, cache.GetPieces(CreateWith(other, isOffset), isEncoded: false), $"{number}, offset: {isOffset}");
+            }
+        }
+
+        static LinearGradient CreateWith(float number, bool isOffset)
+            => Create(0, ColorInterpolation.Oklab, isOffset ? number : 0.5, isOffset ? Colors.Gold : Color.FromLinear(number, 0.5f, number));
     }
 
     [TestMethod]

@@ -268,8 +268,8 @@ public sealed class BackdropRenderingTests
     public void ManyBesideEachOther_ShareTheirPasses()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var small = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedSmall = RendererPool.Rent(out var small);
         small.Layers.MaxPagesPerLevel = 1;
         var one = CreatePicture(1);
         target.Draw(commands => renderer.Render(commands, target.Framebuffer, one, default));

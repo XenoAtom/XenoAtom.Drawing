@@ -27,8 +27,8 @@ public sealed class RedrawRenderingTests
     public void OnlyPixelsInTheArea_Change(RandomSceneParts parts, int count, bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
-        using var windowRenderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
+        using var rentedWindowRenderer = RendererPool.Rent(out var windowRenderer);
         using var image0 = CreateImage();
         using var image1 = CreateImage();
         using var image2 = CreateImage();

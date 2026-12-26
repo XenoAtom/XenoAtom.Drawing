@@ -60,6 +60,7 @@ public static class GpuDevice
     public static void Dispose()
     {
         // The layer reports what is still alive.
+        RendererPool.Dispose();
         s_device?.Dispose();
         s_manager?.Dispose();
         CheckMessages();

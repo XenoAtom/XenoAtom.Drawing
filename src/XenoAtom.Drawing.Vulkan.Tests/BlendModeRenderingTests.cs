@@ -34,7 +34,8 @@ public sealed class BlendModeRenderingTests
     public void RandomTrees_AreTheSameAsTheReference(PixelFormat format, BlendSpace blendSpace, bool hasDepth, int maxPages, bool hasSecondColor)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor, MinAreaPixels = maxPages == 1 ? 1 : 1500, WaitsForAreas = true };
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.HasSecondColor, renderer.MinAreaPixels, renderer.WaitsForAreas) = (hasSecondColor, maxPages == 1 ? 1 : 1500, true);
         renderer.Layers.MaxPagesPerLevel = maxPages;
         var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
         var random = new RandomNumbers(maxPages + (blendSpace == BlendSpace.EncodedSrgb ? 10 : 0) + (isFloat ? 20 : 0));
@@ -212,7 +213,7 @@ public sealed class BlendModeRenderingTests
     public void AModeWithoutContent_StillChangesWhatIsBelow(PainterKind kind, bool hasSecondColor)
     {
         // The layer is empty, or what is in it is outside of the window or of the clip, or has no opacity.
-        using var painter = new TestPainter(kind, Width, Height, () => new(GpuTarget.Device) { HasSecondColor = hasSecondColor });
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = hasSecondColor);
         var clip = new RectF64(10, 8, 40.5, 30);
         foreach (var mode in s_modes)
         {
@@ -271,7 +272,7 @@ public sealed class BlendModeRenderingTests
     public void OneShape_LooksTheSameAsItsPage(PainterKind kind, bool hasSecondColor, bool hasClip)
     {
         // A second shape that nobody sees keeps the page.
-        using var painter = new TestPainter(kind, Width, Height, () => new(GpuTarget.Device) { HasSecondColor = hasSecondColor });
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = hasSecondColor);
         var gradient = new LinearGradient(new(0, 0), new(Width, 0), Colors.Red, Colors.Blue.WithAlpha(0.3f));
         var image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
         {
@@ -347,8 +348,8 @@ public sealed class BlendModeRenderingTests
 
     private static void CheckPairs(BlendMode[] modes, Vector4[] colors)
     {
-        using var blending = new TestPainter(PainterKind.Gpu, colors.Length, colors.Length, () => new(GpuTarget.Device) { HasSecondColor = true });
-        using var copying = new TestPainter(PainterKind.Gpu, colors.Length, colors.Length, () => new(GpuTarget.Device) { HasSecondColor = false });
+        using var blending = new TestPainter(PainterKind.Gpu, colors.Length, colors.Length, static renderer => renderer.HasSecondColor = true);
+        using var copying = new TestPainter(PainterKind.Gpu, colors.Length, colors.Length, static renderer => renderer.HasSecondColor = false);
         using var withoutGpu = new TestPainter(PainterKind.Cpu, colors.Length, colors.Length);
         var wrong = new List<string>();
         foreach (var mode in modes)
@@ -426,7 +427,7 @@ public sealed class BlendModeRenderingTests
     public void APathWithAMode_ChangesNothingBesideIt(PainterKind kind, bool hasSecondColor)
     {
         // The path ends inside of its last tiles. What is below them, but not below the path, stays.
-        using var painter = new TestPainter(kind, Width, Height, () => new(GpuTarget.Device) { HasSecondColor = hasSecondColor });
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = hasSecondColor);
         var path = new PathBuilder().AddPolygon(new(4, 4), new(70, 4), new(80, 24), new(4, 24)).Build();
         var wrong = new List<string>();
         foreach (var mode in s_modes.Where(mode => mode is not (BlendMode.SourceOver or BlendMode.Destination) && !mode.ReachesOut()))
@@ -449,7 +450,7 @@ public sealed class BlendModeRenderingTests
     public void TwoPathsWithAMode_DoNotChangeEachOther(PainterKind kind, bool hasSecondColor)
     {
         // Nothing of the second path is near the first one, so they share a pass and its copies. But its last tiles reach over the first one.
-        using var painter = new TestPainter(kind, Width, Height, () => new(GpuTarget.Device) { HasSecondColor = hasSecondColor });
+        using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = hasSecondColor);
         var first = new PathBuilder().AddPolygon(new(4, 33), new(70, 33), new(80, 60), new(4, 60)).Build();
         var second = new PathBuilder().AddPolygon(new(4, 4), new(70, 4), new(80, 24), new(4, 24)).Build();
         var wrong = new List<string>();
@@ -490,7 +491,7 @@ public sealed class BlendModeRenderingTests
         // A shape that reads a copy of some pixels may only change these. A pipeline of the caller that has the scissor test comes after it.
         using var target = new GpuTarget(Width, Height);
         using var white = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         white.Draw(_ => { }, RgbaFloat.White);
         using var vertexShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert));
         using var fragmentShader = GpuTarget.Device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag));
@@ -664,7 +665,7 @@ public sealed class BlendModeRenderingTests
     public void OnlyShapesOnTopOfEachOther_NeedACopyEach(BlendMode mode, int passesBesideEachOther, int passesOnTop)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         Assert.AreEqual(passesBesideEachOther, CountPasses(new(0, 0, 30, 60), new(33, 0, 60, 60), new(65, 0, 90, 30)));
         Assert.AreEqual(passesOnTop, CountPasses(new(0, 0, 30, 60), new(20, 0, 60, 60), new(65, 0, 90, 30)));
 
@@ -790,7 +791,7 @@ public sealed class BlendModeRenderingTests
     {
         // 4^12 copies that all need what is below them. The frame ends, and what comes too late is not drawn.
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         renderer.Layers.MaxInterrupts = 5;
         var picture = Record(recorder =>
         {
