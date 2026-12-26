@@ -91,6 +91,10 @@ The very first start of a newly built program took 2.5 to 3 s, twice, and every 
 - **Nothing depends on where a layer or an image lies in its texture.** This place can be another one in a frame that draws only a part. So a gradient or an image in a layer gets the place of the pixel in the target, and the shader rounds the place in an image to 1/256 of a pixel before the texture unit does it.
 - **What an area does not touch keeps its tiles.** They are still on the screen, and the next full frame needs them. Only what the last full frame has drawn stays this way, without the images of small glyphs, which leave with the atlas they are in. A program that never draws a full frame again keeps nothing else for long.
 - **Each pair of features is tested alone.** Random scenes with everything had seamless layers and filters together in two rows only, and nobody saw that a small target lost its layers. The part had fewer, so it was right and the complete frame was wrong. `FeaturePairTests` draws six scenes for each pair of what a picture can have. Both renderers must give the same picture, a part must have the pixels of the complete frame, and no limit may be reached.
+- **In a few pixels, the two renderers still differ.** 42 of the 546 scenes have such pixels, at most 8 each. The scenes with the largest differences were followed to their cause, not all 42. Where shapes overlap in a pixel, up to 3 of its 16 samples can go to the other side: most differences of a few steps come from there. Three things make a small difference larger, and none of them is a fault:
+  - The modes `Hue`, `Saturation` and `Color` have a jump at gray. Colors below them that differ by 0.0004 gave colors that differ by 14 steps of 255.
+  - A color matrix can make the alpha from the color. A small difference at an edge became 22 steps.
+  - A backdrop with more saturation makes the colors at an edge below it differ more. One step became 15.
 
 What it gives, in ms of the GPU on an Apple M4 Pro for 3072 × 2048 pixels, as the mean of two runs that differ by at most 3 %:
 
