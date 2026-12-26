@@ -221,11 +221,10 @@ The second step: the shaders draw the pieces, and each large area has the pipeli
 | Image enlarged 3 times | 0.0325 | 0.0339 | 0.0577 | 0.0572 |
 | Image reduced to 2/3 | 0.0406 | 0.0422 | 0.0801 | 0.0790 |
 
-- **A pipeline for large areas** takes 32 % less time than the one for shapes with one color, 11 to 29 % less with a gradient, and 34 to 47 % less with an image.
+- **A pipeline for large areas** takes 11 to 29 % less time than the one for shapes with a gradient, and 34 to 47 % less with an image. The one for a color took 32 % less on this Mac, and is [gone](#large-areas-of-one-color).
 - **Two colors in sRGB gain little.** In linear light, red to blue needs 10 pieces this way, and more than 8 are searched in a table. In Oklab or linear light it is one piece.
 - **The study had promised 0.0180 to 0.0297 for the gradients.** Its shader had no gradients between two different circles, and the size of a step was a polynomial there.
 - **13 of 18 scenes have the same pixels as before.** In the others, up to 1.9 % of the pixels differ, nearly all by one step of 255, because the size of a step has another formula. In the three of them that were checked, the mean of a block of 8 × 8 pixels changes by less than 0.1 steps.
-- **A pass with only plain colors was wrong on Lavapipe for x64**, already before the pieces, if the target has 8 bits and is not an sRGB format. This driver takes another push constant for the color ([`GpuAreaConstants`](../../src/XenoAtom.Drawing.Vulkan/GpuStructures.cs) says why). One more constant avoids this, and a test fails there without it.
 
 ### What is rare in the renderer
 
@@ -247,11 +246,24 @@ The third step: [`GpuPaint.IsRare`](../../src/XenoAtom.Drawing/Rendering/GpuPain
 | Image enlarged 3 times | 0.0339 | 0.0195 | 0.0657 | 0.0485 |
 | Image reduced to 2/3 | 0.0423 | 0.0252 | 0.0947 | 0.0781 |
 
-- **Large areas have six pipelines:** a color, one piece, several pieces, an image, a finished layer, and all paints. An area only takes the last one if its own paint is rare.
+- **Large areas have five pipelines:** one piece, several pieces, an image, a finished layer, and all paints. An area only takes the last one if its own paint is rare.
 - **Small shapes share the pipeline of their pass,** and the rare ones have [draw calls of their own](#runs-of-rare-shapes). A shape is also rare in a clip that is a path or hides its inside, because the shader for that reads the tiles of the clip. In the shader for all paints, a gradient takes about 10 % longer, and an image 40 %.
 - **The pipeline knows what the numbers of its target are,** linear light or sRGB.
 - **Frames:** with many images or gradients, they take 10 to 18 % less time of the GPU and up to 1.1 % more instructions, and `Nested layers` takes 8 % less. The other scenes, `Seamless map` too, stay the same within 1 %. No pixel of 23 scenes has changed.
 - **The first frame of a new process** takes 56 ms with an image, before 72 ms, with NativeAOT and without saved pipelines. The process then needs 270 MB, before 276 MB. With colors and gradients, it stays at 40 and 44 ms. With a rare image it takes 78 ms, before 71 ms. These are the medians of 11 starts, after an earlier process had used the same shaders.
+
+#### Large areas of one color
+
+They had a pipeline of their own too, and now they are drawn with the other shapes. On the three GPUs of the Windows computer, this is what their own draw call saved the GPU, and what it cost the processor, in µs for each area:
+
+| Area | RTX 4070 | Radeon in the Ryzen 9 9950X | RX 7600 XT |
+| :--- | --: | --: | --: |
+| 1024 × 1024, GPU | 0.03 | 0.32 | 0.21 |
+| 1024 × 1024, processor | 0.14 | 0.41 | 0.35 |
+| 2048 × 2048, GPU | 0.14 | 4.55 more | 0.60 |
+| 2048 × 2048, processor | 0.19 | 0.41 | 0.40 |
+
+Only the RX 7600 XT saved more than it cost, with the larger ones. The Mac saved 3.7 µs for each million pixels. With this pipeline, a constant went that was only there because Lavapipe for x64 draws a pass with nothing but plain colors in a fast way, and took another push constant for the color. All tests pass there without it.
 
 #### Runs of rare shapes
 

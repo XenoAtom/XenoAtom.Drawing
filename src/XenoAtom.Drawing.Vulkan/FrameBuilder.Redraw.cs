@@ -95,12 +95,7 @@ internal sealed partial class FrameBuilder
         }
         if (color != Vector4.Zero)
         {
-            var isOpaque = color.W >= 1;
-            Add(color, isOpaque);
-            if (IsLarge(_cut))
-            {
-                AddLargeArea(_cut, isOpaque, 0);
-            }
+            Add(color, isOpaque: color.W >= 1);
         }
 
         void Add(Vector4 values, bool isOpaque)

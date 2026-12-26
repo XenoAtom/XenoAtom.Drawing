@@ -363,7 +363,8 @@ public class PipelineSetTests
         using var target = new GpuTarget(20, 20, hasDepth: true, device: pipelines.Device);
         using var renderer = new VulkanRenderer(pipelines.Device) { MinAreaPixels = 1 };
         var recorder = new PictureRecorder();
-        recorder.FillRect(new(0, 0, 20, 20), Colors.White.WithAlpha(0.5f));
+        var white = Colors.White.WithAlpha(0.5f);
+        recorder.FillRect(new(0, 0, 20, 20), new LinearGradient(new(0, 0), new(20, 0), white, white));
         Draw();
         Assert.AreEqual(1, renderer.Layers.GetUses(renderer.Layers.Passes[0]).Length);
         Draw();

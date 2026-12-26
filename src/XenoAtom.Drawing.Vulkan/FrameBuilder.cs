@@ -451,7 +451,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (!formula.IsHollow)
         {
             var isOpaque = content.IsOpaque(command);
-            var isLarge = IsLarge(inner) && _commandsLeft > 0 && CanBeLargeArea(inner, isOpaque, clip);
+            var isLarge = IsLarge(inner) && _commandsLeft > 0 && CanBeLargeArea(inner, draw, isOpaque, clip);
             if (isLarge)
             {
                 // The edges need the other pipeline, so the inside has a draw of its own.

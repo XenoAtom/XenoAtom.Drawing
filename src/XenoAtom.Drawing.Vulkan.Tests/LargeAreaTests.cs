@@ -103,7 +103,7 @@ public sealed class LargeAreaTests
                 }
             }
         }
-        Assert.IsGreaterThan(300, areas);
+        Assert.IsGreaterThan(200, areas); // Without the rectangles of one color
         Assert.IsGreaterThan(50, inPages);
         Assert.IsGreaterThan(300, others);
 
@@ -122,35 +122,6 @@ public sealed class LargeAreaTests
                 1 => new RadialGradient(new(30, 30), 50, [new(0, color), new(0.4, Colors.Lime), new(1, Colors.Red)]),
                 _ => color,
             };
-        }
-    }
-
-    // Nothing but plain colors is in this frame, so the shader of the areas only passes a push constant on. Lavapipe has a fast way for this.
-    [TestMethod]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
-    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm)]
-    public void AreasOfOneColor_HaveThisColor(PixelFormat format)
-    {
-        using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
-        foreach (var opacity in (double[])[1, 0.9, 0.3])
-        {
-            var recorder = new PictureRecorder();
-            recorder.FillRect(new(0, 0, Width, Height), Color.FromSrgb(170, 171, 172));
-            recorder.FillRect(new(8, 0, Width, Height - 8), Colors.Orange.WithAlpha(opacity));
-
-            renderer.MinAreaPixels = long.MaxValue;
-            var expected = Draw();
-            Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
-            renderer.MinAreaPixels = 1;
-            var actual = Draw();
-            Assert.AreEqual(2, CountAreas(renderer, isInPage: null));
-            for (var i = 0; i < expected.Length; i++)
-            {
-                Assert.AreEqual(expected[i].ToString("X8"), actual[i].ToString("X8"), $"Opacity {opacity}, pixel {i % Width}, {i / Width}");
-            }
-
-            uint[] Draw() => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = BlendSpace.EncodedSrgb }));
         }
     }
 
@@ -186,7 +157,7 @@ public sealed class LargeAreaTests
         Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
         renderer.MinAreaPixels = 1;
         var actual = Draw();
-        Assert.AreEqual(4 * paints.Length, CountAreas(renderer, isInPage: null));
+        Assert.AreEqual(4 * (paints.Length - 1), CountAreas(renderer, isInPage: null)); // Not the color
         for (var i = 0; i < expected.Length; i++)
         {
             var error = Vector4.Abs(expected[i] - actual[i]);
@@ -263,7 +234,6 @@ public sealed class LargeAreaTests
             new LinearGradient(new(0, 0), new(Width, Height), Color.FromSrgb(60, 61, 62).WithAlpha(0.9f), Color.FromSrgb(63, 65, 61).WithAlpha(0.9f)), // An opaque one is no area
             new LinearGradient(new(0, 0), new(Width, 0), Colors.Black.WithAlpha(0.03f), Colors.Transparent),
             new RadialGradient(new(60, 40), 90, [new(0, Colors.White.WithAlpha(0.1f)), new(0.5, Colors.Teal.WithAlpha(0.12f)), new(1, Colors.Transparent)]),
-            Colors.Orange.WithAlpha(0.3f),
         };
         var (most, message) = (0, "");
         foreach (var space in Enum.GetValues<BlendSpace>())
@@ -339,7 +309,7 @@ public sealed class LargeAreaTests
         var recorder = new PictureRecorder();
         foreach (var (rect, color) in shapes)
         {
-            recorder.FillRect(rect, color);
+            recorder.FillRect(rect, new LinearGradient(new(0, 0), new(Width, 0), color, color)); // One color alone is no area
         }
         var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), RgbaFloat.White);
         Assert.AreEqual(hasDepth ? 5 : 6, renderer.Layers.GetUses(renderer.Layers.Passes[0]).Length);
@@ -363,12 +333,15 @@ public sealed class LargeAreaTests
         var limit = FrameBuilder.DefaultMinAreaPixels;
         var view = new Rect32(0, 0, 4096, 4096);
         var large = new Rect32(100, 100, 100 + limit / 1024, 100 + 1024);
-        var half = Colors.Teal.WithAlpha(0.5f);
+        Paint half = new LinearGradient(new(0, 0), new(4096, 0), Colors.Teal.WithAlpha(0.5f), Colors.Gold.WithAlpha(0.5f));
+        Paint opaque = new LinearGradient(new(0, 0), new(4096, 0), Colors.Teal, Colors.Gold);
         var path = new PathBuilder().AddPolygon(new(0, 0), new(4096, 0), new(0, 4096)).Build();
 
         Check(1, recorder => recorder.FillRect(large, half));
-        Check(0, recorder => recorder.FillRect(large, Colors.Teal));
-        Check(1, recorder => recorder.FillRect(large, Colors.Teal), hasDepth: false);
+        Check(0, recorder => recorder.FillRect(large, opaque));
+        Check(1, recorder => recorder.FillRect(large, opaque), hasDepth: false);
+        Check(0, recorder => recorder.FillRect(large, Colors.Teal.WithAlpha(0.5f)));
+        Check(0, recorder => recorder.FillRect(large, Colors.Teal), hasDepth: false);
         Check(0, recorder => recorder.FillRect(new Rect32(large.Left, large.Top, large.Right, large.Bottom - 1), half));
 
         // The edges have a draw of their own.
@@ -405,11 +378,11 @@ public sealed class LargeAreaTests
             Assert.AreEqual(draws ?? builder.Draws.Count, builder.Draws.Count);
         }
 
-        static void Clip(PictureRecorder recorder, RecordingScope clip, Color color)
+        static void Clip(PictureRecorder recorder, RecordingScope clip, Paint paint)
         {
             using (clip)
             {
-                recorder.FillRect(new(-5000, -5000, 5000, 5000), color);
+                recorder.FillRect(new(-5000, -5000, 5000, 5000), paint);
             }
         }
 

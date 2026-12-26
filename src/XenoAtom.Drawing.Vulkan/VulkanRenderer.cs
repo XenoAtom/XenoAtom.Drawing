@@ -1070,10 +1070,6 @@ public sealed partial class VulkanRenderer : IDisposable
     // What a large area has, from the color of its draw.
     private AreaContent GetContentOfArea(Vector4 color)
     {
-        if (!(color.W < 0))
-        {
-            return AreaContent.Color;
-        }
         ref readonly var paint = ref _frame.Paints.Paints[(int)color.X];
         return GpuPaint.IsRare(paint.Flags) ? AreaContent.AllPaints : (GpuPaintKind)(paint.Flags & 0xFF) switch
         {
@@ -1165,7 +1161,7 @@ public sealed partial class VulkanRenderer : IDisposable
             var kind = content switch { AreaContent.Image => GpuPaintKind.Image, AreaContent.Layer => GpuPaintKind.Layer, _ => default };
             SpecializationConstant[] constants =
             [
-                .. GetConstants(content switch { AreaContent.Color => FrameContent.Colors, AreaContent.AllPaints => FrameContent.AllPaints, _ => FrameContent.Images }, isEncoded),
+                .. GetConstants(content == AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, isEncoded),
                 new(3, content == AreaContent.OnePiece), new(6, (uint)kind),
             ];
             return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, constants, hasImages, isArea: true), hasImages);
@@ -1201,7 +1197,6 @@ public sealed partial class VulkanRenderer : IDisposable
     // What a large area has. Only the last one can draw everything.
     private enum AreaContent
     {
-        Color,
         OnePiece, // A gradient without a search for its piece
         Pieces,
         Image,

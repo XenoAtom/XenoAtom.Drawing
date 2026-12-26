@@ -61,10 +61,10 @@ public sealed class AreaRenderingTests
         PixelArea small = new Rect32(60, 50, 80, 58);
 
         Check(1, small, recorder => recorder.FillRect(new(10, 10, 200, 150), gradient));
-        Check(1, small, recorder => recorder.FillRect(new(10, 10, 200, 150), Colors.Teal.WithAlpha(0.5f)));
+        Check(0, small, recorder => recorder.FillRect(new(10, 10, 200, 150), Colors.Teal.WithAlpha(0.5f)));
         Check(1, small, recorder => recorder.DrawImage(image, new(20, 5, 220, 170), new() { Opacity = 0.5f }));
         Check(1, small, recorder => recorder.FillRoundedRect(new(new RectF64(10.5, 10.5, 200.5, 150.5), 12), gradient));
-        Check(3, small, recorder =>
+        Check(2, small, recorder =>
         {
             using var layer = recorder.Layer(new LayerOptions { Opacity = 0.7f });
             recorder.FillRect(new(10, 10, 200, 150), gradient);
