@@ -230,7 +230,7 @@ internal sealed partial class CellFrame
         var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
         if (!IsFull && GetPixels(SmallGlyphs.GetBounds(source, glyph, matrix, isFitted), null, toPixels, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(text, CellItemKind.Tiles, _batch.Add(source, glyph, toPixels, Rect32.Intersect(pixels, Clips[clip].Pixels), isFitted), pixels, clip);
+            AddItem(text, CellItemKind.Tiles, _batch.Add(source, glyph, toPixels, Rect32.Intersect(pixels, GetView(clip)), isFitted), pixels, clip);
         }
     }
 }

@@ -22,10 +22,7 @@ internal struct CellFrameOptions
     /// <summary>Moves the picture to pixels.</summary>
     public Matrix3x2F64 Matrix;
 
-    /// <summary>
-    /// All pixels that are drawn, before, now or after this. The lines of paths are cut and rounded for them. <see cref="CellFrame.CanSee"/> must be true, and
-    /// the upper left corner is one of a cell.
-    /// </summary>
+    /// <summary>All pixels that are drawn, before, now or after this. The upper left corner is one of a cell.</summary>
     public Rect32 Visible;
 
     /// <summary>The pixels that a <see cref="Backdrop"/> can read. Beyond them, the ones at the edge are repeated.</summary>

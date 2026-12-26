@@ -210,7 +210,7 @@ public sealed class BitmapRenderer
         try
         {
             var pixels = GetBounds(area);
-            if (area.Count > 1 || !CellFrame.CanSee(all))
+            if (area.Count > 1)
             {
                 using var writer = target.LockWrite(pixels);
                 Draw(content, all, area, writer.Target, options);
@@ -282,25 +282,12 @@ public sealed class BitmapRenderer
         return bounds;
     }
 
-    // A target that is wider or higher than a million pixels is divided into pictures of their own. Only its size says where, so that it always
-    // gets the same pixels.
-    private void Draw(in PictureContent content, Rect32 visible, in PixelArea area, BitmapSpan target, in RenderOptions options)
+    private void Draw(in PictureContent content, Rect32 all, in PixelArea area, BitmapSpan target, in RenderOptions options)
     {
-        if (!CellFrame.CanSee(visible))
-        {
-            var (first, second) = CellRenderer.Halve(visible, isBeside: visible.Width > visible.Height);
-            Draw(content, first, area, target, options);
-            Draw(content, second, area, target, options);
-            return;
-        }
-        var frameOptions = GetFrameOptions(visible, target.Format, options);
+        var frameOptions = GetFrameOptions(all, target.Format, options);
         for (var i = 0; i < area.Count; i++)
         {
-            var pixels = Rect32.Intersect(area[i], visible);
-            if (!pixels.IsEmpty)
-            {
-                _renderer.Draw(content, frameOptions, pixels, GetCells(target, pixels, options));
-            }
+            _renderer.Draw(content, frameOptions, area[i], GetCells(target, area[i], options));
         }
     }
 

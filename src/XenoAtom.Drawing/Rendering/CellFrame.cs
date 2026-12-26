@@ -216,7 +216,7 @@ internal sealed partial class CellFrame
     /// <param name="row">The row. It is one of <see cref="Cells"/>.</param>
     public int GetTopItem(int row) => _rows[row - _firstRow];
 
-    /// <summary>Gets whether there can be tiles for so many pixels.</summary>
+    /// <summary>Gets whether a view can have so many pixels: up to a million on a side, and two billion together.</summary>
     public static bool CanSee(Rect32 pixels)
     {
         long columns = GetCellCount(pixels.Left, pixels.Right), rows = GetCellCount(pixels.Top, pixels.Bottom);
@@ -245,8 +245,7 @@ internal sealed partial class CellFrame
     /// <param name="content">What to draw.</param>
     /// <param name="options">How to draw it. They are the same for all parts.</param>
     /// <param name="view">
-    /// The pixels to draw: whole cells, except at the right and the lower side of <see cref="CellFrameOptions.Visible"/>. With some columns of several rows,
-    /// the edges beside them can count for the limit too.
+    /// The pixels to draw: whole cells, except at the right and the lower side of <see cref="CellFrameOptions.Visible"/>. <see cref="CanSee"/> must be true.
     /// </param>
     /// <param name="isLimited">
     /// Whether to leave out what needs more memory than there can be. Otherwise the result is <c>false</c> then, and the caller draws a smaller
@@ -281,17 +280,16 @@ internal sealed partial class CellFrame
         {
             return true;
         }
-        if (IsFull && !isLimited)
+        if ((IsFull || !CanSee(pixels)) && !isLimited)
         {
             return false;
         }
-        Rect32? keptPixels = pixels == options.Visible ? null : pixels;
-        _clipBatch.Run(_limits.Edges, keptPixels);
+        _clipBatch.Run(_limits.Edges);
         if (!isLimited && !HasAllClips())
         {
             return false;
         }
-        _batch.Run(_limits.Edges, keptPixels);
+        _batch.Run(_limits.Edges);
         return TryAddRows(isLimited);
     }
 
@@ -458,7 +456,7 @@ internal sealed partial class CellFrame
         }
         if (GetPixels(path.Bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, Clips[clip].Pixels), pixels, transform, clip);
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, GetView(clip)), pixels, transform, clip);
         }
     }
 
@@ -470,9 +468,12 @@ internal sealed partial class CellFrame
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
         if (GetPixels(bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, Clips[clip].Pixels), pixels, transform, clip);
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, GetView(clip)), pixels, transform, clip);
         }
     }
+
+    // The pixels that get tiles. A tile is the same one in each view, up to the last bit.
+    private Rect32 GetView(int clip) => Rect32.Intersect(Clips[clip].Pixels, _view);
 
     // The pixels of a shape or its stroke, also the ones that its clip hides. Empty if none can be seen in the view.
     private Rect32 GetPixels(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, int clip)

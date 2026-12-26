@@ -63,68 +63,89 @@ public sealed class TileBatchTests
     }
 
     [TestMethod]
-    public void KeptPixels_HaveTheSameTiles()
+    public void PartsOfAView_HaveTheSameTiles()
     {
-        // Some rows, or a part of one row: the tiles in there with their edges, bit by bit, and the spans that touch it. The last two are some columns
-        // of several rows, where others beside them can be kept too.
+        // A part has the tiles of the whole view that lie in it, with the same edges. Only their order can differ, because a closed outline of a stroke can
+        // begin at another place. That changes no bit of the coverage, so it does not matter how a picture is divided.
         var random = new RandomNumbers(6);
         var (batch, all) = (new TileBatch(TileBuilder.MaxEdgesPerTile, 3, costPerHelper: 1, hasSharedGrid: true), new TileBatch(TileBuilder.MaxEdgesPerTile, 0, costPerHelper: 1, hasSharedGrid: true));
-        for (var i = 0; i < 60; i++)
+        var shapes = Enumerable.Range(0, 300).Select(i => (
+            Path: CreatePath(random),
+            Stroke: i % 3 == 0 ? new Stroke(random.Next(0.1, 9)) : (Stroke?)null,
+            Matrix: new Matrix3x2F64(random.Next(-4, 4), random.Next(-1, 1), random.Next(-1, 1), random.Next(-4, 4), random.Next(-100, 400), random.Next(-100, 300)))).ToArray();
+        AddTo(all, s_view);
+        var cells = Enumerable.Range(0, 30).Select(_ => Rect32.FromSize(random.NextInt(25) * 16, random.NextInt(18) * 16, 16, 16));
+        Rect32[] parts = [s_view, new(0, 0, 400, 16), new(0, 16, 400, 160), new(0, 160, 400, 300), new(64, 80, 128, 96), new(384, 288, 400, 300), new(0, 0, 208, 300), new(208, 160, 304, 240), .. cells];
+        foreach (var part in parts)
         {
-            var path = CreatePath(random);
-            var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 4)) * Matrix3x2F64.CreateTranslation(random.Next(-100, 300), random.Next(-100, 200));
-            batch.Add(path, FillRule.NonZero, null, matrix, s_view);
-            all.Add(path, FillRule.NonZero, null, matrix, s_view);
-        }
-        all.Run();
-        foreach (var pixels in (Rect32[])[s_view, new(0, 0, 400, 16), new(0, 16, 400, 160), new(0, 160, 400, 300), new(64, 80, 128, 96), new(384, 288, 400, 300), new(0, 0, 208, 300), new(208, 160, 304, 240)])
-        {
-            batch.Run(keptPixels: pixels);
-            var hasOthers = pixels is { Width: < 400, Height: > 16 };
-            var (tileCount, spanCount) = (0, 0);
-            for (var i = 0; i < all.Count; i++)
+            batch.Clear();
+            AddTo(batch, part);
+            var count = 0;
+            for (var i = 0; i < shapes.Length; i++)
             {
-                TileBatchResult expected = all.GetResult(i), result = batch.GetResult(i);
-                Assert.AreEqual(expected.Origin, result.Origin);
-                int index = 0, spanIndex = 0;
-                foreach (var tile in expected.Tiles)
-                {
-                    if (!Touches(tile.Column, tile.Row, 1))
-                    {
-                        continue;
-                    }
-                    while (hasOthers && (result.Tiles[index].Column, result.Tiles[index].Row) != (tile.Column, tile.Row))
-                    {
-                        index++;
-                    }
-                    var kept = result.Tiles[index++];
-                    Assert.AreEqual((tile.Column, tile.Row, tile.Winding, tile.Flags, tile.EdgeCount, tile.Box), (kept.Column, kept.Row, kept.Winding, kept.Flags, kept.EdgeCount, kept.Box));
-                    Assert.IsTrue(expected.Edges.Slice(tile.FirstEdge - expected.FirstEdge, tile.EdgeCount).SequenceEqual(result.Edges.Slice(kept.FirstEdge - result.FirstEdge, kept.EdgeCount)));
-                }
-                foreach (var span in expected.Spans)
-                {
-                    if (Touches(span.Column, span.Row, span.Width))
-                    {
-                        while (hasOthers && !span.Equals(result.Spans[spanIndex]))
-                        {
-                            spanIndex++;
-                        }
-                        Assert.AreEqual(span, result.Spans[spanIndex++]);
-                    }
-                }
-                if (!hasOthers)
-                {
-                    Assert.AreEqual((index, spanIndex), (result.Tiles.Length, result.Spans.Length));
-                }
-                (tileCount, spanCount) = (tileCount + index, spanCount + spanIndex);
+                var (expected, actual) = (GetTiles(all.GetResult(i), part), GetTiles(batch.GetResult(i), part));
+                CollectionAssert.AreEquivalent(expected, actual, $"Shape {i} in {part}");
+                count += expected.Count;
+            }
+            Assert.AreNotEqual(0, count);
+        }
 
-                bool Touches(int column, int row, int width)
+        void AddTo(TileBatch batch, Rect32 view)
+        {
+            for (var i = 0; i < shapes.Length; i++)
+            {
+                batch.Add(shapes[i].Path, (FillRule)(i % 2), shapes[i].Stroke, shapes[i].Matrix, view);
+            }
+            batch.Run();
+        }
+
+        // Each tile in a part of the view, with its place in pixels and all that it has.
+        static List<string> GetTiles(in TileBatchResult result, Rect32 part)
+        {
+            var tiles = new List<string>();
+            foreach (var tile in result.Tiles)
+            {
+                var count = (tile.Flags & TileFlags.HasCoverage) != 0 ? TileCoverage.EdgesPerTile : tile.EdgeCount;
+                var edges = result.Edges.Slice(tile.FirstEdge - result.FirstEdge, count);
+                Add(result.Origin, tile.Column, tile.Row, $"{tile.Winding} {tile.Flags} {tile.Box.Value} {((tile.Flags & TileFlags.HasCoverage) != 0 ? Join(MemoryMarshal.Cast<TileEdge, ulong>(edges).ToArray()) : GetEdges(edges))}");
+            }
+            foreach (var span in result.Spans)
+            {
+                for (var column = span.Column; column < span.Column + span.Width; column++)
                 {
-                    var origin = all.GetResult(i).Origin;
-                    return !Rect32.Intersect(pixels, Rect32.FromSize(origin.X + column * 16, origin.Y + row * 16, width * 16, 16)).IsEmpty;
+                    Add(result.Origin, column, span.Row, "covered");
                 }
             }
-            Assert.AreNotEqual(0, tileCount + spanCount);
+            return tiles;
+
+            static string Join<T>(IEnumerable<T> items) => string.Join(' ', items);
+
+            // The edges along the left side can begin and end in pairs of another kind, so only their sum counts.
+            static string GetEdges(ReadOnlySpan<TileEdge> edges)
+            {
+                var others = new List<string>();
+                var left = new SortedDictionary<int, int>();
+                foreach (var edge in edges)
+                {
+                    if (edge.X0 != 0 || edge.X1 != 0)
+                    {
+                        others.Add($"{edge.X0},{edge.Y0}-{edge.X1},{edge.Y1}");
+                        continue;
+                    }
+                    left[edge.Y0] = left.GetValueOrDefault(edge.Y0) + 1;
+                    left[edge.Y1] = left.GetValueOrDefault(edge.Y1) - 1;
+                }
+                return $"{Join(others.Order(StringComparer.Ordinal))}, left: {Join(left.Where(static change => change.Value != 0))}";
+            }
+
+            void Add(Point32 origin, int column, int row, string tile)
+            {
+                var place = new Point32(origin.X + column * 16, origin.Y + row * 16);
+                if (Rect32.Intersect(part, Rect32.FromSize(place.X, place.Y, 16, 16)) is { IsEmpty: false })
+                {
+                    tiles.Add($"{place.X} {place.Y}: {tile}");
+                }
+            }
         }
     }
 
