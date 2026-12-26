@@ -369,6 +369,34 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Selection_FitsInASpan()
+    {
+        // Three lines, and two pieces in the one with both directions.
+        var layout = Build($"abc\nab{Shalom}\nabc", s_latin);
+        var expected = layout.GetSelection(new TextRange(1, 8));
+        Assert.HasCount(3, expected);
+
+        var found = new RectF64[5];
+        for (var length = 0; length <= found.Length; length++)
+        {
+            Array.Clear(found);
+            Assert.AreEqual(3, layout.GetSelection(new TextRange(8, 1), found.AsSpan(0, length)));
+            RectF64[] shown = [.. expected.Take(length), .. new RectF64[found.Length - Math.Min(length, 3)]];
+            CollectionAssert.AreEqual(shown, found, $"{length}");
+        }
+        Assert.AreEqual(0, layout.GetSelection(new TextRange(3, 3), found));
+
+        // More than the array one has on its stack
+        layout = Build(string.Concat(Enumerable.Repeat("a\n", 40)), s_latin);
+        var many = layout.GetSelection(new TextRange(0, layout.Text.Length));
+        CollectionAssert.AreEqual(layout.LineArray[..40].Select(line => line.Top).ToArray(), many.Select(rect => rect.Top).ToArray());
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        layout.GetSelection(new TextRange(0, 8), found);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [TestMethod]
     public void Styles_HaveOneCaretBetweenThem()
     {
         // Both sides of a place come from other sums, whose rounding grows with the length of the runs.
@@ -999,6 +1027,7 @@ public sealed class TextLayoutTests
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetLineIndex(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(index, 0)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index)));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index), new RectF64[1]));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index), 1));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCharacter(index));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetWord(index));

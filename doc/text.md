@@ -54,11 +54,13 @@ layout.Draw(recorder, new PointF64(20, 40), Colors.Gray);
 It also answers the questions of an editor:
 
 ```csharp
-TextHit hit = layout.HitTest(mouse);                    // the nearest place for a caret, and the character there
+TextHit hit = layout.HitTest(mouse);                     // the nearest place for a caret, and the character there
 RectF64 caret = layout.GetCaret(hit.Position, width: 1); // the caret, to fill with a color
-TextRange word = layout.GetWord(hit.Character.Start);   // what a double click selects
-RectF64[] area = layout.GetSelection(word);             // several ones for several lines or directions
+TextRange word = layout.GetWord(hit.Character.Start);    // what a double click selects
+RectF64[] area = layout.GetSelection(word);              // several ones for several lines or directions
 ```
+
+These places are in the space of the layout, so add the point where you draw it. In a selection that is made from right to left, the end is before the start: `GetSelection` takes it as it is, and `TextRange.Normalize` turns it around to cut the text. To get the area in each frame without an allocation, give `GetSelection` a span: it writes the rectangles there and returns their number.
 
 ## Text with a gradient
 

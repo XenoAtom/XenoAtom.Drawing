@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers;
-using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -238,17 +237,41 @@ public sealed class TextLayout
     /// <exception cref="ArgumentOutOfRangeException">The range is not in the text.</exception>
     public RectF64[] GetSelection(TextRange range)
     {
+        Span<RectF64> few = stackalloc RectF64[16];
+        var count = GetSelection(range, few);
+        if (count <= few.Length)
+        {
+            return few[..count].ToArray();
+        }
+        var all = new RectF64[count];
+        GetSelection(range, all);
+        return all;
+    }
+
+    /// <summary>Gets the area of a selected text without an allocation. An empty range selects nothing, even inside a character.</summary>
+    /// <param name="range">The text. Its end can be before its start. A character that is in it in part counts as a whole.</param>
+    /// <param name="destination">
+    /// Where the rectangles are written, which are those of <see cref="GetSelection(TextRange)"/>. If it is too short, it gets the first ones.
+    /// </param>
+    /// <returns>
+    /// The number of rectangles of the area. It is larger than the length of <paramref name="destination"/> when that is too short: call the method
+    /// again with a longer one.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The range is not in the text.</exception>
+    public int GetSelection(TextRange range, Span<RectF64> destination)
+    {
         ThrowIfOutside(range.Start, nameof(range));
         ThrowIfOutside(range.End, nameof(range));
         if (range.Start == range.End)
         {
-            return [];
+            return 0;
         }
-        var start = GetClusterStart(Math.Min(range.Start, range.End));
-        var end = Math.Max(range.Start, range.End);
-        end = GetClusterStart(end) == end ? end : GetClusterEnd(end);
+        range = range.Normalize();
+        var start = GetClusterStart(range.Start);
+        var end = GetClusterStart(range.End) == range.End ? range.End : GetClusterEnd(range.End);
 
-        var result = new UnsafeList<RectF64>();
+        var count = 0;
+        var last = default(RectF64);
         for (var i = FindLine(start); i < LineArray.Length && LineArray[i].Range.Start < end; i++)
         {
             ref readonly var line = ref LineArray[i];
@@ -256,30 +279,34 @@ public sealed class TextLayout
             var isOpen = false; // Whether the last rectangle can grow.
             foreach (ref readonly var run in RunArray.AsSpan(line.FirstRun, line.RunCount))
             {
-                var first = Math.Max(start, run.Range.Start);
-                var last = Math.Min(end, run.Range.End);
-                if (first >= last)
+                var runStart = Math.Max(start, run.Range.Start);
+                var runEnd = Math.Min(end, run.Range.End);
+                if (runStart >= runEnd)
                 {
                     isOpen = false;
                     continue;
                 }
 
-                var before = Sum(run.Range.Start, first);
-                var width = Sum(first, last);
+                var before = Sum(run.Range.Start, runStart);
+                var width = Sum(runStart, runEnd);
                 var left = run.IsRightToLeft ? run.Left + run.Width - before - width : run.Left + before;
-                if (isOpen && Math.Abs(result[result.Count - 1].Right - left) <= rounding)
+                if (isOpen && Math.Abs(last.Right - left) <= rounding)
                 {
-                    ref var previous = ref result[result.Count - 1];
-                    previous = new RectF64(previous.Left, previous.Top, left + width, previous.Bottom);
+                    last = new RectF64(last.Left, last.Top, left + width, last.Bottom);
                 }
                 else
                 {
-                    result.Add(RectF64.FromSize(left, line.Top, width, line.Height));
+                    last = RectF64.FromSize(left, line.Top, width, line.Height);
+                    count++;
+                }
+                if (count <= destination.Length)
+                {
+                    destination[count - 1] = last;
                 }
                 isOpen = true;
             }
         }
-        return result.ToArray();
+        return count;
     }
 
     /// <summary>Gets what a reader takes for one character: a letter with its accents, or an emoji of several parts.</summary>
