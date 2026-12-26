@@ -175,17 +175,17 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     public static Color FromRec2020(float r, float g, float b, float alpha) => FromValues(ColorSpaces.FromRec2020(r, g, b), alpha);
 
     /// <summary>Creates an opaque color of sRGB from a hue, a saturation and a lightness.</summary>
-    /// <param name="hue">The hue in degrees: 0 is red, 120 is green, 240 is blue. Every angle is valid.</param>
+    /// <param name="hueDegrees">The hue in degrees: 0 is red, 120 is green, 240 is blue. Every angle is valid.</param>
     /// <param name="saturation">The saturation: 0 is gray, 1 is the strongest color.</param>
     /// <param name="lightness">The lightness: 0 is black, 0.5 has the strongest colors, 1 is white.</param>
-    public static Color FromHsl(float hue, float saturation, float lightness) => FromHsl(hue, saturation, lightness, 1);
+    public static Color FromHsl(float hueDegrees, float saturation, float lightness) => FromHsl(hueDegrees, saturation, lightness, 1);
 
     /// <summary>Creates a color of sRGB from a hue, a saturation and a lightness.</summary>
-    /// <param name="hue">The hue in degrees: 0 is red, 120 is green, 240 is blue. Every angle is valid.</param>
+    /// <param name="hueDegrees">The hue in degrees: 0 is red, 120 is green, 240 is blue. Every angle is valid.</param>
     /// <param name="saturation">The saturation: 0 is gray, 1 is the strongest color.</param>
     /// <param name="lightness">The lightness: 0 is black, 0.5 has the strongest colors, 1 is white.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromHsl(float hue, float saturation, float lightness, float alpha) => FromValues(ColorSpaces.FromHsl(hue, saturation, lightness), alpha);
+    public static Color FromHsl(float hueDegrees, float saturation, float lightness, float alpha) => FromValues(ColorSpaces.FromHsl(hueDegrees, saturation, lightness), alpha);
 
     /// <summary>Creates an opaque color from Oklab, a space where equal steps look equal.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
@@ -203,17 +203,17 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <summary>Creates an opaque color from Oklch, which is Oklab with a hue: the way to choose colors that belong together.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
     /// <param name="chroma">The strength of the color: 0 is gray, and sRGB ends at about 0.3.</param>
-    /// <param name="hue">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
-    public static Color FromOklch(float lightness, float chroma, float hue) => FromOklch(lightness, chroma, hue, 1);
+    /// <param name="hueDegrees">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
+    public static Color FromOklch(float lightness, float chroma, float hueDegrees) => FromOklch(lightness, chroma, hueDegrees, 1);
 
     /// <summary>Creates a color from Oklch, which is Oklab with a hue: the way to choose colors that belong together.</summary>
     /// <param name="lightness">The lightness: 0 is black, 1 is white.</param>
     /// <param name="chroma">The strength of the color: 0 is gray, and sRGB ends at about 0.3.</param>
-    /// <param name="hue">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
+    /// <param name="hueDegrees">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromOklch(float lightness, float chroma, float hue, float alpha)
+    public static Color FromOklch(float lightness, float chroma, float hueDegrees, float alpha)
     {
-        var (sin, cos) = Math.SinCos(double.DegreesToRadians(hue % 360));
+        var (sin, cos) = Math.SinCos(double.DegreesToRadians(hueDegrees % 360));
         return FromValues(ColorSpaces.FromOklab(lightness, chroma * cos, chroma * sin), alpha);
     }
 
@@ -247,7 +247,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
 
     /// <summary>Returns the numbers of Oklch, as <see cref="FromOklch(float, float, float)"/> takes them.</summary>
     /// <returns>The numbers, with a hue from 0 up to, but not including 360. A gray has no hue: its chroma and its hue are 0.</returns>
-    public (float Lightness, float Chroma, float Hue) ToOklch()
+    public (float Lightness, float Chroma, float HueDegrees) ToOklch()
     {
         var (lightness, a, b) = ColorSpaces.ToOklab(R, G, B);
         var chroma = Math.Sqrt(a * a + b * b);
