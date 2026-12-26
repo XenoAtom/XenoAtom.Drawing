@@ -343,7 +343,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 return false; // The size of a layer decides how it is blurred
             }
-            visible = RectF64.Intersect(visible, transform.TransformBounds(pair.After.GetOuterBounds(after)).Inflate(1));
+            visible = RectF64.Intersect(visible, PictureContent.GetBoundsInPixels(pair.After.GetOuterBounds(after), transform).Inflate(1));
         }
 
         var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform)));

@@ -435,11 +435,9 @@ internal readonly ref struct PictureContent
                 bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                bounds = ((Picture)Objects[command.Shape]).OuterBounds;
-                break;
+                return GetBoundsInPixels(((Picture)Objects[command.Shape]).OuterBounds, GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                bounds = GetOuterBounds(GetLayer(command));
-                break;
+                return GetBoundsInPixels(GetOuterBounds(GetLayer(command)), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop:
                 bounds = GetRect(command.Shape);
@@ -456,6 +454,28 @@ internal readonly ref struct PictureContent
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
     }
 
+    /// <summary>Gets a rectangle around all pixels that what is in a picture or in a layer can change, apart from the room of glyphs.</summary>
+    /// <param name="bounds">The bounds of the picture or of the layer, in which the clips in it have cut its shapes.</param>
+    /// <param name="matrix">Moves them to pixels.</param>
+    public static RectF64 GetBoundsInPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.TransformBounds(AddRoomOfPixels(bounds, matrix));
+
+    /// <summary>Adds the room for pixels that touch what is in a picture or in a layer to its bounds.</summary>
+    /// <remarks>
+    /// A pixel that touches an edge of a shape and one of its clip shows a part of both. If the matrix turns the edges, such a pixel can be outside of what the
+    /// shape and the clip have in common: the smaller the angle between the edges, the farther.
+    /// </remarks>
+    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix)
+    {
+        if (matrix.IsAxisAligned || bounds.IsEmpty || !matrix.TryInvert(out var inverse))
+        {
+            return bounds;
+        }
+
+        // From an edge to the middle of a pixel that touches it: half of its diagonal, or three standard deviations of the blur that a shadow adds for it.
+        const double room = 0.8661;
+        return bounds.Inflate(new InsetsF64(room * double.Hypot(inverse.M11, inverse.M21), room * double.Hypot(inverse.M12, inverse.M22)));
+    }
+
     /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>
     /// <param name="command">The command.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
@@ -467,7 +487,7 @@ internal readonly ref struct PictureContent
         {
             return visible;
         }
-        var pixels = matrix.TransformBounds(clip);
+        var pixels = GetBoundsInPixels(clip, matrix);
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
     }
 

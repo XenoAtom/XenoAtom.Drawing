@@ -620,7 +620,7 @@ internal sealed partial class CellFrame
     {
         var shape = _isSeamless ? CellSamples.GetLarger(formula.Shape) : formula.Shape;
         clip = LeaveClipOfSameShape(shape, clip);
-        var pixels = CellShape.GetPixels(formula);
+        var pixels = formula.Bounds.RoundOut();
         if (IsVisible(pixels, clip))
         {
             Shapes.Add(new(shape));

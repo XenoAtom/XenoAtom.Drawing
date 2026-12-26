@@ -26,7 +26,7 @@ public sealed class CellShapeTests
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
-            var pixels = CellShape.GetPixels(formula);
+            var pixels = formula.Bounds.RoundOut();
             for (var cell = 0; cell < 20; cell++)
             {
                 var (left, top) = GetCell(random, pixels);
@@ -40,7 +40,8 @@ public sealed class CellShapeTests
                     {
                         for (var row = box.Top & ~3; row <= (box.LastRow | 3); row++)
                         {
-                            var (expected, actual) = (all[column * CellSize + row], part[column * CellSize + row]);
+                            var isBeside = row < box.Top || row > box.LastRow; // Vectors draw these rows too, and a turned shape must have nothing there
+                            var (expected, actual) = (isBeside && formula.IsTurned ? 0 : all[column * CellSize + row], part[column * CellSize + row]);
                             if (expected != actual)
                             {
                                 Assert.Fail($"Shape {i}, cell {left}, {top}, pixel {column}, {row}: {actual} and not {expected}");
@@ -65,7 +66,7 @@ public sealed class CellShapeTests
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
-            var (left, top) = GetCell(random, CellShape.GetPixels(formula));
+            var (left, top) = GetCell(random, formula.Bounds.RoundOut());
             FillStack(0);
             shape.Compute(left, top, TileBox.All, expected);
             FillStack(0xCC);
@@ -92,7 +93,7 @@ public sealed class CellShapeTests
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
-            var pixels = CellShape.GetPixels(formula);
+            var pixels = formula.Bounds.RoundOut();
             for (var cell = 0; cell < 20; cell++)
             {
                 var (left, top) = GetCell(random, pixels);
@@ -129,7 +130,7 @@ public sealed class CellShapeTests
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
-            var pixels = CellShape.GetPixels(formula);
+            var pixels = formula.Bounds.RoundOut();
             for (var cell = 0; cell < 20; cell++)
             {
                 var (left, top) = GetCell(random, pixels);
@@ -174,7 +175,7 @@ public sealed class CellShapeTests
         {
             var formula = CreateShape(random, i);
             var shape = new CellShape(formula.Shape);
-            var (left, top) = GetCell(random, CellShape.GetPixels(formula));
+            var (left, top) = GetCell(random, formula.Bounds.RoundOut());
             shape.Compute(left, top, TileBox.All, coverage);
             for (var j = 0; j < 50; j++)
             {

@@ -31,6 +31,7 @@ internal readonly partial struct CellShape
     private readonly GpuShape _shape;
     private readonly bool _hasInner;
     private readonly bool _hasSameCorners;
+    private readonly bool _isTurned;
 
     // How far the corners of a cell are from its middle in the space of the shape: the first two corners for x, then for y. The other two are at
     // the opposite places. The larger distances have a pixel more on each side, the smaller ones half a pixel.
@@ -44,31 +45,12 @@ internal readonly partial struct CellShape
         _hasInner = Math.Min(inner.X, inner.Y) > 0;
         _hasSameCorners = shape.RadiusX == new Vector4(shape.RadiusX.X) && shape.RadiusY == new Vector4(shape.RadiusY.X);
         var matrix = shape.Matrix;
+        _isTurned = (matrix.X != 0 || matrix.W != 0) && (matrix.Y != 0 || matrix.Z != 0);
         _reach = new(matrix.X + matrix.Z, matrix.X - matrix.Z, matrix.Y + matrix.W, matrix.Y - matrix.W);
     }
 
     /// <summary>Gets whether another shape has the same outline.</summary>
     public bool HasSameFormula(in GpuShape other) => _shape.HasSameFormula(other);
-
-    /// <summary>Gets a rectangle around the pixels that the renderer for the GPU draws for a shape.</summary>
-    /// <remarks>
-    /// Next to a corner of a turned shape, the formula also gives a little to pixels that the shape does not touch. It is 0 from where each pixel
-    /// is beyond one of the sides.
-    /// </remarks>
-    public static Rect32 GetPixels(in ShapeFormula formula)
-    {
-        var bounds = formula.Bounds;
-        if (!formula.IsTurned)
-        {
-            return bounds.RoundOut();
-        }
-
-        // How far the middle of a pixel can be from each side, and what this is in pixels.
-        double m11 = formula.Shape.Matrix.X, m12 = formula.Shape.Matrix.Y, m21 = formula.Shape.Matrix.Z, m22 = formula.Shape.Matrix.W;
-        double perUnit = 1 / Math.Abs(m11 * m22 - m21 * m12), x = (Math.Abs(m11) + Math.Abs(m21)) * 0.5, y = (Math.Abs(m12) + Math.Abs(m22)) * 0.5;
-        double reachX = (Math.Abs(m22) * x + Math.Abs(m21) * y) * perUnit - 0.5, reachY = (Math.Abs(m12) * x + Math.Abs(m11) * y) * perUnit - 0.5;
-        return new RectF64(bounds.Left - reachX, bounds.Top - reachY, bounds.Right + reachX, bounds.Bottom + reachY).RoundOut();
-    }
 
     /// <summary>Finds out how much of a cell the shape covers, without a look at its pixels.</summary>
     /// <param name="left">The first column of pixels of the cell.</param>
@@ -183,10 +165,10 @@ internal readonly partial struct CellShape
     /// <param name="left">The first column of pixels of the cell.</param>
     /// <param name="top">Its first row.</param>
     /// <param name="box">The pixels that are needed.</param>
-    /// <param name="coverage">Gets the coverage, column by column, of these pixels, and of up to three rows above and below them.</param>
+    /// <param name="coverage">Gets the coverage, column by column, of these pixels, and of up to three rows above and below them, or 0 there.</param>
     /// <remarks>
     /// Most cells touch one side or one corner of a shape. What the others would give is known, and left out. This never changes a bit: a pixel
-    /// has the same coverage in each box.
+    /// has the same coverage in each box that contains it.
     /// </remarks>
     [SkipLocalsInit] // Nearly 3 KB
     [MethodImpl(MethodImplOptions.NoInlining)] // In a caller, the JIT with its profile has no room left for the small methods of the loop, and calls them
@@ -222,6 +204,12 @@ internal readonly partial struct CellShape
                     value -= GetRoundedRect(positionX, positionY, inner);
                 }
                 Vector128.MinNative(Vector128.MaxNative(value, Vector128<float>.Zero), Vector128<float>.One).StoreUnsafe(ref result, (nuint)(column * TileSize + row));
+            }
+            if (_isTurned)
+            {
+                // Vectors also draw the rows beside the box, and there, the formula may give something beside a sharp corner.
+                coverage[(column * TileSize + firstRow)..(column * TileSize + box.Top)].Clear();
+                coverage[(column * TileSize + box.LastRow + 1)..(column * TileSize + lastRow + 4)].Clear();
             }
         }
     }

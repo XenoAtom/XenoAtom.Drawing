@@ -25,6 +25,10 @@ internal struct ShapeFormula
     public GpuShape Shape;
 
     /// <summary>A rectangle around the shape, in pixels.</summary>
+    /// <remarks>
+    /// The formula is only used for the pixels that this rectangle touches: next to a sharp corner of a turned shape, it also gives a little to pixels that
+    /// the shape does not touch.
+    /// </remarks>
     public RectF64 Bounds;
 
     /// <summary>A large rectangle in the shape, in pixels, or an empty one. All of it is inside, or none of it if the shape is hollow.</summary>
@@ -148,7 +152,12 @@ internal struct ShapeFormula
         Bounds = new(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
         IsTurned = !matrix.IsAxisAligned;
         IsHollow = inset > 0;
-        if (!IsTurned)
+        if (IsTurned)
+        {
+            // Bounds on a whole pixel must not touch one more because of a rounding error, for which the formula may give something.
+            Bounds = Bounds.Inflate(-Tolerance);
+        }
+        else
         {
             double radiusX = Math.Max(Math.Max(left, right) * scaleX - insetX, 0), radiusY = Math.Max(Math.Max(top, bottom) * scaleY - insetY, 0);
             if (matrix.M11 == 0)

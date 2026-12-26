@@ -39,9 +39,9 @@ internal sealed partial class FrameBuilder
 
     // The pixels of a layer in a clip. A layer ends where its content ends, but a backdrop repeats the last pixels only where the clip cuts it. So one
     // that has a backdrop gets a transparent pixel on each other side.
-    private Rect32 GetPixelsOfLayer(RectF64 bounds, PictureEffects effects, int clip)
+    private Rect32 GetPixelsOfLayer(RectF64 bounds, PictureEffects effects, in Matrix3x2F64 transform, int clip)
     {
-        bounds = RectF64.Intersect(bounds, _clips[clip].Rect);
+        bounds = RectF64.Intersect(PictureContent.GetBoundsInPixels(bounds, transform), _clips[clip].Rect);
         if (bounds.IsEmpty)
         {
             return default;
