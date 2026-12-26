@@ -11,7 +11,7 @@ var history = new RedrawHistory();
 var options = new RenderOptions { Background = Colors.White };
 var size = new Size32(640, 480);
 
-void DrawFrame(PictureRecorder recorder)
+void ShowFrame(PictureRecorder recorder)
 {
     history.Update(recorder, options);
     if (!history.HasChanges(size))
@@ -27,13 +27,44 @@ void DrawFrame(PictureRecorder recorder)
 - **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first.
 - **Call `HasChanges` before you draw,** not between drawing and `EndFrame`.
 - **Call `EndFrame` only for a frame that was shown.** The changes of a dropped one come again with the next.
-- The recorder can be cleared directly after `Update`.
+- **Clear the recorder at the start of the next frame.** The history does not need it after `Update`, but `Render` does.
 
 A frame that is left out does not wait for the display, as `Acquire` and `Present` do. If nothing moves, sleep until the next message of the window or the next tick of a timer.
 
 ## Drawing a part of a frame
 
-`GetArea` says where the frame differs, as a `PixelArea`: a few rectangles, or `PixelArea.Everything`. With it as the `Area` of the `RenderOptions`, a renderer changes only the pixels in these rectangles, to those of a complete frame.
+`GetArea` says what has to be drawn again, as a `PixelArea`: a few rectangles, or `PixelArea.Everything`. With it as the `Area` of the `RenderOptions`, a renderer changes only the pixels in these rectangles, to those of a complete frame. Here, a bitmap keeps the last frame, and the `history`, the `options` and the `size` are the ones from above:
+
+```csharp
+var target = new WritableBitmap(size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
+var renderer = new BitmapRenderer();
+
+// For each frame
+recorder.Clear();
+DrawFrame(recorder);
+history.Update(recorder, options);
+if (history.HasChanges(size))
+{
+    PixelArea area = history.GetArea(size, age: 1); // the target has the frame before this one
+    renderer.Render(target, recorder, options with { Area = area });
+    history.EndFrame();
+
+    area = area.Intersect(new Rect32(Point32.Zero, size)); // the first area is PixelArea.Everything, which has no size
+    for (var i = 0; i < area.Count; i++)
+    {
+        Rect32 changed = area[i]; // copy these pixels to the window, with target.LockRead()
+    }
+}
+```
+
+- **The picture is the one of the whole frame,** each time. The renderer leaves out what does not touch the area.
+- **An area can have more pixels than have changed, but never fewer.** Rectangles that are near each other become one.
+- **An area needs a `Background`,** which can be transparent. Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. Only a new bitmap, as `RenderToBitmap` and `ToBitmap` create it, needs none: it is transparent outside of the area.
+- **For changes that a program knows better**, `Add` takes an area.
+
+### A window with a swapchain
+
+A swapchain has several images, which are shown in turns. So the one that comes next can lack more than one frame. `ImageAge` says how many frames ago it was shown, and the area has the changes of all frames since:
 
 ```csharp
 var history = new RedrawHistory();
@@ -64,7 +95,7 @@ void ShowFrame(uint width, uint height)
     var status = swapchain.Acquire();
     if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
     {
-        var area = history.GetArea(size, swapchain.ImageAge); // What this image lacks: it can have an older frame
+        var area = history.GetArea(size, swapchain.ImageAge);
         commands.Begin();
         renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = area });
         commands.End();
@@ -79,11 +110,9 @@ void ShowFrame(uint width, uint height)
 }
 ```
 
-- **The picture is the one of the whole window,** in every frame. The renderer leaves out what does not touch the area.
 - **The history does not see that a window has lost its pixels.** Call `Invalidate` after a `Resize`, for a new swapchain, and when the system wants the pixels again. Otherwise the window stays wrong until something in the picture changes.
-- **The images of a window are shown in turns.** `ImageAge` says how many frames ago this one was shown, and the area has the changes of all frames since. Do not clear the image. A texture of your own always has the last frame, so its age is 1.
-- **An area needs a `Background`,** which can be transparent. Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. Only a new bitmap, as `RenderToBitmap` and `ToBitmap` create it, needs none: it is transparent outside of the area.
-- **For changes that a program knows better**, `Add` takes an area.
+- **Do not clear the image.** The pixels outside of the area are the ones of its last frame.
+- **A texture of your own** always has the last frame, so its age is 1, as the one of the bitmap above.
 
 The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also replaces a swapchain whose surface is lost.
 

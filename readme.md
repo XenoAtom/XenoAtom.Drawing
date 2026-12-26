@@ -15,7 +15,7 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 - **[Images](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/images.md)**: PNG and JPEG with color profiles, other formats with a codec of your own, and textures of a 3D scene
 - **[Layers](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/layers.md) and [effects](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/effects.md)**: opacity, blend modes, masks, shadows, blur and frosted glass
 - **Accurate colors**: transparent colors are mixed in linear light, or as a browser does it if you choose so
-- **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and recording allocates nothing
+- **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and later frames allocate nothing
 - **NativeAOT** and trimming without a warning
 
 ## 📦 Packages
@@ -66,7 +66,7 @@ var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform
 renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 ```
 
-**Without a GPU**, leave out the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
+**Without a GPU**, leave out the last two `using` directives, the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
 
 [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) has a page for each feature, from gradients to emoji, and draws them into PNG files:
 

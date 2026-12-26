@@ -16,9 +16,10 @@ The size is the one of CSS and of other programs: the height of the square in wh
 
 ```csharp
 var fonts = FontCollection.Combine(FontCollection.FromFolder("fonts"), FontCollection.System);
-if (!fonts.TryGetFont("Fira Code", 14, out var code))
+var bold = new FontStyle(FontWeight.Bold);
+if (!fonts.TryGetFont("Fira Code", 14, bold, out var code))
 {
-    code = fonts.GetFont("monospace", 14); // a usual font of this kind
+    code = fonts.GetFont("monospace", 14, bold); // a usual font of this kind
 }
 ```
 

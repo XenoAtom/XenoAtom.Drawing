@@ -5,7 +5,7 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 - **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), and the lists for the strokes of a thread.
 - **Every cache has a limit.** None of them can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call `VulkanRenderer.Trim`.
-- **Later frames allocate nothing** if they need no more than the frames before.
+- **Later frames allocate nothing** if they need no more than the frames before. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
 - **With a GPU, the process has much more than what is listed here.** On an Apple M4 Pro, a program that draws one card with text at 1280 × 720 pixels grows from 43 to 290 MB with its first frame. The managed heap has 1 MB of it, and the buffers and textures have 24 MB. When the device is disposed, 45 to 60 MB are left.
 
 ## A hidden window

@@ -32,7 +32,7 @@ A conversion that keeps every value is implicit, such as `PointF32` to `PointF64
 
 ## Points and sizes
 
-`point - point` is a size, and `point + size` is a point. Two points cannot be added.
+`point - point` is a size, and `point + size` and `point - size` are points. Two points cannot be added.
 
 `IsEmpty` of a size means that it has no area. A horizontal way is empty too, but not zero: compare it with `SizeF64.Zero`.
 

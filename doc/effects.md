@@ -61,7 +61,7 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 
 ## Shadows of any shape
 
-With `TintColor`, all pixels of the finished layer have one color. Only their alpha stays, and multiplies the one of the color. With a blur, this is the shadow of a text, a path or a picture with a transparent ground:
+With `TintColor`, all pixels of the finished layer have one color. Only their alpha stays, and multiplies the one of the color. With a blur, this is the shadow of what is drawn in the layer: a path, a text, or a picture with a transparent ground. So draw it two times, first for its shadow:
 
 ```csharp
 using (recorder.Layer(new LayerOptions { Blur = 6, TintColor = Colors.Black.WithAlpha(0.5) }))
@@ -82,7 +82,7 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 }
 ```
 
-- **There are matrices for common cases:** `CreateSaturation`, `CreateBrightness`, and `LuminanceToAlpha` for a [mask](layers.md#masks). Any other one is created from its four rows.
+- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, and `LuminanceToAlpha` for a [mask](layers.md#masks). Any other one is created from its four rows.
 - **The last row, `AlphaFactor`, multiplies the alpha**, and does not replace it as in CSS, SVG and Skia. So a pixel without a color stays empty.
 - **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix from CSS is made for the numbers of sRGB, and one from a filter of SVG for linear light, unless the file says otherwise.
 

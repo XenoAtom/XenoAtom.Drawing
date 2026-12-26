@@ -58,7 +58,7 @@ var dotted = new Stroke(4) { Cap = LineCap.Round, Dashes = [0, 8] };  // dots, 8
 
 - **The width is in the space of the path.** A matrix that scales the path makes its line wider too. A width of 0 draws nothing. For a line of one pixel with any scale, divide 1 by the scale.
 - **The line lies on both sides of the path**, a half of its width on each. To keep a border inside of a rectangle, deflate this one by a half of the width.
-- **`Dashes`** has the lengths of a dash, a gap, a dash, a gap... An odd number of lengths is used twice. Each contour starts with `DashOffset`. The line is solid if a length is negative, if all are 0, or if a number is not finite.
+- **`Dashes`** has the lengths of a dash, a gap, a dash, a gap... in the unit of the width, and not as multiples of it. An odd number of lengths is used twice. Each contour starts with `DashOffset`. The line is solid if a length is negative, if all are 0, or if a number is not finite.
 - **Dashes start where the contour starts**: at the left end of the upper edge of a rectangle, and at the right end of an ellipse.
 - **A miter that is longer than `MiterLimit` times the width becomes a bevel**, as in SVG. The default is 4.
 - A contour without a length is a dot with round caps, a square with square caps, and nothing with `Butt`, the default.
@@ -126,7 +126,7 @@ struct LineCounter : ILineSink
 }
 ```
 
-- **The tolerance is a promise:** no point of a curve is farther from its lines, and no point of the lines is farther from the curve. It counts after the matrix, so for a matrix that gives pixels it is a part of a pixel. `PathFlattener.DefaultTolerance` is 0.1. Only a tolerance that is not finite and above 0 throws.
+- **The tolerance is a promise:** no point of a curve is farther from its lines, and no point of the lines is farther from the curve. It counts after the matrix, so for a matrix that gives pixels it is a part of a pixel. `PathFlattener.DefaultTolerance` is 0.1. A tolerance has to be finite and larger than 0. Any other one throws an `ArgumentOutOfRangeException`.
 - **A sink that is a struct is the fastest:** the compiler makes code for it alone. No memory is allocated once a thread has done this a few times.
 - **A curve and its reverse get the same points**, so two shapes with a common edge have no gap there.
 - **With a `view`**, a piece of a curve outside of it can become a single line, and the stroker leaves out what does not reach the view. All other points stay where they are, so the edge of a shape does not move when it scrolls.
