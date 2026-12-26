@@ -156,6 +156,6 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 A renderer needs memory for the pixels of a layer, and draws them twice. So use a layer where shapes overlap, and give the opacity to the paints where they do not. These cost nothing:
 
 - one with an opacity of 1 and no other option except a matrix, but not with `IsCutOnce`,
-- one with a single shape or image, and no clip in it: the shape gets the opacity itself. With a blend mode, a blur or other colors it can need the layer.
+- one with a single shape or image, also with clips around it in the layer: the shape gets the opacity itself. So a photo with round corners can fade in without a layer. With a blend mode, a blur or other colors it can need the layer.
 
 **Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Fast frames](performance.md#what-layers-cost) says more about the costs with the GPU.

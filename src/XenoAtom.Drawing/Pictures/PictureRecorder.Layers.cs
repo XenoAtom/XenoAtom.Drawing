@@ -44,8 +44,8 @@ public sealed partial class PictureRecorder
     /// <para>
     /// A clip around the layer cuts the finished picture, and not each shape in it, unless the layer changes nothing. A renderer needs memory and time for
     /// the pixels of a layer, so put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, unless something
-    /// in it needs it as its group, or it has <see cref="LayerOptions.IsCutOnce"/>. Neither does one with only an opacity, a single shape or image, and
-    /// no clip in it: the shape gets the opacity itself.
+    /// in it needs it as its group, or it has <see cref="LayerOptions.IsCutOnce"/>. Neither does one with only an opacity and a single shape or image:
+    /// the shape gets the opacity itself, and keeps its clips.
     /// </para>
     /// <para>
     /// A layer is a group: the <see cref="LayerOptions.BlendMode"/> of a layer in it only sees what this one has drawn before. A picture that is drawn
@@ -196,17 +196,31 @@ public sealed partial class PictureRecorder
         var (firstClip, bounds, content, style) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects });
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
 
-        // A command that is alone gets the opacity itself.
+        // A command that is alone gets the opacity itself, and keeps the clips that it has in the layer.
         var commands = _commands.AsSpan()[(open.Command + 1)..];
         var clips = _clips.AsSpan()[firstClip..];
-        var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }] && !PictureClip.CanHide(commands[0].Clip, clips);
+        var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
             && TryAddGlyphBounds(open.Transform.TransformBounds(style.Filter.GetBounds(bounds)), open.Transform.TransformBounds(style.Filter.GetBounds(content)));
         if (hasContent)
         {
             _effects |= style.OuterEffects;
-            if (open.Opacity >= 1 && style.ChangesNothing && open.Transform.IsIdentity)
+            if (isAlone)
+            {
+                commands[0] = commands[0].MultiplyOpacity(open.Opacity);
+                if (!PictureClip.CanHide(commands[0].Clip, clips))
+                {
+                    commands[0] = commands[0].WithClip(0);
+                    clips = [];
+                    _clips.UnsafeSetCount(firstClip);
+                }
+                if (!open.Transform.IsIdentity)
+                {
+                    MoveContent(commands, clips, open.Transform);
+                }
+            }
+            if (isAlone || (open.Opacity >= 1 && style.ChangesNothing && open.Transform.IsIdentity))
             {
                 RemoveLayer(open.Command, firstClip);
                 return;
@@ -222,17 +236,7 @@ public sealed partial class PictureRecorder
         }
 
         _commands.UnsafeSetCount(open.Command);
-        if (hasContent && isAlone)
-        {
-            var command = commands[0].MultiplyOpacity(open.Opacity, _clip);
-            if (!open.Transform.IsIdentity)
-            {
-                var transform = command.Transform == 0 ? open.Transform : _transforms[command.Transform - 1] * open.Transform;
-                command = command.WithTransform(AddTransform(transform));
-            }
-            _commands.Add(command);
-        }
-        else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), open.Transform))
+        if (hasContent || CanReachOut(style.BlendMode.GetEffects(), open.Transform))
         {
             _commands.Add(new(_layers.Add(hasContent ? content : default, commands, clips, style), hasContent ? open.Opacity : 1, hasContent ? AddTransform(open.Transform) : 0, _clip));
             _depth = Math.Max(_depth, 1);
@@ -254,6 +258,22 @@ public sealed partial class PictureRecorder
         _objects.UnsafeSetCount(counts.Objects);
         (_source, _depth, _hasImages, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasImages, counts.HasLiveImages);
         _layers.RemoveFrom(counts.Layers);
+    }
+
+    // Moves the content of a layer from its space to the one around it.
+    private void MoveContent(Span<PictureCommand> commands, Span<PictureClip> clips, in Matrix3x2F64 transform)
+    {
+        foreach (ref var command in commands)
+        {
+            command = command.WithTransform(Move(command.Transform, transform));
+        }
+        foreach (ref var clip in clips)
+        {
+            var bounds = clip.Bounds.IsFinite ? transform.TransformBounds(clip.Bounds) : s_everything;
+            clip = clip.WithTransform(Move(clip.Transform, transform), clip.Bounds.IsEmpty ? default : bounds);
+        }
+
+        int Move(int index, in Matrix3x2F64 transform) => AddTransform(index == 0 ? transform : _transforms[index - 1] * transform);
     }
 
     // Moves the commands and the clips of the last layer to what is around it.

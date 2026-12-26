@@ -161,13 +161,8 @@ internal readonly struct PictureCommand
 
     /// <summary>Gets the same command, more transparent.</summary>
     /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
-    public PictureCommand MultiplyOpacity(float opacity) => MultiplyOpacity(opacity, Clip);
-
-    /// <summary>Gets the same command, more transparent and with another clip.</summary>
-    /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
-    /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
-    public PictureCommand MultiplyOpacity(float opacity, int clip)
-        => new(this, HasSource ? Math.Min(_color.W * opacity, -Paint.MinAlpha) : _color.W * opacity, Transform, clip); // A source stays one, whatever is left
+    public PictureCommand MultiplyOpacity(float opacity)
+        => new(this, HasSource ? Math.Min(_color.W * opacity, -Paint.MinAlpha) : _color.W * opacity, Transform, Clip); // A source stays one, whatever is left
 }
 
 /// <summary>What a clip hides.</summary>
@@ -205,6 +200,11 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
     /// <param name="parent">The index of the clip around it, starting with 1, or 0 for none.</param>
     /// <param name="bounds">What can be seen through it and through all its parents, at most.</param>
     public PictureClip WithParent(int parent, RectF64 bounds) => new(Kind, ShapeKind, Shape, FillRule, Transform, parent, bounds);
+
+    /// <summary>Gets the same clip with another matrix.</summary>
+    /// <param name="transform">The index of the matrix, starting with 1, or 0 for the identity.</param>
+    /// <param name="bounds">What can be seen through it and through all its parents, at most.</param>
+    public PictureClip WithTransform(int transform, RectF64 bounds) => new(Kind, ShapeKind, Shape, FillRule, transform, Parent, bounds);
 
     /// <summary>Gets whether a clip or one around it can hide something.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>

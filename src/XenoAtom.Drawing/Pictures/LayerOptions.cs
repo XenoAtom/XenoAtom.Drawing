@@ -68,7 +68,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// Where a clip covers a half of a pixel, one shape leaves a half of the ground below it. Two shapes on top of each other, each cut for itself, leave a
     /// quarter, so the edge of the clip becomes harder and has the color of both. Cut once, they leave a half, as the group of an element with round
     /// corners and <c>overflow: hidden</c> in a browser. This costs the pixels of a layer, and its text has no colors for LCDs. A single shape or image
-    /// without a clip in the layer gives the same without it.
+    /// is no group, so it gives the same without it.
     /// </remarks>
     public bool IsCutOnce { get; init; }
 
