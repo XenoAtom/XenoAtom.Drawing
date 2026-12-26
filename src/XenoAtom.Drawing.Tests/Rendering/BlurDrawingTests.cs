@@ -318,7 +318,9 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
-    public void MoreThan64LayersInEachOther_AreNotDrawn()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void MoreThan64LayersInEachOther_AreNotDrawn(bool isSeamless)
     {
         // So small a blur changes nothing, but each one is a frame of its own.
         const int count = 70;
@@ -332,7 +334,7 @@ public sealed class BlurDrawingTests
 
         void AddLayer(int index)
         {
-            using var layer = _recorder.Layer(new LayerOptions { Blur = 1e-6 });
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 1e-6, IsSeamless = isSeamless });
             _recorder.FillRect(new(index * 2, 0, index * 2 + 2, 4), Colors.White);
             if (index < count - 1)
             {
