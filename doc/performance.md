@@ -14,7 +14,7 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 ## What stays on the GPU
 
 - **A path and its stroke** stay while the color, the clip or the order changes, or the place by whole pixels. Another scale, another rotation, another stroke, or another object needs new data. A path that comes from a `PathBuilder`, or a stroke with a matrix for its path, needs it in each frame.
-- **Rectangles, rounded rectangles, ellipses, lines and shadows** need no data. They cost the same if they change in each frame.
+- **Rectangles, rounded rectangles, ellipses, lines and shadows** need no data. They cost the same if they change in each frame. If a matrix slants them, all but the shadows become paths when a sharp corner gets less than 60°, or a round one less than 30°.
 - **Small glyphs**, up to 64 pixels in a text that is not turned, are images that all texts share. Larger ones are paths.
 - **Images** are copied to the GPU in their first frame. This takes about 10 ms for a photo of 4096 × 4096 pixels, on an Apple M4 Pro. Of a `WritableBitmap`, only the area that has changed is copied. Images with up to 256 pixels in each direction share textures, so a frame with many icons is fast.
 - **A clip by a path** stays like a path. What is outside of it costs nothing.

@@ -133,6 +133,76 @@ public sealed class SlantedShapeTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AShape_HasNearlyItsExactArea(PainterKind kind)
+    {
+        // The formula of a shape is not exact next to a corner, and less so the sharper it is. A path has no such error, but it loses a little of a curve.
+        const int size = 64, steps = 48;
+        using var painter = new TestPainter(kind, size, size);
+        var random = new RandomNumbers(3);
+        for (var i = 0; i < 400; i++)
+        {
+            var (kindOfShape, isSharp) = (i % 4, i % 4 == 0);
+            var angle = double.DegreesToRadians(random.Next(isSharp ? 3 : 10, 90));
+            var matrix = new Matrix3x2F64(1, 0, Math.Cos(angle), Math.Sin(angle), 0, 0) * Matrix3x2F64.CreateRotation(random.Next(0, Math.Tau))
+                * Matrix3x2F64.CreateTranslation(random.Next(32, 33), random.Next(32, 33));
+            var least = isSharp ? 1 : 5;
+            double width = random.Next(least, 11), height = random.Next(least, 11), radius = random.Next(0, 4), stroke = random.Next(0.5, 2 * radius + 1);
+            var rect = new RectF64(-width, -height, width, height);
+            var rasterizer = new ReferenceRasterizer();
+            var recorder = new PictureRecorder();
+            switch (kindOfShape)
+            {
+                case 0:
+                    recorder.FillRect(rect, Colors.White, matrix);
+                    AddContour(rect, 0, 0, isReversed: false);
+                    break;
+                case 1:
+                    recorder.FillRoundedRect(new(rect, radius), Colors.White, matrix);
+                    AddContour(rect, radius, radius, isReversed: false);
+                    break;
+                case 2:
+                    recorder.FillEllipse(rect, Colors.White, matrix);
+                    AddContour(rect, width, height, isReversed: false);
+                    break;
+                default:
+                    radius += 0.01; // A corner without a radius stays sharp
+                    recorder.StrokeRoundedRect(new(rect, radius), new Stroke(stroke), Colors.White, matrix);
+                    AddContour(rect.Inflate(stroke / 2), radius + stroke / 2, radius + stroke / 2, isReversed: false);
+                    AddContour(rect.Inflate(-stroke / 2), Math.Max(radius - stroke / 2, 0), Math.Max(radius - stroke / 2, 0), isReversed: true);
+                    break;
+            }
+            var expected = rasterizer.Rasterize(new(0, 0, size, size), FillRule.NonZero);
+            var actual = painter.Draw(recorder, new() { Background = default(Color) });
+            for (var j = 0; j < actual.Length; j++)
+            {
+                Assert.AreEqual(expected[j % size, j / size], actual[j].W, isSharp ? 0.11 : 0.15,
+                    $"Shape {i} of kind {kindOfShape} with {double.RadiansToDegrees(angle)} degrees, radius {radius}, stroke {stroke}, pixel {j % size}, {j / size}");
+            }
+
+            void AddContour(RectF64 rect, double radiusX, double radiusY, bool isReversed)
+            {
+                var points = new PointF64[4 * (steps + 1)];
+                for (var j = 0; j < points.Length; j++)
+                {
+                    var (corner, step) = (j / (steps + 1), j % (steps + 1));
+                    var (y, x) = Math.SinCos((corner + step / (double)steps) * Math.PI / 2);
+                    points[j] = matrix.Transform(new PointF64(
+                        corner is 0 or 3 ? rect.Right + radiusX * (x - 1) : rect.Left + radiusX * (x + 1),
+                        corner < 2 ? rect.Bottom + radiusY * (y - 1) : rect.Top + radiusY * (y + 1)));
+                }
+                if (isReversed)
+                {
+                    points.AsSpan().Reverse();
+                }
+                rasterizer.AddContour(points);
+            }
+        }
+    }
+
     private static PixelArea GetChanges(PictureRecorder before, PictureRecorder after)
     {
         var history = new RedrawHistory();
