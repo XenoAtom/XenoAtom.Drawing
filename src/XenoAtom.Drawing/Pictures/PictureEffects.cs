@@ -34,14 +34,11 @@ internal enum PictureEffects : byte
     /// <summary>It has a <see cref="Backdrop"/> with a blur, also in its layers. Who draws only a part of it needs more than this part.</summary>
     HasBlurredBackdrop = 32,
 
-    /// <summary>A shadow whose reach in pixels depends on the final transform.</summary>
-    HasShadow = 64,
-
     /// <summary>A picture in it, or in one of its layers, was too deep to be recorded. It changes nothing, but a renderer says so.</summary>
-    LacksPicture = 128,
+    LacksPicture = 64,
 
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | HasShadow | LacksPicture,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>
