@@ -309,7 +309,7 @@ public sealed class LargeAreaTests
         Check(0, recorder => Clip(recorder, recorder.Clip(new RoundedRectF64(new(0, 0, 1000, 1000), 20)), half));
         Check(0, recorder => Clip(recorder, recorder.Clip(path), half));
 
-        // A layer is one too, but not one with samples or another mode.
+        // A layer is one too, but not one with another mode.
         Check(1, recorder => AddLayer(recorder, new() { Opacity = 0.5f }));
         Check(0, recorder => AddLayer(recorder, new() { Opacity = 0.5f, BlendMode = BlendMode.Xor }));
 
