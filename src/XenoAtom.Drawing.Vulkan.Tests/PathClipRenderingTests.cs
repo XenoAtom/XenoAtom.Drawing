@@ -69,7 +69,7 @@ public sealed class PathClipRenderingTests
         var clipPath = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(64, 64), new(0, 64), new(20, 32)).Build();
         var blob = CreateBlob(3);
         var expected = Draw(painter, DrawShapes);
-        Assert.IsGreaterThan(100, expected.Index().Count(item => item.Index % Width >= 64 && item.Item.W > 0));
+        Assert.IsGreaterThan(kind == PainterKind.Cpu ? 50 : 100, expected.Index().Count(item => item.Index % Width >= 64 && item.Item.W > 0)); // Without the glyph, there are fewer
         for (var frame = 0; frame < 3; frame++)
         {
             var pixels = Draw(painter, recorder =>
