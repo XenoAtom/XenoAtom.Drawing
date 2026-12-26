@@ -115,6 +115,22 @@ Only `Icons` notices it. Unchanged frames are within the noise. The GPU time of 
 - **A curve and its reverse** get the same points to the last bit, so two shapes with a common edge have no gap there. A curve is always computed from the same one of its ends, and the points are written backwards if needed. In the lines of text, this takes 6 to 8 % more instructions.
 - **The shortest line with a direction** is 1/512 of the tolerance, no longer 1/1024. So it is as long as before, and covers a point that was rounded to `float`.
 
+## The view moves no point
+
+At first, a curve with more than 16 equal steps that was not completely in the view was divided at other places than one that was. So the edge of a large shape moved by up to twice the tolerance when a window was scrolled, and a glyph and the same path as a shape could have other lines. Now the points depend on the curve and the matrix alone. A curve stays whole up to 128 steps, and a longer one is always divided at its middle. The view only decides which parts become a single line. Curves that need more than 65,536 lines are the exception: there, the view still decides where most of the lines go.
+
+The five scenes have the same edges and instances as before, and cost the same: instructions between -0.5 and +0.1 % and cycles between -2.0 and +1.0 %, in unchanged frames and in those where everything changes (Apple M4 Pro, one thread, means of two rounds). `Flatten` without a view takes at most 1.4 % longer, with NativeAOT and with the JIT, with and without a profile. Curves that are only partly in the view cost something else than before:
+
+| Lines of | Number of lines | Instructions | Cycles |
+| :--- | ---: | ---: | ---: |
+| 1000 cubic curves, view of 100 × 100 | 16,298 → 24,141 | +8.4 % | -6.5 % |
+| The same, 10 times as large, view of 1000 × 1000 | 35,796 → 63,134 | +33.2 % | +20.9 % |
+| 74 glyphs, 30 times as large, view of 2000 × 1000 | 1,256 → 1,256 | -31.8 % | -50.3 % |
+| A map with 40,000 curves, view of 2000 × 1000 | 44,838 → 45,598 | -19.3 % | -29.7 % |
+| A circle, 200,000 pixels, view of 2000 × 1000 | 31 → 80 | -14.3 % | -33.5 % |
+
+The enlarged curves are slower because the view does not cut a curve any more: each one that is partly in the view has all of its points, also far outside. The other cases take fewer cycles, probably because no curve is divided any more to find its part in the view. With 64 steps instead of 128, the enlarged curves would take 18.6 % more instructions, and large curves that can be seen completely would get a few more lines. No scene comes near this case, so it stays at 128.
+
 ## Speed without a profile
 
 NativeAOT has no profile of the JIT, so small methods stayed calls in the hot loops. The JIT behaves the same with `DOTNET_TieredPGO=0`. Now the methods that most segments need are always inlined, and what is rare is a method of its own that is not. The machine code showed the calls, and only what helped in a measurement stayed.

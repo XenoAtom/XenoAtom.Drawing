@@ -248,7 +248,7 @@ public sealed class PathFlattenerTests
                 Assert.IsTrue(difference <= 1e-9, $"Round {round}, {fillRule}: {difference} at {pixel}");
             }
         }
-        
+
         // The view is small, but a piece with up to 128 steps has all of its lines, wherever it is seen.
         Assert.IsTrue(countInView < count / 2, $"{countInView} of {count} lines");
     }

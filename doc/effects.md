@@ -91,6 +91,6 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 
 - **There are matrices for common cases:** `CreateSaturation`, `CreateBrightness`, and `LuminanceToAlpha` for a [mask](layers.md#masks). Any other one is created from its four rows.
 - **The last row is a factor of the alpha**, and does not replace it. So a pixel without a color stays empty, and the layer has no ground of its own around its content.
-- **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix from the web or from SVG is made for the numbers of sRGB. On a target without floats, the result is limited to 0 to 1.
+- **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix for the functions of CSS is made for the numbers of sRGB, and one from a filter of SVG for linear light, unless the file says otherwise. On a target without floats, the result is limited to 0 to 1.
 
 **What draws nothing:** a layer with a blur or a matrix that has a number which is infinite or `NaN`, and one whose `Color` is transparent. A blur of more than about a million pixels leaves nothing that can be seen.

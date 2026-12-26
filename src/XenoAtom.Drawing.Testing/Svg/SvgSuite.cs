@@ -31,7 +31,11 @@ public enum SvgOutcome
 /// <param name="Name">The name, without its extension.</param>
 /// <param name="Outcome">The result.</param>
 /// <param name="Text">How much differs, see <c>SvgComparison</c>, or what the reader does not understand.</param>
-public sealed record SvgResult(string Name, SvgOutcome Outcome, string Text);
+public sealed record SvgResult(string Name, SvgOutcome Outcome, string Text)
+{
+    /// <summary>Gets how much differs, if the file is drawn. See <see cref="SvgComparison.Values"/>.</summary>
+    public (double Pixel, double Square, double Mean) Values { get; init; }
+}
 
 /// <summary>Files of the test suite of resvg, and the pictures that resvg draws of them. <c>Suite/readme.md</c> says which.</summary>
 public static class SvgSuite
@@ -102,9 +106,10 @@ public static class SvgSuite
             foreach (var (name, expected, place) in batch)
             {
                 var comparison = new SvgComparison(expected, pixels.AsSpan(place.Y * TargetLength + place.X), TargetLength);
-                results.Add(!differences.TryGetValue(name, out var numbers) ? new(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString())
+                var result = !differences.TryGetValue(name, out var numbers) ? new SvgResult(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString())
                     : !comparison.IsSame && comparison.IsAs(numbers) ? new(name, SvgOutcome.Explained, comparison.ToString())
-                    : new(name, SvgOutcome.Different, $"{comparison}, but {numbers} in the list of differences"));
+                    : new(name, SvgOutcome.Different, $"{comparison}, but {numbers} in the list of differences");
+                results.Add(result with { Values = comparison.Values });
                 if (output is not null && !comparison.IsEqual)
                 {
                     comparison.Save(Path.Combine(output, name.Replace('/', '_') + ".png"));
