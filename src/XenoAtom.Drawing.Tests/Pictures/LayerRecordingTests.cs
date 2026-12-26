@@ -194,13 +194,18 @@ public sealed class LayerRecordingTests
             var expected = mode.ReachesOut() ? "Layer" : "";
             Assert.AreEqual(expected, GetKinds(Record(recorder => recorder.Layer(new LayerOptions { BlendMode = mode }).Dispose()).Content), $"{mode}");
 
-            // Nobody sees its content, but it is there.
+            // Nobody sees its content, but it is there. What would change its pixels has none.
             var hidden = Record(recorder =>
             {
-                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode, Opacity = 0 });
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = mode, Opacity = 0, ColorMatrix = ColorMatrix.LuminanceToAlpha, Blur = 8 });
                 recorder.FillRect(s_rect, Colors.Red);
             });
             Assert.AreEqual(expected, GetKinds(hidden.Content), $"{mode}");
+            Assert.AreEqual(0, hidden.Content.Numbers.Length, $"{mode}");
+            if (expected != "")
+            {
+                Assert.AreEqual(default, hidden.Content.GetLayer(hidden.Content.Commands[0]).Style.Filter, $"{mode}");
+            }
             Assert.IsTrue(hidden.Bounds.IsEmpty, $"{mode}");
             Assert.AreEqual(expected == "", hidden == Picture.Empty, $"{mode}");
             Assert.AreEqual(expected == "" ? "" : "Picture", GetKinds(Record(recorder => recorder.Draw(hidden)).Content), $"{mode}");
@@ -294,7 +299,12 @@ public sealed class LayerRecordingTests
         var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
         recorder.FillRect(s_rect, gradient);
         using (recorder.Clip(reason == "clip" ? new(5000, 5000, 5100, 5100) : new RectF64(-1000, -1000, 1000, 1000)))
-        using (recorder.Layer(new LayerOptions { Opacity = reason switch { "opacity" => 0, "faint" => 1e-30f, _ => 0.5f }, BlendMode = reason == "mode" ? BlendMode.Destination : BlendMode.SourceOver }))
+        using (recorder.Layer(new LayerOptions
+        {
+            Opacity = reason switch { "opacity" => 0, "faint" => 1e-30f, _ => 0.5f },
+            BlendMode = reason == "mode" ? BlendMode.Destination : BlendMode.SourceOver,
+            ColorMatrix = reason == "faint" ? null : ColorMatrix.LuminanceToAlpha, // With a matrix, its only shape does not get its opacity
+        }))
         {
             if (reason == "faint")
             {

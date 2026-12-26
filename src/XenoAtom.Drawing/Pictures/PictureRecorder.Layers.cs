@@ -54,12 +54,13 @@ public sealed partial class PictureRecorder
     public RecordingScope Layer(in LayerOptions options)
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
+        var data = GetDataCounts();
         if (!TryAddFilter(options, out var filter))
         {
             opacity = 0;
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
-        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, Data = GetDataCounts() });
+        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, Data = data });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
         return new(this, _recording, _layer, 0);
@@ -179,6 +180,7 @@ public sealed partial class PictureRecorder
         {
             commands = [];
             clips = [];
+            style = style with { Filter = default }; // Without a pixel, it changes nothing
             RemoveData(open.Data);
         }
 
@@ -296,7 +298,7 @@ public sealed partial class PictureRecorder
         public RectF64 Bounds;
         public RectF64 GlyphBounds;
 
-        /// <summary>What the recorder had when the layer began. The numbers of its own color matrix are in it.</summary>
+        /// <summary>What the recorder had before the layer began.</summary>
         public DataCounts Data;
     }
 }
