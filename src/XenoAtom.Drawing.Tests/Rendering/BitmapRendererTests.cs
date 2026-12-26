@@ -220,6 +220,30 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(BitmapAlpha.Premultiplied, BlendSpace.Linear)]
+    [DataRow(BitmapAlpha.Straight, BlendSpace.Linear)]
+    [DataRow(BitmapAlpha.Opaque, BlendSpace.EncodedSrgb)]
+    public void ColorsThatAreTooBright_StayNumbers(BitmapAlpha alpha, BlendSpace blendSpace)
+    {
+        // The next frame reads what this one has written. An infinite number below something transparent would be no number.
+        var target = new WritableBitmap(new(40, 20), BitmapFormat.RgbaF16Linear, alpha);
+        var options = new RenderOptions { BlendSpace = blendSpace };
+        _recorder.FillRect(new(0, 0, 20, 20), Color.FromLinear(1e6f, 65530, 2, 1));
+        _recorder.FillRect(new(20, 0, 39.5, 20), Color.FromLinear(1e6f, 65530, 2, 1));
+        _renderer.Render(_recorder, target, options);
+        _recorder.Clear();
+        _recorder.FillEllipse(new(2, 2, 38, 18), Colors.White.WithAlpha(0.25f));
+        _renderer.Render(_recorder, target, options);
+        var pixels = MemoryMarshal.Cast<byte, Half>(target.ToBitmap().Pixels).ToArray();
+        Assert.IsTrue(pixels.All(Half.IsFinite));
+        Assert.AreEqual(((Half)65504, (Half)65504, (Half)2), (pixels[0], pixels[1], pixels[2]));
+        if (blendSpace == BlendSpace.Linear)
+        {
+            Assert.AreEqual(49128, (double)pixels[(10 * 40 + 20) * 4], 32);
+        }
+    }
+
+    [TestMethod]
     public void Render_WithoutOptions_IsTheDefault()
     {
         _recorder.FillEllipse(new(2, 1, 18.5, 9), Color.FromSrgb(200, 100, 50, 128));
