@@ -509,7 +509,7 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
-    public void Strokes_AreNotAllocated()
+    public void Strokes_AreNotAllocated() => NewThread.Run(() =>
     {
         var path = new PathBuilder().AddEllipse(new(0, 0, 500, 300)).AddRect(new(0, 0, 40, 40)).MoveTo(new(0, 0)).CubicTo(new(90, 0), new(-10, 70), new(200, 200)).Build();
         var stroke = new Stroke(60) { Join = LineJoin.Round, Cap = LineCap.Round };
@@ -535,7 +535,7 @@ public sealed class PathStrokerTests
             PathStroker.Stroke(path, stroke, skew, Tolerance, new RectF64(0, 0, 100, 100), ref sink);
             PathStroker.Stroke(path, dashed, Matrix3x2F64.Identity, Tolerance, new RectF64(0, 0, 100, 100), ref sink);
         }
-    }
+    });
 
     [TestMethod]
     [DataRow(1e-2)]
@@ -661,7 +661,7 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
-    public void NestedStrokes_ReuseTheirLists()
+    public void NestedStrokes_ReuseTheirLists() => NewThread.Run(() =>
     {
         var outer = StrokeLists.Rent();
         var inner = StrokeLists.Rent();
@@ -671,10 +671,10 @@ public sealed class PathStrokerTests
         Assert.AreSame(inner, StrokeLists.Rent());
         inner.Return();
         outer.Return();
-    }
+    });
 
     [TestMethod]
-    public void AThrowingSink_ReturnsTheLists()
+    public void AThrowingSink_ReturnsTheLists() => NewThread.Run(() =>
     {
         var path = new PathBuilder().MoveTo(default).LineTo(new(10, 0)).Build();
         var throwing = new ThrowingSink(1);
@@ -683,7 +683,7 @@ public sealed class PathStrokerTests
         Assert.ThrowsExactly<InvalidOperationException>(() => PathStroker.Stroke(path, new Stroke(1), Matrix3x2F64.Identity, Tolerance, ref throwing));
         Assert.AreSame(lists, StrokeLists.Rent());
         lists.Return();
-    }
+    });
 
     [TestMethod]
     public void Lists_GiveUpMemoryThatNobodyNeeds()
@@ -754,7 +754,7 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
-    public void FramesWithAHugeStroke_AreNotAllocated()
+    public void FramesWithAHugeStroke_AreNotAllocated() => NewThread.Run(() =>
     {
         var path = new PathBuilder().MoveTo(default).LinesTo([.. Enumerable.Range(1, 2_000_000).Select(static i => new PointF64(i, i % 2 * 10))]).Build();
         var stroke = new Stroke(1);
@@ -772,10 +772,10 @@ public sealed class PathStrokerTests
             }
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
-    }
+    });
 
     [TestMethod]
-    public void FramesWithOneLargeStroke_AreNotAllocated()
+    public void FramesWithOneLargeStroke_AreNotAllocated() => NewThread.Run(() =>
     {
         // As a map: a line with very many points, and then a lot of small ones
         var large = new PathBuilder().MoveTo(default).LinesTo([.. Enumerable.Range(1, 20_000).Select(static i => new PointF64(i, i % 2 * 10))]).Build();
@@ -799,7 +799,7 @@ public sealed class PathStrokerTests
                 PathStroker.Stroke(small, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
             }
         }
-    }
+    });
 
     private static Stroke NextStroke(RandomNumbers random, double size) => new(size * Math.ScaleB(1, 1 - random.NextInt(9)) * random.Next(0.5, 1))
     {
