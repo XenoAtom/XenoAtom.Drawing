@@ -27,6 +27,12 @@ internal static class SceneStudy
             return;
         }
 
+        if (arguments is ["--redraw", .. var redrawnScenes])
+        {
+            RedrawStudy.Run(redrawnScenes);
+            return;
+        }
+
         if (arguments is ["--glyphs", .. var glyphArguments])
         {
             GlyphStudy.Run(glyphArguments);

@@ -320,7 +320,7 @@ public sealed class ReuseTests
     }
 
     // Keeps all threads of the thread pool busy until it is disposed: the pool starts others too slowly to get through all of these.
-    private sealed class BusyThreadPool : IDisposable
+    internal sealed class BusyThreadPool : IDisposable
     {
         private readonly ManualResetEvent _isFree = new(false);
 

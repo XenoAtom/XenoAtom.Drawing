@@ -15,8 +15,8 @@ internal sealed partial class FrameBuilder
     // The steps of the filters that are open: each one from the last step to the content, and then the ones in this content.
     private UnsafeList<FilterStep> _steps = new();
 
-    // The pixels of a page are the ones of the target, or 2^n times as large, and moved by this much. The smaller copies of a blur begin at the pixels of
-    // the target, so that it does not matter where the layer around it has its place.
+    // The pixels of a page are the ones of the target, or 2^n times as large, and moved by this much. Paints and the smaller copies of a blur begin at the
+    // pixels of the target, so that it does not matter where the layer around them has its place.
     private Size32 _way;
 
     // How many pixels can be visible in what is drawn now, whatever clip there is.
@@ -36,13 +36,22 @@ internal sealed partial class FrameBuilder
         var (mode, filter, area) = (layer.Style.BlendMode, layer.Style.Filter, _clips[clip].Pixels);
         var bounds = RectF64.Intersect(transform.TransformBounds(layer.OuterBounds), _clips[clip].Rect);
         var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
+        var visible = GetVisible(pixels);
         var (firstStep, isEmpty) = (_steps.Count, true);
-        if (!pixels.IsEmpty && opacity >= Paint.MinAlpha)
+        if (!visible.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            var (matrix, target) = (transform * Matrix3x2F64.CreateTranslation(-_way.Width, -_way.Height), Layers.TargetSize);
+            var (matrix, target, back) = (GetMatrixInTarget(transform), Layers.TargetSize, new Size32(-_way.Width, -_way.Height));
             var limits = new FilterLimits(_view, Math.Max(2L * target.Width * target.Height, MinMaxPixels), _maxLength);
-            if (BlurPlan.TryAddSteps(matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), pixels.Offset(new Size32(-_way.Width, -_way.Height)), BlurFormula.GetDeviations(filter.Deviation, matrix), limits, ref _steps))
+            var (inner, hasMargin, deviations) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), BlurFormula.GetDeviations(filter.Deviation, matrix));
+            var allPixels = default(Rect32);
+            if (visible != pixels && BlurPlan.TryAddSteps(inner, hasMargin, pixels.Offset(back), deviations, limits, ref _steps))
             {
+                allPixels = _steps[_steps.Count - 1].Pixels;
+                _steps.UnsafeSetCount(firstStep);
+            }
+            if (BlurPlan.TryAddSteps(inner, hasMargin, visible.Offset(back), deviations, limits, ref _steps))
+            {
+                _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
                 var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
                 AddSteps(content, layer, use, firstStep, matrix, clip, out isEmpty);
                 _steps.UnsafeSetCount(firstStep);
@@ -73,7 +82,7 @@ internal sealed partial class FrameBuilder
             var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(step.Way.Width, step.Way.Height);
             var reach = layer.Style.Filter.GetReach(transform);
             var view = new Size32(Halve(_view.Width + 2 * reach.Width, step.HalvingsX), Halve(_view.Height + 2 * reach.Height, step.HalvingsY));
-            AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, matrix, step.Way, view, step.Clip);
+            AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, isWhole: true, matrix, step.Way, view, step.Clip);
             isEmpty = !Layers.HasDraws(Draws.Count);
             isVisible = !isEmpty && HasPlaceForSteps(count);
         }
@@ -136,7 +145,7 @@ internal sealed partial class FrameBuilder
             return false;
         }
         step.Way = new(place.X + border - pixels.Left, place.Y + border - pixels.Top);
-        step.Clip = AddClipOfLayer(pixels.Offset(step.Way));
+        step.Clip = AddClipOfLayer(Rect32.Union(pixels, step.AllPixels).Offset(step.Way), pixels.Offset(step.Way));
         return true;
     }
 
@@ -171,7 +180,7 @@ internal sealed partial class FrameBuilder
         {
             target &= ~GpuPaintTarget.Dithered;
         }
-        var result = CreateFilter(before, before.HalvingsX, before.HalvingsY, _way);
+        var result = CreateFilter(before, before.HalvingsX, before.HalvingsY, way: default);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
         result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, GpuPaintSpace.Linear, target);
         var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null);
@@ -180,7 +189,7 @@ internal sealed partial class FrameBuilder
             _commandsLeft = 0; // This was the last one that has a place
         }
         AddPage(Draws.Count, before, index);
-        AddFinishedLayer(use, new(index, 0, 0, -use.Opacity), isEffect: true, clip);
+        AddFinishedLayer(use, GetVisible(use.Pixels), new(index, _way.Width, _way.Height, -use.Opacity), isEffect: true, clip);
     }
 
     // Says which page a draw reads.

@@ -44,7 +44,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// This renderer is not finished. So far it draws fills and strokes with colors, gradients and images, and pictures of them, with and without
-/// clips. With text, a layer, a backdrop or a shadow, it throws a <see cref="NotImplementedException"/>.
+/// clips. With text, a layer, a backdrop, a shadow or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -167,6 +167,7 @@ public sealed class BitmapRenderer
     private void Render(in PictureContent content, WritableBitmap target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(target);
+        CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
         _frame.UpdateLiveImages(content);
         try
@@ -206,6 +207,7 @@ public sealed class BitmapRenderer
         {
             throw new ArgumentException("The target has no pixels.", nameof(target));
         }
+        CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
         _frame.UpdateLiveImages(content);
         try
@@ -215,6 +217,15 @@ public sealed class BitmapRenderer
         finally
         {
             _frame.Clear();
+        }
+    }
+
+    // Says what is missing before any pixel changes.
+    private static void CheckOptions(in RenderOptions options)
+    {
+        if (!options.Area.IsEverything)
+        {
+            throw new NotImplementedException("This renderer cannot draw an area yet, only the whole target.");
         }
     }
 

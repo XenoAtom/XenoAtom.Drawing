@@ -7,14 +7,14 @@ internal sealed class SvgStyle(SvgStyle? parent, IReadOnlyDictionary<string, str
 {
     private static readonly HashSet<string> s_inherited =
     [
-        "clip-rule", "color", "color-interpolation", "fill", "fill-opacity", "fill-rule", "font-size", "image-rendering", "paint-order", "shape-rendering", "stroke",
+        "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "fill", "fill-opacity", "fill-rule", "font-size", "image-rendering", "paint-order", "shape-rendering", "stroke",
         "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "visibility",
     ];
 
     /// <summary>Properties that are not inherited, and can be attributes.</summary>
     private static readonly HashSet<string> s_other =
     [
-        "clip-path", "display", "filter", "mask", "mask-type", "opacity", "overflow", "stop-color", "stop-opacity", "transform", "transform-origin", "vector-effect",
+        "clip-path", "display", "filter", "flood-color", "flood-opacity", "mask", "mask-type", "opacity", "overflow", "stop-color", "stop-opacity", "transform", "transform-origin", "vector-effect",
     ];
 
     /// <summary>Properties that only a style sheet can set.</summary>

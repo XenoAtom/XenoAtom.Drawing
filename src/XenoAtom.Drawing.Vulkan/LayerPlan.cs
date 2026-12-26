@@ -142,7 +142,7 @@ internal sealed class LayerPlan
     public Span<BlendUse> GetUses(in LayerPass pass) => _usesOfPasses.AsSpan().Slice(pass.FirstUse, pass.UseCount);
 
     /// <summary>Starts a frame.</summary>
-    /// <param name="target">The size of its target. No layer is larger.</param>
+    /// <param name="target">The size of its target. Only what a blur needs from beside it can be larger.</param>
     public void Begin(Size32 target)
     {
         _segments.Clear();
@@ -258,7 +258,7 @@ internal sealed class LayerPlan
         var segment = _open[level];
         if (cells.Segment != segment)
         {
-            cells.Clear(_pageSize);
+            cells.Clear(_segments[segment].Page?.Size ?? _pageSize); // The page of a blur can be larger than the target
             (cells.Segment, cells.Run, cells.Draw) = (segment, _segments[segment].FirstRun, 0);
         }
         for (var i = cells.Run; i < _runs.Count; i++)

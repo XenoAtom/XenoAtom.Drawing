@@ -165,7 +165,7 @@ internal sealed partial class FrameBuilder
     {
         ref readonly var draw = ref Draws.UnsafeGetRefAt(instance.DrawIndex);
         ref readonly var clip = ref _clips.UnsafeGetRefAt((int)draw.Clip);
-        var pixels = Rect32.Intersect(instance.PixelBounds.Offset(new Size32(draw.X, draw.Y)), clip.Pixels);
+        var pixels = Rect32.Intersect(instance.PixelBounds.Offset(new Size32(draw.X, draw.Y)), clip.Drawn);
         if (pixels.IsEmpty)
         {
             return;

@@ -78,6 +78,9 @@ internal sealed partial class TileCache
     /// <summary>Gets whether some images need <see cref="MakeTiles"/>.</summary>
     public bool HasWaitingImages => _waitingImages.Count > 0;
 
+    /// <summary>Gets whether the frame has a glyph that needs a coverage for each color, but has no image, because the atlas is full.</summary>
+    public bool LacksSubpixels { get; private set; }
+
     /// <summary>Gets a number that changes when a kept run can have an image that lost its place.</summary>
     public int Generation { get; private set; }
 
@@ -116,6 +119,7 @@ internal sealed partial class TileCache
         if (_images.Count >= MaxImages && !_imageIndices.ContainsKey(key))
         {
             IsAtlasFull = true;
+            LacksSubpixels |= look.Order != SubpixelOrder.None;
             return ref (IsPainting(source, glyph) ? ref s_usePainting : ref s_useTiles);
         }
         ref var index = ref _imageIndices.GetValueRefOrAddDefault(key, out var exists);
@@ -131,6 +135,7 @@ internal sealed partial class TileCache
             var area = GlyphShelves.GetArea((int)(image.Size & 0xFFFF) * GetPartCount(look.Order), (int)(image.Size >> 16));
             _imageDemand += area;
             _imagesInUse += image.Place == GlyphImage.NoPlace ? 0 : area;
+            LacksSubpixels |= look.Order != SubpixelOrder.None && image.Place == GlyphImage.NoPlace && image.Size is not (0 or GlyphImage.LargeSize or GlyphImage.PaintingSize);
         }
         return ref image;
     }
@@ -290,6 +295,7 @@ internal sealed partial class TileCache
         _images.Clear();
         _waitingImages.Clear();
         _shelves = default;
+        (_imageDemand, _imagesInUse, LacksSubpixels) = (0, 0, false);
         Generation++;
     }
 

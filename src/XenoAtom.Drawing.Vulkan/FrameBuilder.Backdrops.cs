@@ -10,20 +10,18 @@ namespace XenoAtom.Drawing.Vulkan;
 // must be finished before, and the plan interrupts its segment.
 internal sealed partial class FrameBuilder
 {
-    // The pixels of the layer in which the next shapes are, or of the target.
-    private Rect32 _area;
-
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddBackdrop(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), _clips[clip].Rect);
-        if (bounds.IsEmpty)
+        var pixels = bounds.IsEmpty ? default : GetVisible(bounds.RoundOut());
+        if (pixels.IsEmpty)
         {
             return;
         }
-        var (pixels, filter, firstStep) = (bounds.RoundOut(), content.GetBackdrop(command.Shape), _steps.Count);
+        var (filter, firstStep) = (content.GetBackdrop(command.Shape), _steps.Count);
         var back = new Size32(-_way.Width, -_way.Height);
-        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurFormula.GetDeviations(filter.Deviation, transform), _area.Offset(back), ref _steps);
+        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurFormula.GetDeviations(filter.Deviation, transform), _cut.Offset(back), ref _steps);
         if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
         {
             AddStepsOfBackdrop(content, filter, pixels, firstStep, clip);
