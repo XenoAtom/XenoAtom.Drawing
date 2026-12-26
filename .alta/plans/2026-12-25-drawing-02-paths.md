@@ -49,7 +49,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - [x] SVG syntax, with the cases of the W3C and of resvg for the `d` attribute.
 - [x] Hit testing and measure: `Contains`, `StrokeContains` and `PathMeasure`.
 - [x] The contracts of `GlyphRun` and of the source of a glyph, tried with an invented COLRv1 glyph.
-- [x] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), numbers in `doc/paths.md`.
+- [x] Benchmarks against SkiaSharp for flattening and stroking (in the benchmark project only), with [the numbers](#speed-next-to-skia).
 - [x] `doc/paths.md`, and the review, in two rounds.
 
 ## Decisions on the way
@@ -62,7 +62,7 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 - **Strokes** are made of pieces that all turn the same way, so the winding is 1 or more inside, 0 outside, and never negative. A renderer that needs two neighboring winding numbers for exact areas has them, except where a stroke covers itself: at the inner side of tight bends, at some joins, and where the path crosses itself.
 - **Uneven scales.** The path gets the largest scale, the outline is made there, and the rest of the matrix transforms it. No distance grows, so the tolerance holds.
 - **Cusps** count as round, with any join: this is where the outline goes when a bend gets tighter and tighter until it is a cusp. Skia does the same.
-- **Limits** of time and memory are in `doc/paths.md`. Without them, a fuzzer found inputs that did not end.
+- **Limits** of time and memory, because a fuzzer found inputs that did not end. [`doc/paths.md`](../../doc/paths.md#limits) has the ones that a user can meet. The others: each side of the stroke of a curve has enough lines up to a size, or a width, of a hundred million times the tolerance. With a view, the whole contour can have $10^{12}$ times the pattern of its dashes. For the largest coordinates of a stroke, the larger scale of an uneven one counts. A line shorter than 1/512 of the tolerance has no direction and makes no corner, so a contour whose end misses its start by a rounding error has no spike there.
 - **`GeometryPath.ContentComparer`** takes the place of a hash as a property: it compares the content too, so that equal hashes do no harm. `IsConvex` looks at the control points and can say no for a curve that is convex.
 - **Lists.** `PathBuilder` has two `UnsafeList<T>` of `XenoAtom.Collections`: as fast as arrays of its own. `PathStroker` has no object, so each thread keeps its lists (`StrokeLists`). With arrays of the shared pool, a stroke of one line took 82 ns, with kept lists 64 ns; from four lines on there is no difference. Lists with more than 16,384 points are given up when no stroke needed them for 10 seconds; not after a number of strokes, because a frame can have one very large stroke and thousands of small ones. `PathFlattener` has no list: it writes into 256 points on the stack and gives them to the sink when they are full.
 - **Hit testing** needs no equations. A curve is divided in halves until the point is outside of the box around its control points; then only its ends count. The halves share their ends, so the winding is right whatever the rounding does, and two shapes with the same curve never both contain a point. `StrokeContains` is the stroker with a view that is a single point, and a sink that counts the winding, so it cannot disagree with the outline. Its tolerance is 1/4096 of the width.
@@ -130,6 +130,77 @@ The five scenes have the same edges and instances as before, and cost the same: 
 | A circle, 200,000 pixels, view of 2000 × 1000 | 31 → 80 | -14.3 % | -33.5 % |
 
 The enlarged curves are slower because the view does not cut a curve any more: each one that is partly in the view has all of its points, also far outside. The other cases take fewer cycles, probably because no curve is divided any more to find its part in the view. With 64 steps instead of 128, the enlarged curves would take 18.6 % more instructions, and large curves that can be seen completely would get a few more lines. No scene comes near this case, so it stays at 128.
+
+## Speed next to Skia
+
+On an Apple M4 Pro (ARM64, macOS) and an AMD Ryzen 9 9950X (x64, Windows), each next to SkiaSharp 4.159. The times of the M4 Pro are with the default tolerance of 0.1 pixels. The ones of the Ryzen are older and with 0.2. With 0.1, rows with curves took up to a half longer on the M4 Pro.
+
+| Lines of | M4 Pro | Skia | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| 74 glyphs, 13 pixels | 9.4 µs | 31.3 µs | 9.4 µs | 33.9 µs |
+| 74 glyphs, 32 pixels | 14.3 µs | 40.9 µs | 12.5 µs | 38.5 µs |
+| A circle, 100 pixels | 204 ns | 812 ns | 242 ns | 1002 ns |
+| 1000 random cubic curves, 300 pixels | 226 µs | 504 µs | 207 µs | 491 µs |
+| A chart with 10,000 lines | 6.1 µs | 53 µs | 2.3 µs | 58 µs |
+
+Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, which makes lines to find a length, with a scale that gives it the same tolerance. For Skia, this is an estimate from a few points of the curve. Here, no line is ever farther away.
+
+| Outline of a stroke | M4 Pro | Skia | Skia, 0.1 pixels | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| A line | 81 ns | 134 ns | | 66 ns | 181 ns |
+| A rectangle | 146 ns | 85 ns | | 139 ns | 98 ns |
+| A rounded rectangle | 962 ns | 1146 ns | 1149 ns | 820 ns | 1636 ns |
+| A circle, 100 pixels | 2.10 µs | 1.15 µs | 2.19 µs | 1.67 µs | 1.48 µs |
+| 74 glyphs, 32 pixels | 98 µs | 111 µs | 114 µs | 83 µs | 162 µs |
+| 1000 random cubic curves, 300 pixels | 835 µs | 1141 µs | 1357 µs | 794 µs | 1561 µs |
+| A chart with 10,000 lines, miter joins | 163 µs | 618 µs | | 211 µs | 683 µs |
+| A chart with 10,000 lines, round joins and caps | 196 µs | 921 µs | 918 µs | 210 µs | 1284 µs |
+| A circle with dashes | 6.0 µs | 12.0 µs | 12.8 µs | 7.2 µs | 14.6 µs |
+
+As programs call it, the stroker of Skia allows [a quarter of a pixel](https://github.com/google/skia/blob/main/src/core/SkStroke.cpp). This is the column "Skia". In the column beside it, a larger scale gives it our tolerance of 0.1 pixels. Rows without curves do not depend on it.
+
+| Outline of a stroke | M4 Pro, everything | the view | Ryzen, everything | the view |
+| :--- | ---: | ---: | ---: | ---: |
+| A chart with 100,000 lines | 3.2 ms | 0.88 ms | 3.4 ms | 1.50 ms |
+| The same with dashes | 7.0 ms | 0.64 ms | 6.9 ms | 1.5 ms |
+| A map with 40,000 cubic curves | 37 ms | 0.34 ms | 35 ms | 0.30 ms |
+| The same with dashes | 59 ms | 0.39 ms | 50 ms | 0.36 ms |
+| A circle, 200,000 pixels | 81 µs | 0.85 µs | 57 µs | 0.83 µs |
+| The same with dashes | 1373 µs | 3.1 µs | 1611 µs | 3.6 µs |
+
+| Is a point inside | M4 Pro | Skia | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| A rectangle | 7 ns | 14 ns | 8 ns | 15 ns |
+| A circle | 19 ns | 112 ns | 25 ns | 131 ns |
+| 74 glyphs, 32 pixels | 1.8 µs | 4.2 µs | 1.5 µs | 5.8 µs |
+| 1000 random cubic curves | 15 µs | 33 µs | 16 µs | 67 µs |
+| A chart with 10,000 lines | 2.3 µs | 18 µs | 1.6 µs | 15 µs |
+
+| Is a point on a line of 5 pixels | M4 Pro | Skia | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| A rectangle | 143 ns | 336 ns | 146 ns | 419 ns |
+| A circle | 1.47 µs | 1.48 µs | 1.69 µs | 1.89 µs |
+| 74 glyphs, 32 pixels | 7.2 µs | 132 µs | 7.5 µs | 195 µs |
+| 1000 random cubic curves | 167 µs | 1301 µs | 185 µs | 1752 µs |
+| A chart with 10,000 lines | 87 µs | 704 µs | 158 µs | 856 µs |
+
+Skia has no method for this question, so its time is that of the whole outline for each point.
+
+| Read text of SVG | M4 Pro | Skia | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| An icon with two arcs and 70 characters | 0.55 µs | 0.53 µs | 0.53 µs | 0.89 µs |
+| 74 glyphs | 45 µs | 63 µs | 51 µs | 262 µs |
+| 1000 random cubic curves | 56 µs | 89 µs | 55 µs | 302 µs |
+| A chart with 10,000 lines | 190 µs | 242 µs | 197 µs | 817 µs |
+
+| Write text of SVG, with two decimals | M4 Pro | Skia | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| An icon with two arcs and 70 characters | 2.3 µs | 5.6 µs | 2.5 µs | 11.2 µs |
+| 74 glyphs | 142 µs | 480 µs | 168 µs | 897 µs |
+| 1000 random cubic curves | 201 µs | 656 µs | 213 µs | 1143 µs |
+| A chart with 10,000 lines | 712 µs | 2061 µs | 755 µs | 3541 µs |
+
+Skia is faster for a rectangle, for which it has a method of its own, and for a single circle. Its outline still has curves, which have to become lines. Neither the flattener nor the stroker allocates memory once they have run a few times.
 
 ## Speed without a profile
 
