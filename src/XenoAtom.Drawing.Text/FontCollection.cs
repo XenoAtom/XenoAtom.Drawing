@@ -127,8 +127,8 @@ public sealed class FontCollection
     /// </param>
     /// <param name="size">The size of the font.</param>
     /// <param name="style">
-    /// The style. As in CSS, the width counts first, then the slant, then the weight. The axes of a variable font are set to it. No font is made
-    /// bolder or slanted by force, so the font can have another style.
+    /// The style. As in CSS, the width counts first, then the slant with its angle, then the weight. The axes of a variable font are set to it. No
+    /// font is made bolder or slanted by force, so the font can have another style.
     /// </param>
     /// <param name="font">The font, or <see langword="null"/> if there is no such family.</param>
     /// <returns><see langword="true"/> if the collection has the family.</returns>

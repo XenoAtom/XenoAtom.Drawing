@@ -256,7 +256,7 @@ public sealed class PublicStructTests
             new FontFeature("tnum", 2),
             font.Metrics,
             new FontOptions { Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1 },
-            new FontStyle(FontWeight.Bold, FontSlant.Italic, 75),
+            FontStyle.CreateOblique(FontWeight.Bold, -10, 75),
             new FontVariation("wght", 700),
             new OpenTypeTag("wght"),
             new InlineBox(1, rect),

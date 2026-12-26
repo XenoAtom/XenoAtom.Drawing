@@ -29,6 +29,7 @@ if (!fonts.TryGetFont("Fira Code", 14, bold, out var code))
 - In `Combine`, the first collection that has the family gives the font.
 - The name can be in any language that the font has, and in upper or lower case.
 - **The style is matched as in CSS:** the width counts first, then the slant, then the weight. No style is imitated: a font without a bold face stays as it is, and `font.Style` says what was found.
+- **`FontStyle.CreateOblique(FontWeight.Regular, 10)` asks for letters that lean by an angle**, as `oblique 10deg` of CSS. Above 0, they lean to the right. The axis `slnt` of a variable font has the opposite sign, and the collection takes care of that.
 - `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files, up to eight folders deep. Files that are damaged are left out, and so are fonts whose outlines cannot be read, such as PingFang on macOS.
 - **The first use of `FontCollection.System` reads the names of all fonts**, which takes about 0.05 s on an Apple M4 Pro, and longer if the system has not read the files lately. A program can do this on another thread at its start: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
 

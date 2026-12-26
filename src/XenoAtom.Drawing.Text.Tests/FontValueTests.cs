@@ -43,6 +43,26 @@ public sealed class FontValueTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontStyle(FontWeight.Regular, (FontSlant)3));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontStyle(FontWeight.Regular, (FontSlant)(-1)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontStyle(FontWeight.Regular, FontSlant.Upright, 0));
+        foreach (var degrees in new[] { double.NaN, double.PositiveInfinity, 90.1, -91 })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontStyle.CreateOblique(FontWeight.Regular, degrees));
+        }
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontStyle.CreateOblique(0, 10));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontStyle.CreateOblique(FontWeight.Regular, 10, 0));
+    }
+
+    [TestMethod]
+    public void Style_HasTheAngleOfObliqueLetters()
+    {
+        var oblique = new FontStyle(FontWeight.Bold, FontSlant.Oblique);
+        Assert.AreEqual(14, oblique.ObliqueDegrees);
+        Assert.AreEqual(oblique, FontStyle.CreateOblique(FontWeight.Bold, 14));
+        Assert.AreNotEqual(oblique, FontStyle.CreateOblique(FontWeight.Bold, -14));
+        Assert.AreNotEqual(new FontStyle(FontWeight.Bold), FontStyle.CreateOblique(FontWeight.Bold, 0), "It has another place in the order of CSS.");
+        Assert.AreEqual((FontWeight.Bold, FontSlant.Oblique, -90.0, 75.0), Get(FontStyle.CreateOblique(FontWeight.Bold, -90, 75)));
+        Assert.AreEqual((FontWeight.Bold, FontSlant.Italic, 0.0, 100.0), Get(new FontStyle(FontWeight.Bold, FontSlant.Italic)));
+
+        static (FontWeight Weight, FontSlant Slant, double Degrees, double Width) Get(FontStyle style) => (style.Weight, style.Slant, style.ObliqueDegrees, style.Width);
     }
 
     [TestMethod]
@@ -73,6 +93,7 @@ public sealed class FontValueTests
             Assert.AreEqual("wdth=62.5", new FontVariation("wdth", 62.5).ToString());
             Assert.AreEqual("tnum=1", new FontFeature("tnum").ToString());
             Assert.AreEqual("350 Italic 87.5%", new FontStyle((FontWeight)350, FontSlant.Italic, 87.5).ToString());
+            Assert.AreEqual("400 Oblique -9.5° 100%", FontStyle.CreateOblique(FontWeight.Regular, -9.5).ToString());
         }
         finally
         {

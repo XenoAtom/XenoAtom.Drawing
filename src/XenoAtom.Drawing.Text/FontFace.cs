@@ -194,8 +194,6 @@ public sealed unsafe class FontFace
     /// <summary>Gets the weight, the slant and the width. For a variable font, these are the ones without a <see cref="FontVariation"/>.</summary>
     public FontStyle Style => _defaultInstance.ReadStyle();
 
-    internal FontStyle ReadStyle(out float angle) => _defaultInstance.ReadStyle(out angle);
-
     /// <summary>Gets the size of the square in which the glyphs are designed, usually 1000 or 2048.</summary>
     public int UnitsPerEm { get; }
 
