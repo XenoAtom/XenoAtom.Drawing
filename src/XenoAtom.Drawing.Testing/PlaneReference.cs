@@ -17,7 +17,7 @@ public readonly record struct ReferencePlane(RectF64 Bounds, Matrix4x4F64 Transf
 /// <param name="Z">Projected depth <c>Z / W</c>. Larger values are closer to the viewer.</param>
 /// <param name="W">Homogeneous <c>W</c> coordinate (strictly positive).</param>
 /// <param name="IsBackFacing">Whether the back face of the plane was hit.</param>
-/// <param name="ZScale">Uncancelled magnitude of the terms forming <paramref name="Z"/>, for relative coplanar tie tolerance.</param>
+/// <param name="ZScale">Local magnitude scale of <paramref name="Z"/> for coplanar tie tolerance.</param>
 public readonly record struct ReferencePlaneHit(int PlaneIndex, double U, double V, double Z, double W, bool IsBackFacing, double ZScale = 0);
 
 /// <summary>
@@ -31,10 +31,11 @@ public static class PlaneReference
 
     private const double MinWRatio = 1e-9;
     private const double SingularTolerance = 1.0 / (1L << 48);
-    private const double CoplanarTolerance = 1e-11;
+    private const double CoplanarTolerance = 1e-13;
 
     /// <summary>
     /// Intersects the screen ray at <c>(x, y)</c> with a single plane in <see cref="double"/>.
+    /// Uses half-open <see cref="RectF64.Contains(PointF64)"/> semantics (left and top edges included, right and bottom excluded).
     /// </summary>
     public static bool TryIntersect(in ReferencePlane plane, int planeIndex, double x, double y, out ReferencePlaneHit hit)
     {
@@ -44,8 +45,10 @@ public static class PlaneReference
             return false;
         }
 
+        // Normalize extreme or subnormal projective matrices identically to PlaneSpace so wMin and solves agree on subnormals.
+        var m = NormalizeMatrix(plane.Transform);
+
         // Solve (M11 - x*M14)*u + (M21 - x*M24)*v = x*M44 - M41 and (M12 - y*M14)*u + (M22 - y*M24)*v = y*M44 - M42.
-        var m = plane.Transform;
         double a11 = m.M11 - x * m.M14, a12 = m.M21 - x * m.M24, b1 = x * m.M44 - m.M41;
         double a21 = m.M12 - y * m.M14, a22 = m.M22 - y * m.M24, b2 = y * m.M44 - m.M42;
 
@@ -55,35 +58,50 @@ public static class PlaneReference
             return false;
         }
 
-        // Power-of-two row equilibration avoids overflow and underflow in the 2x2 solve.
-        var r1 = Math.Max(Math.Abs(a11), Math.Max(Math.Abs(a12), Math.Abs(b1)));
-        var r2 = Math.Max(Math.Abs(a21), Math.Max(Math.Abs(a22), Math.Abs(b2)));
+        // Scale each row by its LHS entries only (not RHS b1/b2) so extreme scales like 2^-600 never underflow det.
+        var r1 = Math.Max(Math.Abs(a11), Math.Abs(a12));
+        var r2 = Math.Max(Math.Abs(a21), Math.Abs(a22));
         if (r1 == 0 || r2 == 0)
         {
             return false;
         }
 
-        var s1 = InvPowerOfTwo(r1);
-        var s2 = InvPowerOfTwo(r2);
-        a11 *= s1; a12 *= s1; b1 *= s1;
-        a21 *= s2; a22 *= s2; b2 *= s2;
+        var e1 = Math.Clamp(Math.ILogB(r1), -1022, 1022);
+        var e2 = Math.Clamp(Math.ILogB(r2), -1022, 1022);
+        double m11 = Math.ScaleB(a11, -e1), m12 = Math.ScaleB(a12, -e1);
+        double m21 = Math.ScaleB(a21, -e2), m22 = Math.ScaleB(a22, -e2);
 
-        var p = a11 * a22;
-        var q = a12 * a21;
+        var p = m11 * m22;
+        var q = m12 * m21;
         var det = p - q;
         if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * SingularTolerance))
         {
             return false;
         }
 
-        var u = (b1 * a22 - a12 * b2) / det;
-        var v = (a11 * b2 - b1 * a21) / det;
+        double u, v;
+        if (b1 == 0 && b2 == 0)
+        {
+            u = 0;
+            v = 0;
+        }
+        else
+        {
+            var er1 = b1 == 0 ? int.MinValue : Math.ILogB(b1) - e1;
+            var er2 = b2 == 0 ? int.MinValue : Math.ILogB(b2) - e2;
+            var commonExp = Math.Max(er1, er2);
+            var k1 = b1 == 0 ? 0 : Math.ScaleB(b1, -(e1 + commonExp));
+            var k2 = b2 == 0 ? 0 : Math.ScaleB(b2, -(e2 + commonExp));
+            u = Math.ScaleB((k1 * m22 - m12 * k2) / det, commonExp);
+            v = Math.ScaleB((m11 * k2 - k1 * m21) / det, commonExp);
+        }
+
         if (!double.IsFinite(u) || !double.IsFinite(v))
         {
             return false;
         }
 
-        if (u < plane.Bounds.Left || u > plane.Bounds.Right || v < plane.Bounds.Top || v > plane.Bounds.Bottom)
+        if (!plane.Bounds.Contains(new PointF64(u, v)))
         {
             return false;
         }
@@ -94,17 +112,17 @@ public static class PlaneReference
             return false;
         }
 
-        // Match the homogeneous w > 0 clip threshold relative to the quad's maximum |w|.
+        // Match the homogeneous w > 0 clip threshold relative to the normalized quad's maximum |w|.
         var b = plane.Bounds;
         var maxW = Math.Max(
-            Math.Max(Math.Abs(m.Transform(new PointF64(b.Left, b.Top)).W), Math.Abs(m.Transform(new PointF64(b.Right, b.Top)).W)),
-            Math.Max(Math.Abs(m.Transform(new PointF64(b.Right, b.Bottom)).W), Math.Abs(m.Transform(new PointF64(b.Left, b.Bottom)).W)));
+            Math.Max(Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top)), Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top))),
+            Math.Max(Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Right, b.Bottom)), Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Left, b.Bottom))));
         if (!double.IsFinite(maxW) || w < Math.Max(maxW * MinWRatio, double.Epsilon))
         {
             return false;
         }
 
-        // Since det(H) = W * det (with s1, s2 > 0), the sign of det equals the screen-space orientation sign.
+        // Since det(H) = W * det (with positive row powers of two), the sign of det equals the screen-space orientation sign.
         var isBackFacing = det < 0;
         if (plane.IsBackHidden && isBackFacing)
         {
@@ -117,7 +135,10 @@ public static class PlaneReference
             return false;
         }
 
-        var zScale = (Math.Abs(u * m.M13) + Math.Abs(v * m.M23) + Math.Abs(m.M43)) / w;
+        // Measure ZScale around the local rectangle center so a large translated offset (e.g. u = 2^40) does not inflate tolerance.
+        var du = u - (b.Left + b.Right) * 0.5;
+        var dv = v - (b.Top + b.Bottom) * 0.5;
+        var zScale = Math.Max(Math.Abs(z), (Math.Abs(du * m.M13) + Math.Abs(dv * m.M23)) / w);
         hit = new ReferencePlaneHit(planeIndex, u, v, z, w, isBackFacing, double.IsFinite(zScale) ? zScale : Math.Abs(z));
         return true;
     }
@@ -216,6 +237,37 @@ public static class PlaneReference
         }
         return diff < 0;
     }
+
+    private static Matrix4x4F64 NormalizeMatrix(in Matrix4x4F64 m)
+    {
+        var max = Math.Max(
+            Math.Max(MaxAbs4(m.M11, m.M12, m.M13, m.M14), MaxAbs4(m.M21, m.M22, m.M23, m.M24)),
+            Math.Max(MaxAbs4(m.M31, m.M32, m.M33, m.M34), MaxAbs4(m.M41, m.M42, m.M43, m.M44)));
+        if (max == 0 || (max >= Math.ScaleB(1.0, -500) && max <= Math.ScaleB(1.0, 500)))
+        {
+            return m;
+        }
+
+        var scale = InvPowerOfTwo(max);
+        return new(
+            m.M11 * scale, m.M12 * scale, m.M13 * scale, m.M14 * scale,
+            m.M21 * scale, m.M22 * scale, m.M23 * scale, m.M24 * scale,
+            m.M31 * scale, m.M32 * scale, m.M33 * scale, m.M34 * scale,
+            m.M41 * scale, m.M42 * scale, m.M43 * scale, m.M44 * scale);
+    }
+
+    private static double EvalLine(double a, double b, double c, double u, double v)
+    {
+        var au = a * u;
+        var bv = b * v;
+        double absAu = Math.Abs(au), absBv = Math.Abs(bv), absC = Math.Abs(c);
+        if (absC <= absAu && absC <= absBv) return (au + bv) + c;
+        if (absBv <= absAu) return (au + c) + bv;
+        return (bv + c) + au;
+    }
+
+    private static double MaxAbs4(double a, double b, double c, double d)
+        => Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
 
     private static Vector4D ToPremultiplied(Color color)
     {

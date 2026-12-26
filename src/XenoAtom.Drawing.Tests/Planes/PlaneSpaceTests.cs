@@ -61,22 +61,50 @@ public sealed class PlaneSpaceTests
         ReferencePlane[] planes = [new(rect, planeA), new(rect, planeB)];
         var space = VerifyAgainstReference(planes, target);
 
-        // Two crossing planes produce at least 3 pieces (one stays whole or both split), with internal cut edges marked IsCut = true
-        // and outer quad edges marked IsCut = false.
+        // Two crossing planes produce at least 3 pieces, with area conserved (no double-coverage) and internal cut edges paired cleanly.
         Assert.IsGreaterThanOrEqualTo(3, space.Pieces.Length);
-        var cutEdges = 0;
+        var cutEdges = new List<(PointF64 A, PointF64 B, int PlaneId)>();
         var outerEdges = 0;
+        var areaByPlane = new double[2];
         foreach (var piece in space.Pieces)
         {
             var verts = space.GetVertices(piece);
+            areaByPlane[piece.PlaneId] += Math.Abs(ComputeArea(verts));
             for (var i = 0; i < verts.Length; i++)
             {
-                if (verts[i].IsCut) cutEdges++;
-                else outerEdges++;
+                var next = i + 1 == verts.Length ? 0 : i + 1;
+                if (verts[i].IsCut)
+                {
+                    cutEdges.Add((new(verts[i].X, verts[i].Y), new(verts[next].X, verts[next].Y), piece.PlaneId));
+                }
+                else
+                {
+                    outerEdges++;
+                }
             }
         }
-        Assert.IsGreaterThanOrEqualTo(2, cutEdges);
+        Assert.IsGreaterThanOrEqualTo(2, cutEdges.Count);
+        Assert.AreEqual(0, cutEdges.Count % 2);
         Assert.IsGreaterThanOrEqualTo(8, outerEdges);
+
+        // Every internal cut edge is matched by an opposite-direction cut edge on another piece of the same plane.
+        for (var i = 0; i < cutEdges.Count; i++)
+        {
+            var e = cutEdges[i];
+            var hasPair = cutEdges.Any(other =>
+                other.PlaneId == e.PlaneId
+                && (other.A - e.B).Length < 1e-12
+                && (other.B - e.A).Length < 1e-12);
+            Assert.IsTrue(hasPair, $"Unpaired cut edge on plane {e.PlaneId}: {e.A} -> {e.B}");
+        }
+
+        // Total split area per plane equals the unsplit clipped area of that plane.
+        var single = new PlaneSpace();
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.IsTrue(single.TryClipSinglePlane(i, planes[i].Bounds, planes[i].Transform, false, target, out var whole));
+            Assert.AreEqual(Math.Abs(ComputeArea(single.GetVertices(whole))), areaByPlane[i], 1e-9);
+        }
 
         // Three mutually intersecting planes (X, Y, and diagonal).
         var planeC = Matrix4x4F64.CreateRotationX(0.6) * perspective * center;
@@ -296,7 +324,7 @@ public sealed class PlaneSpaceTests
             }
         }
 
-        // Adversarial 256 mutually crossing planes hit MaxPieces safely without hanging.
+        // Adversarial 256 mutually crossing planes hit MaxPieces safely without hanging, never exceeding MaxPieces.
         space.Clear();
         for (var i = 0; i < PlaneSpace.MaxSplitPlanes; i++)
         {
@@ -307,7 +335,147 @@ public sealed class PlaneSpaceTests
         }
         space.Build(target);
         AssertAllPiecesValid(space, target);
-        Assert.IsLessThanOrEqualTo(PlaneSpace.MaxPieces + PlaneSpace.MaxSplitPlanes, space.Pieces.Length);
+        Assert.IsTrue(space.WasSplitLimited);
+        Assert.IsLessThanOrEqualTo(PlaneSpace.MaxPieces, space.Pieces.Length);
+        var seenPlanes = new HashSet<int>();
+        foreach (var piece in space.Pieces)
+        {
+            seenPlanes.Add(piece.PlaneId);
+        }
+        Assert.AreEqual(PlaneSpace.MaxSplitPlanes, seenPlanes.Count);
+
+        // 129 planes with z_i = i*x - i^2 require 8,256 splits (> MaxPieces) and must never exceed MaxPieces.
+        space.Clear();
+        var strip = new RectF64(0, 0, 256, 1);
+        for (var i = 0; i < 129; i++)
+        {
+            var m = new Matrix4x4F64(
+                1, 0, i, 0,
+                0, 1, 0, 0,
+                0, 0, 1, 0,
+                0, 0, -(double)i * i, 1);
+            space.Add(i, strip, m);
+        }
+        space.Build(strip);
+        AssertAllPiecesValid(space, strip);
+        Assert.IsTrue(space.WasSplitLimited);
+        Assert.IsLessThanOrEqualTo(PlaneSpace.MaxPieces, space.Pieces.Length);
+    }
+
+    [TestMethod]
+    public void NumericalEdgeCases_MatchReferenceAndPreserveArea()
+    {
+        // 1. Nearly parallel crossing planes: no double-coverage when two vertices lie close to the intersection line.
+        {
+            var target = new RectF64(-1, -1, 1, 1);
+            var bounds = new RectF64(-1, -1, 1, 0);
+            var m0 = new Matrix4x4F64(1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            var m1 = new Matrix4x4F64(1, 0, Math.ScaleB(1, -36), 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            var space = VerifyAgainstReference([new(bounds, m0), new(bounds, m1)], target);
+            var area1 = 0.0;
+            foreach (var piece in space.Pieces)
+            {
+                if (piece.PlaneId == 1)
+                {
+                    area1 += Math.Abs(ComputeArea(space.GetVertices(piece)));
+                }
+            }
+            Assert.AreEqual(2.0, area1, 1e-12);
+        }
+
+        // 2. Identical tilted transforms with different bounds keep coplanar recording order [0, 1].
+        {
+            var target = new RectF64(-8, -8, 8, 8);
+            var m = new Matrix4x4F64(1, 0, 0.1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            var space = VerifyAgainstReference([new(new RectF64(1, 0, 6, 1), m), new(new RectF64(0, 0, 6, 1), m)], target);
+            Assert.AreEqual(2, space.Pieces.Length);
+            Assert.AreEqual(0, space.Pieces[0].PlaneId);
+            Assert.AreEqual(1, space.Pieces[1].PlaneId);
+        }
+
+        // 3. Shared half-open rectangle edge in PlaneReference is not double-counted.
+        {
+            ReferencePlane[] adjacent =
+            [
+                new(new RectF64(0, 0, 1.0 / 32, 1), Matrix4x4F64.Identity),
+                new(new RectF64(1.0 / 32, 0, 1, 1), Matrix4x4F64.Identity),
+            ];
+            var image = PlaneReference.Render(
+                new Rect32(0, 0, 1, 1),
+                adjacent,
+                (_, _, _) => Drawing.Colors.White.WithAlpha(0.5),
+                Drawing.Colors.Transparent);
+            Assert.AreEqual(0.5, image[0, 0].W, 1e-12);
+        }
+
+        // 4. Huge bounds (-2^60..2^60) clipped to an off-origin target keep full coverage and exact depth offset.
+        {
+            var big = Math.ScaleB(1, 60);
+            var bounds = new RectF64(-big, 0, big, 1);
+            var target = new RectF64(-32, 0, -16, 1);
+            var space = VerifyAgainstReference([new(bounds, Matrix4x4F64.Identity)], target);
+            Assert.AreEqual(1, space.Pieces.Length);
+            Assert.AreEqual(16.0, Math.Abs(ComputeArea(space.GetVertices(space.Pieces[0]))), 1e-9);
+
+            var target2 = new RectF64(0, 0, 16, 1);
+            var mOffset = new Matrix4x4F64(1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1); // z = u + 1
+            var mZero = new Matrix4x4F64(1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);   // z = u
+            var offsetSpace = VerifyAgainstReference([new(bounds, mOffset), new(bounds, mZero)], target2);
+            Assert.AreEqual(2, offsetSpace.Pieces.Length);
+            Assert.AreEqual(1, offsetSpace.Pieces[0].PlaneId); // z = u behind
+            Assert.AreEqual(0, offsetSpace.Pieces[1].PlaneId); // z = u + 1 in front
+        }
+
+        // 5. Extreme depth slope (2^600) and extreme scale (2^-600) never underflow det in PlaneSpace or PlaneReference.
+        {
+            var s = Math.ScaleB(1, 600);
+            var unit = new RectF64(0, 0, 1, 1);
+            var steep = new Matrix4x4F64(1, 0, s, 0, 0, 1, s, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            var steepSpace = VerifyAgainstReference([new(unit, steep)], unit);
+            Assert.AreEqual(1, steepSpace.Pieces.Length);
+
+            var hugeToUnit = new Matrix4x4F64(1 / s, 0, 0, 0, 0, 1 / s, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            var scaledSpace = VerifyAgainstReference([new(new RectF64(0, 0, s, s), hugeToUnit)], unit);
+            Assert.AreEqual(1, scaledSpace.Pieces.Length);
+        }
+
+        // 6. Common-scale overflow recovery preserves exact split line x = -4/3 when z differences exceed double.MaxValue.
+        {
+            var s = Math.ScaleB(1, 1022);
+            var bounds = new RectF64(-2, -1, 2, 1);
+            var m0 = new Matrix4x4F64(1, 0, 1.5 * s, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+            var m1 = new Matrix4x4F64(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -2 * s, 1);
+            VerifyAgainstReference([new(bounds, m0), new(bounds, m1)], bounds);
+        }
+
+        // 7. Large local offset (2^40) does not inflate PlaneReference coplanar tolerance, and 1 + 2^-36 separates cleanly.
+        {
+            var l = Math.ScaleB(1, 40);
+            var unit = new RectF64(0, 0, 1, 1);
+            var mFront = new Matrix4x4F64(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1);
+            var mMid = new Matrix4x4F64(1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, -l, 0, -l, 1);
+            var mBack = Matrix4x4F64.Identity;
+            var space = VerifyAgainstReference([new(unit, mFront), new(new RectF64(l, 0, l + 1, 1), mMid), new(unit, mBack)], unit);
+            Assert.AreEqual(3, space.Pieces.Length);
+            Assert.AreEqual(2, space.Pieces[0].PlaneId);
+            Assert.AreEqual(1, space.Pieces[1].PlaneId);
+            Assert.AreEqual(0, space.Pieces[2].PlaneId);
+
+            var mTinyFront = new Matrix4x4F64(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1 + Math.ScaleB(1, -36), 1);
+            var sepSpace = VerifyAgainstReference([new(unit, mTinyFront), new(unit, mFront)], unit);
+            Assert.AreEqual(2, sepSpace.Pieces.Length);
+            Assert.AreEqual(1, sepSpace.Pieces[0].PlaneId);
+            Assert.AreEqual(0, sepSpace.Pieces[1].PlaneId);
+        }
+
+        // 8. Subnormal matrix agrees on wMin between PlaneSpace and PlaneReference.
+        {
+            var e = double.Epsilon;
+            var m = new Matrix4x4F64(e, 0, 0, e, 0, e, 0, 0, 0, 0, e, 0, 0, 0, 0, e);
+            var bounds = new RectF64(-1, -1, 1_249_999_999, 1);
+            var target = new RectF64(-2, -1, 2, 1);
+            VerifyAgainstReference([new(bounds, m)], target);
+        }
     }
 
     [TestMethod]
@@ -341,6 +509,32 @@ public sealed class PlaneSpaceTests
         }
         var crossingBytes = GC.GetAllocatedBytesForCurrentThread() - beforeCrossing;
         Assert.AreEqual(0L, crossingBytes, "Ten crossing planes allocated in steady state.");
+
+        // Coplanar sorting and >256 sort-only fallback also allocate nothing once warm.
+        RunCoplanar(space, card, perspective, center, target);
+        RunCentroidFallback(space, target);
+        var beforeExtra = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 5; frame++)
+        {
+            RunCoplanar(space, card, perspective, center, target);
+            RunCentroidFallback(space, target);
+        }
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - beforeExtra, "Coplanar or centroid sort allocated in steady state.");
+
+        static void RunCoplanar(PlaneSpace s, RectF64 rect, in Matrix4x4F64 p, in Matrix4x4F64 c, RectF64 t)
+        {
+            s.Clear();
+            var m = Matrix4x4F64.CreateRotationY(0.3) * p * c;
+            for (var i = 0; i < 8; i++) s.Add(i, rect, m);
+            s.Build(t);
+        }
+
+        static void RunCentroidFallback(PlaneSpace s, RectF64 t)
+        {
+            s.Clear();
+            for (var i = 0; i < 260; i++) s.Add(i, new RectF64(0, 0, 100, 100), Matrix4x4F64.CreateTranslation(10, 10, 260 - i));
+            s.Build(t);
+        }
 
         static void RunTurningCard(PlaneSpace s, RectF64 rect, in Matrix4x4F64 p, in Matrix4x4F64 c, RectF64 t, double angle)
         {
@@ -465,12 +659,12 @@ public sealed class PlaneSpaceTests
             var a = hits[i - 1];
             var b = hits[i];
             var scale = Math.Max(1.0, Math.Max(Math.Abs(a.Z), Math.Abs(b.Z)));
-            if (Math.Abs(a.Z - b.Z) < scale * 1e-6)
+            if (Math.Abs(a.Z - b.Z) < scale * 1e-12)
             {
                 // If they are NOT coplanar (different depth at a nearby offset), this sample is right on their intersection line.
                 var coplanar = PlaneReference.TryIntersect(planes[a.PlaneIndex], a.PlaneIndex, x + 0.01, y + 0.013, out var a2)
                     && PlaneReference.TryIntersect(planes[b.PlaneIndex], b.PlaneIndex, x + 0.01, y + 0.013, out var b2)
-                    && Math.Abs(a2.Z - b2.Z) <= Math.Max(1.0, Math.Max(Math.Abs(a2.Z), Math.Abs(b2.Z))) * 1e-9;
+                    && Math.Abs(a2.Z - b2.Z) <= Math.Max(1.0, Math.Max(Math.Abs(a2.Z), Math.Abs(b2.Z))) * 1e-13;
                 if (!coplanar)
                 {
                     return true;
@@ -532,6 +726,18 @@ public sealed class PlaneSpaceTests
             if (hasPos && hasNeg) return false;
         }
         return true;
+    }
+
+    private static double ComputeArea(ReadOnlySpan<PlaneVertex> verts)
+    {
+        var ox = verts[0].X;
+        var oy = verts[0].Y;
+        var sum = 0.0;
+        for (var i = 1; i + 1 < verts.Length; i++)
+        {
+            sum += (verts[i].X - ox) * (verts[i + 1].Y - oy) - (verts[i].Y - oy) * (verts[i + 1].X - ox);
+        }
+        return sum * 0.5;
     }
 
     private static void AssertAllPiecesValid(PlaneSpace space, RectF64 target)
