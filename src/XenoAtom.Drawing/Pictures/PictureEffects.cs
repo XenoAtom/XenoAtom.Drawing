@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>What a picture does with the pixels below it, besides drawing over them. A layer in it that does this for its own content does not count.</summary>
 [Flags]
-internal enum PictureEffects
+internal enum PictureEffects : byte
 {
     None = 0,
 

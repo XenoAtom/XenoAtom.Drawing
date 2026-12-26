@@ -263,25 +263,29 @@ What scenes with colors only pay for it, on an Apple M4 Pro, `main` without pain
 
 ### The time per pixel
 
-`paints --time` gives the time of the GPU for one layer over 3072 × 2048 pixels, alone and on top of others. Without Skia, it also runs where Skia has no Metal. On an Apple M4 Pro, in ns per pixel, for the first layer / each further one:
+`gpu Layers` in the benchmark project gives the time of the GPU for one layer over 3072 × 2048 pixels, alone and on top of others ([how to run it](../../doc/benchmarks/readme.md)). On an Apple M4 Pro with commit `ffc3c2a`, in ns per pixel, for the first layer / each further one, as the mean of two runs. The two runs differ by at most 3 % for a further layer:
 
 | | Ours | Skia Ganesh | Skia Graphite, 4 samples |
 | :--- | --: | --: | --: |
-| Alpha 0.5: a color, without the code for shapes (the least that is possible) | 0.015 / 0.008 | | |
-| Alpha 0.5: one color | 0.024 / 0.017 to 0.022 | 0.010 / 0.007 to 0.012 | 0.011 / 0.006 to 0.010 |
-| Alpha 0.5: two colors, `Oklab` for ours | 0.046 / 0.044 | 0.009 / 0.008 | 0.034 / 0.032 |
-| Alpha 0.5: 8 stops | 0.059 / 0.057 | 0.011 / 0.011 | 0.041 / 0.039 |
-| Alpha 0.5: radial, 8 stops | 0.073 / 0.072 | 0.013 / 0.014 | 0.049 / 0.049 |
-| Alpha 0.5: sweep, 8 stops | 0.073 / 0.073 | 0.018 / 0.019 | 0.058 / 0.056 |
-| Alpha 0.5: 256 stops | 0.078 / 0.077 | 0.039 / 0.033 | 0.049 / 0.048 |
+| Alpha 0.5: a shader that only writes a color (the least that is possible) | 0.010 / 0.0075 | | |
+| Alpha 0.5: one color | 0.011 / 0.0082 | 0.006 / 0.0071 | 0.007 / 0.0060 |
+| Alpha 0.5: two colors, `Oklab` for ours | 0.045 / 0.0444 | 0.008 / 0.0074 | 0.031 / 0.0315 |
+| Alpha 0.5: 8 stops | 0.057 / 0.0564 | 0.010 / 0.0111 | 0.039 / 0.0393 |
+| Alpha 0.5: radial, 8 stops | 0.072 / 0.0722 | 0.013 / 0.0136 | 0.050 / 0.0485 |
+| Alpha 0.5: sweep, 8 stops | 0.073 / 0.0727 | 0.017 / 0.0188 | 0.055 / 0.0557 |
+| Alpha 0.5: 256 stops | 0.077 / 0.0764 | 0.027 / 0.0267 | 0.048 / 0.0478 |
+| Alpha 0.5: an image with its own size | 0.046 / 0.0439 | 0.011 / 0.0094 | 0.013 / 0.0106 |
+| Alpha 0.5: an image reduced to 2/3 | 0.078 / 0.0759 | 0.018 / 0.0083 | 0.018 / 0.0109 |
 | Opaque: one color | 0.007 / 0.0003 | 0 / 0 | 0 / 0 |
-| Opaque: two colors, `Oklab` for ours | 0.039 / 0.0003 | 0.013 / 0.007 | 0.031 / 0.0002 |
-| Opaque: 8 stops | 0.052 / 0.0003 | 0.016 / 0.011 | 0.038 / 0.0001 |
+| Opaque: two colors, `Oklab` for ours | 0.039 / 0.0003 | 0.007 / 0.0072 | 0.028 / 0 |
+| Opaque: 8 stops | 0.052 / 0.0003 | 0.011 / 0.0109 | 0.036 / 0 |
 
 - **Opaque layers that are hidden cost nothing** with a depth target, for a gradient too. Graphite does the same, Ganesh draws each gradient.
-- **A transparent layer costs more than with Skia because `Shape.frag` is large.** The same quad with a shader that only writes the color of its draw is as fast as with Skia. The format of the target, the test of the depth and the code of the paints cost little or nothing. Without the `discard` it was slower.
-- **So whole pixels leave the shader early**, before the code for edges. See below.
-- **What remains** is for the schedule of layers: a small pipeline of its own for large transparent areas.
+- **One transparent color takes 1.1 times the least that is possible**, in both runs. Before the [pipeline for large areas](#large-transparent-areas-1), it took 1.4 times as long, with 0.0108 ns. What it saves is the code for shapes in `Shape.frag`.
+- **Gradients and images do not get faster by that pipeline.** Measured in the same two turns, two colors and two circles take 2 to 3 % longer with it, the other gradients the same time within 1 %, and images 3 to 7 % less. So their cost is the code of the paints. A further layer takes 2.9 to 6.5 times as long as with Ganesh for a gradient, and 4.7 to 9.2 times for an image. With Graphite it is 1.0 to 1.6 times and 4.1 to 7.0 times. [Plan 10](2026-12-25-drawing-10-ready.md) arranges the shader anew as a whole.
+- **Whole pixels leave the shader early**, before the code for edges. See below.
+
+**Older numbers of this table were wrong for one color**: 0.017 to 0.022 ns for a further layer, which is 2 to 3 times the least. A GPU lowers its clock when it has little to do. The frames with one color are light, and the least was measured in a loop of its own, so the two had different clocks. The GPU now works right before each measured frame. The clock for Skia on Metal also started too early, before Skia had recorded its frame. This gave at most 3 % too much for a further layer, except for 256 stops with Ganesh (0.032 in place of 0.027), and up to 0.003 ns too much for the first one. So Skia is a little faster than the old table said, and the factors against ours are a little higher.
 
 What the early exit gives, in ms of the GPU for a frame: without it → decided for each pixel → decided in the vertex shader, once for each rectangle. The fastest of 6 rounds in turns:
 

@@ -65,9 +65,9 @@ public sealed class PathRenderingTests
             Assert.IsTrue(new PathTiler().TryAdd(path, fillRule, Matrix3x2F64.Identity, s_view, tiles, out var origin));
             var expected = TileShader.Draw(tiles, fillRule, origin, s_view);
 
-            // A sample that is on an edge up to rounding errors can have another result.
-            Check(pixels, Vector4.One, expected, 1 / 16.0 + 1e-4, $"Path {i}");
-            differences += pixels.Index().Count(pixel => Math.Abs(pixel.Item.X - expected[pixel.Index % Width, pixel.Index / Width]) > 1e-3);
+            // A sample that is on an edge up to rounding errors can have another result. The coverage of the GPU is rounded to 8 bits.
+            Check(pixels, Vector4.One, expected, 1 / 16.0 + 0.5 / 255 + 1e-3, $"Path {i}");
+            differences += pixels.Index().Count(pixel => Math.Abs(pixel.Item.X - expected[pixel.Index % Width, pixel.Index / Width]) > 0.5 / 255 + 1e-3);
         }
         Assert.IsLessThan(20, differences);
 

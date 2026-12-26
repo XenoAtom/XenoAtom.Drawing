@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -396,7 +397,7 @@ public sealed class BlendModeRenderingTests
             BlendStateDescription.SingleOverrideBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
             new ShaderSetDescription([], [vertexShader, fragmentShader]), layout, target.Framebuffer.OutputDescription)
         {
-            PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
+            PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuConvertConstants>())],
         });
 
         var recorder = new PictureRecorder();
@@ -410,7 +411,7 @@ public sealed class BlendModeRenderingTests
         {
             renderer.Render(commands, target.Framebuffer, recorder, default);
             commands.SetPipeline(pipeline);
-            commands.PushConstant(ShaderStages.Fragment, (int)ColorConversion.None);
+            commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(default, ColorConversion.None, hasBackground: 0));
             commands.SetGraphicsResources(0, white.Framebuffer.ColorTargets[0].Target);
             commands.Draw(4, 1, 0, 0);
         });

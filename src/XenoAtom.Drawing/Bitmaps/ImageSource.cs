@@ -25,6 +25,13 @@ public abstract class ImageSource
     /// <summary>Gets whether a color can have numbers below 0 or above 1.</summary>
     internal abstract bool HasExtendedRange { get; }
 
+    /// <summary>Gets whether its pixels can change.</summary>
+    internal virtual bool IsLive => true;
+
+    /// <summary>Gets a rectangle around all pixels that can have changed.</summary>
+    /// <param name="revision">The number that this method gave the last time, or 0. It gets the one of the pixels as they are now.</param>
+    internal virtual Rect32 GetChangesSince(ref long revision) => new(Point32.Zero, Size);
+
     /// <summary>Gets what a renderer draws, stretched to <see cref="Size"/>, if it does not know this kind of image.</summary>
     internal virtual Bitmap? FallbackBitmap => null;
 }

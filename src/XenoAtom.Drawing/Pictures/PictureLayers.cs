@@ -63,10 +63,19 @@ internal sealed class PictureLayers
         }
     }
 
+    /// <summary>Adds all layers of another picture. There must be none yet.</summary>
+    public void Append(PictureLayers other)
+    {
+        Append(ref Layers, other.Layers.AsSpan());
+        Append(ref Commands, other.Commands.AsSpan());
+        Append(ref Clips, other.Clips.AsSpan());
+    }
+
     /// <summary>Creates the ones of a finished picture, which never change.</summary>
     public PictureLayers Copy() => new() { Layers = new(Layers.ToArray()), Commands = new(Commands.ToArray()), Clips = new(Clips.ToArray()) };
 
-    private static void Append<T>(ref UnsafeList<T> list, ReadOnlySpan<T> values)
+    /// <summary>Adds values to a list.</summary>
+    public static void Append<T>(ref UnsafeList<T> list, ReadOnlySpan<T> values)
     {
         var count = list.Count;
         list.UnsafeSetCount(count + values.Length);
