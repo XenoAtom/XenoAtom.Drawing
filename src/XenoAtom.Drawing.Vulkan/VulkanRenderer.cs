@@ -144,6 +144,9 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets the number of tiles in the atlas.</summary>
     internal int AtlasCount => _cache.AtlasCount;
 
+    /// <summary>Gets whether some tiles come from their edges in each frame, because the atlas has no slot for them.</summary>
+    internal bool IsAtlasFull => _cache.IsAtlasFull;
+
     /// <summary>Gets how many slots of the atlas are taken, by tiles and by glyphs.</summary>
     internal int AtlasTaken => _cache.AtlasTaken;
 
@@ -517,7 +520,8 @@ public sealed partial class VulkanRenderer : IDisposable
         _framesOfAtlas = 0;
     }
 
-    private void ForgetTiles()
+    /// <summary>Draws the next frame from the edges of its paths, as the first one.</summary>
+    internal void ForgetTiles()
     {
         _cache.Clear();
         _edges.Replace(_edges.Capacity, []);

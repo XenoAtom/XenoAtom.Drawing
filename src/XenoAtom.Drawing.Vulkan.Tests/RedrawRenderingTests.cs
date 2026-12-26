@@ -9,9 +9,6 @@ public sealed class RedrawRenderingTests
     private const int Width = 256;
     private const int Height = 192;
 
-    // The images of a window, which are shown in turns.
-    private const int ImageCount = 3;
-
     [TestMethod]
     [DataRow(RandomSceneParts.None, 12, false)]
     [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Shadows, 12, true)]
@@ -30,9 +27,12 @@ public sealed class RedrawRenderingTests
     public void OnlyPixelsInTheArea_Change(RandomSceneParts parts, int count, bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
         using var windowRenderer = new VulkanRenderer(GpuTarget.Device);
-        var images = Enumerable.Range(0, ImageCount).Select(_ => new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)).ToArray();
+        using var image0 = CreateImage();
+        using var image1 = CreateImage();
+        using var image2 = CreateImage();
+        GpuTarget[] images = [image0, image1, image2];
         var (size, recorder) = (new Size32(Width, Height), new PictureRecorder());
         var (partial, changed, inAreas) = (0, 0L, 0L);
         for (var seed = 0; seed < 12; seed++)
@@ -47,12 +47,14 @@ public sealed class RedrawRenderingTests
                 recorder.Clear();
                 scene.Record(recorder);
                 history.Update(recorder, options);
-                var (area, areaOfImage) = (history.GetArea(size, 1), history.GetArea(size, frame < ImageCount ? 0 : ImageCount));
+                var (area, areaOfImage) = (history.GetArea(size, 1), history.GetArea(size, frame < images.Length ? 0 : images.Length));
                 history.EndFrame();
 
-                // In the second frame, all tiles come from the atlas.
-                target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+                // In the first frame, all tiles come from their edges, and in the second one from the atlas.
+                renderer.ForgetTiles();
+                var first = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
                 var after = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+                Assert.IsFalse(renderer.IsAtlasFull);
                 if (before is not null && !area.IsEverything)
                 {
                     partial++;
@@ -71,18 +73,55 @@ public sealed class RedrawRenderingTests
                 before = after;
 
                 // A window that only draws what has changed since the image was shown.
-                var image = images[frame % ImageCount];
+                var image = images[frame % images.Length];
                 var pixels = image.DrawOver<uint>(commands => windowRenderer.Render(commands, image.Framebuffer, recorder, options with { Area = areaOfImage }));
-                var wrong = pixels.AsSpan().CommonPrefixLength(after);
-                Assert.AreEqual(after.Length, wrong, $"Scene {seed}, frame {frame}, {change}: pixel {wrong % Width}, {wrong / Width} of the image is wrong, area {areaOfImage}");
+                CheckImage(first, after, pixels, $"Scene {seed}, frame {frame}, {change}, area {areaOfImage}");
             }
         }
-        Array.ForEach(images, image => image.Dispose());
         Console.WriteLine($"{partial} of 132 frames are partial. Of their pixels, {inAreas * 100.0 / partial / (Width * Height):F1} % are in the area, and {changed * 100.0 / partial / (Width * Height):F1} % change.");
 
         // The first mode that reaches out of its layer changes everything, and so does the first backdrop.
         var least = (parts & (RandomSceneParts.Modes | RandomSceneParts.LongPaths)) != 0 ? 30 : (parts & RandomSceneParts.Backdrops) != 0 ? 80 : 100;
         Assert.IsGreaterThan(least, partial);
+
+        // One of the images of a window, which are shown in turns.
+        GpuTarget CreateImage() => new(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+    }
+
+    // Some tiles of an image come from their edges, and others from the atlas. A fragment shader computes the coverage of the first ones, and a compute
+    // shader the one of the others. Both round it to 8 bits, but a GPU can round differently in the two, as Lavapipe does. Then a coverage
+    // in the middle between two steps can get either of them, in a few pixels of a million. So a pixel can be the one of a whole frame from the edges, or
+    // from the atlas. Where these two differ, several shapes can give a mix of both, which is one step beside them. If the two differ by more, one of the
+    // shaders is wrong.
+    private static void CheckImage(uint[] fromEdges, uint[] fromAtlas, uint[] image, string message)
+    {
+        var (count, most, text) = (0, 0, "");
+        for (var i = 0; i < image.Length; i++)
+        {
+            var (steps, stepsOfEdges) = (GetSteps(image[i], fromAtlas[i]), GetSteps(fromEdges[i], fromAtlas[i]));
+            if (stepsOfEdges <= 1 && (steps == 0 || (stepsOfEdges == 1 && Math.Min(steps, GetSteps(image[i], fromEdges[i])) <= 1)))
+            {
+                continue;
+            }
+            steps = Math.Max(steps, stepsOfEdges);
+            count++;
+            if (steps > most)
+            {
+                (most, text) = (steps, $"pixel {i % Width}, {i / Width} is {image[i]:X8} and not {fromAtlas[i]:X8}, or {fromEdges[i]:X8} from the edges");
+            }
+        }
+        Assert.AreEqual(0, count, $"{message}: {count} pixels of the image are wrong, by up to {most} steps: {text}");
+    }
+
+    // The largest difference of a color, in steps of 8 bits.
+    private static int GetSteps(uint first, uint second)
+    {
+        var most = 0;
+        for (var shift = 0; shift < 32; shift += 8)
+        {
+            most = Math.Max(most, Math.Abs((int)((first >> shift) & 255) - (int)((second >> shift) & 255)));
+        }
+        return most;
     }
 
     internal static RenderOptions GetOptions(int seed) => (seed % 6) switch
