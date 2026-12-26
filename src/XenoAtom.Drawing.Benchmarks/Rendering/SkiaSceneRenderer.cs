@@ -18,7 +18,7 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
     private readonly GRContext? _ganesh;
     private readonly SKGraphiteContext? _graphite;
     private readonly SKGraphiteRecorder? _recorder;
-    private readonly SKSurface _surface;
+    private readonly SKSurface? _surface;
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="device">The device of our renderer.</param>
@@ -29,21 +29,29 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
         _samples = samples;
         _canvas = new(CreateImage);
         _gpu = SkiaGpu.Create(device);
-        if (samples == 0)
+        try
         {
-            _ganesh = _gpu.CreateGanesh() ?? throw new InvalidOperationException("Skia makes no context for this device.");
-            _surface = SKSurface.Create(_ganesh, true, s_info);
+            if (samples == 0)
+            {
+                _ganesh = _gpu.CreateGanesh() ?? throw new InvalidOperationException("Skia makes no context for this device.");
+                _surface = SKSurface.Create(_ganesh, true, s_info);
+            }
+            else
+            {
+                _graphite = _gpu.CreateGraphite(new SKGraphiteContextOptions { InternalMultisampleCount = samples, GpuBudgetInBytes = CacheSize })
+                            ?? throw new InvalidOperationException("Skia makes no context for this device.");
+                _recorder = _graphite.CreateRecorder(CacheSize);
+                _surface = SKSurface.Create(_recorder, s_info);
+            }
+            if (_surface is null)
+            {
+                throw new InvalidOperationException($"Skia makes no target of {Scene.Width} x {Scene.Height} pixels.");
+            }
         }
-        else
+        catch
         {
-            _graphite = _gpu.CreateGraphite(new SKGraphiteContextOptions { InternalMultisampleCount = samples, GpuBudgetInBytes = CacheSize })
-                        ?? throw new InvalidOperationException("Skia makes no context for this device.");
-            _recorder = _graphite.CreateRecorder(CacheSize);
-            _surface = SKSurface.Create(_recorder, s_info);
-        }
-        if (_surface is null)
-        {
-            throw new InvalidOperationException($"Skia makes no target of {Scene.Width} x {Scene.Height} pixels.");
+            Free();
+            throw;
         }
     }
 
@@ -66,7 +74,7 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
 
     public override void Submit(Scene scene, SceneFrame frame)
     {
-        _canvas.Begin(_surface.Canvas, Matrix3x2F64.Identity);
+        _canvas.Begin(_surface!.Canvas, Matrix3x2F64.Identity);
         _surface.Canvas.Clear(SKColors.White);
         scene.Draw(_canvas, frame);
         End();
@@ -74,7 +82,7 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
 
     public override void Submit(object picture, in Matrix3x2F64 matrix)
     {
-        _canvas.Begin(_surface.Canvas, Matrix3x2F64.Identity);
+        _canvas.Begin(_surface!.Canvas, Matrix3x2F64.Identity);
         _surface.Canvas.Clear(SKColors.White);
         _canvas.Draw(picture, matrix);
         End();
@@ -92,12 +100,12 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
         if (_ganesh is not null)
         {
             var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-            _surface.ReadPixels(s_info, handle.AddrOfPinnedObject(), s_info.RowBytes, 0, 0);
+            _surface!.ReadPixels(s_info, handle.AddrOfPinnedObject(), s_info.RowBytes, 0, 0);
             handle.Free();
         }
         else
         {
-            _graphite!.RequestReadPixels(_surface, s_info, new SKRectI(0, 0, Scene.Width, Scene.Height), result =>
+            _graphite!.RequestReadPixels(_surface!, s_info, new SKRectI(0, 0, Scene.Width, Scene.Height), result =>
             {
                 var rowBytes = (int)result.GetPlaneRowBytes(0);
                 for (var y = 0; y < Scene.Height; y++)
@@ -113,7 +121,15 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
 
     public override void Dispose()
     {
-        _surface.Dispose();
+        Wait();
+        Free();
+    }
+
+    // Everything before the context that it belongs to
+    private void Free()
+    {
+        _canvas.Dispose();
+        _surface?.Dispose();
         _recorder?.Dispose();
         _graphite?.Dispose();
         _ganesh?.Dispose();

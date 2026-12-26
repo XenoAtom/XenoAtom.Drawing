@@ -276,6 +276,10 @@ internal static class SceneStudy
             for (var i = 0; i < items.Length; i++)
             {
                 var (scene, renderer) = items[i];
+                if (kind == FrameKind.First)
+                {
+                    renderer.Canvas.FreeLastLoad();
+                }
                 for (var frame = 0; frame < frames && kind == FrameKind.First; frame++)
                 {
                     scene.Load(renderer.Canvas);

@@ -106,4 +106,12 @@ internal abstract class SceneCanvas
 
     /// <summary>Records what a function draws.</summary>
     public abstract object CreatePicture(Action<SceneCanvas> draw);
+
+    /// <summary>
+    /// Frees what a scene got since the last call, before it is loaded again and draws none of it any more. The first call frees nothing: the picture
+    /// of the first load is drawn in all other frames.
+    /// </summary>
+    public virtual void FreeLastLoad()
+    {
+    }
 }
