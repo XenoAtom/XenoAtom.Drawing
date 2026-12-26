@@ -34,7 +34,7 @@ internal sealed class PngHeader
     private ColorProfile? _iccProfile;
     private ColorProfile? _srgbProfile;
     private double? _gamma;
-    private ColorMatrix? _primaries;
+    private ColorSpaceMatrix? _primaries;
 
     public static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -343,9 +343,9 @@ internal sealed class PngHeader
     }
 
     // The chromaticities of white, red, green and blue. Without sense, they count as if they were not there.
-    private static ColorMatrix? ReadPrimaries(ReadOnlySpan<byte> content)
+    private static ColorSpaceMatrix? ReadPrimaries(ReadOnlySpan<byte> content)
     {
-        var matrix = ColorMatrix.ToSrgb(Read(content), Read(content[8..]), Read(content[16..]), Read(content[24..]));
+        var matrix = ColorSpaceMatrix.ToSrgb(Read(content), Read(content[8..]), Read(content[16..]), Read(content[24..]));
         return matrix.IsUsable ? matrix : null;
 
         static (double X, double Y) Read(ReadOnlySpan<byte> content)
