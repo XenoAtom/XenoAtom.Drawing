@@ -151,7 +151,9 @@ The first step is in the renderer: a large area pushes the color of its draw. Sa
 | Image enlarged 3 times | 0.0559 | 0.0325 | 42 % |
 | Image reduced to 2/3 | 0.0784 | 0.0405 | 48 % |
 
-A frame with 100 large areas takes 21 to 23 % less time of the GPU and 0.5 % more instructions, about 200 for each area. `Nested layers` takes 15 to 17 % less. `Dashboard`, `List`, `Icons`, `Map` and `Moving shapes` have no large area and do not change.
+The pipelines that can draw everything, also shapes, are still slower: with the ones for large areas, one color takes 32 % less time, a gradient 6 to 20 % less, and an image 35 to 50 % less.
+
+A frame with 100 large areas takes 21 to 23 % less time of the GPU and 0.5 % more instructions, about 200 for each area. `Nested layers` takes 15 to 17 % less. `Dashboard`, `List`, `Icons`, `Map` and `Moving shapes` have no large area and do not change. If only a caret or a button is drawn again on a dimmed window, the time of the GPU stays the same. The processor needs 2 % more instructions for the button, because the dimmed part has its own draw call.
 
 **The study had promised more for images**, 0.0240 in place of 0.0405 for the reduced one. Its shader had only what one image needs. The one of the renderer can also draw gradients and the nine parts of an image, and this code costs time even when it does not run. The nine parts even cost the whole gain at first: the index of a part was in the same variable as the index of any image, so the compiler of the GPU no longer knew that all pixels read the same record. With a variable of its own, it knows. Since then, the study measures the shader files of the renderer. In the renderer, their gradients and images still take 0.002 to 0.005 ns more than in the study, and the reason is not known.
 
