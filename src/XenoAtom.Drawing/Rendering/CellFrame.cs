@@ -77,8 +77,11 @@ internal struct CellItem
     /// <summary>Whether it is left out in cells that its clip does not cut. There, another item draws the same.</summary>
     public bool IsOnlyCut;
 
-    /// <summary>For the start and the end of a layer, whether its pixels have samples.</summary>
+    /// <summary>For the start of a layer, whether its pixels have samples.</summary>
     public bool IsSeamless;
+
+    /// <summary>For the end of a layer, whether a cell that it covers can draw what is in it as if it was not in a layer.</summary>
+    public bool ChangesNothing;
 
     /// <summary>For a layer, whether it gets the pattern against bands.</summary>
     public bool HasPattern;

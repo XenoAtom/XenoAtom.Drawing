@@ -151,6 +151,24 @@ public sealed class LayerDrawingTests
     }
 
     [TestMethod]
+    public void LayerInASeamlessOne_HasNoSamples()
+    {
+        // Two shapes share an edge in the middle of a pixel. The inner layer is not seamless, so a quarter of what is below shines through, as with a GPU.
+        // This is also so where the layer covers a whole cell, and what is in it could be drawn directly.
+        using (_recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            using var layer = _recorder.Layer(new LayerOptions { IsCutOnce = true });
+            _recorder.FillRect(new(0, 0, 40.5, 150), Colors.Red);
+            _recorder.FillRect(new(40.5, 0, 250, 150), Colors.Red);
+        }
+        var pixels = RenderFloats(default);
+        for (var row = 0; row < 150; row++)
+        {
+            Assert.AreEqual(new(0.75f, 0, 0, 0.75f), pixels[row * 300 + 40], $"Row {row}");
+        }
+    }
+
+    [TestMethod]
     public void OnlySomeModes_RemoveOpaquePixels()
     {
         // The painter does not look at the alpha of a cell that stays opaque.

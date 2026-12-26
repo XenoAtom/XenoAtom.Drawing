@@ -157,15 +157,18 @@ internal sealed partial class CellFrame
             return;
         }
 
+        // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
+        var isOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0);
+        var hasPattern = hasSlowChanges && HasPattern(mode);
         AddWholePixels(new()
         {
             Kind = CellItemKind.LayerEnd,
             Color = new(0, 0, 0, layer.Opacity),
             BlendMode = mode,
-            // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
-            IsOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0),
-            IsSeamless = isSeamless,
-            HasPattern = hasSlowChanges && HasPattern(mode),
+            IsOpaque = isOpaque,
+            HasPattern = hasPattern,
+            // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture of a blur has no edges.
+            ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || isBlurred),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
     }
 

@@ -65,7 +65,6 @@ internal sealed partial class CellPainter
         var ends = GetEnds(level);
         ends.Fill(NotVisible);
         var rect = frame.Rects[item.Index];
-        var changesNothing = item is { IsOpaque: true, IsSeamless: false, HasPattern: false };
         var isVisible = false;
         var (first, end) = GetColumns(item.Pixels);
         for (var column = first; column < end; column++)
@@ -77,7 +76,7 @@ internal sealed partial class CellPainter
             }
             isVisible = true;
             var isWhole = IsWhole(rect, column, row);
-            if (changesNothing && isWhole && part == CellPart.All)
+            if (item.ChangesNothing && isWhole && part == CellPart.All)
             {
                 ends[column] = DrawnDirectly;
                 continue;
