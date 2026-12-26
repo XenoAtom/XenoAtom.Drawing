@@ -119,7 +119,7 @@ internal static class GradientKernels
             {
                 var i = (nuint)(column * ColumnLength + row);
                 var colors = PixelColors.Load(ref pixels, i);
-                new PixelColors(colors.Red * factor, colors.Green * factor, colors.Blue * factor, colors.Alpha * factor).Store(ref pixels, i);
+                (colors * Vector128.Create(factor)).Store(ref pixels, i);
             }
         }
     }
@@ -328,16 +328,17 @@ internal static class GradientKernels
         }
     }
 
-    // Moves colors by less than half a step of the final target, where they change. In linear light, a step depends on how bright the pixel gets. What
-    // is below is not known. It can be brighter and have larger steps, up to the ones of white, and black has nothing to take away. The part that is
-    // missing goes into the alpha, and is never too much.
-    private static void AddPattern(Span<float> cell, TileBox box, int left, int top, GpuPaintTarget target, ReadOnlySpan<float> changes)
+    /// <summary>Adds the pattern against bands to a paint, where its colors change.</summary>
+    /// <param name="cell">The colors, multiplied by their alpha.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them can change too.</param>
+    /// <param name="left">The column of the target where the cell begins.</param>
+    /// <param name="top">Its row.</param>
+    /// <param name="target">What the target gets, with how many bits it has.</param>
+    /// <param name="changes">For each pixel, column by column, a number whose bits are all set where the colors change.</param>
+    public static void AddPattern(Span<float> cell, TileBox box, int left, int top, GpuPaintTarget target, ReadOnlySpan<float> changes)
     {
         ref var pixels = ref MemoryMarshal.GetReference(cell);
         ref var masks = ref MemoryMarshal.GetReference(changes);
-        ref var allPatterns = ref MemoryMarshal.GetArrayDataReference(s_pattern);
-        var one = Vector128<float>.One;
-        var steps = Vector128.Create((target & GpuPaintTarget.Dithered8) != 0 ? 255f : 1023f);
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
             for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
@@ -349,20 +350,59 @@ internal static class GradientKernels
                 }
                 var i = (nuint)(column * ColumnLength + row);
                 var colors = PixelColors.Load(ref pixels, i);
-                var pattern = Vector128.LoadUnsafe(ref allPatterns, (nuint)(((left + column) & 7) * 8 + ((top + row) & 4))) / steps;
-                Vector128<float> red = pattern, green = pattern, blue = pattern, alpha = default;
-                if ((target & GpuPaintTarget.Encoded) == 0)
-                {
-                    var largest = Vector128.Max(Vector128.Max(colors.Red, colors.Green), colors.Blue);
-                    (red, green, blue, alpha) = (GetStep(colors.Red), GetStep(colors.Green), GetStep(colors.Blue), GetStep(largest + (one - colors.Alpha)));
-                    alpha = pattern * (alpha - Vector128.Max(Vector128.Max(red, green), blue));
-                    (red, green, blue) = (pattern * red, pattern * green, pattern * blue);
-                }
-                (red, green, blue) = (colors.Red + red, colors.Green + green, colors.Blue + blue);
-                var below = one - colors.Alpha + alpha + Vector128.Min(Vector128.Min(Vector128.Min(red, green), blue), Vector128<float>.Zero);
-                PixelColors.Select(isChanging, new(Clamp(red), Clamp(green), Clamp(blue), Clamp(one - below)), colors).Store(ref pixels, i);
+                PixelColors.Select(isChanging, AddPattern(colors, GetPatternOfPixels(left + column, top + row, target), target), colors).Store(ref pixels, i);
             }
         }
+    }
+
+    /// <summary>Adds the pattern against bands to a finished layer, where it is not empty.</summary>
+    /// <param name="cell">The colors, multiplied by their alpha.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them can change too.</param>
+    /// <param name="left">The column of the target where the cell begins.</param>
+    /// <param name="top">Its row.</param>
+    /// <param name="target">What the target gets, with how many bits it has.</param>
+    public static void AddPattern(Span<float> cell, TileBox box, int left, int top, GpuPaintTarget target)
+    {
+        ref var pixels = ref MemoryMarshal.GetReference(cell[..TileBlendKernels.CellLength]);
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+            {
+                var i = (nuint)(column * ColumnLength + row);
+                var colors = PixelColors.Load(ref pixels, i);
+                var hasColor = Vector128.GreaterThan(colors.Alpha, Vector128<float>.Zero);
+                if (hasColor.AsInt32() != Vector128<int>.Zero)
+                {
+                    PixelColors.Select(hasColor, AddPattern(colors, GetPatternOfPixels(left + column, top + row, target), target), colors).Store(ref pixels, i);
+                }
+            }
+        }
+    }
+
+    // The pattern of four pixels below each other, in steps of the target. The first row is a multiple of 4.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> GetPatternOfPixels(int column, int row, GpuPaintTarget target)
+        => Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(s_pattern), (nuint)((column & 7) * 8 + (row & 4)))
+            / Vector128.Create((target & GpuPaintTarget.Dithered8) != 0 ? 255f : 1023f);
+
+    // Moves colors by less than half a step of the final target. In linear light, a step depends on how bright the pixel gets. What
+    // is below is not known. It can be brighter and have larger steps, up to the ones of white, and black has nothing to take away. The part that is
+    // missing goes into the alpha, and is never too much.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static PixelColors AddPattern(in PixelColors colors, Vector128<float> pattern, GpuPaintTarget target)
+    {
+        var one = Vector128<float>.One;
+        Vector128<float> red = pattern, green = pattern, blue = pattern, alpha = default;
+        if ((target & GpuPaintTarget.Encoded) == 0)
+        {
+            var largest = Vector128.Max(Vector128.Max(colors.Red, colors.Green), colors.Blue);
+            (red, green, blue, alpha) = (GetStep(colors.Red), GetStep(colors.Green), GetStep(colors.Blue), GetStep(largest + (one - colors.Alpha)));
+            alpha = pattern * (alpha - Vector128.Max(Vector128.Max(red, green), blue));
+            (red, green, blue) = (pattern * red, pattern * green, pattern * blue);
+        }
+        (red, green, blue) = (colors.Red + red, colors.Green + green, colors.Blue + blue);
+        var below = one - colors.Alpha + alpha + Vector128.Min(Vector128.Min(Vector128.Min(red, green), blue), Vector128<float>.Zero);
+        return new(Clamp(red), Clamp(green), Clamp(blue), Clamp(one - below));
     }
 
     // How much light a step of the target is: the derivative of the curve of sRGB. Below the limit of the power, it is the one of the line.
@@ -373,60 +413,4 @@ internal static class GradientKernels
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Clamp(Vector128<float> value)
         => Vector128.MinNative(value & Vector128.GreaterThan(value, Vector128<float>.Zero), Vector128<float>.One);
-
-    // The colors of four pixels
-    private struct PixelColors(Vector128<float> red, Vector128<float> green, Vector128<float> blue, Vector128<float> alpha)
-    {
-        public Vector128<float> Red = red;
-        public Vector128<float> Green = green;
-        public Vector128<float> Blue = blue;
-        public Vector128<float> Alpha = alpha;
-
-        public PixelColors(Vector4 color) : this(Vector128.Create(color.X), Vector128.Create(color.Y), Vector128.Create(color.Z), Vector128.Create(color.W))
-        {
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static PixelColors Load(ref float pixels, nuint index)
-            => new(Vector128.LoadUnsafe(ref pixels, index), Vector128.LoadUnsafe(ref pixels, index + TileSize), Vector128.LoadUnsafe(ref pixels, index + 2 * TileSize),
-                Vector128.LoadUnsafe(ref pixels, index + 3 * TileSize));
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static PixelColors Mix(in PixelColors from, in PixelColors to, Vector128<float> amount)
-        {
-            var rest = Vector128<float>.One - amount;
-            return new(from.Red * rest + to.Red * amount, from.Green * rest + to.Green * amount, from.Blue * rest + to.Blue * amount, from.Alpha * rest + to.Alpha * amount);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static PixelColors Select(Vector128<float> condition, in PixelColors left, in PixelColors right)
-            => new(Vector128.ConditionalSelect(condition, left.Red, right.Red), Vector128.ConditionalSelect(condition, left.Green, right.Green),
-                Vector128.ConditionalSelect(condition, left.Blue, right.Blue), Vector128.ConditionalSelect(condition, left.Alpha, right.Alpha));
-
-        public void Set(int index, Vector4 color)
-        {
-            Red = Red.WithElement(index, color.X);
-            Green = Green.WithElement(index, color.Y);
-            Blue = Blue.WithElement(index, color.Z);
-            Alpha = Alpha.WithElement(index, color.W);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Keep(Vector128<float> mask)
-        {
-            Red &= mask;
-            Green &= mask;
-            Blue &= mask;
-            Alpha &= mask;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly void Store(ref float pixels, nuint index)
-        {
-            Red.StoreUnsafe(ref pixels, index);
-            Green.StoreUnsafe(ref pixels, index + TileSize);
-            Blue.StoreUnsafe(ref pixels, index + 2 * TileSize);
-            Alpha.StoreUnsafe(ref pixels, index + 3 * TileSize);
-        }
-    }
 }

@@ -122,6 +122,37 @@ public sealed class BitmapRendererTests
     [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
+    public void RandomShadows_LookTheSame(BlendSpace blendSpace)
+    {
+        // Small and large ones, with corners that are all different.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(11);
+        for (var i = 0; i < 40; i++)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_area, NextColor(random).WithAlpha(1));
+            for (var j = 0; j < 6; j++)
+            {
+                var size = new SizeF64(Math.Exp(random.Next(1, 6)), Math.Exp(random.Next(1, 6)));
+                var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
+                var rect = RectF64.FromSize(center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
+                var shape = j % 3 == 0 ? new RoundedRectF64(rect, 0)
+                    : j % 3 == 1 ? new RoundedRectF64(rect, new SizeF64(random.Next(0, size.Width / 2), random.Next(0, size.Height / 2)))
+                    : new RoundedRectF64(rect, NextRadius(size), NextRadius(size), NextRadius(size), NextRadius(size));
+                var shadow = new Shadow { Color = NextColor(random), Blur = Math.Exp(random.Next(-1, 4.5)), Offset = new(random.Next(-9, 9), random.Next(-9, 9)), Spread = random.Next(-3, 6), IsInner = j % 2 == 1 };
+                recorder.DrawShadow(shape, shadow, i % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.Next(0, 6), center));
+            }
+            var (_, largest, message) = Compare(target, renderer, recorder.Finish(), new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear);
+            Assert.IsLessThanOrEqualTo(1, largest, $"Picture {i}: {message}");
+        }
+
+        SizeF64 NextRadius(SizeF64 size) => new(random.Next(0, size.Width / 2), random.Next(0, size.Height / 2));
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
     public void RandomImages_LookTheSame(BlendSpace blendSpace)
     {
         // Each image covers the whole target, so only its colors count and no edge.

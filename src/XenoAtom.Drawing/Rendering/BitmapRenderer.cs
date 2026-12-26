@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -40,16 +41,16 @@ namespace XenoAtom.Drawing;
 /// are forgotten and made again. With a <see cref="RenderOptions.SubpixelOrder"/>, the pixels below such a text are read.
 /// </para>
 /// <para>
-/// What is in more than 64 clips is not drawn. Straight rectangles do not count, and neither do rounded ones that hide nothing.
+/// What is in more than 64 clips or 64 layers is not drawn. Straight rectangles do not count as clips, and neither do rounded ones that hide nothing.
+/// On a thread with a small stack, fewer pictures and layers fit into each other, and what is too deep for it is not drawn either.
 /// </para>
 /// <para>
 /// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills, strokes and text with colors, gradients and images, and pictures of them, with and without
-/// clips. With a layer, a backdrop, a shadow or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>, and also with a
-/// half-transparent text that has a glyph with several colors, such as an emoji.
+/// This renderer is not finished. So far it draws fills, strokes, text and shadows with colors, gradients and images, and pictures, clips, layers and
+/// backdrops with them. With a layer or a backdrop that blurs, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -60,6 +61,9 @@ public sealed class BitmapRenderer
     private readonly CellFrame _frame;
     private readonly CellPainter _painter;
     private int _divisionsLeft;
+
+    // The parts of the target that are not drawn yet. The last one is the next.
+    private UnsafeList<Rect32> _parts = new();
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -85,13 +89,15 @@ public sealed class BitmapRenderer
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
     /// <remarks>
-    /// The change of the bitmap is the rectangle around what is drawn, or everything with a <see cref="RenderOptions.Background"/>. Nobody sees a half
-    /// of the picture. If it draws nothing and has no background, the bitmap does not change.
+    /// The change of the bitmap is the rectangle around what is drawn. With a <see cref="RenderOptions.Background"/>, it is the one around the
+    /// <see cref="RenderOptions.Area"/>, or everything. Nobody sees a half of the picture. If it draws nothing and has no background, or if the area is
+    /// empty, the bitmap does not change.
     /// </remarks>
     /// <param name="picture">What to draw.</param>
     /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The options have a <see cref="RenderOptions.Area"/>, but no <see cref="RenderOptions.Background"/>.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(Picture picture, WritableBitmap target, in RenderOptions options)
@@ -114,7 +120,10 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="target"/> is the default value, which has no pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no
+    /// <see cref="RenderOptions.Background"/>.
+    /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(Picture picture, BitmapSpan target, in RenderOptions options)
@@ -138,6 +147,7 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The options have a <see cref="RenderOptions.Area"/>, but no <see cref="RenderOptions.Background"/>.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(PictureRecorder recorder, WritableBitmap target, in RenderOptions options)
@@ -160,7 +170,10 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="target"/> is the default value, which has no pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no
+    /// <see cref="RenderOptions.Background"/>.
+    /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(PictureRecorder recorder, BitmapSpan target, in RenderOptions options)
@@ -172,32 +185,41 @@ public sealed class BitmapRenderer
     private void Render(in PictureContent content, WritableBitmap target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(target);
-        CheckOptions(options);
+        var all = new Rect32(Point32.Zero, target.Size);
+        var area = GetArea(all, options);
+        if (area.IsEmpty)
+        {
+            return;
+        }
         _divisionsLeft = _limits.Divisions;
+        _parts.Clear();
         _frame.Begin(content);
         try
         {
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
-            var all = new Rect32(Point32.Zero, target.Size);
-            if (CellFrame.CanSee(all) && TryBuild(content, all, all, target.Format, options))
+            var isAtOnce = area.Count == 1 && CellFrame.CanSee(all);
+            var pixels = GetBounds(area);
+            var view = GetCells(pixels, all);
+            if (isAtOnce && TryBuild(content, view, all, target.Format, options))
             {
-                var changes = options.Background is null ? _frame.Bounds : all;
+                var changes = options.Background is null ? _frame.Bounds : pixels;
                 if (!changes.IsEmpty)
                 {
                     using var writer = target.Write(changes);
-                    DrawRows(writer.Target, options);
+                    DrawRows(writer.Target, pixels, options);
                 }
                 return;
             }
 
-            using var allWriter = target.Write();
-            if (CellFrame.CanSee(all))
+            using var allWriter = target.Write(pixels);
+            if (isAtOnce)
             {
-                DrawHalves(content, all, all, allWriter.Target, options);
+                AddHalves(view);
+                DrawParts(content, all, pixels, allWriter.Target, options);
             }
             else
             {
-                Draw(content, all, allWriter.Target, options);
+                Draw(content, all, area, allWriter.Target, options);
             }
         }
         finally
@@ -212,12 +234,18 @@ public sealed class BitmapRenderer
         {
             throw new ArgumentException("The target has no pixels.", nameof(target));
         }
-        CheckOptions(options);
+        var all = new Rect32(Point32.Zero, target.Size);
+        var area = GetArea(all, options);
+        if (area.IsEmpty)
+        {
+            return;
+        }
         _divisionsLeft = _limits.Divisions;
+        _parts.Clear();
         _frame.Begin(content);
         try
         {
-            Draw(content, new(Point32.Zero, target.Size), target, options);
+            Draw(content, all, area, target, options);
         }
         finally
         {
@@ -225,49 +253,77 @@ public sealed class BitmapRenderer
         }
     }
 
-    // Says what is missing before any pixel changes.
-    private static void CheckOptions(in RenderOptions options)
+    // The pixels of the target that are drawn.
+    private static PixelArea GetArea(Rect32 all, in RenderOptions options)
     {
-        if (!options.Area.IsEverything)
+        if (!options.Area.IsEverything && options.Background is null)
         {
-            throw new NotImplementedException("This renderer cannot draw an area yet, only the whole target.");
+            throw new ArgumentException($"{nameof(RenderOptions)}.{nameof(RenderOptions.Area)} needs a {nameof(RenderOptions.Background)}. Without it, the picture would be drawn over its own old pixels.", nameof(options));
         }
+        return options.Area.Intersect(all);
     }
+
+    private static Rect32 GetBounds(in PixelArea area)
+    {
+        var bounds = area[0];
+        for (var i = 1; i < area.Count; i++)
+        {
+            bounds = Rect32.Union(bounds, area[i]);
+        }
+        return bounds;
+    }
+
+    // The whole cells that have some pixels. Cells are always drawn completely, so a part of them is the same as in a complete frame.
+    private static Rect32 GetCells(Rect32 pixels, Rect32 visible) => Rect32.Intersect(
+        new(pixels.Left & -TileSize, pixels.Top & -TileSize, (int)Math.Min((pixels.Right + (long)TileSize - 1) & -TileSize, int.MaxValue), (int)Math.Min((pixels.Bottom + (long)TileSize - 1) & -TileSize, int.MaxValue)), visible);
 
     // A target that is wider or higher than a million pixels is divided into pictures of their own. Only its size says where, so that it always
     // gets the same pixels.
-    private void Draw(in PictureContent content, Rect32 visible, BitmapSpan target, in RenderOptions options)
+    private void Draw(in PictureContent content, Rect32 visible, in PixelArea area, BitmapSpan target, in RenderOptions options)
     {
         if (CellFrame.CanSee(visible))
         {
-            Draw(content, visible, visible, target, options);
+            for (var i = 0; i < area.Count; i++)
+            {
+                var pixels = Rect32.Intersect(area[i], visible);
+                if (!pixels.IsEmpty)
+                {
+                    _parts.Add(GetCells(pixels, visible));
+                    DrawParts(content, visible, pixels, target, options);
+                }
+            }
             return;
         }
         var (first, second) = Halve(visible, isBeside: visible.Width > visible.Height);
-        Draw(content, first, target, options);
-        Draw(content, second, target, options);
+        Draw(content, first, area, target, options);
+        Draw(content, second, area, target, options);
     }
 
-    // Draws an area of whole cells, at once if there is enough memory, or in halves. This does not change the pixels.
-    private void Draw(in PictureContent content, Rect32 view, Rect32 visible, BitmapSpan target, in RenderOptions options)
+    // Draws parts of whole cells. One for which there is not enough memory is halved. This does not change the pixels: all parts begin here, so they
+    // also have the same stack. Only some pixels of their cells may be needed.
+    private void DrawParts(in PictureContent content, Rect32 visible, Rect32 pixels, BitmapSpan target, in RenderOptions options)
     {
-        if (TryBuild(content, view, visible, target.Format, options))
+        while (_parts.Count > 0)
         {
-            DrawRows(target, options);
-        }
-        else
-        {
-            DrawHalves(content, view, visible, target, options);
+            var view = _parts.RemoveLast();
+            if (TryBuild(content, view, visible, target.Format, options))
+            {
+                DrawRows(target, pixels, options);
+            }
+            else
+            {
+                AddHalves(view);
+            }
         }
     }
 
-    private void DrawHalves(in PictureContent content, Rect32 view, Rect32 visible, BitmapSpan target, in RenderOptions options)
+    // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
+    private void AddHalves(Rect32 view)
     {
-        // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
         _divisionsLeft--;
         var (first, second) = Halve(view, isBeside: view.Height <= TileSize || (_frame.IsFull && view.Width > view.Height));
-        Draw(content, first, visible, target, options);
-        Draw(content, second, visible, target, options);
+        _parts.Add(second);
+        _parts.Add(first);
     }
 
     // Two parts with whole cells, beside each other or one below the other.
@@ -291,10 +347,10 @@ public sealed class BitmapRenderer
         return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, text, isLimited);
     }
 
-    private void DrawRows(BitmapSpan target, in RenderOptions options)
+    private void DrawRows(BitmapSpan target, Rect32 pixels, in RenderOptions options)
     {
         Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: !target.Format.IsLinear) : null;
-        var cells = new CellTarget(target, IsEncoded(options), background);
+        var cells = new CellTarget(target, pixels, IsEncoded(options), background);
         for (var row = 0; row < _frame.RowCount; row++)
         {
             _painter.DrawRow(_frame, row, cells);

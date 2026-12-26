@@ -20,7 +20,7 @@ namespace XenoAtom.Drawing;
 /// pixels are computed one by one as the shader does it, with samples. So are the ones that the rectangle of the clip cuts between their sides.
 /// </para>
 /// </remarks>
-internal sealed class CellClipper
+internal sealed partial class CellClipper
 {
     /// <summary>What stands for the tile of an item that covers a cell completely.</summary>
     public const int WholeCell = -1;
@@ -70,7 +70,7 @@ internal sealed class CellClipper
             _firstCells.UnsafeSetCount(frame.Clips.Count);
             _firstCells.AsSpan()[count..].Fill(-1);
         }
-        _clipOfElements = 0;
+        (_clipOfElements, _clipOfSamples) = (0, 0);
     }
 
     private void Forget()
@@ -256,13 +256,11 @@ internal sealed class CellClipper
     {
         ref readonly var clip = ref _frame!.Clips.UnsafeGetRefAt(item.Clip);
         var corner = new Point32((_firstColumn + column) * TileSize, _row * TileSize);
-        int left = Math.Max(box.Left, clip.Pixels.Left - corner.X), right = Math.Min(box.LastColumn + 1, clip.Pixels.Right - corner.X);
-        int top = Math.Max(box.Top, clip.Pixels.Top - corner.Y), bottom = Math.Min(box.LastRow + 1, clip.Pixels.Bottom - corner.Y);
-        if (left >= right || top >= bottom)
+        if (!TryCut(clip.Pixels, corner, ref box))
         {
             return false;
         }
-        box = new(left, top, right - 1, bottom - 1);
+        int left = box.Left, right = box.LastColumn + 1, top = box.Top, bottom = box.LastRow + 1;
 
         FindElements(item.Clip, column, corner);
         coverage = coverage[..PixelCount];
@@ -328,6 +326,19 @@ internal sealed class CellClipper
         return true;
     }
 
+    // Leaves the pixels of a cell that are also in others.
+    private static bool TryCut(Rect32 pixels, Point32 corner, ref TileBox box)
+    {
+        int left = Math.Max(box.Left, pixels.Left - corner.X), right = Math.Min(box.LastColumn + 1, pixels.Right - corner.X);
+        int top = Math.Max(box.Top, pixels.Top - corner.Y), bottom = Math.Min(box.LastRow + 1, pixels.Bottom - corner.Y);
+        if (left >= right || top >= bottom)
+        {
+            return false;
+        }
+        box = new(left, top, right - 1, bottom - 1);
+        return true;
+    }
+
     // Finds the shapes that cut a cell, and what they show of its pixels.
     private void FindElements(int clip, int column, Point32 corner)
     {
@@ -358,23 +369,28 @@ internal sealed class CellClipper
                 continue;
             }
 
-            ref readonly var tileClip = ref _frame.TileClips.UnsafeGetRefAt(state.Index);
-            var result = _frame.ClipBatch.GetResult(tileClip.Tiles);
-            int tileRow = _row - (result.Origin.Y >> TileShift), tileColumn = _firstColumn + column - (result.Origin.X >> TileShift);
-            var index = FindFirst(result.Tiles, tileRow, tileColumn);
-            if (index == result.Tiles.Length || result.Tiles[index].Row != tileRow || result.Tiles[index].Column != tileColumn)
+            if (!TryGetTile(state, column, out var result, out var index))
             {
                 continue; // It shows the whole cell
             }
             ref readonly var tile = ref result.Tiles[index];
             visible.Clear();
-            CellCoverage.Compute(tile, result.Edges, result.FirstEdge, tileClip.FillRule, visible);
+            CellCoverage.Compute(tile, result.Edges, result.FirstEdge, _frame.TileClips.UnsafeGetRefAt(state.Index).FillRule, visible);
             if (state.IsOut)
             {
                 TileBlendKernels.Invert(visible);
             }
             _elements.Add(new() { Index = state.Index, Tile = index, IsOut = state.IsOut, HasBytes = (tile.Flags & TileFlags.HasCoverage) != 0 });
         }
+    }
+
+    // The tile of a clip that cuts a cell. Of a cell without one, everything or nothing is inside.
+    private bool TryGetTile(in CellClip clip, int column, out TileBatchResult result, out int index)
+    {
+        result = _frame!.ClipBatch.GetResult(_frame.TileClips.UnsafeGetRefAt(clip.Index).Tiles);
+        int tileRow = _row - (result.Origin.Y >> TileShift), tileColumn = _firstColumn + column - (result.Origin.X >> TileShift);
+        index = FindFirst(result.Tiles, tileRow, tileColumn);
+        return index < result.Tiles.Length && result.Tiles[index].Row == tileRow && result.Tiles[index].Column == tileColumn;
     }
 
     // GetCoverage of ShapeColor.glsl, from the box of the pixel on.

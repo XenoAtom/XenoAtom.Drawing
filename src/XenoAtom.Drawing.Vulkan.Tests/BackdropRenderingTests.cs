@@ -96,16 +96,17 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
-    [DataRow(BlendSpace.Linear)]
-    [DataRow(BlendSpace.EncodedSrgb)]
-    public void Colors_AreTheOnesOfALayerWithThisMatrix(BlendSpace space)
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void Colors_AreTheOnesOfALayerWithThisMatrix(PainterKind kind, BlendSpace space)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(6);
         foreach (var matrix in new[] { ColorMatrix.CreateSaturation(0), ColorMatrix.CreateSaturation(1.8f), ColorMatrix.CreateBrightness(0.4f), ColorMatrix.LuminanceToAlpha, default })
         {
-            foreach (var blur in new[] { 0, 6 })
+            foreach (var blur in kind == PainterKind.Cpu ? [0] : new[] { 0, 6 })
             {
                 var content = LayerFilterRenderingTests.CreateContent(random);
                 var expected = DrawIn(recorder =>
@@ -141,7 +142,7 @@ public sealed class BackdropRenderingTests
             {
                 draw(recorder);
             }
-            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = space }));
+            return painter.Draw(recorder, new() { BlendSpace = space });
         }
     }
 

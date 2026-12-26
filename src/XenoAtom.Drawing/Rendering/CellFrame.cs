@@ -22,12 +22,21 @@ internal enum CellItemKind : byte
 
     /// <summary>The image of a small glyph, a <see cref="CellGlyphPlace"/>.</summary>
     Glyph,
+
+    /// <summary>A rectangle of whole pixels that changes what is below it, as a <see cref="XenoAtom.Drawing.Backdrop"/> without a blur.</summary>
+    Backdrop,
+
+    /// <summary>Nothing. The items until the end that belongs to it are drawn into pixels of their own.</summary>
+    LayerStart,
+
+    /// <summary>These pixels, a rectangle of whole ones.</summary>
+    LayerEnd,
 }
 
 /// <summary>Something that a frame draws, in the order of the painter.</summary>
 internal struct CellItem
 {
-    /// <summary>The color, multiplied by its alpha. With a paint, only the opacity, as alpha.</summary>
+    /// <summary>The color, multiplied by its alpha. With a paint, and for a layer, only the opacity, as alpha.</summary>
     public Vector4 Color;
 
     /// <summary>All pixels that it can touch. For tiles, they are not known.</summary>
@@ -39,14 +48,23 @@ internal struct CellItem
     /// <summary>The index of its clip, or 0 if none hides a part of it.</summary>
     public int Clip;
 
-    /// <summary>0 if it has one color. Otherwise, the paint in the <see cref="PaintTable"/> is the one before this.</summary>
+    /// <summary>
+    /// 0 if it has one color. Otherwise, the paint in the <see cref="PaintTable"/> is the one before this, or for a layer and a backdrop, the filter in
+    /// <see cref="CellFrame.Filters"/>.
+    /// </summary>
     public int Paint;
 
     public CellItemKind Kind;
 
+    /// <summary>For a layer, how it is mixed with what is below it. Everything else has <see cref="BlendMode.SourceOver"/>.</summary>
+    public BlendMode BlendMode;
+
     public FillRule FillRule;
 
-    /// <summary>Whether nothing can be seen through a pixel that it covers completely.</summary>
+    /// <summary>
+    /// Whether nothing can be seen through a pixel that it covers completely. For a layer, whether this is so where something opaque in it covers
+    /// the pixel.
+    /// </summary>
     public bool IsOpaque;
 
     /// <summary>Whether its coverage gets the weight of a text.</summary>
@@ -54,6 +72,12 @@ internal struct CellItem
 
     /// <summary>Whether it is left out in cells that its clip does not cut. There, another item draws the same.</summary>
     public bool IsOnlyCut;
+
+    /// <summary>For the start and the end of a layer, whether its pixels have samples.</summary>
+    public bool IsSeamless;
+
+    /// <summary>For a layer, whether it gets the pattern against bands.</summary>
+    public bool HasPattern;
 }
 
 /// <summary>What an item has in a row of cells.</summary>
@@ -64,6 +88,7 @@ internal struct CellRowItem
     /// <summary>The next one below it in the same row, or -1.</summary>
     public int Next;
 
+    /// <summary>For the end of a layer, the index of its start in the same row.</summary>
     public int FirstTile;
     public int TileCount;
     public int FirstSpan;
@@ -72,8 +97,11 @@ internal struct CellRowItem
 
 /// <summary>How much memory a frame can take. An area that needs more is divided, and drawn in parts.</summary>
 /// <param name="Items">
-/// How many things that are drawn, without the ones below an opaque rectangle over the whole area, and how many clips. There can be four times as
-/// many paints, because an image in nine parts has ten.
+/// How many things that are drawn, without the ones below an opaque rectangle over the whole area. There can be four times as many paints, because
+/// an image in nine parts has ten.
+/// </param>
+/// <param name="Clips">
+/// How many clips, where each layer is one too. Every part of a frame has all of them, so what is in more is left out, and the area is not divided.
 /// </param>
 /// <param name="Edges">How many edges in tiles, and as many again in the tiles of clips.</param>
 /// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
@@ -83,10 +111,10 @@ internal struct CellRowItem
 /// How often the area of a picture is divided. A small picture can draw others so often that each part needs too much, down to a single cell, and
 /// every division goes through all commands again.
 /// </param>
-internal readonly record struct CellLimits(int Items, int Edges, int RowItems, int Entries, int GlyphBytes, int Divisions)
+internal readonly record struct CellLimits(int Items, int Clips, int Edges, int RowItems, int Entries, int GlyphBytes, int Divisions)
 {
     /// <summary>Each amount of memory is about 200 MB, without the bitmaps. The glyphs have 64 MB.</summary>
-    public static CellLimits Default => new(1 << 20, 1 << 25, 1 << 23, 1 << 24, 1 << 26, 64);
+    public static CellLimits Default => new(1 << 20, 1 << 20, 1 << 25, 1 << 23, 1 << 24, 1 << 26, 64);
 }
 
 /// <summary>Turns the commands of a picture into what each row of cells of a <see cref="BitmapRenderer"/> draws.</summary>
@@ -149,7 +177,7 @@ internal sealed partial class CellFrame
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => Items.Count >= _limits.Items || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
+    public bool IsFull => _isLeftOut || Items.Count >= _limits.Items || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
 
     /// <summary>Gets the paints that are not one color.</summary>
     public PaintTable Paints => _paints;
@@ -196,6 +224,10 @@ internal sealed partial class CellFrame
 
         // The shaders get the weight as a byte.
         (TextWeight, _textLook) = (isEncoded ? 0 : (float)Math.Round(text.Weight * byte.MaxValue) / byte.MaxValue, text.Look);
+        if ((content.Effects & PictureEffects.Blends) != 0)
+        {
+            _textLook = _textLook with { Order = SubpixelOrder.None }; // What a mode sees has one alpha
+        }
         _keepsGlyphs = true;
         AddAll(content, matrix, view, visible);
         if (Glyphs.IsFull)
@@ -223,6 +255,7 @@ internal sealed partial class CellFrame
     {
         Clear();
         (_view, _viewRect, _commandsLeft, _isInPainting) = (view, view, MaxCommands, false);
+        (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, false, false, 0, 0, false);
         (FirstColumn, FirstRow) = (view.Left >> TileShift, view.Top >> TileShift);
         ColumnCount = GetCellCount(view.Left, view.Right);
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
@@ -254,6 +287,7 @@ internal sealed partial class CellFrame
         Shapes.Clear();
         Rects.Clear();
         GlyphPlaces.Clear();
+        Filters.Clear();
         _batch.Clear();
         _images.Clear();
         if (Glyphs.IsFull || !_keepsGlyphs)
@@ -266,7 +300,8 @@ internal sealed partial class CellFrame
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
-        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || !TryAddClips(content, matrix, outerClip, out var firstClip))
         {
             return;
         }
@@ -309,9 +344,17 @@ internal sealed partial class CellFrame
             {
                 AddGlyphs((GlyphRun)content.Objects[command.Shape], content, command, transform, clip);
             }
+            else if (command.Kind == PictureCommandKind.Layer)
+            {
+                AddLayer(content, command, transform, clip);
+            }
+            else if (command.Kind == PictureCommandKind.Backdrop)
+            {
+                AddBackdrop(content, command, transform, clip);
+            }
             else
             {
-                throw new NotImplementedException();
+                AddShadow(content, command, transform, clip);
             }
         }
         _clipIndices.UnsafeSetCount(firstClip);
@@ -340,7 +383,8 @@ internal sealed partial class CellFrame
                 : ShapeFormula.TryCreate(rect, content.GetStroke(command.Stroke), transform, out formula);
         }
 
-        if (isFormula)
+        // The same curve in a path is several lines, and a formula would leave a seam beside these.
+        if (isFormula && !(_isSeamless && formula.HasCurves))
         {
             AddFormula(formula, content, command, transform, clip);
         }
@@ -388,24 +432,17 @@ internal sealed partial class CellFrame
         return pixels.IntersectsWith(_view) ? pixels : Rect32.Empty;
     }
 
-    // A rectangle whose sides are horizontal and vertical, of any size. A side that is outside of the view can be anywhere, so let it be at the
-    // end of the view: then the cells there are covered completely.
+    // A rectangle whose sides are horizontal and vertical, of any size.
     private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
-        if (state.Shape == 0)
-        {
-            // What can be seen of it is a rectangle too.
-            rect = RectF64.Intersect(rect, state.Rect);
-            clip = Everything;
-        }
+        rect = LeaveClipWithoutShape(rect, ref clip);
         if (RectF64.Intersect(rect, _viewRect).IsEmpty)
         {
             return;
         }
-        if (clip == Everything && rect.Contains(_viewRect) && content.IsOpaque(command) && !_isInPainting)
+        if (clip == Everything && rect.Contains(_viewRect) && content.IsOpaque(command) && _layerCount == 0 && !_isInPainting)
         {
-            // Nobody sees what is below it.
+            // Nobody sees what is below it. In a layer, the rest of the layer stays, so only the painter leaves it out.
             ClearItems();
         }
         else if (IsFull)
@@ -417,19 +454,37 @@ internal sealed partial class CellFrame
         {
             return;
         }
-        rect = new(rect.Left <= _viewRect.Left ? _viewRect.Left : rect.Left, rect.Top <= _viewRect.Top ? _viewRect.Top : rect.Top,
-            rect.Right >= _viewRect.Right ? _view.Right + TileSize : rect.Right, rect.Bottom >= _viewRect.Bottom ? _view.Bottom + TileSize : rect.Bottom);
-        Rects.Add(rect);
-        AddItem(content, command, CellItemKind.Rect, Rects.Count - 1, pixels, transform, clip);
+        AddItem(content, command, CellItemKind.Rect, AddRect(rect), pixels, transform, clip);
+    }
+
+    // Cuts a rectangle by its clip if this is a rectangle too. Then it needs no clip any more.
+    private RectF64 LeaveClipWithoutShape(RectF64 rect, ref int clip)
+    {
+        ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
+        if (state.Shape != 0)
+        {
+            return rect;
+        }
+        clip = Everything;
+        return RectF64.Intersect(rect, state.Rect);
+    }
+
+    // A side that is outside of the view can be anywhere, so let it be at the end of the view: then the cells there are covered completely.
+    private int AddRect(RectF64 rect)
+    {
+        Rects.Add(new(rect.Left <= _viewRect.Left ? _viewRect.Left : rect.Left, rect.Top <= _viewRect.Top ? _viewRect.Top : rect.Top,
+            rect.Right >= _viewRect.Right ? _view.Right + TileSize : rect.Right, rect.Bottom >= _viewRect.Bottom ? _view.Bottom + TileSize : rect.Bottom));
+        return Rects.Count - 1;
     }
 
     private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        clip = LeaveClipOfSameShape(formula.Shape, clip);
+        var shape = _isSeamless ? CellSamples.GetLarger(formula.Shape) : formula.Shape;
+        clip = LeaveClipOfSameShape(shape, clip);
         var pixels = Rect32.Intersect(CellShape.GetPixels(formula), Clips[clip].Pixels);
         if (pixels.IntersectsWith(_view))
         {
-            Shapes.Add(new(formula.Shape));
+            Shapes.Add(new(shape));
             AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels, transform, clip);
         }
     }
@@ -500,13 +555,28 @@ internal sealed partial class CellFrame
     // Puts each item on top of the rows that it touches.
     private bool TryAddRows(bool isLimited)
     {
+        _openLayers.Clear();
         for (var i = 0; i < Items.Count; i++)
         {
             ref readonly var item = ref Items.UnsafeGetRefAt(i);
             int row = (item.Pixels.Top >> TileShift) - FirstRow, end = ((item.Pixels.Bottom + TileSize - 1) >> TileShift) - FirstRow;
+            if (item.Kind == CellItemKind.LayerEnd)
+            {
+                AddEndToRows(i, item.BlendMode.ReachesOut(), row, end);
+                continue;
+            }
             if (RowItems.Count > _limits.RowItems - (end - row))
             {
+                if (isLimited)
+                {
+                    EndLayersInRows(i);
+                }
                 return isLimited;
+            }
+            if (item.Kind == CellItemKind.LayerStart)
+            {
+                AddStartToRows(i, row, end);
+                continue;
             }
             if (item.Kind != CellItemKind.Tiles)
             {

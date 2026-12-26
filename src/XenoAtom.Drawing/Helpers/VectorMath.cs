@@ -30,19 +30,57 @@ internal static class VectorMath
         var series = square * 0.41219858f + Vector128.Create(0.57707802f);
         series = series * square + Vector128.Create(0.96179669f);
         series = series * square + Vector128.Create(2.8853901f);
-        var logarithm = (exponent + series * part) * power;
+        return GetPowerOf2((exponent + series * part) * power);
+    }
 
+    /// <summary>Raises e to a power.</summary>
+    /// <param name="power">The powers. A result is never larger than 2^127 or smaller than 2^-126.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> Exp(Vector128<float> power) => GetPowerOf2(power * 1.44269504f);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> GetPowerOf2(Vector128<float> power)
+    {
         // 2^whole goes into the exponent, and 2^rest is a series, with a rest from -1/2 to 1/2.
-        logarithm = Vector128.MinNative(Vector128.MaxNative(logarithm, Vector128.Create(-126f)), Vector128.Create(127f));
-        var whole = Vector128.Round(logarithm);
-        var rest = logarithm - whole;
-        series = rest * 0.00015403530f + Vector128.Create(0.0013333558f);
+        power = Vector128.MinNative(Vector128.MaxNative(power, Vector128.Create(-126f)), Vector128.Create(127f));
+        var whole = Vector128.Round(power);
+        var rest = power - whole;
+        var series = rest * 0.00015403530f + Vector128.Create(0.0013333558f);
         series = series * rest + Vector128.Create(0.0096181291f);
         series = series * rest + Vector128.Create(0.055504109f);
         series = series * rest + Vector128.Create(0.24022651f);
         series = series * rest + Vector128.Create(0.69314718f);
         series = series * rest + Vector128<float>.One;
         return (series.AsInt32() + (Vector128.ConvertToInt32Native(whole) << 23)).AsSingle();
+    }
+
+    /// <summary>Gets the sine of angles.</summary>
+    /// <param name="angle">The angles, from -pi/2 to pi/2.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> Sin(Vector128<float> angle)
+    {
+        var square = angle * angle;
+        var series = square * -2.3889859e-8f + Vector128.Create(2.7525562e-6f);
+        series = series * square - Vector128.Create(0.00019840874f);
+        series = series * square + Vector128.Create(0.0083333310f);
+        series = series * square - Vector128.Create(0.16666667f);
+        return series * square * angle + angle;
+    }
+
+    /// <summary>Gets the angles that have a sine.</summary>
+    /// <param name="sine">The sines, from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> Asin(Vector128<float> sine)
+    {
+        // Abramowitz and Stegun, 4.4.46
+        var series = sine * -0.0012624911f + Vector128.Create(0.0066700901f);
+        series = series * sine - Vector128.Create(0.0170881256f);
+        series = series * sine + Vector128.Create(0.0308918810f);
+        series = series * sine - Vector128.Create(0.0501743046f);
+        series = series * sine + Vector128.Create(0.0889789874f);
+        series = series * sine - Vector128.Create(0.2145988016f);
+        series = series * sine + Vector128.Create(1.5707963050f);
+        return Vector128.Create(MathF.PI / 2) - Vector128.Sqrt(Vector128<float>.One - sine) * series;
     }
 
     /// <summary>Gets the numbers of sRGB for linear light, as <c>Encode</c> in <c>Srgb.glsl</c>.</summary>

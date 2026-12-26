@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -16,11 +17,12 @@ public sealed class LayerRenderingTests
     private static readonly GradientStop[] s_stops = [new(0, Colors.Red), new(0.4, Colors.Lime.WithAlpha(0.5f)), new(1, Colors.Blue)];
 
     [TestMethod]
-    public void OverlappingShapes_FadeAsOne()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void OverlappingShapes_FadeAsOne(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var pixels = Draw(target, renderer, recorder =>
+        using var painter = new TestPainter(kind, Width, Height);
+        var pixels = painter.Draw(recorder =>
         {
             using var layer = recorder.Layer(0.5f);
             recorder.FillRect(new(10, 10, 60, 60), Color.FromLinear(1, 0, 0));
@@ -143,13 +145,13 @@ public sealed class LayerRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AnyContent_IsTheSameInALayer(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnyContent_IsTheSameInALayer(PainterKind kind)
     {
         // An opacity of almost 1 changes nothing that a target of 16 bits could show. The layer has another place in its page than on the target.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var content = CreateContent();
         foreach (var matrix in new[] { Matrix3x2F64.Identity, Matrix3x2F64.CreateScale(0.8) * Matrix3x2F64.CreateTranslation(20.3, -5.6), Matrix3x2F64.CreateRotation(0.4, new(80, 60)) })
         {
@@ -157,11 +159,11 @@ public sealed class LayerRenderingTests
             Vector4[] expected = null!;
             for (var i = 0; i < 3; i++)
             {
-                expected = Draw(target, renderer, recorder => recorder.Draw(content, matrix));
+                expected = painter.Draw(recorder => recorder.Draw(content, matrix));
             }
             foreach (var clip in new[] { s_everything, new RectF64(33, 21, 140, 97), new RectF64(-10, 50, 70, 200) })
             {
-                var actual = Draw(target, renderer, recorder =>
+                var actual = painter.Draw(recorder =>
                 {
                     // These are beside the layer in its page, and hidden on the target.
                     AddSmallLayers(recorder);
@@ -170,7 +172,10 @@ public sealed class LayerRenderingTests
                     using var layer = recorder.Layer(MathF.BitDecrement(1));
                     recorder.Draw(content, matrix);
                 });
-                Assert.IsGreaterThan(1, renderer.Layers.Passes.Length);
+                if (painter.Renderer is { } renderer)
+                {
+                    Assert.IsGreaterThan(1, renderer.Layers.Passes.Length);
+                }
                 for (var i = 0; i < actual.Length; i++)
                 {
                     var isVisible = clip.Contains(new PointF64(i % Width + 0.5, i / Width + 0.5));
@@ -182,11 +187,12 @@ public sealed class LayerRenderingTests
     }
 
     [TestMethod]
-    public void ALayerWithOneShape_LooksTheSameAsItsPage()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ALayerWithOneShape_LooksTheSameAsItsPage(PainterKind kind)
     {
         // A second shape that nobody sees keeps the layer.
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var gradient = new LinearGradient(new(0, 0), new(Width, 0), s_stops);
         var image = CreateImage();
         foreach (var draw in (ReadOnlySpan<Action<PictureRecorder>>)[
@@ -196,20 +202,28 @@ public sealed class LayerRenderingTests
             recorder => recorder.DrawImage(image, new RectF64(10.5, 10, 100, 100)),
         ])
         {
-            var simple = Draw(target, renderer, recorder =>
+            var simple = painter.Draw(recorder =>
             {
                 using var layer = recorder.Layer(0.4f);
                 draw(recorder);
             });
-            Assert.IsFalse(renderer.Layers.HasLayers);
-            var complete = Draw(target, renderer, recorder =>
+            CheckLayers(false);
+            var complete = painter.Draw(recorder =>
             {
                 using var layer = recorder.Layer(0.4f);
                 draw(recorder);
                 recorder.FillRect(new(Width - 2, Height - 2, Width, Height), Colors.Black.WithAlpha(1e-6f));
             });
-            Assert.IsTrue(renderer.Layers.HasLayers);
+            CheckLayers(true);
             Compare(simple, complete, 0.6 / 255);
+        }
+
+        void CheckLayers(bool hasLayers)
+        {
+            if (painter.Renderer is { } renderer)
+            {
+                Assert.AreEqual(hasLayers, renderer.Layers.HasLayers);
+            }
         }
     }
 
@@ -237,9 +251,10 @@ public sealed class LayerRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
-    public void GradientsInLayers_HaveTheirPatternOnce(PixelFormat format)
+    [DataRow(PainterKind.GpuWithDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(PainterKind.GpuWithDepth, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PainterKind.Cpu, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void GradientsInLayers_HaveTheirPatternOnce(PainterKind kind, PixelFormat format)
     {
         // The layer hides the one below, so the target gets the slow gradient itself. A mean over 8 x 8 pixels is closer to it than one step.
         using var target = new GpuTarget(Width, Height, hasDepth: true, format);
@@ -256,7 +271,10 @@ public sealed class LayerRenderingTests
             recorder.FillRect(s_view, Colors.Red);
             recorder.FillRect(s_view, gradient);
         });
-        Assert.HasCount(3, renderer.Layers.Passes.ToArray());
+        if (kind != PainterKind.Cpu)
+        {
+            Assert.HasCount(3, renderer.Layers.Passes.ToArray());
+        }
         for (var block = 0; block < Width / 8; block++)
         {
             var sum = 0;
@@ -285,18 +303,23 @@ public sealed class LayerRenderingTests
         {
             var recorder = new PictureRecorder();
             draw(recorder);
+            if (kind == PainterKind.Cpu)
+            {
+                return [.. MemoryMarshal.Cast<byte, ColorRgba8>(recorder.Finish().ToBitmap(Width, Height, options).Pixels).ToArray().Select(static pixel => pixel.R)];
+            }
             return Array.ConvertAll(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)), pixel => (byte)pixel);
         }
     }
 
     [TestMethod]
-    public void TextInALayer_HasNoSubpixels()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TextInALayer_HasNoSubpixels(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var glyphs = CreateGlyphs();
         var options = new RenderOptions { SubpixelOrder = SubpixelOrder.Rgb };
-        Assert.AreEqual((GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) != 0, HasColors(1), "Without a layer");
+        Assert.AreEqual(kind == PainterKind.Cpu || (GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) != 0, HasColors(1), "Without a layer");
         Assert.IsFalse(HasColors(MathF.BitDecrement(1)), "In a layer");
 
         bool HasColors(float opacity)
@@ -308,7 +331,7 @@ public sealed class LayerRenderingTests
                 recorder.FillRect(s_view, Colors.White);
                 recorder.DrawGlyphs(glyphs, Colors.Black);
             }
-            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options)).Any(pixel => Math.Abs(pixel.X - pixel.Z) > 0.01);
+            return painter.Draw(recorder, options).Any(pixel => Math.Abs(pixel.X - pixel.Z) > 0.01);
         }
     }
 
@@ -483,10 +506,11 @@ public sealed class LayerRenderingTests
     }
 
     [TestMethod]
-    public void LayersWithoutPixels_KeepTheTarget()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void LayersWithoutPixels_KeepTheTarget(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         using (recorder.Clip(new RectF64(0, 0, 20, 20)))
         using (recorder.Layer(0.5f))
@@ -495,9 +519,9 @@ public sealed class LayerRenderingTests
             recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(200, 0), new(200, 100)).Build(), Colors.Red, Matrix3x2F64.CreateTranslation(-30, -70));
             recorder.Fill(new PathBuilder().AddPolygon(new(0, 0), new(200, 0), new(200, 100)).Build(), Colors.Red, Matrix3x2F64.CreateTranslation(-31, -72));
         }
-        var background = new RgbaFloat(0.1f, 0.2f, 0.3f, 1);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), background);
-        Compare([.. Enumerable.Repeat(new Vector4(0.1f, 0.2f, 0.3f, 1), pixels.Length)], pixels, 1e-6);
+        var ground = new Vector4(0.1f, 0.2f, 0.3f, 1);
+        var pixels = painter.Draw(recorder, default, ground);
+        Compare([.. Enumerable.Repeat(ground, pixels.Length)], pixels, 1e-6 + painter.Error);
     }
 
     private static void AddSmallLayers(PictureRecorder recorder)

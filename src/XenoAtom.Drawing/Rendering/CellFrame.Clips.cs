@@ -160,8 +160,12 @@ internal sealed partial class CellFrame
                 var rect = transform.TransformBounds(shape.Rect);
                 return AddClip(rect, ShapeFormula.RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
             }
-            if (ShapeFormula.TryCreate(shape, transform, out var formula))
+            if (ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
             {
+                if (_isSeamless)
+                {
+                    formula.Shape = CellSamples.GetLarger(formula.Shape);
+                }
                 return AddClip(formula.Bounds, ShapeFormula.RoundIn(formula.Inner), ref formula.Shape, parent);
             }
         }
@@ -236,7 +240,7 @@ internal sealed partial class CellFrame
     private int AddClip(CellClip clip)
     {
         // Each part of a frame has all clips, so dividing it does not help. The same ones hide everything in each part.
-        if (Clips.Count >= _limits.Items)
+        if (Clips.Count >= _limits.Clips)
         {
             return Nothing;
         }
