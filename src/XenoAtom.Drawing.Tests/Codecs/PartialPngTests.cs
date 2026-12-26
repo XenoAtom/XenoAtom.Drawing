@@ -7,6 +7,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using XenoAtom.Drawing.Codecs;
 using XenoAtom.Drawing.Codecs.Png;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
@@ -364,6 +365,43 @@ public sealed class PartialPngTests
         Assert.IsTrue(bitmap.Pixels[..(area.Height * bitmap.Stride)].SequenceEqual(target.ToBitmap().Pixels[..(area.Height * bitmap.Stride)]));
 
         static void AssertRefused(byte[] data) => Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data)).Error);
+    }
+
+    [TestMethod]
+    public void AChunkWithAWrongLength_LosesNoRowBeforeIt()
+    {
+        // Each byte of the file gives many rows, so what one call decompresses ends at any place.
+        var bitmap = Bitmap.Create(new(100, 1000), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255));
+        var file = bitmap.Encode(new PngEncodeOptions());
+        var start = file.AsSpan().IndexOf("IDAT"u8);
+        var length = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(start - 4));
+        var rowCounts = new HashSet<int>();
+        for (var split = 1; split < length; split++)
+        {
+            // The first bytes in a chunk of their own, and then one with a length that no chunk can have
+            byte[] first = [.. file.AsSpan(0, start - 4), .. ToBytes((uint)split), .. file.AsSpan(start, 4 + split), .. ToBytes(Crc32.Compute(file.AsSpan(start, 4 + split)))];
+            byte[] rest = [.. ToBytes(0x80000000), .. file.AsSpan(start, 4), .. file.AsSpan(start + 4 + split)];
+
+            using var decoder = BitmapCodecs.Png.CreateDecoder(s_incomplete);
+            decoder.Update(first, isComplete: false);
+            var target = decoder.CreateTarget();
+            decoder.Decode(0, target);
+            decoder.Update(rest, isComplete: true);
+            var expected = decoder.Decode(0, target);
+
+            using var other = BitmapCodecs.Png.CreateDecoder(s_incomplete);
+            other.Update([.. first, .. rest], isComplete: true);
+            Assert.AreEqual(expected.Available, other.Decode(0, other.CreateTarget()).Available, $"{split} of {length} bytes");
+            rowCounts.Add(expected.Available.Height);
+        }
+        Assert.IsGreaterThan(100, rowCounts.Count);
+
+        static byte[] ToBytes(uint value)
+        {
+            var bytes = new byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
+            return bytes;
+        }
     }
 
     [TestMethod]
