@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests;
@@ -66,6 +67,52 @@ public sealed class SharedWorkTests
             }
         }
         Assert.AreEqual(0, least);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void HelpersThatHaveNotStarted_DoNotKeepTheWork(bool isBad)
+    {
+        // All threads of the pool wait, and there is more work for them before the helpers. So the helpers stay in the queue until the end of the test.
+        using var end = new ManualResetEvent(false);
+        ThreadPool.GetMinThreads(out var count, out _);
+        count = 4 * Math.Max(count, ThreadPool.ThreadCount) + 100;
+        using var blocked = new CountdownEvent(count);
+        for (var i = 0; i < count; i++)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(_ =>
+            {
+                end.WaitOne();
+                blocked.Signal();
+            }, null);
+        }
+        try
+        {
+            var work = RunAndDrop(isBad);
+            GC.Collect();
+            Assert.IsFalse(work.IsAlive);
+        }
+        finally
+        {
+            end.Set();
+            blocked.Wait();
+        }
+
+        // Nothing here has the work after this returns, also if the JIT has not optimized the code.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference RunAndDrop(bool isBad)
+        {
+            var work = new Counter();
+            work.Run(90, 5);
+            if (isBad)
+            {
+                work.BadChunk = 20;
+                Assert.ThrowsExactly<InvalidOperationException>(() => work.Run(90, 5));
+            }
+            Assert.AreEqual(0, work.LastWorker, "A helper has started");
+            return new(work);
+        }
     }
 
     // Each thread waits in its chunk until all others have one too. So every helper takes part, and does the same number of chunks.

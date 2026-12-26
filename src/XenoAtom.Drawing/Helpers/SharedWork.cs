@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Helpers;
 /// <summary>Work in chunks that several threads do together: the one that asks for it, and some of the thread pool.</summary>
 /// <remarks>
 /// The thread that asks works too, so a busy thread pool makes it slower, but does not stop it. No thread stays alive for this, and once there are enough
-/// helpers, nothing is allocated. One thread at a time can ask.
+/// helpers, nothing is allocated. One thread at a time can ask. A helper that the pool has not started when all is done does not keep the work in memory.
 /// </remarks>
 /// <param name="maxHelpers">How many threads can help the one that asks.</param>
 /// <param name="costPerHelper">How much work there must be for each of them.</param>
@@ -63,7 +63,7 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         Volatile.Write(ref _waitingChunks, chunkCount);
         for (var i = 0; i < helperCount; i++)
         {
-            _helpers[i].Start();
+            _helpers[i].Start(this);
         }
         TakeChunks(worker: 0);
 
@@ -72,6 +72,12 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         while (Volatile.Read(ref _finishedChunks) < chunkCount)
         {
             wait.SpinOnce(sleep1Threshold: -1);
+        }
+
+        // All chunks are done, also if one has failed. This waits for no helper: one that starts now finds no work, or no chunk.
+        for (var i = 0; i < helperCount; i++)
+        {
+            _helpers[i].Forget();
         }
         if (_exception is { } exception)
         {
@@ -86,7 +92,7 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         _helpers.CopyTo(helpers);
         for (var i = _helpers.Length; i < count; i++)
         {
-            helpers[i] = new(this, i + 1);
+            helpers[i] = new(i + 1);
         }
         _helpers = helpers;
     }
@@ -108,22 +114,30 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         }
     }
 
-    private sealed class Helper(SharedWork work, int worker) : IThreadPoolWorkItem
+    private sealed class Helper(int worker) : IThreadPoolWorkItem
     {
+        // Null when all is done: a busy thread pool can have this helper for a long time, and the work has large lists. This does not decide who takes part.
+        // Only the decrement in TakeChunks does: a helper that still sees the work after the end gets no chunk, and changes nothing.
+        private SharedWork? _work;
         private int _isStarted;
 
         /// <summary>Asks the thread pool to work, unless it is still going to do so from the last time.</summary>
-        public void Start()
+        /// <param name="work">What to do.</param>
+        public void Start(SharedWork work)
         {
+            Volatile.Write(ref _work, work);
             if (Interlocked.Exchange(ref _isStarted, 1) == 0)
             {
                 ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
             }
         }
 
+        /// <summary>There is nothing to do any more.</summary>
+        public void Forget() => Volatile.Write(ref _work, null);
+
         void IThreadPoolWorkItem.Execute()
         {
-            work.TakeChunks(worker);
+            Volatile.Read(ref _work)?.TakeChunks(worker);
             Volatile.Write(ref _isStarted, 0);
         }
     }
