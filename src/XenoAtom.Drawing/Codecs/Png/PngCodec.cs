@@ -33,9 +33,13 @@ internal sealed class PngCodec : IBitmapCodec
     {
         Codec = Instance,
         StoredSize = header.Size,
-        Orientation = header.Orientation,
+        Orientation = header.Exif.Orientation,
+        Density = header.Exif.GetDensity(header.Density),
+        NaturalSize = header.Exif.GetNaturalSize(header.Size),
         BitsPerColor = header.ColorType == PngColorType.Palette ? 8 : header.BitDepth,
-        HasAlpha = header.HasAlpha,
+
+        // The frames of an animation can leave pixels of the image empty.
+        HasAlpha = header.HasAlpha || header.PlayCount is not null,
         Profile = header.Profile,
         IsGray = header.ColorType is PngColorType.Gray or PngColorType.GrayAlpha,
     };

@@ -76,11 +76,11 @@ public abstract class Surroundings
 
     protected abstract byte[] DecodePixels(ReadOnlySpan<byte> data, CancellationToken cancellationToken);
 
-    protected sealed class MyWebPCodec : IBitmapCodec
+    protected sealed class MyTiffCodec : IBitmapCodec
     {
-        public string Name => "WebP";
+        public string Name => "TIFF";
 
-        public IReadOnlyList<string> FileExtensions => [".webp"];
+        public IReadOnlyList<string> FileExtensions => [".tiff", ".tif"];
 
         public bool CanDecode(ReadOnlySpan<byte> header) => false;
 

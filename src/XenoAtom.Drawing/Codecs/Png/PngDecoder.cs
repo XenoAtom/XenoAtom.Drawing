@@ -13,7 +13,7 @@ internal static class PngDecoder
     public static Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
     {
         var header = PngHeader.Read(data);
-        CheckLimits(header, options);
+        CheckLimits(header, options, isAnimated: false);
 
         // Refuse a file that promises more pixels than its bytes can give, before memory is allocated for them.
         if (!options.AllowIncomplete)
@@ -28,15 +28,18 @@ internal static class PngDecoder
         }
 
         using var source = CreateSource(header, options);
-        return source.ReadBitmap(data, options.IgnoreOrientation ? BitmapOrientation.Normal : header.Orientation, options.Format, cancellationToken);
+        return source.ReadBitmap(data, options.IgnoreOrientation ? BitmapOrientation.Normal : header.Exif.Orientation, options.Format, cancellationToken);
     }
 
     /// <summary>Refuses an image that is too large for the options.</summary>
+    /// <param name="header">The header of the file.</param>
+    /// <param name="options">The limits.</param>
+    /// <param name="isAnimated">Whether its frames are decoded, which needs more memory.</param>
     /// <exception cref="BitmapDecodeException">The image is over a limit.</exception>
-    public static void CheckLimits(PngHeader header, BitmapDecodeOptions options)
+    public static void CheckLimits(PngHeader header, BitmapDecodeOptions options, bool isAnimated)
     {
         var interlacedLength = header.IsInterlaced ? PngInterlacedSource.GetMemory(header) : 0;
-        options.CheckImage(header.Size, header.Size, interlacedLength);
+        options.CheckImage(header.Size, header.Size, interlacedLength + (isAnimated ? Animation.GetMemory(header.Size) : 0));
         if (interlacedLength > Array.MaxLength)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, "An interlaced PNG file cannot be so large.");
@@ -45,10 +48,10 @@ internal static class PngDecoder
 
     /// <summary>Creates the source of the rows, which begins at the first one.</summary>
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
-    public static RowSource CreateSource(PngHeader header, BitmapDecodeOptions options)
+    public static PngSource CreateSource(PngHeader header, BitmapDecodeOptions options)
     {
         var profile = options.GetProfile(header.Profile, PngSamples.GetLayout(header).IsGray);
-        return header.IsInterlaced ? new PngInterlacedSource(header, profile, options.AllowIncomplete) : new PngRowSource(header, profile, options.AllowIncomplete);
+        return PngSource.Create(header, profile, options.AllowIncomplete);
     }
 
     // The number of bytes of all rows with the names of their filters.

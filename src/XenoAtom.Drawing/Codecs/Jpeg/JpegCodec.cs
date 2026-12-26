@@ -35,7 +35,9 @@ internal sealed class JpegCodec : IBitmapCodec
     {
         Codec = Instance,
         StoredSize = reader.Size,
-        Orientation = reader.Orientation,
+        Orientation = reader.Exif.Orientation,
+        Density = reader.Exif.GetDensity(reader.Density),
+        NaturalSize = reader.Exif.GetNaturalSize(reader.Size),
         IsGray = reader.Colors == JpegColors.Gray,
         Profile = reader.GetProfile(data),
     };

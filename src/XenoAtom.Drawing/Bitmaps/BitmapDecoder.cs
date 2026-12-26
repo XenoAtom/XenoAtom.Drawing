@@ -79,7 +79,10 @@ public abstract class BitmapDecoder : IDisposable
     public abstract Size32 DecodedSize { get; }
 
     /// <summary>Gets the number of frames that are known so far. The last one can still be incomplete.</summary>
-    /// <value>It is 0 as long as <see cref="Info"/> is <c>null</c>, and then at least 1.</value>
+    /// <value>
+    /// It is 0 as long as <see cref="Info"/> is <c>null</c>. In an animated PNG, it can stay 0 for some time after that: its file can begin with an image
+    /// for programs that know no animations, which is not a frame.
+    /// </value>
     public abstract int FrameCount { get; }
 
     /// <summary>Gets how often an animation is played, where 0 means for ever.</summary>

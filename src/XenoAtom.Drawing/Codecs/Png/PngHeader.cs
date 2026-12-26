@@ -14,12 +14,17 @@ namespace XenoAtom.Drawing.Codecs.Png;
 /// <summary>Everything in a PNG file that comes before the pixels, checked.</summary>
 internal sealed class PngHeader
 {
+    public const uint IDAT = 0x49444154;
+    public const uint IEND = 0x49454E44;
+    public const uint fcTL = 0x6663544C;
+    public const uint fdAT = 0x66644154;
+
     private const uint IHDR = 0x49484452;
     private const uint PLTE = 0x504C5445;
-    private const uint IDAT = 0x49444154;
-    private const uint IEND = 0x49454E44;
+    private const uint acTL = 0x6163544C;
     private const uint tRNS = 0x74524E53;
     private const uint eXIf = 0x65584966;
+    private const uint pHYs = 0x70485973;
     private const uint cICP = 0x63494350;
     private const uint iCCP = 0x69434350;
     private const uint sRGB = 0x73524742;
@@ -59,7 +64,10 @@ internal sealed class PngHeader
     /// <summary>Gets whether a pixel can be transparent.</summary>
     public bool HasAlpha { get; private set; }
 
-    public BitmapOrientation Orientation { get; private set; } = BitmapOrientation.Normal;
+    public ExifData Exif { get; private set; } = ExifData.None;
+
+    /// <summary>Gets the pixels per inch, if a chunk of the format has them.</summary>
+    public SizeF64? Density { get; private set; }
 
     /// <summary>
     /// Gets what the colors mean. Several chunks can tell it. The one that wins is the first one here that can be converted: cICP, iCCP, sRGB,
@@ -76,6 +84,15 @@ internal sealed class PngHeader
 
     /// <summary>Gets the position of the first chunk with pixels.</summary>
     public int DataStart { get; private set; }
+
+    /// <summary>Gets how often the frames are played, where 0 means for ever. It is <c>null</c> if the file does not promise any.</summary>
+    public int? PlayCount { get; private set; }
+
+    /// <summary>
+    /// Gets the position of the chunk which says that the image of the file is also the first frame. It is 0 if there is none: programs that know no
+    /// animations show this image, and all others the frames after it.
+    /// </summary>
+    public int FrameStart { get; private set; }
 
     /// <summary>Gets the number of samples of a pixel in the file.</summary>
     public int Channels => ColorType switch
@@ -189,19 +206,15 @@ internal sealed class PngHeader
         return false;
     }
 
-    /// <summary>Gets the length of the chunk with pixels at a position.</summary>
-    /// <param name="data">The file, or its start.</param>
-    /// <param name="position">The position. The first 8 bytes of the chunk have arrived.</param>
-    /// <returns>-1 if it is another chunk.</returns>
+    /// <summary>Gets the type of a chunk whose first 8 bytes have arrived.</summary>
+    public static uint GetType(ReadOnlySpan<byte> data, int position) => BinaryPrimitives.ReadUInt32BigEndian(data[(position + 4)..]);
+
+    /// <summary>Gets the length of the content of a chunk whose first 8 bytes have arrived.</summary>
     /// <exception cref="BitmapDecodeException">No chunk can have its length.</exception>
-    public static int GetPixelsLength(ReadOnlySpan<byte> data, int position)
+    public static int GetLength(ReadOnlySpan<byte> data, int position)
     {
-        if (BinaryPrimitives.ReadUInt32BigEndian(data[(position + 4)..]) != IDAT)
-        {
-            return -1;
-        }
         var length = BinaryPrimitives.ReadInt32BigEndian(data[position..]);
-        return length >= 0 ? length : throw TooLong(IDAT);
+        return length >= 0 ? length : throw TooLong(GetType(data, position));
     }
 
     /// <summary>Compares the checksum of a chunk that has arrived completely.</summary>
@@ -254,8 +267,19 @@ internal sealed class PngHeader
             case tRNS:
                 ReadTransparency(content);
                 break;
+            case acTL when content.Length == 8 && BinaryPrimitives.ReadUInt32BigEndian(content) > 0:
+                PlayCount = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(content[4..]), int.MaxValue);
+                break;
+            case fcTL:
+                FrameStart = _position;
+                break;
             case eXIf:
-                Orientation = ExifReader.ReadOrientation(content);
+                Exif = ExifData.Read(content);
+                break;
+            case pHYs when content.Length == 9 && content[8] == 1:
+                // Pixels per meter
+                var (x, y) = (BinaryPrimitives.ReadUInt32BigEndian(content), BinaryPrimitives.ReadUInt32BigEndian(content[4..]));
+                Density = x > 0 && y > 0 ? new SizeF64(x * 0.0254, y * 0.0254) : null;
                 break;
             case cICP when content.Length == 4:
                 // The colors are always red, green and blue, and use all values. Anything else is for video.
@@ -412,7 +436,8 @@ internal sealed class PngHeader
         return ColorProfile.FromIcc(default);
     }
 
-    private static string GetName(uint type)
+    /// <summary>Gets the four letters of a type for a message.</summary>
+    public static string GetName(uint type)
     {
         Span<byte> name = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(name, type);

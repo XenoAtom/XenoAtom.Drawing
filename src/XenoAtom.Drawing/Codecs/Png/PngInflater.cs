@@ -13,25 +13,28 @@ namespace XenoAtom.Drawing.Codecs.Png;
 /// This does what a <see cref="ZLibStream"/> does, but reads the chunks where they are, and its checksum takes much less time. For an image
 /// with large areas of one color, the checksum of the stream takes longer than everything else.
 /// </remarks>
-/// <param name="start">The position of the first chunk with pixels.</param>
 /// <param name="hasChecks">Whether wrong checksums are a fault.</param>
-internal sealed class PngInflater(int start, bool hasChecks) : IDisposable
+internal sealed class PngInflater(bool hasChecks) : IDisposable
 {
     private readonly DeflateDecoder _decoder = new();
 
+    // The type of the chunks, and how many bytes of each come before the compressed ones
+    private uint _type;
+    private int _prefixLength;
+
     // The current chunk, whose content ends where the next byte would be, or before. All positions are those of the file.
-    private int _chunk = start;
+    private int _chunk;
     private int _position;
-    private long _contentEnd = -1;
-    private bool _isChecked = true;
+    private long _contentEnd;
+    private bool _isChecked;
 
     // The two bytes in front of the compressed ones
     private int _headerLength;
     private int _header;
 
-    private OperationStatus _status = OperationStatus.NeedMoreData;
+    private OperationStatus _status;
     private bool _isDamaged;
-    private uint _checksum = Adler32.Start;
+    private uint _checksum;
 
     // The checksum at the end of the compressed bytes
     private int _expectedLength;
@@ -39,6 +42,21 @@ internal sealed class PngInflater(int start, bool hasChecks) : IDisposable
 
     /// <summary>Gets whether another chunk follows the pixels, so that no more of them can arrive.</summary>
     public bool IsAtEnd { get; private set; }
+
+    /// <summary>Begins with an image or with a frame. This comes before everything else.</summary>
+    /// <param name="chunk">The position of its first chunk.</param>
+    /// <param name="type">The type of this chunk. All that follow with the same type belong to it.</param>
+    public void Start(int chunk, uint type)
+    {
+        _decoder.Reset();
+        _type = type;
+
+        // The chunks of frames start with a number, which tells their order.
+        _prefixLength = _type == PngHeader.fdAT ? 4 : 0;
+        (_chunk, _position, _contentEnd, _isChecked) = (chunk, 0, -1, true);
+        (_headerLength, _header, _expectedLength, _expected) = (0, 0, 0, 0);
+        (_status, _isDamaged, _checksum, IsAtEnd) = (OperationStatus.NeedMoreData, false, Adler32.Start, false);
+    }
 
     /// <summary>Decompresses the next bytes, as many as there is place for and as have arrived.</summary>
     /// <param name="file">The file, as far as it has arrived.</param>
@@ -186,18 +204,18 @@ internal sealed class PngInflater(int start, bool hasChecks) : IDisposable
             {
                 return false;
             }
-            var length = PngHeader.GetPixelsLength(file, _chunk);
-            if (length < 0)
+            if (PngHeader.GetType(file, _chunk) != _type)
             {
                 IsAtEnd = true;
                 return false;
             }
-            _position = _chunk + 8;
-            _contentEnd = _position + (long)length;
+            _position = _chunk + 8 + _prefixLength;
+            _contentEnd = _chunk + 8L + PngHeader.GetLength(file, _chunk);
             _isChecked = !hasChecks;
             CheckChunk(file);
         }
-        content = file[_position..(int)Math.Min(_contentEnd, file.Length)];
+        var end = (int)Math.Min(_contentEnd, file.Length);
+        content = _position < end ? file[_position..end] : default;
         return !content.IsEmpty;
     }
 
@@ -208,7 +226,7 @@ internal sealed class PngInflater(int start, bool hasChecks) : IDisposable
         {
             if (!PngHeader.IsChecksumRight(file, _chunk, (int)_contentEnd - _chunk - 8))
             {
-                throw PngHeader.Damaged("The checksum of the pixels, in a chunk IDAT, is wrong.");
+                throw PngHeader.Damaged($"The checksum of the pixels, in a chunk {PngHeader.GetName(_type)}, is wrong.");
             }
             _isChecked = true;
         }

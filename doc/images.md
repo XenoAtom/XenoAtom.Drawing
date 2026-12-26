@@ -1,6 +1,6 @@
 # Images
 
-`XenoAtom.Drawing` reads and writes PNG and JPEG, and draws images in any shape.
+`XenoAtom.Drawing` reads PNG, JPEG, GIF, BMP and ICO, writes PNG and JPEG, and draws images in any shape.
 
 ```csharp
 Bitmap photo = Bitmap.Load("photo.jpg");
@@ -14,7 +14,7 @@ photo.Save("photo.png"); // the extension chooses the format
 | `WritableBitmap` | [Pixels that change](#pixels-that-change): a video, a plot, or what a program paints itself |
 | `TextureImage` | [A texture on the GPU](vulkan.md#textures-of-the-application), such as a 3D view |
 
-**Keep the `Bitmap` that you draw again.** A renderer copies its pixels to the GPU once, and finds them by the object. [Image files](image-files.md) has more about loading and saving: thumbnails, limits, color profiles and other formats.
+**Keep the `Bitmap` that you draw again.** A renderer copies its pixels to the GPU once, and finds them by the object. [Image files](image-files.md) has more about loading and saving: thumbnails, animations, limits, color profiles and other formats.
 
 ## Drawing
 

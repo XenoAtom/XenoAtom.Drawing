@@ -57,7 +57,10 @@ public sealed class BitmapDecodeOptions
     /// in neither direction, unless the image itself is.
     /// </summary>
     /// <value>The default is 0, 0: decode the whole size. A single 0 leaves the choice to the other direction.</value>
-    /// <remarks>JPEG can decode at 1/2, 1/4 and 1/8 of its size. PNG cannot, and gives all pixels. The size is that of the upright image.</remarks>
+    /// <remarks>
+    /// JPEG can decode at 1/2, 1/4 and 1/8 of its size. An icon file has images of several sizes, of which this chooses one. The other formats give all
+    /// pixels. The size is that of the upright image.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is negative.</exception>
     public Size32 MinSize
     {

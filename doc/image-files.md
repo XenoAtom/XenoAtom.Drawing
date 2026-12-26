@@ -1,6 +1,6 @@
 # Image files
 
-`Bitmap` reads and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
+`Bitmap` reads PNG, JPEG, GIF, BMP and ICO, and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
 
 ```csharp
 Bitmap photo = Bitmap.Load("photo.jpg");        // or LoadAsync, or Decode for bytes in memory
@@ -22,10 +22,45 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 - **Streams.** `Bitmap.Load(stream)` reads to the end of the stream. `BitmapInfo.Read(stream)` reads ahead: to decode from the same stream afterwards, return to the start of the image. Both leave it open.
 - **PNG.** All kinds of files can be read. 16 bits are kept in `RgbaF16Linear`, and rounded in the other formats. Writing keeps every pixel. Only linear light becomes sRGB with 16 bits, and premultiplied colors are divided by their alpha.
 - **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha. So draw a picture for it with a `Background`, and a bitmap that has an alpha over a color first.
+- **GIF.** What a file does not cover is transparent, as in browsers, and not in the background color that it names.
+- **BMP.** Files of Windows and OS/2 with 1 to 32 bits, masks, and runs of the same color. An alpha counts only if the header names one. Not supported are 64 bits, Huffman codes, and a PNG or JPEG inside.
+- **Density.** `BitmapInfo.Density` has the pixels per inch, if the file says them. `NaturalSize` is the size in which a web page shows the image.
+
+## Animations
+
+`Load` and `Decode` give the first frame of an animated GIF. Of an animated PNG, they give the image that programs without animations show, and this need not be a frame. A `BitmapDecoder` has all frames, and writes them into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
+
+```csharp
+using BitmapDecoder decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
+decoder.Update(File.ReadAllBytes("wave.gif"), isComplete: true);
+WritableBitmap image = decoder.CreateTarget();
+for (var i = 0; i < decoder.FrameCount; i++)
+{
+    decoder.Decode(i, image);
+    recorder.DrawImage(image, new RectF64(0, 0, 320, 240));
+    TimeSpan duration = decoder.GetFrame(i).Duration; // then comes the next one
+}
+```
+
+- **Each frame is a whole image.** A file often has only what changes. The decoder draws it over the frames before it, and clears what the file asks for.
+- **Take one target or a few, and use them again.** From frame to frame, nothing is allocated, and only pixels that change are copied.
+- **The clock is yours.** A duration can be 0, and browsers show each frame that has 10 ms or less for 100 ms. `LoopCount` says how often to play all frames, where 0 means for ever.
+- **Forward is fast.** To show an earlier frame, the decoder begins at the last one before it that needs no other. `BitmapFrameInfo.NeedsEarlierFrames` tells which frames depend on others.
+
+## Icons and cursors
+
+An ICO or CUR file has the same image in several sizes. `MinSize` chooses the smallest one that is enough, and without it you get the largest. A cursor also has the pixel that points:
+
+```csharp
+Bitmap icon = Bitmap.Load("app.ico", new BitmapDecodeOptions { MinSize = new Size32(32, 32) });
+Point32? hotSpot = BitmapInfo.Read("hand.cur").HotSpot;
+```
+
+`BitmapInfo.Read` describes the largest image, and the `Info` of a decoder the one that its options choose.
 
 ## Files that arrive in parts
 
-A `BitmapDecoder` shows a file while it arrives. Give it each part with `Update`, and it writes what is there into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
+A `BitmapDecoder` also shows a file while it arrives. Give it each part with `Update`, and decode again:
 
 ```csharp
 using BitmapDecoder decoder = BitmapCodecs.Jpeg.CreateDecoder(new BitmapDecodeOptions { AllowIncomplete = true });
@@ -49,6 +84,7 @@ while (count > 0);
 - **Use the same target again**, and do not write into it yourself. Then `Decode` continues where it was, allocates nothing, and a renderer copies only the new pixels to the GPU. Another target gets all pixels from the start.
 - **`Available` is the area with pixels.** The others are transparent, or black if the target has no alpha. In a photo that is turned upright, the rows of the file can become columns.
 - **Until `IsFinal`, pixels can be a preview.** An interlaced PNG begins with large pixels. A progressive JPEG shows all of them after its first scan, and gets sharper with each other one.
+- **`FrameCount` grows with the file.** The first frame of an animation is shown while it arrives, and each other one when all of it is there. Before that, `Decode` changes nothing, and `Available` is empty.
 - **The target chooses the format.** `CreateTarget` takes the one of the options, and an alpha if the file can have one.
 
 `BitmapCodecs.Find` finds the codec for the first bytes of a file.
@@ -96,10 +132,10 @@ In PQ, white has 203 candelas per square meter, and brighter colors have numbers
 
 ## Other formats
 
-A codec for WebP, AVIF or anything else implements `IBitmapCodec`. If it does not implement `CreateDecoder`, its decoder shows the image when the whole file is there. After `Register`, all methods of `Bitmap` know it, and the one that was registered last is asked first. Reading chooses the codec by the first bytes of a file, not by its name. Saving chooses it by the extension, or by the type of the options if there are any.
+A codec for AVIF, TIFF or anything else implements `IBitmapCodec`. If it does not implement `CreateDecoder`, its decoder shows the image when the whole file is there. After `Register`, all methods of `Bitmap` know it, and the one that was registered last is asked first. Reading chooses the codec by the first bytes of a file, not by its name. Saving chooses it by the extension, or by the type of the options if there are any.
 
 ```csharp
-BitmapCodecs.Register(new MyWebPCodec());
+BitmapCodecs.Register(new MyTiffCodec());
 ```
 
 `Decode` of a codec has little to do for the options. `CreateBitmap` turns plain pixels upright, converts their profile and their format, and checks the limits:

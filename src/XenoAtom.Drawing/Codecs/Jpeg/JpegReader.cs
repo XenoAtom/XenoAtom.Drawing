@@ -62,7 +62,10 @@ internal sealed class JpegReader
 
     public int MaxVertical { get; private set; }
 
-    public BitmapOrientation Orientation { get; private set; } = BitmapOrientation.Normal;
+    public ExifData Exif { get; private set; } = ExifData.None;
+
+    /// <summary>Gets the pixels per inch, if the first segment of the file has them.</summary>
+    public SizeF64? Density { get; private set; }
 
     /// <summary>Gets the number of units between two marks where decoding can start again, or 0 if there are none.</summary>
     public int RestartInterval { get; private set; }
@@ -261,12 +264,16 @@ internal sealed class JpegReader
                     RestartInterval = BinaryPrimitives.ReadUInt16BigEndian(content);
                     break;
                 case 0xE0:
-                    _isJfif |= content.StartsWith("JFIF\0"u8);
+                    if (content.StartsWith("JFIF\0"u8))
+                    {
+                        _isJfif = true;
+                        Density = ReadDensity(content);
+                    }
                     break;
                 case 0xE1:
                     if (content.StartsWith("Exif\0"u8) && content.Length > 6)
                     {
-                        Orientation = ExifReader.ReadOrientation(content[6..]);
+                        Exif = ExifData.Read(content[6..]);
                     }
                     break;
                 case 0xE2:
@@ -284,6 +291,18 @@ internal sealed class JpegReader
                     break;
             }
         }
+    }
+
+    // A version with two bytes follows the name, then the unit. With 1 it is an inch, with 2 a centimeter, and 0 only tells the shape of a pixel.
+    private static SizeF64? ReadDensity(ReadOnlySpan<byte> content)
+    {
+        if (content.Length < 12 || content[7] is not (1 or 2))
+        {
+            return null;
+        }
+        var unit = content[7] == 1 ? 1 : 2.54;
+        var (x, y) = (BinaryPrimitives.ReadUInt16BigEndian(content[8..]), BinaryPrimitives.ReadUInt16BigEndian(content[10..]));
+        return x > 0 && y > 0 ? new SizeF64(x * unit, y * unit) : null;
     }
 
     private static string GetMethod(int mark) => mark switch

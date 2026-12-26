@@ -38,6 +38,28 @@ public sealed class BitmapInfo
     /// <value>The default is <see cref="ColorProfile.Srgb"/>, also for a file that says nothing.</value>
     public ColorProfile Profile { get; init; } = ColorProfile.Srgb;
 
+    /// <summary>Gets the number of pixels per inch of the upright image, from left to right and from top to bottom.</summary>
+    /// <value>
+    /// It is <c>null</c> if the file does not say it. It comes from a camera, a scanner or a program, for printing. No size here depends on it, except
+    /// <see cref="NaturalSize"/>.
+    /// </value>
+    public SizeF64? Density { get; init; }
+
+    /// <summary>Gets the size in which a web page shows the image if it says nothing else, in its own units.</summary>
+    /// <value>
+    /// It is <see cref="Size"/>, except for a photo with more pixels than that: its EXIF data has a size and a density that fit together, as the
+    /// standard of HTML asks for.
+    /// </value>
+    public Size32 NaturalSize
+    {
+        get => field == default ? Size : field;
+        init;
+    }
+
+    /// <summary>Gets the pixel of a mouse cursor that points at something.</summary>
+    /// <value>It is <c>null</c> if the file has no cursor. It can be outside of the image.</value>
+    public Point32? HotSpot { get; init; }
+
     /// <summary>Reads the information of a file. Usually only its first bytes are read.</summary>
     /// <param name="path">The path of the file.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
@@ -85,6 +107,21 @@ public sealed class BitmapInfo
     /// The file is no image, is damaged, has something that is not supported, or the data ends too early.
     /// </exception>
     public static BitmapInfo Read(ReadOnlySpan<byte> data) => TryRead(data, out var info) ? info : throw Incomplete();
+
+    /// <summary>Gets the same for an image that is in an icon file.</summary>
+    internal BitmapInfo ForIcon(IBitmapCodec codec, Point32? hotSpot) => new()
+    {
+        Codec = codec,
+        StoredSize = StoredSize,
+        Orientation = Orientation,
+        BitsPerColor = BitsPerColor,
+        HasAlpha = HasAlpha,
+        IsGray = IsGray,
+        Profile = Profile,
+        Density = Density,
+        NaturalSize = NaturalSize,
+        HotSpot = hotSpot,
+    };
 
     // Nothing that comes before the size is so large in a sound file.
     private const int MaxLength = 64 << 20;

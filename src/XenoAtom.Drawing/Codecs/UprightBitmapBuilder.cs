@@ -121,6 +121,10 @@ internal sealed class UprightBitmapBuilder : IDisposable
     /// <summary>Goes back to the first row, to write all of them again.</summary>
     public void Restart() => _y = 0;
 
+    /// <summary>Goes to any row, to write it and those after it again. <see cref="Flush"/> has to follow after the last one.</summary>
+    /// <returns>The first row to write. It can be before the one that was asked for, because rows that become columns are written together.</returns>
+    public int MoveTo(int row) => _y = _band is null ? row : row - row % BandHeight;
+
     /// <summary>Writes the rows that wait for others because they become columns. The next rows can follow.</summary>
     public void Flush()
     {
@@ -146,19 +150,7 @@ internal sealed class UprightBitmapBuilder : IDisposable
     /// <summary>Gets where stored rows are in the upright image.</summary>
     /// <param name="start">The first row.</param>
     /// <param name="end">The row after the last one.</param>
-    public Rect32 GetArea(int start, int end)
-    {
-        if (start >= end)
-        {
-            return Rect32.Empty;
-        }
-        var (width, height) = _storedSize;
-        if (_orientation is BitmapOrientation.Rotate180 or BitmapOrientation.MirrorVertical or BitmapOrientation.Rotate90 or BitmapOrientation.Transverse)
-        {
-            (start, end) = (height - end, height - start);
-        }
-        return _orientation.IsTransposed ? new(start, 0, end, width) : new(0, start, width, end);
-    }
+    public Rect32 GetArea(int start, int end) => start < end ? _orientation.Turn(new Rect32(0, start, _storedSize.Width, end), _storedSize) : Rect32.Empty;
 
     /// <summary>Makes the pixels of stored rows transparent, or black if they are opaque.</summary>
     /// <param name="start">The first row.</param>

@@ -34,7 +34,7 @@ internal sealed class PngRowReader : IDisposable
     // The bytes of the batch that have arrived.
     private int _readLength;
 
-    /// <summary>Prepares to read. Call <see cref="StartPass"/> before the first row.</summary>
+    /// <summary>Prepares to read. Call <see cref="Start"/> and <see cref="StartPass"/> before the first row.</summary>
     /// <param name="header">The header of the file.</param>
     /// <param name="allowIncomplete">Whether damaged and missing pixels end the image, instead of an exception.</param>
     public PngRowReader(PngHeader header, bool allowIncomplete)
@@ -42,9 +42,9 @@ internal sealed class PngRowReader : IDisposable
         _header = header;
         _allowIncomplete = allowIncomplete;
         _bytesPerPixel = Math.Max(1, header.Channels * header.BitDepth / 8);
-        _inflater = new(header.DataStart, hasChecks: !allowIncomplete);
+        _inflater = new(hasChecks: !allowIncomplete);
 
-        // No pass has longer rows than the image.
+        // No pass and no frame has longer rows than the image.
         var rowLength = header.GetRowLength(header.Size.Width) + 1;
         _buffer = ArrayPool<byte>.Shared.Rent(rowLength + Math.Max(rowLength, BatchLength));
     }
@@ -58,7 +58,16 @@ internal sealed class PngRowReader : IDisposable
     /// <summary>Gets whether no more rows come, because the file is damaged or ends too early. This happens only if the options allow it.</summary>
     public bool IsBroken { get; private set; }
 
-    /// <summary>Starts an image, or one of its passes.</summary>
+    /// <summary>Begins with an image or with a frame.</summary>
+    /// <param name="chunk">The position of its first chunk.</param>
+    /// <param name="type">The type of its chunks.</param>
+    public void Start(int chunk, uint type)
+    {
+        _inflater.Start(chunk, type);
+        IsBroken = false;
+    }
+
+    /// <summary>Starts the rows of an image, or of one of its passes.</summary>
     public void StartPass(Size32 size)
     {
         _rowLength = _header.GetRowLength(size.Width) + 1;

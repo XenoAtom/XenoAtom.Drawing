@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing;
 /// <summary>Reads the files of one image format, and can also write them.</summary>
 /// <remarks>
 /// <para>
-/// PNG and JPEG are always there. To add a format such as WebP, implement this interface and pass it to <see cref="BitmapCodecs.Register"/>.
+/// Those of <see cref="BitmapCodecs"/> are always there. To add a format such as TIFF, implement this interface and pass it to <see cref="BitmapCodecs.Register"/>.
 /// Then all methods of <see cref="Bitmap"/> that load, decode or save know it.
 /// </para>
 /// <para>

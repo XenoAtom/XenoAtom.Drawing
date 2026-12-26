@@ -25,7 +25,8 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |
 | `SkPathMeasure`, `SkTrimPathEffect` | `PathMeasure`, with `GetPart` for a part of a path |
 | `SkDashPathEffect` | `Stroke.Dashes` |
-| `SkCodec`, `SkPngEncoder`, `SkJpegEncoder` | `Bitmap` reads and writes PNG and JPEG. An `IBitmapCodec` adds [other formats](image-files.md#other-formats) |
+| `SkCodec` | `Bitmap.Load` for one image, and `BitmapDecoder` for [animations](image-files.md#animations) and [files that arrive in parts](image-files.md#files-that-arrive-in-parts). An `IBitmapCodec` adds [other formats](image-files.md#other-formats) |
+| `SkPngEncoder`, `SkJpegEncoder` | `Bitmap.Save` and `Encode` |
 | `SkFontMgr`, `SkTypeface`, `SkFont` | `FontCollection`, `FontFace` and `Font`, also with the axes of variable fonts, see [Fonts](fonts.md) |
 | `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout`, see [Text](text.md) |
 | `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun` |
@@ -53,6 +54,6 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | Boolean operations on paths | They are for a design tool, and not for an interface. To draw what two shapes share, or one without the other, use `Clip` and `ClipOut` |
 | Path effects other than dashes and parts | Build the path itself. `PathMeasure.TryGetPoint` gives a place on it and its direction, also for text along a path |
 | Filters for light, displacement, erosion, dilation and convolution, tables for colors, and tiles of a layer (`SkImageFilters::Tile`) | An interface hardly needs them, and most are a shader more on every device. A program can change a `Bitmap` or a texture itself, and an `ImagePattern` repeats an image |
-| Animated images (`SkAnimatedImage`, Skottie) | Show each frame as a `Bitmap`, or write it into a `WritableBitmap` |
+| Players for animations (`SkAnimatedImage`, Skottie) | The clock belongs to the program. `BitmapDecoder` gives the frames of [animated files](image-files.md#animations), and a program can draw each frame itself |
 | SVG files, PDF, and pictures in files | This library draws, and reads no documents. It does read and write the text of an SVG path |
 | Drawing without smooth edges | A rectangle on whole pixels is sharp in any case |

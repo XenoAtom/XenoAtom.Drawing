@@ -15,7 +15,7 @@ internal static class JpegDecoder
     public static Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
     {
         var reader = JpegReader.TryOpen(data) ?? throw JpegReader.Damaged(NoPixels);
-        var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : reader.Orientation;
+        var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : reader.Exif.Orientation;
         CheckLimits(reader, options, orientation);
         if (!options.AllowIncomplete && !CanHaveAllPixels(reader, data.Length))
         {

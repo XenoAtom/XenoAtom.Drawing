@@ -159,6 +159,12 @@ internal sealed class RowWriter : RowSink, IDisposable
         _firstChangedRow = 0;
     }
 
+    /// <inheritdoc cref="UprightBitmapBuilder.MoveTo" />
+    public int MoveTo(int row) => _builder.MoveTo(row);
+
+    /// <inheritdoc cref="UprightBitmapBuilder.Flush" />
+    public void Flush() => _builder.Flush();
+
     /// <summary>Completes the pixels that were written since the last call, and makes those that are missing transparent or black.</summary>
     /// <returns>All pixels that have changed since the last call.</returns>
     public Rect32 EndPart()
@@ -220,16 +226,37 @@ internal sealed class RowWriter : RowSink, IDisposable
             return;
         }
 
-        if (_narrow is not null)
+        if (_format != BitmapFormat.Gray8Srgb)
         {
-            var narrow = _narrow.AsSpan(0, _width * _layout.Channels);
+            ToRgba8(_layout, source, _narrow, target);
+        }
+        else if (_narrow is not null)
+        {
+            PixelKernels.Narrow16To8(MemoryMarshal.Cast<byte, ushort>(source), target);
+        }
+        else
+        {
+            source.CopyTo(target);
+        }
+    }
+
+    /// <summary>Makes red, green, blue and alpha with 8 bits of the samples of a decoder.</summary>
+    /// <param name="layout">What the samples are.</param>
+    /// <param name="source">A row of them.</param>
+    /// <param name="narrow">Memory for the same samples with 8 bits, if they have 16.</param>
+    /// <param name="target">Where the pixels go.</param>
+    public static void ToRgba8(RowLayout layout, ReadOnlySpan<byte> source, Span<byte> narrow, Span<byte> target)
+    {
+        if (layout.Is16Bit)
+        {
+            narrow = narrow[..(source.Length / 2)];
             PixelKernels.Narrow16To8(MemoryMarshal.Cast<byte, ushort>(source), narrow);
             source = narrow;
         }
 
-        switch (_layout)
+        switch (layout)
         {
-            case RowLayout.Gray8 or RowLayout.Gray16 when _format != BitmapFormat.Gray8Srgb:
+            case RowLayout.Gray8 or RowLayout.Gray16:
                 PixelKernels.Gray8ToRgba8(source, target);
                 break;
             case RowLayout.GrayAlpha8 or RowLayout.GrayAlpha16:

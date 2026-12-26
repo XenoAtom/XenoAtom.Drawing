@@ -7,7 +7,7 @@ using System.Buffers.Binary;
 namespace XenoAtom.Drawing.Codecs.Jpeg;
 
 /// <summary>Decodes a JPEG file that can arrive in parts.</summary>
-internal sealed class JpegFileDecoder(BitmapDecodeOptions options) : StillImageDecoder(options)
+internal sealed class JpegFileDecoder(BitmapDecodeOptions options) : ImageFileDecoder(options)
 {
     // It is null as soon as a source reads on with it.
     private JpegReader? _reader = new();

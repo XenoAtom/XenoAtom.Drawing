@@ -16,19 +16,45 @@ public sealed class DamagedFileTests
     private static readonly BitmapDecodeOptions s_incomplete = new() { MaxMemory = 4 << 20, AllowIncomplete = true };
 
     [TestMethod]
-    public void Jpeg_WithRandomChanges() => Check("Jpeg", "*.jpg", 60, static data => data);
+    public void Jpeg_WithRandomChanges() => Check(ReadFiles("Jpeg", "*.jpg"), 60, static data => data);
 
     // With right checksums, or nothing behind them would ever see a change.
     [TestMethod]
-    public void Png_WithRandomChanges() => Check("PngSuite", "*.png", 40, FixChecksums);
+    public void Png_WithRandomChanges() => Check(ReadFiles("PngSuite", "*.png"), 40, FixChecksums);
 
-    private static void Check(string folder, string pattern, int count, Func<byte[], byte[]> complete)
+    [TestMethod]
+    public void Bmp_WithRandomChanges() => Check(ReadFiles("Bmp", "*.bmp"), 300, static data => data);
+
+    [TestMethod]
+    public void Ico_WithRandomChanges() => Check(CreateFiles(60, static (random, i) => IcoTests.Create(random, (i % 6) switch { 0 => 1, 1 => 4, 2 => 8, 3 => 16, 4 => 24, _ => 32 })), 40, static data => data);
+
+    [TestMethod]
+    public void Gif_WithRandomChanges()
+    {
+        var files = CreateFiles(100, static (random, _) => GifTests.CreateAnimation(random, new(random.Next(1, 40), random.Next(1, 40)), random.Next(1, 7)).File);
+        Check(files, 20, static data => data);
+        CheckFrames(files, 20, static data => data);
+    }
+
+    [TestMethod]
+    public void AnimatedPng_WithRandomChanges()
+        => CheckFrames(CreateFiles(150, static (random, _) => ApngTests.CreateAnimation(random, new(random.Next(1, 40), random.Next(1, 40)), random.Next(1, 7)).File), 20, FixChecksums);
+
+    private static (string Name, byte[] File)[] ReadFiles(string folder, string pattern)
+        => [.. Directory.GetFiles(TestFiles.GetPath(folder), pattern).Order(StringComparer.Ordinal).Select(path => (Path.GetFileName(path), File.ReadAllBytes(path)))];
+
+    private static (string Name, byte[] File)[] CreateFiles(int count, Func<Random, int, byte[]> create)
+    {
+        var random = new Random(12);
+        return [.. Enumerable.Range(0, count).Select(i => ($"file {i}", create(random, i)))];
+    }
+
+    private static void Check((string Name, byte[] File)[] files, int count, Func<byte[], byte[]> complete)
     {
         var random = new Random(11);
         var (decodedCount, refusedCount, partialCount) = (0, 0, 0);
-        foreach (var path in Directory.GetFiles(TestFiles.GetPath(folder), pattern).Order(StringComparer.Ordinal))
+        foreach (var (name, file) in files)
         {
-            var file = File.ReadAllBytes(path);
             for (var i = 0; i < count; i++)
             {
                 var data = complete(Change(random, file));
@@ -55,9 +81,9 @@ public sealed class DamagedFileTests
                 }
                 catch (Exception e)
                 {
-                    Assert.Fail($"{Path.GetFileName(path)}, change {i}: {e}\n{Convert.ToBase64String(data)}");
+                    Assert.Fail($"{name}, change {i}: {e}\n{Convert.ToBase64String(data)}");
                 }
-                Assert.IsLessThan(5.0, Stopwatch.GetElapsedTime(time).TotalSeconds, $"{Path.GetFileName(path)}, change {i}");
+                Assert.IsLessThan(5.0, Stopwatch.GetElapsedTime(time).TotalSeconds, $"{name}, change {i}");
             }
         }
 
@@ -65,6 +91,89 @@ public sealed class DamagedFileTests
         Assert.IsGreaterThan(100, decodedCount);
         Assert.IsGreaterThan(100, refusedCount);
         Assert.IsGreaterThan(100, partialCount);
+    }
+
+    // All frames of an animation are the same, whether the file came at once or in parts, and in any order.
+    private static void CheckFrames((string Name, byte[] File)[] files, int count, Func<byte[], byte[]> complete)
+    {
+        var random = new Random(13);
+        var (frameCount, damagedFrameCount, refusedCount) = (0, 0, 0);
+        foreach (var (name, file) in files)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var data = complete(Change(random, file));
+                var time = Stopwatch.GetTimestamp();
+                try
+                {
+                    foreach (var options in (BitmapDecodeOptions[])[s_options, s_incomplete])
+                    {
+                        var frames = DecodeFrames(random, data, options, isInParts: false);
+                        CollectionAssert.AreEqual(frames, DecodeFrames(random, data, options, isInParts: true));
+                        frameCount += frames?.Length ?? 0;
+                        damagedFrameCount += frames?.Count(static frame => frame == nameof(BitmapDecodeError.Damaged)) ?? 0;
+                        refusedCount += frames is null ? 1 : 0;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Assert.Fail($"{name}, change {i}: {e}\n{Convert.ToBase64String(data)}");
+                }
+                Assert.IsLessThan(5.0, Stopwatch.GetElapsedTime(time).TotalSeconds, $"{name}, change {i}");
+            }
+        }
+        Assert.IsGreaterThan(1000, frameCount);
+        Assert.IsGreaterThan(100, damagedFrameCount);
+        Assert.IsGreaterThan(100, refusedCount);
+    }
+
+    // The hash of each frame, or its error. It is null if the whole file is refused.
+    private static string[]? DecodeFrames(Random random, byte[] data, BitmapDecodeOptions options, bool isInParts)
+    {
+        if (BitmapCodecs.Find(data) is not { } codec)
+        {
+            return null;
+        }
+        using var decoder = codec.CreateDecoder(options);
+        WritableBitmap? target = null;
+        try
+        {
+            for (var length = 0; length < data.Length;)
+            {
+                var part = data.AsSpan(length, isInParts ? Math.Min(data.Length - length, random.Next(1, data.Length)) : data.Length);
+                length += part.Length;
+                if (decoder.Update(part, isComplete: length == data.Length) != BitmapDecodeStatus.NeedsHeader && decoder.FrameCount > 0)
+                {
+                    target ??= new(decoder.DecodedSize, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+                    Decode(random.Next(decoder.FrameCount));
+                }
+            }
+        }
+        catch (BitmapDecodeException)
+        {
+            return null;
+        }
+
+        var frames = new string[decoder.FrameCount];
+        foreach (var i in Enumerable.Range(0, frames.Length).OrderBy(_ => random.Next()).ToArray())
+        {
+            frames[i] = Decode(i);
+        }
+        return frames;
+
+        string Decode(int index)
+        {
+            try
+            {
+                var result = decoder.Decode(index, target!);
+                Assert.IsTrue(result.Available.IsEmpty || new Rect32(Point32.Zero, target!.Size).Contains(result.Available));
+                return result.Available.IsEmpty ? "" : TestFiles.Hash(target!.ToBitmap().Pixels);
+            }
+            catch (BitmapDecodeException e)
+            {
+                return e.Error.ToString();
+            }
+        }
     }
 
     private static void AssertSame(Bitmap? expected, Bitmap? actual)
@@ -101,7 +210,7 @@ public sealed class DamagedFileTests
             {
                 var part = data.AsSpan(length, Math.Min(data.Length - length, random.Next(1, data.Length)));
                 length += part.Length;
-                if (decoder.Update(part, isComplete: length == data.Length) == BitmapDecodeStatus.NeedsHeader)
+                if (decoder.Update(part, isComplete: length == data.Length) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
                 {
                     continue;
                 }
@@ -126,7 +235,7 @@ public sealed class DamagedFileTests
         {
             var position = random.Next(random.Next(2) == 0 ? Math.Min(data.Length, 700) : data.Length);
             var length = random.Next(1, Math.Min(20, data.Length - position + 1));
-            switch (random.Next(6))
+            switch (random.Next(7))
             {
                 case 0:
                     data[position] = (byte)random.Next(256);
@@ -142,6 +251,9 @@ public sealed class DamagedFileTests
                     break;
                 case 4:
                     data = [.. data.AsSpan(0, position), .. data.AsSpan(position, length), .. data.AsSpan(position)];
+                    break;
+                case 5:
+                    data = data[..position];
                     break;
                 default:
                     random.NextBytes(data.AsSpan(position, length));

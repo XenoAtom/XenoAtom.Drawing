@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Codecs;
 internal abstract class RowSource(Size32 size, RowLayout layout, ColorProfile profile) : IDisposable
 {
     /// <summary>Gets the size of the image before it is turned.</summary>
-    public Size32 Size { get; } = size;
+    public Size32 Size { get; protected set; } = size;
 
     /// <summary>Gets how the rows are written.</summary>
     public RowLayout Layout { get; } = layout;

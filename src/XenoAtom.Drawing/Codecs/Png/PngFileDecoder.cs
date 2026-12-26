@@ -5,7 +5,7 @@
 namespace XenoAtom.Drawing.Codecs.Png;
 
 /// <summary>Decodes a PNG file that can arrive in parts.</summary>
-internal sealed class PngFileDecoder(BitmapDecodeOptions options) : StillImageDecoder(options)
+internal sealed class PngFileDecoder(BitmapDecodeOptions options) : ImageFileDecoder(options)
 {
     private readonly PngHeader _header = new();
 
@@ -20,9 +20,14 @@ internal sealed class PngFileDecoder(BitmapDecodeOptions options) : StillImageDe
         {
             return null;
         }
-        PngDecoder.CheckLimits(_header, Options);
+        PngDecoder.CheckLimits(_header, Options, isAnimated: _header.PlayCount is not null);
         _chunk = _header.DataStart;
-        return PngCodec.CreateInfo(_header);
+        var info = PngCodec.CreateInfo(_header);
+        if (_header.PlayCount is not null)
+        {
+            Animation = new PngAnimation(_header, Options.IgnoreOrientation ? BitmapOrientation.Normal : _header.Exif.Orientation, Options);
+        }
+        return info;
     }
 
     protected override bool HasAllPixels()

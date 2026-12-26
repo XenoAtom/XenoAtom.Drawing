@@ -25,8 +25,8 @@ internal abstract class FileDecoder(BitmapDecodeOptions options) : BitmapDecoder
     /// <summary>Gets whether nothing follows after <see cref="File"/>.</summary>
     protected bool IsFileComplete { get; private set; }
 
-    /// <summary>Gets how the pixels of the file are turned.</summary>
-    protected BitmapOrientation Orientation => Options.IgnoreOrientation || _info is null ? BitmapOrientation.Normal : _info.Orientation;
+    /// <summary>Gets how the rows of the file are turned.</summary>
+    protected virtual BitmapOrientation Orientation => Options.IgnoreOrientation || _info is null ? BitmapOrientation.Normal : _info.Orientation;
 
     /// <inheritdoc />
     public sealed override BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isComplete)

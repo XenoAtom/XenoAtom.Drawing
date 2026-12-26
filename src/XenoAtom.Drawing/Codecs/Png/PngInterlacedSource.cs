@@ -10,12 +10,10 @@ namespace XenoAtom.Drawing.Codecs.Png;
 /// Reads an interlaced image: seven small images that lie in each other, from few pixels to all. Until the last one has arrived, a pixel shows the
 /// color of the nearest one above it and at its left.
 /// </summary>
-internal sealed class PngInterlacedSource : RowSource
+internal sealed class PngInterlacedSource : PngSource
 {
-    private readonly PngHeader _header;
-    private readonly PngRowReader _reader;
     private readonly int _bytesPerPixel;
-    private readonly int _stride;
+    private int _stride;
 
     // All pixels of the image, at their final places. Those that have not arrived are anything.
     private readonly byte[] _image;
@@ -30,18 +28,22 @@ internal sealed class PngInterlacedSource : RowSource
 
     /// <summary>Allocates the image, whose size was checked.</summary>
     public PngInterlacedSource(PngHeader header, ColorProfile profile, bool allowIncomplete)
-        : base(header.Size, PngSamples.GetLayout(header), profile)
+        : base(header, profile, allowIncomplete)
     {
-        _header = header;
         _bytesPerPixel = Layout.BytesPerPixel;
-        _stride = Size.Width * _bytesPerPixel;
-        _reader = new(header, allowIncomplete);
-        _reader.StartPass(PngPass.All[0].GetSize(Size));
         _image = ArrayPool<byte>.Shared.Rent((int)GetMemory(header));
-        _passRow = ArrayPool<byte>.Shared.Rent(_stride);
+        _passRow = ArrayPool<byte>.Shared.Rent(header.Size.Width * _bytesPerPixel);
     }
 
     public override bool CanRepeat => true;
+
+    public override void Start(Size32 size, int chunk, uint type)
+    {
+        base.Start(size, chunk, type);
+        _stride = size.Width * _bytesPerPixel;
+        (_pass, _passRowCount, _sink) = (0, 0, null);
+        Reader.StartPass(PngPass.All[0].GetSize(size));
+    }
 
     private bool HasAllPasses => _pass == PngPass.All.Length;
 
@@ -50,20 +52,20 @@ internal sealed class PngInterlacedSource : RowSource
 
     public override void Read(ReadOnlySpan<byte> file, bool isComplete, RowSink sink, CancellationToken cancellationToken)
     {
-        while (!HasAllPasses && _reader.MoveNext(file, isComplete, cancellationToken))
+        while (!HasAllPasses && Reader.MoveNext(file, isComplete, cancellationToken))
         {
             var pass = PngPass.All[_pass];
             var pixels = _passRow.AsSpan(0, pass.GetSize(Size).Width * _bytesPerPixel);
-            PngSamples.Expand(_header, _reader.Current, pixels);
+            PngSamples.Expand(Header, Reader.Current, pixels);
             Scatter(pixels, GetRow(pass.Y + _passRowCount * pass.StepY), pass);
             _passRowCount++;
             _sink = null;
-            if (_reader.RemainingRowCount == 0)
+            if (Reader.RemainingRowCount == 0)
             {
                 StartNextPass();
             }
         }
-        var isFinished = _reader.IsBroken || HasAllPasses && _reader.CheckEnd(file, isComplete);
+        var isFinished = Reader.IsBroken || HasAllPasses && Reader.CheckEnd(file, isComplete);
         if (_sink != sink && (_pass > 0 || _passRowCount > 0))
         {
             WriteRows(sink, cancellationToken);
@@ -74,7 +76,7 @@ internal sealed class PngInterlacedSource : RowSource
 
     public override void Dispose()
     {
-        _reader.Dispose();
+        base.Dispose();
         ArrayPool<byte>.Shared.Return(_passRow);
         ArrayPool<byte>.Shared.Return(_image);
     }
@@ -90,7 +92,7 @@ internal sealed class PngInterlacedSource : RowSource
             var size = PngPass.All[_pass].GetSize(Size);
             if (!size.IsEmpty)
             {
-                _reader.StartPass(size);
+                Reader.StartPass(size);
                 return;
             }
         }
