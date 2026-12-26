@@ -348,7 +348,11 @@ public sealed class BlurDrawingTests
         const int count = 70;
         AddLayer(0);
         _recorder.FillRect(new(count * 2, 0, count * 2 + 2, 4), Colors.White);
-        var pixels = RenderFloats(default);
+
+        // Each layer needs some of the stack, and the one of the thread of a test can end before the 64th, as on Windows without SIMD.
+        var frame = new Task<Vector4[]>(() => RenderFloats(default));
+        new Thread(() => frame.RunSynchronously(), maxStackSize: 16 << 20).Start();
+        var pixels = frame.GetAwaiter().GetResult();
         for (var i = 0; i <= count; i++)
         {
             Assert.AreEqual(i is < 64 or count ? Vector4.One : default, pixels[2 * i], $"Column {i}");
