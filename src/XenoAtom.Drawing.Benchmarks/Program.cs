@@ -13,6 +13,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- images           the study of the ways to bring images to the GPU
 // dotnet run -c Release -- scenes           all scenes, with our renderer and with Skia. Names of scenes can follow, and --images <folder>
 // dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
+// dotnet run -c Release -- scenes --redraw  a caret or a row that changes, and only this is drawn again. Names of scenes can follow
 // dotnet run -c Release -- scenes --glyphs  the first frame of the scenes with text, when the renderer has seen no glyph of their fonts.
 //                                           --images <folder> writes the pictures of the docs instead
 // dotnet run -c Release -- pictures         draws each scene once with each renderer, and compares the pictures with ours. Names of scenes can follow,

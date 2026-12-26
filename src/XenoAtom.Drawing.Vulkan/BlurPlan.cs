@@ -38,6 +38,11 @@ internal struct FilterStep
     /// <summary>The pixels that later steps read, and that can have a color.</summary>
     public Rect32 Pixels;
 
+    /// <summary>
+    /// For the content in a frame that only draws an area: its pixels in a complete frame. They decide how a shape is built. Otherwise, it is empty.
+    /// </summary>
+    public Rect32 AllPixels;
+
     /// <summary>Whether the pixels at the edge go on beyond it. Otherwise, what is there is transparent.</summary>
     public bool RepeatsEdge;
 

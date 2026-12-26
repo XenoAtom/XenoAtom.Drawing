@@ -30,7 +30,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 
 ## What it needs
 
-A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
+A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has. With `GraphicsDeviceOptions.PreferStandardClipSpaceYDirection`, a picture looks the same.
 
 On Windows and Linux, the driver of the GPU has Vulkan. macOS has no Vulkan of its own: install the [Vulkan SDK](https://vulkan.lunarg.com/), whose driver KosmicKrisp translates Vulkan to Metal. Its script sets the variables `VULKAN_SDK`, which says where Vulkan is, and `VK_DRIVER_FILES`, which chooses the driver:
 
@@ -115,7 +115,7 @@ When the same `GlyphRun` object comes back, the renderer can keep the list of it
 
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
-The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
+The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. For LCD text, the texture grows before the frame is recorded, so its letters are only gray if even the largest one is full. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 
@@ -131,13 +131,52 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 
 **Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window: a rectangle of whole pixels, at least as large as 512 × 512, takes about a fifth less time with them. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
 
+## Drawing only what has changed
+
+With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are exactly those of a complete frame, and all others stay as they are. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
+
+```csharp
+var history = new RedrawHistory();
+
+// For each frame
+recorder.Clear();
+DrawFrame(recorder);
+var options = new RenderOptions { Background = Colors.White };
+history.Update(recorder, options);
+var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
+if (history.GetArea(size, age: 1).IsEmpty)
+{
+    return; // The window already shows this
+}
+if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+{
+    commands.Begin();
+    renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = history.GetArea(size, swapchain.ImageAge) });
+    commands.End();
+    device.Submit(commands, swapchain);
+    if (swapchain.Present() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    {
+        history.EndFrame();
+    }
+}
+```
+
+- **The picture is the one of the whole window,** in every frame. The renderer leaves out what does not touch the area.
+- **The target must still have an earlier frame.** Do not clear it, and give the age of its image to `GetArea`. For an image whose content is undefined, the age is 0, and the area is everything.
+- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent.
+- An empty area records nothing. What is outside of the target does not count.
+- With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
+- A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
+- If the box around the area has at most a quarter of the pixels, the GPU only loads and stores this box, and not the whole target.
+- The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
+
 ## Layers
 
 A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is then drawn like an image. The renderer sorts the work of a frame, so that it changes the target as rarely as possible: all layers that are equally deep in each other share a texture and are drawn together. A frame with a thousand small layers changes the target once more than one without.
 
 - A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
 - Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
-- A [seamless layer](layers.md#shapes-that-share-an-edge) has a texture like any other one, without samples. The processor sorts its shapes into lists, one for each square of 16 × 16 pixels, and the shader goes through the list of a pixel from the front to the back. As long as nothing in the frame changes, the lists stay, and they are freed as the textures are.
+- A [seamless layer](layers.md#shapes-that-share-an-edge) has a texture like any other one, without samples. The processor sorts its shapes into lists, one for each square of 16 × 16 pixels, and the shader goes through the list of a pixel from the front to the back. As long as nothing in the frame changes, the lists stay, and they are freed as the textures are. With an [area](#drawing-only-what-has-changed), they only have the shapes in it.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
 
 **[Blend modes](layers.md#blend-modes)** have a price that depends on the mode:
@@ -159,7 +198,7 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 
 `Render` records the picture and does not submit it. Only the tiles and the images that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
 
-One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
+One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport, the scissor and the render area of all its pixels, but other pipelines and resources.
 
 ## Textures of the application
 
