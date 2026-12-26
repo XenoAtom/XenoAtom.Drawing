@@ -89,7 +89,7 @@ With a GPU, the picture is a small frame of its own, with the size of the image 
   - If it draws all of its pixels, a map takes 3.6 ms and not 1.1 ms until the GPU is done, and a dashboard 2.7 ms and not 0.4 ms, once. Icons, an editor and a page of text lose less than 0.6 ms.
   - A clock for each window would need a name for it from the caller, because the images of a swapchain change. That is too much for this gain.
 - [x] **A `PictureImage` with a `BlendSpace` of its own**, for a page that mixes sRGB numbers inside of a GUI that mixes light. It is one more option of the small frame that draws it.
-- [ ] The SVG test draws patterns in this way, without its limit of 10,000 tiles.
+- [x] The SVG test draws patterns in this way. Only a pattern whose content reaches out of its tile is still drawn tile by tile, with the limit of 10,000.
 - [x] `Area`, `RedrawHistory`, `Trim`, a lost device, the long run and the limits know the new objects.
 
 **Zero allocations:** a frame with tiles, a kept picture whose matrix changes, and a layer with a matrix, after the first frames.

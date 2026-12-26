@@ -14,6 +14,9 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         ["saturation"] = BlendMode.Saturation, ["color"] = BlendMode.Color, ["luminosity"] = BlendMode.Luminosity, ["plus-lighter"] = BlendMode.Plus,
     };
 
+    // From the space of the recorder to the pixels of the target.
+    private Matrix3x2F64 _toPixels = Matrix3x2F64.Identity;
+
     /// <summary>Draws a node.</summary>
     /// <param name="node">The node.</param>
     /// <param name="matrix">The matrix from the space around it.</param>

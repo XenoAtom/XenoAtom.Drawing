@@ -111,7 +111,10 @@ internal sealed partial class SvgPainter
         drawMask();
     }
 
-    /// <summary>Fills an area with a pattern. The library has no paint for a picture, so each tile is drawn, and the area is a clip.</summary>
+    /// <summary>
+    /// Fills an area with a pattern. Its tile is a picture that repeats as an image. Only if something reaches out of the tile, each one is drawn, and the
+    /// area is a clip.
+    /// </summary>
     /// <param name="element">The pattern.</param>
     /// <param name="node">The shape that has it.</param>
     /// <param name="area">The inside of the shape, or its line.</param>
@@ -145,9 +148,18 @@ internal sealed partial class SvgPainter
             var scale = IsRelative(chain, "patternContentUnits", false) ? node.GetBounds(Matrix3x2F64.Identity)?.Size ?? default : new(1, 1);
             content = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation((SizeF64)tile.TopLeft);
         }
+
+        // The image has as many pixels as it covers in the target, so that the target shows its pixels and not a mix with those of its smaller copy.
+        var isImage = style.GetWord("overflow", "hidden", "scroll", "visible", "auto") is "hidden" or "scroll";
+        var toTarget = transform * matrix * _toPixels;
+        var pixels = new Size32(GetPixels(tile.Width, toTarget.M11, toTarget.M12), GetPixels(tile.Height, toTarget.M21, toTarget.M22));
         var tileRecorder = new PictureRecorder();
-        var painter = new SvgPainter(reader, tileRecorder, frameSpace) { _open = _open.Add(element) };
-        using (style.GetWord("overflow", "hidden", "scroll", "visible", "auto") is "hidden" or "scroll" ? tileRecorder.Clip(tile) : default)
+        var painter = new SvgPainter(reader, tileRecorder, frameSpace)
+        {
+            _open = _open.Add(element),
+            _toPixels = isImage ? Matrix3x2F64.CreateFromRects(tile, new(0, 0, pixels.Width, pixels.Height)) : toTarget,
+        };
+        using (isImage ? tileRecorder.Clip(tile) : default)
         {
             foreach (var child in reader.ReadChildren(source, reader.GetStyle(source), viewBox?.Size ?? node.Viewport))
             {
@@ -155,13 +167,24 @@ internal sealed partial class SvgPainter
             }
         }
         var picture = tileRecorder.Finish();
+        if (isImage)
+        {
+            using var image = recorder.Layer(opacity);
+            recorder.Fill(area, rule, new ImagePattern(new PictureImage(picture, tile, pixels))
+            {
+                TileX = ImageTile.Repeat,
+                TileY = ImageTile.Repeat,
+                Transform = Matrix3x2F64.CreateFromRects(new(0, 0, pixels.Width, pixels.Height), tile) * transform,
+            }, matrix);
+            return;
+        }
 
         var covered = inverse.TransformBounds(area.Bounds);
         var (left, right) = (Math.Floor((covered.Left - tile.Left) / tile.Width), Math.Ceiling((covered.Right - tile.Left) / tile.Width));
         var (top, bottom) = (Math.Floor((covered.Top - tile.Top) / tile.Height), Math.Ceiling((covered.Bottom - tile.Top) / tile.Height));
         if (!((right - left) * (bottom - top) <= 10_000))
         {
-            throw new SvgNotSupportedException("a pattern with very many tiles");
+            throw new SvgNotSupportedException("a pattern with very many tiles that reach into each other");
         }
         using var shape = recorder.Clip(area, rule, matrix);
         using var layer = recorder.Layer(opacity);
@@ -172,6 +195,8 @@ internal sealed partial class SvgPainter
                 recorder.Draw(picture, Matrix3x2F64.CreateTranslation(x * tile.Width, y * tile.Height) * transform * matrix);
             }
         }
+
+        static int GetPixels(double length, double x, double y) => (int)Math.Clamp(Math.Round(length * Math.Sqrt(x * x + y * y)), 1, 8192);
     }
 
     /// <summary>Gets the element to which a property links, and the open elements inside of it. A link to nothing, or to an element that is open, does nothing.</summary>
