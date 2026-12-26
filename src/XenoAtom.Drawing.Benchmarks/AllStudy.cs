@@ -392,6 +392,9 @@ internal sealed class PartResult
     /// <summary>Gets or sets a result that is finished Markdown.</summary>
     public string? Text { get; set; }
 
+    /// <summary>Gets or sets the title of <see cref="Text"/>, for a part of a GPU.</summary>
+    public string? Title { get; set; }
+
     /// <summary>Gets or sets the GPU that the process used.</summary>
     public string? Gpu { get; set; }
 

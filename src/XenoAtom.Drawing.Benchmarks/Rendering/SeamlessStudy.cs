@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using XenoAtom.Drawing.Benchmarks.Scenes;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Vulkan;
+using XenoAtom.Drawing.Vulkan.Tests;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
@@ -11,14 +12,45 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// <summary>What seamless layers cost: two maps with and without one, and the worst that a program can draw.</summary>
 internal static class SeamlessStudy
 {
-    // <svg of a map or -> <folder for pictures or -> [cases]
+    private const string None = "-";
+
+    // Windows ends a frame after two seconds, and the device is lost, or even the process ends. A case that could take so long is left out.
+    private const double MaxTime = 1000;
+
+    // [svg of a map or -] [folder for pictures or -] [cases]
     public static void Run(string[] arguments)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        var (map, folder, names) = (arguments[0], arguments[1], arguments[2..]);
+        var (map, folder) = (arguments.ElementAtOrDefault(0) ?? None, arguments.ElementAtOrDefault(1) ?? None);
         using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         Console.WriteLine($"{ClockCheck.Run(device, isQuick: false).Summary}");
+        Console.WriteLine();
+        Measure(device, map, folder, [.. arguments.Skip(2)], isQuick: false, Console.Out);
+    }
+
+    /// <summary>Writes a table with the times of all cases that need no file.</summary>
+    /// <param name="device">The device to draw with.</param>
+    /// <param name="isQuick">Whether each case is only drawn once, to see that it runs.</param>
+    /// <param name="output">Gets the table.</param>
+    public static void Measure(GraphicsDevice device, bool isQuick, TextWriter output) => Measure(device, None, None, [], isQuick, output);
+
+    private static void Measure(GraphicsDevice device, string map, string folder, string[] names, bool isQuick, TextWriter output)
+    {
+        try
+        {
+            MeasureCases(device, map, folder, names, isQuick, output);
+        }
+        catch (GraphicsDeviceLostException) // The cases before it have their times
+        {
+            output.WriteLine("the GPU did not finish it, and the device was lost | | | | | |");
+        }
+    }
+
+    private static void MeasureCases(GraphicsDevice device, string map, string folder, string[] names, bool isQuick, TextWriter output)
+    {
+        output.WriteLine("| Content | Layer | GPU: nothing changed | GPU: all changed | Processor: nothing changed | Processor: all changed | Passes | Entries of the lists |");
+        output.WriteLine("|---|---|--:|--:|--:|--:|--:|--:|");
         foreach (var (name, create) in GetCases(map))
         {
             if (names.Length > 0 && !names.Contains(name))
@@ -39,9 +71,18 @@ internal static class SeamlessStudy
                     create(recorder);
                 }
                 var picture = recorder.Finish();
-                var results = new[] { Measure(renderer, picture, isChanged: false), Measure(renderer, picture, isChanged: true) };
-                Console.WriteLine($"{name,-12} {(hasLayer ? "seamless" : "plain"),-8} GPU {results[0].Gpu,8:F3} {results[1].Gpu,8:F3}   CPU {results[0].Cpu,8:F3} {results[1].Cpu,8:F3}   passes {renderer.PassCount}, entries {renderer.EntryCount}");
-                if (folder != "-")
+                output.Write($"| {name} | {(hasLayer ? "seamless" : "none")} | ");
+
+                // A ninth of the pixels
+                renderer.MeasureGpuTime(() => renderer.Submit(picture, Matrix3x2F64.CreateScale(1 / 3.0)));
+                if (renderer.GetGpuTime() is var time && !(9 * time <= MaxTime))
+                {
+                    output.WriteLine($"left out, because a ninth of its pixels took {time:F0} ms | | | | | |");
+                    continue;
+                }
+                var results = new[] { Measure(renderer, picture, isChanged: false, isQuick), Measure(renderer, picture, isChanged: true, isQuick) };
+                output.WriteLine($"{results[0].Gpu:F3} | {results[1].Gpu:F3} | {results[0].Cpu:F3} | {results[1].Cpu:F3} | {renderer.PassCount} | {renderer.EntryCount} |");
+                if (folder != None)
                 {
                     renderer.Submit(picture, Matrix3x2F64.Identity);
                     renderer.Wait();
@@ -51,11 +92,12 @@ internal static class SeamlessStudy
         }
     }
 
-    private static (double Gpu, double Cpu) Measure(VulkanSceneRenderer renderer, Picture picture, bool isChanged)
+    private static (double Gpu, double Cpu) Measure(VulkanSceneRenderer renderer, Picture picture, bool isChanged, bool isQuick)
     {
         var (gpu, cpu) = (new List<double>(), new List<double>());
+        var (minFrames, minTime) = isQuick ? (1, 0) : (5, 1000);
         var total = Stopwatch.StartNew();
-        for (var i = 0; i < 400 && (i < 5 || total.ElapsedMilliseconds < 2500); i++)
+        for (var i = 0; i < minFrames || total.ElapsedMilliseconds < minTime; i++)
         {
             var matrix = isChanged ? Matrix3x2F64.CreateScale(0.95 + i % 250 * 0.0002) : Matrix3x2F64.Identity;
             renderer.MeasureGpuTime(() =>
@@ -82,7 +124,7 @@ internal static class SeamlessStudy
             scene.Load(canvas);
             recorder.Draw((Picture)canvas.CreatePicture(canvas => scene.Draw(canvas, default)));
         });
-        if (map != "-")
+        if (map != None)
         {
             yield return ("Paris", recorder => DrawSvg(recorder, map));
         }
@@ -94,14 +136,6 @@ internal static class SeamlessStudy
             for (var i = 0; i < 10_000; i++)
             {
                 recorder.FillEllipse(new(1000 + random.Next(0, 5), 1000 + random.Next(0, 5), 1010 + random.Next(0, 6), 1010 + random.Next(0, 6)), Color.FromLinear((float)random.Next(0, 1), 0.5f, 0.2f, 0.004f));
-            }
-        });
-        yield return ("ManyLarge", recorder =>
-        {
-            var random = new RandomNumbers(6);
-            for (var i = 0; i < 300; i++)
-            {
-                recorder.FillRect(view.Inflate(random.Next(0, 50)), Color.FromLinear((float)random.Next(0, 1), 0.5f, 0.2f, 0.01f), Matrix3x2F64.CreateRotation(random.Next(0, 0.05)));
             }
         });
         foreach (var alpha in new[] { 0.5f, 1 })
@@ -127,6 +161,16 @@ internal static class SeamlessStudy
                 var color = (byte)(i % 256);
                 var image = Bitmap.Create(new(1100, 1100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, color, static (pixels, color) => pixels.Fill(color));
                 recorder.DrawImage(image, new RectF64(i % 20 * 150, i / 20 * 130, i % 20 * 150 + 150, i / 20 * 130 + 130));
+            }
+        });
+
+        // The heaviest one comes last.
+        yield return ("ManyLarge", recorder =>
+        {
+            var random = new RandomNumbers(6);
+            for (var i = 0; i < 300; i++)
+            {
+                recorder.FillRect(view.Inflate(random.Next(0, 50)), Color.FromLinear((float)random.Next(0, 1), 0.5f, 0.2f, 0.01f), Matrix3x2F64.CreateRotation(random.Next(0, 0.05)));
             }
         });
     }

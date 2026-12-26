@@ -68,7 +68,7 @@ internal static class GpuReport
 
         foreach (var result in results.Where(result => result.Text is not null))
         {
-            text.AddSection(3, "The creation of the pipelines");
+            text.AddSection(3, result.Title!);
             text.AddLine(result.Text!.Trim());
         }
     }
