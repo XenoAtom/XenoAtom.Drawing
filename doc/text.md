@@ -1,6 +1,6 @@
 # Text
 
-`XenoAtom.Drawing.Text` goes from a string to lines of glyphs, measures them, and draws them to a recorder.
+`XenoAtom.Drawing.Text` goes from a string to lines of glyphs, measures them, and draws them to a recorder. The recorder is in `XenoAtom.Drawing`, a package that this one does not bring with it.
 
 ![A title, a paragraph with straight sides, and Arabic, Japanese, Devanagari and emoji in it](img/text.png)
 

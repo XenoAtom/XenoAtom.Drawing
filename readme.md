@@ -23,7 +23,7 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 | Package | What it does | Needs |
 | :--- | :--- | :--- |
 | `XenoAtom.Drawing` | Records shapes and images, and draws them without a GPU | .NET 11 |
-| `XenoAtom.Drawing.Text` | Finds fonts, and makes lines of a text | HarfBuzz, which comes with it |
+| `XenoAtom.Drawing.Text` | Finds fonts, and makes lines of a text | One of the other two to draw them. HarfBuzz comes with it |
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture | A driver for Vulkan 1.3 or later. macOS has none: [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs) |
 | `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others | |
 
