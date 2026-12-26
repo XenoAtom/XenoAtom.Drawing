@@ -32,28 +32,27 @@ public sealed class BlurDrawingTests
     {
         // As in LayerDrawingTests: each limit divides the area into more and more parts, and also the ones of the layers in it. The smallest limit is what one
         // cell needs, because a cell is not divided: it would leave out the rest.
-        // Every cell is drawn alone, with all that its blurs read. This takes too long without SIMD if they are large.
-        LayerDrawingTests.DrawRandomLayers(_recorder, new(28), 300, maxBlur: Vector128.IsHardwareAccelerated ? 20 : 5);
-        var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f) };
-        var expected = Render(_renderer, options);
-        var all = new Rect32(Point32.Zero, s_size);
-        var frame = Build(all);
+        // Every cell is drawn alone, with all that its blurs read, which takes long without SIMD. So all is drawn with half of its size: this is a quarter of the
+        // cells, with the same layers and backdrops in each other. In most random pictures, one cell needs nearly as much as all of them. In this one, it does not.
+        LayerDrawingTests.DrawRandomLayers(_recorder, new(169), 300, maxBlur: 20);
+        var targetSize = new Size32(s_size.Width / 2, s_size.Height / 2);
+        var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f), Transform = Matrix3x2F64.CreateScale(0.5) };
+        var expected = Render(_renderer, options, targetSize);
+        var all = new Rect32(Point32.Zero, targetSize);
+        var frame = Build(all, options.Transform);
         Assert.IsGreaterThan(5, frame.Blurs.Count);
         Assert.IsGreaterThan(2, frame.Backdrops.Count);
         int[] sizes = limit switch
         {
-            4 => [2000, 1000, 400],
-            5 => [1 << 17, 3 << 15, 1 << 16],
+            4 => [100, 50, 1], // The last one divides each row into its cells
+            5 => [60 << 10, 40 << 10, 24 << 10], // With less, the pictures of one cell have no room
             _ => GetSizes(),
         };
         foreach (var size in sizes)
         {
-            CheckEqual(expected, Render(new BitmapRenderer(GetLimits(size) with { Divisions = int.MaxValue }), options), $"{GetLimits(size)}");
-        }
-        if (limit != 4)
-        {
-            // The limit is a real one: without parts, something is missing. The items of a row of cells are never left out.
-            CollectionAssert.AreNotEqual(expected, Render(new BitmapRenderer(GetLimits(sizes[^1]) with { Divisions = 0 }), options));
+            var limits = GetLimits(size);
+            Assert.IsTrue(limits.AreReached(_recorder.Content, options.Transform, targetSize), $"{limits}");
+            CheckEqual(expected, Render(new BitmapRenderer(limits with { Divisions = int.MaxValue }), options, targetSize), $"{limits}", targetSize.Width);
         }
 
         CellLimits GetLimits(int size) => limit switch
@@ -67,16 +66,22 @@ public sealed class BlurDrawingTests
 
         int[] GetSizes()
         {
-            // The starts of layers that turn out to be empty count too.
-            var size = limit switch
+            var count = limit switch
             {
-                1 => frame.Items.Count + frame.LayerDepth,
+                1 => frame.Items.Count,
                 2 => Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length),
                 _ => frame.RowItems.Count,
             };
-            var need = GetNeedOfACell(size);
-            Assert.IsLessThan(size - 1, need);
-            return [size - 1, (size + need) / 2, need];
+
+            // The last shape can have more edges than there is room for, and the end of a layer more items of rows. So a limit just below the count can be enough.
+            var size = count;
+            do
+            {
+                size = size * 9 / 10;
+            } while (size > 0 && !GetLimits(size).AreReached(_recorder.Content, options.Transform, targetSize));
+            var need = GetNeedOfACell(count + frame.LayerDepth); // The starts of layers that turn out to be empty count too
+            Assert.IsLessThan(size, need);
+            return [size, (size + need) / 2, need];
         }
 
         // The smallest limit with which each cell has all its pixels if it is drawn alone. Its blurred layers and its clips have tiles of their own, and one of
@@ -84,9 +89,9 @@ public sealed class BlurDrawingTests
         int GetNeedOfACell(int size)
         {
             var need = 1;
-            for (var y = 0; y < s_size.Height; y += 16)
+            for (var y = 0; y < targetSize.Height; y += 16)
             {
-                for (var x = 0; x < s_size.Width; x += 16)
+                for (var x = 0; x < targetSize.Width; x += 16)
                 {
                     var cell = Rect32.Intersect(all, Rect32.FromSize(x, y, 16, 16));
                     if (IsEnough(cell, need))
@@ -107,17 +112,115 @@ public sealed class BlurDrawingTests
         }
 
         bool IsEnough(Rect32 cell, int size)
+            => HaveSamePixels(expected, Render(new BitmapRenderer(GetLimits(size)), options with { Area = cell }, targetSize), cell, targetSize.Width);
+    }
+
+    [TestMethod]
+    [DataRow("LayerWithoutItems")]
+    [DataRow("RowsBelowBackdrops")]
+    [DataRow("PicturesOfBackdrops")]
+    [DataRow("EmptyPartsOfLayers")]
+    public void LimitsOfRarePictures_GiveTheSamePixels(string kind)
+    {
+        // Random pictures reach other limits first.
+        CellLimits limits;
+        switch (kind)
         {
-            var actual = Render(new BitmapRenderer(GetLimits(size)), options with { Area = cell });
-            for (var y = cell.Top; y < cell.Bottom; y++)
-            {
-                var row = new Range((y * s_size.Width + cell.Left) * 4, (y * s_size.Width + cell.Right) * 4);
-                if (!expected.AsSpan(row).SequenceEqual(actual.AsSpan(row)))
+            case "LayerWithoutItems":
+                // The layer at the end gets the last place, and there is none for its content. So it is not an empty one.
+                limits = CellLimits.Default with { Items = 6 };
+                for (var i = 0; i < 5; i++)
                 {
-                    return false;
+                    _recorder.FillRect(new(10, 10 + i * 30, 100, 30 + i * 30), Colors.Teal);
+                }
+                using (_recorder.Layer(0.5f))
+                {
+                    _recorder.FillRect(new(160, 20, 240, 120), Colors.Red);
+                    _recorder.FillRect(new(200, 60, 280, 180), Colors.Gold);
+                }
+                break;
+            case "RowsBelowBackdrops":
+                // Small backdrops with a large blur: there are more rows below them than items in all rows.
+                limits = CellLimits.Default with { RowItems = 40 };
+                AddBackdrops(15, 16, 8);
+                break;
+            case "PicturesOfBackdrops":
+                // Each picture has room, but not all of them together.
+                limits = CellLimits.Default with { SurfacePixels = 40_000 };
+                AddBackdrops(10, 50, 6);
+                break;
+            default:
+                // Most parts of the picture have nothing of these layers, although they are between the two corners. They must give their pictures back.
+                limits = CellLimits.Default with { SurfacePixels = 40_000 };
+                for (var i = 0; i < 3; i++)
+                {
+                    using var layer = _recorder.Layer(new LayerOptions { Blur = 4 });
+                    _recorder.FillRect(RectF64.FromSize(10 + i * 10, 10, 20, 20), Colors.Red);
+                    _recorder.FillRect(RectF64.FromSize(270 - i * 10, 170, 20, 20), Colors.Blue);
+                }
+                break;
+        }
+        Assert.IsTrue(limits.AreReached(_recorder.Content, Matrix3x2F64.Identity, s_size));
+        CheckEqual(Render(_renderer, default), Render(new BitmapRenderer(limits with { Divisions = int.MaxValue }), default), $"{limits}");
+
+        void AddBackdrops(int count, double size, double blur)
+        {
+            _recorder.FillRect(new(0, 0, 300, 200), new LinearGradient(default, new(300, 200), Colors.Red, Colors.Blue));
+            for (var i = 0; i < count; i++)
+            {
+                _recorder.DrawBackdrop(RectF64.FromSize(4 + i % 5 * 60, 16 + i / 5 * 64, size, size), new Backdrop { Blur = blur });
+            }
+        }
+    }
+
+    [TestMethod]
+    public void LayersInABlurredLayer_GiveTheirPicturesBack()
+    {
+        // The last blur needs two large pictures at once. When it begins, nobody needs the small ones of the layers inside any more.
+        Assert.AreEqual(GetNeededPixels(innerBlur: 0), GetNeededPixels(innerBlur: 2));
+
+        int GetNeededPixels(double innerBlur)
+        {
+            _recorder.Clear();
+            using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+            {
+                _recorder.FillRect(new(0, 0, 300, 200), Colors.Teal);
+                for (var i = 0; i < 3; i++)
+                {
+                    using var layer = _recorder.Layer(new LayerOptions { Blur = innerBlur, Opacity = 0.5 });
+                    _recorder.FillRect(RectF64.FromSize(40 + i * 80, 80, 20, 20), Colors.Red);
                 }
             }
-            return true;
+            var (tooFew, enough) = (0, CellLimits.Default.SurfacePixels);
+            while (enough - tooFew > 1)
+            {
+                var pixels = tooFew + (enough - tooFew) / 2;
+                var limits = CellLimits.Default with { SurfacePixels = pixels };
+                (tooFew, enough) = limits.AreReached(_recorder.Content, Matrix3x2F64.Identity, s_size) ? (pixels, enough) : (tooFew, pixels);
+            }
+            return enough;
+        }
+    }
+
+    [TestMethod]
+    public void BackdropsThatReadEachOther_AreTheSameInAnArea()
+    {
+        for (var i = 0; i < 8; i += 2)
+        {
+            _recorder.FillRect(new(i * 40, 0, i * 40 + 40, 200), Colors.Teal);
+        }
+
+        // Each one reads the pixels of the one before it, which are not in the area.
+        for (var i = 0; i < 8; i++)
+        {
+            _recorder.DrawBackdrop(RectF64.FromSize(20 + i * 20, 50, 20, 100), new Backdrop { Blur = 8 });
+        }
+        var options = new RenderOptions { Background = Colors.White };
+        var expected = Render(_renderer, options);
+        for (var i = 0; i < 8; i++)
+        {
+            var area = Rect32.FromSize(25 + i * 20, 90, 10, 10);
+            Assert.IsTrue(HaveSamePixels(expected, Render(_renderer, options with { Area = area }), area, s_size.Width), $"Backdrop {i}");
         }
     }
 
@@ -381,11 +484,24 @@ public sealed class BlurDrawingTests
         _renderer.Render(new BitmapSpan(pixels, new(100, 80), 400, Rgba, BitmapAlpha.Straight), _recorder, default);
     }
 
-    private CellFrame Build(Rect32 all)
+    private CellFrame Build(Rect32 all, in Matrix3x2F64 transform)
     {
         var frame = new CellFrame(CellLimits.Default);
-        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, all, all, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        frame.TryBuildCells(_recorder.Content, transform, all, all, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         return frame;
+    }
+
+    private static bool HaveSamePixels(byte[] expected, byte[] actual, Rect32 area, int width)
+    {
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            var row = new Range((y * width + area.Left) * 4, (y * width + area.Right) * 4);
+            if (!expected.AsSpan(row).SequenceEqual(actual.AsSpan(row)))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void CheckEqual(byte[] expected, byte[] actual, string message, int width = 0)

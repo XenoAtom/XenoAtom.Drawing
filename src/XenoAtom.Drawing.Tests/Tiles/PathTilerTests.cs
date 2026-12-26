@@ -893,7 +893,7 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
-    public void SecondTime_AllocatesNothing()
+    public void SecondTime_AllocatesNothing() => NewThread.Run(() =>
     {
         var paths = new[] { CreateEllipse(new(80, 60), 70, 50), CreatePolygon(new(10), 40, () => new(10, 10)), CreatePolygon(new(11), 60, new RandomNumbers(12) is var random ? () => new(random.Next(-50, 200), random.Next(-50, 200)) : null!) };
         var stroke = new Stroke(5) { Join = LineJoin.Round };
@@ -911,7 +911,7 @@ public sealed class PathTilerTests
                 Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
             }
         }
-    }
+    });
 
     private void CheckTiles(Rect32 view, Point32 origin)
     {
