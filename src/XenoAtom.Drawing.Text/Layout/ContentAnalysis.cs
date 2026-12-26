@@ -188,11 +188,6 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
         (_properties, _boundaries, _levels, _scripts, _advances) = ([], [], [], [], []);
     }
 
-    /// <summary>Tests whether a character is a space that hangs over the end of a line.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool IsSpace(CharacterProperties properties) =>
-        !properties.IsTrailingUnit && properties.BidiClass is BidiClass.WS or BidiClass.S or BidiClass.B && properties.LineBreak != LineBreakClass.GL;
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsLineBreak(CharacterProperties properties) =>
         !properties.IsTrailingUnit && (properties.BidiClass == BidiClass.B || properties.LineBreak is LineBreakClass.BK or LineBreakClass.CR or LineBreakClass.LF or LineBreakClass.NL);

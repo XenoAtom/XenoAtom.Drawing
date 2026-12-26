@@ -173,6 +173,27 @@ public sealed class UnicodeDataTests
     }
 
     [TestMethod]
+    public void CanHang_IsForSpacesAndInvisibleCharacters()
+    {
+        var bidiClasses = ReadValues("DerivedBidiClass.txt", "bc");
+        var lineBreaks = ReadValues("DerivedLineBreak.txt", "lb");
+        var categories = ReadValues("DerivedGeneralCategory.txt", "gc");
+        var ignorables = ReadSet("DerivedCoreProperties.txt", "Default_Ignorable_Code_Point");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var isSpace = bidiClasses[codePoint] is "WS" or "S" or "B" && lineBreaks[codePoint] != "GL";
+            var isInvisible = categories[codePoint] == "Cf" && ignorables[codePoint] && codePoint != 0xAD;
+            Assert.AreEqual(isSpace || isInvisible, UnicodeData.GetProperties(codePoint).CanHang, $"U+{codePoint:X4}");
+        }
+        foreach (var control in ReadSet("PropList.txt", "Bidi_Control").Index().Where(static character => character.Item))
+        {
+            Assert.IsTrue(UnicodeData.GetProperties(control.Index).CanHang, $"U+{control.Index:X4}");
+        }
+        Assert.IsTrue(new[] { ' ', '\t', '\n', '\u2028', '\u3000', '\u200B' }.All(static character => UnicodeData.GetProperties(character).CanHang));
+        Assert.IsFalse(new[] { 'a', '\u00A0', '\u00AD', '\u0301', '\uFE0F', '\uD83D' }.Any(static character => UnicodeData.GetProperties(character).CanHang));
+    }
+
+    [TestMethod]
     public void Brackets_AreThoseOfTheFile()
     {
         var brackets = ReadFields("BidiBrackets.txt").ToDictionary(fields => ParseCodePoint(fields[0]), fields => (Partner: ParseCodePoint(fields[1]), Type: fields[2]));

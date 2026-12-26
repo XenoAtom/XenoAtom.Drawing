@@ -13,6 +13,7 @@ using XenoAtom.Drawing.UnicodeGenerator;
 
 const string Version = "18.0.0";
 const int CodePointCount = UnicodeFile.CodePointCount;
+const int SoftHyphen = 0xAD;
 
 var folder = GetFolder();
 UnicodeFile.DataFolder = Path.Combine(folder, "data");
@@ -40,6 +41,7 @@ var pictographics = UnicodeFile.ReadProperty("emoji-data.txt", "Extended_Pictogr
 var emoji = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji");
 var emojiPresentations = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Presentation");
 var emojiModifierBases = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Modifier_Base");
+var ignorables = UnicodeFile.ReadProperty("DerivedCoreProperties.txt", "Default_Ignorable_Code_Point");
 var prevowels = UnicodeFile.ReadProperty("PropList.txt", "Logical_Order_Exception");
 var scriptNames = UnicodeFile.ReadValues("Scripts.txt");
 
@@ -89,9 +91,9 @@ foreach (var (first, last, fields) in UnicodeFile.ReadRanges("ScriptExtensions.t
 var properties = new ulong[CodePointCount];
 for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
 {
-    var bidiClass = bidiClasses[codePoint];
+    var bidiClass = ParseEnum<BidiClass>(bidiNames.GetValueOrDefault(bidiClasses[codePoint], bidiClasses[codePoint]));
     properties[codePoint] = new CharacterProperties(
-        ParseEnum<BidiClass>(bidiNames.GetValueOrDefault(bidiClass, bidiClass)),
+        bidiClass,
         bracketOffsets[codePoint],
         openingBrackets[codePoint],
         ResolveLineBreak(codePoint),
@@ -115,7 +117,9 @@ for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
             var type => throw new InvalidOperationException($"U+{codePoint:X4} has the unknown joining type {type}."),
         },
         emoji[codePoint] is not null,
-        emojiModifierBases[codePoint] is not null).Bits;
+        emojiModifierBases[codePoint] is not null,
+        bidiClass is BidiClass.WS or BidiClass.S or BidiClass.B && lineBreaks[codePoint] != "GL"
+            || categories[codePoint] == "Cf" && ignorables[codePoint] is not null && codePoint != SoftHyphen).Bits;
 }
 
 // ---------------------------------------------------------------- the tables

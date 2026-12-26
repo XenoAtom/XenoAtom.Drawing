@@ -82,8 +82,8 @@ public sealed class LineEngineTests
         var x = line.Left;
         foreach (var piece in actual.Pieces)
         {
-            AddGlyphs(found, piece.Text.CreateRun(new PointF64(x, line.Baseline)));
-            x += piece.Text.Advance;
+            AddGlyphs(found, piece.CreateRun(new PointF64(x, line.Baseline)));
+            x += piece.Advance;
         }
         Assert.AreEqual(expected.Count, found.Count, message);
         for (var i = 0; i < expected.Count; i++)

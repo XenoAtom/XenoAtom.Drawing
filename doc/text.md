@@ -197,7 +197,7 @@ caret = next;
 
 - `\n`, `\r\n`, `\r` and the separators of Unicode (also U+001C to U+001E) start a new line. A text that ends with one has an empty line after it.
 - A line ends where Unicode allows it (UAX #14), and takes at least one character, also when this is too wide.
-- Spaces at the end of a line hang over it. They do not count for `Width` and for the alignment, but a caret can stand between them.
+- Spaces at the end of a line hang over it, also if an invisible character such as U+200F or U+2069 comes after them. They do not count for `Width` and for the alignment, but a caret can stand between them.
 - A soft hyphen is only shown where a line ends at it.
 - `Justify` makes the spaces between words wider, except in the last line of a paragraph. Chinese, Japanese and Thai have no such spaces and stay as they are.
 - A font that was only taken for a missing character can make its line higher. Set a `LineHeight` for even lines.

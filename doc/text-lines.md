@@ -133,9 +133,9 @@ int GetContentEnd(int start, int end)
     return end;
 }
 
-// At the end of a line: spaces, line breaks, and the invisible characters that set a direction
+// At the end of a line: spaces, line breaks, and invisible characters such as those that set a direction
 bool NeedsNoRoom(char c) => char.IsWhiteSpace(c) && c is not ('\u00A0' or '\u2007' or '\u202F')
-    || c is '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+    || c is '\u061C' or '\u200B' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2060' and <= '\u206F') or '\uFEFF';
 
 List<ShapedText> CutLine(int start, int end)
 {
@@ -222,7 +222,7 @@ void DrawLine(List<ShapedText> line, int start, int end)
 
 - **`Cut` always gives the right glyphs for a line that ends there.** Mostly this takes no time. If a ligature is cut, or two letters that a font moves closer, it shapes the part again, and the part can have another width. So measure the line again. Inside of an Arabic word, the letters keep their joined forms.
 - **`GetAdvance(part)` and `GetOffset(index)` are for a text that is not cut**, such as for a caret between the letters of a ligature.
-- **Leave out what needs no room at the end of a line** before you ask for its width and its order: the spaces, and with them the invisible characters that set a direction. An engine adds some of those for `<bdi>`, such as U+2067 and U+2069, and a space can stand before them.
+- **Leave out what needs no room at the end of a line** before you ask for its width and its order: the spaces, and with them the invisible characters. An engine adds some of those for `<bdi>`, such as U+2067 and U+2069, and a space can stand before them. `TextLayout` does the same.
 - **If you keep the spaces, call `TextAnalysis.ApplyLineRules`.** Otherwise the space after a Hebrew word at the end of an English line stands on the wrong side of it. Let a piece also end where the levels change by the call. If its new direction is not that of `IsRightToLeft`, its carets count from the other side: `piece.Advance - piece.GetOffset(index)`.
 - **A line must end at a place with `TextBoundaries.MandatoryLine`**, such as after U+2028, also if more text fits.
 - **Letter spacing and straight sides:** get the lengths with `CopyAdvances`, add to them, and give them to `CreateRun`. Turn off ligatures for a text with letter spacing.

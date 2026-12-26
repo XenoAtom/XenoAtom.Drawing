@@ -36,7 +36,8 @@ internal readonly struct CharacterProperties
         VerticalOrientation verticalOrientation,
         JoiningKind joining,
         bool isEmoji,
-        bool isEmojiModifierBase)
+        bool isEmojiModifierBase,
+        bool canHang)
     {
         _bits = 1
             | (ulong)bidiClass << 1
@@ -57,7 +58,8 @@ internal readonly struct CharacterProperties
             | (ulong)verticalOrientation << 56
             | (ulong)joining << 58
             | (isEmoji ? 1UL : 0) << 60
-            | (isEmojiModifierBase ? 1UL : 0) << 61;
+            | (isEmojiModifierBase ? 1UL : 0) << 61
+            | (canHang ? 1UL : 0) << 62;
     }
 
     public ulong Bits => _bits;
@@ -117,6 +119,12 @@ internal readonly struct CharacterProperties
 
     /// <summary>Gets whether a color of skin after the character changes it (<c>Emoji_Modifier_Base</c>).</summary>
     public bool IsEmojiModifierBase => (_bits & 1UL << 61) != 0;
+
+    /// <summary>
+    /// Gets whether the character needs no room at the end of a line: a space that is not a no-break space, a line break, or a format character that nobody
+    /// sees, such as those that set a direction. A soft hyphen is none of them, because it is a hyphen at the end of a line.
+    /// </summary>
+    public bool CanHang => (_bits & 1UL << 62) != 0;
 
     /// <summary>Gets the same properties with another class for the end of a line.</summary>
     public CharacterProperties WithLineBreak(LineBreakClass value) => new(_bits & ~(0x3FUL << 10) | (ulong)value << 10);

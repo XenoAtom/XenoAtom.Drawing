@@ -275,7 +275,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         for (var i = start; i < hardEnd;)
         {
             x += text[i] == '\t' ? GetLeastTabAdvance(i, start, x) : advances[i];
-            if (!ContentAnalysis.IsSpace(properties[i]))
+            if (!properties[i].CanHang)
             {
                 contentX = x;
             }
@@ -402,7 +402,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
             for (var i = start; i < limit;)
             {
                 x += text[i] == '\t' ? GetLeastTabAdvance(i, start, x) : advances[i];
-                if (x > limitWidth && !ContentAnalysis.IsSpace(properties[i]))
+                if (x > limitWidth && !properties[i].CanHang)
                 {
                     break;
                 }
@@ -569,7 +569,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         return advance > _tabWidth * 1e-9 ? Math.Min(advance, _tabWidth) : _tabWidth;
     }
 
-    /// <summary>Finds the end of a line without the spaces at its end.</summary>
+    /// <summary>Finds the end of a line without the spaces at its end, and without the invisible characters between and beside them.</summary>
     private int FindContentEnd(int start, int end)
     {
         while (end > start)
@@ -577,7 +577,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
             var previous = FindPrevious(end, start, TextBoundaries.Character);
             foreach (var properties in analysis.Properties[previous..end])
             {
-                if (!ContentAnalysis.IsSpace(properties))
+                if (!properties.CanHang)
                 {
                     return end;
                 }
@@ -675,6 +675,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         var levels = _levels.AsSpan(0, end - start);
         analysis.Levels[start..end].CopyTo(levels);
         BidiResolver.ApplyLineRules(analysis.Properties[start..end], _paragraph.Level, levels);
+        levels[(_contentEnd - start)..].Fill(_paragraph.Level); // Also with a mark such as U+200F there, which has a direction of its own.
 
         var boundaries = analysis.Boundaries;
         var styles = analysis.Content.Styles.AsSpan();

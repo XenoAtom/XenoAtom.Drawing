@@ -60,22 +60,11 @@ internal sealed class LineEngine
 
     /// <summary>A line, with its pieces from left to right.</summary>
     /// <param name="Range">The text. The next line starts where it ends.</param>
-    /// <param name="ContentEnd">The end of the text without the spaces at the end of the line.</param>
-    /// <param name="Pieces">The pieces, without the spaces at the end.</param>
-    public sealed record Line(TextRange Range, int ContentEnd, Piece[] Pieces)
+    /// <param name="ContentEnd">The end of the text without what needs no room at the end of the line.</param>
+    /// <param name="Pieces">The pieces up to there.</param>
+    public sealed record Line(TextRange Range, int ContentEnd, ShapedText[] Pieces)
     {
-        public double Width => Pieces.Sum(static piece => piece.Text.Advance);
-    }
-
-    /// <summary>A piece of a line.</summary>
-    /// <param name="Text">The glyphs.</param>
-    /// <param name="IsRightToLeft">
-    /// The direction in this line. It is another one than that of the glyphs for a space at the end of a line that has invisible characters after it.
-    /// </param>
-    public readonly record struct Piece(ShapedText Text, bool IsRightToLeft)
-    {
-        /// <summary>Gets how far a caret is from the left side of the piece.</summary>
-        public double GetOffset(int index) => Text.IsRightToLeft == IsRightToLeft ? Text.GetOffset(index) : Text.Advance - Text.GetOffset(index);
+        public double Width => Pieces.Sum(static piece => piece.Advance);
     }
 
     public bool IsRightToLeft => _direction == TextDirection.RightToLeft;
@@ -106,11 +95,11 @@ internal sealed class LineEngine
         var x = 0.0;
         foreach (var piece in line.Pieces)
         {
-            if (piece.Text.Range.Contains(index))
+            if (piece.Range.Contains(index))
             {
                 return x + piece.GetOffset(index);
             }
-            x += piece.Text.Advance;
+            x += piece.Advance;
         }
 
         // At the end of the line, with the spaces that hang over it
@@ -129,13 +118,13 @@ internal sealed class LineEngine
         var x = 0.0;
         foreach (var piece in line.Pieces)
         {
-            var (from, to) = (Math.Max(selection.Start, piece.Text.Range.Start), Math.Min(selection.End, piece.Text.Range.End));
+            var (from, to) = (Math.Max(selection.Start, piece.Range.Start), Math.Min(selection.End, piece.Range.End));
             if (from < to)
             {
                 var (a, b) = (x + piece.GetOffset(from), x + piece.GetOffset(to));
                 parts.Add((Math.Min(a, b), Math.Max(a, b)));
             }
-            x += piece.Text.Advance;
+            x += piece.Advance;
         }
         return parts;
     }
@@ -212,7 +201,7 @@ internal sealed class LineEngine
         for (var i = start; i < last;)
         {
             x += _advances[i];
-            width = IsSpace(_text[i]) ? width : x; // Spaces at the end of a line hang over it.
+            width = CanHang(_text[i]) ? width : x;
             i++;
             if (width > maximum && end > start)
             {
@@ -228,34 +217,41 @@ internal sealed class LineEngine
 
     private Line CreateLine(int start, int end)
     {
-        var contentEnd = end;
-        while (contentEnd > start && IsSpace(_text[contentEnd - 1]))
-        {
-            contentEnd--;
-        }
-
-        // Invisible characters for directions can be at the end too, and before them spaces. They have the direction of the paragraph.
-        var levels = _levels[start..end];
-        TextAnalysis.ApplyLineRules(_text.AsSpan(start, end - start), _direction, levels);
-
-        var pieces = new List<Piece>();
+        var contentEnd = GetContentEnd(start, end);
+        var pieces = new List<ShapedText>();
         foreach (var piece in _pieces)
         {
-            var last = Math.Min(contentEnd, piece.Range.End);
-            for (int from = Math.Max(start, piece.Range.Start), to; from < last; from = to)
+            var part = new TextRange(Math.Max(start, piece.Range.Start), Math.Min(contentEnd, piece.Range.End));
+            if (part.Start < part.End)
             {
-                to = GetNextCharacter(from);
-                while (to < last && levels[to - start] == levels[from - start])
-                {
-                    to = GetNextCharacter(to);
-                }
-                pieces.Add(new Piece(_shaper.Cut(piece, new TextRange(from, to)), TextAnalysis.GetDirection(levels[from - start]) == TextDirection.RightToLeft));
+                pieces.Add(_shaper.Cut(piece, part));
             }
         }
         var order = new int[pieces.Count];
-        TextAnalysis.GetVisualOrder([.. pieces.Select(piece => levels[piece.Text.Range.Start - start])], order);
+        TextAnalysis.GetVisualOrder([.. pieces.Select(piece => _levels[piece.Range.Start])], order);
         return new Line(new TextRange(start, end), contentEnd, [.. order.Select(index => pieces[index])]);
     }
 
-    private static bool IsSpace(char character) => char.IsWhiteSpace(character) && character is not ('\u00A0' or '\u2007' or '\u202F');
+    private int GetContentEnd(int start, int end)
+    {
+        while (end > start)
+        {
+            // A letter with a joiner after it is one character, and not an end that hangs.
+            var previous = end - 1;
+            while (previous > start && (_places[previous] & TextBoundaries.Character) == 0)
+            {
+                previous--;
+            }
+            if (!_text[previous..end].All(CanHang))
+            {
+                break;
+            }
+            end = previous;
+        }
+        return end;
+    }
+
+    /// <summary>Tests for a space, a line break, or an invisible character.</summary>
+    private static bool CanHang(char character) => char.IsWhiteSpace(character) && character is not ('\u00A0' or '\u2007' or '\u202F')
+        || character is '\u061C' or (>= '\u200B' and <= '\u200F') or (>= '\u202A' and <= '\u202E') or (>= '\u2060' and <= '\u206F') or '\uFEFF';
 }

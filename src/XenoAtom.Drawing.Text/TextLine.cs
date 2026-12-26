@@ -10,7 +10,10 @@ public readonly struct TextLine
     /// <summary>Gets the text of the line, with the spaces and the line break at its end. The lines of a layout have the whole text, also what is not shown.</summary>
     public TextRange Range { get; internal init; }
 
-    /// <summary>Gets the end of the text that is shown, without the spaces and the line break after it.</summary>
+    /// <summary>
+    /// Gets the end of the text that is shown, without the spaces and the line break after it. Invisible characters there, such as U+200F and U+2069, count
+    /// as spaces.
+    /// </summary>
     public int ContentEnd { get; internal init; }
 
     /// <summary>Gets the left side of the text. In a line from right to left, spaces at the end of the line are further to the left.</summary>

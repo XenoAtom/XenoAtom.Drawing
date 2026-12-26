@@ -150,6 +150,44 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    [DataRow("\u2069")]
+    [DataRow("\u200E")]
+    [DataRow("\u200F")]
+    [DataRow("\u200B")]
+    public void SpacesAtTheEnd_HangOverTheLine_AlsoWithInvisibleCharacters(string mark)
+    {
+        foreach (var word in new[] { "office", Shalom })
+        {
+            var width = Build(word, s_latin).Width;
+            foreach (var direction in new[] { TextDirection.LeftToRight, TextDirection.RightToLeft })
+            {
+                foreach (var alignment in Enum.GetValues<TextAlignment>())
+                {
+                    var options = new TextLayoutOptions { MaxWidth = width + 1, Direction = direction, Alignment = alignment };
+                    var expected = Build(word, s_latin, options);
+                    foreach (var end in new[] { $" {mark}", $" {mark} ", $"{mark} ", $"  {mark}{mark}" })
+                    {
+                        // The end of the paragraph, of the text, and of a line
+                        foreach (var next in new[] { "\n" + word, "", " " + word })
+                        {
+                            var layout = Build(word + end + next, s_latin, options);
+                            var message = $"U+{(int)mark[0]:X4}, {word}, {options}, '{end}', '{next}'";
+                            Assert.AreEqual(next.Length == 0 ? 1 : 2, layout.Lines.Length, message);
+                            Assert.AreEqual(width, layout.Width, Tolerance, message);
+                            Assert.AreEqual(word.Length, layout.Lines[0].ContentEnd, message);
+                            Assert.AreEqual(expected.Lines[0].Left, layout.Lines[0].Left, Tolerance, message);
+                            Assert.AreEqual(GetFirst(expected), GetFirst(layout), Tolerance, message);
+                        }
+                    }
+                }
+            }
+        }
+
+        // The place of the glyphs of the word
+        static double GetFirst(TextLayout layout) => layout.Runs.ToArray().Single(static run => run.Range.Start == 0).Glyphs!.Positions[0].X;
+    }
+
+    [TestMethod]
     [DataRow(TextAlignment.Start, 0.0, 1.0)]
     [DataRow(TextAlignment.End, 1.0, 0.0)]
     [DataRow(TextAlignment.Left, 0.0, 0.0)]
@@ -508,7 +546,7 @@ public sealed class TextLayoutTests
     [DataRow("abc", "1 2 3")]
     [DataRow("a\u0301b \U0001F468\u200D\U0001F469\u200D\U0001F467c", "2 3 4 12 13", DisplayName = "Characters with several units")]
     [DataRow("office", "1 2 3 4 5 6", DisplayName = "Letters in one glyph")]
-    [DataRow("a\u200E\u200Bb\u200F", "1 4", DisplayName = "Characters without a width")]
+    [DataRow("a\u200E\u200Bb\u200F", "1 5", DisplayName = "Characters without a width")]
     [DataRow("a\tb", "1 2 3")]
     [DataRow("abc" + Shalom, "1 2 3< 6 5 4 3", DisplayName = "abc SHALOM")]
     [DataRow("abc" + Shalom + "de", "1 2 3< 6 5 4 3 8 9", DisplayName = "abc SHALOM de")]
