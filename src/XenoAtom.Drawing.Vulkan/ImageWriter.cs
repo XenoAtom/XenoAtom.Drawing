@@ -122,11 +122,11 @@ internal sealed class ImageWriter : IDisposable
     public Batch Begin(ImageTexture texture, int length)
     {
         Debug.Assert(length <= MaxLength);
-        BeginLevels();
+        ClearPasses();
         _commands.Begin(CommandBufferBeginFlags.OneTime);
         try
         {
-            return new(this, texture, length);
+            return new(this, texture, _commands, length);
         }
         catch
         {
@@ -135,51 +135,13 @@ internal sealed class ImageWriter : IDisposable
         }
     }
 
-    /// <summary>Starts to make levels in the commands of somebody else: after this call, <see cref="AddLevels"/> for each image, and then <see cref="DrawLevels"/>.</summary>
-    public void BeginLevels()
+    /// <summary>Starts to make smaller levels with the commands of somebody else, because these also write the largest one.</summary>
+    /// <param name="texture">The texture.</param>
+    /// <param name="commands">The commands, outside of a pass.</param>
+    public Batch Begin(ImageTexture texture, CommandBuffer commands)
     {
-        foreach (var pass in _passes)
-        {
-            pass.Clear();
-        }
-    }
-
-    /// <summary>Makes the smaller levels of an image, after all pixels of the largest one are written.</summary>
-    /// <param name="size">The size of the image.</param>
-    /// <param name="area">The pixels that have changed. The others of the smaller levels stay.</param>
-    /// <param name="place">Where the first pixel of the image is in the texture. It can be divided by 2 for each level.</param>
-    /// <param name="levels">The number of levels of the image, with the largest one.</param>
-    /// <param name="writtenLevels">How many of them are there already.</param>
-    public void AddLevels(Size32 size, Rect32 area, Point32 place, int levels, int writtenLevels)
-    {
-        for (var level = 1; level < levels; level++)
-        {
-            var next = GetNextSize(size);
-            area = GetNextArea(area, size, next);
-            if (level >= writtenLevels)
-            {
-                GetPass(level).Add(new()
-                {
-                    Area = GpuImage.Pack(area.Left, area.Top),
-                    AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
-                    Place = GpuImage.Pack(place.X >> level, place.Y >> level),
-                    SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
-                    SourceSize = GpuImage.Pack(size.Width, size.Height),
-                }, area.Size);
-            }
-            size = next;
-        }
-    }
-
-    /// <summary>Records the work of all calls of <see cref="AddLevels"/>.</summary>
-    /// <param name="commands">Where to record it.</param>
-    /// <param name="texture">The texture with the images.</param>
-    public void DrawLevels(CommandBuffer commands, ImageTexture texture)
-    {
-        for (var level = 1; level < texture.Levels; level++)
-        {
-            Dispatch(commands, level, texture, texture.GetSource(level - 1));
-        }
+        ClearPasses();
+        return new(this, texture, commands, length: 0);
     }
 
     /// <inheritdoc />
@@ -200,6 +162,14 @@ internal sealed class ImageWriter : IDisposable
 
     // The shaders read numbers with 32 bits, so each row begins with one.
     private static int GetStride(BitmapFormat format, int width) => (width * format.BytesPerPixel + 3) & ~3;
+
+    private void ClearPasses()
+    {
+        foreach (var pass in _passes)
+        {
+            pass.Clear();
+        }
+    }
 
     private Pass GetPass(int level)
     {
@@ -259,19 +229,30 @@ internal sealed class ImageWriter : IDisposable
     {
         private readonly ImageWriter _writer;
         private readonly ImageTexture _texture;
+        private readonly CommandBuffer _commands;
         private readonly TransientBufferRange _buffer;
         private readonly Span<byte> _pixels;
         private int _length;
         private bool _isDone;
 
-        internal Batch(ImageWriter writer, ImageTexture texture, int length)
+        internal Batch(ImageWriter writer, ImageTexture texture, CommandBuffer commands, int length)
         {
             _writer = writer;
             _texture = texture;
+            _commands = commands;
             if (length > 0)
             {
-                _buffer = writer._commands.AllocateTransient((uint)length, out _pixels);
+                _buffer = commands.AllocateTransient((uint)length, out _pixels);
             }
+        }
+
+        private readonly bool HasOwnCommands => _commands == _writer._commands;
+
+        /// <summary>Copies the largest level of another texture with the same size and format.</summary>
+        public readonly void CopyPixels(ImageTexture source)
+        {
+            Debug.Assert(source.Size == _texture.Size && source.IsFloat == _texture.IsFloat);
+            _commands.CopyTexture(source.Texture, 0, 0, 0, 0, 0, _texture.Texture, 0, 0, 0, 0, 0, (uint)source.Size.Width, (uint)source.Size.Height, 1, 1);
         }
 
         /// <summary>Copies pixels of a bitmap, which can change afterwards.</summary>
@@ -312,28 +293,57 @@ internal sealed class ImageWriter : IDisposable
             _length += target.Length;
         }
 
-        /// <inheritdoc cref="ImageWriter.AddLevels" />
-        public readonly void AddLevels(Size32 size, Rect32 area, Point32 place, int levels) => _writer.AddLevels(size, area, place, levels, writtenLevels: 1);
-
-        /// <summary>Lets the GPU do the work, before all commands that are submitted later.</summary>
-        public void Submit()
+        /// <summary>Makes the smaller levels of an image, after all pixels of the largest one are written.</summary>
+        /// <param name="size">The size of the image.</param>
+        /// <param name="area">The pixels that have changed. The others of the smaller levels stay.</param>
+        /// <param name="place">Where the first pixel of the image is in the texture. It can be divided by 2 for each level.</param>
+        /// <param name="levels">The number of levels of the image, with the largest one.</param>
+        /// <param name="writtenLevels">How many of them are there already.</param>
+        public readonly void AddLevels(Size32 size, Rect32 area, Point32 place, int levels, int writtenLevels = 1)
         {
-            var commands = _writer._commands;
-            _writer.Dispatch(commands, 0, _texture, _buffer);
-            _writer.DrawLevels(commands, _texture);
-            commands.End();
-            _texture.Readers.Add(commands.CurrentRecording);
-            _writer._device.Submit(commands);
+            for (var level = 1; level < levels; level++)
+            {
+                var next = GetNextSize(size);
+                area = GetNextArea(area, size, next);
+                if (level >= writtenLevels)
+                {
+                    _writer.GetPass(level).Add(new()
+                    {
+                        Area = GpuImage.Pack(area.Left, area.Top),
+                        AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
+                        Place = GpuImage.Pack(place.X >> level, place.Y >> level),
+                        SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
+                        SourceSize = GpuImage.Pack(size.Width, size.Height),
+                    }, area.Size);
+                }
+                size = next;
+            }
+        }
+
+        /// <summary>Lets the GPU do the work: before all commands that are submitted later, or here in the commands of somebody else.</summary>
+        public readonly void Submit()
+        {
+            _writer.Dispatch(_commands, 0, _texture, _buffer);
+            for (var level = 1; level < _texture.Levels; level++)
+            {
+                _writer.Dispatch(_commands, level, _texture, _texture.GetSource(level - 1));
+            }
+            _texture.Readers.Add(_commands.CurrentRecording);
+            if (HasOwnCommands)
+            {
+                _commands.End();
+                _writer._device.Submit(_commands);
+            }
         }
 
         /// <inheritdoc />
         public void Dispose()
         {
-            if (!_isDone)
+            if (!_isDone && HasOwnCommands)
             {
-                _isDone = true;
-                _writer._commands.Reset();
+                _commands.Reset();
             }
+            _isDone = true;
         }
     }
 }

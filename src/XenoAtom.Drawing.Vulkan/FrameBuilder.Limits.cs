@@ -18,7 +18,8 @@ internal sealed partial class FrameBuilder
     public RenderResult GetResult() => new()
     {
         OmittedBy = _omittedBy | Layers.OmittedBy,
-        ReducedBy = _reducedBy | (_cache.HasTooManyDashes() ? RenderLimitKinds.Paths : RenderLimitKinds.None) | (HasReducedImages() ? RenderLimitKinds.ImageSize : RenderLimitKinds.None),
+        ReducedBy = _reducedBy | (_cache.HasTooManyDashes() ? RenderLimitKinds.Paths : RenderLimitKinds.None) | (HasReducedImages() ? RenderLimitKinds.ImageSize : RenderLimitKinds.None)
+            | (_images.HasFailedLevels ? RenderLimitKinds.Memory : RenderLimitKinds.None),
     };
 
     private void AddLimit(RenderLimitKinds kind) => _omittedBy |= kind;

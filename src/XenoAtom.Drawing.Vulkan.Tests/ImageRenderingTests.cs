@@ -846,7 +846,7 @@ public sealed class ImageRenderingTests
     }
 
     // New textures have what a driver can leave in their memory: numbers that no color survives. Bytes cannot be NaN, so these are white.
-    private static void LeaveOldMemory(VulkanRenderer renderer)
+    internal static void LeaveOldMemory(VulkanRenderer renderer)
         => renderer.ImageStore.TextureCreated = static texture => Fill(texture, texture.IsFloat ? BitConverter.GetBytes(Half.NaN) : [255]);
 
     private static void Fill(ImageTexture texture, ReadOnlySpan<byte> number)

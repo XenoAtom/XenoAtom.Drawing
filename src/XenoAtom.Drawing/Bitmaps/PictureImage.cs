@@ -28,8 +28,9 @@ namespace XenoAtom.Drawing;
 /// renderer draws it again after each change. With a texture of the application in it, it is drawn in each frame, because nobody knows when these pixels change.
 /// </para>
 /// <para>
-/// <b>Memory.</b> Only what is visible is drawn. The pixels take 8 bytes each, and a third more for smaller copies. They count in what a renderer keeps for its
-/// images: if this is too much, the ones that were not used for the longest time leave. The next frame that needs them draws them again.
+/// <b>Memory.</b> Only what is visible is drawn. The pixels take 8 bytes each, and a third more if the image is drawn below 0.71 of its size and
+/// needs smaller copies. They count in what a renderer keeps for its images: if this is too much, the ones that were not used for the longest time leave. The
+/// next frame that needs them draws them again.
 /// </para>
 /// <para>
 /// <b>A picture image in the picture of another one</b> is allowed. If one contains itself, also through an <see cref="ImageSlot"/>, it draws nothing, and

@@ -107,9 +107,9 @@ internal sealed class VideoWriter : IDisposable
         {
             Convert(commands, frame, texture);
         }
-        _images.BeginLevels();
-        _images.AddLevels(texture.Size, new(Point32.Zero, texture.Size), Point32.Zero, levels, writtenLevels);
-        _images.DrawLevels(commands, texture);
+        using var batch = _images.Begin(texture, commands);
+        batch.AddLevels(texture.Size, new(Point32.Zero, texture.Size), Point32.Zero, levels, writtenLevels);
+        batch.Submit();
     }
 
     /// <inheritdoc />
