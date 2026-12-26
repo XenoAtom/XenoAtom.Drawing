@@ -159,7 +159,7 @@ public sealed class BitmapRendererTests
         using var target = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(8);
-        var (count, wideCount, largeCount) = (0, 0, 0);
+        var (count, largeCount, wideCount, largeWideCount, largestWide) = (0, 0, 0, 0, 0);
         const int pictureCount = 96;
         for (var i = 0; i < pictureCount; i++)
         {
@@ -183,19 +183,21 @@ public sealed class BitmapRendererTests
             if (bitmap.Format == BitmapFormat.Rgba8DisplayP3)
             {
                 wideCount += differences.Count - differences.LargeCount;
+                largeWideCount += differences.LargeCount;
+                largestWide = Math.Max(largestWide, differences.Largest);
             }
             else
             {
                 count += differences.Count - differences.LargeCount;
+                largeCount += differences.LargeCount;
             }
-            largeCount += differences.LargeCount;
             if (differences.Count > 0)
             {
                 TestContext.WriteLine($"Image {i}, {bitmap}, {filter}, {(i % 2 == 0 ? $"pattern {paint.TileX} {paint.TileY}" : "image")}: {differences.Count} pixels differ by more than 1, "
                     + $"{differences.LargeCount} of them by more than {LargeDifference}, and {differences.Largest} at most: {differences.Message}");
             }
         }
-        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels differ by 2 to {LargeDifference}, {wideCount} more in Display P3, and {largeCount} by more");
+        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels differ by 2 to {LargeDifference}, and {largeCount} by more. In Display P3: {wideCount}, and {largeWideCount} by more, {largestWide} at most");
 
         // Large differences: neighbors in these images have nothing in common. A place that is nearly between two pixels, or between two of the 256 steps
         // of a pixel, can be rounded to the other one on the GPU, because it multiplies and adds in another order. That happens to very few pixels.
@@ -206,8 +208,11 @@ public sealed class BitmapRendererTests
         // third of a step. With it, these are about 1,250 pixels, and with an exact conversion 310.
         Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 5000, count);
 
-        // The way from Display P3 to sRGB adds the errors with which a device reads three numbers (SrgbTexture). In a dark color, this makes a step.
+        // The way from Display P3 to sRGB adds the errors with which a device reads three numbers (SrgbTexture). In a dark color, this makes a step. Where red is
+        // nearly black in sRGB beside a bright green, it makes up to 11 steps with Lavapipe, in 43 pixels. DisplayP3_BecomesSrgb checks the colors exactly.
         Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 1000, wideCount);
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 100_000, largeWideCount);
+        Assert.IsLessThanOrEqualTo(16, largestWide);
     }
 
     [TestMethod]
