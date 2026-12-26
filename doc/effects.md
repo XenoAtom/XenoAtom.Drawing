@@ -69,9 +69,9 @@ With `Color`, all pixels of the finished layer have one color, and only their al
 ```csharp
 using (recorder.Layer(new LayerOptions { Blur = 6, Color = Colors.Black.WithAlpha(0.5f) }))
 {
-    recorder.Draw(icon, Matrix3x2F64.CreateTranslation(0, 3));
+    recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, 3));
 }
-recorder.Draw(icon);
+recorder.Draw(picture);
 ```
 
 For a rectangle, with or without round corners, take `DrawShadow`: it gives the same shadow without a layer.
@@ -83,7 +83,7 @@ A `ColorMatrix` gives each pixel new numbers: each one is a sum of the old red, 
 ```csharp
 using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.2f), Opacity = 0.6f }))
 {
-    recorder.Draw(icon);
+    recorder.Draw(picture);
 }
 ```
 

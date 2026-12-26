@@ -1,0 +1,8 @@
+<Project>
+  <!-- The settings of the libraries, for programs that nobody packs -->
+  <Import Project="..\src\Directory.Build.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

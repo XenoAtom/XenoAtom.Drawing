@@ -22,7 +22,7 @@ namespace XenoAtom.Drawing;
 /// <param name="blue">The same for blue.</param>
 /// <param name="alpha">The same for what the alpha is multiplied by.</param>
 /// <example>
-/// A picture without its colors, and another one that is half as bright:
+/// A picture without its colors, and a list that is half as bright:
 /// <code>
 /// using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0) }))
 /// {
@@ -30,7 +30,7 @@ namespace XenoAtom.Drawing;
 /// }
 /// using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateBrightness(0.5f) }))
 /// {
-///     recorder.Draw(other);
+///     recorder.Draw(list);
 /// }
 /// </code>
 /// </example>

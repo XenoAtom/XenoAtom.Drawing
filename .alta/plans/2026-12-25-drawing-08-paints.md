@@ -381,7 +381,7 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 
 - **16 samples are 4 draws with 4 samples each.** The plan had a target with 8 or 16 samples, but Vulkan only guarantees 4 of them, and this Mac has no more. So the content is drawn four times, each time with other samples, and the average of each draw is added to the page of the layer. This gives the same picture on every device, and the target with samples needs 32 bytes for each pixel in place of 128.
 - **The samples are those of the tiles**, so a shape and a clip by a path decide at the same places. What is visible of a shape is larger by 1/1024 of a pixel, and what a clip hides is smaller. This is two steps of the coordinates in a tile, so the same edge cannot be rounded into a gap.
-- **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a fifth of a pixel away from the formula.
+- **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a tenth of a pixel away from the formula.
 - **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which meet at whole pixels. Their pixels count four times in the limit of a frame.
 - **Without a depth and without the atlas:** the atlas has a coverage for each pixel and no samples.
 - **A layer in such a layer** is a finished picture with a coverage. If a seamless layer is interrupted, because the ones in it need more pages than there are, there are seams between the shapes before and after it. This needs more than 4 pages for one depth.

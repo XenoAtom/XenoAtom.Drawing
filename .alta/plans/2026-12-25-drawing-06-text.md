@@ -1,6 +1,6 @@
 ---
 title: "Drawing 6: text"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: Fonts and fallback, shaping with HarfBuzz, line breaking and mixed directions, paragraphs with hit testing, a glyph atlas with grayscale and LCD coverage, color glyphs.
 ---
@@ -312,35 +312,22 @@ An unchanged `Page` takes as long as with Ganesh, but a third of the time of the
 
 Nothing helps a gray in the middle, whose background can be either.
 
-The shader pays 1 to 3 % for it, also in scenes without text, because the code is there for every pixel. The time of the GPU in ms, on an Apple M4 Pro, when everything changes:
+The shader pays 1 to 5 % for it, also in scenes without text, because the code is there for every pixel. The time of the GPU in ms on an Apple M4 Pro, in two rounds with a steady clock:
 
-| Scene | Before the weight | With weight, LCD and small sizes | The formula once in the shader |
-| :--- | ---: | ---: | ---: |
-| `Dashboard` | 0.502 | 0.508 | 0.510 |
-| `List` | 0.298 | 0.300 | 0.302 |
-| `Icons` | 0.590 | 0.599 | 0.597 |
-| `Map` | 0.892 | 0.919 | 0.917 |
-| `Moving shapes` | 0.483 | 0.496 | 0.494 |
-| `Editor` | 0.167 | 0.169 | 0.170 |
-| `Page` | 0.253 | 0.262 | 0.258 |
+| Scene | Unchanged, without | Unchanged, with | All changed, without | All changed, with | No depth, without | No depth, with |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Dashboard` | 0.246 / 0.247 | 0.252 / 0.252 | 0.453 / 0.450 | 0.457 / 0.457 | 0.347 / 0.344 | 0.354 / 0.352 |
+| `List` | 0.214 / 0.214 | 0.218 / 0.218 | 0.292 / 0.293 | 0.294 / 0.296 | 0.601 / 0.602 | 0.627 / 0.626 |
+| `Icons` | 0.248 / 0.247 | 0.252 / 0.251 | 0.585 / 0.584 | 0.595 / 0.589 | 0.292 / 0.294 | 0.303 / 0.305 |
+| `Map` | 0.582 / 0.584 | 0.609 / 0.613 | 0.890 / 0.890 | 0.935 / 0.921 | 0.720 / 0.719 | 0.753 / 0.754 |
+| `Moving shapes` | 0.398 / 0.403 | 0.416 / 0.416 | 0.476 / 0.473 | 0.486 / 0.490 | 0.457 / 0.457 | 0.474 / 0.475 |
+| `Editor` | 0.137 / 0.140 | 0.141 / 0.140 | 0.151 / 0.152 | 0.155 / 0.156 | 0.182 / 0.181 | 0.187 / 0.184 |
+| `Page` | 0.235 / 0.236 | 0.242 / 0.239 | 0.241 / 0.240 | 0.246 / 0.246 | 0.272 / 0.272 | 0.287 / 0.287 |
 
-A pipeline without text would only help frames without any text, and a user interface has nearly none of those.
-
-- [x] Measure it again when the early exit is on `main`.
-
-The early exit for whole pixels does not change this. Two rounds in ms, with and without the formula in the shader:
-
-| Scene | All changed, without | All changed, with | Unchanged, without | Unchanged, with |
-| :--- | ---: | ---: | ---: | ---: |
-| `Dashboard` | 0.474 / 0.472 | 0.482 / 0.482 | 0.400 / 0.264 | 0.274 / 0.275 |
-| `List` | 0.316 / 0.319 | 0.327 / 0.373 | 0.423 / 0.247 | 0.332 / 0.327 |
-| `Icons` | 0.611 / 0.613 | 0.620 / 0.626 | 0.278 / 0.268 | 0.270 / 0.272 |
-| `Map` | 0.921 / 0.924 | 0.949 / 0.947 | 0.606 / 0.608 | 0.641 / 0.639 |
-| `Moving shapes` | 0.495 / 0.500 | 0.514 / 0.510 | 0.544 / 0.419 | 0.440 / 0.440 |
-| `Editor` | 0.188 / 0.522 | 0.188 / 0.176 | 0.498 / 0.156 | 0.307 / 0.157 |
-| `Page` | 0.268 / 0.267 | 0.271 / 0.271 | 0.256 / 0.260 | 0.258 / 0.259 |
-
-When everything changes, it is 1 to 4 %. An unchanged `Map` takes 5 % longer, and probably also `Moving shapes`. The other numbers of unchanged frames scatter too much for a difference this small.
+- An unchanged `Map` and `Moving shapes` take 3 to 5 % longer, and the others 1 to 3 %. Without a depth it is 2 to 5 %.
+- The scenes with layers show no difference.
+- A pipeline without text would only help frames without any text, and a user interface has nearly none of those.
+- The code for LCD text costs a frame without it nothing that can be measured.
 
 **LCD.** Each color has the coverage of a pixel around its own place, a third of a pixel beside the next color. So its image is a gray image that is moved, and three of them side by side are the image of a glyph. This filter looks almost the same as the five taps of FreeType. The images of DirectWrite were not compared.
 
@@ -351,9 +338,9 @@ When everything changes, it is 1 to 4 %. An unchanged `Map` takes 5 % longer, an
 - A glyph only changes if its outline has one of these heights and stands on the baseline. So Arabic, Devanagari, Japanese, Korean, Thai and Hebrew glyphs stay as they are, and in pictures from 11 to 14 pixels no script looks worse. `e`, `a` and `s` keep their openings, and accents stay apart, also in bold.
 - The fit is complete from 8 to 14 pixels and fades out until 4 and 20. If it ended at 14, a text that grows would jump there. The last jumps, at 19 pixels, are 0.2 pixels and less. Without an end below, a page that is drawn very small would get too dark, because each letter would be at least a pixel high.
 
-**Curves.** The lines of a glyph are 0.05 pixels away from its curves at most, and not 0.2 as for paths. In Noto Sans Mono with 14 pixels, the largest error of a pixel falls from 0.19 to 0.04, with 1.5 times as many lines. An image of a glyph is made once and seen for a long time.
+**Curves.** The lines of a glyph are 0.05 pixels away from its curves at most, and not 0.2 as for paths then. In Noto Sans Mono with 14 pixels, the largest error of a pixel falls from 0.19 to 0.04, with 1.5 times as many lines. An image of a glyph is made once and seen for a long time.
 
-- The tolerance only depends on the size on the screen: 0.05 pixels up to 64, then it grows with the size to 0.2 at 256 pixels. Whether a glyph is an image or has tiles does not matter, so nothing jumps where the one follows the other.
+- The tolerance only depends on the size on the screen: 0.05 pixels up to 64, then it grows with the size to the one of paths: first 0.2 at 256 pixels, and 0.1 at 128 since plan 10. Whether a glyph is an image or has tiles does not matter, so nothing jumps where the one follows the other.
 - The first frame of `Page` and `Editor` with fonts that the renderer has not seen (`scenes --glyphs`), as the range of three rounds. The medians of `Editor` go from 0.4 to 1.8 ms with each tolerance, so only the fastest tenth of its frames can be compared.
 
 | Fastest tenth of the frames, in ms | CPU, 0.2 | CPU, 0.1 | CPU, 0.05 | GPU, 0.2 | GPU, 0.1 | GPU, 0.05 |
@@ -365,24 +352,27 @@ When everything changes, it is 1 to 4 %. An unchanged `Map` takes 5 % longer, an
 
 They are not in the code. No version helped `Dashboard` and a scene of text without a loss elsewhere.
 
-- **First version:** after the edges of a tile are four numbers with a bit for each edge that crosses the band. The shader visits the bits of its band.
+- **First version:** after the edges of a tile are four numbers with a bit for each edge that crosses the band. The shader visits the bits of its band. It helped `Icons` by 7 %, but made `Dashboard` and `Map` 4 % slower. These numbers are from before the clock of the GPU was steady.
 - **Second version:** each band has a list of its own edges, one after the other, so the shader reads them like a small tile.
 
-The time of the GPU in ms when everything changes, on an Apple M4 Pro, as the better of two rounds. Each version has its own frames without bands from the same rounds:
+The time of the GPU for the second version in ms, on an Apple M4 Pro, in two rounds with a steady clock:
 
-| Version | Bands for tiles | `Dashboard` | `Icons` | `Map` | `Moving shapes` | `Editor` | `Page` |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| First | none | 0.468 | 0.610 | 0.936 | 0.501 | 0.176 | 0.268 |
-| First | from 3 edges on | 0.487 | 0.566 | 0.970 | 0.502 | 0.174 | 0.265 |
-| First | from 5 edges on | 0.486 | 0.574 | 0.989 | 0.509 | 0.169 | 0.265 |
-| First | from 9 edges on | 0.485 | 0.589 | 1.035 | 0.511 | 0.184 | 0.260 |
-| Second | none | 0.474 | 0.608 | 0.932 | 0.501 | 0.178 | 0.269 |
-| Second | from 3 edges on | 0.439 | 0.534 | 0.951 | 0.500 | 0.191 | 0.275 |
-| Second | from 6 edges on | 0.442 | 0.539 | 0.973 | 0.503 | 0.187 | 0.266 |
+| Scene | Frame | No bands | From 3 edges on | From 6 edges on |
+| :--- | :--- | ---: | ---: | ---: |
+| `Dashboard` | all changed | 0.457 / 0.456 | 0.422 / 0.422 | 0.426 / 0.425 |
+| `Icons` | all changed | 0.591 / 0.594 | 0.504 / 0.505 | 0.513 / 0.512 |
+| `Map` | all changed | 0.918 / 0.913 | 0.936 / 0.939 | 0.945 / 0.944 |
+| `Editor` | all changed | 0.154 / 0.152 | 0.155 / 0.153 | 0.152 / 0.154 |
+| `Page` | all changed | 0.245 / 0.244 | 0.248 / 0.248 | 0.250 / 0.249 |
+| `Dashboard` | unchanged | 0.251 / 0.252 | 0.259 / 0.259 | 0.259 / 0.259 |
+| `Map` | unchanged | 0.607 / 0.608 | 0.643 / 0.647 | 0.642 / 0.645 |
+| `Moving shapes` | unchanged | 0.417 / 0.417 | 0.429 / 0.428 | 0.428 / 0.436 |
+| `List` | no depth | 0.627 / 0.627 | 0.659 / 0.659 | 0.659 / 0.660 |
+| `Map` | no depth | 0.753 / 0.753 | 0.792 / 0.794 | 0.793 / 0.793 |
 
-- **The second version helps** `Dashboard` by 7 % and `Icons` by 11 to 12 %. That is far from the half of the 0.21 ms that plan 4 had hoped for.
-- **It costs** `Map` 2 to 4 %. Without a depth, unchanged frames lose too: `Dashboard` 2 %, `Icons` 2 to 3 %, `List` 5 %, and `Map` 6 % with bands from 6 edges on.
-- **Text gains nothing** that both rounds show. In `Editor` and `Page`, the rounds differ by more than the versions. Small glyphs are images in the atlas, and a new image is made once.
+- **It helps** `Dashboard` by 7 to 8 % and `Icons` by 14 to 15 % when everything changes. That is far from the half of the 0.21 ms that plan 4 had hoped for.
+- **It costs** frames that use no bands at all: an unchanged `Map` 6 %, and `List` and `Map` 5 % without a depth. Most frames of a program are unchanged ones.
+- **Text gains nothing.** Small glyphs are images in the atlas, and a new image is made once.
 
 ## Tests
 

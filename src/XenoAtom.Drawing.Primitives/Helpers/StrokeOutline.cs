@@ -110,8 +110,9 @@ internal partial struct StrokeOutline
 
         // The direction of a shorter line can be a rounding error. It would turn the corner of a closed contour into a long miter, if the end
         // misses the start by the last bit. Control points and the ends of dashes are seldom wrong, and a tiny shape with a wide stroke needs
-        // the directions of its curves. So for these, only a much shorter way counts as nothing.
-        var shortest = tolerance / 1024;
+        // the directions of its curves. So for these, only a much shorter way counts as nothing. With the default tolerance, the part covers an
+        // end that was rounded to float, up to 4096 pixels away.
+        var shortest = tolerance / 512;
         _shortestLine2 = shortest * shortest;
         _shortest2 = _shortestLine2 / 1024;
         _tolerance = tolerance - 2 * _smallTolerance - shortest;

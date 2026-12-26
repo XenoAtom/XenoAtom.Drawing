@@ -86,7 +86,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <param name="matrix">Moves the points of its outline to pixels. The size of the font is 1 before it.</param>
     /// <returns>
     /// A twentieth of a pixel up to a size of 64 pixels, because the curves of small letters are what a reader sees. From there it grows with
-    /// the size, to the tolerance of paths at 256 pixels. It never jumps, so nobody sees a step in a text that grows.
+    /// the size, to the tolerance of paths at 128 pixels. It never jumps, so nobody sees a step in a text that grows.
     /// </returns>
     public static double GetGlyphTolerance(in Matrix3x2F64 matrix)
     {

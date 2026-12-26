@@ -88,7 +88,7 @@ public sealed partial class PictureRecorder
     /// <code>
     /// using (recorder.ClipOut(card))
     /// {
-    ///     recorder.FillRoundedRect(shadow, Colors.Black.WithAlpha(0.2f));
+    ///     recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.2f), Blur = 12 });
     /// }
     /// recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
     /// </code>

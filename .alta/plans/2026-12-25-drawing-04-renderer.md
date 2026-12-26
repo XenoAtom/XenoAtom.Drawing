@@ -63,7 +63,7 @@ flowchart LR
 - The machine code test covers every public method of the `*Callers` classes and every method of the `*Kernels` classes of Primitives. Do the same for the kernels of the tiles.
 
 **Paths and strokes** (plan 2, `doc/paths.md`)
-- Of the budget of 0.25 pixels, the lines of a curve or of a stroke use 0.2 (`PathFlattener.DefaultTolerance`). The rest is for the coordinates of the tiles.
+- Of the budget of 0.125 pixels, the lines of a curve or of a stroke use 0.1 (`PathFlattener.DefaultTolerance`). The rest is for the coordinates of the tiles.
 - Lines arrive in an `ILineSink`, a struct, in batches. `Flatten` and `Stroke` take the view and do less work outside of it.
 - Fill the outline of a stroke with `FillRule.NonZero`. Its winding number is at least 1 inside, never negative, and above 1 where the stroke covers itself.
 - Ask `TryGetLine`, `TryGetRect`, `TryGetRoundedRect` and `TryGetEllipse` before the stroker: Skia is faster for the outline of a plain circle or rectangle, and the formula shapes need none.
@@ -301,7 +301,7 @@ Milliseconds per frame on an Apple M4 Pro: the CPU until the frame is submitted,
 
 Two ideas. The first one was tried in plan 6, and the second one is an estimate that is not planned.
 
-1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. The hope was half of the 0.21 ms. The better of two versions made the frame 7 % faster, but `Map` 2 to 4 % slower, and text not faster. So they are [not kept](2026-12-25-drawing-06-text.md#results-the-bands-of-edges).
+1. **Bands:** the CPU sorts the edges of a tile into four bands of four rows, and a pixel reads only its own band, for the area and for the samples. The hope was half of the 0.21 ms. The better of two versions made the frame 7 to 8 % faster, but an unchanged `Map` 6 % slower, and text not faster. So they are [not kept](2026-12-25-drawing-06-text.md#results-the-bands-of-edges).
 2. **The compute shader for new tiles too,** which visits each edge once for each row that it crosses, and not once for each pixel. Perhaps 0.42 to 0.46. It needs a counter for each of the 16 samples, or another rule for overlaps, so it is much more work.
 
 ### What is built in another way than planned

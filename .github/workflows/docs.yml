@@ -1,0 +1,27 @@
+name: docs
+
+# A push that changes only the docs does not start the workflow `ci`, so this one compiles their code and checks their links. `ci` runs the
+# same test with all others.
+on:
+  push:
+    paths:
+    - 'doc/**'
+    - 'readme.md'
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The version comes from the tags
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: src/global.json
+      - name: Test the docs
+        run: dotnet test XenoAtom.Drawing.Docs.Tests -c Release

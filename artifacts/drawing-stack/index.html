@@ -294,14 +294,14 @@ public sealed class Animation&lt;T, TInterpolator&gt; where TInterpolator : stru
       <div class="plan gate"><b>4</b><b>Renderer, first slice</b><p>Recording, tiles, formula shapes, an atlas, data that stays on the GPU. Its end is a gate: against Skia on the same machine, frames that reuse data must be at least as fast, and frames where all changed at most 1.3 times as slow. <b>Done, and the gate is passed.</b></p></div>
       <div class="plan"><b>6</b><b>Text, without drawing</b><p>Fonts, shaping, directions, line breaks and paragraphs. All test files of Unicode pass. <b>Done.</b></p></div></div></li>
     <li><h3>Breadth</h3><div>
-      <div class="plan"><b>6</b><b>Text on the screen</b><p>Glyph atlas, the right weight in linear light, LCD text. Color glyphs come last, because they need gradients and bitmaps.</p></div>
+      <div class="plan"><b>6</b><b>Text on the screen</b><p>Glyph atlas, the right weight in linear light, LCD text, color glyphs with their gradients and bitmaps. <b>Done.</b></p></div>
       <div class="plan"><b>7</b><b>Images on the screen</b><p>Mipmaps, filters, patterns, many images in one draw. <b>Done.</b></p></div>
       <div class="plan"><b>8</b><b>Paints, clips, layers, effects</b><p>Gradients, clips by any path without the trap, blend modes, masks, shadows, blur.</p></div></div></li>
     <li><h3>Everywhere</h3><div>
       <div class="plan"><b>9</b><b>CPU renderer</b><p>The same pictures without a driver, within 1 of 255 of the GPU.</p></div>
       <div class="plan"><b>10</b><b>Ready to use</b><p>Partial redraws, the last comparison with Skia, samples, documentation, first packages.</p></div></div></li>
   </ol>
-  <div class="note"><b>What the gate said</b><p>Five scenes on an Apple M4 Pro, against Skia Graphite. With the same 256 levels at an edge, ours is faster in every scene and every kind of frame, 1.2 to 53 times. Skia by default takes 4 samples per pixel, which gives 5 levels. Against that, a dashboard where all changed takes 1.7 times as long, the largest gap. A third of its time goes into the finer edges, and plan 6 tries to make them cheaper.</p></div>
+  <div class="note"><b>What the gate said</b><p>Five scenes on an Apple M4 Pro, against Skia Graphite. With the same 256 levels at an edge, ours is faster in every scene and every kind of frame, 1.2 to 53 times. Skia by default takes 4 samples per pixel, which gives 5 levels. Against that, a dashboard where all changed takes 1.7 times as long, the largest gap. A third of its time goes into the finer edges. Plan 6 tried to make them cheaper, but what helped this scene slowed down frames that do not change.</p></div>
 </section>
 
 <section id="models">
