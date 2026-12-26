@@ -74,7 +74,7 @@ internal sealed partial class SvgPainter
         {
             return stops.Count == 0 ? null : stops[0].Color;
         }
-        var interpolation = style.GetWord("color-interpolation", "sRGB", "linearRGB", "auto") == "linearRGB" ? ColorInterpolation.Linear : ColorInterpolation.Srgb;
+        var interpolation = style.GetWord("color-interpolation", "sRGB", "linearRGB", "auto") == "linearRGB" ? ColorInterpolation.Linear : ColorInterpolation.EncodedSrgb;
         var allStops = SplitStops(stops, interpolation);
 
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;

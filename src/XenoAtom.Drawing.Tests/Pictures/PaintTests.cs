@@ -222,7 +222,7 @@ public sealed class PaintTests
             var gradient = new LinearGradient(new(0, 0), new(9, 9), color, Colors.White) { Interpolation = interpolation };
             var (x, y, z) = interpolation switch
             {
-                ColorInterpolation.Srgb => color.ToSrgbF32(),
+                ColorInterpolation.EncodedSrgb => color.ToSrgbF32(),
                 ColorInterpolation.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };

@@ -36,7 +36,7 @@ internal static class DrawingCases
         yield return ("Color from Oklab", () => FromOklab(colors, result));
         yield return ("Color to Oklab", () => ToOklab(colors));
         yield return ("Color from sRGB float", () => FromSrgbF32(colors, result));
-        foreach (var interpolation in (ColorInterpolation[])[ColorInterpolation.Linear, ColorInterpolation.Srgb, ColorInterpolation.Oklab])
+        foreach (var interpolation in (ColorInterpolation[])[ColorInterpolation.Linear, ColorInterpolation.EncodedSrgb, ColorInterpolation.Oklab])
         {
             yield return ($"Lerp {interpolation}", () => Lerp(colors, result, interpolation));
         }

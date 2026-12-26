@@ -450,7 +450,7 @@ public sealed class ColorTests
 
     [TestMethod]
     [DataRow(ColorInterpolation.Linear)]
-    [DataRow(ColorInterpolation.Srgb)]
+    [DataRow(ColorInterpolation.EncodedSrgb)]
     [DataRow(ColorInterpolation.Oklab)]
     public void Lerp_IsExactAtTheEnds_AndForEqualColors(ColorInterpolation interpolation)
     {
@@ -495,7 +495,7 @@ public sealed class ColorTests
     {
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f));
         Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.3f), Color.Lerp(Colors.Red, Colors.Blue, 0.3f, ColorInterpolation.Linear));
-        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.Srgb), 1e-6);
+        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.EncodedSrgb), 1e-6);
         AreClose(Color.FromOklab(0.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.Oklab), 1e-6);
 
         // An amount outside of 0 to 1 continues the line. Colors with 8 bits become linear light first.

@@ -374,7 +374,7 @@ public sealed class BitmapRendererTests
     {
         // The first cells are covered completely, the others in part. What is above the gradient stays.
         _recorder.FillRect(new(0, 0, 64, 32), Colors.White);
-        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorInterpolation.Srgb });
+        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorInterpolation.EncodedSrgb });
         _recorder.FillRect(new(4, 4, 6, 6), Color.FromSrgb(0, 200, 0));
         var bitmap = _recorder.Finish().ToBitmap(64, 32);
         for (var y = 0; y < 32; y++)
@@ -408,7 +408,7 @@ public sealed class BitmapRendererTests
     public void SlowGradient_HasNoBands(BlendSpace blendSpace)
     {
         // Three steps of gray in 192 pixels. The mean of each 8 x 8 pixels is the exact gray, which a band is up to half a step away from.
-        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorInterpolation.Srgb };
+        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorInterpolation.EncodedSrgb };
         _recorder.FillRect(new(0, 0, 192, 16), gradient);
         var bitmap = _recorder.Finish().ToBitmap(192, 16, new RenderOptions { BlendSpace = blendSpace });
         for (var block = 0; block < 48; block++)

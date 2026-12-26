@@ -63,7 +63,7 @@ public abstract class Gradient : PaintSource
     /// Gets the numbers that are mixed between two colors. By default, it is <see cref="ColorInterpolation.Oklab"/>, whose steps look equal.
     /// </summary>
     /// <remarks>
-    /// This has nothing to do with how the finished color is blended. <see cref="ColorInterpolation.Srgb"/> gives what CSS, SVG and most
+    /// This has nothing to do with how the finished color is blended. <see cref="ColorInterpolation.EncodedSrgb"/> gives what CSS, SVG and most
     /// programs for drawing show. In <see cref="ColorInterpolation.Linear"/> light, a gradient from black to white is bright very early.
     /// </remarks>
     public ColorInterpolation Interpolation
@@ -118,7 +118,7 @@ public abstract class Gradient : PaintSource
             var color = _stops[i].Color;
             var (x, y, z) = Interpolation switch
             {
-                ColorInterpolation.Srgb => color.ToSrgbF32(),
+                ColorInterpolation.EncodedSrgb => color.ToSrgbF32(),
                 ColorInterpolation.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };
