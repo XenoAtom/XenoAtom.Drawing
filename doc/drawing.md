@@ -36,6 +36,8 @@ recorder.ToBitmap(240, 140, new RenderOptions { Background = Colors.White }).Sav
 | [Text](text.md) | `layout.Draw(recorder, place)` | |
 | [Shadow](effects.md#shadows-of-rectangles) of a rectangle | `DrawShadow` | |
 
+![Ten small drawings, each one made with one of these methods: houses with FillRect, a planet with FillEllipse, an atom with StrokeEllipse](img/gallery/shapes.png)
+
 Each call says everything: the shape, its paint, and a matrix if the shape is not already where it belongs. There is no current color and no current matrix, so there is nothing to save and to restore.
 
 ```csharp
@@ -69,6 +71,8 @@ using (recorder.ClipOut(card))
 recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 ```
 
+![A photo in a rounded rectangle, a flower, a turned card, a leaf, a star, a stamp and the word SEA, and the shadow of a pane of glass](img/gallery/clips.png)
+
 - Clips can be in each other, and then all of them count.
 - The edges of a clip are smooth. A shape in a clip of the same shape stays as it is, and what `Clip` and `ClipOut` show of a shape is together the whole shape.
 - To clip by a text, take the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`.
@@ -85,6 +89,8 @@ Picture picture = recorder.Finish(); // the recorder is empty again
 recorder.Draw(picture);
 recorder.Draw(picture, Matrix3x2F64.CreateScale(0.5) * Matrix3x2F64.CreateTranslation(300, 0));
 ```
+
+![A swarm of fish from one picture of a fish, a tree whose branches are smaller trees, and a kaleidoscope](img/gallery/pictures.png)
 
 So a part that stays the same, such as the content of a list that scrolls, is recorded only once. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture](vulkan.md#textures-of-the-application) in a picture can still change.
 

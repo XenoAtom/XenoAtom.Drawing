@@ -2,6 +2,8 @@
 
 This project is in development.
 
+**[The gallery](gallery.md)** shows what the library can draw: whole designs such as a map and a dashboard, and a picture for each feature.
+
 ## Read first
 
 1. **[Drawing](drawing.md)**: the first program, shapes, clips and pictures.

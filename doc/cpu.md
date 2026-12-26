@@ -1,6 +1,8 @@
 # Drawing without a GPU
 
-`XenoAtom.Drawing` can draw a `Picture` itself, into memory: for files, servers, tools, tests, and windows on a computer without Vulkan. It needs no driver and no native library, and the pixels are [nearly the same](#what-is-different-from-the-gpu) as with the [GPU](vulkan.md). See [Drawing](drawing.md) for how to make a picture.
+`XenoAtom.Drawing` can draw a `Picture` itself, into memory: for files, servers, tools, tests, and windows on a computer without Vulkan. It needs no driver and no native library, and the pixels are [nearly the same](#what-is-different-from-the-gpu) as with the [GPU](vulkan.md). See [Drawing](drawing.md) for how to make a picture. All pictures of the [gallery](gallery.md) come from this renderer, such as this one:
+
+![A music player with a cover of paper lanterns over a lake, a list of songs on glass, and the wave of the song](img/gallery/music-player.png)
 
 ## A picture in a file
 
