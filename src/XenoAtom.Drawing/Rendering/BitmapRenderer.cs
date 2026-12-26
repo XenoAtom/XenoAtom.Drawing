@@ -90,6 +90,13 @@ public sealed class BitmapRenderer
     /// <summary>Draws a picture over pixels that belong to somebody else.</summary>
     /// <param name="picture">What to draw.</param>
     /// <param name="target">Where to draw.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    public void Render(Picture picture, BitmapSpan target) => Render(picture, target, default);
+
+    /// <summary>Draws a picture over pixels that belong to somebody else.</summary>
+    /// <param name="picture">What to draw.</param>
+    /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
@@ -103,6 +110,14 @@ public sealed class BitmapRenderer
     /// <inheritdoc cref="Render(Picture, WritableBitmap, in RenderOptions)" path="/remarks" />
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <param name="target">Where to draw.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
+    public void Render(PictureRecorder recorder, WritableBitmap target) => Render(recorder, target, default);
+
+    /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
+    /// <inheritdoc cref="Render(Picture, WritableBitmap, in RenderOptions)" path="/remarks" />
+    /// <param name="recorder">What to draw. It can record again after this call.</param>
+    /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
@@ -111,6 +126,13 @@ public sealed class BitmapRenderer
         ArgumentNullException.ThrowIfNull(recorder);
         Render(recorder.Content, target, options);
     }
+
+    /// <summary>Draws what is in a recorder over pixels that belong to somebody else.</summary>
+    /// <param name="recorder">What to draw. It can record again after this call.</param>
+    /// <param name="target">Where to draw.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    public void Render(PictureRecorder recorder, BitmapSpan target) => Render(recorder, target, default);
 
     /// <summary>Draws what is in a recorder over pixels that belong to somebody else.</summary>
     /// <param name="recorder">What to draw. It can record again after this call.</param>

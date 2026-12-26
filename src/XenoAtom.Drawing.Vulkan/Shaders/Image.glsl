@@ -112,6 +112,11 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     ImageLevel level = GetImageLevel(image, isNext);
     place *= vec2(level.Size) / vec2(UnpackPair(image.Size));
 
+    // The texture unit rounds a place to 1/256 of a pixel, or to larger steps on some devices. In these steps, the sum and the division below are exact
+    // in a shared texture, where the size is a power of two. So the unit rounds in the same way wherever the image is in its texture. The way without
+    // the unit has the same steps.
+    place = floor(place * 256 + 0.5) / 256;
+
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote.
     if ((image.Flags & TileMask) == 0 && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))

@@ -365,8 +365,7 @@ public sealed class PathTilerTests
     [TestMethod]
     public void SharedGrid_GivesACurveTheSameLines()
     {
-        // The lines of a curve that is only partly in the view depend on what the flattener sees. They have to be the ones of a renderer that keeps
-        // its tiles.
+        // The same as a grid of its own, also if that one has more pixels than somebody sees, as for tiles that are kept.
         var tiler = new PathTiler(hasSharedGrid: true);
         var random = new RandomNumbers(17);
         for (var i = 0; i < 300; i++)
@@ -375,10 +374,12 @@ public sealed class PathTilerTests
             var path = CreateEllipse(new(random.Next(-size, size), random.Next(-size, size)), size * random.Next(0.2, 1), size * random.Next(0.2, 1));
             Stroke? stroke = i % 2 == 0 ? null : new Stroke(random.Next(0.5, 20));
             var pixels = (stroke is null ? path.Bounds : PathTiler.GetStrokeBounds(path.Bounds, stroke.Value, Matrix3x2F64.Identity)).RoundOut();
-            var visible = Rect32.Intersect(pixels, s_view);
-            if (!visible.IsEmpty)
+            var margin = random.NextInt(300);
+            if (!Rect32.Intersect(pixels, s_view).IsEmpty)
             {
-                Check(Draw(tiler, s_view), Draw(_tiler, PathTiler.GetRegion(pixels, visible)), $"Shape {i}", AreaError);
+                var picture = Draw(tiler, s_view);
+                Check(picture, Draw(_tiler, s_view), $"Shape {i}", AreaError);
+                Check(picture, Draw(_tiler, new(s_view.Left - margin, s_view.Top - margin, s_view.Right + margin, s_view.Bottom + margin)), $"Shape {i}, {margin} pixels more", AreaError);
             }
 
             CoverageMap Draw(PathTiler tiler, Rect32 view)

@@ -36,8 +36,11 @@ public sealed class ImageRenderingTests
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
     public void AnImageWithItsSize_KeepsItsBytes(PixelFormat format, BlendSpace blendSpace)
     {
-        // All numbers of a color, in a texture that images share and in one of its own.
+        // All numbers of a color, in a texture that images share and in one of its own, at whole pixels. A quarter turn shows whole pixels too.
         using var renderer = new VulkanRenderer(GpuTarget.Device);
+        const int all = 320;
+        using var target = new GpuTarget(all, all, hasDepth: false, format);
+        var first = CreateImage(1, new(37, 21), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         foreach (var size in new Size32[] { new(256, 8), new(300, 10) })
         {
             var bitmap = Bitmap.Create(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, size, static (pixels, size) =>
@@ -47,13 +50,28 @@ public sealed class ImageRenderingTests
                     pixels[i] = (byte)(i % 4 == 3 ? 255 : i / 4 % size.Width + 37 * (i % 4) + i / 4 / size.Width);
                 }
             });
-            using var target = new GpuTarget(size.Width, size.Height, hasDepth: false, format);
             foreach (var filter in Enum.GetValues<ImageFilter>())
             {
-                var recorder = new PictureRecorder();
-                recorder.DrawImage(bitmap, new(0, 0, size.Width, size.Height), new() { Filter = filter });
-                var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
-                Assert.IsTrue(bitmap.Pixels.SequenceEqual(MemoryMarshal.AsBytes<ColorRgba8>(pixels)), $"{size}, {filter}");
+                for (var turns = 0; turns < 4; turns++)
+                {
+                    var matrix = turns switch
+                    {
+                        0 => new Matrix3x2F64(1, 0, 0, 1, 7, 5),
+                        1 => new(0, 1, -1, 0, size.Height + 7, 5),
+                        2 => new(-1, 0, 0, -1, size.Width + 7, size.Height + 5),
+                        _ => new(0, -1, 1, 0, 7, size.Width + 5),
+                    };
+                    var recorder = new PictureRecorder();
+                    recorder.DrawImage(first, new(280, 310, 290, 320));
+                    recorder.DrawImage(bitmap, new(0, 0, size.Width, size.Height), new() { Filter = filter }, matrix);
+                    var pixels = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+                    var expected = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);
+                    for (var i = 0; i < expected.Length; i++)
+                    {
+                        var place = matrix.Transform(new PointF64(i % size.Width + 0.5, i / size.Width + 0.5));
+                        Assert.AreEqual(expected[i], pixels[(int)place.Y * all + (int)place.X], $"{size}, {filter}, {turns} quarter turns, pixel {i % size.Width}, {i / size.Width}");
+                    }
+                }
             }
         }
     }
@@ -137,16 +155,39 @@ public sealed class ImageRenderingTests
     [DataRow(ImageFilter.LinearMipmap)]
     [DataRow(ImageFilter.Linear)]
     [DataRow(ImageFilter.Cubic)]
+    public void AnImage_LooksTheSameAnywhereInItsTexture(ImageFilter filter)
+    {
+        // One of the two renderers has other images in the texture before.
+        using var target = new GpuTarget(Width, Height);
+        var random = new RandomNumbers(12);
+        for (var i = 0; i < 12; i++)
+        {
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            using var otherRenderer = new VulkanRenderer(GpuTarget.Device);
+            var (recorder, others) = (new PictureRecorder(), new PictureRecorder());
+            for (var j = 0; j < 5; j++)
+            {
+                others.DrawImage(CreateImage(100 + i * 5 + j, new(1 + random.NextInt(256), 1 + random.NextInt(256)), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), s_all);
+            }
+            target.Draw(commands => otherRenderer.Render(commands, target.Framebuffer, others, default));
+
+            var bitmap = CreateImage(i, new(1 + random.NextInt(256), 1 + random.NextInt(256)), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+            recorder.DrawImage(bitmap, s_all, new() { Filter = filter }, Matrix3x2F64.CreateRotation(random.Next(-0.3, 0.3)));
+            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var actual = target.Draw(commands => otherRenderer.Render(commands, target.Framebuffer, recorder, default));
+            var wrong = expected.AsSpan().CommonPrefixLength(actual);
+            Assert.AreEqual(expected.Length, wrong, $"Image {i}, {bitmap}, pixel {wrong % Width}, {wrong / Width}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(ImageFilter.LinearMipmap)]
+    [DataRow(ImageFilter.Linear)]
+    [DataRow(ImageFilter.Cubic)]
     public void AnImageBetweenTwoPixels_IsFiltered(ImageFilter filter)
     {
         // Black and white columns become gray.
-        var bitmap = Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
-        {
-            for (var i = 0; i < pixels.Length; i++)
-            {
-                pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
-            }
-        });
+        var bitmap = CreateColumns();
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var recorder = new PictureRecorder();
@@ -686,17 +727,29 @@ public sealed class ImageRenderingTests
         Vector4D GetExpected(int i, double x, double y) => coverage[i].W == 0 ? default : reference(new(i % Width + 0.5 + x, i / Width + 0.5 + y)) * (coverage[i].W * opacity);
     }
 
+    [TestMethod]
+    [DataRow(ImageTile.Repeat)]
+    [DataRow(ImageTile.Mirror)]
+    public void SharesOfATiledImage_HaveTheStepsOfTheTextureUnit(ImageTile tile)
+    {
+        // The shader mixes the pixels of a tiled image itself. Between a black and a white column, the light is the share itself.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, new ImagePattern(CreateColumns()) { Filter = ImageFilter.Linear, TileX = tile, TileY = tile, Transform = Matrix3x2F64.CreateScale(4) * Matrix3x2F64.CreateRotation(0.1) });
+        var shares = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)).Select(pixel => pixel.X * 256).ToArray();
+        foreach (var share in shares)
+        {
+            Assert.AreEqual(MathF.Round(share), share, 0.001f);
+        }
+        Assert.IsGreaterThan(200, shares.Select(share => (int)MathF.Round(share)).Distinct().Count());
+    }
+
     // Between a black and a white column, the light is the share itself. The conformance tests of Vulkan let the place in the texture be wrong by
     // 1/128 of a pixel, and the share is rounded after that.
     private static double MeasureShareError()
     {
-        var bitmap = Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
-        {
-            for (var i = 0; i < pixels.Length; i++)
-            {
-                pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
-            }
-        });
+        var bitmap = CreateColumns();
 
         // Turned a little, so that each pixel has another share.
         var matrix = Matrix3x2F64.CreateRotation(0.1, new(Width / 2, Height / 2));
@@ -712,6 +765,16 @@ public sealed class ImageRenderingTests
         Assert.IsLessThan(1.0 / 128 + 1.0 / 512 + 1.0 / 4096, error);
         return error;
     }
+
+    // White and black columns
+    private static Bitmap CreateColumns()
+        => Bitmap.Create(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
+            }
+        });
 
     private static Bitmap CreateImage(int seed, Size32 size, BitmapFormat format, BitmapAlpha alpha)
     {

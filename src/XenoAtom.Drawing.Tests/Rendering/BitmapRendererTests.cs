@@ -220,6 +220,32 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void Render_WithoutOptions_IsTheDefault()
+    {
+        _recorder.FillEllipse(new(2, 1, 18.5, 9), Color.FromSrgb(200, 100, 50, 128));
+        var expected = new byte[20 * 10 * 4];
+        _renderer.Render(_recorder, GetSpan(expected), default);
+        Assert.IsTrue(expected.Contains((byte)200));
+
+        var pixels = new byte[expected.Length];
+        _renderer.Render(_recorder, GetSpan(pixels));
+        CollectionAssert.AreEqual(expected, pixels);
+        var target = new WritableBitmap(new(20, 10), Rgba, BitmapAlpha.Straight);
+        _renderer.Render(_recorder, target);
+        CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray());
+
+        var picture = _recorder.Finish();
+        Array.Clear(pixels);
+        _renderer.Render(picture, GetSpan(pixels));
+        CollectionAssert.AreEqual(expected, pixels);
+        target = new WritableBitmap(new(20, 10), Rgba, BitmapAlpha.Straight);
+        _renderer.Render(picture, target);
+        CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray());
+
+        static BitmapSpan GetSpan(byte[] pixels) => new(pixels, new(20, 10), 20 * 4, Rgba, BitmapAlpha.Straight);
+    }
+
+    [TestMethod]
     public void WritableBitmap_ChangesWhereSomethingIsDrawn()
     {
         var target = new WritableBitmap(new(100, 80), Rgba, BitmapAlpha.Straight);
