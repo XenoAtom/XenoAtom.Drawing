@@ -178,9 +178,11 @@ internal readonly struct TilePlacement
             return Bounds;
         }
 
-        // With a margin, so that a small move finds its tiles.
+        // With a margin, so that a small move finds its tiles. The tiles begin where those of the whole shape do: edges are cut and rounded there, so with
+        // other tiles, single pixels would differ by one step, depending on what was visible first.
         int marginX = Visible.Width / 4, marginY = Visible.Height / 4;
-        return Rect32.Intersect(Bounds, new(Visible.Left - marginX, Visible.Top - marginY, Visible.Right + marginX, Visible.Bottom + marginY));
+        int left = Bounds.Left + ((Visible.Left - marginX - Bounds.Left) & -TileBuilder.TileSize), top = Bounds.Top + ((Visible.Top - marginY - Bounds.Top) & -TileBuilder.TileSize);
+        return Rect32.Intersect(Bounds, new(left, top, Visible.Right + marginX, Visible.Bottom + marginY));
     }
 }
 

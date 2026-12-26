@@ -133,7 +133,7 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 
 ## Drawing only what has changed
 
-With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are exactly those of a complete frame, and all others stay as they are. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
+With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are those of a complete frame, and all others stay as they are. Only a path that is new can differ by [one step in single pixels](#the-quality-of-the-edges), as in any frame. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
 
 ```csharp
 var history = new RedrawHistory();
@@ -270,7 +270,7 @@ Colors outside of sRGB, such as the ones of Display P3, stay as they are in a ta
 
 ## The quality of the edges
 
-An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the area of the shape in it. For a path it is rounded to 8 bits, whether it comes from the edges or from the atlas, so a picture that does not change has the same pixels in every frame. These are the exceptions from the exact area:
+An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the area of the shape in it. For a path it is rounded to 8 bits, whether it comes from the edges or from the atlas, so a picture that does not change keeps its pixels. One small change is possible: when a path is drawn for the first time, another shader computes its edges than for the next frames, and a GPU can round differently in the two. Then single pixels on these edges differ by one step of 8 bits. These are the exceptions from the exact area:
 
 - Curves become short lines, a tenth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to about 0.1. The lines of glyphs are finer: a twentieth of a pixel for text up to 64 pixels, and from there it grows with the size to the tenth at 128 pixels.
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.
