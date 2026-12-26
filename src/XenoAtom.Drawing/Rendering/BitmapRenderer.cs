@@ -20,14 +20,20 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. Only where the contours of a path overlap, or where the edge of a shape
-/// meets the one of a clip, single pixels can differ by up to three of the 16 samples that decide there. The colors are computed with floats, and are
-/// rounded once, at the end.
+/// meets the one of a clip, single pixels can differ by up to three of the 16 samples that decide there. Where an image is enlarged, reduced or turned,
+/// a place that is nearly in the middle between two others can be rounded to the other one, in about one of 20,000 pixels. The colors are computed
+/// with floats, and are rounded once, at the end.
 /// </para>
 /// <para>
 /// A picture that is too large for the memory of a frame, about 1 GB, is drawn in parts, one after the other. This takes longer, but every
 /// byte is the same. It is divided 64 times at most, and not below 16 × 16 pixels. What does not fit into a part then is left out, for example the
 /// last ones of more than a million shapes in the same place. These are the same ones each time. What is below an opaque rectangle that covers the
 /// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
+/// </para>
+/// <para>
+/// A <see cref="WritableBitmap"/> in a picture is copied before anything is drawn, and later only what has changed in it. So a picture can also be
+/// drawn into a bitmap that it shows. The renderer keeps the copies, and the smaller levels of images that are drawn smaller: a third more memory for
+/// most formats. The ones of a <see cref="Bitmap"/> live as long as the bitmap, and all renderers share them.
 /// </para>
 /// <para>
 /// What is in more than 64 clips is not drawn. Straight rectangles do not count, and neither do rounded ones that hide nothing.
@@ -37,8 +43,8 @@ namespace XenoAtom.Drawing;
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills and strokes with colors and gradients, and pictures of them, with and without clips. With an
-/// image, text, a layer or a shadow, it throws a <see cref="NotImplementedException"/>.
+/// This renderer is not finished. So far it draws fills and strokes with colors, gradients and images, and pictures of them, with and without
+/// clips. With text, a layer or a shadow, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -68,7 +74,8 @@ public sealed class BitmapRenderer
     /// <param name="picture">What to draw.</param>
     /// <param name="target">Where to draw.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(Picture picture, WritableBitmap target) => Render(picture, target, default);
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
@@ -80,7 +87,8 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(Picture picture, WritableBitmap target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -92,6 +100,8 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(Picture picture, BitmapSpan target) => Render(picture, target, default);
 
     /// <summary>Draws a picture over pixels that belong to somebody else.</summary>
@@ -100,6 +110,8 @@ public sealed class BitmapRenderer
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(Picture picture, BitmapSpan target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -111,7 +123,8 @@ public sealed class BitmapRenderer
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <param name="target">Where to draw.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(PictureRecorder recorder, WritableBitmap target) => Render(recorder, target, default);
 
     /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
@@ -120,7 +133,8 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(PictureRecorder recorder, WritableBitmap target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
@@ -132,6 +146,8 @@ public sealed class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(PictureRecorder recorder, BitmapSpan target) => Render(recorder, target, default);
 
     /// <summary>Draws what is in a recorder over pixels that belong to somebody else.</summary>
@@ -140,6 +156,8 @@ public sealed class BitmapRenderer
     /// <param name="options">How to draw it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="target"/> is the default value, which has no pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public void Render(PictureRecorder recorder, BitmapSpan target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
@@ -150,6 +168,7 @@ public sealed class BitmapRenderer
     {
         ArgumentNullException.ThrowIfNull(target);
         _divisionsLeft = _limits.Divisions;
+        _frame.UpdateLiveImages(content);
         try
         {
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
@@ -188,6 +207,7 @@ public sealed class BitmapRenderer
             throw new ArgumentException("The target has no pixels.", nameof(target));
         }
         _divisionsLeft = _limits.Divisions;
+        _frame.UpdateLiveImages(content);
         try
         {
             Draw(content, new(Point32.Zero, target.Size), target, options);

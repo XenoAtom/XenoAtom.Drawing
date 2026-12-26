@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -31,6 +32,9 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
     private readonly int _bytesPerPixel = target.Format.BytesPerPixel;
     private readonly bool _isEncoded = isEncoded;
 
+    // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
+    private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.Premultiplied && !isEncoded;
+
     /// <summary>Gets the size of the target.</summary>
     public Size32 Size => _size;
 
@@ -50,10 +54,17 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
     {
         // One pixel is converted, as it would be in a cell, and then copied.
         var isOpaque = color.W >= 1;
-        Span<Vector4> colors = [isOpaque ? color : Divide(color)];
+        Span<Vector4> colors = [color];
         Span<byte> bytes = stackalloc byte[MaxBytesPerPixel];
         bytes = bytes[.._bytesPerPixel];
-        Convert(colors, isOpaque ? BitmapAlpha.Opaque : _alpha, bytes);
+        if (isOpaque)
+        {
+            Convert(colors, BitmapAlpha.Opaque, bytes);
+        }
+        else
+        {
+            WritePremultiplied(colors, bytes);
+        }
 
         int left = column * TileSize, top = row * TileSize;
         int width = Math.Min(count * TileSize, _size.Width - left), bottom = Math.Min(top + TileSize, _size.Height);
@@ -161,11 +172,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
                     BlendRow(pixels, colorsOfRow, bytes);
                     continue;
                 }
-                foreach (ref var color in colorsOfRow)
-                {
-                    color = Divide(color);
-                }
-                Convert(colorsOfRow, _alpha, pixels);
+                WritePremultiplied(colorsOfRow, pixels);
             }
         }
     }
@@ -177,7 +184,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
         var (touched, opaque) = (0u, 0u);
         for (var i = 0; i < colors.Length; i++)
         {
-            touched |= (colors[i].W > MinAlpha ? 1u : 0) << i;
+            touched |= (IsVisible(colors[i]) ? 1u : 0) << i;
             opaque |= (colors[i].W >= 1 ? 1u : 0) << i;
         }
         if (touched == 0)
@@ -188,26 +195,17 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
         var all = (1u << colors.Length) - 1;
         if (opaque != all)
         {
-            Span<Color> below = stackalloc Color[TileSize];
+            Span<Vector4> below = stackalloc Vector4[TileSize];
             below = below[..colors.Length];
-            if (_isEncoded)
-            {
-                ColorKernels.ReadEncoded(pixels, _format, _alpha, below);
-            }
-            else
-            {
-                ColorKernels.Read(pixels, _format, _alpha, below);
-            }
+            ReadPremultiplied(pixels, below);
             for (var i = 0; i < colors.Length; i++)
             {
-                // Without an alpha, its byte can be anything in pixels that belong to somebody else.
-                var color = _alpha == BitmapAlpha.Opaque ? below[i].WithAlpha(1) : below[i];
-                colors[i] = Color.FromPremultiplied(colors[i] + color.ToPremultiplied() * (1 - colors[i].W)).ToLinear();
+                colors[i] += below[i] * (1 - colors[i].W);
             }
         }
 
         bytes = bytes[..pixels.Length];
-        Convert(colors, _alpha, bytes);
+        WritePremultiplied(colors, bytes);
         if (touched == all)
         {
             bytes.CopyTo(pixels);
@@ -220,8 +218,53 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
         }
     }
 
-    // The color without its alpha in the other numbers.
-    private static Vector4 Divide(Vector4 color) => color.W > MinAlpha ? Color.FromPremultiplied(color).ToLinear() : default;
+    // Beside a slanted edge, a pixel can have a coverage of nearly nothing. A color without an alpha is one: it only adds light.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsVisible(Vector4 color) => Vector128.GreaterThanAny(Vector128.Abs(color.AsVector128()), Vector128.Create(MinAlpha));
+
+    // Reads pixels as a cell has them.
+    private void ReadPremultiplied(ReadOnlySpan<byte> pixels, Span<Vector4> colors)
+    {
+        var numbers = MemoryMarshal.Cast<Vector4, Color>(colors);
+        if (_isPremultiplied)
+        {
+            ColorKernels.Read(pixels, _format, BitmapAlpha.Straight, numbers); // This leaves the numbers as they are
+            return;
+        }
+        if (_isEncoded)
+        {
+            ColorKernels.ReadEncoded(pixels, _format, _alpha, numbers);
+        }
+        else
+        {
+            ColorKernels.Read(pixels, _format, _alpha, numbers);
+        }
+        foreach (ref var color in colors)
+        {
+            // Without an alpha, its byte can be anything in pixels that belong to somebody else.
+            var alpha = _alpha == BitmapAlpha.Opaque ? 1 : color.W;
+            color = (color * alpha) with { W = alpha };
+        }
+    }
+
+    // Writes pixels as a cell has them. They contain anything afterwards.
+    private void WritePremultiplied(Span<Vector4> colors, Span<byte> bytes)
+    {
+        if (_isPremultiplied)
+        {
+            foreach (ref var color in colors)
+            {
+                color = IsVisible(color) ? color : default;
+            }
+            Convert(colors, BitmapAlpha.Straight, bytes); // This leaves the numbers as they are
+            return;
+        }
+        foreach (ref var color in colors)
+        {
+            color = color.W > MinAlpha ? Color.FromPremultiplied(color).ToLinear() : default;
+        }
+        Convert(colors, _alpha, bytes);
+    }
 
     private void Convert(Span<Vector4> colors, BitmapAlpha alpha, Span<byte> bytes)
     {

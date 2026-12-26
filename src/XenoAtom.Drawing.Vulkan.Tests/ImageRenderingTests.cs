@@ -200,12 +200,12 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Images_HaveTheirColors(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void Images_HaveTheirColors(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = CreateRendererWithOldMemory();
+        using var painter = new TestPainter(kind, Width, Height, CreateRendererWithOldMemory);
         var random = new RandomNumbers(1);
         for (var i = 0; i < 240; i++)
         {
@@ -222,19 +222,19 @@ public sealed class ImageRenderingTests
             var destination = new RectF64(random.NextInt(40), random.NextInt(30), 80 + random.NextInt(70), 60 + random.NextInt(50));
             var options = new ImageOptions { Source = source, Filter = (ImageFilter)(i / 2 % 4), Opacity = i % 5 == 0 ? 0.5f : 1 };
             var matrix = CreateMatrix(random, i % 3);
-            Check(target, renderer, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix),
-                GetReader(new(bitmap), source ?? new(0, 0, size.Width, size.Height), destination, options.Filter, matrix), options.Opacity, $"Image {i}, {bitmap}, {options.Filter}, {source}");
+            Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix),
+                GetReader(painter, new(bitmap), source ?? new(0, 0, size.Width, size.Height), destination, options.Filter, matrix), options.Opacity, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {source}");
         }
         GpuDevice.CheckMessages();
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void NineParts_HaveTheirColors(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void NineParts_HaveTheirColors(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = CreateRendererWithOldMemory();
+        using var painter = new TestPainter(kind, Width, Height, CreateRendererWithOldMemory);
         var random = new RandomNumbers(2);
         for (var i = 0; i < 200; i++)
         {
@@ -258,14 +258,14 @@ public sealed class ImageRenderingTests
             var image = new ExactImage(bitmap);
             var parts = new Func<PointF64, Vector4D>?[9];
             Assert.IsTrue(matrix.TryInvert(out var inverse));
-            Check(target, renderer, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix), place =>
+            Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix), place =>
             {
                 var position = inverse.Transform(place);
                 var (column, row) = (Find(columns, position.X), Find(rows, position.Y));
-                var part = parts[row * 3 + column] ??= GetReader(image, new(sourceColumns[column], sourceRows[row], sourceColumns[column + 1], sourceRows[row + 1]),
+                var part = parts[row * 3 + column] ??= GetReader(painter, image, new(sourceColumns[column], sourceRows[row], sourceColumns[column + 1], sourceRows[row + 1]),
                     new(columns[column], rows[row], columns[column + 1], rows[row + 1]), options.Filter, matrix);
                 return part(place);
-            }, 1, $"Image {i}, {bitmap}, {options.Filter}, {options.Center} into {destination}");
+            }, 1, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {options.Center} into {destination}");
         }
         GpuDevice.CheckMessages();
 
@@ -283,12 +283,12 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Paints_RepeatTheirImage(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void Paints_RepeatTheirImage(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = CreateRendererWithOldMemory();
+        using var painter = new TestPainter(kind, Width, Height, CreateRendererWithOldMemory);
         var random = new RandomNumbers(3);
         var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
         var glyphs = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H O", 80); // No pixel has a part of both
@@ -304,6 +304,10 @@ public sealed class ImageRenderingTests
                 Filter = (ImageFilter)random.NextInt(4),
             };
             var matrix = CreateMatrix(random, i % 3);
+            if (kind == PainterKind.Cpu && i % 7 >= 5)
+            {
+                continue; // It has no text yet
+            }
             var paint = i % 4 == 0 ? new Paint(image).MultiplyOpacity(0.5f) : image;
             Action<PictureRecorder, Paint> draw = (i % 7) switch
             {
@@ -315,8 +319,8 @@ public sealed class ImageRenderingTests
                 _ => (recorder, paint) => recorder.DrawGlyphs(glyphs, paint, matrix),
             };
             Assert.IsTrue((image.Transform * matrix).TryInvert(out var toImage));
-            var reader = new ExactImage(bitmap).GetReader(new(0, 0, bitmap.Width, bitmap.Height), image.Filter, toImage, image.TileX, image.TileY);
-            Check(target, renderer, recorder => draw(recorder, paint), recorder => draw(recorder, Colors.White), reader, i % 4 == 0 ? 0.5 : 1, $"Paint {i}, {bitmap}, {image.Filter}, {image.TileX}, {image.TileY}");
+            var reader = new ExactImage(bitmap).GetReader(new(0, 0, bitmap.Width, bitmap.Height), image.Filter, toImage, image.TileX, image.TileY, IsRounded(painter));
+            Check(painter, recorder => draw(recorder, paint), recorder => draw(recorder, Colors.White), reader, i % 4 == 0 ? 0.5 : 1, image.Filter, $"Paint {i}, {bitmap}, {image.Filter}, {image.TileX}, {image.TileY}");
         }
         GpuDevice.CheckMessages();
     }
@@ -450,12 +454,13 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AnyNumbers_GiveFiniteColors(bool isPaint)
+    [DataRow(false, PainterKind.Gpu)]
+    [DataRow(true, PainterKind.Gpu)]
+    [DataRow(false, PainterKind.Cpu)]
+    [DataRow(true, PainterKind.Cpu)]
+    public void AnyNumbers_GiveFiniteColors(bool isPaint, PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(5);
         var image = CreateImage(1, new(50, 40), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         for (var i = 0; i < 300; i++)
@@ -482,7 +487,7 @@ public sealed class ImageRenderingTests
                     }, matrix);
                 }
             }
-            foreach (var pixel in target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)))
+            foreach (var pixel in painter.Draw(recorder))
             {
                 Assert.IsTrue(pixel is { X: >= 0 and <= 1.001f, Y: >= 0 and <= 1.001f, Z: >= 0 and <= 1.001f, W: >= 0 and <= 1.001f }, $"Frame {i}: {pixel}");
             }
@@ -692,36 +697,38 @@ public sealed class ImageRenderingTests
     }
 
     // From a place of the target to the color of a part of an image.
-    private static Func<PointF64, Vector4D> GetReader(ExactImage image, RectF64 source, RectF64 destination, ImageFilter filter, Matrix3x2F64 matrix)
+    private static Func<PointF64, Vector4D> GetReader(TestPainter? painter, ExactImage image, RectF64 source, RectF64 destination, ImageFilter filter, Matrix3x2F64 matrix)
     {
         var (x, y) = (source.Width / destination.Width, source.Height / destination.Height);
         Assert.IsTrue(matrix.TryInvert(out var inverse));
-        return image.GetReader(source, filter, inverse * Matrix3x2F64.CreateTranslation(-destination.Left, -destination.Top) * Matrix3x2F64.CreateScale(x, y) * Matrix3x2F64.CreateTranslation(source.Left, source.Top));
+        return image.GetReader(source, filter, inverse * Matrix3x2F64.CreateTranslation(-destination.Left, -destination.Top) * Matrix3x2F64.CreateScale(x, y) * Matrix3x2F64.CreateTranslation(source.Left, source.Top), isRounded: IsRounded(painter));
     }
 
     // Draws something, and the same shape in white. Each pixel has the color of the reference, multiplied by what the shape covers.
     // The weight of a text depends on its color, so it is not corrected here.
-    private static void Check(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw, Action<PictureRecorder> drawWhite, Func<PointF64, Vector4D> reference, double opacity, string message)
+    private static void Check(TestPainter painter, Action<PictureRecorder> draw, Action<PictureRecorder> drawWhite, Func<PointF64, Vector4D> reference, double opacity, ImageFilter filter, string message)
     {
         var options = new RenderOptions { TextWeightCorrection = 0 };
-        var (recorder, white) = (new PictureRecorder(), new PictureRecorder());
-        draw(recorder);
-        drawWhite(white);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
-        var coverage = target.Draw(commands => renderer.Render(commands, target.Framebuffer, white, options));
+        var maxError = GetMaxError(painter, filter);
+        var (pixels, coverage) = (painter.Draw(draw, options), painter.Draw(drawWhite, options));
         for (var i = 0; i < pixels.Length; i++)
         {
-            if (IsRight(i, 0, 0) || IsRight(i, -1e-3, -1e-3) || IsRight(i, 1e-3, -1e-3) || IsRight(i, -1e-3, 1e-3) || IsRight(i, 1e-3, 1e-3))
+            if (IsRight(i, 0, 0) || IsRightNear(i, 1e-4) || IsRightNear(i, 1e-3))
             {
-                continue; // Exactly between two pixels of the image, or between two parts, both are right
+                continue;
             }
             Assert.Fail($"{message}, pixel {i % Width}, {i / Width}: {pixels[i]} and not {GetExpected(i, 0, 0)}, coverage {coverage[i].W}");
         }
 
+        // Exactly between two pixels of the image, between two parts, or between two steps of 1/256 of a pixel, both are right. In an image that is
+        // much smaller, the larger distance is more than a step.
+        bool IsRightNear(int i, double distance)
+            => IsRight(i, -distance, -distance) || IsRight(i, distance, -distance) || IsRight(i, -distance, distance) || IsRight(i, distance, distance);
+
         bool IsRight(int i, double x, double y)
         {
             var (pixel, expected) = (pixels[i], GetExpected(i, x, y));
-            return Math.Max(Math.Max(Math.Abs(pixel.X - expected.X), Math.Abs(pixel.Y - expected.Y)), Math.Max(Math.Abs(pixel.Z - expected.Z), Math.Abs(pixel.W - expected.W))) <= MaxError + 2 * s_shareError.Value;
+            return Math.Max(Math.Max(Math.Abs(pixel.X - expected.X), Math.Abs(pixel.Y - expected.Y)), Math.Max(Math.Abs(pixel.Z - expected.Z), Math.Abs(pixel.W - expected.W))) <= maxError;
         }
 
         Vector4D GetExpected(int i, double x, double y) => coverage[i].W == 0 ? default : reference(new(i % Width + 0.5 + x, i / Width + 0.5 + y)) * (coverage[i].W * opacity);
@@ -745,6 +752,13 @@ public sealed class ImageRenderingTests
         Assert.IsGreaterThan(200, shares.Select(share => (int)MathF.Round(share)).Distinct().Count());
     }
 
+    // The renderer without a GPU rounds a place in one way on every computer. What a texture unit does depends on the device, so it is in the limit.
+    private static bool IsRounded(TestPainter? painter) => painter?.Kind == PainterKind.Cpu;
+
+    // The renderer without a GPU only rounds its smaller levels, to 255 steps too, and the other filters never read them.
+    private static double GetMaxError(TestPainter painter, ImageFilter filter)
+        => painter.Kind != PainterKind.Cpu ? MaxError + 2 * s_shareError.Value : 4 * painter.Error + (filter is ImageFilter.Nearest or ImageFilter.Linear ? 0 : 0.0045);
+
     // Between a black and a white column, the light is the share itself. The conformance tests of Vulkan let the place in the texture be wrong by
     // 1/128 of a pixel, and the share is rounded after that.
     private static double MeasureShareError()
@@ -759,7 +773,7 @@ public sealed class ImageRenderingTests
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, s_all, options, matrix);
         var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
-        var reference = GetReader(new(bitmap), new(0, 0, 40, 30), s_all, options.Filter, matrix);
+        var reference = GetReader(null, new(bitmap), new(0, 0, 40, 30), s_all, options.Filter, matrix);
         var error = pixels.Select((pixel, i) => pixel.W < 1 ? 0 : Math.Abs(pixel.X - reference(new(i % Width + 0.5, i / Width + 0.5)).X)).Max();
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The largest error of a share: {error * 256:F3} of 1/256"));
         Assert.IsLessThan(1.0 / 128 + 1.0 / 512 + 1.0 / 4096, error);
@@ -775,6 +789,13 @@ public sealed class ImageRenderingTests
                 pixels[i] = (byte)(i % 4 == 3 || i / 4 % 2 == 0 ? 255 : 0);
             }
         });
+
+    /// <summary>Creates an image with random pixels, in any format and size.</summary>
+    internal static Bitmap CreateImage(RandomNumbers random)
+    {
+        var (format, alpha) = s_formats[random.NextInt(s_formats.Length)];
+        return CreateImage(random.NextInt(1_000_000), CreateSize(random), format, alpha);
+    }
 
     private static Bitmap CreateImage(int seed, Size32 size, BitmapFormat format, BitmapAlpha alpha)
     {

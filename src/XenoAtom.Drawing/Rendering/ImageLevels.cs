@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>Which levels of an image a draw reads, and which pixels of them.</summary>
@@ -11,6 +13,9 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal readonly struct ImageLevels
 {
+    /// <summary>The largest width and height of an image that shares a texture with others.</summary>
+    public const int MaxSharedSize = 256;
+
     /// <summary>The larger of the two levels.</summary>
     public readonly int Level;
 
@@ -54,6 +59,21 @@ internal readonly struct ImageLevels
             (Pixels, size) = (NextPixels, nextSize);
             Level++;
         }
+    }
+
+    /// <summary>Gets whether an image shares a texture with others on a GPU. Then it has fewer levels, also in a renderer without one.</summary>
+    /// <param name="size">The size of the image.</param>
+    /// <param name="isLive">Whether its pixels can change.</param>
+    public static bool IsShared(Size32 size, bool isLive) => !isLive && Math.Max(size.Width, size.Height) <= MaxSharedSize;
+
+    /// <summary>Gets the number of levels of an image.</summary>
+    /// <param name="size">The size of the largest level.</param>
+    /// <param name="isShared">Whether <see cref="IsShared"/> is true. Each level then begins at a whole pixel of the texture. Down to a single pixel,
+    /// the images would need much more space.</param>
+    public static int GetCount(Size32 size, bool isShared)
+    {
+        var last = BitOperations.Log2((uint)Math.Max(size.Width, size.Height));
+        return isShared ? Math.Max(1, last - 1) : last + 1;
     }
 
     // The pixels of the next level that only cover these.

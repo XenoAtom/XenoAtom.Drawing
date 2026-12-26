@@ -29,6 +29,7 @@ internal sealed class CellPainter(int maxEntries)
     private const int WholeCell = CellClipper.WholeCell;
 
     private readonly CellClipper _clipper = new();
+    private readonly ImageSampler _sampler = new();
 
     // The pixels of a cell, how much of them an item covers, and their colors if it has a paint.
     private readonly float[] _cell = new float[TileBlendKernels.CellLength];
@@ -288,8 +289,18 @@ internal sealed class CellPainter(int maxEntries)
         return false;
     }
 
-    private static void ComputeColors(CellFrame frame, in CellItem item, int left, int top, TileBox box, Span<float> colors)
-        => GradientKernels.Compute(frame.Paints.Paints.UnsafeGetRefAt(item.Paint - 1), frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
+    private void ComputeColors(CellFrame frame, in CellItem item, int left, int top, TileBox box, Span<float> colors)
+    {
+        ref readonly var paint = ref frame.Paints.Paints.UnsafeGetRefAt(item.Paint - 1);
+        if ((GpuPaintKind)(paint.Flags & 0xFF) is GpuPaintKind.Image or GpuPaintKind.ImageInParts)
+        {
+            _sampler.Compute(frame.Paints.Paints.AsSpan(), item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
+        }
+        else
+        {
+            GradientKernels.Compute(paint, frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
+        }
+    }
 
     // How much of each pixel of a cell an item covers, and the pixels that it can touch.
     private TileBox GetCoverage(CellFrame frame, in CellItem item, int tileIndex, int left, int top)

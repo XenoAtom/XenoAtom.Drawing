@@ -166,9 +166,6 @@ internal sealed class ImageCache
     /// <summary>What the textures can have if nobody says something else: 256 MB.</summary>
     public const long DefaultMaxBytes = 256L << 20;
 
-    /// <summary>The largest width and height of an image in a shared page.</summary>
-    public const int MaxSharedSize = 256;
-
     private const int MinPageSize = 512;
     private const int MaxPageSize = 2048;
 
@@ -379,10 +376,10 @@ internal sealed class ImageCache
     {
         var size = source.Size;
         var image = new CachedImage { Source = new(source), Id = source.Id, HasExtendedRange = source.HasExtendedRange };
-        if (!isLive && Math.Max(size.Width, size.Height) <= MaxSharedSize && _maxTextureSize >= MinPageSize)
+        if (ImageLevels.IsShared(size, isLive) && _maxTextureSize >= MinPageSize)
         {
             // Each level begins at a whole pixel, and no two images have a pixel together.
-            image.Levels = Math.Max(1, BitOperations.Log2((uint)Math.Max(size.Width, size.Height)) - 1);
+            image.Levels = ImageLevels.GetCount(size, isShared: true);
             var alignment = 1 << (image.Levels - 1);
             var place = new Size32((size.Width + alignment - 1) & -alignment, (size.Height + alignment - 1) & -alignment);
             image.Area = (long)place.Width * place.Height;
@@ -394,7 +391,7 @@ internal sealed class ImageCache
             {
                 size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
             }
-            image.Levels = BitOperations.Log2((uint)Math.Max(size.Width, size.Height)) + 1;
+            image.Levels = ImageLevels.GetCount(size, isShared: false);
             image.Area = (long)size.Width * size.Height;
             image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false);
             _pages.Add(image.Page);
