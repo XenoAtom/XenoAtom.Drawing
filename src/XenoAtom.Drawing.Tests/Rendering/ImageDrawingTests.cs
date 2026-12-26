@@ -218,6 +218,37 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void ColorsLargerThanTheirAlpha_AreNotClippedAsNumbersOfSrgb(int size)
+    {
+        // Light that is added to what is below, such as a glow. Its neighbors have less than their alpha, or no alpha at all.
+        var random = new Random(9);
+        var bitmap = Bitmap.Create(new(size, size), Rgba, BitmapAlpha.PremultipliedLinear, random, static (pixels, random) => random.NextBytes(pixels));
+        var source = bitmap.Pixels.ToArray();
+        (source[0], source[1], source[2], source[3]) = (200, 20, 230, 100);
+        if (size > 1)
+        {
+            source[^1] = 0;
+        }
+        bitmap = new Bitmap(bitmap.Size, Rgba, BitmapAlpha.PremultipliedLinear, source);
+        var target = new byte[size * size * 16];
+        _recorder.DrawImage(bitmap, new(0, 0, size * 2, size * 2), new() { Filter = ImageFilter.Nearest });
+        _renderer.Render(new BitmapSpan(target, new(size * 2, size * 2), size * 8, Rgba, BitmapAlpha.Opaque), _recorder, new() { Background = Colors.Black, BlendSpace = BlendSpace.EncodedSrgb });
+        for (var i = 0; i < target.Length; i++)
+        {
+            if (i % 4 == 3)
+            {
+                continue;
+            }
+            var from = i / (size * 8) / 2 * size * 4 + i / 4 % (size * 2) / 2 * 4;
+            var (light, alpha) = (ColorReference.Decode(source[from + i % 4] / 255.0), source[from + 3] / 255.0);
+            var expected = alpha == 0 ? 0 : 255 * Math.Min(1, ColorReference.Encode(light / alpha) * alpha);
+            Assert.AreEqual(expected, target[i], 0.51, $"{i}");
+        }
+    }
+
+    [TestMethod]
     public void LightWithoutAnAlpha_IsAdded()
     {
         // Such a pixel hides nothing. It is no pixel that nothing has touched.

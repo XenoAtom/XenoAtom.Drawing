@@ -55,7 +55,7 @@ var renderer = new BitmapRenderer { MaxThreads = 1 };
 3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to 30 % more time. Text costs the same. Scaled images take longer with it, because they are always mixed in linear light.
 4. **Text over one color.** Its pixels are looked up in a table. Text over a gradient or an image takes several times as long.
 5. **An image with `BitmapAlpha.Opaque` at its own size, on whole pixels,** such as a frame of a video. Where nothing is drawn over it, its pixels are only copied, if it has the format of the target or only red and blue in the other order.
-6. **`BitmapAlpha.Opaque` for a scaled image** too. With an alpha, it takes 30 to 80 % longer. An image at 1/2 or 1/4 of its size takes about half the time of one at a size between them, because only one smaller copy of it is read. A copied image, as in the point before, is 6 to 18 times as fast as an opaque one that is scaled.
+6. **`BitmapAlpha.Opaque` for a scaled image** too. With an alpha, it takes 30 to 40 % longer. An image at 1/2 or 1/4 of its size takes about half the time of one at a size between them, because only one smaller copy of it is read. A copied image, as in the point before, is 6 to 18 times as fast as an opaque one that is scaled.
 
 A path is cut into cells again in each frame, also if the same object comes back. So, unlike with the GPU, a list that scrolls by parts of a pixel takes no more time. Its text looks better [with whole pixels](text.md#text-that-scrolls), though.
 
