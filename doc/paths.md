@@ -62,7 +62,7 @@ struct LineCounter : ILineSink
 - A sink that is a struct is the fastest: the compiler makes code for it alone.
 - A path that is needed only once can go from the builder to the flattener or the stroker, without `Build`.
 - A curve and its reverse get the same points, also with a `view`. So two shapes with a common edge have no gap there. This includes the arcs of `ArcTo` and of SVG path data.
-- With a `view`, a piece of a curve outside of it can become a single line. A long curve that is partly in the view can get other lines there than without a view, within the same tolerance. The stroker has a view too, see below.
+- With a `view`, a piece of a curve outside of it can become a single line. All other points stay where they are, so the edge of a shape does not move when it scrolls. The stroker has a view too, see below.
 
 ## Strokes
 
@@ -117,7 +117,7 @@ They keep the time and the memory small for any input. Nothing hangs or throws b
 
 | What | Limit |
 | :--- | :--- |
-| Lines of a curve | 65,536: enough for the tolerance up to a size of a billion times the tolerance |
+| Lines of a curve | 65,536: enough for the tolerance up to a size of a billion times the tolerance. Of a larger curve, the part in the view gets most of them |
 | Lines on each side of the stroke of a curve | Enough up to a size, or a width, of a hundred million times the tolerance |
 | Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid. With a view, only those near it count, and the whole contour can have $10^{12}$ times the pattern |
 | Limit of a miter | About 1.4 million times the width |

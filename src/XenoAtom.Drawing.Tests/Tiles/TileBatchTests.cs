@@ -181,10 +181,9 @@ public sealed class TileBatchTests
             font.Add((uint)i, paths[i]);
         }
 
-        // The font has 1000 units and points up. In the view of the second half, a part of the glyph is outside. No curve needs more than 16
-        // equal steps at this size. A longer one has other lines if a control point is outside of the view, which only the tiler of a path knows.
-        var matrix = Matrix3x2F64.CreateScale(360, -360) * Matrix3x2F64.CreateTranslation(20.25, 30.5);
-        var pathMatrix = Matrix3x2F64.CreateScale(0.36) * Matrix3x2F64.CreateTranslation(20.25, 30.5);
+        // The font has 1000 units and points up. In the view of the second half, a part of the glyph is outside.
+        var matrix = Matrix3x2F64.CreateScale(900, -900) * Matrix3x2F64.CreateTranslation(20.25, 30.5);
+        var pathMatrix = Matrix3x2F64.CreateScale(0.9) * Matrix3x2F64.CreateTranslation(20.25, 30.5);
         var batch = new TileBatch();
         for (var i = 0; i < 2 * paths.Length; i++)
         {
