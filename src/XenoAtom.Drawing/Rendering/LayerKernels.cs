@@ -12,7 +12,14 @@ namespace XenoAtom.Drawing;
 /// <summary>What changes the colors of a finished layer.</summary>
 /// <param name="Matrix">The matrix, or null.</param>
 /// <param name="Color">What the target gets where the layer is opaque, multiplied by its alpha, or null for the colors of the layer.</param>
-internal readonly record struct CellFilter(ColorMatrix? Matrix, Vector4? Color);
+internal readonly record struct CellFilter(ColorMatrix? Matrix, Vector4? Color)
+{
+    /// <summary>For a <see cref="Backdrop"/> with a blur, the index in <see cref="CellFrame.Blurs"/> and 1. It is read before the colors change.</summary>
+    public int Blur { get; init; }
+
+    /// <summary>Gets whether it changes colors.</summary>
+    public bool HasColors => Matrix is not null || Color is not null;
+}
 
 /// <summary>Mixes finished layers with what is below them, four pixels at once.</summary>
 /// <remarks>

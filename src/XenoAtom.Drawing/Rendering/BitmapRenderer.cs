@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
-using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -26,8 +25,8 @@ namespace XenoAtom.Drawing;
 /// with floats, and are rounded once, at the end.
 /// </para>
 /// <para>
-/// A picture that is too large for the memory of a frame, about 1 GB, is drawn in parts, one after the other. This takes longer, but every
-/// byte is the same. It is divided 64 times at most, and not below 16 × 16 pixels. What does not fit into a part then is left out, for example the
+/// A picture that is too large for the memory of a frame, about 1 GB and 640 MB for its blurs, is drawn in parts, one after the other. This takes longer,
+/// but every byte is the same. It is divided 64 times at most, and not below 16 × 16 pixels. What does not fit into a part then is left out, for example the
 /// last ones of more than a million shapes in the same place. These are the same ones each time. What is below an opaque rectangle that covers the
 /// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
 /// </para>
@@ -45,25 +44,18 @@ namespace XenoAtom.Drawing;
 /// On a thread with a small stack, fewer pictures and layers fit into each other, and what is too deep for it is not drawn either.
 /// </para>
 /// <para>
-/// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
-/// the pictures of somebody else has to limit them itself.
+/// A blur is drawn from all that it reads, also from what is outside of the target. All blurs of a picture can read 256 times as many pixels as the target
+/// has, or 67,108,864 if this is more. The layers and backdrops after that are left out.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills, strokes, text and shadows with colors, gradients and images, and pictures, clips, layers and
-/// backdrops with them. With a layer or a backdrop that blurs, it throws a <see cref="NotImplementedException"/>.
+/// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
+/// the pictures of somebody else has to limit them itself.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
 {
-    private const int TileSize = TileBuilder.TileSize;
-
-    private readonly CellLimits _limits;
-    private readonly CellFrame _frame;
-    private readonly CellPainter _painter;
-    private int _divisionsLeft;
-
-    // The parts of the target that are not drawn yet. The last one is the next.
-    private UnsafeList<Rect32> _parts = new();
+    private readonly CellShared _shared;
+    private readonly CellRenderer _renderer;
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -71,11 +63,34 @@ public sealed class BitmapRenderer
     }
 
     /// <summary>Creates a renderer that takes another amount of memory at most.</summary>
-    internal BitmapRenderer(CellLimits limits)
+    /// <param name="limits">How much memory it can take.</param>
+    /// <param name="costPerHelper">How much work there must be for each thread that helps.</param>
+    internal BitmapRenderer(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper)
     {
-        _limits = limits;
-        _frame = new(limits);
-        _painter = new(limits.Entries);
+        _shared = new(limits, costPerHelper) { MaxHelpers = Environment.ProcessorCount - 1 };
+        _renderer = new(limits, _shared);
+    }
+
+    /// <summary>Gets or sets how many threads draw a picture at most. At first, this is the number of processors.</summary>
+    /// <remarks>
+    /// <para>
+    /// The thread that calls this renderer always draws. If a picture takes longer than about a tenth of a millisecond, threads of the
+    /// <see cref="ThreadPool"/> help it, if they are free. None stays alive for this. The number does not change a single bit of the pixels. A server that
+    /// draws many pictures at the same time sets 1: then each picture takes one thread, and all of them together the least time.
+    /// </para>
+    /// <para>
+    /// For each thread that has helped, the renderer keeps about 200 KB, and 4 KB for each level of layers in each other, or 64 KB if the layer is seamless.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The number is less than 1.</exception>
+    public int MaxThreads
+    {
+        get => _shared.MaxHelpers + 1;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            _shared.MaxHelpers = value - 1;
+        }
     }
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
@@ -191,40 +206,36 @@ public sealed class BitmapRenderer
         {
             return;
         }
-        _divisionsLeft = _limits.Divisions;
-        _parts.Clear();
-        _frame.Begin(content);
+        _shared.Begin(content);
         try
         {
-            // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
-            var isAtOnce = area.Count == 1 && CellFrame.CanSee(all);
             var pixels = GetBounds(area);
-            var view = GetCells(pixels, all);
-            if (isAtOnce && TryBuild(content, view, all, target.Format, options))
+            if (area.Count > 1 || !CellFrame.CanSee(all))
             {
-                var changes = options.Background is null ? _frame.Bounds : pixels;
-                if (!changes.IsEmpty)
-                {
-                    using var writer = target.LockWrite(changes);
-                    DrawRows(writer.Target, pixels, options);
-                }
+                using var writer = target.LockWrite(pixels);
+                Draw(content, all, area, writer.Target, options);
                 return;
             }
 
-            using var allWriter = target.LockWrite(pixels);
-            if (isAtOnce)
+            // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
+            var frameOptions = GetFrameOptions(all, target.Format, options);
+            var view = CellFrame.GetCells(pixels, all);
+            if (!_renderer.TryBuild(content, frameOptions, view))
             {
-                AddHalves(view);
-                DrawParts(content, all, pixels, allWriter.Target, options);
+                using var writer = target.LockWrite(pixels);
+                _renderer.DrawHalves(content, frameOptions, view, GetCells(writer.Target, pixels, options));
+                return;
             }
-            else
+            var changes = options.Background is null ? _renderer.Frame.Bounds : pixels;
+            if (!changes.IsEmpty)
             {
-                Draw(content, all, area, allWriter.Target, options);
+                using var writer = target.LockWrite(changes);
+                _renderer.DrawRows(GetCells(writer.Target, pixels, options));
             }
         }
         finally
         {
-            _frame.Clear();
+            _renderer.Frame.Clear();
         }
     }
 
@@ -240,16 +251,14 @@ public sealed class BitmapRenderer
         {
             return;
         }
-        _divisionsLeft = _limits.Divisions;
-        _parts.Clear();
-        _frame.Begin(content);
+        _shared.Begin(content);
         try
         {
             Draw(content, all, area, target, options);
         }
         finally
         {
-            _frame.Clear();
+            _renderer.Frame.Clear();
         }
     }
 
@@ -273,88 +282,39 @@ public sealed class BitmapRenderer
         return bounds;
     }
 
-    // The whole cells that have some pixels. Cells are always drawn completely, so a part of them is the same as in a complete frame.
-    private static Rect32 GetCells(Rect32 pixels, Rect32 visible) => Rect32.Intersect(
-        new(pixels.Left & -TileSize, pixels.Top & -TileSize, (int)Math.Min((pixels.Right + (long)TileSize - 1) & -TileSize, int.MaxValue), (int)Math.Min((pixels.Bottom + (long)TileSize - 1) & -TileSize, int.MaxValue)), visible);
-
     // A target that is wider or higher than a million pixels is divided into pictures of their own. Only its size says where, so that it always
     // gets the same pixels.
     private void Draw(in PictureContent content, Rect32 visible, in PixelArea area, BitmapSpan target, in RenderOptions options)
     {
-        if (CellFrame.CanSee(visible))
+        if (!CellFrame.CanSee(visible))
         {
-            for (var i = 0; i < area.Count; i++)
-            {
-                var pixels = Rect32.Intersect(area[i], visible);
-                if (!pixels.IsEmpty)
-                {
-                    _parts.Add(GetCells(pixels, visible));
-                    DrawParts(content, visible, pixels, target, options);
-                }
-            }
+            var (first, second) = CellRenderer.Halve(visible, isBeside: visible.Width > visible.Height);
+            Draw(content, first, area, target, options);
+            Draw(content, second, area, target, options);
             return;
         }
-        var (first, second) = Halve(visible, isBeside: visible.Width > visible.Height);
-        Draw(content, first, area, target, options);
-        Draw(content, second, area, target, options);
-    }
-
-    // Draws parts of whole cells. One for which there is not enough memory is halved. This does not change the pixels: all parts begin here, so they
-    // also have the same stack. Only some pixels of their cells may be needed.
-    private void DrawParts(in PictureContent content, Rect32 visible, Rect32 pixels, BitmapSpan target, in RenderOptions options)
-    {
-        while (_parts.Count > 0)
+        var frameOptions = GetFrameOptions(visible, target.Format, options);
+        for (var i = 0; i < area.Count; i++)
         {
-            var view = _parts.RemoveLast();
-            if (TryBuild(content, view, visible, target.Format, options))
+            var pixels = Rect32.Intersect(area[i], visible);
+            if (!pixels.IsEmpty)
             {
-                DrawRows(target, pixels, options);
-            }
-            else
-            {
-                AddHalves(view);
+                _renderer.Draw(content, frameOptions, pixels, GetCells(target, pixels, options));
             }
         }
     }
 
-    // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
-    private void AddHalves(Rect32 view)
+    private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options)
     {
-        _divisionsLeft--;
-        var (first, second) = Halve(view, isBeside: view.Height <= TileSize || (_frame.IsFull && view.Width > view.Height));
-        _parts.Add(second);
-        _parts.Add(first);
-    }
-
-    // Two parts with whole cells, beside each other or one below the other.
-    private static (Rect32 First, Rect32 Second) Halve(Rect32 area, bool isBeside)
-    {
-        if (isBeside)
-        {
-            var column = area.Left + (area.Width / 2 + TileSize - 1) / TileSize * TileSize;
-            return (new(area.Left, area.Top, column, area.Bottom), new(column, area.Top, area.Right, area.Bottom));
-        }
-        var row = area.Top + (area.Height / 2 + TileSize - 1) / TileSize * TileSize;
-        return (new(area.Left, area.Top, area.Right, row), new(area.Left, row, area.Right, area.Bottom));
-    }
-
-    // One cell is always drawn, and so is each part that cannot be divided any more. What needs more memory than there can be is left out in it.
-    private bool TryBuild(in PictureContent content, Rect32 view, Rect32 visible, BitmapFormat format, in RenderOptions options)
-    {
-        var isLimited = _divisionsLeft == 0 || (view.Width <= TileSize && view.Height <= TileSize);
         var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
         var text = new TextOptions(options.TextWeightCorrection, new(options.SubpixelOrder, options.IsSmallTextFitted));
-        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, text, isLimited);
+        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, text);
     }
 
-    private void DrawRows(BitmapSpan target, Rect32 pixels, in RenderOptions options)
+    private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options)
     {
         Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: !target.Format.IsLinear) : null;
-        var cells = new CellTarget(target, pixels, IsEncoded(options), background);
-        for (var row = 0; row < _frame.RowCount; row++)
-        {
-            _painter.DrawRow(_frame, row, cells);
-        }
+        return new(target, pixels, IsEncoded(options), background);
     }
 
     private static bool IsEncoded(in RenderOptions options) => options.BlendSpace == BlendSpace.EncodedSrgb;

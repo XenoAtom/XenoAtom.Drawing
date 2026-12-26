@@ -1,0 +1,383 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>A finished blur: the picture of its last step, and how a cell reads it.</summary>
+/// <param name="last">The last step.</param>
+/// <param name="surface">The picture, or null as long as there is none.</param>
+internal struct CellBlur(in FilterStep last, LightSurface? surface)
+{
+    /// <summary>The picture, or null if there was no place for it.</summary>
+    public LightSurface? Surface = surface;
+
+    /// <summary>How often its columns are halved.</summary>
+    public readonly int HalvingsX = last.HalvingsX;
+
+    /// <summary>How often its rows are halved.</summary>
+    public readonly int HalvingsY = last.HalvingsY;
+
+    /// <summary>Whether the pixels at the edge go on beyond it. Otherwise, what is there is transparent.</summary>
+    public readonly bool RepeatsEdge = last.RepeatsEdge;
+}
+
+/// <summary>Draws the steps of a <see cref="BlurPlan"/>, with the weights of <see cref="BlurFormula"/>. Each thread needs one of its own.</summary>
+/// <remarks>
+/// <para>
+/// A step reads the picture of the step before it, and writes one of its own. The color of a pixel does not depend on which others are written, so a part
+/// of a frame has the same ones as the whole frame.
+/// </para>
+/// <para>
+/// The GPU mixes two pixels with one read, at a place that it rounds to 1/256. Here, each pixel has a weight of its own, which is the same.
+/// </para>
+/// </remarks>
+internal sealed class BlurKernels
+{
+    private const int TileSize = TileBuilder.TileSize;
+
+    // A row of the step before, with the pixels beyond both of its ends.
+    private UnsafeList<Vector4> _row = new();
+
+    // A row of transparent pixels.
+    private UnsafeList<Vector4> _nothing = new();
+
+    /// <summary>Draws some rows of a step.</summary>
+    /// <param name="step">The step: a <see cref="FilterStepKind.Halve"/>, or the blur of the rows or of the columns.</param>
+    /// <param name="before">The step before it.</param>
+    /// <param name="source">The picture of the step before.</param>
+    /// <param name="target">Gets the rows. It has the pixels of the step.</param>
+    /// <param name="firstRow">The first row.</param>
+    /// <param name="endRow">The end of the rows.</param>
+    [SkipLocalsInit]
+    public void Draw(in FilterStep step, in FilterStep before, LightSurface source, LightSurface target, int firstRow, int endRow)
+    {
+        if (step.Kind == FilterStepKind.Halve)
+        {
+            Halve(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, step.RepeatsEdge, firstRow, endRow);
+            return;
+        }
+        Span<float> weights = stackalloc float[2 * BlurFormula.MaxTaps];
+        weights = weights[..GetWeights(step.Variance, weights)];
+        if (step.Kind == FilterStepKind.BlurRows)
+        {
+            BlurRows(source, target, weights, step.RepeatsEdge, firstRow, endRow);
+        }
+        else
+        {
+            BlurColumns(source, target, weights, step.RepeatsEdge, firstRow, endRow);
+        }
+    }
+
+    // Each pixel gets 1, 3, 3 and 1 eighths of four, in one direction or in both. Pixel i covers the two from 2 * i on.
+    private void Halve(LightSurface source, LightSurface target, bool isHalvedX, bool isHalvedY, bool repeatsEdge, int firstRow, int endRow)
+    {
+        // Two more pixels at each side of a row are the ones beyond it.
+        const int pad = 2;
+        var (left, before) = (target.Pixels.Left, source.Pixels);
+        _row.UnsafeSetCount(before.Width + 2 * pad);
+        var all = _row.AsSpan();
+        var row = all[pad..^pad];
+        for (var y = firstRow; y < endRow; y++)
+        {
+            if (isHalvedY)
+            {
+                MixRows(GetRow(source, 2L * y - 1, repeatsEdge), GetRow(source, 2L * y, repeatsEdge), GetRow(source, 2L * y + 1, repeatsEdge), GetRow(source, 2L * y + 2, repeatsEdge), row);
+            }
+            else
+            {
+                GetRow(source, y, repeatsEdge).CopyTo(row);
+            }
+            var result = target.GetRow(y);
+            if (!isHalvedX)
+            {
+                row.Slice(left - before.Left, result.Length).CopyTo(result);
+                continue;
+            }
+            all[..pad].Fill(repeatsEdge ? row[0] : default);
+            all[^pad..].Fill(repeatsEdge ? row[^1] : default);
+            HalveRow(all, 2L * left - 1 - before.Left + pad, result);
+        }
+    }
+
+    // All pixels before the row are as its first one, and all after it as its last one.
+    private static void HalveRow(ReadOnlySpan<Vector4> row, long first, Span<Vector4> result)
+    {
+        for (var x = 0; x < result.Length; x++, first += 2)
+        {
+            if (first >= 0 && first + 3 < row.Length)
+            {
+                ref readonly var pixels = ref row[(int)first];
+                result[x] = (pixels + Unsafe.Add(ref Unsafe.AsRef(in pixels), 3)) * 0.125f + (Unsafe.Add(ref Unsafe.AsRef(in pixels), 1) + Unsafe.Add(ref Unsafe.AsRef(in pixels), 2)) * 0.375f;
+            }
+            else
+            {
+                result[x] = (Get(row, first) + Get(row, first + 3)) * 0.125f + (Get(row, first + 1) + Get(row, first + 2)) * 0.375f;
+            }
+        }
+
+        static Vector4 Get(ReadOnlySpan<Vector4> row, long x) => row[(int)Math.Clamp(x, 0, row.Length - 1)];
+    }
+
+    private static void MixRows(ReadOnlySpan<Vector4> first, ReadOnlySpan<Vector4> second, ReadOnlySpan<Vector4> third, ReadOnlySpan<Vector4> fourth, Span<Vector4> result)
+    {
+        first = first[..result.Length];
+        second = second[..result.Length];
+        third = third[..result.Length];
+        fourth = fourth[..result.Length];
+        for (var x = 0; x < result.Length; x++)
+        {
+            result[x] = (first[x] + fourth[x]) * 0.125f + (second[x] + third[x]) * 0.375f;
+        }
+    }
+
+    private void BlurRows(LightSurface source, LightSurface target, ReadOnlySpan<float> weights, bool repeatsEdge, int firstRow, int endRow)
+    {
+        // A blur moves light beyond the pixels of its source, so the target can be larger.
+        var reach = weights.Length - 1;
+        _row.UnsafeSetCount(target.Pixels.Width + 2 * reach);
+        var row = _row.AsSpan();
+        for (var y = firstRow; y < endRow; y++)
+        {
+            ReadRow(GetRow(source, y, repeatsEdge), (long)target.Pixels.Left - reach - source.Pixels.Left, repeatsEdge, row);
+            BlurRow(row, weights, target.GetRow(y));
+        }
+    }
+
+    // The row has as many pixels more on each side as there are weights after the first one.
+    private static void BlurRow(ReadOnlySpan<Vector4> row, ReadOnlySpan<float> weights, Span<Vector4> result)
+    {
+        var reach = weights.Length - 1;
+        ref var source = ref Unsafe.Add(ref MemoryMarshal.GetReference(row), reach);
+        ref var target = ref MemoryMarshal.GetReference(result);
+        var x = 0;
+        for (; x <= result.Length - 4; x += 4)
+        {
+            // Four sums at once, because each one waits for its last addition.
+            ref var middle = ref Unsafe.Add(ref source, x);
+            Vector4 first = middle * weights[0], second = Unsafe.Add(ref middle, 1) * weights[0];
+            Vector4 third = Unsafe.Add(ref middle, 2) * weights[0], fourth = Unsafe.Add(ref middle, 3) * weights[0];
+            for (var i = 1; i < weights.Length; i++)
+            {
+                var weight = weights[i];
+                ref var before = ref Unsafe.Add(ref middle, -i);
+                ref var after = ref Unsafe.Add(ref middle, i);
+                first += (before + after) * weight;
+                second += (Unsafe.Add(ref before, 1) + Unsafe.Add(ref after, 1)) * weight;
+                third += (Unsafe.Add(ref before, 2) + Unsafe.Add(ref after, 2)) * weight;
+                fourth += (Unsafe.Add(ref before, 3) + Unsafe.Add(ref after, 3)) * weight;
+            }
+            Unsafe.Add(ref target, x) = first;
+            Unsafe.Add(ref target, x + 1) = second;
+            Unsafe.Add(ref target, x + 2) = third;
+            Unsafe.Add(ref target, x + 3) = fourth;
+        }
+        for (; x < result.Length; x++)
+        {
+            ref var middle = ref Unsafe.Add(ref source, x);
+            var sum = middle * weights[0];
+            for (var i = 1; i < weights.Length; i++)
+            {
+                sum += (Unsafe.Add(ref middle, -i) + Unsafe.Add(ref middle, i)) * weights[i];
+            }
+            Unsafe.Add(ref target, x) = sum;
+        }
+    }
+
+    private void BlurColumns(LightSurface source, LightSurface target, ReadOnlySpan<float> weights, bool repeatsEdge, int firstRow, int endRow)
+    {
+        var first = target.Pixels.Left - source.Pixels.Left;
+        for (var y = firstRow; y < endRow; y++)
+        {
+            var result = target.GetRow(y);
+            Multiply(GetRow(source, y, repeatsEdge).Slice(first, result.Length), weights[0], result);
+            for (var i = 1; i < weights.Length; i++)
+            {
+                AddProduct(GetRow(source, (long)y - i, repeatsEdge).Slice(first, result.Length), GetRow(source, (long)y + i, repeatsEdge).Slice(first, result.Length), weights[i], result);
+            }
+        }
+    }
+
+    private static void Multiply(ReadOnlySpan<Vector4> row, float weight, Span<Vector4> result)
+    {
+        row = row[..result.Length];
+        for (var x = 0; x < result.Length; x++)
+        {
+            result[x] = row[x] * weight;
+        }
+    }
+
+    private static void AddProduct(ReadOnlySpan<Vector4> above, ReadOnlySpan<Vector4> below, float weight, Span<Vector4> result)
+    {
+        above = above[..result.Length];
+        below = below[..result.Length];
+        for (var x = 0; x < result.Length; x++)
+        {
+            result[x] += (above[x] + below[x]) * weight;
+        }
+    }
+
+    /// <summary>
+    /// Reads pixels of the target from the last picture of a blur. In a direction in which it was halved, a cubic B-spline gives a smooth picture without
+    /// the small pixels: each pixel mixes four of them.
+    /// </summary>
+    /// <param name="blur">The blur. Its picture has all pixels that are read, or what is beyond them is transparent or repeated.</param>
+    /// <param name="left">The first column of pixels of the cell.</param>
+    /// <param name="top">Its first row.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them get a color too.</param>
+    /// <param name="cell">Gets the colors, as <see cref="TileBlendKernels"/> has them.</param>
+    [SkipLocalsInit]
+    public static void ReadCell(in CellBlur blur, int left, int top, TileBox box, Span<float> cell)
+    {
+        // First the columns of the cell, in each row of the picture that it needs. These are the most without a halving. With one, there are 12.
+        const int maxCount = TileSize;
+        Span<Vector4> rows = stackalloc Vector4[TileSize * maxCount], pixels = stackalloc Vector4[maxCount], colors = stackalloc Vector4[TileSize * TileSize];
+        Span<SplinePlace> columnPlaces = stackalloc SplinePlace[TileSize], rowPlaces = stackalloc SplinePlace[TileSize];
+        var (top4, end4) = (box.Top & ~3, (box.LastRow | 3) + 1);
+        columnPlaces = columnPlaces[..(box.LastColumn + 1 - box.Left)];
+        rowPlaces = rowPlaces[..(end4 - top4)];
+        var (firstColumn, columnCount) = GetPlaces(left + box.Left, blur.HalvingsX, columnPlaces);
+        var (firstRow, rowCount) = GetPlaces(top + top4, blur.HalvingsY, rowPlaces);
+        for (var i = 0; i < rowCount; i++)
+        {
+            var row = Read(blur, firstColumn, (long)firstRow + i, pixels[..columnCount]);
+            for (var x = 0; x < columnPlaces.Length; x++)
+            {
+                ref readonly var place = ref columnPlaces[x];
+                rows[x * maxCount + i] = blur.HalvingsX == 0 ? row[x] : Mix(place, row.Slice(place.First, 4));
+            }
+        }
+        for (var x = 0; x < columnPlaces.Length; x++)
+        {
+            var column = rows.Slice(x * maxCount, rowCount);
+            var result = colors.Slice((box.Left + x) * TileSize + top4, rowPlaces.Length);
+            if (blur.HalvingsY == 0)
+            {
+                column.CopyTo(result);
+                continue;
+            }
+            for (var y = 0; y < result.Length; y++)
+            {
+                ref readonly var place = ref rowPlaces[y];
+                result[y] = Mix(place, column.Slice(place.First, 4));
+            }
+        }
+        TileBlendKernels.WriteColumns(colors, box, cell);
+    }
+
+    // Where a pixel of the target reads the picture: four pixels, and how much of each. Two equal colors must give exactly the same one, so each share says
+    // how far the way from one color to another is.
+    private struct SplinePlace
+    {
+        public int First;
+        public float Near;
+        public float Far;
+        public float High;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector4 Mix(in SplinePlace place, ReadOnlySpan<Vector4> pixels)
+    {
+        Vector4 near = pixels[1] + (pixels[0] - pixels[1]) * place.Near, far = pixels[2] + (pixels[3] - pixels[2]) * place.Far;
+        return near + (far - near) * place.High;
+    }
+
+    // Finds the places for some pixels beside each other. They count from the first pixel of the picture that is needed.
+    private static (int First, int Count) GetPlaces(int start, int halvings, Span<SplinePlace> places)
+    {
+        if (halvings == 0)
+        {
+            return (start, places.Length);
+        }
+        var (scale, all) = (Math.ScaleB(1, -halvings), 0);
+        for (var i = 0; i < places.Length; i++)
+        {
+            // The two reads of the GPU are at places that it rounds to 1/256.
+            var place = (start + i + 0.5) * scale - 0.5;
+            var whole = Math.Floor(place);
+            double share = place - whole, rest = 1 - share, first = rest * rest * rest / 6, last = share * share * share / 6;
+            var high = (1 + 3 * share * (1 + share * rest)) / 6 + last;
+            all = i == 0 ? (int)whole - 1 : all;
+            places[i] = new() { First = (int)whole - 1 - all, Near = Round(first / (1 - high)), Far = Round(last / high), High = (float)high };
+        }
+        return (all, places[^1].First + 4);
+
+        static float Round(double place) => (float)(Math.Floor(place * 256 + 0.5) / 256);
+    }
+
+    // Gets pixels of a row, which can lie beyond the picture.
+    private static ReadOnlySpan<Vector4> Read(in CellBlur blur, int left, long y, Span<Vector4> pixels)
+    {
+        var surface = blur.Surface!;
+        var area = surface.Pixels;
+        if (y < area.Top || y >= area.Bottom)
+        {
+            if (!blur.RepeatsEdge)
+            {
+                pixels.Clear();
+                return pixels;
+            }
+            y = y < area.Top ? area.Top : area.Bottom - 1;
+        }
+        var row = surface.GetRow((int)y);
+        var first = (long)left - area.Left;
+        if (first >= 0 && first + pixels.Length <= row.Length)
+        {
+            return row.Slice((int)first, pixels.Length);
+        }
+        ReadRow(row, first, blur.RepeatsEdge, pixels);
+        return pixels;
+    }
+
+    // Gets the pixels of a row from one on. What is before the row and after it is transparent, or as its first and its last pixel.
+    private static void ReadRow(ReadOnlySpan<Vector4> row, long first, bool repeatsEdge, Span<Vector4> pixels)
+    {
+        var start = (int)Math.Clamp(-first, 0, pixels.Length);
+        var end = (int)Math.Clamp(row.Length - first, start, pixels.Length);
+        pixels[..start].Fill(repeatsEdge ? row[0] : default);
+        if (end > start)
+        {
+            row.Slice((int)(first + start), end - start).CopyTo(pixels[start..end]);
+        }
+        pixels[end..].Fill(repeatsEdge ? row[^1] : default);
+    }
+
+    // The weight of the pixel in the middle, and the ones of the pixels at each distance from it.
+    private static int GetWeights(double variance, Span<float> weights)
+    {
+        Span<(float Offset, float Weight)> taps = stackalloc (float, float)[BlurFormula.MaxTaps];
+        var count = BlurFormula.GetTaps(variance, taps);
+        for (var i = 0; i < count; i++)
+        {
+            var share = taps[i].Offset - 2 * i;
+            weights[2 * i] = taps[i].Weight * (1 - share);
+            weights[2 * i + 1] = taps[i].Weight * share;
+        }
+        weights[0] *= 2; // Both places of the first tap have it
+        return 2 * count;
+    }
+
+    private ReadOnlySpan<Vector4> GetRow(LightSurface source, long y, bool repeatsEdge)
+    {
+        var (top, bottom, width) = (source.Pixels.Top, source.Pixels.Bottom, source.Pixels.Width);
+        if (y >= top && y < bottom)
+        {
+            return source.GetRow((int)y);
+        }
+        if (repeatsEdge)
+        {
+            return source.GetRow(y < top ? top : bottom - 1);
+        }
+        if (_nothing.Count < width)
+        {
+            _nothing.UnsafeSetCount(width);
+            _nothing.AsSpan().Clear();
+        }
+        return _nothing.AsSpan()[..width];
+    }
+}

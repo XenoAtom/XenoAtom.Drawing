@@ -17,6 +17,10 @@ namespace XenoAtom.Drawing;
 /// rectangle is a difference of two normal distributions. Along the other one, it is a sum: the rows between the corners are all the same, and those of
 /// the corners need 7 of them.
 /// </para>
+/// <para>
+/// If the sides of the rectangle are horizontal and vertical, all pixels of a row add the same rows of the rectangle, so a cell finds them once for each of
+/// its rows. Where the sum goes over the columns, it does the same for its columns.
+/// </para>
 /// <para>The colors have the layout of a cell of <see cref="TileBlendKernels"/>.</para>
 /// </remarks>
 internal static class ShadowKernels
@@ -24,8 +28,17 @@ internal static class ShadowKernels
     private const int TileSize = TileBuilder.TileSize;
     private const int ColumnLength = 4 * TileSize;
 
+    // The pixels of a cell are computed in blocks of 4 x 4.
+    private const int BlockSize = 4;
+
     // The rows farther away count with the width of the last one before them. More reach needs more nodes.
     private const float Reach = 2.4f;
+
+    // What is farther away does not change a pixel by more than 0.0001.
+    private const float Distance = 4;
+
+    // The same after the numbers were rounded
+    private const float FarDistance = 3.99f;
 
     // A frame ends the shadow at 3 standard deviations, and what is left there would be an edge. So the ends of the curve become 0 and 1.
     private const float End = 0.00158f;
@@ -49,72 +62,149 @@ internal static class ShadowKernels
         var target = (GpuPaintTarget)(paint.Flags >> 16);
         var isInner = (GpuPaintKind)(paint.Flags & 0xFF) == GpuPaintKind.InnerShadow;
         var stops = allStops.Slice((int)paint.FirstStop, 2);
-        var shape = new Shape(paint.End.X, paint.End.Y, stops[0].Color, stops[1].Color);
         var color = paint.Start * opacity;
-        Span<float> changes = stackalloc float[TileSize * TileSize];
+        Span<float> shares = stackalloc float[TileSize * TileSize];
+        var size = new Vector2(paint.End.X, paint.End.Y);
+        ComputeShares(paint, new Shape(size, stops[0].Color, stops[1].Color), Shape.CreateTurned(size, stops[0].Color, stops[1].Color), left, top, box, shares);
+
         ref var pixels = ref MemoryMarshal.GetReference(cell[..TileBlendKernels.CellLength]);
-        ref var masks = ref MemoryMarshal.GetReference(changes);
+        ref var places = ref MemoryMarshal.GetReference(shares);
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
-            var x = left + column + 0.5f;
             for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
             {
-                var y = Vector128.Create(top + row + 0.5f) + Vector128.Create(0f, 1, 2, 3);
-                var share = GetShare(
-                    Vector128.Create(paint.Matrix.X * x) + y * paint.Matrix.Z + Vector128.Create(paint.Offset.X),
-                    Vector128.Create(paint.Matrix.Y * x) + y * paint.Matrix.W + Vector128.Create(paint.Offset.Y),
-                    shape);
-                var isChanging = Vector128.GreaterThan(share, Vector128<float>.Zero) & Vector128.LessThan(share, Vector128<float>.One);
+                ref var place = ref Unsafe.Add(ref places, column * TileSize + row);
+                var share = Vector128.LoadUnsafe(ref place);
                 (new PixelColors(color) * (isInner ? Vector128<float>.One - share : share)).Store(ref pixels, (nuint)(column * ColumnLength + row));
-                isChanging.StoreUnsafe(ref masks, (nuint)(column * TileSize + row));
+
+                // Only what changes gets the pattern
+                (Vector128.GreaterThan(share, Vector128<float>.Zero) & Vector128.LessThan(share, Vector128<float>.One)).StoreUnsafe(ref place);
             }
         }
         if ((target & GpuPaintTarget.Dithered) != 0)
         {
-            GradientKernels.AddPattern(cell, box, left, top, target, changes);
+            GradientKernels.AddPattern(cell, box, left, top, target, shares);
         }
     }
 
-    // How much four places get of the rectangle. They count from its middle.
-    private static Vector128<float> GetShare(Vector128<float> x, Vector128<float> y, in Shape shape)
+    // How much the pixels of a cell get of the rectangle, column by column. Up to three more pixels on each side get a number too. The second shape is the
+    // first one with rows in place of its columns.
+    [SkipLocalsInit]
+    private static void ComputeShares(in GpuPaint paint, in Shape shape, in Shape turned, int left, int top, TileBox box, Span<float> shares)
     {
-        var result = GetShareOfRows(x, y, shape);
-
-        // A NaN becomes 0.
-        result = (result - Vector128.Create(End)) * (1 / (1 - 2 * End));
-        return Vector128.Min(Vector128.ConditionalSelect(Vector128.GreaterThan(result, Vector128<float>.Zero), result, Vector128<float>.Zero), Vector128<float>.One);
-    }
-
-    private static Vector128<float> GetShareOfRows(Vector128<float> x, Vector128<float> y, in Shape shape)
-    {
-        if (!shape.HasCorners)
+        ref var result = ref MemoryMarshal.GetReference(shares[..(TileSize * TileSize)]);
+        var centers = Vector128.Create(0.5f, 1.5f, 2.5f, 3.5f);
+        Unsafe.SkipInit(out Sum rows);
+        if (paint.Matrix.Y != 0 || paint.Matrix.Z != 0)
         {
-            return GetNormal(x - shape.HalfWidth, x + shape.HalfWidth) * GetNormal(y - shape.HalfHeight, y + shape.HalfHeight);
+            for (var column = box.Left; column <= box.LastColumn; column++)
+            {
+                var x = left + column + 0.5f;
+                for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+                {
+                    var y = Vector128.Create((float)(top + row)) + centers;
+                    var placeX = Vector128.Create(paint.Matrix.X * x) + y * paint.Matrix.Z + Vector128.Create(paint.Offset.X);
+                    var placeY = Vector128.Create(paint.Matrix.Y * x) + y * paint.Matrix.W + Vector128.Create(paint.Offset.Y);
+                    (placeX, placeY) = (LeaveMiddle(placeX, shape.Middle), LeaveMiddle(placeY, turned.Middle));
+                    var isTurned = IsSumOfColumns(placeX, placeY, shape);
+                    var share = Vector128<float>.Zero;
+                    if (isTurned.AsInt32() != Vector128<int>.AllBitsSet)
+                    {
+                        rows.Initialize(placeY, shape);
+                        share = rows.GetShare(placeX, shape);
+                    }
+                    if (isTurned.AsInt32() != Vector128<int>.Zero)
+                    {
+                        rows.Initialize(placeX, turned);
+                        share = Vector128.ConditionalSelect(isTurned, rows.GetShare(placeY, turned), share);
+                    }
+                    Finish(share).StoreUnsafe(ref result, (nuint)(column * TileSize + row));
+                }
+            }
+            return;
         }
 
-        // Where the sum goes over the columns, the rectangle is turned around the line from its upper left corner.
-        var isTurned = IsSumOfColumns(x, y, shape);
-        Turn(isTurned, ref x, ref y);
-        var (halfWidth, halfHeight) = (shape.HalfWidth, shape.HalfHeight);
-        Turn(isTurned, ref halfWidth, ref halfHeight);
-        var (topLeft, topRight, bottomRight, bottomLeft) = (shape.TopLeft, shape.TopRight, shape.BottomRight, shape.BottomLeft);
-        Turn(isTurned, ref topLeft.X, ref topLeft.Y);
-        Turn(isTurned, ref bottomRight.X, ref bottomRight.Y);
-        var (otherRight, otherLeft) = (bottomLeft, topRight);
-        Turn(isTurned, ref otherRight.X, ref otherRight.Y);
-        Turn(isTurned, ref otherLeft.X, ref otherLeft.Y);
-        topRight = Radius.Select(isTurned, otherRight, topRight);
-        bottomLeft = Radius.Select(isTurned, otherLeft, bottomLeft);
+        Unsafe.SkipInit(out Sums sumsOfColumns);
+        var hasSumOfColumns = 0;
+        for (var row = box.Top & ~3; row <= box.LastRow; row += BlockSize)
+        {
+            var y = LeaveMiddle((Vector128.Create((float)(top + row)) + centers) * paint.Matrix.W + Vector128.Create(paint.Offset.Y), turned.Middle);
+            var hasRows = false;
+            for (var column = box.Left & ~3; column <= box.LastColumn; column += BlockSize)
+            {
+                var x = LeaveMiddle((Vector128.Create((float)(left + column)) + centers) * paint.Matrix.X + Vector128.Create(paint.Offset.X), shape.Middle);
+                var isTurned0 = IsSumOfColumns(Vector128.Create(x[0]), y, shape);
+                var isTurned1 = IsSumOfColumns(Vector128.Create(x[1]), y, shape);
+                var isTurned2 = IsSumOfColumns(Vector128.Create(x[2]), y, shape);
+                var isTurned3 = IsSumOfColumns(Vector128.Create(x[3]), y, shape);
+                Vector128<float> share0 = default, share1 = default, share2 = default, share3 = default;
+                if ((isTurned0 & isTurned1 & isTurned2 & isTurned3).AsInt32() != Vector128<int>.AllBitsSet)
+                {
+                    if (!hasRows)
+                    {
+                        rows.Initialize(y, shape);
+                        hasRows = true;
+                    }
+                    share0 = rows.GetShare(x[0], shape);
+                    share1 = rows.GetShare(x[1], shape);
+                    share2 = rows.GetShare(x[2], shape);
+                    share3 = rows.GetShare(x[3], shape);
+                }
+                if ((isTurned0 | isTurned1 | isTurned2 | isTurned3).AsInt32() != Vector128<int>.Zero)
+                {
+                    var block = column / BlockSize;
+                    ref var columns = ref sumsOfColumns[block];
+                    if ((hasSumOfColumns & 1 << block) == 0)
+                    {
+                        columns.Initialize(x, turned);
+                        hasSumOfColumns |= 1 << block;
+                    }
 
-        Vector128<float> top = Vector128.MaxNative(topLeft.Y, topRight.Y), bottom = Vector128.MaxNative(bottomLeft.Y, bottomRight.Y);
-        var result = GetNormal(x - halfWidth, x + halfWidth) * GetNormal(y - halfHeight + bottom, y + halfHeight - top);
-        result += GetShareOfCorners(x, top - halfHeight - y, halfWidth, topLeft, topRight, top);
-        return result + GetShareOfCorners(x, y - halfHeight + bottom, halfWidth, bottomLeft, bottomRight, bottom);
+                    // These are the shares of four columns for each row.
+                    var turned0 = columns.GetShare(y[0], turned);
+                    var turned1 = columns.GetShare(y[1], turned);
+                    var turned2 = columns.GetShare(y[2], turned);
+                    var turned3 = columns.GetShare(y[3], turned);
+                    Vector128Helper.Transpose(ref turned0, ref turned1, ref turned2, ref turned3);
+                    share0 = Vector128.ConditionalSelect(isTurned0, turned0, share0);
+                    share1 = Vector128.ConditionalSelect(isTurned1, turned1, share1);
+                    share2 = Vector128.ConditionalSelect(isTurned2, turned2, share2);
+                    share3 = Vector128.ConditionalSelect(isTurned3, turned3, share3);
+                }
+                ref var first = ref Unsafe.Add(ref result, column * TileSize + row);
+                Finish(share0).StoreUnsafe(ref first);
+                Finish(share1).StoreUnsafe(ref first, TileSize);
+                Finish(share2).StoreUnsafe(ref first, 2 * TileSize);
+                Finish(share3).StoreUnsafe(ref first, 3 * TileSize);
+            }
+        }
+    }
+
+    // Between the corners, far away from them, only the other direction counts. So all these places can be the same one: the first one of them. It depends on
+    // the pixel alone, and not on the part of the frame that is drawn.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> LeaveMiddle(Vector128<float> place, Vector128<float> middle)
+    {
+        var sign = Vector128.Create(int.MinValue).AsSingle();
+        return Vector128.MaxNative(Vector128.Abs(place), middle) | place & sign;
+    }
+
+    // Moves the ends of the curve to 0 and 1. A NaN becomes 0.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Finish(Vector128<float> share)
+    {
+        share = (share - Vector128.Create(End)) * (1 / (1 - 2 * End));
+        return Vector128.Min(share & Vector128.GreaterThan(share, Vector128<float>.Zero), Vector128<float>.One);
     }
 
     // Whether the sum goes over the columns, and not over the rows. The edge near the pixel must be steep across them, or it would need more nodes.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> IsSumOfColumns(Vector128<float> x, Vector128<float> y, in Shape shape)
     {
+        if (!shape.HasCorners)
+        {
+            return Vector128<float>.Zero;
+        }
         var isLeft = Vector128.LessThan(x, Vector128<float>.Zero);
         var isTop = Vector128.LessThan(y, Vector128<float>.Zero);
         var radius = Radius.Select(isTop, Radius.Select(isLeft, shape.TopLeft, shape.TopRight), Radius.Select(isLeft, shape.BottomLeft, shape.BottomRight));
@@ -137,60 +227,6 @@ internal static class ShadowKernels
         var nearestX = Vector128.MaxNative((wayX * scale + centerX) / radiusX, Vector128<float>.Zero);
         var nearestY = Vector128.MaxNative((wayY * scale + centerY) / radiusY, Vector128<float>.Zero);
         return Vector128.ConditionalSelect(isNear, Vector128.LessThan(nearestX * radiusY, nearestY * radiusX), shape.IsSumOfColumns);
-    }
-
-    // The rows of two corners beside each other. y goes from the start of the corners at 0 to the end of the rectangle at the height of the larger one.
-    private static Vector128<float> GetShareOfCorners(Vector128<float> x, Vector128<float> y, Vector128<float> halfWidth, in Radius left, in Radius right, Vector128<float> height)
-    {
-        var hasCorners = Vector128.GreaterThan(height, Vector128<float>.Zero);
-        if (hasCorners.AsInt32() == Vector128<int>.Zero)
-        {
-            return Vector128<float>.Zero;
-        }
-        var result = Vector128<float>.Zero;
-        var first = Clamp(y - Vector128.Create(Reach), height);
-        var end = Clamp(y + Vector128.Create(Reach), height);
-        var hasRows = Vector128.LessThan(first, end);
-        if (hasRows.AsInt32() != Vector128<int>.Zero)
-        {
-            // The angle on the larger corner. With it, the width changes smoothly up to the last row.
-            var from = VectorMath.Asin(Vector128.MinNative(first / height, Vector128<float>.One));
-            var to = VectorMath.Asin(Vector128.MinNative(end / height, Vector128<float>.One));
-            Vector128<float> middle = (from + to) * 0.5f, reach = (to - from) * 0.5f;
-            for (var i = 0; i < Nodes.Length; i++)
-            {
-                var angle = middle + reach * Nodes[i];
-                var row = height * VectorMath.Sin(angle);
-                var distance = row - y;
-                var weight = VectorMath.Exp(distance * distance * -0.5f) * VectorMath.Sin(Vector128.Create(MathF.PI / 2) - angle) * Weights[i];
-                result += weight * GetShareOfRow(x, halfWidth, left, right, height, row);
-            }
-            result = result * reach * height * 0.39894228f & hasRows;
-        }
-        var hasRowsBefore = Vector128.GreaterThan(first, Vector128<float>.Zero);
-        if (hasRowsBefore.AsInt32() != Vector128<int>.Zero)
-        {
-            result += GetNormal(-y, first - y) * GetShareOfRow(x, halfWidth, left, right, height, first) & hasRowsBefore;
-        }
-        var hasRowsAfter = Vector128.LessThan(end, height);
-        if (hasRowsAfter.AsInt32() != Vector128<int>.Zero)
-        {
-            result += GetNormal(end - y, height - y) * GetShareOfRow(x, halfWidth, left, right, height, end) & hasRowsAfter;
-        }
-        return result & hasCorners;
-    }
-
-    // A row of the rectangle, without what the corners take from it.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetShareOfRow(Vector128<float> x, Vector128<float> halfWidth, in Radius left, in Radius right, Vector128<float> height, Vector128<float> row)
-        => GetNormal(x - halfWidth + GetCut(right, row - height), x + halfWidth - GetCut(left, row - height));
-
-    // What a corner takes from a row that is so far away from the end of the rectangle.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetCut(in Radius radius, Vector128<float> distance)
-    {
-        var place = Clamp((distance + radius.Y) / Vector128.MaxNative(radius.Y, Vector128.Create(1e-6f)), Vector128<float>.One);
-        return radius.X * (Vector128<float>.One - Vector128.Sqrt(Vector128<float>.One - place * place));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -216,35 +252,193 @@ internal static class ShadowKernels
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> GetLength(Vector128<float> x, Vector128<float> y) => Vector128.Sqrt(x * x + y * y);
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Turn(Vector128<float> condition, ref Vector128<float> x, ref Vector128<float> y)
-        => (x, y) = (Vector128.ConditionalSelect(condition, y, x), Vector128.ConditionalSelect(condition, x, y));
+    // Rows of the rectangle whose sum is the share of four places. The places can be anywhere along the rows.
+    private struct Sum
+    {
+        // The rows between the corners, and for each of two pairs of corners 7 rows and the ones before and after them
+        private const int MaxCount = 1 + 2 * 9;
+
+        private int _count;
+        private Vectors _weights;
+        private Vectors _left;
+        private Vectors _right;
+        private Vector128<float> _total;
+        private Vector128<float> _lastShare;
+        private float _lastX;
+
+        /// <summary>Finds the rows.</summary>
+        /// <param name="y">The places across the rows.</param>
+        /// <param name="shape">The rectangle.</param>
+        public void Initialize(Vector128<float> y, in Shape shape)
+        {
+            _count = 0;
+            _total = default;
+            _lastX = float.NaN;
+            Add(GetNormal(y - shape.HalfHeight + shape.BottomCorners, y + shape.HalfHeight - shape.TopCorners), shape.HalfWidth, shape.HalfWidth);
+            AddCorners(shape.TopCorners - shape.HalfHeight - y, shape.HalfWidth, shape.TopLeft, shape.TopRight, shape.TopCorners);
+            AddCorners(y - shape.HalfHeight + shape.BottomCorners, shape.HalfWidth, shape.BottomLeft, shape.BottomRight, shape.BottomCorners);
+        }
+
+        /// <summary>Gets the shares of four places that are in one line across the rows.</summary>
+        /// <param name="x">Where they are along the rows.</param>
+        /// <param name="shape">The rectangle.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector128<float> GetShare(float x, in Shape shape)
+        {
+            // Far away from the corners, the next place is the same one.
+            if (x != _lastX)
+            {
+                _lastShare = GetShare(Vector128.Create(x), shape);
+                _lastX = x;
+            }
+            return _lastShare;
+        }
+
+        /// <summary>Gets the shares of the places.</summary>
+        /// <param name="x">Where they are along the rows.</param>
+        /// <param name="shape">The rectangle.</param>
+        public readonly Vector128<float> GetShare(Vector128<float> x, in Shape shape)
+        {
+            // How much is on the right side of the left ends of the rows, without what is on the right side of their right ends
+            var result = _total;
+            var isFar = Vector128.GreaterThan(x + shape.InnerWidth, Vector128.Create(FarDistance));
+            if (isFar.AsInt32() != Vector128<int>.AllBitsSet)
+            {
+                ref readonly var ends = ref _left;
+                var sum = Vector128<float>.Zero;
+                for (var i = 0; i < _count; i++)
+                {
+                    sum += _weights[i] * GetNormal(x + ends[i]);
+                }
+                result = Vector128.ConditionalSelect(isFar, result, sum);
+            }
+            isFar = Vector128.LessThan(x - shape.InnerWidth, Vector128.Create(-FarDistance));
+            if (isFar.AsInt32() != Vector128<int>.AllBitsSet)
+            {
+                ref readonly var ends = ref _right;
+                var sum = Vector128<float>.Zero;
+                for (var i = 0; i < _count; i++)
+                {
+                    sum += _weights[i] * GetNormal(x - ends[i]);
+                }
+                result -= Vector128.AndNot(sum, isFar);
+            }
+            return result;
+        }
+
+        // The rows of two corners beside each other. y goes from the start of the corners at 0 to the end of the rectangle at the height of the larger one.
+        private void AddCorners(Vector128<float> y, Vector128<float> halfWidth, in Radius left, in Radius right, Vector128<float> height)
+        {
+            if (!(height.ToScalar() > 0))
+            {
+                return;
+            }
+            var first = Clamp(y - Vector128.Create(Reach), height);
+            var end = Clamp(y + Vector128.Create(Reach), height);
+            var hasRows = Vector128.LessThan(first, end);
+            if (hasRows.AsInt32() != Vector128<int>.Zero)
+            {
+                // The angle on the larger corner. With it, the width changes smoothly up to the last row.
+                var from = VectorMath.Asin(Vector128.MinNative(first / height, Vector128<float>.One));
+                var to = VectorMath.Asin(Vector128.MinNative(end / height, Vector128<float>.One));
+                Vector128<float> middle = (from + to) * 0.5f, reach = (to - from) * 0.5f;
+                var scale = reach * height * 0.39894228f & hasRows;
+                for (var i = 0; i < Nodes.Length; i++)
+                {
+                    var angle = middle + reach * Nodes[i];
+                    var row = height * VectorMath.Sin(angle);
+                    var distance = row - y;
+                    var weight = VectorMath.Exp(distance * distance * -0.5f) * VectorMath.Sin(Vector128.Create(MathF.PI / 2) - angle) * Weights[i];
+                    AddRow(weight * scale, row - height, halfWidth, left, right);
+                }
+            }
+            AddRow(GetNormal(-y, first - y) & Vector128.GreaterThan(first, Vector128<float>.Zero), first - height, halfWidth, left, right);
+            AddRow(GetNormal(end - y, height - y) & Vector128.LessThan(end, height), end - height, halfWidth, left, right);
+        }
+
+        // Adds a row without what the corners take from it. The distance goes from the end of the rectangle to the row.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void AddRow(Vector128<float> weight, Vector128<float> distance, Vector128<float> halfWidth, in Radius left, in Radius right)
+        {
+            if (weight != Vector128<float>.Zero)
+            {
+                Add(weight, halfWidth - left.GetCut(distance), halfWidth - right.GetCut(distance));
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void Add(Vector128<float> weight, Vector128<float> left, Vector128<float> right)
+        {
+            _weights[_count] = weight;
+            _left[_count] = left;
+            _right[_count] = right;
+            _total += weight;
+            _count++;
+        }
+
+        [InlineArray(MaxCount)]
+        private struct Vectors
+        {
+            private Vector128<float> _first;
+        }
+    }
+
+    [InlineArray(TileSize / BlockSize)]
+    private struct Sums
+    {
+        private Sum _first;
+    }
 
     // The width and the height of a corner, for four pixels.
-    private struct Radius(Vector128<float> x, Vector128<float> y)
+    private readonly struct Radius(Vector128<float> x, Vector128<float> y)
     {
-        public Vector128<float> X = x;
-        public Vector128<float> Y = y;
+        public readonly Vector128<float> X = x;
+        public readonly Vector128<float> Y = y;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Radius Select(Vector128<float> condition, in Radius left, in Radius right)
             => new(Vector128.ConditionalSelect(condition, left.X, right.X), Vector128.ConditionalSelect(condition, left.Y, right.Y));
+
+        /// <summary>Gets what the corner takes from a row that is so far away from the end of the rectangle.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector128<float> GetCut(Vector128<float> distance)
+        {
+            var place = Clamp((distance + Y) / Vector128.MaxNative(Y, Vector128.Create(1e-6f)), Vector128<float>.One);
+            return X * (Vector128<float>.One - Vector128.Sqrt(Vector128<float>.One - place * place));
+        }
     }
 
-    // The rectangle. All four numbers of a vector are the same.
-    private readonly struct Shape(float halfWidth, float halfHeight, Vector4 radiusX, Vector4 radiusY)
+    // The rectangle. All four numbers of a vector are the same. The radii are of the corners top left, top right, bottom right and bottom left.
+    private readonly struct Shape(Vector2 halfSize, Vector4 radiusX, Vector4 radiusY)
     {
-        public readonly Vector128<float> HalfWidth = Vector128.Create(halfWidth);
-        public readonly Vector128<float> HalfHeight = Vector128.Create(halfHeight);
+        public readonly Vector128<float> HalfWidth = Vector128.Create(halfSize.X);
+        public readonly Vector128<float> HalfHeight = Vector128.Create(halfSize.Y);
         public readonly Radius TopLeft = new(Vector128.Create(radiusX.X), Vector128.Create(radiusY.X));
         public readonly Radius TopRight = new(Vector128.Create(radiusX.Y), Vector128.Create(radiusY.Y));
         public readonly Radius BottomRight = new(Vector128.Create(radiusX.Z), Vector128.Create(radiusY.Z));
         public readonly Radius BottomLeft = new(Vector128.Create(radiusX.W), Vector128.Create(radiusY.W));
 
+        public readonly bool HasCorners = GetMax(radiusX) > 0 && GetMax(radiusY) > 0;
+
+        /// <summary>The height of the larger one of the upper corners.</summary>
+        public readonly Vector128<float> TopCorners = Vector128.Create(GetMax(radiusX) > 0 ? MathF.Max(radiusY.X, radiusY.Y) : 0);
+
+        /// <summary>The height of the larger one of the lower corners.</summary>
+        public readonly Vector128<float> BottomCorners = Vector128.Create(GetMax(radiusX) > 0 ? MathF.Max(radiusY.Z, radiusY.W) : 0);
+
+        /// <summary>Half of the width without the corners.</summary>
+        public readonly Vector128<float> InnerWidth = Vector128.Create(halfSize.X - GetMax(radiusX));
+
+        /// <summary>Along a row, how far from its middle neither the sides nor the corners change anything.</summary>
+        public readonly Vector128<float> Middle = Vector128.Create(MathF.Max(halfSize.X - GetMax(radiusX) - Distance, 0));
+
         /// <summary>What <see cref="ShadowKernels.IsSumOfColumns"/> gives far away from the corners.</summary>
         public readonly Vector128<float> IsSumOfColumns = GetMax(radiusX) > GetMax(radiusY) ? Vector128<float>.AllBitsSet : Vector128<float>.Zero;
 
-        public readonly bool HasCorners = GetMax(radiusX) > 0 && GetMax(radiusY) > 0;
+        /// <summary>Creates a rectangle, turned around the line from its upper left corner: its rows are the columns of the other one.</summary>
+        public static Shape CreateTurned(Vector2 halfSize, Vector4 radiusX, Vector4 radiusY) => new(new(halfSize.Y, halfSize.X), Turn(radiusY), Turn(radiusX));
+
+        private static Vector4 Turn(Vector4 radii) => new(radii.X, radii.W, radii.Z, radii.Y);
 
         private static float GetMax(Vector4 values) => MathF.Max(MathF.Max(values.X, values.Y), MathF.Max(values.Z, values.W));
     }

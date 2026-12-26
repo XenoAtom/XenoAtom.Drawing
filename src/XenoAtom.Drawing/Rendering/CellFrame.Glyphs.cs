@@ -17,7 +17,6 @@ internal readonly record struct CellGlyphPlace(int Glyph, int Left, int Top);
 // an emoji, is a picture. Nothing here depends on the view of a part of a frame, except which items there are.
 internal sealed partial class CellFrame
 {
-    private readonly GlyphPaintings _paintings = new();
     private GlyphLook _textLook;
 
     // Whether the glyphs of other frames, and the ones below a cover, stay.
@@ -112,13 +111,13 @@ internal sealed partial class CellFrame
             }
             position = SmallGlyphs.RoundPosition(position, matrix);
             var fraction = SmallGlyphs.GetFraction(position, out var pixel);
-            var index = seen.Contains(position)
+            var index = seen.Contains(position) && !_isLeftOut
                 ? Glyphs.GetIndex(strike ??= Glyphs.GetStrike(source, matrix, look), source, glyphs[i], fraction, matrix, look)
                 : -1;
             if (index < 0)
             {
                 // It is in another part of the frame, or there is no place for it. The commands of a picture still count.
-                if (_paintings.IsPainting(source, glyphs[i]))
+                if (_shared.Paintings.IsPainting(source, glyphs[i]))
                 {
                     AddPainting(source, glyphs[i], textColor, matrix, position + origin, clip);
                 }
@@ -182,7 +181,7 @@ internal sealed partial class CellFrame
         GlyphRun run, int index, in CellItem text, Color textColor, in Matrix3x2F64 matrix, PointF64 position, int clip, bool isFitted)
     {
         var glyph = run.Glyphs[index];
-        if (_paintings.IsPainting(run.Source, glyph))
+        if (_shared.Paintings.IsPainting(run.Source, glyph))
         {
             AddPainting(run.Source, glyph, textColor, matrix, position, clip);
         }
@@ -195,7 +194,7 @@ internal sealed partial class CellFrame
     // One glyph with colors of its own.
     private void AddPainting(GlyphSource source, uint glyph, Color textColor, in Matrix3x2F64 matrix, PointF64 position, int clip)
     {
-        if (_paintings.Get(source, glyph, textColor) is not { } picture)
+        if (_shared.Paintings.Get(source, glyph, textColor) is not { } picture)
         {
             return;
         }

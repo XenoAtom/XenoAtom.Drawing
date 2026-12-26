@@ -65,7 +65,7 @@ public sealed class ImageDrawingTests
             _recorder.DrawImage(image, new(-3.5, -2.5, 210, 170), new() { Filter = filter });
             var frame = new CellFrame(CellLimits.Default);
             var view = new Rect32(Point32.Zero, s_size);
-            Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
+            Assert.IsTrue(frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
             Assert.AreEqual(1, frame.Items.Count);
             Assert.AreEqual(1, frame.Images.Length);
             Assert.IsTrue(MemoryMarshal.Cast<byte, uint>(Render(_recorder).AsSpan()).IndexOfAnyExcept(0xFF000000) < 0, $"{filter}");
@@ -107,9 +107,10 @@ public sealed class ImageDrawingTests
         })
         {
             var view = new Rect32(Point32.Zero, s_size);
-            var frame = new CellFrame(limits);
-            frame.Begin(_recorder.Content);
-            Assert.AreEqual(limits.Entries == 100, frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false), $"{limits}");
+            var shared = new CellShared(limits);
+            shared.Begin(_recorder.Content);
+            var frame = new CellFrame(limits, shared);
+            Assert.AreEqual(limits.Entries == 100, frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false), $"{limits}");
             CollectionAssert.AreEqual(expected, Render(_recorder, renderer: new(limits with { Divisions = int.MaxValue })), $"{limits}");
         }
     }
@@ -430,6 +431,7 @@ public sealed class ImageDrawingTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         var live = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.Straight);
         Write(live, 1, new(0, 0, 90, 70));
         DrawRandomImages(new(8), _recorder, 200, live);

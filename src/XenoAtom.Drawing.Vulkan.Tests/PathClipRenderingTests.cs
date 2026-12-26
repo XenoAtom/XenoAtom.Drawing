@@ -330,9 +330,11 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    public void APathInsideTheSolidPartOfManyClips_NeedsOnlyOneShape()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void APathInsideTheSolidPartOfManyClips_NeedsOnlyOneShape(PainterKind kind)
     {
-        using var painter = new TestPainter(PainterKind.GpuWithDepth, Width, Height);
+        using var painter = new TestPainter(kind, Width, Height);
         var pixels = Draw(painter, recorder =>
         {
             for (var i = 0; i < FrameBuilder.MaxShapesPerClip; i++)
@@ -347,9 +349,11 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    public void APathThatHidesNothing_DoesNotCountAgainstTheClipLimit()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void APathThatHidesNothing_DoesNotCountAgainstTheClipLimit(PainterKind kind)
     {
-        using var painter = new TestPainter(PainterKind.GpuWithDepth, Width, Height);
+        using var painter = new TestPainter(kind, Width, Height);
         var pixels = Draw(painter, recorder =>
         {
             for (var i = 0; i < FrameBuilder.MaxShapesPerClip; i++)
@@ -362,6 +366,32 @@ public sealed class PathClipRenderingTests
             recorder.FillRect(s_view, s_white);
         });
         Assert.AreEqual(Vector4.One, pixels[0]);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ManyPathsThatHideNothing_LeaveRoomForOtherClips(PainterKind kind)
+    {
+        // Every second one covers the whole window, and the others are outside of it, although their bounds cross it.
+        using var painter = new TestPainter(kind, Width, Height);
+        var everywhere = new PathBuilder().AddPolygon(new(-500, -500), new(900, -500), new(200, 900)).Build();
+        var nowhere = new PathBuilder().AddRect(new(-50, 20, -40, 40)).AddRect(new(200, 20, 220, 40)).Build();
+        foreach (var isPath in new[] { false, true })
+        {
+            var pixels = Draw(painter, recorder =>
+            {
+                for (var i = 0; i < FrameBuilder.MaxShapesPerClip * 2; i++)
+                {
+                    var matrix = Matrix3x2F64.CreateTranslation(0, i * 0.01);
+                    _ = i % 2 == 0 ? recorder.Clip(everywhere, matrix) : recorder.ClipOut(nowhere, matrix);
+                }
+                _ = isPath ? recorder.Clip(new PathBuilder().AddPolygon(new(60, 40), new(100, 40), new(80, 80)).Build()) : recorder.Clip(new RoundedRectF64(new(60, 40, 100, 80), 10));
+                recorder.FillRect(s_view, s_white);
+            });
+            Assert.AreEqual(Vector4.One, pixels[60 * Width + 80]);
+            Assert.AreEqual(Vector4.Zero, pixels[60 * Width + 50]);
+        }
     }
 
     [TestMethod]

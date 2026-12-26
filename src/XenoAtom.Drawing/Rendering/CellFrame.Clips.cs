@@ -53,6 +53,9 @@ internal struct CellClip
 
     /// <summary>Whether it hides what is inside of its shape.</summary>
     public bool IsOut;
+
+    /// <summary>Whether its tiles hide something in the clip around it, or null if nobody has asked yet.</summary>
+    public bool? HasEffect;
 }
 
 /// <summary>The path of a clip with tiles.</summary>
@@ -81,7 +84,7 @@ internal sealed partial class CellFrame
     private const int Nothing = 1;
 
     // The tiles of clips stay when an opaque rectangle removes all items.
-    private readonly TileBatch _clipBatch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
+    private readonly TileBatch _clipBatch;
     private UnsafeList<int> _clipIndices = new();
     private int _clipsLeft;
 
@@ -101,7 +104,7 @@ internal sealed partial class CellFrame
         var cells = new RectF64(visible.Left, visible.Top, (visible.Right + (double)last) - ((visible.Right + last) & last), (visible.Bottom + (double)last) - ((visible.Bottom + last) & last));
         Clips.Add(new() { Rect = cells, Pixels = visible, Solid = visible });
         Clips.Add(default);
-        _clipsLeft = MaxCommands;
+        _clipsLeft = _options.MaxClips;
     }
 
     private void ClearClips()
@@ -193,7 +196,7 @@ internal sealed partial class CellFrame
         }
         if (!Unsafe.IsNullRef(ref shape))
         {
-            if (clip.ShapeCount == MaxShapesPerClip)
+            if (!HasPlaceForShape(ref clip.Shape, ref clip.ShapeCount))
             {
                 return Nothing;
             }
@@ -215,14 +218,18 @@ internal sealed partial class CellFrame
         {
             return isOut ? parent : Nothing;
         }
-        if (outer.ShapeCount == MaxShapesPerClip)
+        if (outer.Solid.Contains(isOut ? outer.Pixels : pixels))
         {
-            return Nothing;
+            (outer.Shape, outer.ShapeCount) = (0, 0); // Only the shapes that can cut the same pixels count
         }
 
         var tiles = path is null
             ? _clipBatch.Add(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), transform, outer.Pixels)
             : _clipBatch.Add(path, clip.FillRule, null, transform, outer.Pixels);
+        if (!HasPlaceForShape(ref outer.Shape, ref outer.ShapeCount))
+        {
+            return HasEffect(tiles, isOut, outer.Pixels) ? Nothing : parent;
+        }
         TileClips.Add(new() { Tiles = tiles, FillRule = path is null ? FillRule.NonZero : clip.FillRule, Path = path, Transform = transform });
         return AddClip(new CellClip
         {
@@ -236,6 +243,36 @@ internal sealed partial class CellFrame
             IsOut = isOut,
         });
     }
+
+    // The tiles of clips come after the walk, so the list has also the paths that hide nothing. When it is full, they leave it. This looks at all pixels of
+    // the target, so each part of a frame has the same clips, and at each path only once.
+    private bool HasPlaceForShape(ref int shape, ref int count)
+    {
+        if (count < MaxShapesPerClip)
+        {
+            return true;
+        }
+        count = 0;
+        ref var next = ref shape;
+        while (next != 0)
+        {
+            ref var clip = ref Clips.UnsafeGetRefAt(next);
+            if (clip.Kind == CellClipKind.Tiles)
+            {
+                clip.HasEffect ??= HasEffect(TileClips[clip.Index].Tiles, clip.IsOut, Clips[clip.Outer].Pixels);
+                if (clip.HasEffect == false)
+                {
+                    next = clip.Next;
+                    continue;
+                }
+            }
+            count++;
+            next = ref clip.Next;
+        }
+        return count < MaxShapesPerClip;
+    }
+
+    private bool HasEffect(int tiles, bool isOut, Rect32 pixels) => _clipBatch.GetCover(tiles, pixels) != !isOut;
 
     private int AddClip(CellClip clip)
     {

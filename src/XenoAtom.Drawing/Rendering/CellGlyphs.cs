@@ -67,7 +67,8 @@ internal struct CellGlyph
 /// </remarks>
 /// <param name="maxSize">About how many bytes it can take.</param>
 /// <param name="paintings">The glyphs that have colors of their own.</param>
-internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
+/// <param name="costPerHelper">How much work there must be for each thread that helps to make them.</param>
+internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int costPerHelper)
 {
     /// <summary>How many rows without coverage are between two columns.</summary>
     public const int Room = 3;
@@ -91,7 +92,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
 
     // A source can keep the file of a font open, so nothing here holds it. What is in the keys is an object that stands for it.
     private readonly ConditionalWeakTable<GlyphSource, object> _sources = [];
-    private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper);
+    private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, costPerHelper);
     private readonly float[] _coverage = new float[TileSize * TileSize];
     private UnsafeDictionary<GlyphStrike, uint> _strikes = new();
     private UnsafeDictionary<GlyphImageKey, int> _indices = new();
@@ -101,6 +102,12 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings)
 
     /// <summary>Gets whether something has found no place. Only <see cref="Clear"/> changes this.</summary>
     public bool IsFull { get; private set; }
+
+    /// <summary>Sets how many threads can help the one that calls <see cref="Complete"/>.</summary>
+    public int MaxHelpers
+    {
+        set => _batch.MaxHelpers = value;
+    }
 
     /// <summary>Gets the number of images whose bytes are not there yet.</summary>
     public int WaitingCount => _waiting.Count;

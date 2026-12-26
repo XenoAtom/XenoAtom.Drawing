@@ -1,0 +1,95 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>What a <see cref="CellRenderer"/> shares with the ones that draw the blurred layers in it, in each other.</summary>
+/// <param name="limits">The limits of the first one.</param>
+/// <param name="costPerHelper">How much work there must be for each thread that helps.</param>
+internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper)
+{
+    // After so many frames whose glyphs had no place, each frame begins without the ones of the frames before it.
+    private const int MaxGlyphRestarts = 64;
+
+    // This is enough for a target with 65,536 pixels on each side.
+    private const int MaxLargeDivisions = 1024;
+
+    private readonly BlurRows _blurRows = new(costPerHelper);
+
+    /// <summary>Gets how much work there must be for each thread that helps.</summary>
+    public int CostPerHelper { get; } = costPerHelper;
+
+    /// <summary>Gets or sets how many threads can help the one that draws. At first, there is none.</summary>
+    public int MaxHelpers
+    {
+        get => Rows.MaxHelpers;
+        set => Rows.MaxHelpers = _blurRows.MaxHelpers = value;
+    }
+
+    /// <summary>Gets what draws the cells.</summary>
+    public CellRows Rows { get; } = new(costPerHelper);
+
+    /// <summary>Gets the images whose pixels can change.</summary>
+    public LiveImages Images { get; } = new();
+
+    /// <summary>Gets the pictures of the glyphs that have colors of their own.</summary>
+    public GlyphPaintings Paintings { get; } = new();
+
+    /// <summary>Gets the pictures of the blurs.</summary>
+    public LightSurfaces Surfaces { get; } = new(limits.SurfacePixels);
+
+    /// <summary>How often a part can still be divided.</summary>
+    public int DivisionsLeft;
+
+    /// <summary>How often a large part can still be divided because of its blurs, which does not count for <see cref="DivisionsLeft"/>.</summary>
+    public int LargeDivisionsLeft;
+
+    /// <summary>
+    /// How often a frame can still be built again because its glyphs have no place. All blurred layers in it are drawn again then, and the ones in them,
+    /// so a few layers in each other could take forever.
+    /// </summary>
+    public int GlyphRestartsLeft;
+
+    /// <summary>Begins a picture, and copies the images whose pixels can change. All parts of the picture draw these copies.</summary>
+    /// <param name="content">What to draw.</param>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
+    public void Begin(in PictureContent content)
+    {
+        (DivisionsLeft, LargeDivisionsLeft, GlyphRestartsLeft) = (limits.Divisions, MaxLargeDivisions, MaxGlyphRestarts);
+        Surfaces.Begin();
+        Paintings.BeginFrame();
+        Images.Update(content);
+    }
+
+    /// <summary>Draws the steps of a blur.</summary>
+    /// <param name="steps">The steps, from the last one to the content.</param>
+    /// <param name="content">The content, which goes back to <see cref="Surfaces"/>.</param>
+    /// <returns>The last picture, or null if there was no place for one of them.</returns>
+    public LightSurface? TryBlur(ReadOnlySpan<FilterStep> steps, LightSurface content)
+    {
+        for (var i = steps.Length - 2; i >= 0; i--)
+        {
+            ref readonly var step = ref steps[i];
+            if (step.Kind == FilterStepKind.Copy)
+            {
+                continue; // Nobody writes the pixels while they are read
+            }
+            var target = Surfaces.TryRent(step.Pixels);
+            if (target is not null)
+            {
+                _blurRows.Draw(step, steps[i + 1], content, target);
+            }
+            Surfaces.Return(content);
+            if (target is null)
+            {
+                return null;
+            }
+            content = target;
+        }
+        return content;
+    }
+}

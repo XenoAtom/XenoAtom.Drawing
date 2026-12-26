@@ -18,16 +18,19 @@ public sealed class BackdropRenderingTests
     private static readonly RectF64 s_view = new(0, 0, Width, Height);
 
     [TestMethod]
-    [DataRow(false, "Frame")]
-    [DataRow(true, "Frame")]
-    [DataRow(true, "Layer")]
-    [DataRow(true, "SeamlessLayer")]
-    [DataRow(true, "FilteredLayer")]
-    public void RandomBackdrops_AreCloseToTheConvolution(bool hasDepth, string place)
+    [DataRow(PainterKind.Gpu, "Frame")]
+    [DataRow(PainterKind.GpuWithDepth, "Frame")]
+    [DataRow(PainterKind.GpuWithDepth, "Layer")]
+    [DataRow(PainterKind.GpuWithDepth, "SeamlessLayer")]
+    [DataRow(PainterKind.GpuWithDepth, "FilteredLayer")]
+    [DataRow(PainterKind.Cpu, "Frame")]
+    [DataRow(PainterKind.Cpu, "Layer")]
+    [DataRow(PainterKind.Cpu, "SeamlessLayer")]
+    [DataRow(PainterKind.Cpu, "FilteredLayer")]
+    public void RandomBackdrops_AreCloseToTheConvolution(PainterKind kind, string place)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var random = new RandomNumbers(place.Length + (hasDepth ? 1 : 0));
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(place.Length + (kind == PainterKind.GpuWithDepth ? 1 : 0));
         var worst = (Error: 0.0, Text: "");
         for (var i = 0; i < 16; i++)
         {
@@ -54,7 +57,7 @@ public sealed class BackdropRenderingTests
 
                 // In a seamless layer, a corner is a path of lines and no formula: with a second contour, it is one here too. The backdrop is mixed there
                 // like a blend mode, so without samples.
-                var coverage = Draw(target, renderer, recorder =>
+                var coverage = painter.Draw(recorder =>
                 {
                     using var view = recorder.Clip(new RectF64(area.Left, area.Top, area.Right, area.Bottom));
                     using var clip = place == "SeamlessLayer"
@@ -78,7 +81,7 @@ public sealed class BackdropRenderingTests
                 }
             }
 
-            Vector4[] DrawAll() => Draw(target, renderer, recorder =>
+            Vector4[] DrawAll() => painter.Draw(recorder =>
             {
                 using var clip = place == "Frame" ? default : recorder.Clip(new RectF64(area.Left, area.Top, area.Right, area.Bottom));
                 using var layer = place == "Frame" ? default : recorder.Layer(place switch
@@ -106,7 +109,7 @@ public sealed class BackdropRenderingTests
         var random = new RandomNumbers(6);
         foreach (var matrix in new[] { ColorMatrix.CreateSaturation(0), ColorMatrix.CreateSaturation(1.8f), ColorMatrix.CreateBrightness(0.4f), ColorMatrix.LuminanceToAlpha, default })
         {
-            foreach (var blur in kind == PainterKind.Cpu ? [0] : new[] { 0, 6 })
+            foreach (var blur in new[] { 0, 6 })
             {
                 var content = LayerFilterRenderingTests.CreateContent(random);
                 var expected = DrawIn(recorder =>
@@ -147,13 +150,14 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
-    public void OnlyWhatThePictureDrewBefore_IsSeen()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void OnlyWhatThePictureDrewBefore_IsSeen(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var backdrop = new Backdrop { Blur = 20 };
         Action<PictureRecorder> below = static recorder => recorder.FillRect(new(0, 0, 80, Height), Colors.Red);
-        var expected = Draw(target, renderer, recorder =>
+        var expected = painter.Draw(recorder =>
         {
             below(recorder);
             recorder.DrawBackdrop(s_view, backdrop);
@@ -164,14 +168,14 @@ public sealed class BackdropRenderingTests
         var recorder = new PictureRecorder();
         below(recorder);
         recorder.DrawBackdrop(s_view, backdrop);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), new RgbaFloat(0, 1, 0, 1));
+        var pixels = painter.Draw(recorder, ground: new(0, 1, 0, 1));
         for (var i = 0; i < pixels.Length; i++)
         {
             CheckPixel(expected[i] + new Vector4(0, 1, 0, 1) * (1 - expected[i].W), pixels[i], 0.001, $"Over a target, pixel {i % Width}, {i / Width}");
         }
 
         // Not what comes later, which is also not below it in the depth.
-        pixels = Draw(target, renderer, recorder =>
+        pixels = painter.Draw(recorder =>
         {
             below(recorder);
             recorder.DrawBackdrop(s_view, backdrop);
@@ -183,17 +187,17 @@ public sealed class BackdropRenderingTests
         }
 
         // Not what is around a layer, also if this one has no option. There is nothing in it, so nothing changes.
-        pixels = Draw(target, renderer, recorder =>
+        pixels = painter.Draw(recorder =>
         {
             below(recorder);
             using var layer = recorder.Layer(1);
             recorder.DrawBackdrop(s_view, backdrop);
         });
-        CollectionAssert.AreEqual(Draw(target, renderer, below), pixels);
+        CollectionAssert.AreEqual(painter.Draw(below), pixels);
 
         // In a clip and with a hole, only the rest changes.
         var hole = new RectF64(70, 40, 90, 80);
-        pixels = Draw(target, renderer, recorder =>
+        pixels = painter.Draw(recorder =>
         {
             below(recorder);
             using var clip = recorder.ClipOut(hole);
@@ -207,18 +211,19 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void BesideTheTarget_WhatABlurShowsSeesWhatIsBelowIt(bool isBackdrop)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void BesideTheTarget_WhatABlurShowsSeesWhatIsBelowIt(PainterKind kind, bool isBackdrop)
     {
         // A blur also needs what is up to some deviations beside the target, so the page of its layer is larger than the target. Here the backdrop, or the
         // shape with a mode, is only there. In a target of twice the height, it is in the target.
-        using var target = new GpuTarget(Width, Height);
-        using var highTarget = new GpuTarget(Width, 2 * Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var actual = Draw(target, renderer, recorder => Record(recorder, hasChange: true));
-        var expected = Draw(highTarget, renderer, recorder => Record(recorder, hasChange: true));
-        var unchanged = Draw(highTarget, renderer, recorder => Record(recorder, hasChange: false));
+        using var painter = new TestPainter(kind, Width, Height);
+        using var high = new TestPainter(kind, Width, 2 * Height);
+        var actual = painter.Draw(recorder => Record(recorder, hasChange: true));
+        var expected = high.Draw(recorder => Record(recorder, hasChange: true));
+        var unchanged = high.Draw(recorder => Record(recorder, hasChange: false));
         Assert.IsGreaterThan(0.05, actual.Select((_, i) => Vector4D.GetError(expected[i], unchanged[i])).Max());
         Compare(expected[..actual.Length], actual, 0.001, $"Backdrop: {isBackdrop}");
 
@@ -239,11 +244,12 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
-    public void NothingBelow_GivesNothing()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void NothingBelow_GivesNothing(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var pixels = Draw(target, renderer, recorder =>
+        using var painter = new TestPainter(kind, Width, Height);
+        var pixels = painter.Draw(recorder =>
         {
             recorder.DrawBackdrop(s_view, new Backdrop { Blur = 20 });
             recorder.FillRect(new(10, 10, 30, 30), Colors.Red);
@@ -255,7 +261,7 @@ public sealed class BackdropRenderingTests
         {
             Assert.AreEqual(i % Width is >= 10 and < 30 && i / Width is >= 10 and < 30 ? new Vector4(1, 0, 0, 1) : default, pixels[i]);
         }
-        Assert.IsLessThanOrEqualTo(2, renderer.TargetChanges);
+        Assert.IsLessThanOrEqualTo(2, painter.Renderer?.TargetChanges ?? 0);
     }
 
     [TestMethod]
@@ -360,15 +366,16 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
-    public void AnyNumbers_DoNoHarm()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnyNumbers_DoNoHarm(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(8);
         var reference = new PictureRecorder();
         reference.FillRect(new(10, 10, 60, 60), Colors.Red);
         reference.DrawBackdrop(new RectF64(30, 20, 130, 90), new Backdrop { Blur = 12 });
-        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, reference, default));
+        var expected = painter.Draw(reference);
         for (var i = 0; i < 300; i++)
         {
             var recorder = new PictureRecorder();
@@ -383,11 +390,11 @@ public sealed class BackdropRenderingTests
             }
             var picture = recorder.Finish();
             recorder.Draw(picture, i % 4 == 0 ? CreateMatrix() : Matrix3x2F64.Identity);
-            target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            painter.Draw(recorder);
         }
 
         // The device is not lost, and nothing stays from these frames.
-        CollectionAssert.AreEqual(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, reference, default)));
+        CollectionAssert.AreEqual(expected, painter.Draw(reference));
 
         Matrix3x2F64 CreateMatrix() => new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
 
@@ -397,11 +404,12 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
-    public void CopiesOfABackdrop_HaveALimit()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void CopiesOfABackdrop_HaveALimit(PainterKind kind)
     {
         // 4^12 backdrops as large as the target. The frame ends, and what was drawn before the limit is right.
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         recorder.DrawBackdrop(s_view, new Backdrop { Blur = 60 });
         var picture = recorder.Finish();
@@ -413,7 +421,7 @@ public sealed class BackdropRenderingTests
             }
             picture = recorder.Finish();
         }
-        var pixels = Draw(target, renderer, recorder =>
+        var pixels = painter.Draw(recorder =>
         {
             recorder.FillRect(s_view, Color.FromLinear(0, 1, 0));
             recorder.Draw(picture);

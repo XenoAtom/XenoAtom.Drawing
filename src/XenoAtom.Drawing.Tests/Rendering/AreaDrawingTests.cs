@@ -25,7 +25,7 @@ public sealed class AreaDrawingTests
         var random = new RandomNumbers(7);
         for (var i = 0; i < 30; i++)
         {
-            LayerDrawingTests.DrawRandomLayers(_recorder, new(i), 40);
+            LayerDrawingTests.DrawRandomLayers(_recorder, new(i), 40, maxBlur: i / 3 % 2 == 0 ? 0 : 30);
             var options = CreateOptions(i) with { BlendSpace = blendSpace };
             Check(_renderer, new(s_size, format, alpha), options, CreateArea(random, s_size), $"Picture {i}");
         }
@@ -141,6 +141,7 @@ public sealed class AreaDrawingTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         LayerDrawingTests.DrawRandomLayers(_recorder, new(5), 200);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
