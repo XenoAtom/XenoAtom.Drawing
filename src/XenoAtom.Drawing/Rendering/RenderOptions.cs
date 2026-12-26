@@ -35,7 +35,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <remarks>
     /// <para>
     /// This is the fastest way to fill a target. The transparent parts of the picture are mixed with the background as <see cref="BlendSpace"/>
-    /// says, in each format. A <see cref="BlendMode"/> does not see it, as it never sees what was in the target.
+    /// says, in each format. A <see cref="BlendMode"/> does not see this background.
     /// </para>
     /// <para>
     /// The color replaces all pixels, also if the picture draws nothing. In a target without an alpha, a transparent color is over black. If one of its
@@ -79,6 +79,15 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// has no effect. The renderer must not use it at the same time as another thread.
     /// </remarks>
     public RedrawHistory? History { get; init; }
+
+    /// <summary>Gets whether blend modes and backdrops in the picture see the old target pixels. By default, they do not.</summary>
+    /// <remarks>
+    /// Each recording adds to what is there. A layer still starts transparent. Give an existing target, no <see cref="Background"/>
+    /// or <see cref="History"/>, and leave <see cref="Area"/> at <see cref="PixelArea.Everything"/>. A <see cref="RedrawHistory"/>
+    /// compares whole frames and cannot be used with this option. With Vulkan the target must also be readable and mix in the given
+    /// <see cref="BlendSpace"/> without a conversion.
+    /// </remarks>
+    public bool ContinuesTarget { get; init; }
 
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
@@ -159,6 +168,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(_isSmallTextExact);
         hash.Add((int)SubpixelOrder);
         hash.Add(IsPrecise);
+        hash.Add(ContinuesTarget);
         return hash.ToHashCode();
     }
 
@@ -184,8 +194,30 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <param name="source">The picture or the recorder that is drawn.</param>
     internal FrameSlots? GetSlots(object source) => History?.GetSlots(source);
 
+    /// <summary>Checks the options for a renderer that has an existing target.</summary>
+    internal void CheckTarget()
+    {
+        if (ContinuesTarget && (Background is not null || !Area.IsEverything || History is not null))
+        {
+            throw new ArgumentException("ContinuesTarget needs a whole target without a background or history.", "options");
+        }
+        if (!Area.IsEverything && Background is null)
+        {
+            throw new ArgumentException("RenderOptions.Area needs a Background. Without it, the picture would be drawn over its own old pixels.", "options");
+        }
+    }
+
+    /// <summary>Checks the options for a whole frame or a new bitmap.</summary>
+    internal void CheckFrame()
+    {
+        if (ContinuesTarget)
+        {
+            throw new ArgumentException("ContinuesTarget needs an existing target and cannot be used with a redraw history.", "options");
+        }
+    }
+
     // Compares all but the transform, the area and the history.
     private bool HasSameColors(in RenderOptions other)
         => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && TextWeightCorrection.Equals(other.TextWeightCorrection)
-           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
+           && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise && ContinuesTarget == other.ContinuesTarget;
 }

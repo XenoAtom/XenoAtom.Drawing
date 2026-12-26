@@ -70,6 +70,16 @@ internal sealed class TestPainter : IDisposable
         {
             _pixels[i] = (Half)ground[i % 4];
         }
+        return DrawOver(recorder, options);
+    }
+
+    /// <summary>Draws a recording over the last result, without clearing the target.</summary>
+    public Vector4[] DrawOver(PictureRecorder recorder, RenderOptions options)
+    {
+        if (_target is not null)
+        {
+            return _target.DrawOver<Vector4>(commands => Result = _renderer!.Render(commands, _target.Framebuffer, recorder, options));
+        }
         Render(recorder, options);
         var result = new Vector4[_size.Width * _size.Height];
         for (var i = 0; i < result.Length; i++)

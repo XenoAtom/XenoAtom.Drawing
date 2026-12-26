@@ -48,6 +48,9 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// </summary>
     public Vector4? Background { get; private init; } = background is { } color && target.Alpha == BitmapAlpha.Opaque ? color with { W = 1 } : background;
 
+    /// <summary>Gets whether root modes read the bitmap before the first draw.</summary>
+    public bool ContinuesTarget { get; init; }
+
     /// <summary>Gets the format of the pixels.</summary>
     public BitmapFormat Format => _format;
 

@@ -22,6 +22,13 @@ internal readonly ref partial struct CellTarget
         (_surface, _way, Background) = (surface, way, Vector4.Zero);
     }
 
+    /// <summary>Reads the old bitmap but writes what a root backdrop sees into the surface of its blur.</summary>
+    public CellTarget(LightSurface surface, in CellTarget previous) : this(default, surface.Pixels, previous.IsEncoded, null)
+    {
+        this = previous;
+        (_surface, _area, Background) = (surface, surface.Pixels, Vector4.Zero);
+    }
+
     private Span<Vector4> GetColors(Rect32 area, int y)
         => _surface!.GetRow(y - _way.Height).Slice(area.Left - _way.Width - _surface.Pixels.Left, area.Width);
 

@@ -95,6 +95,7 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 | `R16_G16_B16_A16_Float` | linear light | **direct** | converted | `RgbaF16Linear` |
 | `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted | |
 
+- **[Drawing over old pixels](rendering.md#drawing-over-old-pixels)** with `ContinuesTarget` always needs a **direct** format, even for an empty picture. Give a 2D texture with `TextureUsage.RenderTarget | TextureUsage.Sampled`, one layer, one level and its own format, not a view with another format. Otherwise `Render` throws an `ArgumentException`. The old pixels are the ones at the time the GPU runs the commands. Only a picture with modes or backdrops at its root needs an extra read. The modes that read a copy share its texture, however many such passes follow each other.
 - ***Converted*** means that the GPU cannot mix like this in the target. The picture is then drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. Text is gray there.
 - **Some GPUs, such as the GeForce RTX 4070, blend into a target with sRGB at half speed.** This is the price of mixing linear light. For a transparent shape over 3840 × 2160 pixels, it is about 0.1 ms instead of 0.05 ms. A format without sRGB and `BlendSpace.EncodedSrgb` avoid it, but colors are then mixed as in a browser.
 - **The alpha of the bitmap** is `Opaque` if the `Background` is, and otherwise `PremultipliedLinear`. The formats that are only for opaque pictures multiply the colors after they were encoded, and no `BitmapAlpha` says that.
@@ -202,7 +203,6 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | New clips by a path in a frame | 32 MB, with 8 bytes for each square of 16 × 16 pixels in their bounds | `Shapes` |
 | Layers in each other | 64, and a blur counts as several | `Nesting` |
 | All layers of a frame | 64 times the pixels of the target, or 67,108,864 if this is more. A layer that needs a texture of its own counts as 65,536 at least. One as large as a 4K target needs 66 MB | `LayerPixels` |
-| Blend modes and backdrops on top of each other | 256. The ones beside each other count as one | `Blending` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
 | Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp. A larger video is not drawn, and has the kind `Memory` | `ImageSize` |
 | Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |

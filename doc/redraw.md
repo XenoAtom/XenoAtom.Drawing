@@ -23,7 +23,7 @@ void ShowFrame(PictureRecorder recorder)
 }
 ```
 
-- **Each window needs a history of its own.**
+- **Each window needs a history of its own.** It compares whole frames. Calling `Update` with [`ContinuesTarget`](rendering.md#drawing-over-old-pixels) throws an `ArgumentException`: two equal recordings can change the pixels twice.
 - **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first.
 - **Call `HasChanges` before you draw,** not between drawing and `EndFrame`.
 - **Call `EndFrame` only for a frame that was shown.** The changes of a dropped one come again with the next.

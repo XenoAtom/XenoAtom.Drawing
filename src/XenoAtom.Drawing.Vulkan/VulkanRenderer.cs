@@ -272,7 +272,8 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
-    /// <see cref="TextureImage"/> with this target. Or the options have an area without a background.
+    /// <see cref="TextureImage"/> with this target. Or the options have an area without a background, or conflict with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// This option needs a sampleable 2D texture with one layer and one level, in its own format, which mixes in the given blend space.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
@@ -296,7 +297,8 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
-    /// <see cref="TextureImage"/> with this target. Or the options have an area without a background.
+    /// <see cref="TextureImage"/> with this target. Or the options have an area without a background, or conflict with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// This option needs a sampleable 2D texture with one layer and one level, in its own format, which mixes in the given blend space.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
@@ -407,10 +409,7 @@ public sealed partial class VulkanRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (!options.Area.IsEverything && options.Background is null)
-        {
-            throw new ArgumentException($"{nameof(RenderOptions)}.{nameof(RenderOptions.Area)} needs a {nameof(RenderOptions.Background)}. Without it, the picture would be drawn over its own old pixels.", nameof(options));
-        }
+        options.CheckTarget();
         var target = framebuffer.OutputDescription;
         if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
         {
@@ -421,17 +420,21 @@ public sealed partial class VulkanRenderer : IDisposable
             throw new ArgumentException($"The format {target.ColorAttachments[0].Format} of the color target is not supported.", nameof(framebuffer));
         }
 
-        if ((content.Effects & PictureEffects.Blends) != 0)
+        if (options.ContinuesTarget)
         {
-            // The modes only see what the picture has drawn, and nobody knows whether the target can be copied.
-            plan = plan.WithWorkingTarget();
+            plan.CheckContinuation(framebuffer);
+        }
+        var blends = (content.Effects & PictureEffects.Blends) != 0;
+        if (blends)
+        {
+            plan = options.ContinuesTarget ? plan.WithOldPixels(target.ColorAttachments[0].Format) : plan.WithWorkingTarget();
         }
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
-        var area = options.Area.Intersect(view);
+        var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
         if (area.IsEmpty)
         {
-            return default;
+            return options.ContinuesTarget ? default(RenderResult).Add(content.Effects) : default;
         }
         var isComplete = IsEverything(area, view);
 
@@ -515,6 +518,7 @@ public sealed partial class VulkanRenderer : IDisposable
         MakeRoomForEdges(extent);
         MakeRoomInAtlas();
         _lastExtent = extent;
+        _frame.Layers.ContinuesTarget = options.ContinuesTarget && (content.Effects & PictureEffects.Blends) != 0;
         Build(content, options.Transform, hasDepth: maxDraws > 0);
         while (_cache.LacksSubpixels && TryMakeRoomForSubpixels())
         {
@@ -573,6 +577,13 @@ public sealed partial class VulkanRenderer : IDisposable
             if (workingTarget is null)
             {
                 Draw(commands, framebuffer, area, depthScale, hasSubpixels, isComplete && background is { } cleared ? new(cleared) : null, plan.IsClipped);
+            }
+            else if (_frame.Layers.ContinuesTarget)
+            {
+                // A backdrop can read more than the recording changes. Bring only the writes back, replacing even transparent pixels.
+                CopyTarget(commands, framebuffer.ColorTargets[0].Target, workingTarget.Framebuffer, areaToDraw);
+                Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, null, plan.IsClipped);
+                CopyTarget(commands, workingTarget.Texture, framebuffer, area);
             }
             else
             {
@@ -959,7 +970,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     SetPipeline(GetBlendPipeline(use, target.OutputDescription), hasImages: true, batch);
                     if (use.Way == BlendWay.Copy)
                     {
-                        commands.SetGraphicsResources(2, _layerTargets.Copy?.Texture ?? _noAtlas);
+                        commands.SetGraphicsResources(2, _layerTargets.GetCopy(target.ColorTargets[0].Target.Format) ?? _noAtlas);
                     }
                     if (use.Way == BlendWay.FilterProgram)
                     {

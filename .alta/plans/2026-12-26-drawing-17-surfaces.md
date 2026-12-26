@@ -49,10 +49,13 @@ Steps:
 
 - [x] `PictureRecorder.RecordedBytes` and `ClearRect`. `Clear()` forgets a recording, so the erase has a name of its own. It is an empty `Clear` layer in a clip.
   - Apple M4 Pro, Release, KosmicKrisp: 3,891 passed, 10 skipped, no warnings. A later erase and the count allocate nothing. Instructions against `4fb14d7e`, Dashboard, Moving shapes, Map, Board, Icons: 0.006, 0.004, 0.008, 0.016, 0.000 % without PGO and -0.094, 0.093, -0.059, 0.012, 0.000 % with it. Other programs used 1.7 cores and 20 % of the GPU.
-- [ ] `ContinuesTarget` in both renderers. Tests: the same recording twice, `Source` with nothing drawn, a backdrop as the first thing.
+- [x] `ContinuesTarget` in both renderers. Tests cover the same recording twice, one recording or ten, an empty `Source`, a first backdrop and replay of GPU commands.
+  - On an Apple M4 Pro with KosmicKrisp, the Release build had no warnings. 3,922 tests passed and 10 were skipped. After warmup, continued drawing with a mode and a blur allocated no managed memory on the calling thread in either renderer.
+  - Against `775f7bfa`, the instruction counts for Dashboard, Moving shapes, Map, Board and Icons changed by +0.0041, -0.0091, -0.0028, +0.0187 and +0.0044 % without PGO. With PGO they changed by -0.0887, -0.0070, -0.3313, -0.0196 and +0.0004 %.
+  - With PGO, Icons rose by 0.303 % in the first pair. Across nine pairs in alternating order the minimum rose from 15,351,956 to 15,367,891 (+0.1038 %) and the median from 15,414,661 to 15,414,721 (+0.0004 %). Both differences were within the 0.2 % spread seen with unchanged code.
 - [ ] `DrawingSurface` with snapshots, also of a surface that is drawn into itself, and the same type for the renderer without a GPU.
 - [ ] `Write`, and `BeginRead` that asks whether it is finished, without a wait. Its memory is kept for the next call, until the GPU is done and the caller has let go of it.
-- [ ] No limit for the number of modes that read the target: their pages can be used again, so only the memory counts.
+- [x] The GPU reuses one copy per working format. The old limit of 256 passes is gone. A test draws 301 overlapping layers with `Difference`. Memory and layer pixel limits still apply.
 - [ ] A test plays recorded calls of canvases: charts, a game, a drawing program. The cases of `html/canvas` of [web-platform-tests](https://github.com/web-platform-tests/wpt) are written as calls.
 
 **Zero allocations:** a canvas that is drawn, shown and read in each frame. Only a snapshot is a new object.

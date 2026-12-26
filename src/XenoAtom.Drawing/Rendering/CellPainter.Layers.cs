@@ -49,10 +49,11 @@ internal sealed partial class CellPainter
         }
     }
 
-    private void BeginLayers(int depth)
+    private void BeginLayers(int depth, bool readsTarget)
     {
         _flags.UnsafeSetCount(_columnCount);
-        _flags.AsSpan().Fill(_isSeamless ? CellFlags.HasLayers : CellFlags.None);
+        // A root blur needs the old pixels even in an empty cell.
+        _flags.AsSpan().Fill(readsTarget ? CellFlags.HasModes : _isSeamless ? CellFlags.HasLayers : CellFlags.None);
         _ends.UnsafeSetCount(depth * _columnCount);
     }
 
@@ -172,9 +173,13 @@ internal sealed partial class CellPainter
         color = hasModes ? default : target.Background.GetValueOrDefault();
         var (depth, level) = (0, _levels[0]);
         var isOpaque = _hiddenFrom[column] == 0 && (_flags[column] & CellFlags.IsReplaced) == 0;
-        level.Begin(color, isOpaque || color.W >= 1, _isSeamless);
+        var hasBelow = hasModes && target.ContinuesTarget;
+        level.Begin(color, !hasBelow && (isOpaque || color.W >= 1), _isSeamless);
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
-        var hasBelow = false;
+        if (hasBelow)
+        {
+            target.ReadBelow(_firstColumn + column, row, level.GetPixels(), _below);
+        }
         for (var i = _first[column]; i >= 0; i = _entries[i].Next)
         {
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
@@ -217,7 +222,7 @@ internal sealed partial class CellPainter
             }
         }
 
-        if (hasModes && target.Background is { } background)
+        if (hasModes && !hasBelow && target.Background is { } background)
         {
             TileBlendKernels.Fill(_colors, background);
             LayerKernels.Blend(BlendMode.DestinationOver, level.GetPixels(), default, _colors, TileBox.All, frame.IsClipped);
@@ -235,7 +240,7 @@ internal sealed partial class CellPainter
                 return false;
             }
         }
-        WriteCell(target, column, row, level.GetPixels(), level.IsOpaque, hasBelow);
+        WriteCell(target, column, row, level.GetPixels(), level.IsOpaque, hasBelow && target.IsBitmap);
         return false;
     }
 

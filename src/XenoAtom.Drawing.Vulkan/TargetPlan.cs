@@ -42,6 +42,11 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     /// <summary>Gets the same way with a target of the renderer itself. The pixels of this can be copied, and it is transparent at first.</summary>
     public TargetPlan WithWorkingTarget() => this with { WorkingFormat = WorkingFormat ?? PixelFormat.R16_G16_B16_A16_Float };
 
+    /// <summary>Gets a working format that can keep all the bits of a continued target, including the pixels beside a draw.</summary>
+    public TargetPlan WithOldPixels(PixelFormat format)
+        => format is PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R32_G32_B32_A32_Float
+            ? this with { WorkingFormat = PixelFormat.R32_G32_B32_A32_Float } : WithWorkingTarget();
+
     /// <summary>Finds the way for a format, or returns <c>false</c> if there is none.</summary>
     public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan)
     {
@@ -70,6 +75,18 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
         }
         return true;
+    }
+
+    /// <summary>Checks that the first draw of any recording can read the target as it mixes its colors.</summary>
+    public void CheckContinuation(Framebuffer framebuffer)
+    {
+        var color = framebuffer.ColorTargets[0];
+        var texture = color.Target;
+        if (Conversion != ColorConversion.None || (texture.Usage & TextureUsage.Sampled) == 0 || texture.Kind != TextureKind.Texture2D
+            || texture.ArrayLayers != 1 || texture.MipLevels != 1 || (texture.Usage & TextureUsage.Cubemap) != 0 || texture.Format != color.Format)
+        {
+            throw new ArgumentException("ContinuesTarget needs a sampleable 2D color target with one layer and one level, in the format of the blend space.", nameof(framebuffer));
+        }
     }
 
     /// <summary>Gets the numbers that a target can have for a color. So the clear of a pass and a rectangle leave the same pixels.</summary>

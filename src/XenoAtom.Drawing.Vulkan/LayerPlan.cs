@@ -135,12 +135,11 @@ internal sealed class LayerPlan
     /// </summary>
     public int MaxPagesPerLevel { get; set; } = 4;
 
-    /// <summary>
-    /// Gets or sets how many passes blend modes can add after each other. Each one costs as much as to copy the whole target, and copies of a picture
-    /// could need it again and again. Layers that do not need each other share their passes, so hundreds of them count as one. Nothing is copied
-    /// twice for a pass, so the copies need no limit of their own. Tests have less.
-    /// </summary>
-    public int MaxInterrupts { get; set; } = 256;
+    /// <summary>For tests of a missing copy. In a frame all passes reuse the same copy, so only the memory limits count.</summary>
+    public int MaxInterrupts { get; set; } = int.MaxValue;
+
+    /// <summary>Gets or sets whether the frame starts with the pixels of the target instead of a clear.</summary>
+    public bool ContinuesTarget { get; set; }
 
     /// <summary>Gets the page of the target of the frame, for a backdrop that reads it. It is not in <see cref="LayerPass.Page"/>.</summary>
     public LayerPage FramePage { get; } = new() { Index = -1 };
@@ -163,9 +162,9 @@ internal sealed class LayerPlan
     /// <summary>Gets the passes after <see cref="Complete"/>, in their order. The last one has the target of the frame.</summary>
     public Span<LayerPass> Passes => _passes.AsSpan();
 
-    /// <summary>Gets whether a pass is the first one that draws into its target.</summary>
+    /// <summary>Gets whether a pass starts its target, without earlier pixels to copy.</summary>
     /// <param name="pass">The index of the pass.</param>
-    public bool IsFirst(int pass) => _passes[pass].Page is { } page ? page.FirstPass == pass : pass == _firstPassOfFrame;
+    public bool IsFirst(int pass) => _passes[pass].Page is { } page ? page.FirstPass == pass : pass == _firstPassOfFrame && !ContinuesTarget;
 
     /// <summary>Gets the draws of a pass, in their order.</summary>
     public ReadOnlySpan<DrawRange> GetRanges(in LayerPass pass) => _ranges.AsSpan().Slice(pass.FirstRange, pass.RangeCount);
@@ -278,13 +277,20 @@ internal sealed class LayerPlan
 
     /// <summary>Gets whether something was drawn at a level before its segment began.</summary>
     /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
-    public bool HasDrawsBefore(int level) => GetSegment(level).HasDrawsBefore;
+    public bool HasDrawsBefore(int level) => GetSegment(level).HasDrawsBefore || (level == 0 && ContinuesTarget);
 
     /// <summary>
     /// Says that the last layer that has begun reads what was drawn at a level before its segment began. <see cref="HasDrawsBefore"/> is true for it.
     /// </summary>
     /// <param name="level">How many layers are around it: less than <see cref="Level"/>.</param>
-    public void ReadBelow(int level) => AddRead(GetSegment(level).Previous);
+    public void ReadBelow(int level)
+    {
+        // The old target is already there before any segment.
+        if (GetSegment(level).Previous is >= 0 and var previous)
+        {
+            AddRead(previous);
+        }
+    }
 
     /// <summary>Says that the next draw of the last layer that has begun, or of the frame, reads a result.</summary>
     /// <remarks>

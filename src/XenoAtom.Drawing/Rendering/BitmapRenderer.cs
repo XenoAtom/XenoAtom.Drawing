@@ -16,8 +16,8 @@ namespace XenoAtom.Drawing;
 /// There is nothing to dispose. Only one thread at a time can use a renderer.
 /// </para>
 /// <para>
-/// A picture is drawn over what is in the target. Pixels that it does not touch are neither read nor written, and what an opaque shape hides is
-/// not read. With a <see cref="RenderOptions.Background"/>, all pixels are written and none is read. So do not clear the target before if there is a
+/// A picture is drawn over what is in the target. With <see cref="RenderOptions.ContinuesTarget"/>, blend modes and backdrops read it too.
+/// Otherwise, pixels that it does not touch are neither read nor written, and what an opaque shape hides is not read. With a <see cref="RenderOptions.Background"/>, all pixels are written and none is read. So do not clear the target before if there is a
 /// background, or if the first thing in a picture fills all of it.
 /// </para>
 /// <para>
@@ -133,7 +133,7 @@ public sealed class BitmapRenderer
     /// <param name="options">How to draw it.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentException">The options have a <see cref="RenderOptions.Area"/>, but no <see cref="RenderOptions.Background"/>.</exception>
+    /// <exception cref="ArgumentException">The area needs a background or the options conflict with <see cref="RenderOptions.ContinuesTarget"/>.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options)
@@ -160,7 +160,7 @@ public sealed class BitmapRenderer
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="target"/> is the default value, which has no pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no
-    /// <see cref="RenderOptions.Background"/>.
+    /// <see cref="RenderOptions.Background"/>, or conflict with <see cref="RenderOptions.ContinuesTarget"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
@@ -187,7 +187,7 @@ public sealed class BitmapRenderer
     /// <param name="options">How to draw it.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentException">The options have a <see cref="RenderOptions.Area"/>, but no <see cref="RenderOptions.Background"/>.</exception>
+    /// <exception cref="ArgumentException">The area needs a background or the options conflict with <see cref="RenderOptions.ContinuesTarget"/>.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options)
@@ -214,7 +214,7 @@ public sealed class BitmapRenderer
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="target"/> is the default value, which has no pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no
-    /// <see cref="RenderOptions.Background"/>.
+    /// <see cref="RenderOptions.Background"/>, or conflict with <see cref="RenderOptions.ContinuesTarget"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
@@ -239,7 +239,7 @@ public sealed class BitmapRenderer
             _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
             DrawPictureImages(options);
             var pixels = GetBounds(area);
-            if (area.Count > 1)
+            if (area.Count > 1 || ReadsBackdrop(content, options))
             {
                 using var writer = target.LockWrite(pixels);
                 Draw(content, all, area, writer.Target, options);
@@ -325,10 +325,7 @@ public sealed class BitmapRenderer
     // The pixels of the target that are drawn.
     private static PixelArea GetArea(Rect32 all, in RenderOptions options)
     {
-        if (!options.Area.IsEverything && options.Background is null)
-        {
-            throw new ArgumentException($"{nameof(RenderOptions)}.{nameof(RenderOptions.Area)} needs a {nameof(RenderOptions.Background)}. Without it, the picture would be drawn over its own old pixels.", nameof(options));
-        }
+        options.CheckTarget();
         return options.Area.Intersect(all);
     }
 
@@ -345,11 +342,32 @@ public sealed class BitmapRenderer
     private void Draw(in PictureContent content, Rect32 all, in PixelArea area, BitmapSpan target, in RenderOptions options)
     {
         var frameOptions = GetFrameOptions(all, target.Format, options);
+        if (ReadsBackdrop(content, options))
+        {
+            // The first pass of a blur reads the old pixels before any row writes. A later part can also read what an earlier one has replaced.
+            var cells = GetCells(target, all, options);
+            if (_renderer.TryBuild(content, frameOptions, all, cells))
+            {
+                _renderer.DrawRows(cells);
+            }
+            else
+            {
+                var stride = target.Size.Width * target.Format.BytesPerPixel;
+                using var buffer = new PooledBuffer<byte>(checked(stride * target.Size.Height));
+                BitmapMemory.CopyRows(target.Pixels, target.Stride, buffer.Span, stride, stride, target.Size.Height);
+                var old = new BitmapSpan(buffer.Span, target.Size, stride, target.Format, target.Alpha);
+                _renderer.DrawHalves(content, frameOptions, all, cells, GetCells(old, all, options));
+            }
+            return;
+        }
         for (var i = 0; i < area.Count; i++)
         {
             _renderer.Draw(content, frameOptions, area[i], GetCells(target, area[i], options));
         }
     }
+
+    private static bool ReadsBackdrop(in PictureContent content, in RenderOptions options)
+        => options.ContinuesTarget && (content.Effects & (PictureEffects.HasBackdrop | PictureEffects.HasBlurredBackdrop)) == (PictureEffects.HasBackdrop | PictureEffects.HasBlurredBackdrop);
 
     private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options)
     {
@@ -361,7 +379,7 @@ public sealed class BitmapRenderer
     private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options)
     {
         Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: target.Format.Colors == ImageColors.Srgb) : null;
-        return new(target, pixels, IsEncoded(options), background);
+        return new(target, pixels, IsEncoded(options), background) { ContinuesTarget = options.ContinuesTarget };
     }
 
     private static bool IsEncoded(in RenderOptions options) => options.BlendSpace == BlendSpace.EncodedSrgb;
@@ -369,6 +387,7 @@ public sealed class BitmapRenderer
     /// <summary>Draws a picture into a new bitmap.</summary>
     internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
+        options.CheckFrame();
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);

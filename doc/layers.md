@@ -98,8 +98,8 @@ The modes are the ones of SVG and CSS. The source is the layer, here a circle, a
 | `Hue`, `Saturation`, `Color`, `Luminosity` | both, and a mix of the whole colors where both are | no |
 
 - **A clip around the layer says how far a mode reaches.** `Clear` without a clip removes everything that the picture has drawn.
-- **A mode only sees what its own picture or layer has drawn before.** So `recorder.Layer(1)` around some shapes with modes keeps them to themselves. `recorder.Draw(picture)` does not.
-- **What was in the target before the picture is not below it,** and neither is the `Background` of the `RenderOptions`. To blend with a 3D scene, draw the scene as a [`TextureImage`](vulkan.md#textures-of-the-application) at the start of the picture.
+- **By default a mode only sees what its own picture or layer has drawn before.** So `recorder.Layer(1)` around some shapes with modes keeps them to themselves. `recorder.Draw(picture)` does not.
+- **With [`ContinuesTarget`](rendering.md#drawing-over-old-pixels),** the modes of the picture see the old target pixels too. A `Background` is never below a mode. To blend with a separate 3D scene, draw the scene as a [`TextureImage`](vulkan.md#textures-of-the-application) at the start of the picture.
 - **The numbers are the ones that the frame mixes:** linear light by default. For the look of a browser, take `BlendSpace.EncodedSrgb` in the `RenderOptions`. In linear light, a middle gray is 0.21, so `Overlay` and the others that compare with a half give another result than in a browser.
 - **Colors outside of sRGB** are limited to 0 to 1 by `Overlay`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Hue`, `Saturation`, `Color` and `Luminosity`. The other modes keep them, if the target can.
 

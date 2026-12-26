@@ -31,17 +31,19 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Gets the number of textures.</summary>
     public int Count => _free.Count + _taken.Count;
 
-    /// <summary>
-    /// Gets what has a copy of the pixels below a blend mode, at the same places as in the target. All passes share it. Null if no pass needs it.
-    /// </summary>
-    public WorkingTarget? Copy { get; private set; }
+    private const PixelFormat WideFormat = PixelFormat.R32_G32_B32_A32_Float;
+    private Texture? _copy;
+    private Texture? _wideCopy;
+
+    /// <summary>Gets the copy of the pixels below a mode. All passes with the same format share it.</summary>
+    public Texture? GetCopy(PixelFormat format) => format == WideFormat ? _wideCopy : _copy;
 
     /// <summary>Says that a frame begins, whether it has layers or not. All textures are free.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
-        Copy = null;
+        _copy = _wideCopy = null;
         _free.AddRange(_taken);
         _taken.Clear();
         RemoveOlderThan(WorkingTargets.MaxAge);
@@ -114,7 +116,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Disposes all textures. The next frame can create others.</summary>
     public void Clear()
     {
-        Copy = null;
+        _copy = _wideCopy = null;
         foreach (var target in (ReadOnlySpan<WorkingTarget>)[.. _free, .. _taken])
         {
             target.Dispose();
@@ -125,10 +127,12 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 
     private void TryTakeCopy(LayerPlan plan, Size32 maxSize)
     {
-        Size32 size = default;
+        Size32 normal = default, wide = default;
+        var wideFrame = plan.FramePage.Target?.Texture.Format == WideFormat;
         var passes = plan.Passes;
         for (var i = 0; i < passes.Length; i++)
         {
+            ref var size = ref (wideFrame && passes[i].Page is null ? ref wide : ref normal);
             foreach (ref readonly var use in plan.GetUses(passes[i]))
             {
                 if (use.Way == BlendWay.Copy && !plan.IsFirst(i))
@@ -137,22 +141,26 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
                 }
             }
         }
-        if (size.Width > 0)
+        if (normal.Width > 0)
         {
-            Copy = TryTake(size, maxSize, hasDepth: false, isExact: false);
-            if (Copy is null)
-            {
-                plan.LeaveOutCopies();
-            }
+            _copy = TryTake(normal, maxSize, hasDepth: false, isExact: false)?.Texture;
+        }
+        if (wide.Width > 0)
+        {
+            _wideCopy = TryTake(wide, maxSize, hasDepth: false, isExact: false, WideFormat)?.Texture;
+        }
+        if ((normal.Width > 0 && _copy is null) || (wide.Width > 0 && _wideCopy is null))
+        {
+            plan.LeaveOutCopies();
         }
     }
 
     // Null if there is no memory.
-    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, bool hasDepth, bool isExact)
+    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, bool hasDepth, bool isExact, PixelFormat format = Format)
     {
         try
         {
-            return Take(size, maxSize, hasDepth, isExact);
+            return Take(size, maxSize, hasDepth, isExact, format);
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
@@ -160,14 +168,14 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
     }
 
-    private WorkingTarget Take(Size32 size, Size32 maxSize, bool hasDepth, bool isExact)
+    private WorkingTarget Take(Size32 size, Size32 maxSize, bool hasDepth, bool isExact, PixelFormat format)
     {
         var (best, bestArea) = (-1, (long)size.Width * size.Height * MaxTimesTooLarge + 1);
         for (var i = 0; i < _free.Count; i++)
         {
             var texture = _free[i].Texture;
             var area = (long)texture.Width * texture.Height;
-            if (texture.Width >= size.Width && texture.Height >= size.Height && _free[i].HasDepth == hasDepth && area < bestArea
+            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.Format == format && _free[i].HasDepth == hasDepth && area < bestArea
                 && (!isExact || (GetExactLength(texture.Width) == texture.Width && GetExactLength(texture.Height) == texture.Height)))
             {
                 (best, bestArea) = (i, area);
@@ -188,7 +196,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             var (width, height) = (GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height));
             (width, height) = isExact ? (Math.Min(GetExactLength(width), (uint)_maxLength), Math.Min(GetExactLength(height), (uint)_maxLength)) : (width, height);
             var sibling = hasDepth ? _free.Concat(_taken).FirstOrDefault(target => target.HasDepth && target.Texture.Width == width && target.Texture.Height == height) : null;
-            result = new(_device, width, height, Format, hasDepth, sibling);
+            result = new(_device, width, height, format, hasDepth, sibling);
         }
         result.LastUse = _clock.Use(result.LastUse);
         _taken.Add(result);

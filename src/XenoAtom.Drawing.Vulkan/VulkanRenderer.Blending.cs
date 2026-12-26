@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Graphics;
 
@@ -87,10 +88,34 @@ public sealed partial class VulkanRenderer
     private static BlendAttachmentDescription CreateWithSecondColor(BlendFactor source)
         => new(true, source, BlendFactor.Source1Color, BlendFunction.Add, source, BlendFactor.Source1Alpha, BlendFunction.Add);
 
+    // A copy in the same format keeps every bit, even of a float outside the range of Half.
+    private void CopyTarget(CommandBuffer commands, Texture source, Framebuffer destination, in PixelArea area)
+    {
+        var texture = destination.ColorTargets[0].Target;
+        if (source.Format != texture.Format || source.IsExternal || texture.IsExternal)
+        {
+            Convert(commands, source, destination, area, ColorConversion.None, Vector4.Zero);
+            return;
+        }
+        for (var i = 0; i < area.Count; i++)
+        {
+            CopyRect(commands, source, texture, area[i]);
+        }
+        commands.SetFramebuffer(destination);
+        SetViewport(commands, destination);
+        commands.SetFullScissorRects();
+    }
+
+    private static void CopyRect(CommandBuffer commands, Texture source, Texture destination, Rect32 pixels)
+    {
+        var (x, y) = ((uint)pixels.Left, (uint)pixels.Top);
+        commands.CopyTexture(source, x, y, 0, 0, 0, destination, x, y, 0, 0, 0, (uint)pixels.Width, (uint)pixels.Height, 1, 1);
+    }
+
     // Before a pass, for the shaders that read what is below them.
     private void CopyPixels(CommandBuffer commands, Texture source, ReadOnlySpan<BlendUse> uses)
     {
-        if (_layerTargets.Copy is not { } copy)
+        if (_layerTargets.GetCopy(source.Format) is not { } copy)
         {
             return;
         }
@@ -104,21 +129,15 @@ public sealed partial class VulkanRenderer
         }
         if (count > MaxCopiesPerPass)
         {
-            Copy(all);
+            CopyRect(commands, source, copy, all);
             return;
         }
         foreach (ref readonly var use in uses)
         {
             if (use.Way == BlendWay.Copy && !use.IsLeftOut)
             {
-                Copy(use.Pixels);
+                CopyRect(commands, source, copy, use.Pixels);
             }
-        }
-
-        void Copy(Rect32 pixels)
-        {
-            var (x, y) = ((uint)pixels.Left, (uint)pixels.Top);
-            commands.CopyTexture(source, x, y, 0, 0, 0, copy.Texture, x, y, 0, 0, 0, (uint)pixels.Width, (uint)pixels.Height, 1, 1);
         }
     }
 }
