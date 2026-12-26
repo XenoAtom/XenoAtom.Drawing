@@ -31,14 +31,9 @@ internal sealed class BlurRows(int costPerHelper) : SharedWork(maxHelpers: 0, co
         var costOfPixel = 4 + BlurFormula.GetReachOfTaps(step.Variance);
         var chunkCount = (pixels.Height + RowsPerChunk - 1) / RowsPerChunk;
         var helperCount = GetHelperCount(chunkCount, (long)pixels.Width * pixels.Height * costOfPixel / 20);
-        var first = _kernels.Length;
-        if (first <= helperCount)
+        while (_kernels.Length <= helperCount)
         {
-            Array.Resize(ref _kernels, helperCount + 1);
-            for (var i = first; i <= helperCount; i++)
-            {
-                _kernels[i] = new();
-            }
+            ObjectArray.Add(ref _kernels, new());
         }
         (_step, _before, _source, _target) = (step, before, source, target);
         try

@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -38,14 +39,9 @@ internal sealed partial class CellPainter
     // Each thread gets the memory for all layers of a frame, also if it draws none of them yet.
     private void PrepareLayers(int depth, ulong seamlessLevels)
     {
-        var count = _levels.Length;
-        if (count <= depth)
+        while (_levels.Length <= depth)
         {
-            Array.Resize(ref _levels, depth + 1);
-            for (; count <= depth; count++)
-            {
-                _levels[count] = new(count == 0 ? _cell : new float[TileBlendKernels.CellLength]);
-            }
+            ObjectArray.Add(ref _levels, new(_levels.Length == 0 ? _cell : new float[TileBlendKernels.CellLength]));
         }
         for (; seamlessLevels != 0; seamlessLevels &= seamlessLevels - 1)
         {

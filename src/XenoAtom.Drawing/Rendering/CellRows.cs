@@ -45,14 +45,9 @@ internal sealed unsafe class CellRows(int costPerHelper) : SharedWork(maxHelpers
     private void Draw(CellFrame frame, int backdrop, Rect32 cells, long cost, in CellTarget target)
     {
         var helperCount = GetHelperCount(cells.Height, cost);
-        var first = _painters.Length;
-        if (first <= helperCount)
+        while (_painters.Length <= helperCount)
         {
-            Array.Resize(ref _painters, helperCount + 1);
-            for (var i = first; i <= helperCount; i++)
-            {
-                _painters[i] = new();
-            }
+            ObjectArray.Add(ref _painters, new());
         }
         (_frame, _backdrop, _firstRow) = (frame, backdrop, cells.Top);
         _target = Unsafe.AsPointer(ref Unsafe.AsRef(in target));
