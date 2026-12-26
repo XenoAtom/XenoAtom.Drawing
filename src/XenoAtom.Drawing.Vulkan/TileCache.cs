@@ -601,13 +601,14 @@ internal sealed partial class TileCache(TileBatch batch)
         }
 
         isNew = true;
-        _entries.Add(new()
-        {
-            Region = placement.GetRegion(),
-            LastUse = _clock.Use(default),
-            AtlasCount = -1,
-        });
-        return _entries.Count - 1;
+        var last = _entries.Count;
+        _entries.UnsafeSetCount(last + 1);
+        ref var entry = ref _entries.UnsafeGetRefAt(last); // Written in its place, because a copy of so many small parts waits for all of them
+        entry = default;
+        entry.Region = placement.GetRegion();
+        entry.LastUse = _clock.Use(default);
+        entry.AtlasCount = -1;
+        return last;
     }
 
     // Turns the tiles that were just made into instances. Returns whether there is a place for them.
