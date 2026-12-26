@@ -28,7 +28,7 @@ internal sealed class BlurRows(int costPerHelper) : SharedWork(maxHelpers: 0, co
     {
         // About half a nanosecond for each pair of pixels that is added.
         var pixels = step.Pixels;
-        var costOfPixel = 4 + BlurFormula.GetReachOfTaps(step.Variance);
+        var costOfPixel = 4 + BlurFormula.GetReachOfTaps(step.Blur.Variance) * (step.Blur.Slope == 0 ? 1 : 2);
         var chunkCount = (pixels.Height + RowsPerChunk - 1) / RowsPerChunk;
         var helperCount = GetHelperCount(chunkCount, (long)pixels.Width * pixels.Height * costOfPixel / 20);
         while (_kernels.Length <= helperCount)

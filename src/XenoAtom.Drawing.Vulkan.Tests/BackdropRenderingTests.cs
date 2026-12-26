@@ -99,6 +99,37 @@ public sealed class BackdropRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void SlantedBackdrops_AreCloseToTheConvolution(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(3);
+        var worst = (Error: 0.0, Text: "");
+        for (var i = 0; i < 20; i++)
+        {
+            var content = LayerFilterRenderingTests.CreateContent(random);
+            var (matrix, blur) = (LayerFilterRenderingTests.CreateSlantedMatrix(random), random.Next(10, 40));
+            var before = painter.Draw(recorder => recorder.Draw(content));
+            var actual = painter.Draw(recorder =>
+            {
+                recorder.Draw(content);
+                recorder.DrawBackdrop(new RectF64(-1000, -1000, 1000, 1000), new Backdrop { Blur = blur }, matrix);
+            });
+            var kernel = BlurReference.CreateKernel(blur / 2, matrix);
+            for (var j = random.NextInt(97); j < actual.Length; j += 97)
+            {
+                var expected = BlurReference.GetPixel(before, Width, new(0, 0, Width, Height), j % Width, j / Width, kernel, repeatsEdge: true);
+                if (Vector4D.GetError(expected, actual[j]) is var error && !(error <= worst.Error))
+                {
+                    worst = (error, string.Create(CultureInfo.InvariantCulture, $"Picture {i}, blur {blur:F3}, {matrix}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {(Vector4)expected}, {error / Step:F3} steps"));
+                }
+            }
+        }
+        Assert.IsLessThan(1.5 * Step, worst.Error, worst.Text);
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
     [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
     [DataRow(PainterKind.Cpu, BlendSpace.Linear)]

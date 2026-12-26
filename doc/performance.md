@@ -45,5 +45,5 @@ A [layer](layers.md) is drawn into a texture, and this one is then drawn like an
 - **A layer needs memory** for the pixels that a clip around it shows: 8 bytes for each, and 4 bytes for a depth.
 - **Blend modes up to `Screen`, and `Exclusion`,** cost as much as a layer without a mode. **The others** read what is below them, so the GPU has to stop and copy these pixels. Layers beside each other share one stop, and layers on top of each other need one each.
 - **A picture with a blend mode outside of any layer** is drawn into a texture of the size of the target first, and has no LCD text. Put a layer with an opacity of 1 around the part that needs the mode.
-- **A matrix or a color** costs as much as a layer without them. **A blur** costs a few layers more, and a large one not much more than a small one.
+- **A matrix or a color** costs as much as a layer without them. **A blur** costs a few layers more, and a large one not much more than a small one. One that a matrix stretches and turns can take four times as long.
 - **A [backdrop](effects.md#frosted-glass)** costs a stop and a blur. Backdrops beside each other share them.

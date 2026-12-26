@@ -23,6 +23,8 @@ public sealed class PartOfAFilterTests
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Gradients", true)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Images", true)]
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Images", false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "SlantedRects", true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "SlantedRects", false)]
     public void APartOfAFrame_HasTheSamePixels(PixelFormat format, string kind, bool hasSmallParts)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, format: format);
@@ -154,7 +156,15 @@ public sealed class PartOfAFilterTests
             {
                 case 1:
                     var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : random.NextInt(4) == 0 ? s_fill : null };
-                    recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop);
+                    recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop, CreateMatrix(random, kind));
+                    break;
+                case 2 when kind == "SlantedRects":
+                    var inner = new PictureRecorder();
+                    using (inner.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f }))
+                    {
+                        AddObjects(inner, random, kind, depth + 1);
+                    }
+                    recorder.Draw(inner.Finish(), CreateMatrix(random, kind));
                     break;
                 case 2:
                     using (recorder.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 }))
@@ -180,7 +190,7 @@ public sealed class PartOfAFilterTests
             var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0.3, 1));
             switch (kind)
             {
-                case "WholePixels" or "Rects":
+                case "WholePixels" or "Rects" or "SlantedRects":
                     recorder.FillRoundedRect(new(rect, random.NextInt(2) * 9), color);
                     break;
                 case "Paths":
@@ -203,6 +213,9 @@ public sealed class PartOfAFilterTests
             number = (byte)(random.NextInt(2) * 255);
         }
     });
+
+    private static Matrix3x2F64 CreateMatrix(RandomNumbers random, string kind)
+        => kind == "SlantedRects" ? new(random.Next(0.6, 1.2), random.Next(-0.6, 0.6), random.Next(-0.6, 0.6), random.Next(0.6, 1.2), random.Next(-20, 20), random.Next(-20, 20)) : Matrix3x2F64.Identity;
 
     private static RectF64 CreateRect(RandomNumbers random, string kind)
     {

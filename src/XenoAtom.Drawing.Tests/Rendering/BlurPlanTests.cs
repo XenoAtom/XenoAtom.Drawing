@@ -45,6 +45,80 @@ public sealed class BlurPlanTests
     }
 
     [TestMethod]
+    public void SlantedTaps_HaveTheEllipseOfTheBlur()
+    {
+        var (slanted, straight, random, count) = (new (float Along, float Across, float Weight)[BlurFormula.MaxSlantedTaps], new (float Offset, float Weight)[BlurFormula.MaxTaps], new RandomNumbers(8), 0);
+        for (var i = 0; i < 3000; i++)
+        {
+            var ellipse = new BlurEllipse(Math.Exp(random.Next(-0.5, 7)), Math.Exp(random.Next(-0.5, 7)), random.Next(-1.2, 1.2));
+            var (halvingsX, halvingsY) = BlurFormula.GetHalvings(ellipse);
+            foreach (var first in new[] { 0, Math.Max(halvingsX, halvingsY) })
+            {
+                var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first);
+                Assert.IsTrue(rows.Slope == 0 || columns.Slope == 0);
+                var isRow = rows.Slope != 0;
+                var (along, across) = isRow ? (rows, columns) : (columns, rows);
+                if (along.Slope == 0)
+                {
+                    Assert.AreEqual(0, ellipse.Correlation);
+                    continue;
+                }
+                count++;
+                Assert.IsLessThan(1.3, Math.Abs(along.Slope));
+                var (sum, variance, varianceAcross, covariance) = (0.0, 0.0, 0.0, 0.0);
+                foreach (var tap in slanted.AsSpan(0, BlurFormula.GetSlantedTaps(along, slanted)))
+                {
+                    var share = tap.Across - MathF.Floor(tap.Across);
+                    Assert.AreEqual(0, tap.Along % 1);
+                    Assert.AreEqual(0, tap.Across * 256 % 1); // The place is one that a GPU knows
+                    sum += 2 * tap.Weight;
+                    variance += 2 * tap.Weight * tap.Along * tap.Along;
+                    covariance += 2 * tap.Weight * tap.Along * tap.Across;
+                    varianceAcross += 2 * tap.Weight * (tap.Across * tap.Across + share * (1 - share));
+                }
+                Assert.AreEqual(1, sum, 1e-6);
+                Assert.IsInRange(0, BlurFormula.MaxTaps, across.Variance > 0 ? BlurFormula.GetTaps(across.Variance, straight) : 0);
+
+                // All together, in the pixels of the smallest copy. If the ellipse is too thin there, it gets a little wider.
+                var message = string.Create(CultureInfo.InvariantCulture, $"{ellipse.X}, {ellipse.Y}, {ellipse.Correlation}, first {first}");
+                var (x, y) = (BlurFormula.GetRest(ellipse.X * ellipse.X, halvingsX, first), BlurFormula.GetRest(ellipse.Y * ellipse.Y, halvingsY, first));
+                Assert.AreEqual(isRow ? x : y, variance, 0.003 * (1 + variance), message);
+                Assert.AreEqual(Math.ScaleB(ellipse.Correlation * ellipse.X * ellipse.Y, -halvingsX - halvingsY), covariance, 0.004 * (1 + variance), message);
+                Assert.AreEqual(isRow ? y : x, varianceAcross + across.Variance, across.Variance > 0 ? 0.004 * (1 + variance) : 0.6, message);
+                Assert.IsTrue(across.Variance > 0 || Math.Min(halvingsX, halvingsY) == 0, message);
+            }
+        }
+        Assert.IsGreaterThan(4000, count);
+    }
+
+    [TestMethod]
+    public void AnyEllipse_HasPlaceForItsTaps()
+    {
+        // One that is as thin as a line, or nearly along the pixels, is drawn as one along the pixels. This has fewer taps, so it needs more halvings.
+        var (random, slantedCount, straightCount) = (new RandomNumbers(12), 0, 0);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var correlation = i % 2 == 0 ? random.Next(-1.1, 1.1) : Math.Exp(random.Next(-40, 0));
+            var ellipse = new BlurEllipse(Math.Exp(random.Next(-12, 12)), Math.Exp(random.Next(-12, 12)), correlation);
+            var (halvingsX, halvingsY) = BlurFormula.GetHalvings(ellipse);
+            for (var first = 0; first <= Math.Max(halvingsX, halvingsY); first++)
+            {
+                var (rows, columns) = BlurFormula.GetPasses(ellipse, halvingsX, halvingsY, first);
+                var message = string.Create(CultureInfo.InvariantCulture, $"{ellipse.X}, {ellipse.Y}, {ellipse.Correlation}, first {first}");
+                Assert.AreEqual(ellipse.Correlation != 0, rows.Slope != 0 || columns.Slope != 0, message);
+                foreach (var pass in new[] { rows, columns })
+                {
+                    Assert.IsInRange(0, pass.Slope == 0 ? 2 * BlurFormula.MaxTaps : BlurFormula.MaxSlantedTaps, BlurFormula.GetReachOfTaps(pass.Variance) + 1, message);
+                    Assert.IsLessThan(1.3, Math.Abs(pass.Slope), message);
+                }
+            }
+            (slantedCount, straightCount) = ellipse.Correlation != 0 ? (slantedCount + 1, straightCount) : (slantedCount, straightCount + 1);
+        }
+        Assert.IsGreaterThan(1000, slantedCount);
+        Assert.IsGreaterThan(1000, straightCount);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void AnyPicture_IsCloseToTheExactBlur(bool isColumn)
@@ -162,10 +236,10 @@ public sealed class BlurPlanTests
             var (left, top) = (random.NextInt(target.Width), random.NextInt(target.Height));
             var visible = new Rect32(left, top, left + 1 + random.NextInt(target.Width - left), top + 1 + random.NextInt(target.Height - top));
             var content = RectF64.FromPoints(new(random.NextFinite(), random.NextFinite()), new(random.NextFinite(), random.NextFinite()));
-            var deviation = new SizeF64(Math.Abs(random.NextAny()), Math.Abs(random.NextAny()));
+            var ellipse = new BlurEllipse(Math.Abs(random.NextAny()), Math.Abs(random.NextAny()), i % 3 == 0 ? random.NextAny() : random.Next(-1, 1));
             steps.Clear();
             steps.Add(default);
-            BlurPlan.AddStepsOfBackdrop(visible, deviation, new(0, 0, target.Width, target.Height), ref steps);
+            BlurPlan.AddStepsOfBackdrop(visible, ellipse, new(0, 0, target.Width, target.Height), ref steps);
             Assert.IsInRange(3, 30, steps.Count);
             for (var j = 1; j < steps.Count; j++)
             {
@@ -177,7 +251,7 @@ public sealed class BlurPlanTests
             steps.Clear();
             steps.Add(default);
             var limits = new FilterLimits(target, Math.Max(2L * target.Width * target.Height, 1 << 20), 16384);
-            var isVisible = BlurPlan.TryAddSteps(content, hasMargin: i % 2 == 0, visible, deviation, limits, ref steps);
+            var isVisible = BlurPlan.TryAddSteps(content, hasMargin: i % 2 == 0, visible, ellipse, limits, ref steps);
             Assert.AreEqual(isVisible, steps.Count > 1);
             Assert.IsLessThan(30, steps.Count);
             for (var j = 1; j < steps.Count; j++)
@@ -203,14 +277,14 @@ public sealed class BlurPlanTests
         {
             var target = new Size32(200 + random.NextInt(2000), 200 + random.NextInt(2000));
             var limits = new FilterLimits(target, 2L * target.Width * target.Height, 16384);
-            var deviation = new SizeF64(Math.Exp(random.Next(0, 8)), Math.Exp(random.Next(0, 8)));
+            var ellipse = new BlurEllipse(Math.Exp(random.Next(0, 8)), Math.Exp(random.Next(0, 8)), i % 3 == 0 ? random.Next(-1, 1) : 0);
             var content = RectF64.FromPoints(new(random.Next(-9000, 0), random.Next(-9000, 0)), new(random.Next(200, 9000), random.Next(200, 9000)));
             var (left, top) = (random.NextInt(target.Width), random.NextInt(target.Height));
             var visible = new Rect32(left, top, left + 1 + random.NextInt(target.Width - left), top + 1 + random.NextInt(target.Height - top));
             steps.Clear();
             part.Clear();
-            Assert.IsTrue(BlurPlan.TryAddSteps(content, hasMargin: false, new(0, 0, target.Width, target.Height), deviation, limits, ref steps));
-            if (!BlurPlan.TryAddSteps(content, hasMargin: false, visible, deviation, limits, ref part))
+            Assert.IsTrue(BlurPlan.TryAddSteps(content, hasMargin: false, new(0, 0, target.Width, target.Height), ellipse, limits, ref steps));
+            if (!BlurPlan.TryAddSteps(content, hasMargin: false, visible, ellipse, limits, ref part))
             {
                 continue; // Nothing of the content reaches this part
             }
@@ -219,7 +293,7 @@ public sealed class BlurPlanTests
             for (var j = 0; j < steps.Count; j++)
             {
                 var (expected, actual) = (steps[j], part[j]);
-                Assert.AreEqual((expected.Kind, expected.HalvingsX, expected.HalvingsY, expected.Variance), (actual.Kind, actual.HalvingsX, actual.HalvingsY, actual.Variance));
+                Assert.AreEqual((expected.Kind, expected.HalvingsX, expected.HalvingsY, expected.Blur), (actual.Kind, actual.HalvingsX, actual.HalvingsY, actual.Blur));
             }
         }
         Assert.IsGreaterThan(4000, count);
@@ -270,6 +344,40 @@ public sealed class BlurPlanTests
         Assert.AreEqual(default, new PictureLayerFilter(0, 1, Colors.Red).GetReach(Matrix3x2F64.CreateScale(double.NaN)));
     }
 
+    [TestMethod]
+    public void ReachOfAnEllipse_IsNotLessThanWhatABlurReads()
+    {
+        var (steps, random) = (new UnsafeList<FilterStep>(), new RandomNumbers(9));
+        for (var i = 0; i < 5000; i++)
+        {
+            var ellipse = new BlurEllipse(Math.Exp(random.Next(-2, 6)), Math.Exp(random.Next(-2, 6)), random.Next(-1, 1));
+            var reach = BlurFormula.GetReach(ellipse);
+            var visible = Rect32.FromSize(random.NextInt(2000), random.NextInt(2000), 1, 1);
+            steps.Clear();
+            BlurPlan.AddStepsOfBackdrop(visible, ellipse, new(-100_000, -100_000, 100_000, 100_000), ref steps);
+            Check(steps[steps.Count - 1]);
+
+            // Also if the content is drawn smaller.
+            steps.Clear();
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), hasMargin: false, visible, ellipse, new(new(600, 600), 1 << 14, 4096), ref steps))
+            {
+                Check(steps[steps.Count - 1]);
+            }
+
+            // A corner of the picture that is read can be farther away than the ellipse, but not much.
+            Assert.IsLessThan(2 * BlurFormula.GetReach(ellipse.X) + 8, reach.Width);
+            Assert.IsLessThan(2 * BlurFormula.GetReach(ellipse.Y) + 8, reach.Height);
+
+            void Check(in FilterStep content)
+            {
+                var pixels = new Rect32(content.Pixels.Left << content.HalvingsX, content.Pixels.Top << content.HalvingsY, content.Pixels.Right << content.HalvingsX, content.Pixels.Bottom << content.HalvingsY);
+                var message = string.Create(CultureInfo.InvariantCulture, $"{ellipse.X}, {ellipse.Y}, {ellipse.Correlation}: {pixels} for {visible}, reach {reach}");
+                Assert.IsTrue(visible.Left - pixels.Left <= reach.Width && pixels.Right - visible.Right <= reach.Width, message);
+                Assert.IsTrue(visible.Top - pixels.Top <= reach.Height && pixels.Bottom - visible.Bottom <= reach.Height, message);
+            }
+        }
+    }
+
     private static double[] Blur(Func<int, double> light, int first, int end, int firstVisible, int endVisible, double deviation, bool isColumn, bool isBackdrop = false, bool hasAllBits = false)
         => Blur((from, to) =>
         {
@@ -288,12 +396,12 @@ public sealed class BlurPlanTests
         var result = new double[endVisible - firstVisible];
         var content = isColumn ? new Rect32(0, first, 1, end) : new Rect32(first, 0, end, 1);
         var visible = isColumn ? new Rect32(0, firstVisible, 1, endVisible) : new Rect32(firstVisible, 0, endVisible, 1);
-        var deviations = isColumn ? new SizeF64(0, deviation) : new SizeF64(deviation, 0);
+        var ellipse = isColumn ? new BlurEllipse(0, deviation) : new BlurEllipse(deviation, 0);
         if (isBackdrop)
         {
-            BlurPlan.AddStepsOfBackdrop(visible, deviations, content, ref steps);
+            BlurPlan.AddStepsOfBackdrop(visible, ellipse, content, ref steps);
         }
-        else if (!BlurPlan.TryAddSteps(content, hasMargin: false, visible, deviations, s_limits, ref steps))
+        else if (!BlurPlan.TryAddSteps(content, hasMargin: false, visible, ellipse, s_limits, ref steps))
         {
             return result;
         }
@@ -314,7 +422,7 @@ public sealed class BlurPlanTests
                     FilterStepKind.Content => light(Math.ScaleB(x, nextHalvings), Math.ScaleB(x + 1, nextHalvings)),
                     FilterStepKind.Copy => ReadPixel(x),
                     FilterStepKind.Halve => (Read(2 * x + 0.25) + Read(2 * x + 1.75)) / 2,
-                    _ => Sum(x + 0.5, step.Variance),
+                    _ => Sum(x + 0.5, step.Blur.Variance),
                 };
             }
             (pixels, firstPixel, halvings) = (next, from, nextHalvings);

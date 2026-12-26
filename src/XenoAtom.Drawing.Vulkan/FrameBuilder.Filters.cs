@@ -46,14 +46,14 @@ internal sealed partial class FrameBuilder
         {
             var (matrix, target, back) = (GetMatrixInTarget(transform), Layers.TargetSize, new Size32(-_way.Width, -_way.Height));
             var limits = new FilterLimits(_view, Math.Max(2L * target.Width * target.Height, MinMaxPixels), _maxLength);
-            var (inner, hasMargin, deviations) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), BlurFormula.GetDeviations(filter.Deviation, matrix));
+            var (inner, hasMargin, ellipse) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), BlurEllipse.Create(filter.Deviation, matrix));
             var allPixels = default(Rect32);
-            if (visible != pixels && BlurPlan.TryAddSteps(inner, hasMargin, pixels.Offset(back), deviations, limits, ref _steps))
+            if (visible != pixels && BlurPlan.TryAddSteps(inner, hasMargin, pixels.Offset(back), ellipse, limits, ref _steps))
             {
                 allPixels = _steps[_steps.Count - 1].Pixels;
                 _steps.UnsafeSetCount(firstStep);
             }
-            if (BlurPlan.TryAddSteps(inner, hasMargin, visible.Offset(back), deviations, limits, ref _steps))
+            if (BlurPlan.TryAddSteps(inner, hasMargin, visible.Offset(back), ellipse, limits, ref _steps))
             {
                 _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
                 var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
@@ -190,11 +190,12 @@ internal sealed partial class FrameBuilder
         {
             FilterStepKind.Copy => default,
             FilterStepKind.Halve => Paints.AddTapsToHalve(),
-            _ => Paints.AddTaps(step.Variance),
+            _ => Paints.AddTaps(step),
         };
         var filter = CreateFilter(before, placeBefore.Way, before.HalvingsX - step.HalvingsX, before.HalvingsY - step.HalvingsY, place.Way);
         filter.Step = step.Kind switch
         {
+            FilterStepKind.BlurRows or FilterStepKind.BlurColumns when step.Blur.Slope != 0 => Vector2.One,
             FilterStepKind.BlurRows => Vector2.UnitX,
             FilterStepKind.BlurColumns => Vector2.UnitY,
             _ => new(filter.Scale.X - 1, filter.Scale.Y - 1),

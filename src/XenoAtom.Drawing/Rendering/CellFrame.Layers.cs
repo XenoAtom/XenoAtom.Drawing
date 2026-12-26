@@ -193,7 +193,7 @@ internal sealed partial class CellFrame
             return;
         }
         var isBlurred = filter.Deviation > 0;
-        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Deviations = BlurFormula.GetDeviations(filter.Deviation, transform) };
+        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Ellipse = BlurEllipse.Create(filter.Deviation, transform) };
         if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;

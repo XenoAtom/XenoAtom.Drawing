@@ -62,8 +62,13 @@ internal sealed class BlurKernels
             Halve(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, step.RepeatsEdge, firstRow, endRow);
             return;
         }
+        if (step.Blur.Slope != 0)
+        {
+            BlurSlanted(source, target, step.Blur, step.Kind == FilterStepKind.BlurRows, step.RepeatsEdge, firstRow, endRow);
+            return;
+        }
         Span<float> weights = stackalloc float[2 * BlurFormula.MaxTaps];
-        weights = weights[..GetWeights(step.Variance, weights)];
+        weights = weights[..GetWeights(step.Blur.Variance, weights)];
         if (step.Kind == FilterStepKind.BlurRows)
         {
             BlurRows(source, target, weights, step.RepeatsEdge, firstRow, endRow);
@@ -199,6 +204,67 @@ internal sealed class BlurKernels
             for (var i = 1; i < weights.Length; i++)
             {
                 AddProduct(GetRow(source, (long)y - i, repeatsEdge).Slice(first, result.Length), GetRow(source, (long)y + i, repeatsEdge).Slice(first, result.Length), weights[i], result);
+            }
+        }
+    }
+
+    // Each tap is one pixel further than the one before it, and between two pixels in the other direction.
+    [SkipLocalsInit]
+    private void BlurSlanted(LightSurface source, LightSurface target, BlurPass blur, bool isRow, bool repeatsEdge, int firstRow, int endRow)
+    {
+        Span<(float Along, float Across, float Weight)> taps = stackalloc (float, float, float)[BlurFormula.MaxSlantedTaps];
+        taps = taps[..BlurFormula.GetSlantedTaps(blur, taps)];
+        var left = (long)target.Pixels.Left - source.Pixels.Left;
+        for (var y = firstRow; y < endRow; y++)
+        {
+            var result = target.GetRow(y);
+            result.Clear();
+            foreach (var (along, across, weight) in taps)
+            {
+                var first = MathF.Floor(across);
+                var (near, far, share) = ((int)first, across == first ? (int)first : (int)first + 1, across - first);
+                AddPlace(y, (int)along, near, weight * (1 - share), result);
+                AddPlace(y, (int)along, far, weight * share, result);
+            }
+        }
+
+        // Adds the two pixels at an offset on both sides.
+        void AddPlace(int y, int along, int across, float weight, Span<Vector4> result)
+        {
+            if (weight > 0)
+            {
+                var (x, down) = isRow ? (along, across) : (across, along);
+                AddRow(GetRow(source, (long)y + down, repeatsEdge), left + x, repeatsEdge, weight, result);
+                AddRow(GetRow(source, (long)y - down, repeatsEdge), left - x, repeatsEdge, weight, result);
+            }
+        }
+    }
+
+    // Adds the pixels of a row from one on. What is before the row and after it is transparent, or as its first and its last pixel.
+    private static void AddRow(ReadOnlySpan<Vector4> row, long first, bool repeatsEdge, float weight, Span<Vector4> result)
+    {
+        var start = (int)Math.Clamp(-first, 0, result.Length);
+        var end = (int)Math.Clamp(row.Length - first, start, result.Length);
+        if (repeatsEdge)
+        {
+            AddColor(row[0] * weight, result[..start]);
+            AddColor(row[^1] * weight, result[end..]);
+        }
+        if (end > start)
+        {
+            result = result[start..end];
+            row = row.Slice((int)(first + start), result.Length);
+            for (var x = 0; x < result.Length; x++)
+            {
+                result[x] += row[x] * weight;
+            }
+        }
+
+        static void AddColor(Vector4 color, Span<Vector4> result)
+        {
+            foreach (ref var pixel in result)
+            {
+                pixel += color;
             }
         }
     }

@@ -42,7 +42,7 @@ using (recorder.Layer(new LayerOptions { Blur = 16 }))
 
 - **The length is the one of a shadow**, twice the standard deviation. `blur(8px)` of CSS and `stdDeviation` of SVG name the standard deviation, so for them, take twice the number.
 - **The layer becomes larger** than its content, by 1.75 times the length. A clip around it cuts what is blurred, as here. A clip in it is blurred with the content.
-- **A matrix around the picture changes the blur too.** In a picture that is drawn twice as large, it is twice as soft. If the matrix skews the picture, or stretches it and turns it, the blur is not exact: it spreads as far as it should to the sides and up and down, but not along a slanted direction.
+- **A matrix around the picture changes the blur too.** In a picture that is drawn twice as large, it is twice as soft. If the matrix stretches the picture and turns it, the blur spreads along the turned directions. One that is more than six times as long as wide can get a little wider than it should.
 - A large blur hardly takes longer than a small one.
 
 ## Frosted glass

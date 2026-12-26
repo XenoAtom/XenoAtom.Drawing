@@ -190,10 +190,11 @@ internal sealed class RandomScene
     }
 
     // Around a point, so that the object stays near its place.
-    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(5) switch
+    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(6) switch
     {
         0 => Matrix3x2F64.CreateTranslation(_random.Next(-20, 20), _random.Next(-20, 20)),
         1 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateRotation(Next(-0.5, 0.5)) * Matrix3x2F64.CreateScale(Next(0.5, 1.5)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
+        2 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateScale(Next(0.5, 1.5), Next(0.5, 1.5)) * Matrix3x2F64.CreateRotation(Next(-3, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
         _ => Matrix3x2F64.Identity,
     };
 
