@@ -88,8 +88,9 @@ internal sealed partial class CellFrame
     // Adds what is in a layer, and how the finished layer is drawn.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
     {
-        // All decisions are the same ones in each part of a frame, except which items there are.
-        var (mode, visible) = (layer.BlendMode, Clips[clip].Pixels);
+        // All decisions are the same ones in each part of a frame, except which items there are. The first cells of a picture that is blurred can begin before
+        // its pixels, but what is in the layer must not see more than these.
+        var (mode, visible) = (layer.BlendMode, Rect32.Intersect(Clips[clip].Pixels, _cut));
         var reachesOut = mode.ReachesOut();
         bounds = RectF64.Intersect(transform.TransformBounds(bounds), Clips[clip].Rect);
         var pixels = bounds.IsEmpty || (mode == BlendMode.SourceOver && layer.Opacity < Paint.MinAlpha) ? Rect32.Empty : Rect32.Intersect(bounds.RoundOut(), visible);
