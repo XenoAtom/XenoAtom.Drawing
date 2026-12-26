@@ -303,6 +303,29 @@ public sealed class AreaRenderingTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public void SkewedShadow_IncludesTheWidthOfAPixel(bool nested)
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+        if (nested)
+        {
+            var picture = recorder.Finish();
+            recorder.Clear();
+            recorder.Draw(picture);
+        }
+
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(80, 50, 96, 51);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "The blur in a pixel of a skewed shadow");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public void EarlierLayers_DoNotMoveASharedEdge(bool nested)
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
@@ -342,6 +365,58 @@ public sealed class AreaRenderingTests
             recorder.FillRect(new(100, 10, 250, 180), Colors.Red);
             recorder.FillRect(new(110, 30, 240, 160), Colors.Blue);
         }
+    }
+
+    [TestMethod]
+    public void SkewedShadow_LayerBoundsCanChangeItsReach()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var history = new RedrawHistory();
+        var recorder = new PictureRecorder();
+        RenderOptions options = new() { Background = Colors.White };
+        var before = Draw(false);
+        history.GetArea(new(Width, Height), 0);
+        history.EndFrame();
+        var after = Draw(true);
+        var area = history.GetArea(new(Width, Height), 1);
+        Check(after, before, after, area, $"The layer extends to the left, area {area}");
+        PixelArea part = new Rect32(80, 50, 96, 51);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = part });
+        Check(after, new uint[after.Length], actual, part, "In the layer");
+
+        uint[] Draw(bool wider)
+        {
+            recorder.Clear();
+            using (recorder.Layer(0.75f))
+            {
+                recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+                recorder.FillRect(new(100, 100, 110, 110), Colors.Teal);
+                if (wider)
+                {
+                    recorder.FillRect(new(20, 100, 30, 110), Colors.Red);
+                }
+            }
+            history.Update(recorder, options);
+            return DrawTwice(target, renderer, recorder, options);
+        }
+    }
+
+    [TestMethod]
+    public void SkewedShadow_BlendedDirectlyReachesBeyondTheLayer()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
+        {
+            recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+        }
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(80, 50, 96, 51);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "A shadow mixed with a mode without its own page");
     }
 
     [TestMethod]
