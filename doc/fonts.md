@@ -29,7 +29,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 - The name can be in any language that the font has, and in upper or lower case.
 - **The style is matched as in CSS:** the width counts first, then the slant, then the weight. No style is imitated: a font without a bold face stays as it is, and `font.Style` says what was found.
 - `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files, up to eight folders deep. Files that are damaged are left out, and so are fonts whose outlines cannot be read, such as PingFang on macOS.
-- **The first use of `FontCollection.System` reads the names of all fonts**, which takes about 0.05 s. A program can do this on another thread at its start: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
+- **The first use of `FontCollection.System` reads the names of all fonts**, which takes about 0.05 s on an Apple M4 Pro, and longer if the system has not read the files lately. A program can do this on another thread at its start: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
 
 ## A face from a file
 
