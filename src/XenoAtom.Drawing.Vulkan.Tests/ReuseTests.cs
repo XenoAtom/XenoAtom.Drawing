@@ -228,7 +228,7 @@ public sealed class ReuseTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public void Frames_AllocateNothing(bool isMoving)
+    public void Frames_AllocateNothing(bool isMoving) => NewThread.Run(() =>
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity) { MinAreaPixels = 1000, MinCommonPixels = 1, WaitsForAreas = true };
@@ -326,7 +326,7 @@ public sealed class ReuseTests
 
         static GlyphRun CreateGlyphs(double size)
             => new(s_font, size, [.. Enumerable.Range(0, s_paths.Length).Select(i => (uint)i)], [.. Enumerable.Range(0, s_paths.Length).Select(i => new PointF64(i * 4.3, 90))]);
-    }
+    });
 
     [TestMethod]
     public void MemoryOfAHugeFrame_IsGivenBack()

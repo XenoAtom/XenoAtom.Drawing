@@ -60,6 +60,38 @@ public sealed class TextLayoutRandomTests
     }
 
     [TestMethod]
+    public void Measure_GivesTheSizeOfTheLayout()
+    {
+        var random = new Random(20261226);
+        using var builder = new TextLayoutBuilder(s_fonts);
+        using var other = new TextLayoutBuilder(s_fonts);
+        for (var i = 0; i < 3000; i++)
+        {
+            var seed = random.Next();
+            var description = AddText(builder, new Random(seed));
+            AddText(other, new Random(seed));
+            for (var j = 0; j < 3; j++)
+            {
+                var options = CreateOptions(random);
+                var size = builder.Measure(options);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var again = builder.Measure(options);
+                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+                var message = $"Text {i}.{j}: {description} {options}";
+                var layout = other.Build(options);
+                Assert.AreEqual(new SizeF64(layout.Width, layout.Height), size, message);
+                Assert.AreEqual(size, again, message);
+                Assert.AreEqual(0, allocated, message);
+                if (j == 2)
+                {
+                    Assert.AreEqual(LayoutFormatter.Format(layout), LayoutFormatter.Format(builder.Build(options)), message);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void Build_DoesNotDependOnEarlierTexts()
     {
         var random = new Random(99);

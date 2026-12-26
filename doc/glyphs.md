@@ -32,6 +32,8 @@ var run = new GlyphRun(icons, size: 2, glyphs: [0, 1], positions: [new(10, 10), 
 recorder.DrawGlyphs(run, Colors.Black);
 ```
 
+![A text on a curve, letters with a side, letters that bounce, dashes around letters, a gradient over a word, and icons](img/gallery/glyphs.png)
+
 ## Rules
 
 **Space.** In the space of a glyph, the square of a font has the size 1. The origin is on the baseline and y points down, so what stands above the baseline is negative. Tables of fonts have other units and y pointing up: the source converts them.

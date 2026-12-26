@@ -74,6 +74,8 @@ measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 directio
 GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 ```
 
+![Cars on a roller coaster, a part of a heart, points in a cloud and on a line, an outline, and a heart made of lines](img/gallery/path-tools.png)
+
 - **All points are in the space of the path.** To test what is below the mouse, transform its place with the inverse of the matrix that draws the path.
 - `Contains` takes a `FillRule` too. The left and the top edges belong to a path, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
 - `StrokeContains` counts joins, caps and dashes. To find a thin line near a pointer, ask for a wider one.

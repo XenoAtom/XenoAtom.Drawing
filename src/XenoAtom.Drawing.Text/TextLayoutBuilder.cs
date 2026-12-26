@@ -119,6 +119,41 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
     public TextLayout Build(TextLayoutOptions options)
     {
+        Analyze(options);
+        return _composer.Compose(options);
+    }
+
+    /// <summary>Gets the size of the text when its lines end only where it has a line break.</summary>
+    /// <returns>The <see cref="TextLayout.Width"/> and <see cref="TextLayout.Height"/> of the layout that <see cref="Build()"/> makes.</returns>
+    /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
+    /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    public SizeF64 Measure() => Measure(TextLayoutOptions.Default);
+
+    /// <summary>Gets the size of the text without a layout, such as for an interface that tries several widths.</summary>
+    /// <remarks>
+    /// This is faster than <see cref="Build(TextLayoutOptions)"/>, and a second call with the same text and the same options allocates nothing. The text
+    /// stays, to build it with the options that were chosen.
+    /// </remarks>
+    /// <param name="options">The width of the lines and all that belongs to it.</param>
+    /// <returns>
+    /// The <see cref="TextLayout.Width"/> and <see cref="TextLayout.Height"/> of the layout that <see cref="Build(TextLayoutOptions)"/> makes with the same
+    /// options. They are exactly the same numbers.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">Nothing was added, so that there is no font.</exception>
+    /// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
+    public SizeF64 Measure(TextLayoutOptions options)
+    {
+        Analyze(options);
+        return _composer.Measure(options);
+    }
+
+    /// <summary>Frees the memory of the native library. The layouts stay as they are.</summary>
+    public void Dispose() => _shaper.Dispose();
+
+    /// <summary>Checks that there is a text, and finds its characters and its glyphs if that was not done for this direction.</summary>
+    private void Analyze(TextLayoutOptions options)
+    {
         ArgumentNullException.ThrowIfNull(options);
         _shaper.ThrowIfDisposed(this);
         if (_content.Styles.Count == 0)
@@ -132,9 +167,5 @@ public sealed class TextLayoutBuilder : IDisposable
             _analysis.Analyze(options.Direction);
             _analyzedDirection = options.Direction;
         }
-        return _composer.Compose(options);
     }
-
-    /// <summary>Frees the memory of the native library. The layouts stay as they are.</summary>
-    public void Dispose() => _shaper.Dispose();
 }

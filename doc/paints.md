@@ -88,6 +88,8 @@ An `ImagePattern` fills a shape with an image, once or as a pattern. [Images](im
 recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new ImagePattern(paper) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
 ```
 
+![A picture of a bird with four ways to go on around it, a present, a candy cane, a word filled with fruits, and waves](img/gallery/patterns.png)
+
 ## How colors are mixed
 
 The `Interpolation` of a gradient says what is between two of its colors:

@@ -176,6 +176,9 @@ public sealed class ColorProfileTests
         Assert.AreEqual("ICC profile for GRAY", GetName([.. "desc\0\0\0\0"u8, 0xFF, 0xFF, 0xFF, 0xFF]));
         Assert.AreEqual("ICC profile for GRAY", GetName([.. "mluc\0\0\0\0"u8, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 12, .. "enUS"u8, 0, 0, 1, 0, 0, 0, 0, 0]));
 
+        // No text, but something where the first one would be
+        Assert.AreEqual("ICC profile for GRAY", GetName([.. "mluc\0\0\0\0"u8, 0, 0, 0, 0, 0, 0, 0, 12, .. "enUS"u8, 0, 0, 0, 4, 0, 0, 0, 28, 0, (byte)'n', 0, (byte)'o']));
+
         string GetName(byte[] text) => ColorProfile.FromIcc(IccBuilder.Create("GRAY", "XYZ ", ("desc", text), ("kTRC", curve))).Name;
     }
 

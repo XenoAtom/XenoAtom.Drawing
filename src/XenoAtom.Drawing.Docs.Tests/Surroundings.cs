@@ -46,10 +46,14 @@ public abstract class Surroundings
     protected GradientStop[] stops = null!;
     protected Gradient gradient = null!;
     protected Bitmap photo = null!;
+    protected Bitmap thumbnail = null!;
     protected Bitmap sheet = null!;
     protected Bitmap button = null!;
     protected Bitmap paper = null!;
     protected WritableBitmap plot = null!;
+    protected ImageSlot slot = null!;
+    protected BitmapDecoder decoder = null!;
+    protected WritableBitmap target = null!;
     protected Texture sceneTexture = null!;
     protected Framebuffer sceneFramebuffer = null!;
 

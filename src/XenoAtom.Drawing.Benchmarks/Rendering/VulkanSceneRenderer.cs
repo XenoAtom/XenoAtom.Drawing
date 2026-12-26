@@ -68,9 +68,13 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     }
 
     /// <summary>Submits a frame of a window: the options have a background, so nothing is cleared before.</summary>
-    public void Submit(PictureRecorder recorder, in RenderOptions options)
+    /// <param name="recorder">What to draw.</param>
+    /// <param name="options">The options of the frame.</param>
+    /// <param name="drawBefore">Draws into other textures that the frame shows, or null.</param>
+    public void Submit(PictureRecorder recorder, in RenderOptions options, Action<VulkanRenderer, CommandBuffer>? drawBefore = null)
     {
         Begin(isCleared: false);
+        drawBefore?.Invoke(_renderer, _commands);
         _renderer.Render(_commands, _framebuffer, recorder, options);
         End();
     }

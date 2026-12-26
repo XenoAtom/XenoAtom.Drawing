@@ -20,6 +20,8 @@ recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25), Off
 recorder.FillRoundedRect(card, Colors.White);
 ```
 
+![Cards, a menu, a label, a field, a button, sliders and a dial, each with another shadow](img/gallery/shadows.png)
+
 - **Set a `Color`.** The default is transparent, so nothing is drawn.
 - **`Blur`** is the one of CSS: the color fades from about this length inside of the edge to this length outside. With 0, the shadow has a sharp edge.
 - **`Spread`** makes the shadow larger than the shape, or smaller with a negative number. Sharp corners stay sharp, and round ones grow with it, small ones by less.
@@ -54,6 +56,8 @@ recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.
 recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 ```
 
+![Panes of glass over balloons: blurred, with stronger colors, dark, gray, in the shape of a bubble, and one over another](img/gallery/backdrops.png)
+
 - **It sees what this picture has drawn, or the layer around it.** What was in the target before the picture is not a part of it. For glass over a 3D scene, draw the scene as a [`TextureImage`](vulkan.md#textures-of-the-application).
 - **For another shape**, put the backdrop in a [clip](drawing.md#clips) with a path.
 - **At the edge of the target, or where a clip cuts the layer around it, the last pixels are repeated.** A clip around the backdrop alone is no such edge: the blur sees what is beside it.
@@ -81,6 +85,8 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
     recorder.Draw(picture);
 }
 ```
+
+![A city with more and more blur, balloons with four matrices, a neon sign, drops that flow together, the shadow of a text, and pale icons](img/gallery/effects.png)
 
 - **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateOpacity`, and `LuminanceToAlpha`, which replaces the alpha by the brightness. A [mask by brightness](layers.md#masks) needs no matrix.
 - **Any other one is created from 20 numbers**, in the order of SVG, CSS and Skia: a row for each of red, green, blue and alpha, with its constant at the end. A constant of 1 is the whole light or the whole alpha, and not 255. All numbers can be negative or larger than 1.

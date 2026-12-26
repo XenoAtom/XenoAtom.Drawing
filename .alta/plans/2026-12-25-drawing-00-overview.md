@@ -139,6 +139,7 @@ No plan has these. Each one can be added without breaking a caller.
 
 - `miter-clip` as a `LineJoin`, which no browser draws
 - A method that places a run of glyphs along a path. Today it is a [loop of the caller](../../doc/text.md#a-text-along-a-path)
+- A path beside a path at a constant distance, such as for the name of a street next to its line
 - Boolean operations on paths, for design tools. They would also join the parts of a letter of a variable font, which overlap when its outline is drawn
 
 ## Rules for the plans of the web

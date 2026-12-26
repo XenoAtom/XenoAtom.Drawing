@@ -118,6 +118,8 @@ using (recorder.Layer(1)) // keeps the mask away from what was drawn before the 
 }
 ```
 
+![A list that fades out at both ends, a photo with a soft edge, a forest that becomes an evening, the word DUNES, and strokes of a brush](img/gallery/masks.png)
+
 For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
 
 A mask of SVG shows what is below its bright parts. With `IsLuminanceMask`, the alpha of the mask is multiplied by its brightness:

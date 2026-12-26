@@ -1,29 +1,7 @@
 using System.Globalization;
 using Gallery;
-using Gallery.Pages;
 
-// The pages. Each one is a file in the folder Pages
-(string Name, Func<Page> Create)[] pages =
-[
-    ("shapes", static () => new ShapesPage()),
-    ("strokes", static () => new StrokesPage()),
-    ("paths", static () => new PathsPage()),
-    ("gradients", static () => new GradientsPage()),
-    ("images", static () => new ImagesPage()),
-    ("text", static () => new TextPage()),
-    ("lcd-text", static () => new LcdTextPage()),
-    ("color-fonts", static () => new ColorFontsPage()),
-    ("clips", static () => new ClipsPage()),
-    ("layers", static () => new LayersPage()),
-    ("masks", static () => new MasksPage()),
-    ("shadows", static () => new ShadowsPage()),
-    ("effects", static () => new EffectsPage()),
-    ("backdrops", static () => new BackdropsPage()),
-    ("transforms", static () => new TransformsPage()),
-    ("interface", static () => new InterfacePage()),
-    ("animation", static () => new AnimationPage()),
-];
-
+var pages = PageList.All;
 switch (args)
 {
     case ["list"]:
@@ -35,6 +13,15 @@ switch (args)
 
     case ["png", .. var options]:
         return DrawFiles(options);
+
+    case ["docs", .. var names]:
+        return UpdateDocs(names);
+
+    case ["check"]:
+        return Check(PageDrawer.CreateWithoutGpu());
+
+    case ["check", "--gpu"]:
+        return Check(PageDrawer.CreateWithGpu(isChecked: true));
 
     case ["frames"]:
         return FrameCheck.RunWithSurface(pages) ? 0 : 1;
@@ -52,13 +39,17 @@ switch (args)
 
     default:
         Console.WriteLine("""
-            Gallery list                                                        The names of the pages
-            Gallery png [page ...] [--output <folder>] [--scale <n>] [--check]  Draws pages into PNG files, by default all with a scale of 2
-            Gallery window                                                      Shows them in a window, on Windows. The arrow keys change the page
-            Gallery frames [--texture]                                          Checks that the frames of a window allocate no memory. It needs
-                                                                                VK_EXT_headless_surface, which Lavapipe has
+            Gallery list                                                      The names of the pages
+            Gallery png [page ...] [--output <folder>] [--scale <n>] [--cpu]  Draws pages into PNG files, by default all with a scale of 2
+            Gallery window                                                    Shows them in a window, on Windows. The arrow keys change the page
+            Gallery docs [page ...]                                           Draws the pictures of doc/gallery.md again: the ones that have changed,
+                                                                              or the ones that you name
+            Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or looks different there
+            Gallery frames [--texture]                                        Checks that the frames of a window allocate no memory. It needs
+                                                                              VK_EXT_headless_surface, which Lavapipe has
 
-            --check    Fails if the validation layer of Vulkan has a message, or is not there
+            --cpu      Draws without a GPU
+            --gpu      Draws with the GPU, and also fails if the validation layer of Vulkan has a message, or is not there
             --texture  Draws the frames into a texture, which works on each system
             """);
         return args is [] or ["--help"] ? 0 : 1;
@@ -68,8 +59,8 @@ int DrawFiles(ReadOnlySpan<string> options)
 {
     var folder = ".";
     var scale = 2.0;
-    var isChecked = false;
-    var chosen = new List<(string Name, Func<Page> Create)>();
+    var isWithoutGpu = false;
+    var chosen = new List<string>();
     for (var i = 0; i < options.Length; i++)
     {
         switch (options[i])
@@ -80,28 +71,73 @@ int DrawFiles(ReadOnlySpan<string> options)
             case "--scale" when i + 1 < options.Length && double.TryParse(options[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 16:
                 i++;
                 break;
-            case "--check":
-                isChecked = true;
-                break;
-            case var name when Array.Find(pages, item => item.Name == name) is { Create: not null } page:
-                chosen.Add(page);
+            case "--cpu":
+                isWithoutGpu = true;
                 break;
             default:
-                Console.Error.WriteLine($"There is no page and no option '{options[i]}', or its value is missing or wrong.");
-                return 1;
+                chosen.Add(options[i]);
+                break;
         }
+    }
+    if (!TryChoosePages(chosen, out var chosenPages))
+    {
+        return 1;
     }
 
     Directory.CreateDirectory(folder);
-    var writer = new PngWriter(scale, isChecked);
-    using (writer)
+    using var drawer = isWithoutGpu ? PageDrawer.CreateWithoutGpu() : PageDrawer.CreateWithGpu(isChecked: false);
+    foreach (var (name, create) in chosenPages)
     {
-        foreach (var (name, create) in chosen.Count == 0 ? pages : [.. chosen])
+        var path = Path.Combine(folder, $"{name}.png");
+        drawer.Draw(create(), scale).Save(path);
+        Console.WriteLine(path);
+    }
+    return 0;
+}
+
+int UpdateDocs(string[] names)
+{
+    if (!TryChoosePages(names, out var chosenPages))
+    {
+        return 1;
+    }
+    var docs = DocPictures.Find(Environment.CurrentDirectory);
+    using var drawer = PageDrawer.CreateWithoutGpu();
+    foreach (var (name, create) in chosenPages)
+    {
+        var picture = drawer.Draw(create(), DocPictures.Scale);
+        if (names.Length > 0 || !docs.IsCurrent(name, picture))
         {
-            var path = Path.Combine(folder, $"{name}.png");
-            writer.Save(create(), path);
-            Console.WriteLine(path);
+            docs.Save(name, picture);
+            Console.WriteLine(docs.GetPath(name));
         }
     }
-    return writer.HasFailed ? 1 : 0; // After Dispose, which finds what is still alive
+    return 0;
+}
+
+int Check(PageDrawer drawer)
+{
+    var (problems, differences) = DocPictures.Find(Environment.CurrentDirectory).Check(drawer);
+    drawer.Dispose();
+    foreach (var (name, difference) in differences)
+    {
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{name}: {difference:0.00}"));
+    }
+    foreach (var problem in problems)
+    {
+        Console.Error.WriteLine(problem);
+    }
+    Console.WriteLine($"{pages.Length} pages, {problems.Count} problems");
+    return problems.Count > 0 || drawer.HasFailed ? 1 : 0; // After Dispose, which finds what is still alive
+}
+
+bool TryChoosePages(IReadOnlyList<string> names, out (string Name, Func<Page> Create)[] chosen)
+{
+    var unknown = names.FirstOrDefault(name => !pages.Any(page => page.Name == name));
+    chosen = names.Count == 0 ? pages : [.. pages.Where(page => names.Contains(page.Name))];
+    if (unknown is not null)
+    {
+        Console.Error.WriteLine($"There is no page and no option '{unknown}', or its value is missing or wrong.");
+    }
+    return unknown is null;
 }

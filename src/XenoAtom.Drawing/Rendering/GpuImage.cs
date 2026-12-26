@@ -94,6 +94,17 @@ internal struct GpuImage
     /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
     public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
 
+    /// <summary>Gets a rectangle whose corners are pairs.</summary>
+    public static Rect32 UnpackRect(uint first, uint end) => new((int)(first & 0xFFFF), (int)(first >> 16), (int)(end & 0xFFFF), (int)(end >> 16));
+
+    /// <summary>Finds out whether each pixel shows exactly one of the largest level, without a scale and on whole pixels.</summary>
+    /// <param name="way">How far a pixel of the image is from the one of the target.</param>
+    public readonly bool TryGetCopy(out Point32 way)
+    {
+        way = new((int)Offset.X, (int)Offset.Y);
+        return (GpuImageFilter)((Flags >> 20) & 0xF) == GpuImageFilter.Nearest && Matrix == new Vector4(1, 0, 0, 1) && Offset == new Vector2(way.X, way.Y);
+    }
+
     /// <summary>Creates the paint before the nine parts of an image.</summary>
     /// <param name="matrix">Moves a pixel of the target to the space of the edges.</param>
     /// <param name="first">The index of the first part among the paints.</param>
@@ -115,6 +126,19 @@ internal struct GpuImage
 
         // A GPU need not know infinity.
         static float Clamp(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
+    }
+
+    /// <summary>Lets it read only some of the pixels that it could read until now. It stays at a larger level if a smaller one has none of them.</summary>
+    /// <param name="image">What the renderer has of the image.</param>
+    /// <param name="part">The pixels of the largest level. It is not empty.</param>
+    public void SetPart(in ImagePlace image, RectF64 part)
+    {
+        var levels = new ImageLevels(image.Size, image.Levels, part, Math.Pow(2, Level + (double)NextShare)); // The scale that belongs to its levels
+        First = Pack(levels.Pixels.Left, levels.Pixels.Top);
+        End = Pack(levels.Pixels.Right, levels.Pixels.Bottom);
+        NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top);
+        NextEnd = Pack(levels.NextPixels.Right, levels.NextPixels.Bottom);
+        (Level, NextShare) = ((uint)levels.Level, levels.NextShare);
     }
 
     /// <summary>Creates an image, without its texture.</summary>

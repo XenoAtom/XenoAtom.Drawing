@@ -32,7 +32,7 @@ internal sealed class ListScene : Scene
         canvas.BeginClip(new(40, 40, Width - 40, Height - 40), 24);
 
         // As a program does it that knows which rows are visible.
-        var first = frame.Scroll / RowHeight;
+        var first = (int)(frame.Scroll / RowHeight);
         for (var i = first; i < first + 32; i++)
         {
             canvas.Draw(_rows[i], Matrix3x2F64.CreateTranslation(40, 40 + i * RowHeight - frame.Scroll));

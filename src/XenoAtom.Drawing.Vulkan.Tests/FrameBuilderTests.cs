@@ -853,35 +853,17 @@ public sealed class FrameBuilderTests
             picture = recorder.Finish();
         }
 
-        var all = CountDraws(16 << 20);
+        var all = CountDraws(NewThread.LargeStack);
         var some = CountDraws(200 << 10);
         Assert.IsGreaterThan(0, some);
         Assert.IsLessThanOrEqualTo(all, some);
 
-        int CountDraws(int stackSize)
+        int CountDraws(int stackSize) => NewThread.Run(stackSize, () =>
         {
-            var count = 0;
-            Exception? exception = null;
-            var thread = new Thread(Run, stackSize);
-            thread.Start();
-            thread.Join();
-            Assert.IsNull(exception, $"{exception}");
-            return count;
-
-            void Run()
-            {
-                try
-                {
-                    var builder = new FrameBuilder(new TileCache(new()));
-                    builder.Build(picture.Content, Matrix3x2F64.Identity, s_view, hasDepth: true);
-                    count = builder.Draws.Count;
-                }
-                catch (Exception ex)
-                {
-                    exception = ex;
-                }
-            }
-        }
+            var builder = new FrameBuilder(new TileCache(new()));
+            builder.Build(picture.Content, Matrix3x2F64.Identity, s_view, hasDepth: true);
+            return builder.Draws.Count;
+        });
 
         static Picture Record(PictureRecorder recorder)
         {

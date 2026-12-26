@@ -127,7 +127,7 @@ public sealed class Picture
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, out result);
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, options.GetSlots(this), out result);
 
     internal PictureContent Content => new()
     {

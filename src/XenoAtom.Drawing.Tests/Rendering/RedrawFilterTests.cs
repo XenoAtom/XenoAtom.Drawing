@@ -1,4 +1,5 @@
 using System.Numerics;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
 
@@ -236,27 +237,9 @@ public sealed class RedrawFilterTests
         var changed = new Rect32(500, 300, 520, 310);
         var recorder = new PictureRecorder();
         var (before, after) = (Record(Colors.Red), Record(Colors.Blue));
-        var (area, areaToDraw) = (PixelArea.Empty, PixelArea.Empty);
-        Exception? exception = null;
-        var thread = new Thread(Run, 256 * 1024);
-        thread.Start();
-        thread.Join();
-        Assert.IsNull(exception, $"{exception}");
+        var (area, areaToDraw) = NewThread.Run(256 * 1024, () => (GetArea(before, after), BackdropArea.GetAreaToDraw(after.Content, Matrix3x2F64.Identity, changed, s_view)));
         Assert.IsTrue(area.Contains(changed), $"{area}");
         Assert.IsTrue(areaToDraw.Contains(changed), $"{areaToDraw}");
-
-        void Run()
-        {
-            try
-            {
-                area = GetArea(before, after);
-                areaToDraw = BackdropArea.GetAreaToDraw(after.Content, Matrix3x2F64.Identity, changed, s_view);
-            }
-            catch (Exception ex)
-            {
-                exception = ex;
-            }
-        }
 
         Picture Record(Color color)
         {

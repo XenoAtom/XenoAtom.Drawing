@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing.Benchmarks;
 public class TextLayoutBenchmarks
 {
     private readonly TextLayoutOptions _options = new() { MaxWidth = 400 };
-    private readonly TextLayoutOptions _otherOptions = new() { MaxWidth = 401 };
+    private readonly TextLayoutOptions[] _widths = [new() { MaxWidth = 300 }, new() { MaxWidth = 400 }, new() { MaxWidth = 500 }];
     private TextLayoutBuilder _builder = null!;
     private TextLayoutBuilder _paragraph = null!;
     private TextLayout _layout = null!;
@@ -50,12 +50,28 @@ public class TextLayoutBenchmarks
     [Benchmark]
     public TextLayout Build() => _builder.Clear().Append(_text, _style).Build(_options);
 
-    /// <summary>The same text with another width, as when a window changes its size.</summary>
-    [Benchmark(OperationsPerInvoke = 2)]
-    public TextLayout ChangeWidth()
+    /// <summary>The same text with three widths, as when a window changes its size.</summary>
+    [Benchmark(OperationsPerInvoke = 3)]
+    public double BuildThreeWidths()
     {
-        _paragraph.Build(_options);
-        return _paragraph.Build(_otherOptions);
+        var height = 0.0;
+        foreach (var options in _widths)
+        {
+            height += _paragraph.Build(options).Height;
+        }
+        return height;
+    }
+
+    /// <summary>Only the sizes for the three widths, as when an interface looks for the best one.</summary>
+    [Benchmark(OperationsPerInvoke = 3)]
+    public double MeasureThreeWidths()
+    {
+        var height = 0.0;
+        foreach (var options in _widths)
+        {
+            height += _paragraph.Measure(options).Height;
+        }
+        return height;
     }
 
     [Benchmark]

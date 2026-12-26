@@ -94,12 +94,13 @@ jobs:
           PART: ${{ matrix.part }}
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
           DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
-      # As a user publishes it: without a warning, all pages, and a window whose frames allocate nothing. One job is enough, and not the slowest one.
+      # As a user publishes it: without a warning, all pages as the docs show them, and a window whose frames allocate nothing. One job is enough, and
+      # not the slowest one.
       - name: Publish the gallery with NativeAOT and draw its pages
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.simd == 'no AVX2' }}
         run: |
           dotnet publish ../samples/Gallery -c Release -r linux-x64 -o "$RUNNER_TEMP/gallery"
-          "$RUNNER_TEMP/gallery/Gallery" png --output "$RUNNER_TEMP/pages" --check
+          "$RUNNER_TEMP/gallery/Gallery" check --gpu
           "$RUNNER_TEMP/gallery/Gallery" frames
 
   # Packs, and publishes a tag to NuGet. It runs no tests of its own, so a version is only published when all systems have passed them.

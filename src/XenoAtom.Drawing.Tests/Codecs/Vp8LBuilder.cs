@@ -63,6 +63,27 @@ internal sealed class Vp8LBuilder
         return [.. builder._bytes];
     }
 
+    /// <summary>Creates an image with one pixel, which uses the last one of many groups of prefix codes.</summary>
+    public static byte[] CreateGroups(int count)
+    {
+        var builder = new Vp8LBuilder(new());
+        builder.Write(0x2F, 8);
+        builder.Write(0, 32); // One pixel without alpha
+        builder.Write(0, 2); // No transform and no cache
+        builder.Write(1, 4); // An image with the numbers of the groups, with one pixel
+        builder.Write(0, 1); // No cache
+        foreach (var value in new[] { count - 1 & 0xFF, count - 1 >> 8, 0, 0, 0 })
+        {
+            builder.Write(0b101, 3); // One symbol with 8 bits
+            builder.Write(value, 8);
+        }
+        for (var i = 0; i < count * 5; i++)
+        {
+            builder.Write(0b0001, 4); // One symbol with 1 bit: 0
+        }
+        return [.. builder._bytes];
+    }
+
     /// <summary>Creates random pixels that a transform, a copy or the cache can make small.</summary>
     public static uint[] CreatePixels(Random random, Size32 size)
     {

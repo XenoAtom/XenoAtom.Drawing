@@ -76,6 +76,24 @@ internal readonly struct ImageLevels
         return isShared ? Math.Max(1, last - 1) : last + 1;
     }
 
+    /// <summary>Finds the pixels of a copy of an image that only cover some pixels of it.</summary>
+    /// <param name="pixels">The pixels of the image.</param>
+    /// <param name="size">The size of the image.</param>
+    /// <param name="drawn">The size of the image that is drawn instead, such as a fallback. It is stretched.</param>
+    /// <param name="copy">The size of the copy. If it is smaller, it was made by halving the image several times.</param>
+    /// <returns>The pixels, which can be empty.</returns>
+    public static Rect32 GetPixelsOfCopy(Rect32 pixels, Size32 size, Size32 drawn, Size32 copy)
+    {
+        pixels = GetNextPixels(pixels, size, drawn);
+        while ((drawn.Width > copy.Width || drawn.Height > copy.Height) && !pixels.IsEmpty)
+        {
+            var next = new Size32(Math.Max(1, drawn.Width / 2), Math.Max(1, drawn.Height / 2));
+            pixels = GetNextPixels(pixels, drawn, next);
+            drawn = next;
+        }
+        return pixels.IsEmpty ? Rect32.Empty : pixels;
+    }
+
     // The pixels of the next level that only cover these.
     private static Rect32 GetNextPixels(Rect32 pixels, Size32 size, Size32 next)
     {

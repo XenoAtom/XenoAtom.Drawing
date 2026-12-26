@@ -38,6 +38,8 @@ public readonly record struct GradientStop(double Offset, Color Color)
 - [ ] The spaces and the ways around the hue, also for `Color.Lerp`, and stops with their own numbers.
 - [ ] Colors and alpha mixed apart. The SVG test puts in 32 stops today.
 - [ ] Color hints.
+- [ ] **A sweep that starts at any angle**, as `from` in CSS and the start of a conic gradient of the canvas. The angle of a point is from 0 to 2π today, so a sweep from −π/2 to 3π/2 loses a quarter unless it has `Repeat`. It then counts from the start of the sweep. Color fonts keep the rule of OpenType.
+- [ ] **A strong color that the target cannot show** is cut for each channel, which also changes its hue. A method gives the strongest color with the same hue and lightness that fits, after the [rules of Color 4](https://drafts.csswg.org/css-color-4/#gamut-mapping). What the renderers do stays.
 - [ ] A gradient whose period is smaller than a pixel gives its mean color, as CSS asks, and no random stripes. Plan 11 took the promise of stripes out of the docs.
 
 ## Shapes and images

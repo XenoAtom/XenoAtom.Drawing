@@ -73,7 +73,7 @@ internal static class EdgeStudy
     {
         var info = new SKImageInfo(Scene.Width, Scene.Height, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb());
         using var surface = SKSurface.Create(info);
-        var canvas = new SkiaCanvas();
+        using var canvas = new SkiaCanvas();
         canvas.Begin(surface.Canvas, Matrix3x2F64.Identity);
         content.Draw(canvas);
         using var pixels = surface.PeekPixels();

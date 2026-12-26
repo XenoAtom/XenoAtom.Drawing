@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers;
-using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
@@ -85,13 +84,18 @@ internal sealed class Vp8LCodes : IDisposable
     /// <param name="count">The number of groups.</param>
     /// <param name="usedGroups">Tells which groups are used. The others are only read, because a file can have many. Empty if all are used.</param>
     /// <param name="cacheSize">The number of colors in the cache.</param>
-    /// <param name="maxMemory">The number of bytes that the tables can have.</param>
+    /// <param name="maxMemory">The number of bytes that the groups and their tables can have.</param>
     /// <returns><c>false</c> if the data ends before.</returns>
     /// <exception cref="BitmapDecodeException">A code is damaged, or the tables need too much memory.</exception>
     public bool TryRead(ref Vp8LBitReader reader, ReadOnlySpan<byte> data, int count, ReadOnlySpan<bool> usedGroups, int cacheSize, long maxMemory)
     {
         _groups.Clear();
         _tableLength = 0;
+        maxMemory -= count * (long)Unsafe.SizeOf<Group>();
+        if (maxMemory < 0)
+        {
+            throw TooMuchMemory();
+        }
         for (var i = 0; i < count; i++)
         {
             var isUsed = usedGroups.IsEmpty || usedGroups[i];
@@ -124,6 +128,9 @@ internal sealed class Vp8LCodes : IDisposable
     }
 
     private static BitmapDecodeException Damaged() => WebPHeader.Damaged("Its pixels have a wrong prefix code.");
+
+    private static BitmapDecodeException TooMuchMemory()
+        => new(BitmapDecodeError.LimitExceeded, $"The prefix codes of the WebP file need more memory than {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows.");
 
     // A code is wrong if the data has it. Behind the end of the data are only zeros, which can look like one.
     private static bool Fail(in Vp8LBitReader reader) => reader.IsExhausted ? false : throw Damaged();
@@ -338,12 +345,15 @@ internal sealed class Vp8LCodes : IDisposable
     // Gets the next entries. The memory grows with the file, so a small one cannot ask for much.
     private Span<int> GetTable(int length, long maxMemory)
     {
+        // The sum always fits. The first table of a code has 256 entries at most. The second ones have one for each symbol if all their symbols need the same
+        // number of bits. At most 6 of them mix numbers, and these have up to 128 entries. So the 5 codes of a group, with 3,136 symbols, have less than
+        // 8,300 entries, and the 65,536 groups that an image can have less than 544 million.
         var end = _tableLength + length;
         if (end > _tables.Length)
         {
             if (end * (long)sizeof(int) > maxMemory)
             {
-                throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The prefix codes of the WebP file need more than {maxMemory:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows no more."));
+                throw TooMuchMemory();
             }
             var larger = ArrayPool<int>.Shared.Rent((int)Math.Min(Math.Max(1024, end * 2L), Array.MaxLength));
             _tables.AsSpan(0, _tableLength).CopyTo(larger);

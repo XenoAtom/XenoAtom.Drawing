@@ -324,14 +324,16 @@ internal sealed class IccTables
         var middle = GetStart(tag, 20);
         var points = GetStart(tag, 24);
         var inputs = GetStart(tag, 28);
-        if (IccReader.ReadCurves(tag[outputs..], 3) is not { } outputCurves)
+
+        // A matrix and the curves before it are both there or both not, and so are the points and the curves before them.
+        if (matrix == 0 != (middle == 0) || points == 0 != (inputs == 0) || IccReader.ReadCurves(tag[outputs..], 3) is not { } outputCurves)
         {
             return false;
         }
         _outputCurves = outputCurves;
         SetRange(1);
 
-        if (matrix != 0 && middle != 0)
+        if (matrix != 0)
         {
             var numbers = tag[matrix..];
             if (numbers.Length < 48 || IccReader.ReadCurves(tag[middle..], 3) is not { } middleCurves)
@@ -350,7 +352,7 @@ internal sealed class IccTables
             // Without a grid, there are as many channels as results.
             return ChannelCount == 3;
         }
-        if (inputs == 0 || tag.Length - points < 20 || tag[points + 16] is not (1 or 2) || IccReader.ReadCurves(tag[inputs..], ChannelCount) is not { } inputCurves)
+        if (tag.Length - points < 20 || tag[points + 16] is not (1 or 2) || IccReader.ReadCurves(tag[inputs..], ChannelCount) is not { } inputCurves)
         {
             return false;
         }

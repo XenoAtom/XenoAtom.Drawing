@@ -9,13 +9,10 @@ namespace Gallery;
 /// </remarks>
 internal static class FrameCheck
 {
-    // The renderer looks for old shapes every 120 frames, and uses two dictionaries in turns
-    private const int FramesOfRound = 240;
+    // The shapes of an animation change. The renderer looks for old ones every 120 frames, and uses two dictionaries in turns
+    private const int FramesOfAnimation = 240;
+    private const int FramesOfPage = 60;
     private const int MaxRounds = 12;
-
-    // Half of the size of a page: it needs the same pipelines, and nobody looks at the pixels, which Lavapipe draws with the processor
-    private const uint Width = 400;
-    private const uint Height = 250;
 
     /// <summary>Checks the frames of a window, with a surface that nothing shows.</summary>
     /// <returns>Whether each page has a round without an allocation.</returns>
@@ -32,9 +29,10 @@ internal static class FrameCheck
         using var presenter = new PagePresenter(device, SwapchainSource.CreateHeadless());
         return Run(pages, (page, seconds, isComplete) =>
         {
+            var (width, height) = GetSize(page);
             if (seconds == 0)
             {
-                presenter.Show(page, seconds, Width / 2, Height / 2); // The window gets another size
+                presenter.Show(page, seconds, width / 2, height / 2); // The window gets another size
             }
             if (isComplete)
             {
@@ -42,7 +40,7 @@ internal static class FrameCheck
             }
 
             // After a change of the window, the second try must show the page
-            return presenter.Show(page, seconds, Width, Height) == PageStatus.Shown || presenter.Show(page, seconds, Width, Height) == PageStatus.Shown;
+            return presenter.Show(page, seconds, width, height) == PageStatus.Shown || presenter.Show(page, seconds, width, height) == PageStatus.Shown;
         });
     }
 
@@ -52,9 +50,7 @@ internal static class FrameCheck
     {
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
-        using var color = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.B8_G8_R8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
-        using var depth = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R32_Float, TextureUsage.DepthStencil));
-        using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(depth, color));
+        var targets = new Dictionary<(uint Width, uint Height), Target>();
         using var renderer = new PageRenderer(device);
 
         // As with a window, the GPU still draws the frames before this one
@@ -64,10 +60,16 @@ internal static class FrameCheck
         {
             ref var submission = ref submissions[frame++ % submissions.Length];
             submission.Wait();
-            if (isComplete)
+            var size = GetSize(page);
+            if (!targets.TryGetValue(size, out var target))
+            {
+                targets.Add(size, target = new Target(device, size.Width, size.Height));
+            }
+            if (isComplete || seconds == 0) // The target can have an older page
             {
                 renderer.Invalidate();
             }
+            var framebuffer = target.Framebuffer;
             if (renderer.Update(page, seconds, framebuffer.Width, framebuffer.Height))
             {
                 submission = device.Submit(renderer.Render(framebuffer, age: 1)); // A texture always has the last frame
@@ -76,8 +78,16 @@ internal static class FrameCheck
             return true;
         });
         device.WaitForIdle();
+        foreach (var target in targets.Values)
+        {
+            target.Dispose();
+        }
         return result;
     }
+
+    // Nobody looks at the pixels, and Lavapipe draws them with the processor. So a page has a quarter of its size. The animations have half of it,
+    // because one of them has large blurs, which take another way than small ones
+    private static (uint Width, uint Height) GetSize(Page page) => page.IsAnimated ? (400u, 250u) : (200u, 125u);
 
     private static bool Run((string Name, Func<Page> Create)[] pages, Func<Page, double, bool, bool> show)
     {
@@ -86,11 +96,12 @@ internal static class FrameCheck
         {
             var page = create();
             var rounds = new List<long>();
+            var length = page.IsAnimated ? FramesOfAnimation : FramesOfPage;
             do
             {
-                var first = rounds.Count * FramesOfRound;
+                var first = rounds.Count * length;
                 var bytes = GC.GetAllocatedBytesForCurrentThread();
-                for (var i = 0; i < FramesOfRound; i++)
+                for (var i = 0; i < length; i++)
                 {
                     // An animation only draws what has changed. Another page would be drawn once, so all its frames are complete
                     if (!show(page, (first + i) / 60.0, !page.IsAnimated))
@@ -105,8 +116,24 @@ internal static class FrameCheck
 
             var isSteady = rounds[^1] == 0;
             result &= isSteady;
-            Console.WriteLine($"{name}: {string.Join(", ", rounds)} bytes in rounds of {FramesOfRound} frames{(isSteady ? "" : ". It does not stop")}");
+            Console.WriteLine($"{name}: {string.Join(", ", rounds)} bytes in rounds of {length} frames{(isSteady ? "" : ". It does not stop")}");
         }
         return result;
+    }
+
+    private sealed class Target(GraphicsDevice device, uint width, uint height) : IDisposable
+    {
+        private readonly Texture _color = device.CreateTexture(TextureDescription.Texture2D(width, height, 1, 1, PixelFormat.B8_G8_R8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
+        private readonly Texture _depth = device.CreateTexture(TextureDescription.Texture2D(width, height, 1, 1, PixelFormat.R32_Float, TextureUsage.DepthStencil));
+        private Framebuffer? _framebuffer;
+
+        public Framebuffer Framebuffer => _framebuffer ??= device.CreateFramebuffer(new FramebufferDescription(_depth, _color));
+
+        public void Dispose()
+        {
+            _framebuffer?.Dispose();
+            _depth.Dispose();
+            _color.Dispose();
+        }
     }
 }

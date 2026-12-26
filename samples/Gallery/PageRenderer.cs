@@ -34,7 +34,6 @@ internal sealed class PageRenderer(GraphicsDevice device) : IDisposable
         {
             Background = page.Background,
             Transform = Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateTranslation(Math.Round((width - Page.Width * scale) / 2), Math.Round((height - Page.Height * scale) / 2)),
-            SubpixelOrder = page.SubpixelOrder,
         };
         _size = new Size32((int)width, (int)height);
         _history.Update(_recorder, _options);

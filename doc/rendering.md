@@ -28,6 +28,7 @@ The size is the one of the target in pixels. A new bitmap is transparent where n
 | `TextWeightCorrection` | How much the [weight of text](#the-weight-of-text) is corrected, from 0 to 1 | 1 |
 | `IsPrecise` | Whether colors are mixed with [more than 8 bits](#many-transparent-layers) | `false` |
 | `Area` | [The part of the target](redraw.md) that is drawn | Everything |
+| `History` | The `RedrawHistory` whose contents [an `ImageSlot`](redraw.md#images-that-another-thread-replaces) shows | None: the ones of this moment |
 
 ## Colors
 
@@ -36,6 +37,8 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 ```csharp
 var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace.EncodedSrgb };
 ```
+
+![The colors between blue and yellow, red and green, pink and white in three ways, two wheels of hues, and soft lights mixed in both spaces](img/gallery/color-mixing.png)
 
 - An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#how-colors-are-mixed).
 - Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1. The primaries of a target are always those of sRGB. A later version can have an option for others.
@@ -81,6 +84,8 @@ The renderer does not know what is below a text, and assumes the opposite of its
 
 ## How exact it is
 
+![A banknote made of thousands of fine lines, and a lens that enlarges its tiny letters](img/gallery/fine-lines.png)
+
 - **An edge has 256 levels.** The coverage of a pixel is the area of the shape in it. On a curve, it can be wrong by up to about 0.1, because a curve becomes lines that are a tenth of a pixel away at most.
 - Where contours of a path overlap within one pixel, or the edge of a shape meets the edge of a clip, 16 samples decide. A clip that is a straight rectangle is exact.
 - **Two shapes that share an edge** have a thin line of the background between them. Draw one a little below the other, put both into one path, or into a [seamless layer](layers.md#shapes-that-share-an-edge).
@@ -106,7 +111,7 @@ if (!result.IsComplete)
 | Kind | Too many of these | What happens |
 | :--- | :--- | :--- |
 | `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
-| `Nesting` | Clips, layers or pictures in each other | What is in the innermost ones is missing |
+| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` that contains itself | What is in the innermost ones is missing |
 | `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |

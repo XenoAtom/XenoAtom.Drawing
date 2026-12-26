@@ -51,7 +51,10 @@ public enum RenderLimitKinds
     /// <summary>Too many shapes, glyphs, clips, colors of gradients, or edges of paths in a frame. The last ones are omitted.</summary>
     Shapes = 1,
 
-    /// <summary>Clips, layers or pictures that are too deep in each other. What is in the innermost ones is omitted.</summary>
+    /// <summary>
+    /// Clips, layers or pictures that are too deep in each other. What is in the innermost ones is omitted. An <see cref="ImageSlot"/> that contains itself is
+    /// omitted too.
+    /// </summary>
     Nesting = 2,
 
     /// <summary>Layers and blurs with too many pixels together. The last ones are omitted.</summary>

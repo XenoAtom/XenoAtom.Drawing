@@ -50,9 +50,10 @@ public sealed class LayerDrawingTests
             {
                 1 => limits with { Items = Math.Max(frame.Items.Count / divisor, most) },
                 2 => limits with { Edges = edgeCount / divisor },
-                3 => limits with { RowItems = (frame.RowItems.Count - 1) / divisor },
+                3 => limits with { RowItems = frame.RowItems.Count * 9 / 10 / divisor }, // The end of a layer gets its items also without room for them
                 _ => limits with { Entries = 2000 / divisor },
             };
+            Assert.IsTrue(limits.AreReached(_recorder.Content, Matrix3x2F64.Identity, s_size), $"{limits}");
             CollectionAssert.AreEqual(expected, Render(new BitmapRenderer(limits), options), $"{limits}");
         }
     }

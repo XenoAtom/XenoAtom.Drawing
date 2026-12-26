@@ -17,7 +17,10 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// <b>Frames that are not shown</b> are no problem: do not call <see cref="EndFrame()"/> for them, and their changes come again with the next one.
 /// </para>
-/// <para>One thread at a time can use a history. It keeps the picture of the last <c>Update</c> alive, or the objects that were in the recorder.</para>
+/// <para>
+/// One thread at a time can use a history. It keeps the picture of the last <c>Update</c> alive, or the recorder with the objects that were in it, and what
+/// each <see cref="ImageSlot"/> showed.
+/// </para>
 /// </remarks>
 /// <example>
 /// A frame of a window that changes little:
@@ -54,6 +57,7 @@ public sealed class RedrawHistory
     private readonly PictureComparer _comparer = new();
     private readonly PictureCopy _copy = new();
     private Picture? _picture;
+    private PictureRecorder? _recorder;
     private RenderOptions _options;
     private bool _hasContent;
 
@@ -85,8 +89,8 @@ public sealed class RedrawHistory
     /// them counts.
     /// </para>
     /// <para>
-    /// <b>Images.</b> Of a <see cref="WritableBitmap"/>, only the pixels that were written count. An image whose changes nobody knows, such as a texture
-    /// of the application, always counts as changed.
+    /// <b>Images.</b> Of a <see cref="WritableBitmap"/>, only the pixels that were written count. Of an <see cref="ImageSlot"/>, these are what its content
+    /// had and what it has now. An image whose changes nobody knows, such as a texture of the application, always counts as changed.
     /// </para>
     /// <para>
     /// Everything counts as changed in the first call, and when one of the options is another one, also the matrix. Only
@@ -102,7 +106,7 @@ public sealed class RedrawHistory
         ArgumentNullException.ThrowIfNull(picture);
         Compare(picture.Content, options);
         _copy.Clear();
-        _picture = picture;
+        (_picture, _recorder) = (picture, null);
     }
 
     /// <summary>Compares what is in a recorder with the content of the last call, and adds the pixels that can differ.</summary>
@@ -116,7 +120,7 @@ public sealed class RedrawHistory
         ArgumentNullException.ThrowIfNull(recorder);
         var content = recorder.Content;
         Compare(content, options);
-        _picture = null;
+        (_picture, _recorder) = (null, recorder);
         _copy.Set(content);
     }
 
@@ -216,6 +220,10 @@ public sealed class RedrawHistory
         }
     }
 
+    /// <summary>Gets what the slots of a picture showed in the last call of <c>Update</c>, or null if this had another one.</summary>
+    /// <param name="source">The picture or the recorder that is drawn.</param>
+    internal FrameSlots? GetSlots(object source) => source == _picture || source == _recorder ? _comparer.Slots : null;
+
     // Says that the next frame has all changes until now.
     private void TakeChanges(Size32 size)
     {
@@ -234,10 +242,16 @@ public sealed class RedrawHistory
         // If an exception ends the comparison, nobody knows what has changed.
         var laterChanges = _laterChanges;
         _laterChanges = PixelArea.Everything;
-        var changes = _hasContent && options.HasSameLook(_options)
-            ? _comparer.Compare(_picture is null ? _copy.Content : _picture.Content, content, options.Transform)
-            : PixelArea.Everything;
-        _laterChanges = laterChanges.Union(changes);
-        (_options, _hasContent) = (options, true);
+        (var last, _picture, _recorder) = (_picture, null, null); // Nor what the slots show
+        if (_hasContent && options.HasSameLook(_options))
+        {
+            _laterChanges = laterChanges.Union(_comparer.Compare(last is null ? _copy.Content : last.Content, content, options.Transform));
+        }
+        else
+        {
+            // Everything has changed. But the frame shows what the images have now, and the next one only draws again what changes after it.
+            _comparer.Read(content);
+        }
+        (_options, _hasContent) = (options with { History = null }, true);
     }
 }

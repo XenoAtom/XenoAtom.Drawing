@@ -38,7 +38,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | The kinds and bounds of glyphs, for each place on the axes. For a font whose forms or spaces depend on the size, also for each size | 2 KB, and 5 KB for each 128 glyphs that are near each other in the font | When no `Font`, no `GlyphRun` and no text in a builder needs them |
 | `Bitmap` | Smaller copies for `ImageFilter.LinearMipmap`, if a `BitmapRenderer` needs them | A third of its size | With the bitmap |
 | `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
-| `RedrawHistory` | The last picture, or a copy of the last recorder | The size of the largest copy | With the object |
+| `RedrawHistory` | The last picture, or a copy of the last recorder, and what each `ImageSlot` in it showed | The size of the largest copy | With the object |
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
 | The process | The colors of ICC profiles with tables, as images had them | 4 profiles, with 1 to 2 MB for most of them and 8 MB at most | The one that was not used for the longest time, when there is another |
 | Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |

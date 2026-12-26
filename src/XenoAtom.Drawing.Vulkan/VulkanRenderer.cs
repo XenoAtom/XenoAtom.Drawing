@@ -76,6 +76,8 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly AtlasStore? _atlas;
     private readonly Texture _noAtlas;
     private readonly ImageCache _images;
+    private readonly FrameSlots _slots = new(); // If no history has read the slots
+    private FrameSlots _frameSlots;
     private readonly ImageStore _imageStore;
     private readonly ImageArray _imageArray;
     private readonly Shader[] _shapeShaders;
@@ -121,6 +123,7 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
+        _frameSlots = _slots;
         _maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
         _maxEdges = (int)(_maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
         _minAtlasCapacity = minAtlasCapacity;
@@ -277,7 +280,7 @@ public sealed partial class VulkanRenderer : IDisposable
     public RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return Render(commands, framebuffer, picture.Content, options);
+        return Render(commands, framebuffer, picture.Content, options, options.GetSlots(picture));
     }
 
     /// <summary>Records the commands that draw what is in a recorder into a framebuffer.</summary>
@@ -301,7 +304,7 @@ public sealed partial class VulkanRenderer : IDisposable
     public RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        return Render(commands, framebuffer, recorder.Content, options);
+        return Render(commands, framebuffer, recorder.Content, options, options.GetSlots(recorder));
     }
 
     /// <summary>Frees the memory that the next frame can get again: tiles, images, layers and lists. The pipelines stay.</summary>
@@ -380,6 +383,21 @@ public sealed partial class VulkanRenderer : IDisposable
         _objects.Dispose();
     }
 
+    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    {
+        _frameSlots = slots ?? _slots;
+        try
+        {
+            return Render(commands, framebuffer, content, options);
+        }
+        finally
+        {
+            // The GPU has its own copies of the images.
+            _slots.Clear();
+            _frameSlots = _frame.Slots = _slots;
+        }
+    }
+
     private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(commands);
@@ -427,6 +445,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             _frame = CreateFrame();
         }
+        _frame.Slots = _frameSlots;
         _frame.BeginFrame(extent);
 
         // The working target always has a depth, because it makes a frame faster.

@@ -53,6 +53,51 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void OpaqueImageOnWholePixels_HasTheSameBytesAlone(BlendSpace blendSpace)
+    {
+        // Where such an image is alone in a cell, its bytes are copied. Below a shape, all pixels are converted, also below one that changes nothing.
+        BitmapFormat[] formats = [BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.Gray8Srgb, BitmapFormat.Rgb10Srgb, BitmapFormat.RgbaF16Linear];
+        var random = new RandomNumbers(5);
+        foreach (var format in formats)
+        {
+            // The fourth byte of an opaque image can be anything.
+            var image = CreateImage(3, new(170, 131), format, BitmapAlpha.Opaque);
+            for (var i = 0; i < 12; i++)
+            {
+                // Some parts of the image are drawn, so its other pixels are beside them and may not be read. The last ones are not on whole pixels.
+                int left = random.NextInt(60), top = random.NextInt(50), width = 60 + random.NextInt(50), height = 40 + random.NextInt(40);
+                var (x, y) = (random.NextInt(90) - 20 + (i >= 10 ? 0.25 : 0), random.NextInt(80) - 20);
+                var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 4) };
+                _recorder.Clear();
+                _recorder.DrawImage(image, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
+                _recorder.FillRoundedRect(new(new RectF64(150, 20, 190, 60), 12), new ImagePattern(image) { Transform = Matrix3x2F64.CreateTranslation(100, i), TileX = ImageTile.Repeat });
+                var picture = _recorder.Finish();
+                _recorder.Draw(picture);
+                _recorder.FillRect(new(-10, -10, 400, 400), Colors.Black.WithAlpha(1e-30f));
+                var pictureBelowAShape = _recorder.Finish();
+                foreach (var target in formats)
+                {
+                    var alpha = target.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque;
+                    var stride = s_size.Width * target.BytesPerPixel + 8 * (i % 2);
+                    var area = i % 4 == 3 ? new PixelArea(new Rect32(5, 9, 183, 121)) : PixelArea.Everything;
+                    byte[] actual = Render(picture), expected = Render(pictureBelowAShape);
+                    var first = actual.AsSpan().CommonPrefixLength(expected);
+                    Assert.AreEqual(expected.Length, first, $"{format} to {target}, image {i}: byte {first % stride} of row {first / stride}");
+
+                    byte[] Render(Picture picture)
+                    {
+                        var pixels = new byte[stride * s_size.Height];
+                        _renderer.Render(new BitmapSpan(pixels, s_size, stride, target, alpha), picture, new() { BlendSpace = blendSpace, Background = Colors.White, Area = area });
+                        return pixels;
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void OpaqueImage_HidesWhatIsBelow()
     {
         // The fourth byte of somebody else means nothing. All pixels are opaque then, also if some are mixed.

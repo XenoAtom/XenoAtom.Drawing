@@ -14,12 +14,14 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- scenes           all scenes, with our renderer and with Skia. Names of scenes can follow, and --images <folder>
 // dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
 // dotnet run -c Release -- scenes --redraw  a caret or a row that changes, and only this is drawn again. Names of scenes can follow
+// dotnet run -c Release -- scenes --scroll  long pages that scroll: all of a page is drawn again, or its pixels are kept and move. Names of scenes can follow
 // dotnet run -c Release -- scenes --glyphs  the first frame of the scenes with text, when the renderer has seen no glyph of their fonts.
 //                                           --images <folder> writes the pictures of the docs instead
 // dotnet run -c Release -- pictures         draws each scene once with each renderer, and compares the pictures with ours. Names of scenes can follow,
 //                                           --debug for the validation layer of Vulkan, and --images <folder>
-// dotnet run -c Release -- pixels <scene> ours|encoded|skia   the time to draw a scene into memory without a GPU, on one thread: ours in linear
-//                                           light, ours with the numbers of sRGB as Skia, and Skia. A folder for the picture can follow
+// dotnet run -c Release -- pixels <scene> ours|encoded|skia   the time to draw the frames of a scene into memory without a GPU: ours in linear light,
+//                                           ours with the numbers of sRGB as Skia, and Skia. The number of threads of ours can follow, and a
+//                                           folder for the picture
 // dotnet run -c Release -- edges            how far the edges of all renderers are from the exact ones, also without a GPU. --no-gpu leaves out the others
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia

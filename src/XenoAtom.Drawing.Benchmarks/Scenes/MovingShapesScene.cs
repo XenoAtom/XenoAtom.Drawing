@@ -14,6 +14,8 @@ internal sealed class MovingShapesScene : Scene
 
     public override string Name => "Moving shapes";
 
+    public override bool MovesByItself => true;
+
     public override void Load(SceneCanvas canvas)
     {
         var random = new RandomNumbers(13);
