@@ -63,6 +63,70 @@ public sealed class StrokeViewTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void EdgesInTheView_HaveTheSameEnds(bool hasCurves, bool hasDashes)
+    {
+        // A renderer rounds the ends of an edge before it cuts it into tiles. Only the same ends give the same pixels in every view.
+        var random = new RandomNumbers(36);
+        var (count, joins, caps) = (0, new HashSet<LineJoin>(), new HashSet<LineCap>());
+        for (var round = 0; round < 2000; round++)
+        {
+            var size = Math.ScaleB(1, 3 + random.NextInt(8));
+            var path = NextOpenPath(random, size, hasCurves);
+            var stroke = new Stroke(size * Math.ScaleB(0.1, -random.NextInt(8)))
+            {
+                Join = (LineJoin)random.NextInt(3),
+                Cap = (LineCap)random.NextInt(3),
+                MiterLimit = random.NextInt(3) == 0 ? random.Next(0, 20) : 4,
+            };
+            if (hasDashes)
+            {
+                stroke = stroke with { Dashes = [size * random.Next(0.02, 1.5), size * random.Next(0.02, 0.4), random.NextInt(3) * size * 0.1, size * 0.1], DashOffset = random.Next(-size, size) };
+            }
+            var matrix = random.NextInt(4) == 0 ? new(random.Next(-3, 3), random.Next(-3, 3), random.Next(-3, 3), random.Next(-3, 3), random.Next(-100, 100), 5) : Matrix3x2F64.Identity;
+            var all = new LineRecorder();
+            PathStroker.Stroke(path, stroke, matrix, Tolerance, ref all);
+            var edges = GetEdges(all);
+            if (edges.Length == 0)
+            {
+                continue;
+            }
+            var bounds = RectF64.FromPoints(edges.Select(edge => edge.From).ToArray());
+            for (var i = 0; i < 3; i++)
+            {
+                var (from, to) = edges[random.NextInt(edges.Length)];
+                var half = bounds.Size * Math.ScaleB(random.Next(0.2, 0.5), -random.NextInt(6));
+                var center = PointF64.Lerp(from, to, random.Next(0, 1));
+                var view = new RectF64(center - half, center + half);
+                var part = new LineRecorder();
+                PathStroker.Stroke(path, stroke, matrix, Tolerance, view, ref part);
+                var (expected, actual) = (GetSeen(edges, view), GetSeen(GetEdges(part), view));
+                var description = string.Create(CultureInfo.InvariantCulture, $"Round {round}: {path.ToSvgString()} {stroke.Width:R} {stroke.Join} {stroke.Cap}, view {view.Left:R} {view.Top:R} {view.Right:R} {view.Bottom:R}");
+                Assert.AreEqual(expected.Count, actual.Count, description);
+                foreach (var edge in expected)
+                {
+                    // The place of a dash is a sum along the path, and a view adds up other parts of it. So its last bits can differ.
+                    Assert.IsTrue(actual.Remove(edge) || (hasDashes && actual.RemoveAll(other => IsNear(other, edge)) == 1), $"{description}: {edge.From} to {edge.To}");
+                }
+                count += expected.Count;
+            }
+            joins.Add(stroke.Join);
+            caps.Add(stroke.Cap);
+        }
+        Assert.IsGreaterThan(10_000, count);
+        Assert.AreEqual((3, 3), (joins.Count, caps.Count));
+
+        static bool IsNear((PointF64 From, PointF64 To) edge, (PointF64 From, PointF64 To) other)
+            => PointF64.Distance(edge.From, other.From) < 1e-9 && PointF64.Distance(edge.To, other.To) < 1e-9;
+
+        static List<(PointF64 From, PointF64 To)> GetSeen((PointF64 From, PointF64 To)[] edges, RectF64 view)
+            => [.. edges.Where(edge => edge.From != edge.To && GetEdgesIn([edge], view) is [var seen] && seen.From != seen.To)];
+    }
+
+    [TestMethod]
     public void ALineThatGrazesTheView_SkipsDashesEvenWithALargeTolerance()
     {
         // Only a few dashes reach the corner of the enlarged view. The tolerance alone spans a hundred million.
@@ -319,6 +383,42 @@ public sealed class StrokeViewTests
         return builder.Build();
     }
 
+    // Lines that turn at any angle or nearly go on, and curves whose bends are wider than the stroke. A closed path can have a single curve.
+    private static GeometryPath NextOpenPath(RandomNumbers random, double size, bool hasCurves)
+    {
+        PointF64 Next() => new(random.Next(0, size), random.Next(0, size));
+        var builder = new PathBuilder();
+        var last = Next();
+        builder.MoveTo(last);
+        var isNearlyStraight = random.NextInt(3) == 0;
+        var direction = random.Next(0, 6);
+        for (var i = random.NextInt(9); i >= 0; i--)
+        {
+            var end = Next();
+            if (isNearlyStraight)
+            {
+                direction += random.Next(-1, 1) * Math.ScaleB(0.1, -random.NextInt(12));
+                end = last + new SizeF64(Math.Cos(direction), Math.Sin(direction)) * random.Next(0, size / 3);
+            }
+            if (hasCurves && random.NextInt(3) != 0)
+            {
+                var way = end - last;
+                var across = new SizeF64(-way.Height, way.Width) * random.Next(-0.3, 0.3);
+                builder.CubicTo(last + way * 0.3 + across, last + way * 0.7 + across, end);
+            }
+            else
+            {
+                builder.LineTo(end);
+            }
+            last = end;
+        }
+        if (random.NextInt(2) == 0)
+        {
+            builder.Close();
+        }
+        return builder.Build();
+    }
+
     // Views of all sizes around points of the outline.
     private static void CheckViews(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RandomNumbers random, int count, string name)
     {
@@ -348,10 +448,9 @@ public sealed class StrokeViewTests
         var description = string.Create(CultureInfo.InvariantCulture, $"{name}, view {view.Left:R} {view.Top:R} {view.Right:R} {view.Bottom:R}, tolerance {tolerance}");
         (PointF64 From, PointF64 To)[] expected = GetEdges(all), actual = GetEdges(part);
 
-        // An edge can start at another point of the same line, if this is outside of the view: at a miter that is not there, for example. In a
-        // bend that is tighter than the stroke, the edges inside of it can skip other points that are very near.
+        // The place of a dash is a sum along the path, and the view decides where it begins. All other edges are exactly the same.
         var size = expected.Max(edge => Math.Max(Math.Abs(edge.From.X), Math.Abs(edge.From.Y)));
-        var error = Math.Max(size * 1e-13, tolerance / 32);
+        var error = stroke.Dashes.IsEmpty ? 0 : size * 1e-12;
         expected = GetEdgesIn(expected, view);
         actual = GetEdgesIn(actual, view);
         AssertNear(expected, actual, error, $"{description}: an edge is missing");

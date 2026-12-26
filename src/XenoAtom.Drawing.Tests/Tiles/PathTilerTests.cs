@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Tiles;
@@ -278,6 +279,110 @@ public sealed class PathTilerTests
         }
 
         PointF64 Next() => new(random.Next(-400, 560), random.Next(-400, 560));
+    }
+
+    [TestMethod]
+    public void LinesInTheView_HaveTheSameEdgesAsLinesThatCanBeCut()
+    {
+        // A line in the view starts where the last one ended. Another one has numbers of its own, so that a part of it is like all of it. For a line
+        // that is not cut, both ways must give the same edges, or the pixels of a frame depend on its view.
+        const int columns = 10, rows = 8;
+        var random = new RandomNumbers(22);
+        var builder = new TileBuilder();
+        TileList expected = new(), actual = new();
+        var edgeCount = 0;
+        for (var i = 0; i < 5000; i++)
+        {
+            var points = new PointF64[3 + random.NextInt(8)];
+            var last = new PointF64(random.Next(0, columns), random.Next(0, rows)) * TileBuilder.TileUnits;
+            foreach (ref var point in points.AsSpan())
+            {
+                // Lines of all lengths and directions, also along the borders of the tiles and through their corners.
+                double x = random.Next(0, columns) * TileBuilder.TileUnits, y = random.Next(0, rows) * TileBuilder.TileUnits;
+                var tiles = (random.NextInt(5) - 2) * TileBuilder.TileUnits;
+                last = random.NextInt(8) switch
+                {
+                    0 => new(x, last.Y),
+                    1 => new(last.X, y),
+                    2 => last + new SizeF64(random.Next(-3, 3), random.Next(-3, 3)),
+                    3 => last + new SizeF64(tiles, random.NextInt(2) == 0 ? tiles : -tiles),
+                    4 => new(random.NextInt(columns) * TileBuilder.TileUnits, random.NextInt(rows) * TileBuilder.TileUnits),
+                    _ => new(x, y),
+                };
+                point = last = new(Math.Clamp(last.X, 0, columns * TileBuilder.TileUnits - 1), Math.Clamp(last.Y, 0, rows * TileBuilder.TileUnits - 1));
+            }
+
+            expected.Clear();
+            builder.Begin(columns, rows, false);
+            builder.BeginContour(points[0]);
+            builder.AddLines(points.AsSpan(1));
+            builder.EndContour();
+            Assert.IsTrue(builder.End(FillRule.NonZero, false, expected));
+
+            actual.Clear();
+            builder.Begin(columns, rows, true);
+            builder.BeginContour(points[0]);
+            for (var j = 0; j < points.Length; j++)
+            {
+                AddClippedLine(builder, points[j], points[(j + 1) % points.Length]);
+            }
+            builder.EndContour();
+            Assert.IsTrue(builder.End(FillRule.NonZero, false, actual));
+
+            var name = $"Polygon {i}: {string.Join(' ', points)}";
+            CollectionAssert.AreEqual(Array.ConvertAll(expected.Edges.AsSpan().ToArray(), GetValues), Array.ConvertAll(actual.Edges.AsSpan().ToArray(), GetValues), name);
+            CollectionAssert.AreEqual(Array.ConvertAll(expected.Tiles.AsSpan().ToArray(), GetTile), Array.ConvertAll(actual.Tiles.AsSpan().ToArray(), GetTile), name);
+            CollectionAssert.AreEqual(Array.ConvertAll(expected.Spans.AsSpan().ToArray(), GetSpan), Array.ConvertAll(actual.Spans.AsSpan().ToArray(), GetSpan), name);
+            edgeCount += expected.Edges.Count;
+        }
+        Assert.IsGreaterThan(100_000, edgeCount);
+
+        static (int, int, int, int) GetValues(TileEdge edge) => (edge.X0, edge.Y0, edge.X1, edge.Y1);
+        static (int, int, int, TileFlags, int, int, int) GetTile(PathTile tile) => (tile.Column, tile.Row, tile.Winding, tile.Flags, tile.FirstEdge, tile.EdgeCount, tile.Box.Value);
+        static (int, int, int) GetSpan(TileSpan span) => (span.Column, span.Row, span.Width);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "AddClippedLine")]
+        static extern void AddClippedLine(TileBuilder builder, PointF64 from, PointF64 to);
+    }
+
+    [TestMethod]
+    [DataRow(1e6)]
+    [DataRow(1e9)]
+    [DataRow(1e12)]
+    [DataRow(1e30)]
+    public void LinesToHugePlaces_AreExact(double distance)
+    {
+        // The reference has ends on the same lines, but nearer ones. Many lines are almost horizontal or vertical.
+        const double near = 1e4;
+        var random = new RandomNumbers(21);
+        var view = new Rect32(-13, 7, 60, 70);
+        for (var i = 0; i < 400; i++)
+        {
+            // One corner in the view, and two that are far away.
+            var corner = new PointF64(random.Next(view.Left, view.Right), random.Next(view.Top, view.Bottom));
+            var angle = random.NextInt(4) * Math.PI / 2 + random.Next(-1, 1) * (i % 3) switch { 0 => 1e-8, 1 => 0.02, _ => 1 };
+            var (first, second) = (Math.SinCos(angle), Math.SinCos(angle + random.Next(0.1, 2)));
+            Compare([At(first, distance), At(second, distance), corner], [At(first, near), At(second, near), corner]);
+
+            // A band that goes through the whole view.
+            var (left, right, width) = (random.Next(-20, 80), random.Next(-20, 80), random.Next(0.5, 30));
+            var middle = (left + right) * 0.5;
+            var change = (right - left) * 0.5 * (near / distance);
+            PointF64[] far = [new(-distance, left), new(distance, right), new(distance, right + width), new(-distance, left + width)];
+            PointF64[] reference = [new(-near, middle - change), new(near, middle + change), new(near, middle + change + width), new(-near, middle - change + width)];
+            Compare(far, reference);
+            Compare(Array.ConvertAll(far, Turn), Array.ConvertAll(reference, Turn));
+
+            PointF64 At((double Sin, double Cos) direction, double length) => new(corner.X + direction.Cos * length, corner.Y + direction.Sin * length);
+
+            static PointF64 Turn(PointF64 point) => new(point.Y, point.X);
+
+            void Compare(PointF64[] points, PointF64[] nearPoints)
+            {
+                var expected = DrawReference(new PathBuilder().AddPolygon(nearPoints).Build(), FillRule.NonZero, Matrix3x2F64.Identity, view);
+                Check(Draw(new PathBuilder().AddPolygon(points).Build(), FillRule.NonZero, Matrix3x2F64.Identity, view), expected, $"Path {i}: {string.Join(' ', points)}", AreaError);
+            }
+        }
     }
 
     [TestMethod]

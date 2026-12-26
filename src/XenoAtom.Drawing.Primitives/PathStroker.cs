@@ -25,8 +25,9 @@ namespace XenoAtom.Drawing;
 /// its direction can be a rounding error.
 /// </para>
 /// <para>
-/// With a view, only what somebody can see is made, which is much faster for a drawing that is larger than its window. In the view, the edges
-/// are the same as without one, except for rounding errors, and so are all windings. Outside of it, the outline is closed in any way.
+/// With a view, only what somebody can see is made, which is much faster for a drawing that is larger than its window. An edge that reaches
+/// into the view has the same two ends as without one, so a stroke that is drawn in parts has the same pixels as the whole one. Outside of
+/// the view, the outline is closed in any way.
 /// </para>
 /// <para>
 /// Some limits keep the time and the memory small. A curve has enough lines for the tolerance up to a size, or a width, of about a hundred

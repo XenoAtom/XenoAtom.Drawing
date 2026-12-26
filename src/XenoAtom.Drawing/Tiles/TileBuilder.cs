@@ -58,6 +58,9 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     // Added to a double, it leaves the nearest integer in the lowest bits, on every machine and also for two numbers at once.
     private const double Rounder = 6755399441055744.0;
 
+    // Up to here, a double knows a place to 1/256 of a unit.
+    private const double MaxExactPlace = 1L << 44;
+
     // The parts of the outline that are in one tile without leaving it.
     private UnsafeList<TileRun> _runs = new(64);
     private UnsafeList<ulong> _edges = new(256);
@@ -209,17 +212,25 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         }
     }
 
-    // Goes to a point in another tile.
+    // Goes to a point in another tile, on a line that begins at the last point. Nearly all lines do.
     private void Walk(int endX, int endY)
     {
         (endX, endY) = ClampToGrid(endX, endY);
+        var (x, y) = LastPoint;
+        double deltaX = (double)endX - x, deltaY = (double)endY - y;
+        Walk(endX, endY, x, y, deltaX / deltaY, deltaY / deltaX, GetDirection(endX < x ? -1 : 0, endY < y ? -1 : 0));
+    }
+
+    // Goes to a point on a line, which can have begun before the last point. The start of the line and its slopes alone decide where it crosses a border,
+    // so a part of it has the same edges as all of it. A slope is only used if the line crosses such a border. It is inlined, because the numbers of
+    // a line that begins at the last point need no way through a call then.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Walk(int endX, int endY, double startX, double startY, double slopeX, double slopeY, uint direction)
+    {
         int column = _column, row = _row;
         int lastColumn = endX >> TileShift, lastRow = endY >> TileShift;
-        int x = (column << TileShift) + (int)(_last & 0xFFFF), y = (row << TileShift) + (int)(_last >> 16);
-        double startX = x, startY = y, deltaX = (double)endX - x, deltaY = (double)endY - y;
-        double slopeX = deltaX / deltaY, slopeY = deltaY / deltaX; // Only used when the line crosses such a border
+        var (x, y) = LastPoint;
         int stepX = lastColumn < column ? -1 : 1, stepY = lastRow < row ? -1 : 1;
-        var direction = GetDirection(endX < x ? -1 : 0, endY < y ? -1 : 0);
 
         while (true)
         {
@@ -293,47 +304,66 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     // rows count for the whole row. What is above, below or at the right does not matter.
     private void AddClippedLine(PointF64 from, PointF64 to)
     {
+        // Every line goes from one rounded point to another one, and its start decides where it crosses the borders of its tiles. So the view changes nothing
+        // in them. But a place that is too far has no fractions of a unit. Then the other end decides, or the part that is seen, if both are too far.
+        (from, to) = (new(Math.Round(from.X), Math.Round(from.Y)), new(Math.Round(to.X), Math.Round(to.Y)));
         double right = _right, bottom = _bottom;
-        if (Math.Max(from.Y, to.Y) < 0 || Math.Min(from.Y, to.Y) >= bottom || Math.Min(from.X, to.X) >= right || from == to)
+        if (Math.Max(from.Y, to.Y) < 0 || Math.Min(from.Y, to.Y) >= bottom || Math.Min(from.X, to.X) >= right)
         {
+            return;
+        }
+        if (IsOverLimit)
+        {
+            _isTooLarge = true;
             return;
         }
 
         // Halves, because the distance between two finite numbers can be infinite.
         double halfX = to.X * 0.5 - from.X * 0.5, halfY = to.Y * 0.5 - from.Y * 0.5;
+        double slopeX = halfX / halfY, slopeY = halfY / halfX;
+        var isStartFar = IsFar(from);
+        var origin = isStartFar && !IsFar(to) ? to : from;
+        var isOriginFar = isStartFar && origin == from;
+        var direction = GetDirection(halfX < 0 ? -1 : 0, halfY < 0 ? -1 : 0);
         bool isFromAbove = from.Y < 0, isToAbove = to.Y < 0;
         var start = isFromAbove ? AtHeight(0) : from.Y > bottom ? AtHeight(bottom) : from;
         var end = isToAbove ? AtHeight(0) : to.Y > bottom ? AtHeight(bottom) : to;
 
-        // In the middle of the column before the view.
-        const double outside = -TileUnits * 0.5;
         bool isStartAtLeft = start.X < 0, isEndAtLeft = end.X < 0;
         if (isStartAtLeft && isEndAtLeft)
         {
-            AddPart(new(outside, start.Y), new(outside, end.Y), isFromAbove, isToAbove);
+            AddPartAtLeft(start.Y, end.Y, isFromAbove, isToAbove);
         }
         else if (isStartAtLeft)
         {
             var crossing = AtColumn(0);
-            AddPart(new(outside, start.Y), new(outside, crossing.Y), isFromAbove, false);
-            AddPart(new(outside, crossing.Y), crossing, false, false);
+            AddPartAtLeft(start.Y, crossing.Y, isFromAbove, false);
+
+            // Into the first column, as a walk does it
+            var y = _last >> 16;
+            CloseRun();
+            OpenRun(0, _row, y << 16);
+            EnterFromLeft(y);
             AddPartBeforeRight(crossing, end, false, isToAbove);
         }
         else if (isEndAtLeft)
         {
             var crossing = AtColumn(0);
             AddPartBeforeRight(start, crossing, isFromAbove, false);
-            AddPart(crossing, new(outside, crossing.Y), false, false);
-            AddPart(new(outside, crossing.Y), new(outside, end.Y), false, isToAbove);
+            LeaveToLeft(_last >> 16);
+            CloseRun();
+            AddPartAtLeft(crossing.Y, end.Y, false, isToAbove);
         }
         else
         {
             AddPartBeforeRight(start, end, isFromAbove, isToAbove);
         }
 
-        PointF64 AtHeight(double y) => new(ClampBetween(from.X + (y - from.Y) * 0.5 / halfY * halfX * 2, from.X, to.X), y);
+        PointF64 AtHeight(double y) => new(ClampBetween(origin.X + (y - origin.Y) * slopeX, from.X, to.X), y);
 
-        PointF64 AtColumn(double x) => new(x, ClampBetween(from.Y + (x - from.X) * 0.5 / halfX * halfY * 2, start.Y, end.Y));
+        PointF64 AtColumn(double x) => new(x, ClampBetween(origin.Y + (x - origin.X) * slopeY, start.Y, end.Y));
+
+        static bool IsFar(PointF64 point) => Math.Max(Math.Abs(point.X), Math.Abs(point.Y)) > MaxExactPlace;
 
         void AddPartBeforeRight(PointF64 start, PointF64 end, bool isFromAbove, bool isToAbove)
         {
@@ -349,28 +379,51 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
             {
                 (end, isToAbove) = (AtColumn(right), false);
             }
-            AddPart(start, end, isFromAbove, isToAbove);
+            BeginPart(start, isFromAbove);
+            var (x, y) = Round(in end);
+            if (isOriginFar)
+            {
+                Walk(x, y);
+            }
+            else
+            {
+                (x, y) = ClampToGrid(x, y);
+                Walk(x, y, origin.X, origin.Y, slopeX, slopeY, direction);
+            }
+            EndPart(isToAbove);
         }
+    }
 
-        void AddPart(PointF64 start, PointF64 end, bool isFromAbove, bool isToAbove)
+    // In the middle of the column before the view.
+    private void AddPartAtLeft(double startY, double endY, bool isFromAbove, bool isToAbove)
+    {
+        const int outside = -TileUnits / 2;
+        BeginPart(new(outside, startY), isFromAbove);
+        Walk(outside, RoundToInt(endY));
+        EndPart(isToAbove);
+    }
+
+    private void BeginPart(PointF64 start, bool isFromAbove)
+    {
+        // It continues what is open, if that ended at the same point.
+        if (_isRunOpen && !isFromAbove && Round(in start) == LastPoint)
         {
-            // It continues what is open, if that ended at the same point.
-            var (x, y) = Round(in start);
-            if (!_isRunOpen || isFromAbove || x != (_column << TileShift) + (int)(_last & 0xFFFF) || y != (_row << TileShift) + (int)(_last >> 16))
-            {
-                if (_isRunOpen)
-                {
-                    CloseRun();
-                }
-                OpenRun(start);
-                _run.Delta = isFromAbove ? 1 : 0;
-            }
-            AddLinesInView([end]);
-            if (isToAbove)
-            {
-                _run.Delta--;
-                CloseRun();
-            }
+            return;
+        }
+        if (_isRunOpen)
+        {
+            CloseRun();
+        }
+        OpenRun(start);
+        _run.Delta = isFromAbove ? 1 : 0;
+    }
+
+    private void EndPart(bool isToAbove)
+    {
+        if (isToAbove)
+        {
+            _run.Delta--;
+            CloseRun();
         }
     }
 
@@ -593,6 +646,12 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
             }
         }
         result.Spans.Add(new(column, row, width));
+    }
+
+    private (int X, int Y) LastPoint
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ((_column << TileShift) + (int)(_last & 0xFFFF), (_row << TileShift) + (int)(_last >> 16));
     }
 
     private bool IsOverLimit
