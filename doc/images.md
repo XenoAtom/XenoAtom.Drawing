@@ -25,6 +25,12 @@ recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source
 // Turned, and then also half transparent
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), Matrix3x2F64.CreateRotation(0.1));
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5 }, Matrix3x2F64.CreateRotation(0.1));
+
+// With round corners
+using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 320, 240), 12)))
+{
+    recorder.DrawImage(photo, new RectF64(0, 0, 320, 240));
+}
 ```
 
 The image is stretched to the destination, so give both the same proportions.
@@ -194,5 +200,9 @@ using (var reader = plot.LockRead())
 {
     Rect32 changed = reader.GetChangesSince(revision); // the whole bitmap for 0 or a revision that is too old
     revision = reader.Revision;
+    for (var y = changed.Top; y < changed.Bottom; y++)
+    {
+        ReadOnlySpan<byte> row = reader.GetRow(y); // all pixels of the row, also the ones beside the area
+    }
 }
 ```
