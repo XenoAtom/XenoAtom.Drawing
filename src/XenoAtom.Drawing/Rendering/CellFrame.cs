@@ -453,7 +453,7 @@ internal sealed partial class CellFrame
                 continue;
             }
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (command.Kind <= PictureCommandKind.Path || command.IsImage)
+            if (command.Kind <= PictureCommandKind.PathCopy || command.IsImage)
             {
                 // An image is a rectangle with a paint.
                 if ((command is { Kind: PictureCommandKind.Rect, Stroke: 0 } || command.IsImage) && transform.IsAxisAligned)
@@ -501,7 +501,7 @@ internal sealed partial class CellFrame
     [SkipLocalsInit]
     private void AddShapeOrPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (command.Kind == PictureCommandKind.Path)
+        if (command.Kind.IsPath())
         {
             AddPath(content, command, transform, clip);
             return;
@@ -534,7 +534,7 @@ internal sealed partial class CellFrame
 
     private void AddPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        var path = (GeometryPath)content.Objects[command.Shape];
+        var path = content.GetPath(command.Kind, command.Shape);
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
         if (stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
         {
@@ -646,7 +646,7 @@ internal sealed partial class CellFrame
         {
             Color = command.HasSource ? new(0, 0, 0, command.Opacity) : GetValues(command.Color),
             Paint = paint + 1,
-            FillRule = command is { Kind: PictureCommandKind.Path, Stroke: 0 } ? command.FillRule : FillRule.NonZero,
+            FillRule = command.Kind.IsPath() && command.Stroke == 0 ? command.FillRule : FillRule.NonZero,
             IsOpaque = content.IsOpaque(command),
         };
     }

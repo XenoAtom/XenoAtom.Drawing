@@ -46,6 +46,10 @@ public sealed class Picture
         _strokes = content.Strokes.ToArray();
         _objects = content.Objects.ToArray();
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
+        if (content.Paths is { Count: > 0 } paths)
+        {
+            AddPaths(ref _objects, paths);
+        }
         if (content.Layers?.Runs is { Count: > 0 } runs)
         {
             AddRuns(ref _objects, runs);
@@ -57,6 +61,40 @@ public sealed class Picture
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
+    }
+
+    // Makes an object of each path that the recorder has copied, so that a renderer finds its tiles in the next frame.
+    private void AddPaths(ref object[] objects, PicturePaths paths)
+    {
+        var count = objects.Length;
+        Array.Resize(ref objects, count + paths.Count);
+        for (var i = 0; i < paths.Count; i++)
+        {
+            objects[count + i] = new GeometryPath(paths.GetVerbs(i).ToArray(), paths.GetPoints(i).ToArray());
+        }
+        SetPaths(_commands, _clips);
+        if (_layers is not null)
+        {
+            SetPaths(_layers.Commands.AsSpan(), _layers.Clips.AsSpan());
+        }
+
+        void SetPaths(Span<PictureCommand> commands, Span<PictureClip> clips)
+        {
+            foreach (ref var command in commands)
+            {
+                if (command.Kind == PictureCommandKind.PathCopy)
+                {
+                    command = command.WithObject(count + command.Shape);
+                }
+            }
+            foreach (ref var clip in clips)
+            {
+                if (clip.ShapeKind == PictureCommandKind.PathCopy)
+                {
+                    clip = clip.WithPath(count + clip.Shape);
+                }
+            }
+        }
     }
 
     // Makes an object of the glyphs that the recorder has copied, so that a renderer finds their images in the next frame.
@@ -78,7 +116,7 @@ public sealed class Picture
             {
                 if (command.Kind == PictureCommandKind.GlyphsCopy)
                 {
-                    command = command.WithRun(count + command.Shape);
+                    command = command.WithObject(count + command.Shape);
                 }
             }
         }

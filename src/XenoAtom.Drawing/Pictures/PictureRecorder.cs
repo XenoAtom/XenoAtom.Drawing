@@ -560,6 +560,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _clips.Clear();
         _strokes.Clear();
         _objects.Clear();
+        CopiedPaths.RemoveFrom(0);
         CopiedRuns.RemoveFrom(0);
         _bounds = default;
         _glyphBounds = default;

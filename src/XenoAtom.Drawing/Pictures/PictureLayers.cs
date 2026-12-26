@@ -79,9 +79,12 @@ internal sealed class PictureLayers
     public UnsafeList<PictureClip> Clips = new();
 
     /// <summary>
-    /// The glyphs that a recorder has copied, or null in a finished picture, where they are objects. They are here and not in the content, because each picture
+    /// The paths that a recorder has copied, or null in a finished picture, where they are objects. They are here and not in the content, because each picture
     /// in another one pays for what is there.
     /// </summary>
+    public PicturePaths? Paths { get; init; }
+
+    /// <summary>The same for the glyphs that a recorder has copied.</summary>
     public PictureRuns? Runs { get; init; }
 
     /// <summary>Adds a layer.</summary>
@@ -106,12 +109,16 @@ internal sealed class PictureLayers
         }
     }
 
-    /// <summary>Adds all layers and all copied glyphs of another picture. There must be none yet.</summary>
+    /// <summary>Adds all layers, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
     public void Append(PictureLayers other)
     {
         Append(ref Layers, other.Layers.AsSpan());
         Append(ref Commands, other.Commands.AsSpan());
         Append(ref Clips, other.Clips.AsSpan());
+        if (other.Paths is { } paths)
+        {
+            Paths!.Append(paths);
+        }
         if (other.Runs is { } runs)
         {
             Runs!.Append(runs);

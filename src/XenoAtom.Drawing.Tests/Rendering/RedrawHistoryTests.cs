@@ -508,6 +508,8 @@ public sealed class RedrawHistoryTests
             recorder.StrokeEllipse(new(10, 10, 60, 50), new Stroke(3) { Dashes = [1, 2] }, Colors.Teal);
             recorder.StrokeLine(new(0, 0), new(100, 50), new Stroke(2), Colors.Gold);
             recorder.Fill(path, FillRule.EvenOdd, pattern);
+            recorder.Fill(new PathBuilder().AddPath(path), Colors.Gold, Move(50, 50));
+            using (recorder.Clip(new PathBuilder().AddPath(s_star)))
             using (recorder.Clip(path, Move(4, 4)))
             using (recorder.ClipOut(new RectF64(10, 10, 20, 20)))
             {
@@ -588,6 +590,77 @@ public sealed class RedrawHistoryTests
             recorder.DrawGlyphs(new GlyphSpan(font, 20, many, places), Colors.Red);
             recorder.DrawGlyphs(new GlyphSpan(font, 20, many, places), Colors.Red, Move(500, 0));
             return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void PathsWithTheSamePoints_AreTheSame()
+    {
+        // As a canvas does it, which makes its paths again for each frame. It does not matter which of them are copies, and which are new objects.
+        var recorder = new PictureRecorder();
+        foreach (var isStroke in (bool[])[false, true])
+        {
+            for (var kinds = 0; kinds < 4; kinds++)
+            {
+                Assert.IsTrue(GetArea(200, kinds, isStroke, -1).IsEmpty);
+
+                // One point that moves, also if it is in the middle and the bounds stay the same
+                foreach (var point in (int[])[0, 100, 150, 199])
+                {
+                    var area = GetArea(200, kinds, isStroke, point);
+                    Assert.AreEqual(1, area.Count, $"{kinds}, {point}: {area}");
+                    Assert.IsTrue(area[0].Contains(new Rect32(100, 100, 299, 150)) && new Rect32(90, 90, 310, 160).Contains(area[0]), $"{kinds}, {point}: {area}");
+                }
+            }
+        }
+
+        // There is a limit, so that a comparison never takes long. The paths beyond it count as changed.
+        Assert.IsTrue(GetArea(1 << 19, 0, false, -1).IsEmpty);
+        Assert.IsFalse(GetArea((1 << 20) + 1, 0, false, -1).IsEmpty);
+
+        // The first bit of the kinds is for the first frame, and the second one for the second frame: a copy, or an object.
+        PixelArea GetArea(int count, int kinds, bool isStroke, int movedPoint)
+        {
+            var history = new RedrawHistory();
+            Update(CreateZigzag(count, -1), (kinds & 1) != 0);
+            history.GetArea(s_size, 0);
+            history.EndFrame();
+            Update(CreateZigzag(count, movedPoint), (kinds & 2) != 0);
+            return history.GetArea(s_size, 1);
+
+            void Update(PathBuilder path, bool isObject)
+            {
+                recorder.Clear();
+                recorder.FillRect(new(0, 0, 400, 400), Colors.White);
+                switch (isStroke, isObject)
+                {
+                    case (false, false):
+                        recorder.Fill(path, Colors.Red);
+                        break;
+                    case (false, true):
+                        recorder.Fill(path.Build(), Colors.Red);
+                        break;
+                    case (true, false):
+                        recorder.Stroke(path, new Stroke(1) { Join = LineJoin.Bevel }, Colors.Red);
+                        break;
+                    default:
+                        recorder.Stroke(path.Build(), new Stroke(1) { Join = LineJoin.Bevel }, Colors.Red);
+                        break;
+                }
+                history.Update(recorder, default);
+            }
+        }
+
+        // From 100 to 299, and between 100 and 150
+        static PathBuilder CreateZigzag(int count, int movedPoint)
+        {
+            var path = new PathBuilder();
+            for (var i = 0; i < count; i++)
+            {
+                var point = new PointF64(100 + i % 200, i == movedPoint ? 125 : i % 2 == 0 ? 100 : 150);
+                _ = i == 0 ? path.MoveTo(point) : path.LineTo(point);
+            }
+            return path;
         }
     }
 

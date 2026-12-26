@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// It finds commands that are the same in both and have the same order. What a renderer draws for one of them only depends on the command and on the
 /// pixels below it. So a pixel can only change where one of the others is, before or after, or where a blur can bring its colors. This gives too many
-/// pixels in some cases, such as for a new path with the same points, but never too few.
+/// pixels in some cases, such as for a new object with the same glyphs, but never too few.
 /// </remarks>
 internal sealed class PictureComparer : ILiveImageVisitor
 {
@@ -22,8 +22,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // A picture can draw two copies of another, down to 64 levels.
     private const int MaxVisits = 1 << 20;
 
-    // How many glyphs are compared, if they are not the same object. These are 20 MB on each side, which takes about a millisecond. The ones after them count
-    // as changes.
+    // How many points of paths and glyphs are compared, if they are not the same object. These are 16 to 20 MB on each side, which takes about a millisecond. The
+    // ones after them count as changes.
     private const int MaxPoints = 1 << 20;
 
     // Layers have no limit of their own. A thread can have too little stack for so many levels, so each one asks for it, too.
@@ -422,7 +422,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         return new(reach.Width, reach.Height);
     }
 
-    private static bool HasSamePlace(ref Pair pair, in PictureCommand before, in PictureCommand after)
+    private bool HasSamePlace(ref Pair pair, in PictureCommand before, in PictureCommand after)
         => before.HasSameValues(after) && HasSameTransform(pair, before.Transform, after.Transform) && HasSameClip(ref pair, before.Clip, after.Clip);
 
     private static bool HasSameTransform(in Pair pair, int before, int after)
@@ -432,7 +432,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
     {
         ref readonly var before = ref pair.Before.Commands[first];
         ref readonly var after = ref pair.After.Commands[second];
-        if (!HasSamePlace(ref pair, before, after) || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after) : HasSameShape(pair, before.Kind, before.Shape, after.Shape)))
+        if (!HasSamePlace(ref pair, before, after)
+            || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after) : HasSameShape(pair, before.Kind, before.Shape, after.Kind, after.Shape)))
         {
             return false;
         }
@@ -446,8 +447,16 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private bool HasSameGlyphs(in Pair pair, in PictureCommand before, in PictureCommand after)
         => pair.Before.GetRun(before).HasSameContent(pair.After.GetRun(after), ref _pointsLeft);
 
-    private static bool HasSameShape(in Pair pair, PictureCommandKind kind, int before, int after)
+    private bool HasSameShape(in Pair pair, PictureCommandKind kind, int before, PictureCommandKind kindAfter, int after)
     {
+        if (kind.IsPath() && kindAfter.IsPath())
+        {
+            return pair.Before.GetPath(kind, before).HasSameContent(pair.After.GetPath(kindAfter, after), ref _pointsLeft);
+        }
+        if (kind != kindAfter)
+        {
+            return false;
+        }
         switch (kind)
         {
             case PictureCommandKind.Rect or PictureCommandKind.Ellipse or PictureCommandKind.Line:
@@ -464,7 +473,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return HasSameNumbers(pair, 17);
             case PictureCommandKind.Backdrop:
                 return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
-            case PictureCommandKind.Path or PictureCommandKind.Picture:
+            case PictureCommandKind.Picture:
                 return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);
             case PictureCommandKind.Layer:
                 // What is in it is compared later. These numbers only tell it from its neighbors.
@@ -492,7 +501,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         => before.Matrix == 0 || after.Matrix == 0 ? before.Matrix == after.Matrix : pair.Before.GetColorMatrix(before) == pair.After.GetColorMatrix(after);
 
     // Commands that follow each other often have the same clip.
-    private static bool HasSameClip(ref Pair pair, int before, int after)
+    private bool HasSameClip(ref Pair pair, int before, int after)
     {
         if (before == 0 || after == 0)
         {
@@ -504,7 +513,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         return pair.HasSameClip;
 
-        static bool Compare(in Pair pair, int before, int after)
+        bool Compare(in Pair pair, int before, int after)
         {
             while (before != 0 && after != 0)
             {
@@ -520,8 +529,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
                     return false;
                 }
                 // One that hides nothing has no shape either.
-                if (first.Kind != PictureClipKind.None && (first.ShapeKind != second.ShapeKind || first.FillRule != second.FillRule
-                    || !HasSameTransform(pair, first.Transform, second.Transform) || !HasSameShape(pair, first.ShapeKind, first.Shape, second.Shape)))
+                if (first.Kind != PictureClipKind.None && (first.FillRule != second.FillRule || !HasSameTransform(pair, first.Transform, second.Transform)
+                    || !HasSameShape(pair, first.ShapeKind, first.Shape, second.ShapeKind, second.Shape)))
                 {
                     return false;
                 }

@@ -11,14 +11,14 @@ internal static class PathShapeFinder
     private const int MaxVerbCount = 15;
 
     /// <summary>Finds the simple shape of a path.</summary>
-    /// <param name="path">The path.</param>
+    /// <param name="verbs">The verbs.</param>
+    /// <param name="points">The points of all verbs. They are finite.</param>
+    /// <param name="bounds">The smallest rectangle around the lines and the curves.</param>
     /// <param name="roundedRect">The rectangle and its corners, for every shape with an area.</param>
-    public static PathShape Find(GeometryPath path, out RoundedRectF64 roundedRect)
+    public static PathShape Find(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds, out RoundedRectF64 roundedRect)
     {
         roundedRect = default;
-        var verbs = path.Verbs;
-        var points = path.Points;
-        if (!path.IsFinite || verbs.Length < 2 || verbs.Length > MaxVerbCount)
+        if (verbs.Length < 2 || verbs.Length > MaxVerbCount)
         {
             return PathShape.General;
         }
@@ -26,12 +26,12 @@ internal static class PathShapeFinder
         {
             return verbs[1] == PathVerb.Line ? PathShape.Line : PathShape.General;
         }
-        if (verbs[^1] != PathVerb.Close || path.Bounds.IsEmpty)
+        if (verbs[^1] != PathVerb.Close || bounds.IsEmpty)
         {
             return PathShape.General;
         }
 
-        var walk = new Walk(path.Bounds);
+        var walk = new Walk(bounds);
         var start = points[0];
         var index = 1;
         for (var i = 1; i < verbs.Length - 1; i++)

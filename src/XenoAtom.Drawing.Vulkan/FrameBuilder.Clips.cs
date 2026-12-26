@@ -80,7 +80,7 @@ internal sealed partial class FrameBuilder
         {
             return clip.Kind == PictureClipKind.Outside ? parent : AddClipThatHidesAll();
         }
-        if (clip.Kind == PictureClipKind.Inside && clip.ShapeKind != PictureCommandKind.Path)
+        if (clip.Kind == PictureClipKind.Inside && !clip.ShapeKind.IsPath())
         {
             var shape = content.GetRoundedRect(clip.ShapeKind, clip.Shape);
             if (shape.IsRect && transform.IsAxisAligned)
@@ -154,16 +154,16 @@ internal sealed partial class FrameBuilder
     private int AddTileClip(in PictureContent content, in PictureClip clip, in Matrix3x2F64 transform, int parent)
     {
         var outer = _clips[parent];
-        var path = clip.ShapeKind == PictureCommandKind.Path ? (GeometryPath)content.Objects[clip.Shape] : null;
+        var path = clip.ShapeKind.IsPath() ? content.GetPath(clip.ShapeKind, clip.Shape) : default;
         var isOut = clip.Kind == PictureClipKind.Outside;
-        var placement = new TilePlacement(path is null ? content.GetRect(clip.Shape) : path.Bounds, null, transform, outer.Pixels);
+        var placement = new TilePlacement(path.IsNone ? content.GetRect(clip.Shape) : path.Bounds, null, transform, outer.Pixels);
         if (placement.Visible.IsEmpty)
         {
             return isOut ? parent : AddClipThatHidesAll();
         }
 
         // What is drawn in the clip needs its tiles at once.
-        var index = path is null
+        var index = path.IsNone
             ? _cache.GetClipTiles(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), placement)
             : _cache.GetClipTiles(path, clip.FillRule, placement);
         if (_cache[index].Job >= 0)
@@ -246,11 +246,11 @@ internal sealed partial class FrameBuilder
 
     // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool IsClippedByItself(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform, ref int clip)
+    private bool IsClippedByItself(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, ref int clip)
     {
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
         ref readonly var tileClip = ref _tileClips.UnsafeGetRefAt(state.TileClip - 1);
-        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || tileClip.Path != path || tileClip.FillRule != fillRule || tileClip.Transform != transform)
+        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || !tileClip.Path.IsSame(content.GetPath(command.Kind, command.Shape)) || tileClip.FillRule != command.FillRule || tileClip.Transform != transform)
         {
             return false;
         }
@@ -552,8 +552,8 @@ internal sealed partial class FrameBuilder
         /// <summary>Whether it hides what is inside.</summary>
         public bool IsOut;
 
-        /// <summary>The path, or null for a rectangle.</summary>
-        public GeometryPath? Path;
+        /// <summary>The path, or none for a rectangle.</summary>
+        public PicturePath Path;
 
         public FillRule FillRule;
         public Matrix3x2F64 Transform;

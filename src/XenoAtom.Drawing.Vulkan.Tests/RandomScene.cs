@@ -22,7 +22,11 @@ public enum RandomSceneParts
     LongPaths = 512,
     Filters = 1024,
     Backdrops = 2048,
-    All = 4095,
+
+    /// <summary>Half of the paths come as a <see cref="PathBuilder"/>, whose points the recorder copies. Nothing else changes, also no pixel.</summary>
+    Copies = 16384,
+
+    All = 4095 | Copies,
 
     /// <summary>Images whose content changes, besides those of <see cref="Images"/>. They are not in <see cref="All"/>, so that its scenes stay the same.</summary>
     Slots = 4096,
@@ -287,6 +291,7 @@ internal sealed class RandomScene
         {
             (group.Path, group.Matrix, _) = NextLongPath(center);
         }
+        group.CopiedPath = group.Kind == GroupKind.ClipPath && IsCopied(group.Path) ? new PathBuilder().AddPath(group.Path) : null;
         group.Options = new()
         {
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
@@ -314,6 +319,34 @@ internal sealed class RandomScene
         _ => null,
     };
 
+    // Not a random number, so that a scene is the same one with and without copies.
+    private bool IsCopied(GeometryPath path)
+    {
+        var isCopied = Has(RandomSceneParts.Copies) && path.Verbs.Length % 2 == 0;
+        Use(RandomSceneParts.Copies, isCopied);
+        return isCopied;
+    }
+
+    private Action<PictureRecorder> DrawFill(GeometryPath path, FillRule rule, Paint paint, Matrix3x2F64 matrix)
+    {
+        if (!IsCopied(path))
+        {
+            return recorder => recorder.Fill(path, rule, paint, matrix);
+        }
+        var builder = new PathBuilder().AddPath(path); // One for all frames, so that a frame allocates nothing
+        return recorder => recorder.Fill(builder, rule, paint, matrix);
+    }
+
+    private Action<PictureRecorder> DrawStroke(GeometryPath path, Stroke stroke, Paint paint, Matrix3x2F64 matrix)
+    {
+        if (!IsCopied(path))
+        {
+            return recorder => recorder.Stroke(path, stroke, paint, matrix);
+        }
+        var builder = new PathBuilder().AddPath(path);
+        return recorder => recorder.Stroke(builder, stroke, paint, matrix);
+    }
+
     private Action<PictureRecorder> CreateShape()
     {
         var center = NextPoint();
@@ -330,7 +363,7 @@ internal sealed class RandomScene
         {
             (var longPath, matrix, var scale) = NextLongPath(center);
             var (longStroke, rule) = (stroke with { Width = Next(2, 30) / scale, Dashes = _random.Next(3) != 0 ? [Next(10, 60) / scale, Next(5, 30) / scale] : [] }, (FillRule)_random.Next(2));
-            return _random.Next(3) == 0 ? recorder => recorder.Fill(longPath, rule, paint, matrix) : recorder => recorder.Stroke(longPath, longStroke, paint, matrix);
+            return _random.Next(3) == 0 ? DrawFill(longPath, rule, paint, matrix) : DrawStroke(longPath, longStroke, paint, matrix);
         }
         var kind = _random.Next(14);
         if (kind is 9 or 10 && !Has(RandomSceneParts.Text | RandomSceneParts.TextLooks) || kind is 11 or 12 && !Has(RandomSceneParts.Images) || kind == 13 && !Has(RandomSceneParts.Shadows))
@@ -353,10 +386,10 @@ internal sealed class RandomScene
                 return recorder => recorder.StrokeLine(rect.TopLeft, to, stroke, paint, matrix);
             case 6 or 7:
                 var (path, fillRule) = (NextPath(center, size), (FillRule)_random.Next(2));
-                return recorder => recorder.Fill(path, fillRule, paint, matrix);
+                return DrawFill(path, fillRule, paint, matrix);
             case 8:
                 var line = NextPath(center, size);
-                return recorder => recorder.Stroke(line, stroke, paint, matrix);
+                return DrawStroke(line, stroke, paint, matrix);
             case 9 or 10:
                 Use(RandomSceneParts.Text);
                 var run = s_runs.Value[_random.Next(s_runs.Value.Length)];
@@ -421,6 +454,7 @@ internal sealed class RandomScene
         public readonly List<Item> Items = [];
         public RectF64 Rect;
         public GeometryPath? Path;
+        public PathBuilder? CopiedPath;
         public Matrix3x2F64 Matrix;
         public LayerOptions Options;
 
@@ -444,6 +478,7 @@ internal sealed class RandomScene
             using var scope = Kind switch
             {
                 GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
+                GroupKind.ClipPath when CopiedPath is not null => recorder.Clip(CopiedPath, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
                 GroupKind.Layer => recorder.Layer(Options, Matrix),
