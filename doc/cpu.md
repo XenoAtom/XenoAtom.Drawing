@@ -1,0 +1,75 @@
+# Drawing without a GPU
+
+`XenoAtom.Drawing` can draw a `Picture` itself, into memory: for files, servers, tools, tests, and windows on a computer without Vulkan. It needs no driver and no native library, and the pixels are [nearly the same](#what-is-different-from-the-gpu) as with the [GPU](vulkan.md). See [Drawing](drawing.md) for how to make a picture.
+
+## A picture in a file
+
+`ToBitmap` of a picture or a recorder draws into a new [`Bitmap`](images.md), which can be saved:
+
+```csharp
+var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
+picture.ToBitmap(1280, 720, twice).Save("picture.png");
+```
+
+Without a `Background`, the file is transparent where the picture draws nothing. The [`RenderOptions`](vulkan.md) are the ones of the other renderer.
+
+## Many frames
+
+For more than one picture, keep a `BitmapRenderer`. After the first frames, it allocates nothing any more. There is nothing to dispose.
+
+```csharp
+var renderer = new BitmapRenderer();
+var target = new WritableBitmap(new Size32(1280, 720), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+var recorder = new PictureRecorder();
+
+// For each frame
+recorder.Clear();
+DrawFrame(recorder);
+renderer.Render(target, recorder, new RenderOptions { Background = Colors.White });
+```
+
+The target is a [`WritableBitmap`](images.md#pixels-that-change), or a `BitmapSpan` over memory of somebody else, such as the pixels of a window, a video frame, or a file that is mapped into memory. All formats of a `BitmapSpan` can be drawn into, also the ones with half floats or with a stride.
+
+- **With a `Background`,** all pixels are written, and none is read. So do not clear the target before.
+- **Without one,** the picture is drawn over what is there. Pixels that it does not touch are neither read nor written.
+- **With an `Area`,** only its pixels are written, and they are the ones of a complete frame. A [`RedrawHistory`](drawing.md#what-has-changed) finds what has changed. A new bitmap is transparent outside of the area.
+
+A picture can be drawn into a bitmap that it shows: the renderer copies the pixels of each `WritableBitmap` before it draws anything. Only one thread at a time can use a renderer.
+
+## Threads
+
+If a picture takes longer than about a tenth of a millisecond, threads of the thread pool help the one that calls. None stays alive for this, and their number does not change a single bit.
+
+**On a server that draws many pictures at the same time, set `MaxThreads` to 1.** Then each picture takes one thread, and all of them together take the least time:
+
+```csharp
+var renderer = new BitmapRenderer { MaxThreads = 1 };
+```
+
+## What makes it fast
+
+1. **A `Background`,** or a first shape that fills the target with one color. What lies below something opaque is not drawn.
+2. **A renderer that stays.** It keeps the images of small glyphs, and its memory. An object that is drawn again, such as a `Bitmap`, keeps the smaller copies of itself.
+3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to a quarter more time. Text costs the same.
+4. **Text over one color.** Its pixels are looked up in a table. Text over a gradient or an image takes several times as long.
+
+A path is cut into cells again in each frame, also if the same object comes back. So, unlike with the GPU, it does not matter whether a list scrolls by whole pixels.
+
+## Memory and limits
+
+- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example.
+- **What a renderer keeps** for the next frame is in [Memory](memory.md#what-is-kept).
+- **A picture** is drawn up to its first 4,194,304 commands. What is in more than 64 clips or 64 layers is not drawn.
+- **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. The layers and backdrops after that are left out.
+
+The time has no limit: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. A program that draws the pictures of strangers has to limit them itself.
+
+## What is different from the GPU
+
+Both renderers use the same formulas, and tests compare them. The CPU always computes with floats, and rounds once, at the end. A target with 8 bits on the GPU rounds after each shape. Next to a target with floats, a pixel differs by 1 of 255 at most, except here:
+
+- **Where contours of a path overlap,** or where the edge of a shape meets the one of a clip, 16 samples decide. In a few pixels, up to three of them can be on the other side of an edge.
+- **Where an image is enlarged, reduced or turned,** a place that is nearly in the middle between two others can be rounded to the other one, in about one of 20,000 pixels.
+- **Colors that are brighter than white** are limited to the largest number of a target with half floats, 65,504. The GPU does this after each shape, and here it is done once for the finished pixel. So a half-transparent shape over such a color can look different.
+- **Limits:** on the GPU, each step of a blur counts as one of the 64 layers. Here it does not.
+- **An image that only the GPU can read,** a `TextureImage`, is replaced by its `Fallback`. If it has none, `Render` throws a `NotSupportedException` before it changes a pixel.
