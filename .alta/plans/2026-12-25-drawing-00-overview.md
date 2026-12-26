@@ -137,8 +137,6 @@ The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves 
 
 No plan has these. Each one can be added without breaking a caller.
 
-- A step of the caret to the left or to the right on the screen, for lines with Arabic and English
-- `TextLayoutBuilder.Measure`, which gives only the size of a text
 - `miter-clip` as a `LineJoin`, which no browser draws
 - A method that places a run of glyphs along a path. Today it is a [loop of the caller](../../doc/text.md#a-text-along-a-path)
 - Boolean operations on paths, for design tools. They would also join the parts of a letter of a variable font, which overlap when its outline is drawn
