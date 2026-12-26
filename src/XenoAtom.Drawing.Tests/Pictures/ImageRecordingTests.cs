@@ -98,7 +98,7 @@ public sealed class ImageRecordingTests
             var transform = new Matrix3x2F64(i == 0 ? bad : 1, i == 1 ? bad : 0, i == 2 ? bad : 0, i == 3 ? bad : 1, i == 4 ? bad : 0, i == 5 ? bad : 0);
             recorder.DrawImage(s_image, s_rect, transform);
         }
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = (float)bad });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = bad });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), NineSlicePixelsPerUnit = bad });
         Assert.IsTrue(recorder.IsEmpty);
     }
@@ -122,8 +122,12 @@ public sealed class ImageRecordingTests
         }
         Assert.IsTrue(recorder.IsEmpty);
 
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = 2 });
-        Assert.AreEqual(1, recorder.Content.Commands[0].Opacity);
+        foreach (var opacity in (double[])[2, double.MaxValue])
+        {
+            recorder.Clear();
+            recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = opacity });
+            Assert.AreEqual(1, recorder.Content.Commands[0].Opacity);
+        }
     }
 
     [TestMethod]

@@ -365,9 +365,9 @@ public sealed partial class PictureRecorder : ITextTarget
         var source = options.Source ?? new RectF64(PointF64.Zero, image.Size);
         var center = options.NineSliceCenter ?? source;
         var pixelsPerUnit = options.NineSliceCenter is null ? 1 : options.NineSlicePixelsPerUnit;
-        var opacity = (float)options.Opacity;
+        var opacity = (float)Math.Min(options.Opacity, 1);
         if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(pixelsPerUnit > 0 && double.IsFinite(pixelsPerUnit))
-            || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
+            || !double.IsFinite(options.Opacity) || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
         {
             return;
         }
