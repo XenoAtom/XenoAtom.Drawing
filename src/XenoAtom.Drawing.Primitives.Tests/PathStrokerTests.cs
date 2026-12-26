@@ -682,22 +682,61 @@ public sealed class PathStrokerTests
         lists.Return();
         Assert.AreSame(lists, StrokeLists.Rent());
 
-        // Not while something needs it from time to time.
-        for (var i = 0; i < 5000; i++)
+        // Not because of many small strokes
+        Assert.IsTrue(IsKept(5000, 10));
+
+        // Not while something needs it from time to time
+        for (var i = 0; i < 3; i++)
         {
-            lists.Right.UnsafeSetCount(i % 500 == 0 ? 50_000 : 10);
-            lists.Return();
-            Assert.AreSame(lists, StrokeLists.Rent());
+            lists.UnusedSince -= StrokeLists.MaxUnusedTime * 9 / 10;
+            Assert.IsTrue(IsKept(StrokeLists.StrokesPerLook, 10));
+            Assert.IsTrue(IsKept(1, 50_000));
+            Assert.IsTrue(IsKept(StrokeLists.StrokesPerLook, 10));
         }
 
-        var uses = 0;
-        for (var next = lists; next == lists; next = StrokeLists.Rent())
+        lists.UnusedSince -= StrokeLists.MaxUnusedTime + 1;
+        Assert.IsFalse(IsKept(StrokeLists.StrokesPerLook, 10));
+
+        bool IsKept(int strokes, int count)
         {
-            lists.Left.UnsafeSetCount(10);
-            lists.Return();
-            uses++;
+            for (var i = 0; i < strokes; i++)
+            {
+                lists.Right.UnsafeSetCount(count);
+                lists.Return();
+                if (StrokeLists.Rent() != lists)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
-        Assert.IsTrue(uses is > 500 and <= 1000, $"{uses}");
+    }
+
+    [TestMethod]
+    public void FramesWithOneLargeStroke_AreNotAllocated()
+    {
+        // As a map: a line with very many points, and then a lot of small ones
+        var large = new PathBuilder().MoveTo(default).LinesTo([.. Enumerable.Range(1, 20_000).Select(static i => new PointF64(i, i % 2 * 10))]).Build();
+        var small = new PathBuilder().MoveTo(default).LineTo(new(10, 5)).Build();
+        var stroke = new Stroke(1);
+        var sink = new CountingSink();
+        Draw();
+        Draw();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 3; i++)
+        {
+            Draw();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Draw()
+        {
+            PathStroker.Stroke(large, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
+            for (var i = 0; i < 1200; i++)
+            {
+                PathStroker.Stroke(small, stroke, Matrix3x2F64.Identity, Tolerance, ref sink);
+            }
+        }
     }
 
     private static Stroke NextStroke(RandomNumbers random, double size) => new(size * Math.ScaleB(1, 1 - random.NextInt(9)) * random.Next(0.5, 1))
