@@ -1,20 +1,29 @@
-using XenoAtom.Drawing;
-using XenoAtom.Drawing.Vulkan;
 using XenoAtom.Graphics;
 
 namespace Gallery;
 
+/// <summary>What became of a frame.</summary>
+internal enum PageStatus
+{
+    /// <summary>The window shows it.</summary>
+    Shown,
+
+    /// <summary>The window has just changed: draw the page again.</summary>
+    Changed,
+
+    /// <summary>The window has no pixels, because it is minimized, for example. There is nothing to draw until it changes.</summary>
+    Hidden,
+}
+
 /// <summary>
-/// Shows pages in a window, frame after frame. It keeps the renderer, the recorder and the command buffer, so a frame allocates nothing. It never
-/// waits for the GPU: only <c>Acquire</c> waits, until the display can take another frame.
+/// Shows pages in a window, frame after frame. It has no wait of its own: <c>Acquire</c> and <c>Present</c> wait until the display can take
+/// another frame.
 /// </summary>
 internal sealed class PagePresenter : IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly SwapchainDescription _description;
-    private readonly VulkanRenderer _renderer;
-    private readonly CommandBuffer _commands;
-    private readonly PictureRecorder _recorder = new();
+    private readonly PageRenderer _renderer;
     private Swapchain? _swapchain;
     private uint _width;
     private uint _height;
@@ -26,8 +35,7 @@ internal sealed class PagePresenter : IDisposable
 
         // With a depth, the GPU skips what an opaque shape hides. With sRGB, transparent colors are mixed in linear light.
         _description = new SwapchainDescription(source, 0, 0, PixelFormat.R32_Float, syncToVerticalBlank: true) { ColorSrgb = true };
-        _renderer = new VulkanRenderer(device);
-        _commands = device.CreateCommandBuffer();
+        _renderer = new PageRenderer(device);
     }
 
     /// <summary>Draws a page as large as it fits into the window, and shows it.</summary>
@@ -35,12 +43,11 @@ internal sealed class PagePresenter : IDisposable
     /// <param name="seconds">The time of an animation.</param>
     /// <param name="width">The width of the window in pixels of the screen, now.</param>
     /// <param name="height">The height of the window.</param>
-    /// <returns>Whether the page is shown. If not, the window has just changed: draw the page again.</returns>
-    public bool Show(Page page, double seconds, uint width, uint height)
+    public PageStatus Show(Page page, double seconds, uint width, uint height)
     {
         if (_isDisposed || width == 0 || height == 0)
         {
-            return true; // A minimized window shows nothing
+            return PageStatus.Hidden;
         }
 
         if (_swapchain is null)
@@ -53,7 +60,7 @@ internal sealed class PagePresenter : IDisposable
         }
         if (_swapchain.State == SwapchainState.NeedsResize)
         {
-            return true; // Minimized since the caller has asked for the size
+            return PageStatus.Hidden; // Minimized since the caller has asked for the size
         }
         (_width, _height) = (width, height);
 
@@ -61,8 +68,7 @@ internal sealed class PagePresenter : IDisposable
         var isBestSize = status == SwapchainStatus.Success;
         if (isBestSize || status == SwapchainStatus.Suboptimal)
         {
-            Record(page, seconds);
-            _device.Submit(_commands, _swapchain);
+            _device.Submit(_renderer.Record(page, seconds, _swapchain.Framebuffer), _swapchain);
             status = _swapchain.Present();
         }
 
@@ -70,34 +76,14 @@ internal sealed class PagePresenter : IDisposable
         {
             _swapchain.Dispose();
             _swapchain = null; // The next call creates another one
-            return false;
+            return PageStatus.Changed;
         }
         if (!isBestSize || status != SwapchainStatus.Success)
         {
             _width = 0; // The next call resizes it
-            return false;
+            return PageStatus.Changed;
         }
-        return true;
-    }
-
-    private void Record(Page page, double seconds)
-    {
-        _recorder.Clear();
-        page.Draw(_recorder, seconds);
-
-        // The page is in the middle of the window
-        var framebuffer = _swapchain!.Framebuffer;
-        var scale = Math.Min(framebuffer.Width / Page.Width, framebuffer.Height / Page.Height);
-        var options = new RenderOptions
-        {
-            Background = page.Background,
-            Transform = Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateTranslation(Math.Round((framebuffer.Width - Page.Width * scale) / 2), Math.Round((framebuffer.Height - Page.Height * scale) / 2)),
-            SubpixelOrder = page.SubpixelOrder,
-        };
-
-        _commands.Begin();
-        _renderer.Render(_commands, framebuffer, _recorder, options);
-        _commands.End();
+        return PageStatus.Shown;
     }
 
     public void Dispose()
@@ -106,7 +92,6 @@ internal sealed class PagePresenter : IDisposable
         {
             _isDisposed = true;
             _swapchain?.Dispose();
-            _commands.Dispose();
             _renderer.Dispose();
         }
     }

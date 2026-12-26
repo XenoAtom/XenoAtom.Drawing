@@ -24,6 +24,8 @@ internal static class GalleryWindow
         var page = pages[0].Create();
         var clock = Stopwatch.StartNew();
         var mustDraw = true;
+        var isDrawing = false;
+        var isHidden = false;
         window.Title = $"XenoAtom.Drawing: {pages[0].Name}";
 
         window.Events.Frame += (_, e) =>
@@ -36,6 +38,13 @@ internal static class GalleryWindow
 
             // Another size or another scale, for example. While somebody drags an edge of the window, there is no idle event
             Draw();
+        };
+
+        window.Events.Paint += (_, e) =>
+        {
+            // Windows wants the pixels again. Without this, NWindows fills the window with a color
+            mustDraw = true;
+            e.Handled = true;
         };
 
         window.Events.Keyboard += (_, e) =>
@@ -74,7 +83,7 @@ internal static class GalleryWindow
         };
         Dispatcher.Current.Run();
 
-        bool NeedsFrame() => !window.IsDisposed && window.State != WindowState.Minimized && (mustDraw || page.IsAnimated);
+        bool NeedsFrame() => !window.IsDisposed && window.State != WindowState.Minimized && (mustDraw || (page.IsAnimated && !isHidden));
 
         void Open(int next)
         {
@@ -87,11 +96,26 @@ internal static class GalleryWindow
 
         void Draw()
         {
-            if (!window.IsDisposed)
+            if (window.IsDisposed)
             {
-                var size = window.Dpi.LogicalToPixel(window.ClientSize);
-                mustDraw = !presenter.Show(page, clock.Elapsed.TotalSeconds, (uint)size.Width, (uint)size.Height);
+                return;
             }
+
+            if (isDrawing)
+            {
+                // The driver can send a message to the window while it shows a frame, and that leads here again
+                mustDraw = true;
+                return;
+            }
+
+            // Dpi.LogicalToPixel does not round, and can lose a pixel
+            var (size, scale) = (window.ClientSize, window.Dpi.ScaleLogicalToPixel);
+            mustDraw = false;
+            isDrawing = true;
+            var status = presenter.Show(page, clock.Elapsed.TotalSeconds, (uint)Math.Round(size.Width * scale.X), (uint)Math.Round(size.Height * scale.Y));
+            isDrawing = false;
+            mustDraw |= status == PageStatus.Changed;
+            isHidden = status == PageStatus.Hidden;
         }
     }
 }

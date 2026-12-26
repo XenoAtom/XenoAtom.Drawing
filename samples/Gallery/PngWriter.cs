@@ -26,11 +26,12 @@ internal sealed class PngWriter : IDisposable
         {
             // The extension comes with the layer, except with an old one. Nothing else says that it is missing
             Console.Error.WriteLine("The validation layer is not installed, or too old to check the synchronization.");
+            HasFailed = true;
         }
     }
 
-    /// <summary>Gets whether the validation layer had something to say.</summary>
-    public bool HasMessages { get; private set; }
+    /// <summary>Gets whether the validation layer had something to say, or is missing.</summary>
+    public bool HasFailed { get; private set; }
 
     public void Save(Page page, string path)
     {
@@ -50,9 +51,9 @@ internal sealed class PngWriter : IDisposable
     private void Log(DebugLogLevel level, DebugLogKind kind, string message)
     {
         // The loader also reports drivers that are installed and do not work
-        if (kind == DebugLogKind.Validation || level == DebugLogLevel.Error)
+        if ((kind & DebugLogKind.Validation) != 0 || level == DebugLogLevel.Error)
         {
-            HasMessages = true;
+            HasFailed = true;
         }
         Console.Error.WriteLine($"[{level}] {kind}: {message}");
     }

@@ -2,7 +2,7 @@ using XenoAtom.Drawing;
 
 namespace Gallery.Pages;
 
-/// <summary>A page that changes in each frame. Only numbers change, so nothing is allocated, and the paths stay on the GPU.</summary>
+/// <summary>A page that changes in each frame. Only numbers change: the paths are made once, so recording a frame allocates nothing.</summary>
 internal sealed class AnimationPage : Page
 {
     private readonly GeometryPath _petal = GeometryPath.Parse("M0 0C26-22 30-58 0-84C-30-58-26-22 0 0Z");

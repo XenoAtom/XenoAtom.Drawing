@@ -1,7 +1,6 @@
 using System.Globalization;
 using Gallery;
 using Gallery.Pages;
-using XenoAtom.Graphics;
 
 // The pages. Each one is a file in the folder Pages
 (string Name, Func<Page> Create)[] pages =
@@ -36,7 +35,10 @@ switch (args)
         return DrawFiles(options);
 
     case ["frames"]:
-        return DrawFrames();
+        return FrameCheck.RunWithSurface(pages) ? 0 : 1;
+
+    case ["frames", "--texture"]:
+        return FrameCheck.RunWithTexture(pages) ? 0 : 1;
 
     case ["window"] when OperatingSystem.IsWindows():
         GalleryWindow.Run(pages);
@@ -51,10 +53,11 @@ switch (args)
             Gallery list                                                        The names of the pages
             Gallery png [page ...] [--output <folder>] [--scale <n>] [--check]  Draws pages into PNG files, by default all with a scale of 2
             Gallery window                                                      Shows them in a window, on Windows. The arrow keys change the page
-            Gallery frames                                                      Checks that no frame of a window allocates memory. It needs
+            Gallery frames [--texture]                                          Checks that the frames of a window allocate no memory. It needs
                                                                                 VK_EXT_headless_surface, which Lavapipe has
 
-            --check  Fails if the validation layer of Vulkan has a message
+            --check    Fails if the validation layer of Vulkan has a message, or is not there
+            --texture  Draws the frames into a texture, which works on each system
             """);
         return args is [] or ["--help"] ? 0 : 1;
 }
@@ -72,7 +75,7 @@ int DrawFiles(ReadOnlySpan<string> options)
             case "--output" when i + 1 < options.Length:
                 folder = options[++i];
                 break;
-            case "--scale" when i + 1 < options.Length && double.TryParse(options[i + 1], CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 16:
+            case "--scale" when i + 1 < options.Length && double.TryParse(options[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 16:
                 i++;
                 break;
             case "--check":
@@ -98,34 +101,5 @@ int DrawFiles(ReadOnlySpan<string> options)
             Console.WriteLine(path);
         }
     }
-    return writer.HasMessages ? 1 : 0; // After Dispose, which finds what is still alive
-}
-
-int DrawFrames()
-{
-    // The same as the window, with a surface that nothing shows
-    using var manager = GraphicsManager.Create();
-    using var device = manager.GetBestAdapter().CreateDevice();
-    using var presenter = new PagePresenter(device, SwapchainSource.CreateHeadless());
-    var result = 0;
-    foreach (var (name, create) in pages)
-    {
-        var page = create();
-        Show(page, 0, 40, 640, 400); // Another size than before, and what is only made once
-        Show(page, 0, 40, 800, 500);
-        var bytes = GC.GetAllocatedBytesForCurrentThread();
-        Show(page, 40, 80, 800, 500);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
-        Console.WriteLine($"{name}: {bytes} bytes in 40 frames");
-        result |= bytes == 0 ? 0 : 1;
-    }
-    return result;
-
-    void Show(Page page, int from, int to, uint width, uint height)
-    {
-        for (var i = from; i < to; i++)
-        {
-            presenter.Show(page, i / 60.0, width, height);
-        }
-    }
+    return writer.HasFailed ? 1 : 0; // After Dispose, which finds what is still alive
 }
