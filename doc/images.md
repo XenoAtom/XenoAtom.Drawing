@@ -310,6 +310,35 @@ void ShowFrame(int frame)
 }
 ```
 
+## Loading only what is visible
+
+A page can have hundreds of images. `VisibleImages` says which of them can be seen, and how many pixels each one covers. So a program loads only these, and in the size that is needed:
+
+```csharp
+var images = new VisibleImages(); // keep it, then it allocates nothing
+
+// The window, and 500 pixels below it, which come into view soon
+images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
+foreach (VisibleImage visible in images.Items)
+{
+    if (visible.Image is ImageSlot { Content: null } slot)
+    {
+        LoadLater(slot, visible.Size);
+    }
+}
+
+void LoadLater(ImageSlot slot, SizeF64 pixels)
+{
+    // Decode the file of this slot, and give the slot the bitmap. A JPEG needs less time and memory with a MinSize.
+    var minSize = new Size32((int)Math.Ceiling(pixels.Width), (int)Math.Ceiling(pixels.Height));
+}
+```
+
+- **It needs no renderer.** So you can ask before the first frame, and for pixels outside of the window.
+- **It lists too much rather than too little.** It looks at the bounds of shapes, clips and layers, and also finds an image that lies behind another shape. One with an opacity of 0 is not listed.
+- **An image is listed once,** with the largest size that it has somewhere. For a slot, `Image` is the slot itself.
+- **`IsComplete` is `false`** for a picture with millions of commands or a very deep one. Then an image can be missing in the list.
+
 ## A picture as an image
 
 A `PictureImage` is a [`Picture`](drawing.md) that a renderer draws once, and then uses as an image. It works everywhere where a `Bitmap` does:

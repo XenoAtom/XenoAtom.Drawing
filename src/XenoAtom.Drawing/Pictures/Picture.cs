@@ -48,6 +48,7 @@ public sealed class Picture
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
         Effects = content.Effects;
         HasSlantedShadow = content.HasSlantedShadow(Matrix3x2F64.Identity);
+        HasImages = content.HasImages;
         HasLiveImages = content.HasLiveImages;
         Bounds = bounds;
         OuterBounds = outerBounds;
@@ -84,6 +85,9 @@ public sealed class Picture
 
     /// <summary>Gets what is in it, and what it does with the pixels below it.</summary>
     internal PictureEffects Effects { get; }
+
+    /// <summary>Gets whether it can have an image, also in a pattern or in another picture.</summary>
+    internal bool HasImages { get; }
 
     /// <summary>Gets whether it can have an image whose pixels change.</summary>
     internal bool HasLiveImages { get; }
@@ -139,6 +143,7 @@ public sealed class Picture
         Objects = _objects,
         Layers = _layers,
         Effects = Effects,
+        HasImages = HasImages,
         HasLiveImages = HasLiveImages,
     };
 }

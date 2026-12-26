@@ -68,7 +68,7 @@ public sealed class ImageSlot : ImageSource
 ## Steps
 
 - [x] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
-- [ ] **Which images a frame used**, and how large, if an option asks for it. An engine decodes only those.
+- [x] **Which images a frame used**, and how large. An engine decodes only those. `VisibleImages` says it before the frame.
 - [x] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
 - [x] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
 - [x] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
@@ -205,6 +205,9 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | Textures and smaller copies keep the numbers of Display P3. Both renderers convert a color after the filter, in the code for rare paints | The primaries only change by a matrix in linear light, so the order does not matter, and 8 bits are enough. The five scenes take the same number of instructions with a GPU, and at most 0.03 % more without |
 | A profile that differs from Display P3 only by its rounding counts as Display P3 | The numbers of the photos of phones stay as they are |
 | `Rgba8DisplayP3` can be a target without a GPU. A PNG names its primaries in `cICP`, and a JPEG is always written in sRGB | Each program reads such a JPEG with the right colors |
+| `VisibleImages` searches a picture before the frame. The renderers do not count what they draw | An engine wants to know it before its first frame, and also what is just outside of the view. With an `Area`, a renderer sees only a part |
+| It goes by bounds. So it can list an image of which nobody sees anything, but never lacks one | The exact answer costs as much as the frame |
+| It looks into a picture image, but gives a slot as it is, also an empty one | The program has to fill the slot. What it has put into it, it knows |
 
 ## Damaged files
 
@@ -290,3 +293,5 @@ vImage of macOS takes 0.32 ms for the first one, and we take 0.98 ms in the same
 - **At 0.3 of the size,** the GPU needs less than half of these times for 4K, although it makes the smaller copies.
 - **Without a new frame,** nothing is converted: 1080p takes 0.03 ms of the processor.
 - **Allocations:** none, except for 8K with 10 bits from memory. XenoAtom.Graphics keeps 64 MB of memory for uploads, and such a frame has 100 MB. So each one gets new memory, which is about 3 ms of the 6.26 ms, and 256 bytes for objects. A decoder for 8K gives textures.
+
+`VisibleImages.Update` takes 1.8 µs for the scene `Web shop`, with 38 images in the window and in one more window below it. For `Page` and `Dashboard`, which have no images, it takes 12 ns. It allocates nothing.
