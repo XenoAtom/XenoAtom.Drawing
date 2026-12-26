@@ -114,9 +114,9 @@ public sealed class ImageCacheTests
     [TestMethod]
     public void TooManyBytes_OldestPagesLeave()
     {
-        // Three images fit, with their levels.
+        // Three images fit, without smaller levels.
         var bitmaps = Enumerable.Range(0, 5).Select(_ => CreateBitmap(new(300, 300))).ToArray();
-        var cache = new ImageCache(MaxTextureSize, 3 * ImagePage.GetBytes(new(300, 300), 9, isFloat: false));
+        var cache = new ImageCache(MaxTextureSize, 3 * ImagePage.GetBytes(new(300, 300), 1, isFloat: false));
         Draw(0, 1);
         Draw(1, 2);
         Assert.HasCount(3, cache.Pages);
@@ -131,7 +131,7 @@ public sealed class ImageCacheTests
         AssertCached(true, true, true, true, true);
         Draw(4);
         Assert.HasCount(3, cache.Pages);
-        Assert.IsLessThanOrEqualTo(3 * ImagePage.GetBytes(new(300, 300), 9, isFloat: false), cache.Bytes);
+        Assert.AreEqual(3 * ImagePage.GetBytes(new(300, 300), 1, isFloat: false), cache.Bytes);
 
         void Draw(params int[] indices)
         {
@@ -163,6 +163,31 @@ public sealed class ImageCacheTests
             }
             Assert.IsTrue(cache.NewImages.IsEmpty);
             Assert.AreEqual(count, cache.Count);
+        }
+    }
+
+    [TestMethod]
+    public void SmallerLevels_NeedMemoryFromTheFirstDrawThatReadsThem()
+    {
+        var cache = new ImageCache(MaxTextureSize);
+        var (small, large) = (CreateBitmap(new(100, 80)), CreateBitmap(new(300, 200)));
+        long shared = ImagePage.GetBytes(new(512, 512), 7, isFloat: false), alone = 300 * 200 * 4;
+        foreach (var (levels, bytes) in new[] { (false, alone), (true, ImagePage.GetBytes(new(300, 200), 9, isFloat: false)), (false, ImagePage.GetBytes(new(300, 200), 9, isFloat: false)) })
+        {
+            cache.BeginFrame();
+            foreach (var bitmap in new[] { small, large })
+            {
+                var index = cache.GetImage(bitmap, false, false);
+                if (levels)
+                {
+                    cache.UseLevels(index);
+                    cache.UseLevels(index);
+                }
+                Assert.AreEqual(levels, cache.NeedsLevels(cache[index]));
+            }
+            cache.EndFrame();
+            Assert.AreEqual(shared + bytes, cache.Bytes);
+            Assert.AreEqual(levels ? 2 : 0, cache.ImagesWithoutLevels.Length);
         }
     }
 

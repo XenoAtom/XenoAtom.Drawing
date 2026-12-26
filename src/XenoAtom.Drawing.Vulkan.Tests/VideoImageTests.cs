@@ -367,7 +367,7 @@ public sealed class VideoImageTests
                 renderer.Render(commands, target.Framebuffer, picture, default);
             }
         }));
-        Assert.AreEqual(2, created); // One for the video, and one for the picture image
+        Assert.AreEqual(3, created); // One for the video, one for the picture image, and a larger one in its place once a frame needs its smaller levels
     }
 
     [TestMethod]
@@ -595,7 +595,7 @@ public sealed class VideoImageTests
         var created = 0;
         renderer.ImageStore.TextureCreated = _ => created++;
         Assert.AreEqual(0, CountAllocations(DrawFrame, 150));
-        Assert.AreEqual(2, created); // One for the video, and one for the picture image
+        Assert.AreEqual(3, created); // One for the video, one for the picture image, and a larger one in its place once a frame needs its smaller levels
         GpuDevice.CheckMessages();
         foreach (var frame in frames)
         {

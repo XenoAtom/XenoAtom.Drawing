@@ -83,7 +83,8 @@ internal sealed class ExactImage
         {
             return target => ReadCubic(toImage.Transform(target));
         }
-        var wanted = isSmaller && filter != ImageFilter.Linear ? Math.Min(Math.Log2(scale), readable.Count - 1) : 0;
+        // The level whose pixels are 1.4 times as fine as the ones of the target
+        var wanted = isSmaller && filter != ImageFilter.Linear ? Math.Clamp(Math.Log2(scale) - 0.5, 0, readable.Count - 1) : 0;
         var level = (int)wanted;
         return target =>
         {

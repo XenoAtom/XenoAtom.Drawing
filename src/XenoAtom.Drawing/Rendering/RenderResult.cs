@@ -78,8 +78,8 @@ public enum RenderLimitKinds
     ImageSize = 64,
 
     /// <summary>
-    /// With a GPU, no memory for an image or a layer, or too many new glyphs in one frame. They are omitted, and the next frame that draws them tries again:
-    /// see <see cref="RedrawHistory.EndFrame(RenderResult)"/>.
+    /// With a GPU, no memory for an image or a layer, or too many new glyphs in one frame. They are omitted. If there is only no memory for the smaller copies of
+    /// an image, it is drawn without them. The next frame that draws them tries again: see <see cref="RedrawHistory.EndFrame(RenderResult)"/>.
     /// </summary>
     Memory = 128,
 }

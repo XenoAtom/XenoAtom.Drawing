@@ -241,6 +241,9 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets the textures with the images.</summary>
     internal ImageStore ImageStore => _imageStore;
 
+    /// <summary>Gets the images that have textures.</summary>
+    internal ImageCache ImageCache => _images;
+
     /// <summary>Records the commands that draw a picture into a framebuffer.</summary>
     /// <remarks>
     /// <para>
@@ -519,19 +522,22 @@ public sealed partial class VulkanRenderer : IDisposable
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _images.EndFrame();
-        _imageStore.Upload(_images);
-        for (var failedImages = 0; ; failedImages = _images.FailedImages)
+        _imageStore.Upload(_images, commands, isPicture: commands == _pictureCommands);
+        var (failedImages, hasFailedLevels) = (0, _images.HasFailedLevels);
+        while (true)
         {
             if (_frame.HasVideos)
             {
                 _imageStore.PrepareVideos(_images, _frameSlots, commands.CurrentRecording);
             }
-            if (_images.FailedImages == failedImages)
+            if (_images.FailedImages == failedImages && !hasFailedLevels)
             {
                 break;
             }
 
-            // There is no memory for some, so the frame is drawn without them. This can leave room for another draw of a video, which needs more levels of it.
+            // There is no memory for some, so the frame is drawn without them, or without their smaller levels. This can leave room for another draw of a video,
+            // which needs more levels of it.
+            (failedImages, hasFailedLevels) = (_images.FailedImages, false);
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _frame.Layers.FramePage.Target = workingTarget;

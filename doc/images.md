@@ -52,12 +52,20 @@ The image is stretched to the destination, so give both the same proportions.
 
 | `ImageFilter` | For | When the image gets smaller |
 | :--- | :--- | :--- |
-| `LinearMipmap` | Everything. The default | Smaller copies of the image are used, so nothing flickers. If only one direction gets smaller, the other one gets softer too |
+| `LinearMipmap` | Everything. The default | [Smaller copies](#smaller-copies) of the image are used, so nothing flickers. If only one direction gets smaller, the other one gets softer too |
 | `Linear` | An image that is a bit smaller and must stay sharp | Below half of the size, pixels are skipped, and fine lines get holes |
 | `Nearest` | Pixel art, and looking at pixels | Pixels are skipped |
 | `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
 
 An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. This is also the fastest way to draw one. Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
+
+### Smaller copies
+
+Down to 0.71 of its size, an image is read alone. Below that, `LinearMipmap` mixes two of the image, its copy at 1/2, the one at 1/4 and so on: the two around the size whose pixels are 1.4 times as fine as those of the target.
+
+- **They are made for the first draw that reads them,** and need a third more memory. An image that is never drawn below 0.71 of its size has none.
+- **Text and photos stay sharp.** Very fine and regular lines, such as a fabric or a fence in a photo, can show a weak pattern that is not in the image.
+- **At exactly 1/2, 1/4 and so on,** on whole pixels, only the copy of this size is read. Each pixel is then the mean of the ones that it covers. Without a GPU, this takes about half the time.
 
 ### Nine parts
 
@@ -338,7 +346,7 @@ Something that is drawn once and does not move needs none: `recorder.Draw(pictur
 - **If something in it changes, it is drawn again:** a `WritableBitmap`, the content of an `ImageSlot`, or another `PictureImage`. One with a [texture of the application](vulkan.md#textures-of-the-application) in it is drawn in each frame, unless this is a renderer without a GPU, which draws the `Fallback`.
 - **If another thread writes a `WritableBitmap` in it while a frame begins,** the image can show the old pixels in this frame. The next frame has the new ones.
 - **It is kept by the object,** as a `Bitmap` is. So keep the `PictureImage`, and not only its picture.
-- **It takes 8 bytes for each pixel,** and a third more for its smaller copies. [Memory](memory.md#what-is-kept) says when they go.
+- **It takes 8 bytes for each pixel,** and a third more if it is drawn so small that it needs [smaller copies](#smaller-copies). [Memory](memory.md#what-is-kept) says when they go.
 - **With more than 16,777,216 pixels,** or more than the device can draw in one direction, it is drawn with fewer. The [`RenderResult`](rendering.md#when-something-is-missing) then has `ImageSize`.
 - **If one contains itself,** also through other images, it draws nothing, and the result has `Nesting`.
 

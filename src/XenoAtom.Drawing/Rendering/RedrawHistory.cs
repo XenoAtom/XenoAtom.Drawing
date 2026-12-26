@@ -206,14 +206,15 @@ public sealed class RedrawHistory
     /// <summary>Says that the frame is shown, as <see cref="EndFrame()"/>, and whether something is missing in it.</summary>
     /// <remarks>
     /// What is missing can come back without a change at its place. So after a frame without <see cref="RenderResult.IsComplete"/>, the next change draws
-    /// everything again: something else can have left room for it. With <see cref="RenderLimitKinds.Memory"/>, the next frame draws everything also without a
-    /// change, as after <see cref="Invalidate"/>.
+    /// everything again: something else can have left room for it. If <see cref="RenderResult.OmittedBy"/> has <see cref="RenderLimitKinds.Memory"/>, the next
+    /// frame draws everything also without a change, as after <see cref="Invalidate"/>. If only <see cref="RenderResult.ReducedBy"/> has it, the next change
+    /// draws everything, because a part of an image could look different from the rest.
     /// </remarks>
     /// <param name="result">What the renderer returned for the frame.</param>
     public void EndFrame(RenderResult result)
     {
         EndFrame();
-        _lacksSomething |= !result.IsComplete;
+        _lacksSomething |= !result.IsComplete || (result.ReducedBy & RenderLimitKinds.Memory) != 0;
         if ((result.OmittedBy & RenderLimitKinds.Memory) != 0)
         {
             Invalidate();

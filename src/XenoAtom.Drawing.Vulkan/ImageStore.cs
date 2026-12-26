@@ -15,6 +15,10 @@ namespace XenoAtom.Drawing.Vulkan;
 /// texture that is disposed stays alive as long as a recording needs it.
 /// </para>
 /// <para>
+/// The smaller levels come with the pixels if a draw of the same frame needs them. When a later frame is the first one, a texture that has no memory for them
+/// is replaced by one that has it, and the GPU copies the pixels.
+/// </para>
+/// <para>
 /// The pixels of a <see cref="WritableBitmap"/> change. A recording that is on its way keeps its pixels, because the new ones go to another
 /// texture. Two or three of them take turns, and each one only gets the area that has changed since it was written.
 /// </para>
@@ -45,8 +49,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     /// <see cref="ImageCache.HasFailedImages"/>. After an exception, the cache has to forget everything.
     /// </summary>
     /// <param name="cache">The images, after <see cref="ImageCache.EndFrame"/>.</param>
+    /// <param name="commands">The commands of the frame, outside of a pass. The ones that have drawn a picture also make its smaller levels.</param>
+    /// <param name="isPicture">Whether they draw a picture, and with it the ones that it shows. Otherwise, only a page with
+    /// <see cref="ImagePage.IsDrawnByFrames"/> has its pixels from these commands.</param>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> that is one of the images.</exception>
-    public void Upload(ImageCache cache)
+    public void Upload(ImageCache cache, CommandBuffer commands, bool isPicture = false)
     {
         DisposeOldPages(cache);
         for (var images = cache.NewImages; !images.IsEmpty;)
@@ -76,7 +83,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
             else
             {
-                Write(page.Texture!, cache[images[0]]);
+                Write(page.Texture!, ref cache[images[0]]);
             }
             images = images[count..];
         }
@@ -88,6 +95,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
                 Update(cache, index);
             }
         }
+        AddLevels(cache, commands, isPicture);
     }
 
     /// <summary>
@@ -152,22 +160,6 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         var next = GetFreeTexture(page);
         DisposeFreeTextures(page, next);
         return next is not null || TryCreateTexture(page, out next) ? next : null;
-    }
-
-    /// <summary>Makes the smaller levels of pictures that were drawn into a texture.</summary>
-    /// <param name="commands">What has drawn them.</param>
-    /// <param name="texture">What <see cref="GetTarget"/> gave.</param>
-    /// <param name="cache">The images.</param>
-    /// <param name="indices">The pictures in the cache. All of them are in this texture.</param>
-    public void AddLevels(CommandBuffer commands, ImageTexture texture, ImageCache cache, ReadOnlySpan<int> indices)
-    {
-        _writer.BeginLevels();
-        foreach (var index in indices)
-        {
-            ref readonly var image = ref cache[index];
-            _writer.AddLevels(image.Size, new(Point32.Zero, image.Size), image.Place, image.Levels, writtenLevels: 1);
-        }
-        _writer.DrawLevels(commands, texture);
     }
 
     /// <summary>Says that a recording reads the images of this frame.</summary>
@@ -247,6 +239,64 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
     }
 
+    // Makes the smaller levels of the images that still lack them.
+    private void AddLevels(ImageCache cache, CommandBuffer commands, bool isPicture)
+    {
+        for (var images = cache.ImagesWithoutLevels; !images.IsEmpty;)
+        {
+            ref readonly var first = ref cache[images[0]];
+            if (first.HasLevels || first.Page is not { } page)
+            {
+                images = images[1..]; // They came with its pixels, or there was no memory for its page
+                continue;
+            }
+            var (old, texture) = (page.Texture!, page.Texture!);
+            if (old.Levels < page.Levels)
+            {
+                if (!TryCreateTexture(page, out var larger))
+                {
+                    cache.FailLevels(page);
+                    images = images[1..];
+                    continue;
+                }
+                texture = larger;
+            }
+
+            var hasPixelsOfFrame = HasPixelsOfFrame(first);
+            var count = 0;
+            using (var batch = hasPixelsOfFrame ? _writer.Begin(texture, commands) : _writer.Begin(texture, 0))
+            {
+                if (texture != old)
+                {
+                    batch.CopyPixels(old);
+                }
+                do
+                {
+                    ref var image = ref cache[images[count]];
+                    if (!image.HasLevels)
+                    {
+                        batch.AddLevels(image.Size, new(Point32.Zero, image.Size), image.Place, image.Levels);
+                        image.HasLevels = true;
+                    }
+                    count++;
+                }
+                while (count < images.Length && cache[images[count]].Page == page && HasPixelsOfFrame(cache[images[count]]) == hasPixelsOfFrame);
+                batch.Submit();
+            }
+            if (texture != old)
+            {
+                texture.Revision = old.Revision;
+                page.Texture = texture;
+                page.Textures.Remove(old);
+                old.Dispose();
+            }
+            images = images[count..];
+        }
+
+        // Whether the commands of the frame draw the pixels, so that only they can read them.
+        bool HasPixelsOfFrame(in CachedImage image) => image.State is not null && (isPicture || image.Page!.IsDrawnByFrames);
+    }
+
     // Writes as many of the first images as are in a page and fit in a batch.
     private int WriteShared(ImageCache cache, ImagePage page, ReadOnlySpan<int> images)
     {
@@ -269,37 +319,45 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         using var batch = _writer.Begin(page.Texture!, (int)length);
         foreach (var index in images[..count])
         {
-            ref readonly var image = ref cache[index];
+            ref var image = ref cache[index];
             var bitmap = GetBitmap(image);
             var area = new Rect32(Point32.Zero, image.Size);
             batch.AddPixels(bitmap.Pixels, bitmap.Stride, bitmap.Format, bitmap.Alpha, area, image.Place);
-            batch.AddLevels(image.Size, area, image.Place, image.Levels);
+            if (cache.NeedsLevels(image))
+            {
+                batch.AddLevels(image.Size, area, image.Place, image.Levels);
+                image.HasLevels = true;
+            }
         }
         batch.Submit();
         return count;
     }
 
-    private void Write(ImageTexture texture, in CachedImage image)
+    private void Write(ImageTexture texture, ref CachedImage image)
     {
         var bitmap = GetBitmap(image);
-        Write(texture, image, bitmap.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, new(Point32.Zero, bitmap.Size));
+        Write(texture, ref image, bitmap.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, new(Point32.Zero, bitmap.Size));
     }
 
-    private void Write(ImageTexture texture, in CachedImage image, ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Rect32 area)
+    // Writes an image that has the texture alone, with all levels of the texture.
+    private void Write(ImageTexture texture, ref CachedImage image, ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Rect32 area)
     {
         if (size != image.Size)
         {
             var small = ImageShrinker.Shrink(pixels, size, format, alpha, image.Size);
-            _writer.Write(texture, small.Pixels, small.Size, small.Format, small.Alpha, new(Point32.Zero, small.Size), image.Place, image.Levels);
-            return;
+            _writer.Write(texture, small.Pixels, small.Size, small.Format, small.Alpha, new(Point32.Zero, small.Size), image.Place, texture.Levels);
         }
-        _writer.Write(texture, pixels, size, format, alpha, area, image.Place, image.Levels);
+        else
+        {
+            _writer.Write(texture, pixels, size, format, alpha, area, image.Place, texture.Levels);
+        }
+        image.HasLevels = texture.Levels > 1;
     }
 
     // Finds a texture with the pixels of a bitmap as they are now, or writes them.
     private void Update(ImageCache cache, int index)
     {
-        ref readonly var image = ref cache[index];
+        ref var image = ref cache[index];
         if (image.Page is not { } page || !image.Source.TryGetTarget(out var source))
         {
             return;
@@ -326,19 +384,19 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         next.Revision = 0; // If something fails
         if (!changes.IsEmpty)
         {
-            Write(next, image, reader.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, changes);
+            Write(next, ref image, reader.Pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, changes);
         }
         next.Revision = reader.Revision;
         page.Texture = next;
     }
 
-    // One that no recording needs, or null. The one with the newest pixels needs the smallest area.
+    // One that no recording needs and that has all levels, or null. The one with the newest pixels needs the smallest area.
     private static ImageTexture? GetFreeTexture(ImagePage page)
     {
         ImageTexture? result = null;
         foreach (var texture in page.Textures)
         {
-            if ((result is null || texture.Revision > result.Revision) && !texture.Readers.HasAny())
+            if ((result is null || texture.Revision > result.Revision) && texture.Levels == page.Levels && !texture.Readers.HasAny())
             {
                 result = texture;
             }
@@ -346,14 +404,15 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         return result;
     }
 
-    // Also when a video has stopped, the recordings that needed so many textures are over at some time.
+    // Also when a video has stopped, the recordings that needed so many textures are over at some time. The ones that are too old to have all levels leave too.
     private static void DisposeFreeTextures(ImagePage page, ImageTexture? next)
     {
-        for (var i = page.Textures.Count - 1; i >= 0 && page.Textures.Count > MaxTextures; i--)
+        for (var i = page.Textures.Count - 1; i >= 0; i--)
         {
-            if (page.Textures[i] != next && !page.Textures[i].Readers.HasAny())
+            var texture = page.Textures[i];
+            if ((page.Textures.Count > MaxTextures || texture.Levels < page.Levels) && texture != next && !texture.Readers.HasAny())
             {
-                page.Textures[i].Dispose();
+                texture.Dispose();
                 page.Textures.RemoveAt(i);
             }
         }

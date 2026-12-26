@@ -97,7 +97,7 @@ internal sealed partial class FrameBuilder
             AddImageShape(innerContent, inner, transform, clip);
             return true;
         }
-        var place = GetImage(slot).GetPlace();
+        var place = GetPlace(GetImage(slot));
         var drawable = GetDrawable(slot);
         var size = drawable is PictureImage { PixelSize: var pixelSize } ? pixelSize : drawable.Size;
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, place.Size);
@@ -186,24 +186,24 @@ internal sealed partial class FrameBuilder
 
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
-        ref readonly var image = ref GetImage(pattern.Image);
-        return Add(image, [ImagePaints.Create(pattern, transform, image.GetPlace(), Paints.Target)]);
+        var image = GetImage(pattern.Image);
+        return Add(image, [ImagePaints.Create(pattern, transform, GetPlace(image), Paints.Target)]);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        ref readonly var image = ref GetImage(content.GetImage(command));
+        var image = GetImage(content.GetImage(command));
         if (command.Kind == PictureCommandKind.Image)
         {
-            return Add(image, [ImagePaints.Create(content, command, transform, image.GetPlace(), Paints.Target)]);
+            return Add(image, [ImagePaints.Create(content, command, transform, GetPlace(image), Paints.Target)]);
         }
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image.GetPlace(), Paints.Target, Paints.Paints.Length, paints);
+        ImagePaints.CreateParts(content, command, transform, GetPlace(image), Paints.Target, Paints.Paints.Length, paints);
         return Add(image, paints);
     }
 
     // Adds an image to the draw that comes next.
-    private int Add(in CachedImage image, ReadOnlySpan<GpuPaint> paints)
+    private int Add(int image, ReadOnlySpan<GpuPaint> paints)
     {
         var firstImage = paints.Length == PaintTable.PaintsOfParts ? 1 : 0; // The one before the parts has no texture
         var index = Paints.Paints.Length;
@@ -211,11 +211,23 @@ internal sealed partial class FrameBuilder
         {
             Paints.Add(paint);
         }
-        Images.Add(Draws.Count, image.Page!, index + firstImage, paints.Length - firstImage);
+        foreach (ref var paint in Paints.Paints[(index + firstImage)..])
+        {
+            if (AsImage(ref paint).HasNextLevels)
+            {
+                _images.UseLevels(image);
+                break;
+            }
+        }
+        Images.Add(Draws.Count, _images[image].Page!, index + firstImage, paints.Length - firstImage);
         return index;
     }
 
-    private ref CachedImage GetImage(ImageSource source) => ref _images[GetDrawable(source) switch
+    // If something has failed, the frame is built again after all levels are made.
+    private ImagePlace GetPlace(int image) => _images[image].GetPlace(canAddLevels: !_images.HasFailedImages && !_images.HasFailedLevels);
+
+    // The index of an image in the cache.
+    private int GetImage(ImageSource source) => GetDrawable(source) switch
     {
         Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
         WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
@@ -223,7 +235,7 @@ internal sealed partial class FrameBuilder
         PictureImage picture => _images.GetPicture(picture),
         VideoFrame frame => GetVideo(frame.Video),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
-    }];
+    };
 
     private int GetVideo(VideoImage video)
     {
