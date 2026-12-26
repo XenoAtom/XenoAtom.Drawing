@@ -119,6 +119,8 @@ The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, 
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 
+In the memory of the processor, the renderer keeps lists with the shapes of a frame and with the tiles. They have the size that the largest frame has needed until `Dispose`. Each of them can get as large as the largest [buffer](#limits), but few frames need more than some megabytes: in all of them together, a shape takes a few hundred bytes, and a tile about 50.
+
 A clip by a path has tiles of its own, which stay in the same way. What is drawn in it is compared with them before it goes to the GPU: what is outside costs nothing there, and what is completely inside costs as much as without the clip.
 
 **Images.** The first frame with a `Bitmap` copies its pixels to the GPU, which converts them and makes the smaller copies for `LinearMipmap`. This takes 1.4 ms for 1,024 icons of 64 × 64 pixels, and about 10 ms for a photo of 4096 × 4096, on an Apple M4 Pro. Later frames find the image if the `Bitmap` object is the same, whatever else has changed. Of a `WritableBitmap`, only the area that has changed is copied.
@@ -135,7 +137,7 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 
 - A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
 - Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
-- A [seamless layer](layers.md#shapes-that-share-an-edge) has a texture like any other one, without samples. The processor sorts its shapes into lists, one for each square of 16 × 16 pixels, and the shader goes through the list of a pixel from the front to the back. As long as nothing in the frame changes, the lists stay.
+- A [seamless layer](layers.md#shapes-that-share-an-edge) has a texture like any other one, without samples. The processor sorts its shapes into lists, one for each square of 16 × 16 pixels, and the shader goes through the list of a pixel from the front to the back. As long as nothing in the frame changes, the lists stay, and they are freed as the textures are.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
 
 **[Blend modes](layers.md#blend-modes)** have a price that depends on the mode:

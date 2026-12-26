@@ -311,6 +311,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
         _targets.BeginFrame();
         _layerTargets.BeginFrame();
+        _frame.BeginFrame();
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;

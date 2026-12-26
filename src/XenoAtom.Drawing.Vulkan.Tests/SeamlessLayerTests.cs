@@ -252,6 +252,37 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
+    public void TheLists_AreFreedWhenNoFrameNeedsThem()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(s_seamless))
+        {
+            AddParts(recorder, "Curves", 0, null!);
+        }
+        var picture = recorder.Finish();
+        var expected = Draw(target, renderer, picture);
+        for (var i = 1; i < WorkingTargets.MaxAge; i++)
+        {
+            Draw(target, renderer, Picture.Empty);
+        }
+        CollectionAssert.AreEqual(expected, Draw(target, renderer, picture));
+        Assert.AreEqual(1, renderer.ListsCount);
+
+        // As a texture, they are freed by the frame after as many without them.
+        for (var i = 0; i < WorkingTargets.MaxAge; i++)
+        {
+            Draw(target, renderer, Picture.Empty);
+        }
+        Assert.AreNotEqual(0, renderer.Lists.Entries.Capacity);
+        Draw(target, renderer, Picture.Empty);
+        Assert.AreEqual((0, 0), (renderer.Lists.Entries.Capacity, renderer.Lists.Cells.Capacity));
+        CollectionAssert.AreEqual(expected, Draw(target, renderer, picture));
+        Assert.AreEqual(2, renderer.ListsCount);
+    }
+
+    [TestMethod]
     public void WhatHasNoPlaceInTheLists_IsDrawnWithSeams()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);

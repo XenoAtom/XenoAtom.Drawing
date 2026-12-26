@@ -30,12 +30,24 @@ internal sealed partial class FrameBuilder
     private UnsafeList<ClipState> _lastClips = new();
     private UnsafeList<GpuShape> _lastShapes = new();
     private bool _hasLists;
+    private int _framesSinceLists;
 
     /// <summary>Gets the cells of the seamless passes: for each batch from the first one to the one before the end.</summary>
     public ReadOnlySpan<DrawRange> CellsOfBatches => _cellsOfBatches.AsSpan();
 
     /// <summary>Gets how often lists were made.</summary>
     public int ListsCount { get; private set; }
+
+    /// <summary>Says that a frame begins, before it is built. The lists are freed when no frame has needed them for as long as a texture is kept.</summary>
+    public void BeginFrame()
+    {
+        if (_framesSinceLists <= WorkingTargets.MaxAge && ++_framesSinceLists > WorkingTargets.MaxAge)
+        {
+            Lists.Free();
+            (_firstBatches, _cellsOfBatches, _passKey, _lastPassKey) = (new(), new(), new(), new());
+            (_lastInstances, _lastDraws, _lastClips, _lastShapes, _hasLists) = (new(), new(), new(), new(), false);
+        }
+    }
 
     /// <summary>
     /// Makes the lists for the seamless layers, when the frame is complete and its pages have their textures. If there is no place for the lists of
@@ -47,6 +59,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
+        _framesSinceLists = 0;
         _passKey.Clear();
         _passKey.Add(Lists.MaxEntries);
         foreach (ref readonly var pass in Layers.Passes)

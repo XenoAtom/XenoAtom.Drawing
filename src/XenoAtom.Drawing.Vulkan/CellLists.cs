@@ -105,6 +105,13 @@ internal sealed class CellLists(uint maxBufferSize)
         Entries.UnsafeSetCount(entries);
     }
 
+    /// <summary>Removes all lists and frees their memory.</summary>
+    public void Free()
+    {
+        (Cells, Entries, _items) = (new(), new(), new());
+        (_covered, _counts, _rows) = ([], [], []);
+    }
+
     /// <summary>Starts lists for all pixels of a page.</summary>
     /// <param name="size">The size of the page.</param>
     public void Begin(Size32 size)
