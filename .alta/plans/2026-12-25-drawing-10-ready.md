@@ -38,7 +38,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [x] `RenderOptions.Area` in the renderer for Vulkan.
-- [ ] A render pass that only loads and stores the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0. In a trial on the Apple M4 Pro, a caret in `Editor` took 0.122 ms of the GPU with it, and 0.173 ms without it. A full redraw took 0.215 ms. Use it only when the box around the area has at most a quarter of the pixels of the target: with a caret and a clock in two corners, or half of the window, the trial was up to 37 % slower with it.
+- [x] A render pass that only loads and stores the box around the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0, if this box has at most a quarter of the pixels of the target. In a trial that always did it, a caret and a clock in two corners, or half of the window, took up to 37 % longer.
 - [ ] The area in the renderer for the CPU. It has the background. Until then, it refuses an area.
 
 **What was decided**
@@ -51,6 +51,17 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - **A part of a frame is built like the whole frame.** The same tiles, formulas and layers in the same order, or a pixel could get another color. What touches no rectangle of the area is left out, and the GPU cuts the rest at each rectangle. So one walk over the picture is enough for all rectangles.
 - **Nothing depends on where a layer or an image lies in its texture.** This place can be another one in a frame that draws only a part. So a gradient or an image in a layer gets the place of the pixel in the target, and the shader rounds the place in an image to 1/256 of a pixel before the texture unit does it.
 - **What an area does not touch keeps its tiles.** They are still on the screen, and the next full frame needs them. Only what the last full frame has drawn stays this way, without the images of small glyphs, which leave with the atlas they are in. A program that never draws a full frame again keeps nothing else for long.
+
+What it gives, in ms of the GPU on an Apple M4 Pro for 3072 × 2048 pixels, as the mean of two runs that differ by at most 3 %:
+
+| | Complete frame | Area, whole render pass | Area, small render pass |
+| :--- | --: | --: | --: |
+| `Editor`, a caret | 0.24 | 0.174 | 0.121 |
+| `List`, a row | 0.33 | 0.186 | 0.128 |
+| `Dashboard`, a card | 0.36 | 0.187 | 0.131 |
+| `Editor`, half of the window (never a small pass) | 0.24 | 0.226 | 0.224 |
+
+The processor needs 0.02 to 0.03 ms for a caret, and 0.05 to 0.07 ms for a complete frame. The comparison with the frame before takes 0.001 ms. `scenes --redraw` measures it.
 
 ## The GPU on Windows
 
