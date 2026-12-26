@@ -110,14 +110,24 @@ internal struct CellRowItem
 /// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
 /// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
 /// <param name="GlyphBytes">How many bytes the images of small glyphs, which are kept for the next frames.</param>
+/// <param name="SurfacePixels">How many pixels the pictures of blurs, together. One of them can have half of these.</param>
 /// <param name="Divisions">
 /// How often the area of a picture is divided. A small picture can draw others so often that each part needs too much, down to a single cell, and
 /// every division goes through all commands again.
 /// </param>
-internal readonly record struct CellLimits(int Items, int Clips, int Edges, int RowItems, int Entries, int GlyphBytes, int Divisions)
+internal readonly record struct CellLimits(int Items, int Clips, int Edges, int RowItems, int Entries, int GlyphBytes, int SurfacePixels, int Divisions)
 {
-    /// <summary>Each amount of memory is about 200 MB, without the bitmaps. The glyphs have 64 MB.</summary>
-    public static CellLimits Default => new(1 << 20, 1 << 20, 1 << 25, 1 << 23, 1 << 24, 1 << 26, 64);
+    /// <summary>Each amount of memory is about 200 MB, without the bitmaps. The glyphs have 64 MB, and the pictures of blurs up to 640 MB.</summary>
+    public static CellLimits Default => new(1 << 20, 1 << 20, 1 << 25, 1 << 23, 1 << 24, 1 << 26, 1 << 25, 64);
+
+    /// <summary>
+    /// Gets the limits for what is in a blurred layer, which is a frame of its own. Layers can be in each other, so each one has half of the memory. The
+    /// commands and the clips of all of them count together.
+    /// </summary>
+    public CellLimits GetInner() => this with { Edges = Halve(Edges), RowItems = Halve(RowItems), Entries = Halve(Entries), GlyphBytes = Halve(GlyphBytes) };
+
+    // A few megabytes are always there.
+    private static int Halve(int limit) => Math.Max(limit / 2, Math.Min(limit, 1 << 20));
 }
 
 /// <summary>Turns the commands of a picture into what each row of cells of a <see cref="BitmapRenderer"/> draws.</summary>
@@ -131,19 +141,22 @@ internal sealed partial class CellFrame
     private const int TileShift = 4;
 
     // As many as the smallest device has for the renderer of the GPU.
-    private const int MaxCommands = 1 << 22;
+    internal const int MaxCommands = 1 << 22;
 
     private readonly CellLimits _limits;
+    private readonly CellShared _shared;
     private readonly PaintTable _paints;
 
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
+    private CellFrameOptions _options;
+
+    // The pixels whose items are needed: the ones to draw, and what their backdrops read.
     private Rect32 _view;
     private RectF64 _viewRect;
     private int _commandsLeft;
-    private bool _isEncoded;
-    private bool _isClipped;
-    private int _ditheredBits;
+    private long _blurredPixelsLeft;
+    private bool _isLimited;
     private Color _lastColor;
     private Vector4 _lastValues;
 
@@ -152,35 +165,37 @@ internal sealed partial class CellFrame
     public UnsafeList<RectF64> Rects = new();
     public UnsafeList<CellRowItem> RowItems = new();
 
-    // For each row of cells, its topmost item in RowItems, or -1.
+    // For each row of cells of the view, its topmost item in RowItems, or -1.
     private UnsafeList<int> _rows = new();
+    private int _firstRow;
 
     /// <summary>Creates a frame, which can be built again and again.</summary>
     /// <param name="limits">How much memory it can take.</param>
-    public CellFrame(CellLimits limits)
+    public CellFrame(CellLimits limits) : this(limits, new(limits))
     {
-        _limits = limits;
-        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue), hasPieces: false);
-        Glyphs = new(limits.GlyphBytes, _paintings);
     }
 
-    /// <summary>Gets the first row of cells of the view.</summary>
-    public int FirstRow { get; private set; }
+    /// <inheritdoc cref="CellFrame(CellLimits)"/>
+    /// <param name="limits">How much memory it can take.</param>
+    /// <param name="shared">What it shares with the frames of the blurred layers in it, and with the one around it.</param>
+    public CellFrame(CellLimits limits, CellShared shared)
+    {
+        (_limits, _shared) = (limits, shared);
+        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue), hasPieces: false);
+        Glyphs = new(limits.GlyphBytes, shared.Paintings);
+    }
 
-    /// <summary>Gets the number of rows of cells.</summary>
-    public int RowCount => _rows.Count;
-
-    /// <summary>Gets the first column of cells.</summary>
-    public int FirstColumn { get; private set; }
-
-    /// <summary>Gets the number of columns of cells.</summary>
-    public int ColumnCount { get; private set; }
+    /// <summary>Gets the cells to draw: their columns and rows, where the ones at 0 begin with the pixel 0.</summary>
+    public Rect32 Cells { get; private set; }
 
     /// <summary>Gets a rectangle around all pixels that the frame can change.</summary>
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => _isLeftOut || Items.Count >= _limits.Items || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
+    public bool IsFull => _isLeftOut || Items.Count >= _limits.Items || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull || (LacksMemory && !_isLimited);
+
+    /// <summary>Gets how far the pixels are from the ones in which a blur begins, as <see cref="CellFrameOptions.Way"/>.</summary>
+    public Size32 Way => _options.Way;
 
     /// <summary>Gets the paints that are not one color.</summary>
     public PaintTable Paints => _paints;
@@ -189,8 +204,8 @@ internal sealed partial class CellFrame
     public TileBatch Batch => _batch;
 
     /// <summary>Gets the topmost item of a row of cells, or -1.</summary>
-    /// <param name="row">The row, from 0 for <see cref="FirstRow"/>.</param>
-    public int GetTopItem(int row) => _rows[row];
+    /// <param name="row">The row. It is one of <see cref="Cells"/>.</param>
+    public int GetTopItem(int row) => _rows[row - _firstRow];
 
     /// <summary>Gets whether there can be tiles for so many pixels.</summary>
     public static bool CanSee(Rect32 pixels)
@@ -199,52 +214,68 @@ internal sealed partial class CellFrame
         return columns <= TileBuilder.MaxColumns && rows <= TileBuilder.MaxColumns && (columns + 2) * (rows + 1) <= TileBuilder.MaxCells;
     }
 
-    private static int GetCellCount(int start, int end) => ((end + TileSize - 1) >> TileShift) - (start >> TileShift);
+    private static int GetCellCount(int start, int end) => GetEndCell(end) - (start >> TileShift);
+
+    // The last cells of the largest target end after the largest int.
+    private static int GetEndCell(int end) => (int)((end + (long)TileSize - 1) >> TileShift);
+
+    // The columns and the rows of the cells that have some pixels.
+    internal static Rect32 GetCellIndices(Rect32 pixels) => new(pixels.Left >> TileShift, pixels.Top >> TileShift, GetEndCell(pixels.Right), GetEndCell(pixels.Bottom));
+
+    /// <summary>Gets the whole cells that have some pixels. Cells are always drawn completely, so a part of them is the same as in a complete frame.</summary>
+    /// <param name="pixels">The pixels.</param>
+    /// <param name="visible">All pixels of the target, in which the last cells can end.</param>
+    public static Rect32 GetCells(Rect32 pixels, Rect32 visible)
+    {
+        return Rect32.Intersect(new(pixels.Left & -TileSize, pixels.Top & -TileSize, GetEnd(pixels.Right), GetEnd(pixels.Bottom)), visible);
+
+        static int GetEnd(int end) => (int)Math.Min((end + (long)TileSize - 1) & -TileSize, int.MaxValue);
+    }
 
     /// <summary>Builds a part of a frame. The pixels do not depend on how the frame is divided.</summary>
     /// <param name="content">What to draw.</param>
-    /// <param name="matrix">Moves the picture to pixels.</param>
+    /// <param name="options">How to draw it. They are the same for all parts.</param>
     /// <param name="view">
-    /// The pixels to draw: whole cells, except at the right and the lower side of the target. With some columns of several rows, the edges beside
-    /// them can count for the limit too.
+    /// The pixels to draw: whole cells, except at the right and the lower side of <see cref="CellFrameOptions.Visible"/>. With some columns of several rows,
+    /// the edges beside them can count for the limit too.
     /// </param>
-    /// <param name="visible">
-    /// All pixels that are drawn, before, now or after this. The lines of paths are cut and rounded for them. <see cref="CanSee"/> must be true.
-    /// </param>
-    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
-    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
-    /// <param name="ditheredBits">How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
-    /// <param name="text">How to draw glyphs.</param>
     /// <param name="isLimited">
     /// Whether to leave out what needs more memory than there can be. Otherwise the result is <c>false</c> then, and the caller draws a smaller
     /// view, which needs less.
     /// </param>
-    /// <returns>Whether the frame can be drawn.</returns>
-    public bool TryBuild(
-        in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, Rect32 visible, bool isEncoded, bool isClipped, int ditheredBits, TextOptions text, bool isLimited)
+    /// <returns>Whether the frame can be drawn. Before that, the <see cref="Backdrops"/> need their pictures.</returns>
+    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, bool isLimited)
     {
-        (_isEncoded, _isClipped, _ditheredBits, _lastColor, _lastValues) = (isEncoded, isClipped, ditheredBits, default, default);
+        (_options, _isLimited, _lastColor, _lastValues) = (options, isLimited, default, default);
 
         // The shaders get the weight as a byte.
-        (TextWeight, _textLook) = (isEncoded ? 0 : (float)Math.Round(text.Weight * byte.MaxValue) / byte.MaxValue, text.Look);
+        (TextWeight, _textLook) = (options.IsEncoded ? 0 : (float)Math.Round(options.Text.Weight * byte.MaxValue) / byte.MaxValue, options.Text.Look);
         if ((content.Effects & PictureEffects.Blends) != 0)
         {
             _textLook = _textLook with { Order = SubpixelOrder.None }; // What a mode sees has one alpha
         }
-        _keepsGlyphs = true;
-        AddAll(content, matrix, view, visible);
-        if (Glyphs.IsFull)
+        var isDrawn = !options.IsLeftOut;
+        _keepsGlyphs = _shared.GlyphRestartsLeft > 0;
+        var pixels = GetPixelsToBuild(content, view);
+        AddAll(content, pixels, !isDrawn);
+        if (isDrawn && _keepsGlyphs && Glyphs.IsFull)
         {
             // It has begun with the glyphs of other frames, and some can be below a cover. What is left out must not depend on them.
+            _shared.GlyphRestartsLeft--;
             _keepsGlyphs = false;
-            AddAll(content, matrix, view, visible);
+            AddAll(content, pixels, isLeftOut: false);
         }
         Glyphs.Complete();
+        Cells = GetCellIndices(view);
+        if (!isDrawn)
+        {
+            return true;
+        }
         if (IsFull && !isLimited)
         {
             return false;
         }
-        Rect32? keptPixels = view == visible ? null : view;
+        Rect32? keptPixels = pixels == options.Visible ? null : pixels;
         _clipBatch.Run(_limits.Edges, keptPixels);
         if (!isLimited && !HasAllClips())
         {
@@ -254,19 +285,27 @@ internal sealed partial class CellFrame
         return TryAddRows(isLimited);
     }
 
-    private void AddAll(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, Rect32 visible)
+    private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)
     {
         Clear();
-        (_view, _viewRect, _commandsLeft, _isInPainting) = (view, view, MaxCommands, false);
-        (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, false, false, 0, 0, false);
-        (FirstColumn, FirstRow) = (view.Left >> TileShift, view.Top >> TileShift);
-        ColumnCount = GetCellCount(view.Left, view.Right);
+        (_view, _viewRect, _cut, _backdropCount, _isInPainting) = (view, view, _options.Cut, 0, false);
+        (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
+        (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, 0, 0, false);
+        _firstRow = view.Top >> TileShift;
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
         _rows.AsSpan().Fill(-1);
-        BeginClips(visible);
-        if (matrix.IsFinite)
+        BeginClips(_options.Visible);
+        if (!_options.Matrix.IsFinite)
         {
-            Add(content, matrix, Everything);
+            return;
+        }
+        if (_options.SeamlessBounds is { } bounds)
+        {
+            AddLayer(content, bounds, new() { Opacity = 1, IsSeamless = true }, _options.Matrix, Everything);
+        }
+        else
+        {
+            Add(content, _options.Matrix, Everything);
         }
     }
 
@@ -281,6 +320,7 @@ internal sealed partial class CellFrame
         ClearClips();
         RowItems.Clear();
         _rows.Clear();
+        _inner?.Frame.Clear(); // Only an exception left something in it
         Bounds = Rect32.Empty;
     }
 
@@ -291,13 +331,14 @@ internal sealed partial class CellFrame
         Rects.Clear();
         GlyphPlaces.Clear();
         Filters.Clear();
+        ClearBlurs();
         _batch.Clear();
         _images.Clear();
         if (Glyphs.IsFull || !_keepsGlyphs)
         {
             Glyphs.Clear();
         }
-        _paints.Begin(_isEncoded, _isClipped, _ditheredBits);
+        _paints.Begin(_options.IsEncoded, _options.IsClipped, _options.DitheredBits);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -446,7 +487,7 @@ internal sealed partial class CellFrame
         {
             return;
         }
-        if (clip == Everything && rect.Contains(_viewRect) && content.IsOpaque(command) && _layerCount == 0 && !_isInPainting)
+        if (clip == Everything && rect.Contains(_viewRect) && content.IsOpaque(command) && _layerCount == 0 && !_isInPainting && !_isLeftOut)
         {
             // Nobody sees what is below it. In a layer, the rest of the layer stays, so only the painter leaves it out.
             ClearItems();
@@ -529,14 +570,14 @@ internal sealed partial class CellFrame
     // What the cells get, multiplied by the alpha.
     private Vector4 GetValues(Color color)
     {
-        if (!_isEncoded && !_isClipped)
+        if (!_options.IsEncoded && !_options.IsClipped)
         {
             return color.ToPremultiplied();
         }
         if (color != _lastColor)
         {
             _lastColor = color;
-            _lastValues = GetValues(color, _isEncoded, _isClipped);
+            _lastValues = GetValues(color, _options.IsEncoded, _options.IsClipped);
         }
         return _lastValues;
     }
@@ -564,16 +605,18 @@ internal sealed partial class CellFrame
     private bool TryAddRows(bool isLimited)
     {
         _openLayers.Clear();
+        var backdropCount = 0;
         for (var i = 0; i < Items.Count; i++)
         {
             ref readonly var item = ref Items.UnsafeGetRefAt(i);
-            int row = (item.Pixels.Top >> TileShift) - FirstRow, end = ((item.Pixels.Bottom + TileSize - 1) >> TileShift) - FirstRow;
+            int row = (item.Pixels.Top >> TileShift) - _firstRow, end = GetEndCell(item.Pixels.Bottom) - _firstRow;
             if (item.Kind == CellItemKind.LayerEnd)
             {
                 AddEndToRows(i, item.BlendMode.ReachesOut(), row, end);
                 continue;
             }
-            if (RowItems.Count > _limits.RowItems - (end - row))
+            if (RowItems.Count > _limits.RowItems - (end - row)
+                || (item.Kind == CellItemKind.Backdrop && Filters[item.Paint - 1].Blur > 0 && !TryAddRowsBelow(ref Backdrops.UnsafeGetRefAt(backdropCount++))))
             {
                 if (isLimited)
                 {
@@ -603,7 +646,7 @@ internal sealed partial class CellFrame
             }
             var tiles = result.Tiles;
             var spans = result.Spans;
-            var firstRow = (result.Origin.Y >> TileShift) - FirstRow;
+            var firstRow = (result.Origin.Y >> TileShift) - _firstRow;
             for (int tile = 0, span = 0; tile < tiles.Length || span < spans.Length;)
             {
                 row = Math.Min(tile < tiles.Length ? tiles[tile].Row : int.MaxValue, span < spans.Length ? spans[span].Row : int.MaxValue);

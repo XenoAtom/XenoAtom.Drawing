@@ -102,8 +102,8 @@ public sealed class Picture
     /// <remarks>
     /// The format is <see cref="BitmapFormat.Rgba8Srgb"/>. Where the picture draws nothing, the bitmap is transparent, and its alpha is
     /// <see cref="BitmapAlpha.Straight"/>, as a PNG has it. If all pixels are opaque, it is <see cref="BitmapAlpha.Opaque"/>. For another format,
-    /// or for many frames, use a <see cref="BitmapRenderer"/>, which also says what it cannot draw yet. A new bitmap is transparent outside of the
-    /// <see cref="RenderOptions.Area"/>, and needs no <see cref="RenderOptions.Background"/> for it.
+    /// or for many frames, use a <see cref="BitmapRenderer"/>. A new bitmap is transparent outside of the <see cref="RenderOptions.Area"/>, and needs no
+    /// <see cref="RenderOptions.Background"/> for it.
     /// </remarks>
     /// <param name="width">The width in pixels, at least 1.</param>
     /// <param name="height">The height in pixels, at least 1.</param>

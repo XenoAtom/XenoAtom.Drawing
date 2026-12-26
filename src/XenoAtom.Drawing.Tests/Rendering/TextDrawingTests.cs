@@ -87,7 +87,7 @@ public sealed class TextDrawingTests
         var expected = target.ToBitmap();
         var frame = new CellFrame(CellLimits.Default);
         var view = new Rect32(Point32.Zero, size);
-        frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         var other = new WritableBitmap(size, Rgba, BitmapAlpha.Straight);
         new BitmapRenderer(CellLimits.Default with { GlyphBytes = (int)frame.Glyphs.Size / 4 }).Render(other, _recorder);
         Assert.IsTrue(expected.Pixels.SequenceEqual(other.ToBitmap().Pixels));
@@ -359,7 +359,7 @@ public sealed class TextDrawingTests
         _recorder.FillRect(new(0, 0, 300, 200), Colors.Black);
         var frame = new CellFrame(CellLimits.Default with { Items = 1000 });
         var view = new Rect32(Point32.Zero, s_size);
-        frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         Assert.AreEqual(1000, frame.Items.Count); // The black rectangle comes too late
     }
 
@@ -367,7 +367,7 @@ public sealed class TextDrawingTests
     {
         var frame = new CellFrame(limits);
         var view = new Rect32(Point32.Zero, s_size);
-        frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, new(1, new(order, IsFitted: true)), isLimited: true);
+        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, new(1, new(order, IsFitted: true)), isLimited: true);
         return frame;
     }
 

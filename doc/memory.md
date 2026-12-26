@@ -43,6 +43,7 @@ commands.Reset(); // Each command buffer that has drawn a frame
 | `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
 | | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB | The oldest ones, when there are more |
 | | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
+| | Pictures of blurs | What the largest frame needs, up to 640 MB | After 60 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use |
 | | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | When there is no more place, the oldest ones |
 | | Lists of the images of a `GlyphRun` | 32 MB | When there are more, or with the run |

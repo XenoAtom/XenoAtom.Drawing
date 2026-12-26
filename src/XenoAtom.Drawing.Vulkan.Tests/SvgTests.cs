@@ -13,25 +13,43 @@ public sealed class SvgTests
     public required TestContext TestContext { get; init; }
 
     [TestMethod]
-    public void Suite_AgreesWithResvg()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void Suite_AgreesWithResvg(PainterKind kind)
     {
         var start = Stopwatch.GetTimestamp();
         GpuTarget? target = null;
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        // XENOATOM_DRAWING_SVG_OUTPUT is a folder for all results and for pictures of what differs
+        using var renderer = kind == PainterKind.Cpu ? null : new VulkanRenderer(GpuTarget.Device);
+        var bitmapRenderer = new BitmapRenderer();
+        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
+        // XENOATOM_DRAWING_SVG_OUTPUT is a folder for all results and for pictures of what differs, in a folder for each renderer
+        var folder = Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SVG_OUTPUT");
+        folder = folder is null ? null : Directory.CreateDirectory(Path.Combine(folder, $"{kind}")).FullName;
         var results = SvgSuite.Run((picture, size) =>
         {
+            if (renderer is null)
+            {
+                var pixels = new ColorRgba8[size.Width * size.Height];
+                bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), picture, options);
+
+                // As in the target of the GPU: the numbers of sRGB are multiplied
+                foreach (ref var pixel in pixels.AsSpan())
+                {
+                    pixel = new(Multiply(pixel.R, pixel.A), Multiply(pixel.G, pixel.A), Multiply(pixel.B, pixel.A), pixel.A);
+                }
+                return pixels;
+            }
             target ??= new(size.Width, size.Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm);
-            return target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, picture, new() { BlendSpace = BlendSpace.EncodedSrgb }));
-        }, Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SVG_OUTPUT"));
+            return target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+        }, folder);
         target?.Dispose();
         // So that the CI shows it, where the software driver is slow
-        TestContext.DisplayMessage(MessageLevel.Warning, string.Create(CultureInfo.InvariantCulture, $"The SVG files took {Stopwatch.GetElapsedTime(start).TotalSeconds:0.0} s"));
+        TestContext.DisplayMessage(MessageLevel.Warning, string.Create(CultureInfo.InvariantCulture, $"{kind}: the SVG files took {Stopwatch.GetElapsedTime(start).TotalSeconds:0.0} s"));
 
         // How much room each GPU leaves to the limits
         string GetLargest(string name, Func<SvgResult, double> getValue, double limit) => results.Where(result => result.Outcome == SvgOutcome.Same).MaxBy(getValue) is { } largest
             ? string.Create(CultureInfo.InvariantCulture, $"{name} {getValue(largest):0.0000} of {limit} ({largest.Name})") : "";
-        TestContext.DisplayMessage(MessageLevel.Warning, "The largest values of the files that agree: " + string.Join(", ", GetLargest("one pixel", result => result.Values.Pixel, SvgComparison.MaxShare),
+        TestContext.DisplayMessage(MessageLevel.Warning, $"{kind}: the largest values of the files that agree: " + string.Join(", ", GetLargest("one pixel", result => result.Values.Pixel, SvgComparison.MaxShare),
             GetLargest("mean square", result => result.Values.Square, SvgComparison.MaxSquare), GetLargest("mean", result => result.Values.Mean, SvgComparison.MaxMean)));
 
         Assert.AreEqual("", string.Join(Environment.NewLine, results.Where(result => result.Outcome == SvgOutcome.Different).Select(result => $"{result.Name}: {result.Text}")));
@@ -39,6 +57,8 @@ public sealed class SvgTests
         // Without the counts, nobody would see that the reader gives up a file
         int Count(SvgOutcome outcome) => results.Count(result => result.Outcome == outcome);
         Assert.AreEqual((983, 72, 256), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+
+        static byte Multiply(byte number, byte alpha) => (byte)((number * alpha * 2 + 255) / 510);
     }
 
     [TestMethod]

@@ -355,14 +355,14 @@ public sealed class BitmapRendererTests
 
         var view = new Rect32(0, 0, 300, 200);
         var frame = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
+        Assert.IsTrue(frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
 
         Assert.IsTrue(hasClips ? frame.Clips.Count > 100 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
         var edgeCount = Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length);
 
         // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
         var half = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
+        Assert.IsTrue(half.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
         Assert.IsLessThan(frame.Items.Count, half.Items.Count);
         Assert.IsGreaterThan(50, half.Batch.Count);
         Assert.IsTrue(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
@@ -608,7 +608,7 @@ public sealed class BitmapRendererTests
         var frame = new CellFrame(CellLimits.Default);
         foreach (var bottom in (int[])[64, 200])
         {
-            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+            frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
             Assert.AreEqual(bottom == 64 ? 0 : CellLimits.Default.Items, frame.Items.Count);
         }
     }
@@ -773,34 +773,6 @@ public sealed class BitmapRendererTests
             _renderer.Render(target, picture, options);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
-    }
-
-    [TestMethod]
-    public void WhatIsMissing_ThrowsBeforeItDraws()
-    {
-        // Nothing may be left out silently. Each line goes away with the step that draws it.
-        var rect = new RectF64(2, 2, 18, 18);
-        Check("Layer with a blur", recorder => FillInLayer(recorder, new() { Blur = 4 }));
-        Check("Backdrop with a blur", recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 4 }));
-
-        void FillInLayer(PictureRecorder recorder, LayerOptions options)
-        {
-            using (recorder.Layer(options))
-            {
-                recorder.FillRect(rect, Colors.White);
-                recorder.FillEllipse(rect, Colors.Black);
-            }
-        }
-
-        void Check(string name, Action<PictureRecorder> draw)
-        {
-            _recorder.Clear();
-            _recorder.FillRect(rect, Colors.White);
-            draw(_recorder);
-            var pixels = new byte[20 * 20 * 4];
-            Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(new BitmapSpan(pixels, new(20, 20), 80, Rgba, BitmapAlpha.Straight), _recorder, default), name);
-            Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
-        }
     }
 
     [TestMethod]

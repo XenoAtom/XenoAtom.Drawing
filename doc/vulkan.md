@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `ToBitmap` of a picture or a recorder does the same without a GPU. It does not draw everything yet: for a layer or a backdrop with a blur, it throws a `NotImplementedException`.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `ToBitmap` of a picture or a recorder does the same without a GPU.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 

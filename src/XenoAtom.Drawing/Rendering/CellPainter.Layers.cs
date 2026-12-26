@@ -30,6 +30,9 @@ internal sealed partial class CellPainter
         None = 0,
         HasLayers = 1,
         HasModes = 2,
+
+        // What hides the rest of the cell is a blurred backdrop. It replaces what is below it, but it is not opaque.
+        IsReplaced = 4,
     }
 
     // Each thread gets the memory for all layers of a frame, also if it draws none of them yet.
@@ -53,7 +56,7 @@ internal sealed partial class CellPainter
     private void BeginLayers(int depth)
     {
         _flags.UnsafeSetCount(_columnCount);
-        _flags.AsSpan().Clear();
+        _flags.AsSpan().Fill(_isSeamless ? CellFlags.HasLayers : CellFlags.None);
         _ends.UnsafeSetCount(depth * _columnCount);
     }
 
@@ -116,6 +119,8 @@ internal sealed partial class CellPainter
             if (isClosed)
             {
                 hiddenFrom = Open;
+                isClosed = (_flags[column] & CellFlags.IsReplaced) == 0;
+                _flags[column] &= ~CellFlags.IsReplaced;
             }
             var end = ends[column];
             if (end == NotVisible)
@@ -145,14 +150,21 @@ internal sealed partial class CellPainter
     private void AddBackdrop(CellFrame frame, int index, in CellItem item, int row, ReadOnlySpan<CellPart> clip)
     {
         var rect = frame.Rects[item.Index];
+        var blur = frame.Filters[item.Paint - 1].Blur;
+        if (blur > 0 && frame.Blurs[blur - 1].Surface is null)
+        {
+            return; // There was no place for its picture
+        }
+        var flags = _level == 0 ? CellFlags.HasLayers | CellFlags.HasModes : CellFlags.HasLayers;
         var (first, end) = GetColumns(item.Pixels);
         for (var column = first; column < end; column++)
         {
             var count = _entries.Count;
-            Add(column, index, IsWhole(rect, column, row) ? WholeCell : 0, closes: false, clip);
+            var isWhole = IsWhole(rect, column, row);
+            Add(column, index, isWhole ? WholeCell : 0, closes: isWhole && blur > 0, clip);
             if (_entries.Count > count)
             {
-                _flags[column] |= _level == 0 ? CellFlags.HasLayers | CellFlags.HasModes : CellFlags.HasLayers;
+                _flags[column] |= _hiddenFrom[column] == _level ? flags | CellFlags.IsReplaced : flags;
             }
         }
     }
@@ -164,7 +176,8 @@ internal sealed partial class CellPainter
         var hasModes = (_flags[column] & CellFlags.HasModes) != 0;
         color = hasModes ? default : target.Background.GetValueOrDefault();
         var (depth, level) = (0, _levels[0]);
-        level.Begin(color, isOpaque: _hiddenFrom[column] == 0 || color.W >= 1, isSeamless: false);
+        var isOpaque = _hiddenFrom[column] == 0 && (_flags[column] & CellFlags.IsReplaced) == 0;
+        level.Begin(color, isOpaque || color.W >= 1, _isSeamless);
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var hasBelow = false;
         for (var i = _first[column]; i >= 0; i = _entries[i].Next)
@@ -319,18 +332,29 @@ internal sealed partial class CellPainter
         {
             return;
         }
-        if (entry.IsWhole && !below.HasPixels)
+        below.IsOpaque = false;
+        if (filter.Blur > 0)
+        {
+            BlurKernels.ReadCell(frame.Blurs[filter.Blur - 1], left - frame.Way.Width, top - frame.Way.Height, box, _colors);
+        }
+        else if (entry.IsWhole && !below.HasPixels)
         {
             below.Color = LayerKernels.ApplyFilter(filter, below.Color, frame.IsClipped);
+            return;
         }
         else
         {
-            var cell = below.GetPixels();
-            cell.CopyTo(_colors);
-            LayerKernels.ApplyFilter(filter, _colors, box, frame.IsClipped);
-            LayerKernels.Blend(BlendMode.Source, cell, entry.IsWhole ? default : _coverage, _colors, box, frame.IsClipped);
+            below.GetPixels().CopyTo(_colors);
         }
-        below.IsOpaque = false;
+        if (filter.HasColors)
+        {
+            LayerKernels.ApplyFilter(filter, _colors, box, frame.IsClipped);
+        }
+        if (item.HasPattern)
+        {
+            GradientKernels.AddPattern(_colors, box, left, top, frame.Paints.Target);
+        }
+        LayerKernels.Blend(BlendMode.Source, below.GetPixels(), entry.IsWhole ? default : _coverage, _colors, box, frame.IsClipped);
     }
 
     private bool TryGetCoverage(CellFrame frame, in Entry entry, in CellItem item, int column, int left, int top, out TileBox box)

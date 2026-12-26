@@ -101,7 +101,7 @@ internal sealed partial class CellFrame
         var cells = new RectF64(visible.Left, visible.Top, (visible.Right + (double)last) - ((visible.Right + last) & last), (visible.Bottom + (double)last) - ((visible.Bottom + last) & last));
         Clips.Add(new() { Rect = cells, Pixels = visible, Solid = visible });
         Clips.Add(default);
-        _clipsLeft = MaxCommands;
+        _clipsLeft = _options.MaxClips;
     }
 
     private void ClearClips()

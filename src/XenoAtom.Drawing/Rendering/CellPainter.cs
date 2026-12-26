@@ -53,13 +53,16 @@ internal sealed partial class CellPainter(int maxEntries)
     // The level of the next items.
     private int _level;
 
+    // Whether the pixels of level 0 have samples, because they are the ones of a seamless layer.
+    private bool _isSeamless;
+
     // The cells that are drawn.
     private int _firstColumn;
     private int _columnCount;
 
     /// <summary>Draws a row of cells.</summary>
     /// <param name="frame">The frame.</param>
-    /// <param name="row">The row, from 0 for the first one of the frame.</param>
+    /// <param name="row">The row. It is one of <see cref="CellFrame.Cells"/>.</param>
     /// <param name="target">What gets the pixels.</param>
     public void DrawRow(CellFrame frame, int row, in CellTarget target)
     {
@@ -68,7 +71,27 @@ internal sealed partial class CellPainter(int maxEntries)
         _textColors.Begin(target, frame.TextWeight);
         if (top >= 0 || target.Background is not null)
         {
-            DrawCells(frame, top, row + frame.FirstRow, frame.FirstColumn, frame.ColumnCount, target);
+            _isSeamless = false;
+            DrawCells(frame, top, row, frame.Cells.Left, frame.Cells.Width, target);
+        }
+    }
+
+    /// <summary>Draws what a blurred backdrop reads: what is below it, in the same layer.</summary>
+    /// <param name="frame">The frame. All blurred backdrops below this one have their pictures.</param>
+    /// <param name="backdrop">The backdrop.</param>
+    /// <param name="target">What gets the pixels of <see cref="CellBackdrop.Source"/>.</param>
+    public void DrawBelow(CellFrame frame, in CellBackdrop backdrop, in CellTarget target)
+    {
+        PrepareLayers(frame.LayerDepth, frame.SeamlessLevels >> backdrop.LayerCount);
+        _isSeamless = backdrop.IsInSeamlessLayer;
+        if (_isSeamless)
+        {
+            _levels[0].PrepareSamples();
+        }
+        var cells = CellFrame.GetCellIndices(backdrop.Source);
+        for (var row = cells.Top; row < cells.Bottom; row++)
+        {
+            DrawCells(frame, frame.RowsBelow[backdrop.FirstRowBelow + row - cells.Top], row, cells.Left, cells.Width, target);
         }
     }
 
@@ -117,6 +140,9 @@ internal sealed partial class CellPainter(int maxEntries)
                     break;
                 case CellItemKind.Backdrop:
                     AddBackdrop(frame, rowItem.Item, item, row, clip);
+                    break;
+                case CellItemKind.LayerStart when _level == 0:
+                    i = -1; // Only what is in this layer is drawn
                     break;
                 case CellItemKind.LayerStart:
                     LeaveLayer(frame, rowItem.Item, item);
@@ -488,6 +514,9 @@ internal sealed partial class CellPainter(int maxEntries)
         {
             case GpuPaintKind.Image or GpuPaintKind.ImageInParts:
                 _sampler.Compute(frame.Paints.Paints.AsSpan(), item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
+                break;
+            case GpuPaintKind.FilteredLayer:
+                BlurKernels.ReadCell(frame.Blurs[(int)Unsafe.BitCast<GpuPaint, GpuFilter>(paint).Texture], left - frame.Way.Width, top - frame.Way.Height, box, colors);
                 break;
             case GpuPaintKind.Shadow or GpuPaintKind.InnerShadow:
                 ShadowKernels.Compute(paint, frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);

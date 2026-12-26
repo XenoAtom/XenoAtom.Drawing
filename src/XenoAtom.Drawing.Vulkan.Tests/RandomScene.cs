@@ -22,9 +22,6 @@ public enum RandomSceneParts
     Filters = 1024,
     Backdrops = 2048,
     All = 4095,
-
-    /// <summary>No layer and no backdrop blurs. The renderer without a GPU cannot do that yet.</summary>
-    WithoutBlur = 4096,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -238,7 +235,7 @@ internal sealed class RandomScene
         group.Picture = null;
     }
 
-    private double NextBlur() => Has(RandomSceneParts.WithoutBlur) || _random.Next(3) == 0 ? 0 : Math.Exp(Next(0, 4));
+    private double NextBlur() => _random.Next(3) == 0 ? 0 : Math.Exp(Next(0, 4));
 
     private ColorMatrix? NextColorMatrix() => _random.Next(2) == 0 ? ColorMatrix.CreateSaturation((float)Next(0, 2)) : null;
 
