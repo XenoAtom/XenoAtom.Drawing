@@ -36,11 +36,11 @@ internal sealed class JpegScansSource : RowSource
     /// <param name="profile">What the numbers mean. It is supported.</param>
     /// <param name="allowIncomplete">Whether the image has only the details before the first damage.</param>
     public JpegScansSource(JpegReader reader, int scale, ColorProfile profile, bool allowIncomplete)
-        : base(JpegDecoder.GetSize(reader, scale), JpegOutput.GetLayout(reader), profile)
+        : base(JpegDecoder.GetSize(reader, scale), JpegOutput.GetLayout(reader, profile), profile)
     {
         _allowIncomplete = allowIncomplete;
         _reader = reader;
-        _output = new(reader, Size, scale);
+        _output = new(reader, Size, scale, Layout);
         _searchPosition = reader.Position;
     }
 

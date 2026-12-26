@@ -26,6 +26,20 @@ internal static class Vector128Helper
             : Sse2.IsSupported ? Sse2.UnpackHigh(a, b)
             : Vector128.Create(a[2], b[2], a[3], b[3]);
 
+    /// <summary>Puts the lower halves into one vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ulong> ZipLower(Vector128<ulong> a, Vector128<ulong> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipLow(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackLow(a, b)
+            : Vector128.Create(a[0], b[0]);
+
+    /// <summary>Puts the upper halves into one vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ulong> ZipUpper(Vector128<ulong> a, Vector128<ulong> b)
+        => AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.ZipHigh(a, b)
+            : Sse2.IsSupported ? Sse2.UnpackHigh(a, b)
+            : Vector128.Create(a[1], b[1]);
+
     /// <inheritdoc cref="ZipLower(Vector128{uint}, Vector128{uint})"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<ushort> ZipLower(Vector128<ushort> a, Vector128<ushort> b)
@@ -100,6 +114,24 @@ internal static class Vector128Helper
         return Vector128.Narrow(Vector128.WidenLower(a) * Vector128.WidenLower(b) >>> 16, Vector128.WidenUpper(a) * Vector128.WidenUpper(b) >>> 16);
     }
 
+    /// <summary>Multiplies by a number that is not negative, and gives the upper 16 bits of the products.</summary>
+    /// <param name="value">The numbers.</param>
+    /// <param name="factor">What they are multiplied by. Give a constant.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<short> MultiplyHigh(Vector128<short> value, short factor)
+    {
+        if (AdvSimd.IsSupported)
+        {
+            // The instruction doubles the product.
+            return AdvSimd.MultiplyDoublingSaturateHigh(value, Vector128.Create(factor)) >> 1;
+        }
+        if (Sse2.IsSupported)
+        {
+            return Sse2.MultiplyHigh(value, Vector128.Create(factor));
+        }
+        return Vector128.Narrow(Vector128.WidenLower(value) * factor >> 16, Vector128.WidenUpper(value) * factor >> 16);
+    }
+
     /// <summary>
     /// Puts the numbers of two vectors into one, as <see cref="Vector128.Narrow(Vector128{ushort}, Vector128{ushort})"/> does, if all of them fit.
     /// That method drops the upper bits of larger numbers, which x64 has no single instruction for.
@@ -117,6 +149,13 @@ internal static class Vector128Helper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<short> NarrowFitting(Vector128<int> lower, Vector128<int> upper)
         => Sse2.IsSupported ? Sse2.PackSignedSaturate(lower, upper) : Vector128.Narrow(lower, upper);
+
+    /// <summary>Puts the numbers of two vectors into one. Those below 0 become 0, and those above 255 become 255.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> NarrowToBytes(Vector128<short> lower, Vector128<short> upper)
+        => AdvSimd.IsSupported ? AdvSimd.ExtractNarrowingSaturateUnsignedUpper(AdvSimd.ExtractNarrowingSaturateUnsignedLower(lower), upper)
+            : Sse2.IsSupported ? Sse2.PackUnsignedSaturate(lower, upper)
+            : Vector128.NarrowWithSaturation(Vector128.Max(lower, Vector128<short>.Zero).AsUInt16(), Vector128.Max(upper, Vector128<short>.Zero).AsUInt16());
 
     /// <summary>Writes the lower half of a vector. On x64, <see cref="Vector128.GetLower{T}"/> would go over the stack.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -31,8 +31,6 @@ internal sealed class PngHeader
     private const uint gAMA = 0x67414D41;
     private const uint cHRM = 0x6348524D;
 
-    // More than any usual ICC profile has, also one with large tables.
-    private const int MaxProfileLength = 8 << 20;
 
     // Where the next chunk starts
     private int _position = Signature.Length;
@@ -77,7 +75,7 @@ internal sealed class PngHeader
     {
         get
         {
-            ColorProfile?[] profiles = [_cicpProfile, _iccProfile?.ForImage(ColorType is PngColorType.Gray or PngColorType.GrayAlpha), _srgbProfile, CreateGammaProfile()];
+            ColorProfile?[] profiles = [_cicpProfile, _iccProfile?.ForImage(ColorType is PngColorType.Gray or PngColorType.GrayAlpha ? ColorModel.Gray : ColorModel.Rgb), _srgbProfile, CreateGammaProfile()];
             return Array.Find(profiles, static profile => profile is { IsSupported: true }) ?? Array.Find(profiles, static profile => profile is not null) ?? ColorProfile.Srgb;
         }
     }
@@ -420,9 +418,9 @@ internal sealed class PngHeader
                 Span<byte> buffer = stackalloc byte[4096];
                 while (stream.Read(buffer) is > 0 and var count)
                 {
-                    if (profile.Length + count > MaxProfileLength)
+                    if (profile.Length + count > IccReader.MaxLength)
                     {
-                        return ColorProfile.CreateUnsupported($"ICC profile with more than {MaxProfileLength >> 20} MiB");
+                        return IccReader.CreateTooLong();
                     }
                     profile.Write(buffer[..count]);
                 }

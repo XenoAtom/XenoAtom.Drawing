@@ -25,9 +25,6 @@ internal sealed class BmpHeader
     private const int Version4Length = 108;
     private const int Version5Length = 124;
 
-    // More than any usual ICC profile has, also one with large tables
-    private const int MaxProfileLength = 8 << 20;
-
     public Size32 Size { get; private set; }
 
     /// <summary>Gets whether the last row of the image is the first one in the file, as usual.</summary>
@@ -254,13 +251,13 @@ internal sealed class BmpHeader
             case 0x4D424544 when fields.Length >= Version5Length:
                 var position = start + (long)BinaryPrimitives.ReadUInt32LittleEndian(fields[112..]);
                 var length = BinaryPrimitives.ReadUInt32LittleEndian(fields[116..]);
-                if (length > MaxProfileLength)
+                if (length > IccReader.MaxLength)
                 {
-                    Profile = ColorProfile.CreateUnsupported($"ICC profile with more than {MaxProfileLength >> 20} MiB");
+                    Profile = IccReader.CreateTooLong();
                 }
                 else if (position + length <= data.Length)
                 {
-                    Profile = ColorProfile.FromIcc(data.Slice((int)position, (int)length)).ForImage(isGrayImage: false);
+                    Profile = ColorProfile.FromIcc(data.Slice((int)position, (int)length)).ForImage(ColorModel.Rgb);
                 }
                 else if (!isComplete)
                 {

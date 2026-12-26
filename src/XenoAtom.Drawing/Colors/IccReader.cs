@@ -7,14 +7,31 @@ using System.Text;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Reads the parts of an ICC profile that this library can convert: curves, and the three colors of a matrix.</summary>
+/// <summary>Reads the parts of an ICC profile that this library can convert: curves, the three colors of a matrix, and tables.</summary>
 internal static class IccReader
 {
+    /// <summary>
+    /// The largest number of bytes of a profile. Usual ones have less, also with large tables. The limits for an image do not count its profile, and a table
+    /// needs several times its length while its colors are computed.
+    /// </summary>
+    public const int MaxLength = 8 << 20;
+
     // Usual profiles have 10 to 20.
     private const int MaxTagCount = 200;
 
+    // How many numbers the kinds of formulas have
+    private static ReadOnlySpan<byte> ParameterCounts => [1, 3, 4, 5, 7];
+
+    /// <summary>Creates the profile for one that is longer than <see cref="MaxLength"/>, which a codec can know before it has all of it.</summary>
+    public static ColorProfile CreateTooLong() => ColorProfile.CreateUnsupported($"ICC profile with more than {MaxLength >> 20} MiB");
+
     public static ColorProfile Read(ReadOnlySpan<byte> data)
     {
+        if (data.Length > MaxLength)
+        {
+            return CreateTooLong();
+        }
+
         // The mark at 36 is in each profile.
         if (data.Length < 132 || !data.Slice(36, 4).SequenceEqual("acsp"u8))
         {
@@ -27,6 +44,12 @@ internal static class IccReader
             return ReadCurve(FindTag(data, "kTRC"u8)) is { } curve ? ColorProfile.Create(name, [curve], null) : ColorProfile.CreateUnsupported(name);
         }
 
+        // Tables are more exact than a matrix, so they win where a profile has both.
+        if (ReadTables(data) is { } tables)
+        {
+            return ColorProfile.Create(name, tables);
+        }
+
         // A matrix goes to XYZ. A profile whose tables go to Lab can have all other tags of a matrix.
         if (!data.Slice(16, 4).SequenceEqual("RGB "u8) || !data.Slice(20, 4).SequenceEqual("XYZ "u8)
             || ReadCurve(FindTag(data, "rTRC"u8)) is not { } red || ReadCurve(FindTag(data, "gTRC"u8)) is not { } green || ReadCurve(FindTag(data, "bTRC"u8)) is not { } blue
@@ -35,6 +58,44 @@ internal static class IccReader
             return ColorProfile.CreateUnsupported(name);
         }
         return ColorProfile.Create(name, [red, green, blue], ColorSpaceMatrix.ToSrgb(redColor, greenColor, blueColor));
+    }
+
+    // The tables for photos, and if there are none, those that keep the colors as they are measured
+    private static IccTables? ReadTables(ReadOnlySpan<byte> data)
+    {
+        var kind = data.Slice(12, 4);
+        var colors = data.Slice(16, 4);
+        var connection = data.Slice(20, 4);
+        var isLab = connection.SequenceEqual("Lab "u8);
+        if (!isLab && !connection.SequenceEqual("XYZ "u8) || !(colors.SequenceEqual("RGB "u8) || colors.SequenceEqual("CMYK"u8))
+            || kind.SequenceEqual("link"u8) || kind.SequenceEqual("abst"u8) || kind.SequenceEqual("nmcl"u8))
+        {
+            return null;
+        }
+        var model = colors[0] == 'C' ? ColorModel.Cmyk : ColorModel.Rgb;
+        return IccTables.TryRead(FindTag(data, "A2B0"u8), model, isLab) ?? IccTables.TryRead(FindTag(data, "A2B1"u8), model, isLab);
+    }
+
+    /// <summary>Reads curves that follow each other.</summary>
+    /// <param name="data">The first curve, and everything behind it.</param>
+    /// <param name="count">The number of curves.</param>
+    /// <returns><c>null</c> if one is damaged or missing.</returns>
+    public static ToneCurve[]? ReadCurves(ReadOnlySpan<byte> data, int count)
+    {
+        var curves = new ToneCurve[count];
+        for (var i = 0; i < count; i++)
+        {
+            if (ReadCurve(data) is not { } curve)
+            {
+                return null;
+            }
+            curves[i] = curve;
+
+            // Each one starts at a multiple of 4.
+            var length = data.StartsWith("curv"u8) ? 12 + (BinaryPrimitives.ReadInt32BigEndian(data[8..]) * 2 + 3 & ~3) : 12 + ParameterCounts[BinaryPrimitives.ReadUInt16BigEndian(data[8..])] * 4;
+            data = data[Math.Min(length, data.Length)..];
+        }
+        return curves;
     }
 
     // Empty if there is no such tag, or if it is not completely inside of the profile.
@@ -52,7 +113,8 @@ internal static class IccReader
         return default;
     }
 
-    private static double ReadFixed(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadInt32BigEndian(data) / 65536.0;
+    /// <summary>Reads a number with 16 bits before and behind the point.</summary>
+    public static double ReadFixed(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadInt32BigEndian(data) / 65536.0;
 
     private static ColorVector? ReadColor(ReadOnlySpan<byte> tag)
         => tag.StartsWith("XYZ "u8) && tag.Length >= 20 ? new(ReadFixed(tag[8..]), ReadFixed(tag[12..]), ReadFixed(tag[16..])) : null;
@@ -92,14 +154,13 @@ internal static class IccReader
             return null;
         }
         var kind = BinaryPrimitives.ReadUInt16BigEndian(tag[8..]);
-        ReadOnlySpan<byte> counts = [1, 3, 4, 5, 7];
-        if (kind >= counts.Length || tag.Length < 12 + counts[kind] * 4)
+        if (kind >= ParameterCounts.Length || tag.Length < 12 + ParameterCounts[kind] * 4)
         {
             return null;
         }
         Span<double> p = stackalloc double[7];
         p.Clear();
-        for (var i = 0; i < counts[kind]; i++)
+        for (var i = 0; i < ParameterCounts[kind]; i++)
         {
             p[i] = ReadFixed(tag[(12 + i * 4)..]);
         }

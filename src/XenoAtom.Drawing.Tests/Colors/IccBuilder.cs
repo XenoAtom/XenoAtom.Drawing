@@ -69,6 +69,66 @@ internal static class IccBuilder
         return [.. result];
     }
 
+    /// <summary>The table of version 2: a curve for each channel, a grid with the same number of points for all channels, and three curves.</summary>
+    /// <param name="bits">8 or 16.</param>
+    /// <param name="inputs">The points of the curves of the channels, from 0 to 1. All have the same length, 256 for 8 bits.</param>
+    /// <param name="pointCount">The number of points of the grid for a channel.</param>
+    /// <param name="grid">Three numbers from 0 to 1 for each point. The last channel changes first.</param>
+    /// <param name="outputs">The points of the curves of the results.</param>
+    public static byte[] Table(int bits, double[][] inputs, int pointCount, double[] grid, double[][] outputs)
+    {
+        List<byte> result = [.. bits == 8 ? "mft1\0\0\0\0"u8 : "mft2\0\0\0\0"u8, (byte)inputs.Length, (byte)outputs.Length, (byte)pointCount, 0];
+        result.AddRange(Enumerable.Range(0, 9).SelectMany(i => Fixed(i % 4 == 0 ? 1 : 0)));
+        if (bits == 16)
+        {
+            result.AddRange([(byte)(inputs[0].Length >> 8), (byte)inputs[0].Length, (byte)(outputs[0].Length >> 8), (byte)outputs[0].Length]);
+        }
+        result.AddRange([.. inputs.SelectMany(curve => Numbers(bits, curve)), .. Numbers(bits, grid), .. outputs.SelectMany(curve => Numbers(bits, curve))]);
+        return [.. result];
+    }
+
+    /// <summary>The table of version 4, whose parts can be missing: curves and a grid, curves and a matrix, and curves.</summary>
+    /// <param name="channelCount">The number of channels.</param>
+    /// <param name="inputs">The curves of the channels.</param>
+    /// <param name="pointCounts">The number of points of the grid for each channel.</param>
+    /// <param name="bits">8 or 16 bits for the numbers of the grid.</param>
+    /// <param name="grid">Three numbers from 0 to 1 for each point.</param>
+    /// <param name="middle">The three curves before the matrix.</param>
+    /// <param name="matrix">Nine numbers by rows, and three that are added.</param>
+    /// <param name="outputs">The three curves of the results.</param>
+    public static byte[] Stages(int channelCount, byte[][]? inputs, int[]? pointCounts, int bits, double[]? grid, byte[][]? middle, double[]? matrix, byte[][] outputs)
+    {
+        List<byte> result = [.. "mAB \0\0\0\0"u8, (byte)channelCount, 3, 0, 0, .. new byte[20]];
+        Add(12, outputs.SelectMany(Pad));
+        Add(16, matrix?.SelectMany(Fixed));
+        Add(20, middle?.SelectMany(Pad));
+        Add(24, pointCounts is null ? null : [.. pointCounts.Select(count => (byte)count), .. new byte[16 - pointCounts.Length], (byte)(bits / 8), 0, 0, 0, .. Numbers(bits, grid!)]);
+        Add(28, inputs?.SelectMany(Pad));
+        return [.. result];
+
+        void Add(int position, IEnumerable<byte>? part)
+        {
+            if (part is not null)
+            {
+                result.AddRange(new byte[-result.Count & 3]);
+                var start = BigEndian(result.Count);
+                for (var i = 0; i < 4; i++)
+                {
+                    result[position + i] = start[i];
+                }
+                result.AddRange(part);
+            }
+        }
+
+        static IEnumerable<byte> Pad(byte[] curve) => [.. curve, .. new byte[-curve.Length & 3]];
+    }
+
+    private static IEnumerable<byte> Numbers(int bits, double[] values) => values.SelectMany(value =>
+    {
+        var number = (int)Math.Round(value * ((1 << bits) - 1));
+        return bits == 8 ? new[] { (byte)number } : [(byte)(number >> 8), (byte)number];
+    });
+
     private static byte[] Fixed(double value) => BigEndian((int)Math.Round(value * 65536));
 
     private static byte[] BigEndian(int value) => [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];

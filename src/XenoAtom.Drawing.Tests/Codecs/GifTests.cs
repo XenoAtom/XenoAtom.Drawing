@@ -252,6 +252,26 @@ public sealed class GifTests
     }
 
     [TestMethod]
+    public void LargerImages_AreRefused()
+        => AnimationAssert.LargerImagesAreRefused(BitmapCodecs.Gif, static size => new GifBuilder(size.Width, size.Height, s_blackAndWhite).AddFrame(new(0, 0, 1, 1), [0], 1).ToArrayWithoutEnd());
+
+    // The limit is the same code for all formats.
+    [TestMethod]
+    public void PixelsOfAllFrames_HaveALimit()
+    {
+        var file = new GifBuilder(4, 3, s_blackAndWhite).AddFrame(new(0, 0, 4, 3), new byte[12], 1).AddFrame(new(1, 1, 3, 2), new byte[2], 1).AddFrame(new(0, 0, 4, 1), new byte[4], 1).ToArray();
+        using (var decoder = BitmapCodecs.Gif.CreateDecoder(new() { MaxAnimationPixels = 18 }))
+        {
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isComplete: true));
+            Assert.AreEqual(3, decoder.FrameCount);
+        }
+        using (var decoder = BitmapCodecs.Gif.CreateDecoder(new() { MaxAnimationPixels = 17, AllowIncomplete = true }))
+        {
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(file, isComplete: true)).Error);
+        }
+    }
+
+    [TestMethod]
     public void FromFrameToFrame_NothingIsAllocated() => AnimationAssert.NothingIsAllocated(BitmapCodecs.Gif, CreateAnimation(new(6), new(100, 80), 12).File);
 
     private static byte[] CreatePalette(Random random, int count)

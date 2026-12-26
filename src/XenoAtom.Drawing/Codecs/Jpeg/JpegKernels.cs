@@ -534,4 +534,22 @@ internal static class JpegKernels
             }
         }
     }
+
+    /// <summary>Puts the black ink behind the three others, and makes all four inks what Adobe stores: the light that they leave.</summary>
+    /// <param name="black">One byte for each pixel, stored like that.</param>
+    /// <param name="areInksInverted">Whether the three other inks are the inks themselves, and not the light.</param>
+    /// <param name="pixels">Four bytes for each pixel. The last one is written.</param>
+    public static void AddBlack(ReadOnlySpan<byte> black, bool areInksInverted, Span<byte> pixels)
+    {
+        Debug.Assert(pixels.Length == 4 * black.Length);
+        var invert = areInksInverted ? (byte)255 : (byte)0;
+        for (var x = 0; x < black.Length; x++)
+        {
+            var pixel = pixels.Slice(4 * x, 4);
+            pixel[0] ^= invert;
+            pixel[1] ^= invert;
+            pixel[2] ^= invert;
+            pixel[3] = black[x];
+        }
+    }
 }

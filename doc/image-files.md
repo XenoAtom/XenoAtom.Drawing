@@ -1,6 +1,6 @@
 # Image files
 
-`Bitmap` reads PNG, JPEG, GIF, BMP and ICO, and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
+`Bitmap` reads PNG, JPEG, WebP, GIF, BMP and ICO, and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
 
 ```csharp
 Bitmap photo = Bitmap.Load("photo.jpg");        // or LoadAsync, or Decode for bytes in memory
@@ -22,13 +22,14 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 - **Streams.** `Bitmap.Load(stream)` reads to the end of the stream. `BitmapInfo.Read(stream)` reads ahead: to decode from the same stream afterwards, return to the start of the image. Both leave it open.
 - **PNG.** All kinds of files can be read. 16 bits are kept in `RgbaF16Linear`, and rounded in the other formats. Writing keeps every pixel. Only linear light becomes sRGB with 16 bits, and premultiplied colors are divided by their alpha.
 - **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha. So draw a picture for it with a `Background`, and a bitmap that has an alpha over a color first.
+- **WebP.** Files with loss and without, with alpha, and animations. The pixels are those of libwebp. An orientation in the EXIF data is ignored, because it comes after the pixels. Chrome does the same.
 - **GIF.** What a file does not cover is transparent, as in browsers, and not in the background color that it names.
 - **BMP.** Files of Windows and OS/2 with 1 to 32 bits, masks, and runs of the same color. An alpha counts only if the header names one. Not supported are 64 bits, Huffman codes, and a PNG or JPEG inside.
 - **Density.** `BitmapInfo.Density` has the pixels per inch, if the file says them. `NaturalSize` is the size in which a web page shows the image.
 
 ## Animations
 
-`Load` and `Decode` give the first frame of an animated GIF. Of an animated PNG, they give the image that programs without animations show, and this need not be a frame. A `BitmapDecoder` has all frames, and writes them into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
+`Load` and `Decode` give the first frame of an animated GIF or WebP. Of an animated PNG, they give the image that programs without animations show, and this need not be a frame. A `BitmapDecoder` has all frames, and writes them into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
 
 ```csharp
 using BitmapDecoder decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
@@ -109,6 +110,8 @@ Bitmap avatar = await Bitmap.LoadAsync(upload, limits, cancellationToken);
 
 The limits also bound the time. A JPEG can go over all its pixels up to 256 times: a file of 400 KB that is made for this takes about 5 seconds with the default limits, on an Apple M4 Pro. A smaller `MaxMemory` makes this shorter, and the `CancellationToken` stops it at any time.
 
+An animation has one more limit, `MaxAnimationPixels`, for the pixels of all its frames together. A frame can need all frames before it, so a small file with very many of them could keep `Decode` busy for minutes. The default is enough for more than 8,000 whole frames in full HD.
+
 ## Colors
 
 **A bitmap is sRGB, or linear light with the primaries of sRGB.** A later version can have formats with other primaries, but you only get them if you ask for them. The decoder converts the numbers of a file, so there is no profile to carry around. Choose `RgbaF16Linear` to keep the strong colors of a photo in Display P3. All other formats clip them.
@@ -122,13 +125,16 @@ What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`
 
 | Description | Supported |
 | :--- | :--- |
-| ICC profile | Red, green and blue with a matrix and curves, such as Display P3, Adobe RGB and ProPhoto RGB. Gray with a curve |
+| ICC profile, curves | Red, green and blue with a matrix, such as Display P3, Adobe RGB and ProPhoto RGB. Gray |
+| ICC profile, tables | Red, green and blue, or the four inks of a JPEG. They win over a matrix in the same profile |
 | `cICP`, primaries | sRGB (1), BT.470 BG (5), SMPTE 170M (6, 7), Rec. 2020 (9), DCI-P3 (11), Display P3 (12) |
-| `cICP`, curves | BT.1886 (1, 6, 14, 15), gamma 2.2 (4), gamma 2.8 (5), linear (8), sRGB (13), PQ (16) |
+| `cICP`, curves | BT.1886 (1, 6, 14, 15), gamma 2.2 (4), gamma 2.8 (5), linear (8), sRGB (13), PQ (16), HLG (18) |
 
-In PQ, white has 203 candelas per square meter, and brighter colors have numbers above 1.
+In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the signal, as in CSS. Brighter colors have numbers above 1.
 
-**Other profiles are refused**, such as those for printing, which describe four inks with tables. Their numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
+**Inks without a profile** are only estimated: each ink takes its part of the light away, and black takes it from all colors. With a profile, the image has the colors of the print. Paper without ink is white. A profile can have several tables: the one for photos is used (`A2B0`), or else the one that keeps the measured colors (`A2B1`).
+
+**Other profiles are refused**, such as one for gray in an image with colors, or one with more than 8 MiB. The numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
 
 ## Other formats
 

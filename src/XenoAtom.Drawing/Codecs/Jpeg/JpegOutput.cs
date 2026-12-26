@@ -8,6 +8,7 @@ namespace XenoAtom.Drawing.Codecs.Jpeg;
 internal sealed class JpegOutput : IDisposable
 {
     private readonly JpegColors _colors;
+    private readonly RowLayout _layout;
     private readonly Size32 _size;
     private readonly int _unitHeight;
     private readonly bool _needsNextRow;
@@ -17,9 +18,11 @@ internal sealed class JpegOutput : IDisposable
     /// <param name="reader">The file, after the frame was read.</param>
     /// <param name="size">The size of the result.</param>
     /// <param name="scale">The size of a block in the result, where 8 is the whole size.</param>
-    public JpegOutput(JpegReader reader, Size32 size, int scale)
+    /// <param name="layout">How to write the rows, as <see cref="GetLayout"/> says.</param>
+    public JpegOutput(JpegReader reader, Size32 size, int scale, RowLayout layout)
     {
         _colors = reader.Colors;
+        _layout = layout;
         _size = size;
         _unitHeight = reader.MaxVertical * scale;
         Planes = Array.ConvertAll(reader.Components, component => new JpegPlane(component, reader.Size, reader.MaxHorizontal, reader.MaxVertical, scale));
@@ -38,8 +41,13 @@ internal sealed class JpegOutput : IDisposable
     /// <summary>Gets the number of rows of units.</summary>
     public int UnitRowCount { get; }
 
-    /// <summary>Gets how the rows are written.</summary>
-    public static RowLayout GetLayout(JpegReader reader) => reader.Colors == JpegColors.Gray ? RowLayout.Gray8 : RowLayout.Rgbx8;
+    /// <summary>Gets how the rows are written. Inks stay inks only for a profile that knows them. Without one, they become red, green and blue.</summary>
+    public static RowLayout GetLayout(JpegReader reader, ColorProfile profile) => reader.Colors.Model switch
+    {
+        ColorModel.Gray => RowLayout.Gray8,
+        ColorModel.Cmyk when profile.Model == ColorModel.Cmyk => RowLayout.Cmyk8,
+        _ => RowLayout.Rgbx8,
+    };
 
     public void Dispose()
     {
@@ -103,7 +111,16 @@ internal sealed class JpegOutput : IDisposable
         }
         if (_colors is JpegColors.Cmyk or JpegColors.Ycck)
         {
-            JpegKernels.MultiplyByBlack(Planes[3].GetImageRow(y)[..width], _colors == JpegColors.Ycck, row);
+            var black = Planes[3].GetImageRow(y)[..width];
+            var areInksInverted = _colors == JpegColors.Ycck;
+            if (_layout == RowLayout.Cmyk8)
+            {
+                JpegKernels.AddBlack(black, areInksInverted, row);
+            }
+            else
+            {
+                JpegKernels.MultiplyByBlack(black, areInksInverted, row);
+            }
         }
     }
 }

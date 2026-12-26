@@ -26,7 +26,9 @@ internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVecto
     private static readonly ColorSpaceMatrix s_srgbToXyz = FromPrimaries(new(0.3127, 0.3290), new(0.64, 0.33), new(0.30, 0.60), new(0.15, 0.06));
 
     private static readonly ColorSpaceMatrix s_xyzToSrgb = s_srgbToXyz.Invert();
-    private static readonly ColorSpaceMatrix s_xyzD50ToSrgb = s_xyzToSrgb * Adapt(D50, D65);
+
+    /// <summary>The matrix from XYZ, where white is <see cref="D50"/>, to red, green and blue of sRGB in linear light.</summary>
+    public static readonly ColorSpaceMatrix XyzD50ToSrgb = s_xyzToSrgb * Adapt(D50, D65);
 
     /// <summary>Gets the matrix from red, green and blue with some primaries to those of sRGB, all in linear light.</summary>
     /// <param name="white">The chromaticity of white. It becomes the white of sRGB.</param>
@@ -38,7 +40,7 @@ internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVecto
         => s_xyzToSrgb * Adapt(ColorVector.FromChromaticity(white.X, white.Y), D65) * FromPrimaries(white, red, green, blue);
 
     /// <summary>Gets the matrix from red, green and blue to those of sRGB, from the three colors of an ICC profile.</summary>
-    public static ColorSpaceMatrix ToSrgb(ColorVector red, ColorVector green, ColorVector blue) => s_xyzD50ToSrgb * new ColorSpaceMatrix(red, green, blue);
+    public static ColorSpaceMatrix ToSrgb(ColorVector red, ColorVector green, ColorVector blue) => XyzD50ToSrgb * new ColorSpaceMatrix(red, green, blue);
 
     /// <summary>Gets whether all numbers are finite, and none is so large that no real primaries can have it.</summary>
     public bool IsUsable

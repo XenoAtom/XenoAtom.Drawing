@@ -45,6 +45,14 @@ public sealed class ColorProfileTests
             Assert.AreEqual(light / 203, pq.GetCurve(0).Evaluate(value), light / 203 * 0.002 + 1e-9);
         }
 
+        // CSS Color HDR: 75 % is white, and the curve of ITU-R BT.2100 goes on to 12 times the light at the half of the signal.
+        var hlg = ColorProfile.FromCicp(9, 18);
+        Assert.AreEqual("Rec. 2020, HLG", hlg.Name);
+        foreach (var (value, light) in new[] { (0.0, 0.0), (0.25, 0.25 * 0.25 / 3 * 3.7743), (0.5, 3.7743 / 12), (0.75, 1), (1, 3.7743) })
+        {
+            Assert.AreEqual(light, hlg.GetCurve(0).Evaluate(value), 1e-4);
+        }
+
         static void AssertCurve(int transfer, Func<double, double> expected)
         {
             var profile = ColorProfile.FromCicp(1, transfer);
@@ -79,10 +87,10 @@ public sealed class ColorProfileTests
         for (var i = -1; i < 300; i++)
         {
             Assert.AreEqual(i is 1 or 5 or 6 or 7 or 9 or 11 or 12, ColorProfile.FromCicp(i, 13).IsSupported, $"primaries {i}");
-            Assert.AreEqual(i is 1 or 4 or 5 or 6 or 8 or 13 or 14 or 15 or 16, ColorProfile.FromCicp(1, i).IsSupported, $"transfer {i}");
+            Assert.AreEqual(i is 1 or 4 or 5 or 6 or 8 or 13 or 14 or 15 or 16 or 18, ColorProfile.FromCicp(1, i).IsSupported, $"transfer {i}");
         }
-        var profile = ColorProfile.FromCicp(9, 18);
-        Assert.AreEqual("H.273 primaries 9, transfer 18", profile.Name);
+        var profile = ColorProfile.FromCicp(9, 17);
+        Assert.AreEqual("H.273 primaries 9, transfer 17", profile.Name);
         Assert.IsFalse(profile.IsSrgb);
     }
 
@@ -247,7 +255,7 @@ public sealed class ColorProfileTests
         AssertProfile("Rec. 2020, PQ", file);
 
         // One that cannot be converted leaves it to the next one.
-        AssertProfile("Adobe", PngTests.InsertChunk(icc, "cICP"u8, [9, 18, 0, 1]));
+        AssertProfile("Adobe", PngTests.InsertChunk(icc, "cICP"u8, [9, 17, 0, 1]));
         AssertProfile("Adobe", PngTests.InsertChunk(icc, "cICP"u8, [9, 16, 0, 0]));
         AssertProfile("Adobe", PngTests.InsertChunk(icc, "cICP"u8, [9, 16, 9, 1]));
         AssertProfile("sRGB with other primaries", PngTests.InsertChunk(primaries, "iCCP"u8, CreateIccChunk(IccBuilder.CreateGray("Gray", IccBuilder.Curve()))));
@@ -327,6 +335,32 @@ public sealed class ColorProfileTests
         var info = BitmapInfo.Read(PngTests.InsertChunk(CreatePng(BitmapFormat.Rgba8Srgb), "iCCP"u8, CreateIccChunk(profile)));
         Assert.IsFalse(info.Profile.IsSupported);
         Assert.AreEqual("ICC profile with more than 8 MiB", info.Profile.Name);
+    }
+
+    [TestMethod]
+    public void ProfilesWithMoreThan8MiB_AreNotConverted()
+    {
+        var profile = IccBuilder.CreateRgb("Large", IccBuilder.SrgbColors, IccBuilder.Curve());
+        Array.Resize(ref profile, 8 << 20);
+        Check(profile, "Large", isSupported: true);
+        Array.Resize(ref profile, (8 << 20) + 1);
+        Check(profile, "ICC profile with more than 8 MiB", isSupported: false);
+
+        static void Check(byte[] profile, string name, bool isSupported)
+        {
+            // A segment of a JPEG has at most 65,519 bytes of a profile.
+            var parts = profile.Chunk(65_519).ToArray();
+            var jpeg = InsertParts(TestFiles.Read("Jpeg", "420.jpg"), [.. parts.Select((part, i) => (i + 1, parts.Length, part))]);
+            var image = TestFiles.Read("WebP", "lossy.webp");
+            var webp = new WebPBuilder(BitmapInfo.Read(image).Size, flags: 0x20).AddChunk("ICCP", profile).ToArray();
+            webp = [.. webp, .. WebPBuilder.GetImageChunks(image)];
+            BinaryPrimitives.WriteInt32LittleEndian(webp.AsSpan(4), webp.Length - 8);
+            foreach (var actual in new[] { ColorProfile.FromIcc(profile), BitmapInfo.Read(jpeg).Profile, BitmapInfo.Read(webp).Profile })
+            {
+                Assert.AreEqual(name, actual.Name);
+                Assert.AreEqual(isSupported, actual.IsSupported);
+            }
+        }
     }
 
     [TestMethod]
@@ -596,7 +630,7 @@ public sealed class ColorProfileTests
         return [.. "name\0\0"u8, .. stream.ToArray()];
     }
 
-    private static byte[] InsertParts(byte[] file, params (int Index, int Count, byte[] Content)[] parts)
+    internal static byte[] InsertParts(byte[] file, params (int Index, int Count, byte[] Content)[] parts)
     {
         List<byte> result = [.. file.AsSpan(0, 2)];
         foreach (var (index, count, content) in parts)

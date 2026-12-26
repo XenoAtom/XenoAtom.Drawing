@@ -30,7 +30,7 @@ internal sealed class PngAnimation : Animation
     /// <summary>Prepares the frames of a file whose size was checked.</summary>
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
     public PngAnimation(PngHeader header, BitmapOrientation orientation, BitmapDecodeOptions options)
-        : base(header.Size, orientation, options.GetProfile(header.Profile, PngSamples.GetLayout(header).IsGray), options)
+        : base(header.Size, orientation, options.GetProfile(header.Profile, PngSamples.GetLayout(header).Model), options)
     {
         _header = header;
         _source = PngDecoder.CreateSource(header, options);

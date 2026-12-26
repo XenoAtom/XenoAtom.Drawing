@@ -25,10 +25,10 @@ internal sealed class JpegRowSource : RowSource
     /// <param name="profile">What the numbers mean. It is supported.</param>
     /// <param name="allowIncomplete">Whether the image ends where the file is damaged.</param>
     public JpegRowSource(JpegReader reader, int scale, ColorProfile profile, bool allowIncomplete)
-        : base(JpegDecoder.GetSize(reader, scale), JpegOutput.GetLayout(reader), profile)
+        : base(JpegDecoder.GetSize(reader, scale), JpegOutput.GetLayout(reader, profile), profile)
     {
         _allowIncomplete = allowIncomplete;
-        _output = new(reader, Size, scale);
+        _output = new(reader, Size, scale, Layout);
         _parts = JpegScanPart.Create(reader);
         _bits = new(reader.Position, 0, 0);
         _restarts = new(reader.RestartInterval);

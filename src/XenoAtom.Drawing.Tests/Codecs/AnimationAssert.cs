@@ -107,6 +107,25 @@ internal static class AnimationAssert
         Assert.AreEqual(frames.Length, frameCount, name);
     }
 
+    /// <summary>
+    /// Finds the largest image. The frames always have 4 bytes for a pixel, so the limit of the bitmap, which can have fewer, is not enough.
+    /// </summary>
+    /// <param name="codec">The codec.</param>
+    /// <param name="create">Creates the start of a file with a size.</param>
+    public static void LargerImagesAreRefused(IBitmapCodec codec, Func<Size32, byte[]> create)
+    {
+        var options = new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxMemory = long.MaxValue };
+        using (var decoder = codec.CreateDecoder(options))
+        {
+            Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(create(new(23_170, 23_170)), isComplete: false));
+        }
+        foreach (var size in (Size32[])[new(23_171, 23_170), new(30_000, 30_000), new(32_768, 32_768)])
+        {
+            using var decoder = codec.CreateDecoder(options);
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(create(size), isComplete: false)).Error, size.ToString());
+        }
+    }
+
     /// <summary>Plays an animation several times.</summary>
     public static void NothingIsAllocated(IBitmapCodec codec, byte[] file)
     {
@@ -128,8 +147,26 @@ internal static class AnimationAssert
         }
     }
 
+    /// <summary>Draws pixels with straight alpha over others, straight from the definition.</summary>
+    public static void DrawOver(ReadOnlySpan<byte> source, Span<byte> target)
+    {
+        for (var i = 0; i < source.Length; i += 4)
+        {
+            int topShare = source[i + 3] * 255, belowShare = target[i + 3] * (255 - source[i + 3]), sum = topShare + belowShare;
+            if (source[i + 3] == 0)
+            {
+                continue;
+            }
+            for (var channel = 0; channel < 3; channel++)
+            {
+                target[i + channel] = (byte)Math.Round((source[i + channel] * topShare + target[i + channel] * belowShare) / (double)sum, MidpointRounding.AwayFromZero);
+            }
+            target[i + 3] = (byte)Math.Round(sum / 255.0, MidpointRounding.AwayFromZero);
+        }
+    }
+
     // The color of a transparent pixel is nothing that anybody can see.
-    private static void AssertSame(Bitmap expected, Bitmap actual, string message) => TestImages.AssertEqual(ClearTransparent(expected), ClearTransparent(actual), message);
+    public static void AssertSame(Bitmap expected, Bitmap actual, string message) => TestImages.AssertEqual(ClearTransparent(expected), ClearTransparent(actual), message);
 
     private static Bitmap ClearTransparent(Bitmap bitmap)
     {
