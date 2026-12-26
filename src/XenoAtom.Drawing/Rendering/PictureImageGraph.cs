@@ -47,7 +47,15 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
         var index = GetIndex(image);
         if (_nodes[index].Order == 0)
         {
-            Search(index);
+            try
+            {
+                Search(index);
+            }
+            catch
+            {
+                Clear(); // A slot that cannot be read. Half of a search would give wrong answers later
+                throw;
+            }
         }
         ref readonly var node = ref _nodes.UnsafeGetRefAt(index);
         return new(node.IsCyclic, node.HasTexture);

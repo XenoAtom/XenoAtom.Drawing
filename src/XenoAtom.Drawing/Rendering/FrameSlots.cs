@@ -92,7 +92,6 @@ internal sealed class FrameSlots
                 shown.State.Content?.EndRead();
             }
             _contents.Clear();
-            _path.Clear(); // Only an exception can have left something
         }
         _pictures?.Clear();
     }
@@ -111,21 +110,36 @@ internal sealed class FrameSlots
 
         // Each slot has one content, so this is a chain without branches, of any length. Its slots are marked while its end is not known. Whoever comes to
         // a mark has found a cycle, and none of the slots that lead to it has an image.
-        for (ImageSource? content = slot; ;)
+        try
         {
-            if (content is not { IsSlot: true } next)
+            for (ImageSource? content = slot; ;)
             {
-                result = new() { Image = content, ValidArea = content is null ? Rect32.Empty : new(Point32.Zero, content.Size) };
-                break;
+                if (content is not { IsSlot: true } next)
+                {
+                    result = new() { Image = content, ValidArea = content is null ? Rect32.Empty : new(Point32.Zero, content.Size) };
+                    break;
+                }
+                if (_contents.TryGetValue(next.Id, out result))
+                {
+                    break;
+                }
+                _path.Add((next.Id, default)); // Both lists have a place before the slot is read, so nobody can lose what it gives
+                _contents.Add(next.Id, new() { IsCyclic = true });
+                var state = next.ReadSlot();
+                _path.UnsafeGetRefAt(_path.Count - 1).State = state;
+                content = state.Content;
             }
-            if (_contents.TryGetValue(next.Id, out result))
+        }
+        catch
+        {
+            // A slot that cannot be read ends the frame. The ones before it are free again, and the next call reads them anew.
+            while (_path.Count > 0)
             {
-                break;
+                var (id, state) = _path.RemoveLast();
+                _contents.Remove(id);
+                state.Content?.EndRead();
             }
-            var state = next.ReadSlot();
-            _contents.Add(next.Id, new() { IsCyclic = true });
-            _path.Add((next.Id, state));
-            content = state.Content;
+            throw;
         }
 
         while (_path.Count > 0)
