@@ -170,9 +170,9 @@ internal sealed partial class FrameBuilder
             _cache.MakeTiles(_maxNewEdges);
         }
         ref readonly var tiles = ref _cache[index];
-        if (tiles.Region.IsEmpty || outer.ShapeCount == MaxShapesPerClip)
+        if (tiles.Region.IsEmpty)
         {
-            return AddClipThatHidesAll(); // There is no place for the tiles, or too much for a pixel
+            return AddClipThatHidesAll(); // There is no place for the tiles
         }
 
         var place = new Size32(placement.X, placement.Y);
@@ -188,6 +188,16 @@ internal sealed partial class FrameBuilder
         }
 
         var pixels = isOut ? outer.Pixels : Rect32.Intersect(placement.Visible.Offset(place), outer.Pixels);
+
+        // Only the shapes that can cut the same pixels count.
+        if (outer.Solid.Contains(pixels))
+        {
+            (outer.Shape, outer.ShapeCount) = (GpuShape.None, 0);
+        }
+        else if (outer.ShapeCount == MaxShapesPerClip)
+        {
+            return AddClipThatHidesAll(); // Too much for a pixel
+        }
         Shapes.Add(new() { X = origin.X, Y = origin.Y, Next = outer.Shape, Tiles = ((uint)tiles.Grid << 1) | (isOut ? 1u : 0) });
 
         // What is inside of all tiles needs no look at them. But a tile that is drawn there can reach beyond the clip.

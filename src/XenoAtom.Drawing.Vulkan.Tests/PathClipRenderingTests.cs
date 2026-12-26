@@ -337,6 +337,41 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
+    public void APathInsideTheSolidPartOfManyClips_NeedsOnlyOneShape()
+    {
+        using var painter = new TestPainter(PainterKind.GpuWithDepth, Width, Height);
+        var pixels = Draw(painter, recorder =>
+        {
+            for (var i = 0; i < FrameBuilder.MaxShapesPerClip; i++)
+            {
+                recorder.Clip(new RoundedRectF64(new(10, 10, 150, 110), 30));
+            }
+            recorder.Clip(new PathBuilder().AddPolygon(new(60, 40), new(100, 40), new(80, 80)).Build());
+            recorder.FillRect(s_view, s_white);
+        });
+        Assert.AreEqual(Vector4.One, pixels[60 * Width + 80]);
+        Assert.AreEqual(Vector4.Zero, pixels[60 * Width + 50]);
+    }
+
+    [TestMethod]
+    public void APathThatHidesNothing_DoesNotCountAgainstTheClipLimit()
+    {
+        using var painter = new TestPainter(PainterKind.GpuWithDepth, Width, Height);
+        var pixels = Draw(painter, recorder =>
+        {
+            for (var i = 0; i < FrameBuilder.MaxShapesPerClip; i++)
+            {
+                recorder.ClipOut(new RectF64(10 + i, 10, 10.5 + i, 100));
+            }
+
+            // Its bounds cross the window, but both contours are outside.
+            recorder.ClipOut(new PathBuilder().AddRect(new(-50, 20, -40, 40)).AddRect(new(200, 20, 220, 40)).Build());
+            recorder.FillRect(s_view, s_white);
+        });
+        Assert.AreEqual(Vector4.One, pixels[0]);
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
     public void MoreClipsThanTheLimit_HideEverything(PainterKind kind)
