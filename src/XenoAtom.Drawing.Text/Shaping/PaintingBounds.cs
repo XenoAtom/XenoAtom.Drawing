@@ -24,7 +24,7 @@ internal sealed class PaintingBounds : IGlyphPainter
     /// <summary>Gets the rectangle. It is empty when nothing is drawn, and when the painting has no end, because a painter cannot draw that.</summary>
     public RectF64 Bounds => _isEndless || !_bounds.IsFinite ? default : _bounds;
 
-    public void PushTransform(in Matrix3x2F64 matrix) => _transforms.Add(_transforms.Count > 0 ? matrix * _transforms.Peek() : matrix);
+    public void PushTransform(in Matrix3x2F64 transform) => _transforms.Add(_transforms.Count > 0 ? transform * _transforms.Peek() : transform);
 
     public void PopTransform() => _transforms.Pop();
 

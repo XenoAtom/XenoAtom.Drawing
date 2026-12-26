@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Many threads can use the same bitmap, for example one that decodes a video and one that draws. Only one of them has the pixels at a time:
-/// <see cref="Write(Rect32)"/> and <see cref="Read"/> wait until the other one is done. So nobody sees a half of a change.
+/// <see cref="LockWrite(Rect32)"/> and <see cref="LockRead"/> wait until the other one is done. So nobody sees a half of a change.
 /// </para>
 /// </remarks>
 [DebuggerDisplay("{Width} × {Height}, {Format}, {Alpha}")]
@@ -102,16 +102,19 @@ public sealed class WritableBitmap : ImageSource
     /// <value>It starts at 1.</value>
     public long Revision => Interlocked.Or(ref _state, 1) >> 1;
 
-    /// <summary>Starts to change all pixels. End the change with <see cref="Writer.Dispose"/>, best with <c>using</c>.</summary>
+    /// <summary>Locks the bitmap to change all pixels. End the change with <see cref="Writer.Dispose"/>, best with <c>using</c>.</summary>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
-    public Writer Write() => Write(new Rect32(Point32.Zero, _size));
+    public Writer LockWrite() => LockWrite(new Rect32(Point32.Zero, _size));
 
-    /// <summary>Starts to change an area. End the change with <see cref="Writer.Dispose"/>, best with <c>using</c>.</summary>
+    /// <summary>Locks the bitmap to change an area. End the change with <see cref="Writer.Dispose"/>, best with <c>using</c>.</summary>
     /// <param name="area">The pixels that change. The right and the bottom edge are not part of it.</param>
-    /// <remarks>It waits until no other thread reads or writes the bitmap. Other threads wait until the change has ended, so keep it short.</remarks>
+    /// <remarks>
+    /// It waits until no other thread reads or writes the bitmap. Other threads wait until the change has ended, also one that draws the bitmap, so
+    /// keep it short. If it never ends, they wait forever.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The area is not completely in the bitmap, or it is empty.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
-    public Writer Write(Rect32 area)
+    public Writer LockWrite(Rect32 area)
     {
         if (!new Rect32(Point32.Zero, _size).Contains(area))
         {
@@ -121,7 +124,7 @@ public sealed class WritableBitmap : ImageSource
         return new(this, area);
     }
 
-    /// <summary>Copies pixels into an area.</summary>
+    /// <summary>Copies pixels into an area. There is nothing to dispose.</summary>
     /// <param name="area">The pixels that change. The right and the bottom edge are not part of it.</param>
     /// <param name="pixels">The new pixels, the top row first, in the format of this bitmap. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
     /// <param name="stride">The number of bytes from the start of a row of <paramref name="pixels"/> to the start of the next one.</param>
@@ -137,7 +140,7 @@ public sealed class WritableBitmap : ImageSource
         var rowLength = area.Width * Format.BytesPerPixel;
         BitmapMemory.CheckSource(pixels, stride, area.Size, rowLength, nameof(pixels));
 
-        using var writer = Write(area);
+        using var writer = LockWrite(area);
         for (var y = 0; y < area.Height; y++)
         {
             var row = writer.GetRow(y);
@@ -149,10 +152,13 @@ public sealed class WritableBitmap : ImageSource
         }
     }
 
-    /// <summary>Starts to read the pixels. End it with <see cref="Reader.Dispose"/>, best with <c>using</c>.</summary>
-    /// <remarks>It waits until no other thread reads or writes the bitmap. Other threads wait until this one is done, so copy what you need and end.</remarks>
+    /// <summary>Locks the bitmap to read its pixels. End it with <see cref="Reader.Dispose"/>, best with <c>using</c>.</summary>
+    /// <remarks>
+    /// It waits until no other thread reads or writes the bitmap. Other threads wait until this one is done, so copy what you need and end. If it
+    /// never ends, they wait forever.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
-    public Reader Read()
+    public Reader LockRead()
     {
         Enter();
         return new(this);
@@ -162,7 +168,7 @@ public sealed class WritableBitmap : ImageSource
     /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
     public Bitmap ToBitmap()
     {
-        using var reader = Read();
+        using var reader = LockRead();
         return Bitmap.FromArray(reader.Pixels.ToArray(), _size, Format, Alpha);
     }
 
@@ -175,7 +181,7 @@ public sealed class WritableBitmap : ImageSource
         {
             return Rect32.Empty;
         }
-        using var reader = Read();
+        using var reader = LockRead();
         var changes = reader.GetChangesSince(revision);
         revision = reader.Revision;
         return changes;

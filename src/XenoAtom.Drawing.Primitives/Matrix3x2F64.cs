@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
@@ -13,7 +14,7 @@ namespace XenoAtom.Drawing;
 /// <summary>A transform of the plane: it can move, scale, rotate and skew. Each number is a <see cref="double"/>.</summary>
 /// <remarks>
 /// <para>
-/// A point is a row, as in <see cref="System.Numerics.Matrix3x2"/>: <c>x' = x × M11 + y × M21 + M31</c> and
+/// A point is a row, as in <see cref="Matrix3x2"/>: <c>x' = x × M11 + y × M21 + M31</c> and
 /// <c>y' = x × M12 + y × M22 + M32</c>. So <c>first * second</c> does the first transform, then the second one.
 /// </para>
 /// <para>
@@ -184,6 +185,16 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <param name="center">The point that stays where it is.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Matrix3x2F64 CreateScale(double x, double y, PointF64 center) => new(x, 0, 0, y, center.X - center.X * x, center.Y - center.Y * y);
+
+    /// <summary>Creates a matrix that moves and scales one rectangle onto another one, such as an image into a box.</summary>
+    /// <param name="source">The rectangle before.</param>
+    /// <param name="destination">The rectangle after. With other proportions than <paramref name="source"/>, both directions have another scale.</param>
+    /// <returns>The matrix. If the source has no width or no height, it has numbers that are not finite, and what it transforms is not drawn.</returns>
+    public static Matrix3x2F64 CreateFromRects(RectF64 source, RectF64 destination)
+    {
+        var (x, y) = (destination.Width / source.Width, destination.Height / source.Height);
+        return new(x, 0, 0, y, destination.Left - source.Left * x, destination.Top - source.Top * y);
+    }
 
     /// <summary>Creates a matrix that rotates around the origin.</summary>
     /// <param name="radians">The angle. A positive one turns to the right on a screen, where y grows to the bottom.</param>
@@ -506,4 +517,12 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     /// <summary>Converts to <see cref="float"/>. Each number becomes the nearest one, and an infinite one if it is too large.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static explicit operator Matrix3x2F32(in Matrix3x2F64 value) => new((float)value.M11, (float)value.M12, (float)value.M21, (float)value.M22, (float)value.M31, (float)value.M32);
+
+    /// <summary>Converts to a <see cref="Matrix3x2"/>. Each number becomes the nearest <see cref="float"/>, and an infinite one if it is too large.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static explicit operator Matrix3x2(in Matrix3x2F64 value) => new((float)value.M11, (float)value.M12, (float)value.M21, (float)value.M22, (float)value.M31, (float)value.M32);
+
+    /// <summary>Converts from a <see cref="Matrix3x2"/>, without a loss.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static explicit operator Matrix3x2F64(in Matrix3x2 value) => new(value.M11, value.M12, value.M21, value.M22, value.M31, value.M32);
 }

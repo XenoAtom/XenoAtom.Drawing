@@ -159,7 +159,7 @@ internal sealed partial class CellFrame
             if (Glyphs.TryUse(index, source, glyphs[i], fraction, matrix, look))
             {
                 GlyphPlaces.Add(new(index, left, top));
-                AddItem(text, CellItemKind.Glyph, GlyphPlaces.Count - 1, pixels, clip);
+                AddItem(text with { HasSubpixels = image.PartCount > 1 }, CellItemKind.Glyph, GlyphPlaces.Count - 1, pixels, clip);
             }
         }
     }

@@ -56,7 +56,7 @@ public sealed class BitmapTests
         }
 
         // With an alpha, all bytes stay.
-        CollectionAssert.AreEqual(new byte[4], new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied, new byte[4]).Pixels.ToArray());
+        CollectionAssert.AreEqual(new byte[4], new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, new byte[4]).Pixels.ToArray());
     }
 
     [TestMethod]
@@ -85,7 +85,7 @@ public sealed class BitmapTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), (BitmapFormat)(-1), BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, (BitmapAlpha)3, pixels));
         Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Straight, pixels));
-        Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgb10Srgb, BitmapAlpha.Premultiplied, pixels));
+        Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgb10Srgb, BitmapAlpha.PremultipliedLinear, pixels));
         Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(5, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels));
 
         // The number of bytes overflows an int, and even a long, without a harm.

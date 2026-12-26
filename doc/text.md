@@ -43,20 +43,28 @@ layout.Draw(recorder, new PointF64(20, y));
 
 Without this, the lines jump by a pixel, each at another moment, because a renderer can round the place of each glyph. Move everything that scrolls together by the same rounded number, and draw the same `TextLayout` object again: then a frame needs nothing new.
 
-Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.Boxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
+**A text that only changes its color**, such as the label of a button under the mouse, needs no new layout. One color is then for all of the text and for the lines below and through it; emoji keep their own:
+
+```csharp
+layout.Draw(recorder, new PointF64(20, 40), Colors.Gray);
+```
+
+`Draw` also takes a matrix instead of a point. It does not draw inline boxes: `TextLayout.InlineBoxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
 
 It also answers the questions of an editor:
 
 ```csharp
-TextHit hit = layout.HitTest(mouse);                    // the nearest place for a caret, and the character there
-RectF64 caret = layout.GetCaret(hit.Position);          // where the caret stands
-TextRange word = layout.GetWord(hit.Character.Start);   // what a double click selects
-RectF64[] area = layout.GetSelection(word);             // several ones for several lines or directions
+TextHit hit = layout.HitTest(mouse);                     // the nearest place for a caret, and the character there
+RectF64 caret = layout.GetCaret(hit.Position, width: 1); // the caret, to fill with a color
+TextRange word = layout.GetWord(hit.Character.Start);    // what a double click selects
+RectF64[] area = layout.GetSelection(word);              // several ones for several lines or directions
 ```
+
+These places are in the space of the layout, so add the point where you draw it. In a selection that is made from right to left, the end is before the start: `GetSelection` takes it as it is, and `TextRange.Normalize` turns it around to cut the text. To get the area in each frame without an allocation, give `GetSelection` a span: it writes the rectangles there and returns their number.
 
 ## Text with a gradient
 
-`Draw` fills each glyph with the color of its style. For another paint, draw the runs of the layout yourself:
+`Draw` takes only colors. For another paint, draw the runs of the layout yourself:
 
 ```csharp
 var sunset = new LinearGradient(new(0, 0), new(layout.Width, 0), Colors.DeepPink, Colors.Orange);
@@ -104,7 +112,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 | `TextLayoutOptions` | The width of the lines, alignment, wrapping, direction, height of a line, tabs, the largest number of lines, ellipsis |
 | `TextStyle` | A `Font` with a color, a language, space between letters and words, and lines below or through the text |
 | `TextLayout` | The finished lines. It never changes, and several threads can use it |
-| `TextLine`, `TextRun`, `TextBox`, `TextDecorationLine` | What a layout consists of |
+| `TextLine`, `TextRun`, `InlineBox`, `TextDecorationLine` | What a layout consists of |
 | `TextRange`, `TextPosition`, `TextHit` | A piece of the text, a place for a caret, and what is at a point |
 | `FontFace` | A font of a file, a stream or memory, without a size. It has the names, the style, the characters and the axes |
 | `Font` | A face with a size, places on the axes and features |
@@ -137,12 +145,12 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 
 **Collections**
 
-- `FontCollection.System` reads the names of all installed fonts when it is used for the first time. That takes some tenths of a second, so an application that shows text at its start can do it on another thread. It does not see fonts that are installed later.
+- The first call that needs the fonts of `FontCollection.System` reads the names of all of them. That takes some tenths of a second. It can be `GetFont`, or the layout of a text with a character that its font does not have. An application that shows text at its start can do it on another thread before: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
 - Installed fonts are different on each computer, and a container of Linux often has none. An application that must look the same everywhere brings its fonts and uses `FromFolder` or `FromFaces`.
 - `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files up to eight folders deep. A damaged face in a collection file does not prevent loading its other faces.
 - In `Combine`, the first collection that has the family gives the font.
 - The name of a family can be in any language that the font has, and in upper or lower case. `system-ui`, `sans-serif`, `serif`, `monospace` and `emoji` give a usual font of that kind.
-- The style is matched as in CSS: the width counts first, then the slant, then the weight. A variable font gets its axes `wght`, `wdth`, `slnt` and `ital` set. A font without a bold or italic face stays as it is: no style is imitated. `font.Face.Style` says what a face is.
+- The style is matched as in CSS: the width counts first, then the slant, then the weight. A variable font gets its axes `wght`, `wdth`, `slnt` and `ital` set. A font without a bold or italic face stays as it is: no style is imitated. `font.Style` says which style was found.
 - Color fonts give their emoji as layers and gradients (`COLR`, versions 0 and 1) or as bitmaps in the largest size of the font (`sbix`, `CBDT`). Pictures in SVG are not read: such a glyph is its outline in the color of the text. So is a picture that needs far more work than those of real fonts, or it is empty without an outline.
 - `FontFace.Palettes` lists the palettes of a color font, and `font.WithPalette(1)` chooses the second one. Without it, the first one counts.
 - Fonts that cannot be drawn are left out. One of them is PingFang, the Chinese font of new versions of macOS, whose outlines are in a format of Apple.
@@ -154,7 +162,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 - When the font of a style does not have a character, the builder looks for one in its `FontCollection`, by default `FontCollection.System`. It also looks for a color font for emoji, including when a font has the parts of a sequence but not the whole picture.
 - Private-use characters stay with the chosen font. Glyph 0 stands for a missing character.
 - The same Han character looks different in Chinese, Japanese and Korean. `TextStyle.Language` says which one is meant. Without it, a paragraph with Kana is Japanese, one with Hangul is Korean, and any other one is simplified Chinese.
-- An inline box is one character, `U+FFFC`. `TextLayout.Boxes` says where to draw what belongs there.
+- An inline box is one character, `U+FFFC`. `TextLayout.InlineBoxes` says where to draw what belongs there.
 
 **Lines**
 

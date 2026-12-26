@@ -437,6 +437,25 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
+    public void AnOpenLayer_CountsIfItsModeNeedsNoContent()
+    {
+        var recorder = new PictureRecorder();
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            using (recorder.Layer(new LayerOptions { BlendMode = mode }))
+            {
+                Assert.AreEqual(!mode.ReachesOut(), recorder.IsEmpty, $"{mode}");
+                using (recorder.Layer(0.5))
+                {
+                    Assert.AreEqual(!mode.ReachesOut(), recorder.IsEmpty, $"{mode}");
+                }
+            }
+            Assert.AreEqual(!mode.ReachesOut(), recorder.IsEmpty, $"{mode}");
+            recorder.Clear();
+        }
+    }
+
+    [TestMethod]
     public void OpenLayers_AreInTheContentAsIfTheyEnded()
     {
         var recorder = new PictureRecorder();

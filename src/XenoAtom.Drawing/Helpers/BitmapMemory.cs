@@ -22,7 +22,7 @@ internal static class BitmapMemory
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
-        if (alpha is < BitmapAlpha.Opaque or > BitmapAlpha.Premultiplied)
+        if (alpha is < BitmapAlpha.Opaque or > BitmapAlpha.PremultipliedLinear)
         {
             throw new ArgumentOutOfRangeException(nameof(alpha), alpha, "This kind of alpha does not exist.");
         }
@@ -46,9 +46,9 @@ internal static class BitmapMemory
     public static byte[] Allocate(Size32 size, BitmapFormat format, BitmapAlpha alpha) => GC.AllocateUninitializedArray<byte>(GetLength(size, format, alpha));
 
     /// <summary>Checks that a span has all rows of an area. The last one does not need a gap after it.</summary>
-    public static void CheckSource<T>(ReadOnlySpan<T> pixels, int stride, Size32 size, int rowLength, string name)
+    public static void CheckSource<T>(ReadOnlySpan<T> pixels, int stride, Size32 size, int rowLength, string name, string strideName = "stride")
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(stride, rowLength);
+        ArgumentOutOfRangeException.ThrowIfLessThan(stride, rowLength, strideName);
         var length = (long)stride * (size.Height - 1) + rowLength;
         if (pixels.Length < length)
         {

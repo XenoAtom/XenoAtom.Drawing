@@ -40,7 +40,7 @@ public sealed class PathBuilderTests
         Assert.ThrowsExactly<InvalidOperationException>(() => builder.LinesTo(new(1, 1), new(2, 2)));
         Assert.ThrowsExactly<InvalidOperationException>(() => builder.QuadraticTo(default, default));
         Assert.ThrowsExactly<InvalidOperationException>(() => builder.CubicTo(default, default, default));
-        Assert.ThrowsExactly<InvalidOperationException>(() => builder.ArcTo(new(1, 1), 0, false, false, new(1, 1)));
+        Assert.ThrowsExactly<InvalidOperationException>(() => builder.ArcTo(new(1, 1), 0, false, SweepDirection.Counterclockwise, new(1, 1)));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.AddPath(null!));
         Assert.IsTrue(builder.Close().LinesTo().AddPolygon().IsEmpty);
     }
@@ -122,7 +122,7 @@ public sealed class PathBuilderTests
             Assert.IsTrue(matrix.TryInvert(out var inverse));
             double start = random.Next(-3, 3), sweep = random.Next(-6.2, 6.2);
             PointF64 from = matrix.Transform(new PointF64(Math.Cos(start), Math.Sin(start))), to = matrix.Transform(new PointF64(Math.Cos(start + sweep), Math.Sin(start + sweep)));
-            var path = new PathBuilder().MoveTo(from).ArcTo(new(-radius.Width, radius.Height), rotation, Math.Abs(sweep) > Math.PI, sweep > 0, to).Build();
+            var path = new PathBuilder().MoveTo(from).ArcTo(new(-radius.Width, radius.Height), rotation, Math.Abs(sweep) > Math.PI, sweep > 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, to).Build();
             Assert.AreEqual(from, path.Points[0]);
             Assert.AreEqual(to, path.Points[^1]);
 
@@ -158,7 +158,7 @@ public sealed class PathBuilderTests
 
             PointF64[] Create(PointF64 from, PointF64 to, bool isClockwise)
             {
-                var path = new PathBuilder().MoveTo(from).ArcTo(radius, Math.IEEERemainder(degrees, 360) * (Math.PI / 180), isLarge, isClockwise, to).Build();
+                var path = new PathBuilder().MoveTo(from).ArcTo(radius, Math.IEEERemainder(degrees, 360) * (Math.PI / 180), isLarge, isClockwise ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, to).Build();
                 var text = string.Create(CultureInfo.InvariantCulture, $"M{from.X:R} {from.Y:R}A{radius.Width:R} {radius.Height:R} {degrees:R} {(isLarge ? 1 : 0)} {(isClockwise ? 1 : 0)} {to.X:R} {to.Y:R}");
                 var parsed = GeometryPath.Parse(text);
                 Assert.IsTrue(path.Verbs.SequenceEqual(parsed.Verbs) && path.Points.SequenceEqual(parsed.Points), $"Round {round}: {text}");
@@ -171,21 +171,21 @@ public sealed class PathBuilderTests
     public void ArcTo_OfSpecialEllipses()
     {
         // Too small: it grows to half of an ellipse with the same proportions.
-        var path = new PathBuilder().MoveTo(new(0, 0)).ArcTo(new(1, 2), 0, false, true, new(10, 0)).Build();
+        var path = new PathBuilder().MoveTo(new(0, 0)).ArcTo(new(1, 2), 0, false, SweepDirection.Clockwise, new(10, 0)).Build();
         CheckArc(path.Transform(Matrix3x2F64.CreateTranslation(-5, 0) * Matrix3x2F64.CreateScale(1.0 / 5, 1.0 / 10)), Math.PI, Math.PI, 1e-12, "Too small");
 
         // Without a width or infinite: a line. Without a way: nothing.
         foreach (var radius in new SizeF64[] { new(0, 5), new(5, 0), new(double.PositiveInfinity, double.PositiveInfinity) })
         {
-            CheckPath(new PathBuilder().MoveTo(new(1, 1)).ArcTo(radius, 1, false, true, new(2, 3)).Build(), [PathVerb.Move, PathVerb.Line], [new(1, 1), new(2, 3)]);
+            CheckPath(new PathBuilder().MoveTo(new(1, 1)).ArcTo(radius, 1, false, SweepDirection.Clockwise, new(2, 3)).Build(), [PathVerb.Move, PathVerb.Line], [new(1, 1), new(2, 3)]);
         }
-        Assert.IsTrue(new PathBuilder().MoveTo(new(1, 1)).ArcTo(new(5, 5), 1, true, true, new(1, 1)).Build().IsEmpty);
-        Assert.IsFalse(new PathBuilder().MoveTo(new(1, 1)).ArcTo(new(double.NaN, 5), 1, true, true, new(2, 1)).Build().IsFinite);
+        Assert.IsTrue(new PathBuilder().MoveTo(new(1, 1)).ArcTo(new(5, 5), 1, true, SweepDirection.Clockwise, new(1, 1)).Build().IsEmpty);
+        Assert.IsFalse(new PathBuilder().MoveTo(new(1, 1)).ArcTo(new(double.NaN, 5), 1, true, SweepDirection.Clockwise, new(2, 1)).Build().IsFinite);
 
         // So large that the center would lose everything after the point: the height of the arc is still right.
         foreach (var radius in new[] { 1e6, 1e9, 1e12, 1e15 })
         {
-            path = new PathBuilder().MoveTo(new(0, 0)).ArcTo(new(radius, radius), 0, false, true, new(1000, 0)).Build();
+            path = new PathBuilder().MoveTo(new(0, 0)).ArcTo(new(radius, radius), 0, false, SweepDirection.Clockwise, new(1000, 0)).Build();
             Assert.AreEqual(2, path.Verbs.Length);
             var height = path.Points[1].Y * 0.375 + path.Points[2].Y * 0.375;
             Assert.AreEqual(-500 * 500 / (2 * radius), height, 1e-5 * 500 * 500 / radius + 1e-13, $"Radius {radius}");
@@ -203,7 +203,7 @@ public sealed class PathBuilderTests
     [TestMethod]
     public void ArcTo_CanGrowATinyRadius()
     {
-        var path = new PathBuilder().MoveTo(new(-2, 0)).ArcTo(new(double.Epsilon, double.Epsilon), 0, false, true, new(2, 0)).Build();
+        var path = new PathBuilder().MoveTo(new(-2, 0)).ArcTo(new(double.Epsilon, double.Epsilon), 0, false, SweepDirection.Clockwise, new(2, 0)).Build();
         CheckArc(path.Transform(Matrix3x2F64.CreateScale(0.5)), Math.PI, Math.PI, 1e-12, "A half turn");
     }
 
@@ -279,7 +279,7 @@ public sealed class PathBuilderTests
                 0 => builder.LineTo(Next()),
                 1 => builder.QuadraticTo(Next(), Next()),
                 2 => builder.CubicTo(Next(), Next(), Next()),
-                3 => builder.ArcTo(new(random.NextAny(), random.NextAny()), random.NextAny(), random.NextInt(2) == 0, random.NextInt(2) == 0, Next()),
+                3 => builder.ArcTo(new(random.NextAny(), random.NextAny()), random.NextAny(), random.NextInt(2) == 0, (SweepDirection)random.NextInt(2), Next()),
                 4 => builder.ArcAround(Next(), new(random.NextAny(), random.NextAny()), random.NextAny(), random.NextAny(), random.NextAny()),
                 5 => builder.AddEllipse(new(Next(), Next())),
                 _ => builder.AddRoundedRect(new(new(Next(), Next()), random.NextAny())),
@@ -307,7 +307,7 @@ public sealed class PathBuilderTests
         {
             before = GC.GetAllocatedBytesForCurrentThread();
             builder.Clear().MoveTo(new(1, 1)).LineTo(new(2, 2)).LinesTo(new(1, 2), new(3, 4)).QuadraticTo(new(1, 2), new(3, 4)).CubicTo(new(1, 2), new(3, 4), new(5, 6))
-                .ArcTo(new(3, 2), 1, true, false, new(9, 9)).ArcAround(new(1, 1), 3, 0, 5).Close()
+                .ArcTo(new(3, 2), 1, true, SweepDirection.Counterclockwise, new(9, 9)).ArcAround(new(1, 1), 3, 0, 5).Close()
                 .AddRect(new(1, 2, 3, 4)).AddRoundedRect(new(new(1, 2, 30, 40), 5)).AddEllipse(new(1, 2, 3, 4)).AddPath(path, Matrix3x2F64.CreateRotation(1));
         }
         Assert.AreEqual(before, GC.GetAllocatedBytesForCurrentThread());

@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Text;
 
 /// <summary>Fonts that are found by the name of their family and by their style: those of the system, of a folder, or fonts that are already loaded.</summary>
 /// <remarks>
-/// A collection does not change, and several threads can use it. The one of the system is read when it is used for the first time.
+/// A collection does not change, and several threads can use it.
 /// </remarks>
 public sealed class FontCollection
 {
@@ -25,8 +25,15 @@ public sealed class FontCollection
 
     /// <summary>Gets the fonts that are installed on the computer, for all users and for the current one.</summary>
     /// <remarks>
-    /// The first use reads the names of all of them, which can take some tenths of a second. A font that is installed later is not found until the
-    /// application starts again. A system can have no fonts at all, as a container of Linux often does.
+    /// <para>
+    /// This property reads nothing yet. The first call that needs the fonts reads the names of all of them, which can take some tenths of a second. It
+    /// can be <see cref="GetFont(string, double)"/>, or the layout of a text with a character that its font does not have. To keep this away from the
+    /// first frame, call <see cref="GetFamilyNames"/> on another thread when the application starts.
+    /// </para>
+    /// <para>
+    /// A font that is installed later is not found until the application starts again. A system can have no fonts at all, as a container of Linux
+    /// often does.
+    /// </para>
     /// </remarks>
     public static FontCollection System { get; } = new(new Lazy<FontSet>(static () => FontSet.Load(SystemFonts.GetFiles())));
 

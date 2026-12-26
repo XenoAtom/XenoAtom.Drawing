@@ -84,7 +84,7 @@ public sealed class BitmapConversionTests
     {
         // Without the alpha they are 4 times as large. Three pixels, because the last one takes another way.
         Half[] values = [(Half)60000, (Half)(-60000), (Half)16376, (Half)0.25];
-        var source = new Bitmap(new(3, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied, MemoryMarshal.AsBytes<Half>([.. values, .. values, .. values]));
+        var source = new Bitmap(new(3, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes<Half>([.. values, .. values, .. values]));
         var result = MemoryMarshal.Cast<byte, Half>(source.ConvertTo(BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight).Pixels).ToArray();
         Half[] expected = [Half.MaxValue, Half.MinValue, Half.MaxValue, (Half)0.25];
         CollectionAssert.AreEqual((Half[])[.. expected, .. expected, .. expected], result);
@@ -103,7 +103,7 @@ public sealed class BitmapConversionTests
     {
         // Both numbers are exact in a Half. Dividing by the alpha gives a float just below the middle of 668 and 669.
         Half[] values = [(Half)0.2012939453125, Half.Zero, Half.Zero, (Half)0.5234375];
-        var source = new Bitmap(new(1, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied, MemoryMarshal.AsBytes(values.AsSpan()));
+        var source = new Bitmap(new(1, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(values.AsSpan()));
         var packed = source.ConvertTo(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque);
         Assert.AreEqual(668u, MemoryMarshal.Read<uint>(packed.Pixels) & 1023);
     }
@@ -140,13 +140,13 @@ public sealed class BitmapConversionTests
     {
         var bitmap = TestImages.CreateRandom(new Random(1), new(3, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         Assert.ThrowsExactly<ArgumentException>(() => bitmap.ConvertTo(BitmapFormat.Gray8Srgb));
-        Assert.ThrowsExactly<ArgumentException>(() => bitmap.ConvertTo(BitmapFormat.Rgb10Srgb, BitmapAlpha.Premultiplied));
+        Assert.ThrowsExactly<ArgumentException>(() => bitmap.ConvertTo(BitmapFormat.Rgb10Srgb, BitmapAlpha.PremultipliedLinear));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.ConvertTo((BitmapFormat)99));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.ConvertTo(BitmapFormat.Rgba8Srgb, (BitmapAlpha)99));
 
         // Opaque pixels are the same for all kinds of alpha, so the memory is shared.
         var opaque = bitmap.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        Assert.IsTrue(opaque.Pixels == opaque.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied).Pixels);
+        Assert.IsTrue(opaque.Pixels == opaque.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear).Pixels);
         Assert.AreEqual(BitmapFormat.Gray8Srgb, opaque.ConvertTo(BitmapFormat.Gray8Srgb).Format);
     }
 
@@ -229,7 +229,7 @@ public sealed class BitmapConversionTests
         if (format != BitmapFormat.RgbaF16Linear)
         {
             random.NextBytes(pixels);
-            if (alpha == BitmapAlpha.Premultiplied)
+            if (alpha == BitmapAlpha.PremultipliedLinear)
             {
                 // Without any alpha, there is no color either.
                 foreach (ref var pixel in MemoryMarshal.Cast<byte, uint>(pixels))
@@ -245,7 +245,7 @@ public sealed class BitmapConversionTests
             var opacity = random.Next(5) switch { 0 => 0.0, 1 => 1.0, _ => random.NextDouble() };
             for (var channel = 0; channel < 3; channel++)
             {
-                values[i + channel] = (Half)((Math.Pow(random.NextDouble(), 3) * 1.4 - 0.1) * (alpha == BitmapAlpha.Premultiplied ? opacity : 1));
+                values[i + channel] = (Half)((Math.Pow(random.NextDouble(), 3) * 1.4 - 0.1) * (alpha == BitmapAlpha.PremultipliedLinear ? opacity : 1));
             }
             values[i + 3] = (Half)opacity;
         }

@@ -30,7 +30,7 @@ internal static class Board
                     texts[kind].Draw(recorder, place);
                     break;
                 case 1:
-                    recorder.DrawImage(images[kind], new(0, 0, 32, 32), default, place);
+                    recorder.DrawImage(images[kind], new(0, 0, 32, 32), place);
                     break;
                 case 2:
                     recorder.Draw(pictures[kind], place);

@@ -47,7 +47,7 @@ public sealed class ImageDrawingTests
             var target = new byte[bitmap.Pixels.Length];
             _recorder.Clear();
             _recorder.DrawImage(bitmap, new(0, 0, bitmap.Width, bitmap.Height), new() { Filter = filter });
-            _renderer.Render(_recorder, new BitmapSpan(target, bitmap.Size, bitmap.Stride, format, alpha), new() { BlendSpace = blendSpace });
+            _renderer.Render(new BitmapSpan(target, bitmap.Size, bitmap.Stride, format, alpha), _recorder, new() { BlendSpace = blendSpace });
             CollectionAssert.AreEqual(bitmap.Pixels.ToArray(), target, $"{filter}");
         }
     }
@@ -76,18 +76,18 @@ public sealed class ImageDrawingTests
     public void LightWithoutAnAlpha_IsAdded()
     {
         // Such a pixel hides nothing. It is no pixel that nothing has touched.
-        var light = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Premultiplied, new byte[] { 188, 0, 0, 0 });
+        var light = new Bitmap(new(1, 1), Rgba, BitmapAlpha.PremultipliedLinear, new byte[] { 188, 0, 0, 0 });
         _recorder.DrawImage(light, new(0, 0, 1, 1));
-        foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Opaque, BitmapAlpha.Straight, BitmapAlpha.Premultiplied])
+        foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Opaque, BitmapAlpha.Straight, BitmapAlpha.PremultipliedLinear])
         {
             var pixels = new byte[] { 0, 99, 0, 255 };
-            _renderer.Render(_recorder, new BitmapSpan(pixels, new(1, 1), 4, Rgba, alpha), default);
+            _renderer.Render(new BitmapSpan(pixels, new(1, 1), 4, Rgba, alpha), _recorder, default);
             CollectionAssert.AreEqual(new byte[] { 188, 99, 0, 255 }, pixels, $"{alpha}");
         }
 
         // Only such a target can keep it without anything below it.
         var target = new byte[4];
-        _renderer.Render(_recorder, new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.Premultiplied), default);
+        _renderer.Render(new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.PremultipliedLinear), _recorder, default);
         CollectionAssert.AreEqual(new byte[] { 188, 0, 0, 0 }, target);
     }
 
@@ -223,7 +223,7 @@ public sealed class ImageDrawingTests
         var before = target.ToBitmap();
         _recorder.DrawImage(target, new(10, 20, 150, 130));
         _recorder.DrawImage(target, new(100, 100, 200, 150), new() { Opacity = 0.5f });
-        _renderer.Render(_recorder, target, default);
+        _renderer.Render(target, _recorder, default);
 
         var expected = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
         Write(expected, 1, new(0, 0, 200, 150));
@@ -231,7 +231,7 @@ public sealed class ImageDrawingTests
         _recorder.Clear();
         _recorder.DrawImage(copy, new(10, 20, 150, 130));
         _recorder.DrawImage(copy, new(100, 100, 200, 150), new() { Opacity = 0.5f });
-        _renderer.Render(_recorder, expected, default);
+        _renderer.Render(expected, _recorder, default);
         CollectionAssert.AreEqual(expected.ToBitmap().Pixels.ToArray(), target.ToBitmap().Pixels.ToArray());
         CollectionAssert.AreNotEqual(before.Pixels.ToArray(), target.ToBitmap().Pixels.ToArray());
     }
@@ -251,7 +251,7 @@ public sealed class ImageDrawingTests
             var picture = recorder.Finish();
             for (var i = 0; i < 200; i++)
             {
-                renderer.Render(picture, target);
+                renderer.Render(target, picture);
             }
         }, TaskCreationOptions.LongRunning);
     }
@@ -263,12 +263,12 @@ public sealed class ImageDrawingTests
         _recorder.FillRect(new(0, 0, 200, 150), Colors.White);
         _recorder.DrawImage(live, new(0, 0, 20, 20));
         var pixels = new byte[200 * 150 * 4];
-        using (live.Write())
+        using (live.LockWrite())
         {
-            Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(_recorder, new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), default));
+            Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default));
         }
         Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0));
-        _renderer.Render(_recorder, new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), default);
+        _renderer.Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default);
         Assert.IsTrue(pixels.AsSpan().ContainsAnyExcept((byte)0));
     }
 
@@ -327,11 +327,11 @@ public sealed class ImageDrawingTests
             _recorder.FillRect(rect, Colors.White);
             draw(_recorder);
             var pixels = new byte[200 * 150 * 4];
-            Assert.ThrowsExactly<NotSupportedException>(() => new BitmapRenderer(CellLimits.Default with { Items = 1 }).Render(_recorder, new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), default), name);
+            Assert.ThrowsExactly<NotSupportedException>(() => new BitmapRenderer(CellLimits.Default with { Items = 1 }).Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default), name);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
             var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
             var revision = target.Revision;
-            Assert.ThrowsExactly<NotSupportedException>(() => _renderer.Render(_recorder, target, default), name);
+            Assert.ThrowsExactly<NotSupportedException>(() => _renderer.Render(target, _recorder, default), name);
             Assert.AreEqual(revision, target.Revision, name);
         }
     }
@@ -422,7 +422,7 @@ public sealed class ImageDrawingTests
             var recorder = new PictureRecorder();
             recorder.DrawImage(bitmap, new(0, 0, 30, 30));
             recorder.FillEllipse(new(0, 0, 100, 100), new ImagePattern(bitmap));
-            renderer.Render(recorder, new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight), default);
+            renderer.Render(new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight), recorder, default);
             return new(bitmap);
         }
     }
@@ -443,11 +443,11 @@ public sealed class ImageDrawingTests
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < count; i++)
             {
-                using (var writer = live.Write(new(i, i, i + 9, i + 7)))
+                using (var writer = live.LockWrite(new(i, i, i + 9, i + 7)))
                 {
                     writer.GetRow(0).Fill((byte)i);
                 }
-                _renderer.Render(picture, target);
+                _renderer.Render(target, picture);
             }
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
@@ -477,7 +477,7 @@ public sealed class ImageDrawingTests
                     recorder.DrawImage(image, rect, new() { Filter = filter, Opacity = random.NextInt(2) == 0 ? 1 : 0.6f }, matrix);
                     break;
                 case 1 or 2:
-                    recorder.DrawImage(image, rect, new() { Filter = filter, Center = new(1, 1, size.Width - 1, size.Height - 1) }, matrix);
+                    recorder.DrawImage(image, rect, new() { Filter = filter, NineSliceCenter = new(1, 1, size.Width - 1, size.Height - 1) }, matrix);
                     break;
                 default:
                     var paint = new ImagePattern(image)
@@ -500,13 +500,13 @@ public sealed class ImageDrawingTests
     private byte[] Render(PictureRecorder recorder, BitmapRenderer? renderer = null)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        (renderer ?? _renderer).Render(recorder, new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), default);
+        (renderer ?? _renderer).Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), recorder, default);
         return pixels;
     }
 
     private static void Write(WritableBitmap bitmap, int seed, Rect32 area)
     {
-        using var writer = bitmap.Write(area);
+        using var writer = bitmap.LockWrite(area);
         var random = new Random(seed);
         for (var y = 0; y < area.Height; y++)
         {
@@ -520,7 +520,7 @@ public sealed class ImageDrawingTests
     private static WritableBitmap CreateLiveCopy(Bitmap image)
     {
         var result = new WritableBitmap(image.Size, image.Format, image.Alpha);
-        using var writer = result.Write();
+        using var writer = result.LockWrite();
         for (var y = 0; y < image.Height; y++)
         {
             image.GetRow(y).CopyTo(writer.GetRow(y));

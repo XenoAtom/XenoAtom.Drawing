@@ -7,7 +7,7 @@ public sealed class WritableBitmapTests
 
     private static Rect32 GetChanges(WritableBitmap bitmap, long revision)
     {
-        using var reader = bitmap.Read();
+        using var reader = bitmap.LockRead();
         return reader.GetChangesSince(revision);
     }
 
@@ -16,9 +16,9 @@ public sealed class WritableBitmapTests
     {
         var opaque = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         CollectionAssert.AreEqual(Enumerable.Range(0, 5).SelectMany(_ => new byte[] { 0, 0, 0, 255 }).ToArray(), opaque.ToBitmap().Pixels.ToArray());
-        var transparent = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var transparent = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         CollectionAssert.AreEqual(new byte[20], transparent.ToBitmap().Pixels.ToArray());
-        Assert.AreEqual("WritableBitmap 5 × 1, Rgba8Srgb, Premultiplied", transparent.ToString());
+        Assert.AreEqual("WritableBitmap 5 × 1, Rgba8Srgb, PremultipliedLinear", transparent.ToString());
     }
 
     [TestMethod]
@@ -28,7 +28,7 @@ public sealed class WritableBitmapTests
         var writable = new WritableBitmap(bitmap);
         var copy = writable.ToBitmap();
         TestImages.AssertEqual(bitmap, copy);
-        using (var writer = writable.Write())
+        using (var writer = writable.LockWrite())
         {
             writer.GetRow(0).Fill(1);
         }
@@ -41,7 +41,7 @@ public sealed class WritableBitmapTests
     public void Writer_ReachesOnlyItsArea()
     {
         var bitmap = Create();
-        using (var writer = bitmap.Write(new Rect32(2, 3, 5, 5)))
+        using (var writer = bitmap.LockWrite(new Rect32(2, 3, 5, 5)))
         {
             Assert.AreEqual(new Rect32(2, 3, 5, 5), writer.Area);
             for (var y = 0; y < 2; y++)
@@ -52,7 +52,7 @@ public sealed class WritableBitmapTests
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
             {
                 // A second writer shows the check, because a lambda cannot use the first one.
-                using var other = Create().Write(new Rect32(0, 0, 1, 2));
+                using var other = Create().LockWrite(new Rect32(0, 0, 1, 2));
                 other.GetRow(2);
             });
         }
@@ -88,13 +88,13 @@ public sealed class WritableBitmapTests
         var bitmap = Create();
         foreach (var area in new Rect32[] { new(0, 0, 11, 1), new(0, 0, 1, 9), new(-1, 0, 1, 1), new(0, -1, 1, 1), new(3, 3, 3, 4), new(5, 5, 4, 6), default, new(int.MinValue, 0, int.MaxValue, 1) })
         {
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.Write(area), area.ToString());
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.LockWrite(area), area.ToString());
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => bitmap.Write(area, new byte[100], 10), area.ToString());
         }
 
         // None of them has kept the lock or counted as a change.
         Assert.AreEqual(1, bitmap.Revision);
-        bitmap.Write().Dispose();
+        bitmap.LockWrite().Dispose();
     }
 
     [TestMethod]
@@ -107,10 +107,10 @@ public sealed class WritableBitmapTests
         Assert.AreEqual(Rect32.Empty, GetChanges(bitmap, first));
         Assert.AreEqual(whole, GetChanges(bitmap, 0));
 
-        bitmap.Write(new Rect32(1, 1, 2, 2)).Dispose();
+        bitmap.LockWrite(new Rect32(1, 1, 2, 2)).Dispose();
         var second = bitmap.Revision;
         Assert.IsGreaterThan(first, second);
-        bitmap.Write(new Rect32(4, 5, 6, 7)).Dispose();
+        bitmap.LockWrite(new Rect32(4, 5, 6, 7)).Dispose();
         var third = bitmap.Revision;
         Assert.AreEqual(new Rect32(1, 1, 6, 7), GetChanges(bitmap, first));
         Assert.AreEqual(new Rect32(4, 5, 6, 7), GetChanges(bitmap, second));
@@ -130,7 +130,7 @@ public sealed class WritableBitmapTests
         var before = bitmap.Revision;
         for (var i = 0; i < 1000; i++)
         {
-            bitmap.Write(Rect32.FromSize(20 + i % 10, 30 + i % 7, 2, 3)).Dispose();
+            bitmap.LockWrite(Rect32.FromSize(20 + i % 10, 30 + i % 7, 2, 3)).Dispose();
         }
         Assert.AreEqual(new Rect32(20, 30, 31, 39), GetChanges(bitmap, before));
         Assert.AreEqual(before + 1, bitmap.Revision);
@@ -146,7 +146,7 @@ public sealed class WritableBitmapTests
         {
             var (x, y) = (random.Next(45), random.Next(35));
             var area = Rect32.FromSize(x, y, random.Next(1, 6), random.Next(1, 6));
-            bitmap.Write(area).Dispose();
+            bitmap.LockWrite(area).Dispose();
             areas.Add(area);
             var revision = bitmap.Revision;
             Assert.AreEqual(areas.Count - 1, revision);
@@ -162,25 +162,25 @@ public sealed class WritableBitmapTests
     public void SameThread_CannotEnterTwice()
     {
         var bitmap = Create();
-        using (var reader = bitmap.Read())
+        using (var reader = bitmap.LockRead())
         {
             Assert.AreEqual(80, reader.Pixels.Length);
             Assert.AreEqual(10, reader.GetRow(7).Length);
-            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Write());
-            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Read());
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.LockWrite());
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.LockRead());
             Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.ToBitmap());
 
             // The number is always there.
             Assert.AreEqual(1, bitmap.Revision);
         }
-        bitmap.Write().Dispose();
+        bitmap.LockWrite().Dispose();
     }
 
     [TestMethod]
     public void AfterDispose_NothingIsReachable()
     {
         var bitmap = Create();
-        var writer = bitmap.Write();
+        var writer = bitmap.LockWrite();
         writer.Dispose();
         writer.Dispose();
         Assert.AreEqual(2, bitmap.Revision);
@@ -193,7 +193,7 @@ public sealed class WritableBitmapTests
         {
         }
 
-        var reader = bitmap.Read();
+        var reader = bitmap.LockRead();
         reader.Dispose();
         reader.Dispose();
         try
@@ -210,12 +210,12 @@ public sealed class WritableBitmapTests
     public void WriterCopies_EndOnlyTheirOwnChange()
     {
         var bitmap = Create();
-        var writer = bitmap.Write();
+        var writer = bitmap.LockWrite();
         var copy = writer;
         writer.Dispose();
         var revision = bitmap.Revision;
         var area = new Rect32(1, 1, 2, 2);
-        using (var next = bitmap.Write(area))
+        using (var next = bitmap.LockWrite(area))
         {
             try
             {
@@ -227,7 +227,7 @@ public sealed class WritableBitmapTests
             }
             copy.Dispose();
             Assert.AreEqual(revision, bitmap.Revision);
-            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Read());
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.LockRead());
         }
         Assert.AreEqual(area, GetChanges(bitmap, revision));
     }
@@ -236,10 +236,10 @@ public sealed class WritableBitmapTests
     public void ReaderCopies_CannotReadALaterChange()
     {
         var bitmap = Create();
-        var reader = bitmap.Read();
+        var reader = bitmap.LockRead();
         var copy = reader;
         reader.Dispose();
-        using var writer = bitmap.Write();
+        using var writer = bitmap.LockWrite();
         try
         {
             _ = copy.Pixels;
@@ -249,7 +249,7 @@ public sealed class WritableBitmapTests
         {
         }
         copy.Dispose();
-        Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Read());
+        Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.LockRead());
     }
 
     [TestMethod]
@@ -262,7 +262,7 @@ public sealed class WritableBitmapTests
         {
             for (var i = 0; i < 3000; i++)
             {
-                using var writer = bitmap.Write();
+                using var writer = bitmap.LockWrite();
                 var value = (byte)(writer.GetRow(0)[0] + 1);
                 for (var y = 0; y < 64; y++)
                 {
@@ -281,7 +281,7 @@ public sealed class WritableBitmapTests
                 {
                     continue;
                 }
-                using (var reader = bitmap.Read())
+                using (var reader = bitmap.LockRead())
                 {
                     var area = reader.GetChangesSince(revision);
                     Assert.IsGreaterThan(revision, reader.Revision);

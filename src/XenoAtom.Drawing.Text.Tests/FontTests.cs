@@ -8,6 +8,18 @@ public sealed class FontTests
     private static readonly FontFace s_latin = FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans));
 
     [TestMethod]
+    public void Metrics_CanBeCompared()
+    {
+        var metrics = new Font(s_latin, 12).Metrics;
+        var same = new Font(s_latin, 12).Metrics;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var areEqual = metrics.Equals(same) && metrics == same && metrics.GetHashCode() == same.GetHashCode();
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.IsTrue(areEqual);
+        Assert.AreNotEqual(new Font(s_latin, 13).Metrics, metrics);
+    }
+
+    [TestMethod]
     public void Metrics_HaveTheUnitOfTheSize()
     {
         // From hb-info, in units of 1/1000
@@ -25,6 +37,16 @@ public sealed class FontTests
 
         Assert.AreEqual(5.36, new Font(s_latin, 10).Metrics.XHeight, 1e-9);
         Assert.AreEqual(553, new Font(s_latin, 1000, [new("wght", 900)], []).Metrics.XHeight, 1e-9, "A bold font has higher small letters.");
+    }
+
+    [TestMethod]
+    public void Style_IsThatOfTheAxes()
+    {
+        Assert.AreEqual(default, new Font(s_latin, 12).Style);
+        var font = new Font(s_latin, 12, [new("wght", 650), new("wdth", 80)], []);
+        Assert.AreEqual(new FontStyle((FontWeight)650, FontSlant.Upright, 80), font.Style);
+        Assert.AreEqual(font.Style, font.WithSize(30).Style);
+        Assert.AreEqual(default, font.Face.Style);
     }
 
     [TestMethod]

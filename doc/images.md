@@ -12,7 +12,7 @@ BitmapInfo info = BitmapInfo.Read("photo.jpg");
 Console.WriteLine($"{info.Codec.Name}, {info.Size}, {info.Profile}");
 
 // A thumbnail: JPEG decodes 1/2, 1/4 or 1/8 of the size in much less memory
-Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinimumSize = new Size32(320, 0) });
+Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = new Size32(320, 0) });
 ```
 
 ## The types
@@ -22,7 +22,7 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinimumSiz
 | `Bitmap` | Pixels that never change. Any thread can use it, a renderer copies it to the GPU once, and there is nothing to dispose |
 | `WritableBitmap` | Pixels that change: a video, a plot, or what a program paints itself. It knows which area has changed |
 | `BitmapFormat` | How the pixels are stored |
-| `BitmapAlpha` | What their alpha means: `Opaque`, `Straight` or `Premultiplied` |
+| `BitmapAlpha` | What their alpha means: `Opaque`, `Straight` or `PremultipliedLinear` |
 | `BitmapInfo` | What a file says about its image: size, orientation, profile, and more |
 | `BitmapDecodeOptions` | What to make of a file, and how much it may cost |
 | `PngEncodeOptions`, `JpegEncodeOptions` | How to write a file |
@@ -53,15 +53,40 @@ Bitmap gradient = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque
 Bitmap linear = gradient.ConvertTo(BitmapFormat.RgbaF16Linear);
 ```
 
-- `Premultiplied` means that the colors were multiplied by the alpha **in linear light**, and then encoded. Many other libraries multiply the encoded numbers. Such pixels are not the same: half transparent white is 188 here, and 128 there.
+- `PremultipliedLinear` means that the colors were multiplied by the alpha **in linear light**, and then encoded. [Skia, WPF and Cairo](#pixels-of-other-libraries) mean something else with "premultiplied".
 - `ConvertTo` goes through linear light. It clips colors that a format does not have, and gray is the luminance. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
+
+### Pixels of other libraries
+
+Skia, WPF, Cairo and many others multiply the numbers that are already encoded. Half transparent white is 128 there, and 188 in a bitmap that is `PremultipliedLinear`. The bytes do not say which one they are, so a wrong value gives wrong colors, and no exception. Bring such pixels here as `Straight`:
+
+- **Skia:** read them with `SKAlphaType.Unpremul`.
+- **WPF:** convert them to `PixelFormats.Bgra32` instead of `Pbgra32`.
+- **Cairo** has only multiplied pixels. Divide them by the alpha:
+
+```csharp
+static Bitmap FromCairo(byte[] pixels, Size32 size)
+{
+    for (var i = 0; i < pixels.Length; i += 4)
+    {
+        var alpha = pixels[i + 3];
+        for (var j = i; j < i + 3 && alpha > 0; j++)
+        {
+            pixels[j] = (byte)Math.Min(255, (pixels[j] * 255 + alpha / 2) / alpha);
+        }
+    }
+    return new Bitmap(size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight, pixels);
+}
+```
+
+For the other way, `ConvertTo` gives `Straight` pixels, which Skia and WPF can read. For Cairo, multiply them.
 
 ## Pixels that change
 
 ```csharp
 var plot = new WritableBitmap(new Size32(640, 480), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
 
-using (var writer = plot.Write(new Rect32(100, 50, 140, 60)))
+using (var writer = plot.LockWrite(new Rect32(100, 50, 140, 60)))
 {
     for (var y = 0; y < writer.Area.Height; y++)
     {
@@ -70,13 +95,13 @@ using (var writer = plot.Write(new Rect32(100, 50, 140, 60)))
 }
 ```
 
-Give the area that changes, and end the change with `using`: only this area is copied to the GPU and drawn again. Other threads wait while one reads or writes, so keep it short. Do not use a row or the pixels after that. In a bitmap that is `Opaque`, write the full alpha, and set the top two bits of `Rgb10Srgb`. `ToBitmap` makes a copy that never changes, for example to save it.
+Give the area that changes: only this area is copied to the GPU and drawn again. The bitmap is locked until the end of `using`, also for a thread that draws it, so keep it short. Do not use a row or the pixels after that. In a bitmap that is `Opaque`, write the full alpha, and set the top two bits of `Rgb10Srgb`. If you already have the pixels, `Write` copies them in one call, and there is no lock to end. `ToBitmap` makes a copy that never changes, for example to save it.
 
 A program that keeps its own copy of the pixels asks for the changes:
 
 ```csharp
 long revision = 0;
-using (var reader = plot.Read())
+using (var reader = plot.LockRead())
 {
     Rect32 changed = reader.GetChangesSince(revision); // the whole bitmap for 0 or a revision that is too old
     revision = reader.Revision;
@@ -91,8 +116,9 @@ recorder.DrawImage(photo, new RectF64(0, 0, 320, 240));
 // One picture of a sheet
 recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
 
-// Half transparent, and turned
-recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5f }, Matrix3x2F64.CreateRotation(0.1));
+// Turned, and then also half transparent
+recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), Matrix3x2F64.CreateRotation(0.1));
+recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5 }, Matrix3x2F64.CreateRotation(0.1));
 ```
 
 The image is stretched to the destination, so give both the same proportions. The edges of a destination between two pixels, or of a turned one, are smooth.
@@ -100,8 +126,8 @@ The image is stretched to the destination, so give both the same proportions. Th
 | `ImageOptions` | Meaning | Default |
 | :--- | :--- | :--- |
 | `Source` | The part to draw, in pixels of the image. The filter reads only pixels that touch it, in the [copy that is drawn](vulkan.md#limits). Outside of the image, its border goes on | The whole image |
-| `Center` | The middle of an image in [nine parts](#nine-parts) | Not split |
-| `Scale` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
+| `NineSliceCenter` | The middle of an image in [nine parts](#nine-parts) | Not split |
+| `NineSlicePixelsPerUnit` | How many pixels of the image are in one unit of the destination, in the corners of nine parts. Without `NineSliceCenter`, it does not count | 1 |
 | `Filter` | How pixels are mixed | `LinearMipmap` |
 | `Opacity` | What the alpha is multiplied with, from 0 to 1 | 1 |
 
@@ -122,17 +148,17 @@ The image is stretched to the destination, so give both the same proportions. Th
 
 ### Nine parts
 
-A button or a frame of any size can come from one small image. `Center` is the part of the image that stretches:
+A button or a frame of any size can come from one small image. `NineSliceCenter` is the part of the image that stretches:
 
 ```csharp
 // 64 × 64 pixels for a display with a scale of 2. The corners have 16 pixels, which are 8 units.
-recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { Center = new RectF64(16, 16, 48, 48), Scale = 2 });
+recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { NineSliceCenter = new RectF64(16, 16, 48, 48), NineSlicePixelsPerUnit = 2 });
 ```
 
-- The corners keep their size: a pixel of the image is one unit of the destination, or `1 / Scale`. A matrix changes them like everything else.
+- The corners keep their size: a pixel of the image is one unit of the destination, unless `NineSlicePixelsPerUnit` says something else. A matrix changes them like everything else.
 - The parts between the corners stretch along their side, and the middle in both directions.
 - If the destination is too small for the corners, all of them shrink by the same factor until they fit.
-- `Center` can touch a side of the image. Then there are no corners at this side.
+- `NineSliceCenter` can touch a side of the image. Then there are no corners at this side.
 
 No line can be seen between the parts, also if the image is turned.
 
@@ -147,7 +173,7 @@ recorder.FillRect(new RectF64(0, 0, 800, 600), new ImagePattern(paper) { TileX =
 // A photo of 400 × 400 pixels in a circle of 100 units
 recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 {
-    Transform = Matrix3x2F64.CreateScale(0.25) * Matrix3x2F64.CreateTranslation(20, 20),
+    Transform = Matrix3x2F64.CreateFromRects(new RectF64(0, 0, 400, 400), new RectF64(20, 20, 120, 120)),
 });
 ```
 
@@ -171,7 +197,7 @@ Pixels that the GPU makes, such as a 3D view, need no bitmap: see [Textures of t
 ### What draws nothing
 
 - A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
-- A `Scale` or `Opacity` that is not finite or not above 0. This also applies to `Scale` without a center.
+- An `Opacity` or a `NineSlicePixelsPerUnit` that is not finite or not above 0. Without `NineSliceCenter`, the second one does not count.
 - An `ImagePattern` or a call with a matrix that is not finite.
 
 Huge numbers draw something finite: an image that is much smaller than a pixel is one color. An `ImageFilter` or an `ImageTile` that does not exist counts as the default.

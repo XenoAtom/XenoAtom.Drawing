@@ -15,7 +15,7 @@ public sealed class ImageRecordingTests
         var recorder = new PictureRecorder();
         recorder.DrawImage(s_image, s_rect);
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Source = new RectF64(1, 2, 3.5, 4), Filter = ImageFilter.Cubic, Opacity = 0.5f }, transform);
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = new RectF64(8, -5, 56, 20), Scale = 2 });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, -5, 56, 20), NineSlicePixelsPerUnit = 2 });
         Assert.AreEqual(new RectF64(10, 20, 220, 140), recorder.Bounds);
         var content = recorder.Finish().Content;
 
@@ -41,12 +41,27 @@ public sealed class ImageRecordingTests
     }
 
     [TestMethod]
+    public void Images_TakeOptionsOrAMatrix()
+    {
+        // The compiler could take new() and default for both.
+        var transform = Matrix3x2F64.CreateScale(2);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(s_image, s_rect, transform);
+        recorder.DrawImage(s_image, s_rect, new() { Opacity = 0.5 });
+        recorder.DrawImage(s_image, s_rect, default);
+        var content = recorder.Finish().Content;
+        Assert.AreEqual((1f, transform), (content.Commands[0].Opacity, content.GetTransform(content.Commands[0].Transform)));
+        Assert.AreEqual((0.5f, Matrix3x2F64.Identity), (content.Commands[1].Opacity, content.GetTransform(content.Commands[1].Transform)));
+        Assert.AreEqual((1f, Matrix3x2F64.Identity), (content.Commands[2].Opacity, content.GetTransform(content.Commands[2].Transform)));
+    }
+
+    [TestMethod]
     public void TheDefaultOptions_ChangeNothing()
     {
         ImageOptions options = default;
         Assert.IsNull(options.Source);
-        Assert.IsNull(options.Center);
-        Assert.AreEqual(1, options.Scale);
+        Assert.IsNull(options.NineSliceCenter);
+        Assert.AreEqual(1, options.NineSlicePixelsPerUnit);
         Assert.AreEqual(1, options.Opacity);
         Assert.AreEqual(ImageFilter.LinearMipmap, options.Filter);
     }
@@ -76,15 +91,15 @@ public sealed class ImageRecordingTests
             var rect = new RectF64(i == 0 ? bad : 10, i == 1 ? bad : 10, i == 2 ? bad : 20, i == 3 ? bad : 20);
             recorder.DrawImage(s_image, rect);
             recorder.DrawImage(s_image, s_rect, new ImageOptions { Source = rect });
-            recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = rect });
+            recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = rect });
         }
         for (var i = 0; i < 6; i++)
         {
             var transform = new Matrix3x2F64(i == 0 ? bad : 1, i == 1 ? bad : 0, i == 2 ? bad : 0, i == 3 ? bad : 1, i == 4 ? bad : 0, i == 5 ? bad : 0);
-            recorder.DrawImage(s_image, s_rect, default, transform);
+            recorder.DrawImage(s_image, s_rect, transform);
         }
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = (float)bad });
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = new RectF64(8, 8, 16, 16), Scale = bad });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), NineSlicePixelsPerUnit = bad });
         Assert.IsTrue(recorder.IsEmpty);
     }
 
@@ -96,9 +111,9 @@ public sealed class ImageRecordingTests
         recorder.DrawImage(s_image, new(20, 10, 10, 20));
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Source = default(RectF64) });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Source = new RectF64(-1e308, 0, 1e308, 32) }); // Its width is infinite
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = default(RectF64) });
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = new RectF64(64, 0, 80, 32) }); // Beside the image
-        recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = new RectF64(8, 8, 16, 16), Scale = 0 });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = default(RectF64) });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(64, 0, 80, 32) }); // Beside the image
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), NineSlicePixelsPerUnit = 0 });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = 0 });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = -1 });
         using (recorder.Clip(new RectF64(200, 200, 300, 300)))
@@ -112,11 +127,27 @@ public sealed class ImageRecordingTests
     }
 
     [TestMethod]
+    [DataRow(0.0)]
+    [DataRow(3.0)]
+    [DataRow(double.NaN)]
+    public void PixelsPerUnit_AreOnlyForNineParts(double value)
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSlicePixelsPerUnit = value });
+        recorder.DrawImage(s_image, s_rect);
+        var content = recorder.Finish().Content;
+        Assert.AreEqual(2, content.Commands.Length);
+        Assert.AreEqual(content.Commands[1].Kind, content.Commands[0].Kind);
+        Assert.AreEqual(content.GetImageRects(content.Commands[1].Shape), content.GetImageRects(content.Commands[0].Shape));
+    }
+
+    [TestMethod]
     public void Null_Throws()
     {
         var recorder = new PictureRecorder();
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawImage(null!, s_rect));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawImage(null!, s_rect, default));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawImage(null!, s_rect, Matrix3x2F64.Identity));
         Assert.ThrowsExactly<ArgumentNullException>(() => recorder.DrawImage(null!, s_rect, default, Matrix3x2F64.Identity));
     }
 
@@ -142,7 +173,7 @@ public sealed class ImageRecordingTests
             {
                 recorder.DrawImage(s_image, s_rect);
                 recorder.FillRect(s_rect, Colors.Red);
-                recorder.DrawImage(s_image, s_rect, new ImageOptions { Center = new RectF64(8, 8, 16, 16), Opacity = 0.5f }, Matrix3x2F64.CreateTranslation(i, i));
+                recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), Opacity = 0.5f }, Matrix3x2F64.CreateTranslation(i, i));
             }
         }
     }

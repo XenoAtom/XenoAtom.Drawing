@@ -363,7 +363,7 @@ public sealed class ShadowRenderingTests
             var shape = new RoundedRectF64(new(10, 10, 150, 110), 10);
             if (isLayer)
             {
-                using var layer = recorder.Layer(new LayerOptions { Blur = 60, Color = color });
+                using var layer = recorder.Layer(new LayerOptions { Blur = 60, TintColor = color });
                 recorder.FillRoundedRect(shape, Colors.White);
             }
             else

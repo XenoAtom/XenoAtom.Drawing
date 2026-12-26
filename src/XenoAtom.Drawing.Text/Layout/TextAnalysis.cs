@@ -314,12 +314,12 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     }
 
     /// <summary>Finds the box at a place, or another one if there is none.</summary>
-    public TextContent.InlineBox FindBox(int index)
+    public TextContent.Box FindBox(int index)
     {
         var boxes = content.Boxes.AsSpan();
         if (boxes.IsEmpty)
         {
-            return new TextContent.InlineBox(-1, default, 0);
+            return new TextContent.Box(-1, default, 0);
         }
 
         var low = 0;

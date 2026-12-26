@@ -13,6 +13,10 @@ internal static class FrameCheck
     private const int FramesOfRound = 240;
     private const int MaxRounds = 12;
 
+    // Half of the size of a page: it needs the same pipelines, and nobody looks at the pixels, which Lavapipe draws with the processor
+    private const uint Width = 400;
+    private const uint Height = 250;
+
     /// <summary>Checks the frames of a window, with a surface that nothing shows.</summary>
     /// <returns>Whether each page has a round without an allocation.</returns>
     public static bool RunWithSurface((string Name, Func<Page> Create)[] pages)
@@ -30,7 +34,7 @@ internal static class FrameCheck
         {
             if (seconds == 0)
             {
-                presenter.Show(page, seconds, 640, 400); // The window gets another size
+                presenter.Show(page, seconds, Width / 2, Height / 2); // The window gets another size
             }
             if (isComplete)
             {
@@ -38,7 +42,7 @@ internal static class FrameCheck
             }
 
             // After a change of the window, the second try must show the page
-            return presenter.Show(page, seconds, 800, 500) == PageStatus.Shown || presenter.Show(page, seconds, 800, 500) == PageStatus.Shown;
+            return presenter.Show(page, seconds, Width, Height) == PageStatus.Shown || presenter.Show(page, seconds, Width, Height) == PageStatus.Shown;
         });
     }
 
@@ -48,8 +52,8 @@ internal static class FrameCheck
     {
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
-        using var color = device.CreateTexture(TextureDescription.Texture2D(800, 500, 1, 1, PixelFormat.B8_G8_R8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
-        using var depth = device.CreateTexture(TextureDescription.Texture2D(800, 500, 1, 1, PixelFormat.R32_Float, TextureUsage.DepthStencil));
+        using var color = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.B8_G8_R8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
+        using var depth = device.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R32_Float, TextureUsage.DepthStencil));
         using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(depth, color));
         using var renderer = new PageRenderer(device);
 

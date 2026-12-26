@@ -11,11 +11,8 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
 {
     private readonly bool _hasTransform;
     private readonly Matrix3x2F64 _transform;
-    private readonly double _missingTextWeight;
+    private readonly double? _textWeightCorrection;
     private readonly bool _isSmallTextExact;
-
-    /// <summary>Gets the options without a change.</summary>
-    public static RenderOptions Default => default;
 
     /// <summary>
     /// Gets the matrix from the space of the picture to the pixels of the target, such as the scale of the screen. By default, a unit is a
@@ -61,6 +58,10 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// have, and with <see cref="PixelArea.Empty"/>, these are all. What is outside of the target does not count.
     /// </para>
     /// <para>
+    /// A new bitmap is transparent outside of the area, and needs no <see cref="Background"/> for it. <see cref="Picture.ToBitmap(int, int, in RenderOptions)"/>
+    /// creates one.
+    /// </para>
+    /// <para>
     /// On a GPU, another shader computes the edges of a path when it is drawn for the first time. So single pixels on them can differ by one step of
     /// 8 bits between two frames, whether these are complete or not.
     /// </para>
@@ -82,14 +83,14 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <exception cref="ArgumentOutOfRangeException">The value is not from 0 to 1.</exception>
     public double TextWeightCorrection
     {
-        get => 1 - _missingTextWeight;
+        get => _textWeightCorrection ?? 1;
         init
         {
             if (!(value is >= 0 and <= 1))
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "The correction must be from 0 to 1.");
             }
-            _missingTextWeight = 1 - value;
+            _textWeightCorrection = value;
         }
     }
 
@@ -145,7 +146,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(Background);
         hash.Add(Area);
         hash.Add((int)BlendSpace);
-        hash.Add(_missingTextWeight);
+        hash.Add(TextWeightCorrection);
         hash.Add(_isSmallTextExact);
         hash.Add((int)SubpixelOrder);
         hash.Add(IsPrecise);
@@ -172,6 +173,6 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
 
     // Compares all but the transform and the area.
     private bool HasSameColors(in RenderOptions other)
-        => Background == other.Background && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
+        => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && TextWeightCorrection.Equals(other.TextWeightCorrection)
            && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
 }

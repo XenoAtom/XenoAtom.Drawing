@@ -61,7 +61,7 @@ internal sealed class GlyphPainter : IGlyphPainter
     }
 
     /// <inheritdoc />
-    public void PushTransform(in Matrix3x2F64 matrix) => _transforms.Add(matrix * Transform);
+    public void PushTransform(in Matrix3x2F64 transform) => _transforms.Add(transform * Transform);
 
     /// <inheritdoc />
     public void PopTransform() => _transforms.Pop();
@@ -186,7 +186,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         }
         using (ClipToOutline())
         {
-            _recorder.DrawImage(image, bitmap.Bounds, default, Transform);
+            _recorder.DrawImage(image, bitmap.Bounds, Transform);
         }
         Size += image.Pixels.Length;
     }

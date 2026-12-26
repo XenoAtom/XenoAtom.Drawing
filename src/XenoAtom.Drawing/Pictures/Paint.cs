@@ -20,7 +20,7 @@ namespace XenoAtom.Drawing;
 /// <example>
 /// <code>
 /// recorder.FillRect(card, Colors.SteelBlue);
-/// recorder.FillRect(card, Colors.Black.WithAlpha(0.2f));
+/// recorder.FillRect(card, Colors.Black.WithAlpha(0.2));
 /// recorder.FillRect(card, new LinearGradient(card.TopLeft, card.BottomLeft, Colors.White, Colors.SteelBlue));
 /// </code>
 /// </example>
@@ -71,7 +71,7 @@ public readonly struct Paint : IEquatable<Paint>
     /// <summary>Returns the same paint, with its alpha multiplied. Two calls with 0.5 give 0.25.</summary>
     /// <param name="opacity">What to multiply the alpha with, from 0 to 1. With <c>NaN</c>, nothing is drawn.</param>
     /// <returns>The paint.</returns>
-    public Paint MultiplyOpacity(float opacity) => new(_color with { W = _color.W * opacity }, Source);
+    public Paint MultiplyOpacity(double opacity) => new(_color with { W = _color.W * (float)opacity }, Source);
 
     /// <summary>Returns whether another paint has the same color and refers to the same source.</summary>
     /// <param name="other">The other paint.</param>

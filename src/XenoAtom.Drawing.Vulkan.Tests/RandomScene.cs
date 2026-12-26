@@ -290,7 +290,7 @@ internal sealed class RandomScene
                 return recorder => recorder.DrawGlyphs(run, paint, matrix);
             case 11 or 12:
                 var image = _images[_random.Next(_images.Length)];
-                var options = new ImageOptions { Opacity = _random.Next(2) == 0 ? 1 : 0.6f, Filter = (ImageFilter)_random.Next(2), Center = _random.Next(3) == 0 ? new(2, 2, 4, 3) : null };
+                var options = new ImageOptions { Opacity = _random.Next(2) == 0 ? 1 : 0.6f, Filter = (ImageFilter)_random.Next(2), NineSliceCenter = _random.Next(3) == 0 ? new(2, 2, 4, 3) : null };
                 return recorder => recorder.DrawImage(image, rect, options, matrix);
             default:
                 var shadow = new Shadow { Color = NextColor(), Offset = new(Next(-5, 5), Next(-5, 5)), Blur = Next(0, 25), Spread = Next(-3, 3), IsInner = _random.Next(3) == 0 };

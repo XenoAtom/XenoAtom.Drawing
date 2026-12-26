@@ -96,10 +96,7 @@ public sealed class PathClipRenderingTests
             for (var i = 0; i < 4; i++)
             {
                 recorder.Fill(blob, s_white, Matrix3x2F64.CreateScale(0.15) * Matrix3x2F64.CreateTranslation(50 + i * 1.3, 5 + i * 14));
-                if (kind != PainterKind.Cpu) // It cannot draw text yet
-                {
-                    recorder.DrawGlyphs(new GlyphRun(s_font, 300, [0], [new(0, 0)]), s_white, Matrix3x2F64.CreateTranslation(55, 60 - i * 13));
-                }
+                recorder.DrawGlyphs(new GlyphRun(s_font, 300, [0], [new(0, 0)]), s_white, Matrix3x2F64.CreateTranslation(55, 60 - i * 13));
             }
         }
     }
@@ -187,10 +184,6 @@ public sealed class PathClipRenderingTests
         var random = new RandomNumbers(5);
         for (var i = 0; i < 80; i++)
         {
-            if (kind == PainterKind.Cpu && i % 9 == 6)
-            {
-                continue; // It has no text yet
-            }
             var clip = CreateBlob(100 + i % 7);
             var matrix = Matrix3x2F64.CreateRotation(random.Next(0, 6), new(80, 60));
             var draw = CreateShape(random, i);

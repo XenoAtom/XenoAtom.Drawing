@@ -1,6 +1,7 @@
 using System.Text;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Tests.Shaping;
+using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Layout;
 
@@ -11,7 +12,7 @@ public sealed class TextLayoutRandomTests
 
     private static readonly string[] s_pieces =
     [
-        "a", "office ", "AV", "To ", "word ", "e\u0301", "fi", "x", "1", "12.5 ", "(", ") ", "-", " ", "  ", "\u00A0", "\t", "\n", "\r\n", "\u2028", "\u2029", "\u000B",
+        "a", "office ", "AV", "To ", "word ", "e\u0301", "fi", "x", "1", "12.5 ", "(", ") ", "-", " ", "  ", "\u00A0", "\t", "\n", "\r\n", "\u2028", "\u2029", "\u000B", "\r", "\u001C",
         "\u00AD", "co\u00ADop", "\u200B", "\u200D", "\uFE0F", "\u0301",
         "\u0633\u0644\u0627\u0645 ", "\u0639\u0644\u064A\u0643\u0645", "\u0628", "\u0644\u0627", "\u0661\u0662 ",
         "\u05E9\u05DC\u05D5\u05DD ", "\u05D0", "\u0915\u094D\u0937", "\u0939\u093F\u0928\u094D\u0926\u0940 ", "\u0E17\u0E35\u0E48", "\u0E40\u0E01",
@@ -75,6 +76,34 @@ public sealed class TextLayoutRandomTests
         }
     }
 
+    [TestMethod]
+    public void GetWord_FindsTheWordsOfTheWholeText()
+    {
+        // GetWord looks only at a part of the text.
+        var random = new Random(1234);
+        using var builder = new TextLayoutBuilder(s_fonts);
+        for (var i = 0; i < 1000; i++)
+        {
+            var description = AddText(builder, random);
+            var layout = builder.Build();
+            var properties = new CharacterProperties[layout.Text.Length];
+            var words = new TextBoundaries[layout.Text.Length + 1];
+            UnicodeData.GetProperties(layout.Text, properties);
+            WordBreaker.Find(properties, words);
+            for (var (start, end) = (0, 1); start < layout.Text.Length; start = end++)
+            {
+                while ((words[end] & TextBoundaries.Word) == 0)
+                {
+                    end++;
+                }
+                for (var place = start; place < end; place++)
+                {
+                    Assert.AreEqual(new TextRange(start, end), layout.GetWord(place), $"Text {i}: {description}, {place}");
+                }
+            }
+        }
+    }
+
     /// <summary>Gives the builder a random text.</summary>
     /// <returns>A description of the text.</returns>
     private static string AddText(TextLayoutBuilder builder, Random random)
@@ -102,7 +131,7 @@ public sealed class TextLayoutRandomTests
             }
             if (random.Next(20) == 0)
             {
-                builder.AppendBox(new SizeF64(random.Next(30), random.Next(40)), random.Next(-5, 40), style);
+                builder.AppendInlineBox(new SizeF64(random.Next(30), random.Next(40)), random.Next(-5, 40), style);
                 description.Append("[box]");
                 continue;
             }

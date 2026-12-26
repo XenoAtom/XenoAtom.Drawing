@@ -46,7 +46,7 @@ public class CodecBenchmarks
     public void DecodeJpeg_Skia() => DecodeWithSkia(_jpeg);
 
     [Benchmark, BenchmarkCategory("Decode JPEG")]
-    public Bitmap DecodeJpeg_Quarter() => Bitmap.Decode(_jpeg, new BitmapDecodeOptions { MinimumSize = new(s_size.Width / 4, 0) });
+    public Bitmap DecodeJpeg_Quarter() => Bitmap.Decode(_jpeg, new BitmapDecodeOptions { MinSize = new(s_size.Width / 4, 0) });
 
     [Benchmark, BenchmarkCategory("Decode PNG, photo")]
     public Bitmap DecodePhotoPng() => Bitmap.Decode(_photoPng);

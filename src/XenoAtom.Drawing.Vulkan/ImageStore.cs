@@ -203,7 +203,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             return;
         }
 
-        using var reader = bitmap.Read();
+        using var reader = bitmap.LockRead();
         var changes = reader.GetChangesSince(next.Revision);
         next.Revision = 0; // If something fails
         if (!changes.IsEmpty)

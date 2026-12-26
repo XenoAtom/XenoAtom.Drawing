@@ -2,18 +2,20 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>How <see cref="PictureRecorder"/> draws a layer when it ends. The default value changes nothing.</summary>
-public readonly struct LayerOptions
+public readonly struct LayerOptions : IEquatable<LayerOptions>
 {
-    private readonly float? _opacity;
+    private readonly double? _opacity;
 
     /// <summary>
     /// Gets what the alpha of the finished layer is multiplied with, from 0 to 1. The default is 1, and more counts as 1. With 0 or <c>NaN</c>,
     /// the layer is empty. Modes that change pixels where the layer is empty still apply.
     /// </summary>
-    public float Opacity
+    public double Opacity
     {
         get => _opacity ?? 1;
         init => _opacity = value;
@@ -70,5 +72,28 @@ public readonly struct LayerOptions
     /// the color. An alpha above 1 counts as 1. The default is <c>null</c>: they keep their colors.
     /// </summary>
     /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
-    public Color? Color { get; init; }
+    public Color? TintColor { get; init; }
+
+    /// <inheritdoc />
+    public bool Equals(LayerOptions other)
+        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && Blur.Equals(other.Blur)
+           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && Nullable.Equals(TintColor, other.TintColor);
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is LayerOptions other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, Blur, ColorMatrix, TintColor);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if all their values are equal.</returns>
+    public static bool operator ==(in LayerOptions left, in LayerOptions right) => left.Equals(right);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if a value differs.</returns>
+    public static bool operator !=(in LayerOptions left, in LayerOptions right) => !left.Equals(right);
 }

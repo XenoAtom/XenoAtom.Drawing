@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
@@ -65,8 +66,11 @@ public sealed partial class PictureRecorder : ITextTarget
     // Scopes of an earlier picture end nothing.
     private long _recording;
 
-    /// <summary>Gets whether nothing was recorded that can be seen.</summary>
-    public bool IsEmpty => _commands.Count == _openLayers.Count;
+    /// <summary>
+    /// Gets whether nothing was recorded that can be seen. A layer that is still open counts if something is in it, and if its
+    /// <see cref="LayerOptions.BlendMode"/> also changes pixels where it is empty, as <see cref="BlendMode.Clear"/> does.
+    /// </summary>
+    public bool IsEmpty => _commands.Count == _openLayers.Count && !HasOpenLayerThatReachesOut();
 
     /// <summary>Gets a rectangle that contains everything recorded until now. It can be larger than needed, for example for a stroke.</summary>
     public RectF64 Bounds => _openLayers.Count == 0 ? _bounds : GetBoundsWithOpenLayers();
@@ -331,11 +335,19 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
     public void DrawImage(ImageSource image, RectF64 destination) => DrawImage(image, destination, default, Matrix3x2F64.Identity);
 
+    /// <summary>Draws an image into a rectangle.</summary>
+    /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
+    /// <param name="destination">Where it goes. The image is stretched to this size, so give both the same proportions.</param>
+    /// <param name="transform">The matrix from the space of the destination to the one of the picture.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    public void DrawImage(ImageSource image, RectF64 destination, in Matrix3x2F64 transform) => DrawImage(image, destination, default, transform);
+
     /// <summary>Draws an image, or a part of it, into a rectangle.</summary>
     /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
     /// <param name="destination">Where it goes.</param>
     /// <param name="options">Which part of the image, its filter, its opacity, and whether it is split in nine parts.</param>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
+    [OverloadResolutionPriority(1)] // So that new() { Opacity = 0.5 } means these options, and not a matrix.
     public void DrawImage(ImageSource image, RectF64 destination, in ImageOptions options) => DrawImage(image, destination, options, Matrix3x2F64.Identity);
 
     /// <summary>Draws an image, or a part of it, into a rectangle.</summary>
@@ -351,10 +363,11 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(image);
         var source = options.Source ?? new RectF64(PointF64.Zero, image.Size);
-        var center = options.Center ?? source;
-        var scale = options.Scale;
-        if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(scale > 0 && double.IsFinite(scale))
-            || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, options.Opacity), transform))
+        var center = options.NineSliceCenter ?? source;
+        var pixelsPerUnit = options.NineSliceCenter is null ? 1 : options.NineSlicePixelsPerUnit;
+        var opacity = (float)options.Opacity;
+        if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(pixelsPerUnit > 0 && double.IsFinite(pixelsPerUnit))
+            || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
         {
             return;
         }
@@ -362,15 +375,15 @@ public sealed partial class PictureRecorder : ITextTarget
         var shape = AddNumbers(destination);
         AddNumbers(source);
         var kind = PictureCommandKind.Image;
-        if (options.Center is not null)
+        if (options.NineSliceCenter is not null)
         {
             AddNumbers(RectF64.Intersect(source, center));
-            AddNumbers([scale]);
+            AddNumbers([pixelsPerUnit]);
             kind = PictureCommandKind.ImageInParts;
         }
         _depth = Math.Max(_depth, 1);
         _hasLiveImages |= image.IsLive;
-        _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), options.Opacity));
+        _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), opacity));
 
         // The size of a rectangle with finite edges can be infinite.
         static bool IsUsable(RectF64 rect) => !rect.IsEmpty && rect.IsFinite && rect.Size.IsFinite;
@@ -416,6 +429,29 @@ public sealed partial class PictureRecorder : ITextTarget
         Clear();
         return picture;
     }
+
+    /// <summary>Draws what was recorded into a new bitmap, without a GPU. A unit is a pixel. The recorder keeps its content.</summary>
+    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
+    /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
+    public Bitmap ToBitmap(int width, int height) => ToBitmap(width, height, default);
+
+    /// <summary>Draws what was recorded into a new bitmap, without a GPU. The recorder keeps its content.</summary>
+    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
+    /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, new(width, height), options);
 
     /// <summary>Forgets everything recorded, and starts again with nothing. The memory stays for the next picture.</summary>
     public void Clear()

@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>
@@ -12,11 +14,11 @@ namespace XenoAtom.Drawing;
 /// <example>
 /// <code>
 /// // Frosted glass
-/// recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) });
-/// recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
+/// recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8) });
+/// recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 /// </code>
 /// </example>
-public readonly struct Backdrop
+public readonly struct Backdrop : IEquatable<Backdrop>
 {
     /// <summary>
     /// Gets how soft the picture behind the glass becomes: a sharp edge fades from about this length on one side of it to this length on the other.
@@ -27,4 +29,26 @@ public readonly struct Backdrop
 
     /// <summary>Gets how the colors change, after the blur. The default is <c>null</c>, which changes nothing.</summary>
     public ColorMatrix? ColorMatrix { get; init; }
+
+    /// <inheritdoc />
+    public bool Equals(Backdrop other)
+        => Blur.Equals(other.Blur) && Nullable.Equals(ColorMatrix, other.ColorMatrix);
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is Backdrop other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Blur, ColorMatrix);
+
+    /// <summary>Compares two backdrops.</summary>
+    /// <param name="left">The first backdrop.</param>
+    /// <param name="right">The second backdrop.</param>
+    /// <returns><c>true</c> if all their values are equal.</returns>
+    public static bool operator ==(in Backdrop left, in Backdrop right) => left.Equals(right);
+
+    /// <summary>Compares two backdrops.</summary>
+    /// <param name="left">The first backdrop.</param>
+    /// <param name="right">The second backdrop.</param>
+    /// <returns><c>true</c> if a value differs.</returns>
+    public static bool operator !=(in Backdrop left, in Backdrop right) => !left.Equals(right);
 }

@@ -77,9 +77,18 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 
 ### Numbers
 
-- Everything a caller sees is `double`: layout, matrices, points of a path. The renderer converts once to `float`, in a batch, after the matrix.
+- What a caller gives is `double`: layout, matrices, points of a path, and also alphas, opacities and amounts, so that `0.5` compiles everywhere. The renderer converts coordinates once to `float`, in a batch, after the matrix.
+- `float` is what a `Color` and a `ColorMatrix` store and give back, what a `Vector4` has, and what has `F32` in its name.
 - `Color` is four `float` in linear light with the primaries of sRGB, not premultiplied. Values outside of 0 to 1 are the colors of wider gamuts. Other color spaces are converted when a color is made, so there is no color space to carry around. A target with 16-bit floats keeps values outside of 0 to 1, negative ones too, until the last conversion. A normalized target cannot: there, each color is clipped to sRGB before it is blended.
 - Left and top edges belong to a rectangle, right and bottom edges do not.
+
+### Structs
+
+- Zero bits have a documented meaning, and each property has its documented default there. So `default`, `new T()` and `new T { … }` agree. A constructor sets only what it takes.
+- What is set reads back exactly. So a default that is not 0 is stored as "not set", such as a number that can be `null`, and never as a difference: `1 - (1 - 0.1)` is not 0.1.
+- `Equals` and `GetHashCode` work for each value, also with `NaN`, and allocate nothing where a GUI compares the struct for each change.
+
+`PublicStructTests` checks this for all public structs of the four packages.
 
 ### The renderer
 
@@ -92,6 +101,21 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 7. **A call carries everything**: shape, paint, transform. There is no current color and no matrix stack.
 
 The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves a quarter to a third of the CPU work, and the CPU time saved is at least 11 times the GPU time added. These numbers come from a small Metal program with two shapes and without the upload, so plan 4 measures again, in the real renderer. The bar is the fastest Skia that runs on the same machine.
+
+## Possible after 0.1.0
+
+The [review of the API](2026-12-25-drawing-10-ready.md#the-review-of-the-api) left these out. Each one can be added without breaking a caller.
+
+- `BitmapAlpha.PremultipliedSrgb`, for pixels of Skia, WPF and Cairo without a conversion by hand, and for a transparent window without a target in sRGB
+- A method that puts a `RectF64` on whole pixels, for a scale of the screen
+- `ImageOptions.TintColor`, for icons in the color of a theme without a layer
+- A way to switch off the text for LCD screens for a part of a picture
+- A step of the caret to the left or to the right on the screen, for lines with Arabic and English
+- `TextLayoutBuilder.Measure`, which gives only the size of a text
+- A `Picture` as a paint, for patterns that stay sharp at each scale
+- `miter-clip` as a `LineJoin`
+- A fixed color space for a `ColorMatrix`, instead of the numbers that the frame mixes
+- Gradients that mix their colors without the alpha
 
 ## Rules for every plan
 

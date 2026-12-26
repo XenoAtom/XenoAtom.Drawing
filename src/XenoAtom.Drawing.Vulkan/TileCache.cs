@@ -211,7 +211,7 @@ internal sealed partial class TileCache(TileBatch batch)
 
     private const int PixelsPerSlot = TileBuilder.TileSize * TileBuilder.TileSize;
 
-    private readonly TileBatch _batch = batch;
+    private TileBatch _batch = batch;
     private UnsafeDictionary<PathKey, int> _paths = new();
     private UnsafeDictionary<PathKey, int> _otherPaths = new();
     private UnsafeDictionary<ShapeKey, int> _shapes = new();
@@ -222,6 +222,9 @@ internal sealed partial class TileCache(TileBatch batch)
     private UnsafeList<TileEdge> _newEdges = new();
     private UnsafeList<EdgeCopy> _copies = new();
     private UnsafeList<GpuAtlasTile> _newAtlasTiles = new();
+    private ListUse _listUse;
+    private bool _hasUnusedLists;
+    private int _lastNewEdges;
     private long _frame;
     private long _lastCompleteFrame;
 
@@ -322,9 +325,11 @@ internal sealed partial class TileCache(TileBatch batch)
         (_atlasDemand, _atlasInUse, _imageDemand, _imagesInUse) = (0, 0, 0, 0);
         IsAtlasFull |= AtlasCapacity == 0 || _strikes.Count > MaxStrikes;
         (IsAtlasCounted, _wasAtlasFull) = (_wasAtlasFull && IsAtlasFull, IsAtlasFull);
-        if (_frame % MaxAge != 0)
+        _hasUnusedLists = _listUse.EndFrame(
+            (long)Unsafe.SizeOf<CachedTiles>() * _entries.Count + (long)Unsafe.SizeOf<GpuInstance>() * _instances.Count + _cells.Count + (long)Unsafe.SizeOf<TileEdge>() * _lastNewEdges);
+        if (_frame % MaxAge != 0 || _hasUnusedLists)
         {
-            return false;
+            return _hasUnusedLists;
         }
 
         var oldCount = 0;
@@ -339,6 +344,7 @@ internal sealed partial class TileCache(TileBatch batch)
     public void OnUploaded()
     {
         EdgeCount += _newEdges.Count;
+        _lastNewEdges = _newEdges.Count;
         _newEdges.Clear();
         _newCells = 0;
     }
@@ -427,7 +433,27 @@ internal sealed partial class TileCache(TileBatch batch)
         KeepIndices(ref _paths, ref _otherPaths);
         KeepIndices(ref _shapes, ref _otherShapes);
         KeepIndices(ref _glyphs, ref _otherGlyphs);
+        if (_hasUnusedLists)
+        {
+            ShrinkLists();
+        }
         return _copies.AsSpan();
+    }
+
+    // The tiles that are left are those of the last frames.
+    private void ShrinkLists()
+    {
+        _hasUnusedLists = false;
+        _batch = _batch.CreateAnother();
+        ListUse.Shrink(ref _entries);
+        ListUse.Shrink(ref _instances);
+        ListUse.Shrink(ref _cells);
+        ListUse.Shrink(ref _copies);
+        _paths.TrimExcess();
+        _shapes.TrimExcess();
+        _glyphs.TrimExcess();
+        (_otherPaths, _otherShapes, _otherGlyphs) = (new(), new(), new());
+        (_newIndices, _newEdges, _newAtlasTiles) = (new(), new(), new());
     }
 
     // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.

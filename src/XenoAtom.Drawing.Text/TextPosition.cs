@@ -10,15 +10,11 @@ namespace XenoAtom.Drawing.Text;
 /// <see cref="IsAfterPrevious"/> chooses between them.
 /// </remarks>
 /// <param name="Index">The number of UTF-16 units before the place.</param>
-/// <param name="IsAfterPrevious">
-/// <see langword="true"/> for a caret beside the character before the place, <see langword="false"/> for one beside the character after it.
-/// </param>
-public readonly record struct TextPosition(int Index, bool IsAfterPrevious)
+public readonly record struct TextPosition(int Index)
 {
-    /// <summary>Creates a position beside the character after the place.</summary>
-    /// <param name="index">The number of UTF-16 units before the place.</param>
-    public TextPosition(int index)
-        : this(index, false)
-    {
-    }
+    /// <summary>
+    /// Gets whether the caret stands beside the character before the place. By default, it is <see langword="false"/>: the caret stands beside the
+    /// character after it.
+    /// </summary>
+    public bool IsAfterPrevious { get; init; }
 }

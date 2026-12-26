@@ -15,7 +15,7 @@ public sealed class ColorProfileTests
     [TestMethod]
     public void Cicp_SameAsTheColorsOfThePrimitives()
     {
-        AssertSame(ColorProfile.FromCicp(1, 13), Color.FromSrgbF32, 2e-6);
+        AssertSame(ColorProfile.FromCicp(1, 13), (red, green, blue) => Color.FromSrgbF32((float)red, (float)green, (float)blue), 2e-6);
         AssertSame(ColorProfile.DisplayP3, Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(12, 13), Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(9, 14), Color.FromRec2020, 2e-6);
@@ -393,7 +393,7 @@ public sealed class ColorProfileTests
         var pixels = new byte[7 * 4 * 3];
         random.NextBytes(pixels);
         var pixels16 = pixels.Select(value => (ushort)(value * 257)).ToArray();
-        foreach (var bitmap in new[] { s_linear.CreateBitmap(info, info.StoredSize, pixels, 28), s_linear.CreateBitmap(info, info.StoredSize, pixels16, 28) })
+        foreach (var bitmap in new[] { s_linear.CreateBitmap(info, info.StoredSize, pixels, 28), s_linear.CreateBitmap(info, info.StoredSize, pixels16, strideInElements: 28) })
         {
             Assert.AreEqual((new Size32(3, 5), BitmapAlpha.Straight), (bitmap.Size, bitmap.Alpha));
             for (var y = 0; y < 3; y++)
@@ -414,7 +414,8 @@ public sealed class ColorProfileTests
         // The last row needs no gap behind it.
         _ = s_linear.CreateBitmap(info, info.StoredSize, pixels.AsSpan(0, 28 * 2 + 20), 28);
         Assert.Throws<ArgumentException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels.AsSpan(0, 28 * 2 + 19), 28));
-        Assert.Throws<ArgumentException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels, 19));
+        Assert.AreEqual("stride", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels, 19)).ParamName);
+        Assert.AreEqual("strideInElements", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels16, 19)).ParamName);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_linear.CreateBitmap(info, new(0, 3), pixels, 28));
         Assert.ThrowsExactly<ArgumentNullException>(() => s_linear.CreateBitmap(null!, info.StoredSize, pixels, 28));
         var limited = new BitmapDecodeOptions { MaxWidth = 4 };
@@ -533,7 +534,7 @@ public sealed class ColorProfileTests
             }
         }
 
-        var premultiplied = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied);
+        var premultiplied = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear);
         TestImages.AssertEqual(premultiplied.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), Bitmap.Decode(premultiplied.Encode(new PngEncodeOptions())));
 
         var smooth = TestImages.CreateSmooth(random, new(70, 50), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
@@ -541,7 +542,7 @@ public sealed class ColorProfileTests
     }
 
     // Converts all pixels of a small cube of colors.
-    private static void AssertSame(ColorProfile profile, Func<float, float, float, Color> expected, double tolerance)
+    private static void AssertSame(ColorProfile profile, Func<double, double, double, Color> expected, double tolerance)
     {
         var converter = new SampleConverter(RowLayout.Rgb16, profile);
         var samples = new List<ushort>();
@@ -553,7 +554,7 @@ public sealed class ColorProfileTests
         converter.Convert(MemoryMarshal.AsBytes(samples.ToArray().AsSpan()), colors);
         for (var i = 0; i < colors.Length; i++)
         {
-            var color = expected(samples[i * 3] / 65535f, samples[i * 3 + 1] / 65535f, samples[i * 3 + 2] / 65535f);
+            var color = expected(samples[i * 3] / 65535.0, samples[i * 3 + 1] / 65535.0, samples[i * 3 + 2] / 65535.0);
             for (var channel = 0; channel < 4; channel++)
             {
                 Assert.AreEqual(color.ToLinear()[channel], colors[i].ToLinear()[channel], tolerance, $"{profile}: {i}, {channel}");

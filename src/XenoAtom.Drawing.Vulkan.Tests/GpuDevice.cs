@@ -4,8 +4,8 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>
 /// The device of all tests, with the validation layer. The variable of <see cref="GpuChoice"/> chooses it on a computer with several GPUs. Without
-/// a driver for Vulkan, the tests are skipped, except with this variable, or where XENOATOM_DRAWING_REQUIRE_GPU says that there must be a device,
-/// as in the CI.
+/// a driver for Vulkan, the tests are skipped, except with this variable. Without the layer, they run and nothing checks their calls. Where
+/// XENOATOM_DRAWING_REQUIRE_GPU is set, as in the CI, they fail without a device or without the layer.
 /// </summary>
 [TestClass]
 public static class GpuDevice
@@ -14,6 +14,8 @@ public static class GpuDevice
     private static GraphicsManager? s_manager;
     private static GraphicsDevice? s_device;
     private static string? s_failure;
+
+    private static bool IsRequired => Environment.GetEnvironmentVariable("XENOATOM_DRAWING_REQUIRE_GPU") is not null;
 
     /// <summary>Gets the device, or ends the test.</summary>
     public static GraphicsDevice Instance
@@ -29,7 +31,7 @@ public static class GpuDevice
                     Console.WriteLine($"All tests run on {adapter.DeviceName}, driver {adapter.DriverName} {adapter.DriverInfo}");
                     s_device = adapter.CreateDevice();
                 }
-                catch (Exception ex) when (!GpuChoice.IsSet && Environment.GetEnvironmentVariable("XENOATOM_DRAWING_REQUIRE_GPU") is null)
+                catch (Exception ex) when (!GpuChoice.IsSet && !IsRequired)
                 {
                     s_failure = ex.Message;
                     s_messages.Clear(); // The loader also says that there is no driver
@@ -65,13 +67,25 @@ public static class GpuDevice
 
     private static void Log(DebugLogLevel level, DebugLogKind kind, string message)
     {
-        // Warnings of the loader about the drivers that are installed, and on Windows about a computer without any layer.
-        if (level != DebugLogLevel.Warning || !(message.Contains("in ICD", StringComparison.Ordinal) || message.Contains("Registry lookup failed to get layer manifest files", StringComparison.Ordinal)))
+        if (level == DebugLogLevel.Warning)
         {
-            lock (s_messages)
+            // Warnings of the loader about the drivers that are installed, and on Windows about a computer without any layer.
+            if (message.Contains("in ICD", StringComparison.Ordinal) || message.Contains("Registry lookup failed to get layer manifest files", StringComparison.Ordinal))
             {
-                s_messages.Add($"[{level}] {kind} - {message}");
+                return;
             }
+
+            // The layer is missing, or too old to check the synchronization.
+            if (!IsRequired && message.Contains("The layer VK_LAYER_KHRONOS_validation is ", StringComparison.Ordinal))
+            {
+                Console.WriteLine(message);
+                return;
+            }
+        }
+
+        lock (s_messages)
+        {
+            s_messages.Add($"[{level}] {kind} - {message}");
         }
     }
 }

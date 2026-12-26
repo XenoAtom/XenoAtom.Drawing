@@ -115,7 +115,7 @@ internal static class PaintStudy
         const int width = 160, height = 120, count = 100;
         Console.WriteLine("| Gradient | Mixed in | Pixels | Not the same | Largest difference of the others |");
         Console.WriteLine("|---|---|--:|--:|--:|");
-        foreach (var interpolation in new[] { ColorInterpolation.Linear, ColorInterpolation.Srgb })
+        foreach (var interpolation in new[] { ColorInterpolation.Linear, ColorInterpolation.EncodedSrgb })
         {
             using var space = interpolation == ColorInterpolation.Linear ? SKColorSpace.CreateSrgbLinear() : SKColorSpace.CreateSrgb();
             using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.RgbaF32, SKAlphaType.Premul, space));
@@ -154,7 +154,7 @@ internal static class PaintStudy
                         {
                             var k = (j + 4) % 9;
                             var expected = GradientReference.GetColor(gradient, toGradient.Transform(point + new SizeF64((k % 3 - 1) * 0.002, (k / 3 - 1) * 0.002)));
-                            if (interpolation == ColorInterpolation.Srgb && expected.W > 0)
+                            if (interpolation == ColorInterpolation.EncodedSrgb && expected.W > 0)
                             {
                                 var (red, green, blue) = Color.FromPremultiplied(expected).ToSrgbF32();
                                 expected = new Vector4(red, green, blue, 1) * expected.W;

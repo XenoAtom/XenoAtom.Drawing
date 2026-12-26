@@ -59,8 +59,6 @@ internal sealed partial class CellPainter
 
     private Span<int> GetEnds(int level) => _ends.AsSpan().Slice((level - 1) * _columnCount, _columnCount);
 
-    private bool HasLayers(CellFrame frame, int column) => (frame.LayerDepth > 0 || frame.HasBackdrops) && _flags[column] != CellFlags.None;
-
     // Comes to the end of a layer, from above. Returns false if nobody sees the layer in any cell.
     private bool TryEnterLayer(CellFrame frame, int index, in CellItem item, int row, ReadOnlySpan<CellPart> clip)
     {

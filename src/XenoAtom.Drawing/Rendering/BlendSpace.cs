@@ -5,6 +5,10 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>The numbers that are mixed where a color is transparent, or where the edge of a shape covers a part of a pixel.</summary>
+/// <remarks>
+/// It does not change how an image is scaled: its pixels are always mixed in linear light, and the result is then blended with these numbers. Nor
+/// does it change a gradient, which has its <see cref="Gradient.Interpolation"/>.
+/// </remarks>
 public enum BlendSpace
 {
     /// <summary>The light itself. This is accurate: half of white over black gives half of the light.</summary>

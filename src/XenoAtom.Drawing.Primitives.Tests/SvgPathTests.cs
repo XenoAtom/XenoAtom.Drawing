@@ -366,7 +366,7 @@ public sealed class SvgPathTests
                     builder.CubicTo(Point(), Point(), Point());
                     break;
                 case 'A':
-                    builder.ArcTo(new(Number(), Number()), Number() * (Math.PI / 180), Number() == 1, Number() == 1, Point());
+                    builder.ArcTo(new(Number(), Number()), Number() * (Math.PI / 180), Number() == 1, (SweepDirection)Number(), Point());
                     break;
                 default:
                     Assert.AreEqual('Z', verb);

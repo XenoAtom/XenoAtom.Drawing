@@ -1,5 +1,7 @@
-using System.Numerics;
+using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
 
@@ -29,6 +31,20 @@ public sealed class PublicStructTests
     [TestMethod]
     public void EachProperty_Counts() => ForEach(nameof(CompareProperties));
 
+    /// <summary>So <c>default</c>, <c>new T()</c>, <c>new T { … }</c> and <c>new T(…)</c> agree about what was not set.</summary>
+    [TestMethod]
+    public void AConstructor_SetsOnlyWhatItTakes() => ForEach(nameof(CompareConstructors));
+
+    /// <summary>A property that is set to its default is the same as one that is not set.</summary>
+    [TestMethod]
+    public void ADefaultThatIsSet_IsEqualToTheDefault() => ForEach(nameof(CompareDefaults));
+
+    [TestMethod]
+    public void EachNumber_IsReadAsItWasSet() => ForEach(nameof(CompareNumbers));
+
+    [TestMethod]
+    public void AValueWithNaN_IsEqualToItself() => ForEach(nameof(CompareNaN));
+
     [TestMethod]
     public void AnEqualityOfItsOwn_AllocatesNothing() => ForEach(nameof(CheckAllocations));
 
@@ -45,13 +61,19 @@ public sealed class PublicStructTests
         }
         Assert.IsFalse(EqualityComparer<T>.Default.Equals(default, filled), $"{typeof(T)}");
         Assert.IsFalse(filled.Equals((object)default(T)), $"{typeof(T)}");
+
+        // A type has both operators or none.
+        if (typeof(T).GetMethod("op_Equality") is { } equal)
+        {
+            var differ = typeof(T).GetMethod("op_Inequality")!;
+            Assert.IsTrue((bool)equal.Invoke(null, [filled, filled])! && !(bool)differ.Invoke(null, [filled, filled])!, $"{typeof(T)}");
+            Assert.IsTrue((bool)differ.Invoke(null, [filled, default(T)])! && !(bool)equal.Invoke(null, [filled, default(T)])!, $"{typeof(T)}");
+        }
     }
 
     private static void CompareProperties<T>(T filled) where T : struct
     {
-        // Reflection cannot read a span, such as the dashes of a stroke.
-        foreach (var property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(static property => property.GetSetMethod() is not null && !property.PropertyType.IsByRefLike))
+        foreach (var property in GetPropertiesToSet(typeof(T)))
         {
             object changed = default(T), other = filled;
             property.SetValue(changed, property.GetValue(filled));
@@ -60,6 +82,88 @@ public sealed class PublicStructTests
             Assert.AreNotEqual(default(T), (T)changed, $"{typeof(T)}.{property.Name}");
             Assert.AreNotEqual(filled, (T)other, $"{typeof(T)}.{property.Name}");
         }
+    }
+
+    private static void CompareConstructors<T>(T filled) where T : struct
+    {
+        var properties = GetPropertiesToSet(typeof(T)).ToArray();
+        foreach (var constructor in typeof(T).GetConstructors().Where(_ => properties.Length > 0))
+        {
+            var parameters = constructor.GetParameters();
+            var value = constructor.Invoke(Array.ConvertAll(parameters, static parameter => parameter.ParameterType.IsValueType ? RuntimeHelpers.GetUninitializedObject(parameter.ParameterType) : null));
+            foreach (var property in properties.Where(property => !parameters.Any(parameter => parameter.Name!.Equals(property.Name, StringComparison.OrdinalIgnoreCase))))
+            {
+                Assert.AreEqual(property.GetValue(default(T)), property.GetValue(value), $"{typeof(T)}.{property.Name} after {constructor}");
+            }
+        }
+    }
+
+    private static void CompareDefaults<T>(T filled) where T : struct
+    {
+        foreach (var property in GetPropertiesToSet(typeof(T)))
+        {
+            object value = default(T);
+            property.SetValue(value, property.GetValue(default(T)));
+            Assert.AreEqual(default(T), (T)value, $"{typeof(T)}.{property.Name}");
+            Assert.AreEqual(default(T).GetHashCode(), value.GetHashCode(), $"{typeof(T)}.{property.Name}");
+        }
+    }
+
+    // No default value is stored as a difference: 1 - (1 - 0.1) is not 0.1.
+    private static void CompareNumbers<T>(T filled) where T : struct
+    {
+        foreach (var property in GetPropertiesToSet(typeof(T)).Where(static property => property.PropertyType == typeof(double) || property.PropertyType == typeof(float)))
+        {
+            foreach (var number in (double[])[0, 1e-20, 0.1, 0.7, 1])
+            {
+                object value = default(T);
+                var expected = Convert.ChangeType(number, property.PropertyType, CultureInfo.InvariantCulture);
+                property.SetValue(value, expected);
+                Assert.AreEqual(expected, property.GetValue(value), $"{typeof(T)}.{property.Name}");
+            }
+        }
+    }
+
+    // Reflection cannot read a span, such as the dashes of a stroke.
+    private static IEnumerable<PropertyInfo> GetPropertiesToSet(Type type)
+        => type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(static property => property.GetSetMethod() is not null && !property.PropertyType.IsByRefLike);
+
+    // A dictionary would never find a value again that differs from itself.
+    private static void CompareNaN<T>(T filled) where T : struct
+    {
+        var value = (T)FillWithNaN(filled);
+        var copy = value;
+        Assert.IsTrue(EqualityComparer<T>.Default.Equals(value, copy), $"{typeof(T)}");
+        Assert.IsTrue(value.Equals((object)copy), $"{typeof(T)}");
+        Assert.AreEqual(value.GetHashCode(), copy.GetHashCode(), $"{typeof(T)}");
+    }
+
+    // Replaces all floating-point numbers in a value, also the ones in the structs in it.
+    private static object FillWithNaN(object value)
+    {
+        switch (value)
+        {
+            case float:
+                return float.NaN;
+            case double:
+                return double.NaN;
+            case Vector128<float>:
+                return Vector128.Create(float.NaN);
+            case Vector128<double>:
+                return Vector128.Create(double.NaN);
+        }
+        var type = value.GetType();
+        if (type is { IsValueType: true, IsPrimitive: false, IsEnum: false })
+        {
+            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+            {
+                if (field.GetValue(value) is { } old)
+                {
+                    field.SetValue(value, FillWithNaN(old));
+                }
+            }
+        }
+        return value;
     }
 
     private static void CheckAllocations<T>(T filled) where T : struct
@@ -133,8 +237,8 @@ public sealed class PublicStructTests
             new Backdrop { Blur = 2, ColorMatrix = colors },
             colors,
             new GradientStop(0.5, color),
-            new ImageOptions { Source = rect, Center = rect, Scale = 2, Filter = ImageFilter.Nearest, Opacity = 0.5f },
-            new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, Color = color },
+            new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
+            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, TintColor = color },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
@@ -151,11 +255,11 @@ public sealed class PublicStructTests
             new FontStyle(FontWeight.Bold, FontSlant.Italic, 75),
             new FontVariation("wght", 700),
             new OpenTypeTag("wght"),
-            new TextBox(1, rect),
+            new InlineBox(1, rect),
             new TextDecorationLine(rect, color),
-            new TextHit(new TextPosition(1, true), new TextRange(1, 3), true),
+            new TextHit(new TextPosition(1) { IsAfterPrevious = true }, new TextRange(1, 3), true),
             layout.Lines[0],
-            new TextPosition(1, true),
+            new TextPosition(1) { IsAfterPrevious = true },
             new TextRange(1, 3),
             layout.Runs[0],
         ];

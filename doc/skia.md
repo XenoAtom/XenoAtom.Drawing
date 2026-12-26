@@ -16,12 +16,12 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkGradientShader` | `LinearGradient`, `RadialGradient` for one or two circles, and `SweepGradient`, see [Paints](paints.md) |
 | `SkTileMode` | `GradientSpread` for gradients, and `ImageTile` for images |
 | `SkImage::makeShader` | `ImagePattern` |
-| `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.Center` |
+| `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.NineSliceCenter` |
 | `SkSamplingOptions` | `ImageFilter`, see [Images](images.md#filters) |
 | `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix` |
-| `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.Color` |
+| `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.TintColor` |
 | `SkImageFilters::Blur`, `SkMaskFilter::MakeBlur` | `LayerOptions.Blur`, see [Effects](effects.md) |
-| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `Color` for all else |
+| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `TintColor` for all else |
 | `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |
 | `SkPathMeasure`, `SkTrimPathEffect` | `PathMeasure`, with `GetPart` for a part of a path |
 | `SkDashPathEffect` | `Stroke.Dashes` |
@@ -37,7 +37,8 @@ Where to find the features of Skia in this library, and which ones it leaves out
 ## What is different
 
 - **Colors are mixed in linear light**, and Skia mixes the numbers of sRGB unless its target has another color space. So transparent shapes and smooth edges look a little different. `BlendSpace.EncodedSrgb` mixes the numbers of sRGB.
-- **Gradients are mixed in Oklab.** With `ColorInterpolation.Srgb`, they have the colors that Skia gives them.
+- **`BitmapAlpha.PremultipliedLinear` is not `kPremul_SkAlphaType`.** Skia multiplies the numbers that are already encoded. Bring [its pixels](images.md#pixels-of-other-libraries) here with `kUnpremul_SkAlphaType`.
+- **Gradients are mixed in Oklab.** With `ColorInterpolation.EncodedSrgb`, they have the colors that Skia gives them.
 - **A stroke with a width of 0 draws nothing.** In Skia, it is a line of one pixel with any matrix. For this, divide 1 by the scale of the matrix.
 - **`BlendMode` has no `kModulate`.** `Multiply` is the same where both pictures are opaque.
 - **A layer has one blur, one matrix and one color, in this order.** For another order, or for more of them, put a layer into a layer.

@@ -12,7 +12,7 @@ A paint is a small value. A source is an object that never changes, and all thre
 `MultiplyOpacity` makes any paint more transparent. It multiplies, so two calls with 0.5 give 0.25:
 
 ```csharp
-recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
+recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5));
 ```
 
 ## Gradients
@@ -73,7 +73,7 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new Image
 | Value | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
 | :--- | :--- | :--- | :--- |
 | `Oklab`, the default | Numbers that were made so that equal steps look equal | For most gradients | ![Mixed in Oklab](img/interpolation-oklab.png) |
-| `Srgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-srgb.png) |
+| `EncodedSrgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-srgb.png) |
 | `Linear` | The light | To go on with what blending does | ![Mixed in linear light](img/interpolation-linear.png) |
 
 The pictures show why `Oklab` is the default:

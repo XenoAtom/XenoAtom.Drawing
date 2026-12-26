@@ -30,7 +30,7 @@ internal static class PixelStudy
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"| {scene.Name} | {arguments[1]} | {sameTime} | {newTime} |"));
         if (arguments.Length > 2)
         {
-            var bitmap = new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied, pixels);
+            var bitmap = new Bitmap(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels);
             File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(arguments[2]).FullName, $"{scene.Name} - {arguments[1]}.png"), bitmap.Encode(PngEncodeOptions.Default));
         }
     }
@@ -43,12 +43,12 @@ internal static class PixelStudy
         var picture = (Picture)canvas.CreatePicture(c => scene.Draw(c, default));
         var renderer = new BitmapRenderer();
         var size = new Size32(Scene.Width, Scene.Height);
-        return (Measure(_ => renderer.Render(picture, new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), options)),
+        return (Measure(_ => renderer.Render(new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear), picture, options)),
             Measure(i =>
             {
                 canvas.Recorder.Clear();
                 scene.Draw(canvas, new(i, 0));
-                renderer.Render(canvas.Recorder, new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), options);
+                renderer.Render(new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear), canvas.Recorder, options);
             }));
     }
 

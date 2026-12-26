@@ -203,7 +203,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     {
         var space = gradient.Interpolation switch
         {
-            ColorInterpolation.Srgb => GpuPaintSpace.Srgb,
+            ColorInterpolation.EncodedSrgb => GpuPaintSpace.Srgb,
             ColorInterpolation.Oklab => GpuPaintSpace.Oklab,
             _ => GpuPaintSpace.Linear,
         };

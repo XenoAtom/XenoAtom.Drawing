@@ -14,7 +14,9 @@ public sealed class RedrawHistoryTests
     private static Matrix3x2F64 Move(double x, double y) => Matrix3x2F64.CreateTranslation(x, y);
 
     [TestMethod]
-    public void AWindowWithSeveralImages_AlwaysShowsTheLastFrame()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AWindowWithSeveralImages_AlwaysShowsTheLastFrame(bool asksForChanges)
     {
         // Each pixel of an image has the number of the change that it shows.
         var random = new Random(3);
@@ -25,8 +27,8 @@ public sealed class RedrawHistoryTests
             var content = new int[32, 32];
             var images = new (int[,] Pixels, Size32 Size, int LastFrame)[random.Next(1, run % 3 == 0 ? 12 : 5)];
             Array.Fill(images, (new int[32, 32], default, -1));
-            var (shown, partial) = (0, 0);
-            for (var frame = 1; frame <= 200; frame++)
+            var (shown, partial, front) = (0, 0, -1);
+            for (var frame = 1; frame <= 1000; frame++)
             {
                 if (random.Next(40) == 0)
                 {
@@ -37,8 +39,23 @@ public sealed class RedrawHistoryTests
                     Change(frame);
                 }
 
+                if (asksForChanges)
+                {
+                    if (!history.HasChanges(size))
+                    {
+                        Assert.AreEqual(size, images[front].Size);
+                        Check(images[front].Pixels, $"Run {run}, frame {frame} without a change");
+                        continue;
+                    }
+                    if (random.Next(6) == 0)
+                    {
+                        continue; // The window is hidden
+                    }
+                }
+
                 // Often the images come one after the other, but not always.
-                ref var image = ref images[random.Next(5) == 0 ? random.Next(images.Length) : frame % images.Length];
+                var index = random.Next(5) == 0 ? random.Next(images.Length) : frame % images.Length;
+                ref var image = ref images[index];
                 var age = image.LastFrame < 0 || image.Size != size || random.Next(50) == 0 ? 0 : shown - image.LastFrame + 1;
                 var area = history.GetArea(size, age);
                 if (random.Next(6) == 0)
@@ -57,22 +74,34 @@ public sealed class RedrawHistoryTests
                 {
                     // Too late for this frame, but not for the next one
                     Change(frame);
+                    if (asksForChanges)
+                    {
+                        history.HasChanges(random.Next(4) == 0 ? new(random.Next(24), random.Next(24)) : size);
+                    }
                 }
                 else
                 {
-                    for (var y = 0; y < size.Height; y++)
-                    {
-                        for (var x = 0; x < size.Width; x++)
-                        {
-                            Assert.AreEqual(content[x, y], image.Pixels[x, y], $"Run {run}, frame {frame}, age {age}, pixel {x}, {y}, area {area}");
-                        }
-                    }
+                    Check(image.Pixels, $"Run {run}, frame {frame}, age {age}, area {area}");
                 }
                 history.EndFrame();
                 shown++;
-                (image.Size, image.LastFrame) = (size, shown);
+                (image.Size, image.LastFrame, front) = (size, shown, index);
             }
             Assert.IsGreaterThan(images.Length > RedrawHistory.MaxAge ? 0 : 40, partial, $"Run {run}, {images.Length} images");
+
+            void Check(int[,] pixels, string message)
+            {
+                for (var y = 0; y < size.Height; y++)
+                {
+                    for (var x = 0; x < size.Width; x++)
+                    {
+                        if (content[x, y] != pixels[x, y])
+                        {
+                            Assert.Fail($"{message}, pixel {x}, {y}: {pixels[x, y]} instead of {content[x, y]}");
+                        }
+                    }
+                }
+            }
 
             void Change(int number)
             {
@@ -133,6 +162,157 @@ public sealed class RedrawHistoryTests
         history.EndFrame();
         history.Add(new Rect32(2000, 0, 5000, 5000));
         Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEmpty, "This is outside.");
+    }
+
+    [TestMethod]
+    public void HasChanges_LeavesTheAreaAsItIs()
+    {
+        // Both histories get the same frames, and only one is asked before.
+        var random = new Random(5);
+        var (asked, other, size) = (new RedrawHistory(), new RedrawHistory(), s_size);
+        for (var frame = 0; frame < 2000; frame++)
+        {
+            size = random.Next(100) == 0 ? new(random.Next(500, 2000), 1000) : size;
+            AddChanges();
+            var hasChanges = asked.HasChanges(size);
+            if (random.Next(2) == 0)
+            {
+                Assert.AreEqual(hasChanges, asked.HasChanges(size), "Only EndFrame says that the window has the changes.");
+            }
+            var age = random.Next(6);
+            var area = other.GetArea(size, age);
+            Assert.AreEqual(area, asked.GetArea(size, age));
+            Assert.AreEqual(other.GetArea(size, 1).IsEmpty, !hasChanges);
+            if (random.Next(5) == 0)
+            {
+                continue; // This frame is not shown
+            }
+            if (random.Next(4) == 0)
+            {
+                AddChanges(); // They are too late for this frame
+            }
+            asked.EndFrame();
+            other.EndFrame();
+        }
+
+        void AddChanges()
+        {
+            for (var count = random.Next(3); count > 0; count--)
+            {
+                PixelArea area = random.Next(100) == 0 ? PixelArea.Everything : Rect32.FromSize(random.Next(2100), random.Next(1100), random.Next(300), random.Next(300));
+                asked.Add(area);
+                other.Add(area);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void HasChanges_KnowsWhatAHiddenWindowHasMissed()
+    {
+        var history = new RedrawHistory();
+        Assert.IsTrue(history.HasChanges(s_size));
+        history.EndFrame();
+        Assert.IsFalse(history.HasChanges(s_size));
+        Assert.IsFalse(history.HasChanges(s_size));
+
+        // Nothing is drawn, although each frame changes something.
+        for (var i = 0; i < 3; i++)
+        {
+            history.Add(new Rect32(i * 100, 0, i * 100 + 10, 10));
+            Assert.IsTrue(history.HasChanges(s_size));
+            Assert.IsTrue(history.HasChanges(s_size));
+        }
+        Assert.IsTrue(history.HasChanges(s_size), "This frame changes nothing, but the window lacks the others.");
+        Assert.IsTrue(Contains(history.GetArea(s_size, 1), new(0, 0, 10, 10)) && Contains(history.GetArea(s_size, 1), new(100, 0, 110, 10)) && Contains(history.GetArea(s_size, 1), new(200, 0, 210, 10)));
+        history.EndFrame();
+        Assert.IsFalse(history.HasChanges(s_size));
+    }
+
+    [TestMethod]
+    public void HasChanges_AfterGetArea_LeavesNewChangesToTheNextFrame()
+    {
+        var recorder = new PictureRecorder();
+        AssertNextFrame(history => history.Add(new Rect32(500, 500, 510, 510)), s_size);
+        AssertNextFrame(history => UpdateTo(history, 700), s_size);
+        AssertNextFrame(history => history.Invalidate(), s_size);
+        AssertNextFrame(_ => { }, new(s_size.Width - 1, s_size.Height));
+
+        void AssertNextFrame(Action<RedrawHistory> change, Size32 nextSize)
+        {
+            var expected = GetNextArea(false);
+            Assert.IsFalse(expected.IsEmpty);
+            Assert.AreEqual(expected, GetNextArea(true));
+
+            // The area of the frame after the one in which the change comes too late.
+            PixelArea GetNextArea(bool asksForChanges)
+            {
+                var history = new RedrawHistory();
+                UpdateTo(history, 0);
+                Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+                history.EndFrame();
+
+                UpdateTo(history, 100);
+                Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
+                change(history);
+                if (asksForChanges)
+                {
+                    Assert.IsTrue(history.HasChanges(nextSize));
+                    Assert.IsTrue(history.HasChanges(nextSize));
+                }
+                history.EndFrame();
+                if (asksForChanges)
+                {
+                    Assert.IsTrue(history.HasChanges(nextSize));
+                }
+                var area = history.GetArea(nextSize, 1);
+                history.EndFrame();
+                Assert.IsFalse(history.HasChanges(nextSize));
+                return area;
+            }
+        }
+
+        void UpdateTo(RedrawHistory history, double x)
+        {
+            recorder.Clear();
+            recorder.FillRect(new RectF64(x, 10, x + 20, 20), Colors.Red);
+            history.Update(recorder, default);
+        }
+    }
+
+    [TestMethod]
+    public void HasChanges_IsEnoughForAProgramThatDrawsWholeFrames()
+    {
+        var (history, recorder) = (new RedrawHistory(), new PictureRecorder());
+        Assert.IsTrue(DrawFrame(10, s_size, isShown: false));
+        Assert.IsTrue(DrawFrame(10, s_size), "The first frame was not shown.");
+        Assert.IsFalse(DrawFrame(10, s_size));
+        Assert.IsTrue(DrawFrame(11, s_size));
+        Assert.IsFalse(DrawFrame(11, s_size));
+        Assert.IsTrue(DrawFrame(11, new(s_size.Width + 1, s_size.Height)));
+        Assert.IsFalse(DrawFrame(11, new(s_size.Width + 1, s_size.Height)));
+        Assert.IsFalse(DrawFrame(11, new(0, 5)), "There is nothing to draw into.");
+        Assert.IsTrue(DrawFrame(11, s_size));
+        history.Add(new Rect32(s_size.Width, 0, s_size.Width + 5, 5));
+        Assert.IsFalse(DrawFrame(11, s_size), "This is outside.");
+        history.Invalidate();
+        Assert.IsTrue(DrawFrame(11, s_size));
+        Assert.IsFalse(DrawFrame(11, s_size));
+
+        bool DrawFrame(double x, Size32 size, bool isShown = true)
+        {
+            recorder.Clear();
+            recorder.FillRect(new RectF64(x, 10, 20, 20), Colors.Red);
+            history.Update(recorder, default);
+            if (!history.HasChanges(size))
+            {
+                return false;
+            }
+            if (isShown)
+            {
+                history.EndFrame();
+            }
+            return true;
+        }
     }
 
     [TestMethod]
@@ -216,7 +396,7 @@ public sealed class RedrawHistoryTests
             using (recorder.ClipOut(new RectF64(10, 10, 20, 20)))
             {
                 recorder.DrawImage(bitmap, new(0, 0, 200, 100));
-                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { Center = new(1, 0, 2, 1), Opacity = 0.5f });
+                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { NineSliceCenter = new(1, 0, 2, 1), Opacity = 0.5f });
                 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply }))
                 {
                     recorder.FillRect(new(0, 0, 50, 50), Colors.Red);
@@ -515,7 +695,7 @@ public sealed class RedrawHistoryTests
     [TestMethod]
     public void OnlyTheWrittenPixels_OfABitmapChange()
     {
-        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, new(0, 0, 100, 100));
         var inner = recorder.Finish();
@@ -539,7 +719,7 @@ public sealed class RedrawHistoryTests
         history.Update(picture, default);
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
 
-        using (bitmap.Write(new(50, 50, 60, 52)))
+        using (bitmap.LockWrite(new(50, 50, 60, 52)))
         {
         }
         history.Update(picture, default);
@@ -554,10 +734,10 @@ public sealed class RedrawHistoryTests
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
 
         // This thread cannot read what it writes. Afterwards nobody knows what has changed.
-        using (bitmap.Write())
+        using (bitmap.LockWrite())
         {
         }
-        using (bitmap.Read())
+        using (bitmap.LockRead())
         {
             Assert.Throws<InvalidOperationException>(() => history.Update(picture, default));
         }
@@ -567,7 +747,7 @@ public sealed class RedrawHistoryTests
     [TestMethod]
     public void AKeptPictureWithABitmap_CanHaveAnotherPlaceInTheList()
     {
-        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var pattern = new ImagePattern(bitmap);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, new(100, 100, 110, 110));
@@ -581,7 +761,7 @@ public sealed class RedrawHistoryTests
                 recorder.FillEllipse(new(500, 500, 510, 510), pattern);
             }
             recorder.Draw(kept);
-            using (bitmap.Write(new(2, 2, 4, 4)))
+            using (bitmap.LockWrite(new(2, 2, 4, 4)))
             {
             }
             history.Update(recorder, default);
@@ -595,7 +775,7 @@ public sealed class RedrawHistoryTests
     [TestMethod]
     public void MoreChangesThanTheHistoryOfABitmap_ChangeAllOfIt()
     {
-        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, new(0, 0, 100, 100));
         var picture = recorder.Finish();
@@ -606,7 +786,7 @@ public sealed class RedrawHistoryTests
         history.EndFrame();
         for (var i = 0; i < 40; i++)
         {
-            using (bitmap.Write(new(0, 0, 1, 1)))
+            using (bitmap.LockWrite(new(0, 0, 1, 1)))
             {
             }
             _ = bitmap.Revision;
@@ -648,7 +828,7 @@ public sealed class RedrawHistoryTests
     public void PicturesThatDrawEachOther_EndInTime()
     {
         // 2^63 rectangles, which differ or have an image that can change
-        var bitmap = new WritableBitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var (first, second, live) = (Create(r => r.FillRect(new(0, 0, 1, 1), Colors.Red)), Create(r => r.FillRect(new(0, 0, 1, 1), Colors.Blue)), Create(r => r.DrawImage(bitmap, new(0, 0, 1, 1))));
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Assert.IsTrue(GetArea(first, second, default).IsEverything);
@@ -726,7 +906,7 @@ public sealed class RedrawHistoryTests
     [DataRow(true)]
     public void Frames_AllocateNothing(bool isRecorder)
     {
-        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         for (var i = 0; i < 100; i++)
         {
@@ -748,7 +928,7 @@ public sealed class RedrawHistoryTests
 
         void Frame(int i)
         {
-            using (bitmap.Write(new(i % 8, 0, 9, 9)))
+            using (bitmap.LockWrite(new(i % 8, 0, 9, 9)))
             {
             }
             if (isRecorder)

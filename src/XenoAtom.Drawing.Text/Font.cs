@@ -76,8 +76,11 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Gets the measures for a line of text, in the unit of <see cref="Size"/>.</summary>
     public FontMetrics Metrics => Instance.UnitMetrics.Scale(Size);
 
-    /// <summary>Gets the weight, the slant and the width at the places of the axes.</summary>
-    internal FontStyle Style => Instance.ReadStyle();
+    /// <summary>
+    /// Gets the weight, the slant and the width that the glyphs have. In a variable font they come from the places on the axes, so they can be others
+    /// than those of the <see cref="Face"/>.
+    /// </summary>
+    public FontStyle Style => Instance.ReadStyle();
 
     /// <summary>Gets the face at the places of its axes.</summary>
     internal FontInstance Instance { get; }

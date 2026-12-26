@@ -250,6 +250,28 @@ public sealed class MatrixTests
     }
 
     [TestMethod]
+    public void CreateFromRects_PutsOneRectangleOntoTheOther()
+    {
+        Assert.AreEqual(new Matrix3x2F64(0.5, 0, 0, 2, -4, 0), Matrix3x2F64.CreateFromRects(new(10, 20, 30, 40), new(1, 40, 11, 80)));
+        var random = new RandomNumbers(11);
+        for (var i = 0; i < Rounds; i++)
+        {
+            var source = RectF64.FromSize(random.Next(-100, 100), random.Next(-100, 100), random.Next(1, 100), random.Next(1, 100));
+            var destination = RectF64.FromSize(random.Next(-100, 100), random.Next(-100, 100), random.Next(0, 100), random.Next(0, 100));
+            var matrix = Matrix3x2F64.CreateFromRects(source, destination);
+            Assert.IsLessThan(1e-10, (matrix.Transform(source.TopLeft) - destination.TopLeft).Length);
+            Assert.IsLessThan(1e-10, (matrix.Transform(source.BottomRight) - destination.BottomRight).Length);
+            Assert.AreEqual(Matrix3x2F64.Identity, Matrix3x2F64.CreateFromRects(source, source));
+        }
+
+        foreach (var empty in (RectF64[])[default, new(5, 5, 5, 9), new(5, 5, 9, 5)])
+        {
+            Assert.IsFalse(Matrix3x2F64.CreateFromRects(empty, new(0, 0, 10, 10)).IsFinite, $"{empty}");
+            Assert.IsFalse(Matrix3x2F64.CreateFromRects(empty, empty).IsFinite, $"{empty}");
+        }
+    }
+
+    [TestMethod]
     public void F32_IsTheRoundedMatrix()
     {
         var random = new RandomNumbers(7);
@@ -261,6 +283,8 @@ public sealed class MatrixTests
             Assert.AreEqual((n.M11, n.M12, n.M21, n.M22, n.M31, n.M32), ((float)m.M11, (float)m.M12, (float)m.M21, (float)m.M22, (float)m.M31, (float)m.M32));
             Assert.AreEqual(n, (Matrix3x2F32)(Matrix3x2F64)n);
             Assert.AreEqual(n, (Matrix3x2F32)(Matrix3x2)n);
+            Assert.AreEqual((Matrix3x2)n, (Matrix3x2)m);
+            Assert.AreEqual((Matrix3x2F64)n, (Matrix3x2F64)(Matrix3x2)n);
             var p = new PointF32(random.NextInt(100), random.NextInt(100));
             Assert.AreEqual(new PointF32(p.X * n.M11 + p.Y * n.M21 + n.M31, p.X * n.M12 + p.Y * n.M22 + n.M32), n.Transform(p));
             var other = (Matrix3x2F32)NextMatrix(random);
