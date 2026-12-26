@@ -78,9 +78,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="text">How glyphs are drawn.</param>
     /// <param name="area">The pixels of the target that it draws. What touches none of them is left out.</param>
     /// <param name="background">What the target gets below the picture, or null to keep what is there.</param>
+    /// <param name="skipsFirst">Whether the first shape is left out: see <see cref="PictureBackground"/>.</param>
     public void Build(
         in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default,
-        PixelArea area = default, Vector4? background = null)
+        PixelArea area = default, Vector4? background = null, bool skipsFirst = false)
     {
         KeepLastFrame();
         _frame++;
@@ -115,7 +116,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         if (matrix.IsFinite)
         {
-            Add(content, matrix, 0);
+            Add(content, matrix, 0, skipsFirst);
         }
         if (_waiting.Count > 0 || _cache.HasWaitingImages)
         {
@@ -133,7 +134,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with. The
     // loop itself is a call too, or it would share its registers with all that begins a frame.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Add<TFrame>(in PictureContent content, in Matrix3x2F64 matrix, int outerClip) where TFrame : struct
+    private void Add<TFrame>(in PictureContent content, in Matrix3x2F64 matrix, int outerClip, bool skipsFirst) where TFrame : struct
     {
         // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -148,7 +149,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
 
         var checksImages = content.HasLiveImages || _images.HasFailedImages;
-        foreach (ref readonly var command in content.Commands)
+        var commands = content.Commands;
+        if (skipsFirst)
+        {
+            SkipFirst(content, commands[0], matrix, GetClip(commands[0].Clip, firstClip, outerClip));
+            commands = commands[1..];
+        }
+        foreach (ref readonly var command in commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
             if (_commandsLeft == 0)
@@ -196,6 +203,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
         }
         _clipIndices.UnsafeSetCount(firstClip);
+    }
+
+    // Leaves out the first shape. If it is in another picture, all others in there are drawn.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SkipFirst(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
+    {
+        if (command.Kind == PictureCommandKind.Picture)
+        {
+            Add(((Picture)content.Objects[command.Shape]).Content, content.GetTransform(command.Transform) * matrix, clip, skipsFirst: true);
+        }
     }
 
     // Of a large map or a long page, most is outside of the window. The methods behind this question are large, so it does not get there.

@@ -41,15 +41,15 @@ internal sealed partial class FrameBuilder
     private ReadOnlySpan<RectF64> Area => _area.AsSpan()[_firstOfArea..];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
+    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip, bool skipsFirst = false)
     {
         if (_isPartial)
         {
-            Add<PartialFrame>(content, matrix, outerClip);
+            Add<PartialFrame>(content, matrix, outerClip, skipsFirst);
         }
         else
         {
-            Add<CompleteFrame>(content, matrix, outerClip);
+            Add<CompleteFrame>(content, matrix, outerClip, skipsFirst);
         }
     }
 

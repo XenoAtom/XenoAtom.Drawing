@@ -493,9 +493,18 @@ public sealed partial class VulkanRenderer : IDisposable
 
         // It replaces what is in the target: at the beginning, by the clear of the pass or as a part of the picture, or in the conversion.
         Vector4? background = options.Background is { } color ? FrameBuilder.GetValues(color, plan.IsEncoded, plan.IsClipped) : null;
-        if (background is { } values && workingTarget is null)
+        var skipsFirst = false;
+        if (workingTarget is null)
         {
-            background = TargetPlan.Round(values, target.ColorAttachments[0].Format);
+            // A first shape that hides the whole target takes its place, if no pixel can show it. In a working target it stays a shape, because the
+            // modes see it.
+            var formatOfTarget = target.ColorAttachments[0].Format;
+            if (PictureBackground.Find(content, options.Transform, view) is { } ownColor
+                && FrameBuilder.GetValues(ownColor, plan.IsEncoded, plan.IsClipped) is var ownValues && TargetPlan.IsRoundedAlike(ownValues, formatOfTarget))
+            {
+                (background, skipsFirst) = (ownValues, true);
+            }
+            background = background is { } values ? TargetPlan.Round(values, formatOfTarget) : null;
         }
         var backgroundOfPicture = isComplete || workingTarget is not null ? null : background;
 
@@ -584,7 +593,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture);
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst);
             }
             catch
             {

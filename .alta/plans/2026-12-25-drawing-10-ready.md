@@ -23,6 +23,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] A rare shape does not make the others slower. [Runs of rare shapes](#runs-of-rare-shapes) have draw calls of their own: 11 to 17 % less time for frames with many images and one clip by a path, or one repeated image.
   - [x] The sampler reads images, but [not at their edges](#what-we-did-not-take). The seamless layers, which call the paint once for each shape near a pixel, take as long as before.
   - [x] The CPU renderer has taken the pieces, and the old way is gone.
+  - [x] A picture that begins with its background does not run a shader for it. [The clear](#a-background-as-a-clear) takes 2 to 8 % off a still frame in six of ten scenes.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
 - [x] **Many small paths.** `Icons` takes 6 to 8 % more cycles than before the clips with a profile of the JIT, and 21 to 22 % more without one. The loop waits more for values, in many places at once, so there is no single line to repair. [Where the cycles go](#many-small-paths).
 - [x] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. Both renderers give memory back after a huge frame, and `Trim` frees what a hidden window does not need. A `BitmapRenderer` then makes everything again: the next frame takes as long as the first one of a new renderer, up to 5 ms longer than usual in seven scenes of the benchmarks. With small areas only, what the last complete frame needed stays, and so does what the last area of at least a quarter of the target after it needed: a window shows a spinner for some seconds and then scrolls, and this must not allocate everything again. Before, a window with 40,000 ellipses allocated 27 MB without a GPU and 19 MB with one each time, which took 2 to 6 ms.
@@ -288,6 +289,23 @@ With the steps so far, one repeated image or one clip by a path gave the shader 
 | Image reduced to 2/3 | 2.94 | |
 
 For gradients the reason is our pattern against bands, and this is accepted. Two colors in sRGB also need up to 10 pieces in linear light. A reduced image needs two reads, because each level in a shared texture has edges of its own. The shader reads the edges of all images itself. With the sampler there, they would be at 1.56, 1.61 and 2.22.
+
+### A background as a clear
+
+Many pictures begin with a rectangle that fills the target. [`PictureBackground`](../../src/XenoAtom.Drawing.Vulkan/PictureBackground.cs) finds it, and the render pass clears the target with its color. So no shader runs for these pixels. Times of the GPU for a still frame in ms, on the Apple M4 Pro:
+
+| Scene | Before | Now | |
+| :--- | --: | --: | --: |
+| `Icons` | 0.333 | 0.306 | -8 % |
+| `Page` | 0.321 | 0.298 | -7 % |
+| `Editor` | 0.217 | 0.203 | -6 % |
+| `Moving shapes` | 0.500 | 0.471 | -6 % |
+| `Dashboard` | 0.333 | 0.325 | -2 % |
+| `Map` | 0.708 | 0.692 | -2 % |
+
+- **`List`, `Board`, `Cut pictures` and the web page** stay the same within 2 %. 41 pictures have the same pixels. The five scenes need no more instructions than before.
+- **It must be certain:** the first shape of the picture, or of a picture in it, is a rectangle with an opaque color. It covers the whole target, is not turned, and lies in no layer and in no clip that cuts it. In all other cases it stays a shape.
+- **Every GPU must give the same number for both ways.** Vulkan lets a GPU round a color to either neighbor, and the clear can round in another way than the shader. The M4 Pro did so for 2 of 1,024 random colors, by one step. So the color has to be a step of the target, or at most 1/64 of a step beside it. Colors in bytes in a target with 8 bits always are. Most others stay a rectangle, for example with 10 bits.
 
 ### The design
 
