@@ -52,14 +52,17 @@ public sealed class AllocatedBytesTests
     [DataRow(24_624)]
     [DataRow(49_200)]
     [DataRow(98_352)]
-    public void TableOfCasts_IsNotCounted(int size)
+    [DataRow(40)]
+    [DataRow(536)]
+    [DataRow(65_560)]
+    public void TableOfCastsOrArrayOfThePool_IsNotCounted(int size)
     {
         const int header = 24;
         var (preparedCount, runCount) = (0, 0);
         Assert.AreEqual(0, AllocatedBytes.Count(() => preparedCount++, () => AllocateOnce(size)));
         Assert.AreEqual((2, 2), (preparedCount, runCount));
 
-        // What each run allocates is not the table
+        // What each run allocates is neither of them
         Assert.AreEqual(size, AllocatedBytes.Count(() => { }, () => Allocate(size - header)));
 
         // Another size counts at once
