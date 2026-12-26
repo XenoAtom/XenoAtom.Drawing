@@ -50,25 +50,70 @@ public sealed class PngTests
             }
         }
         Assert.IsFalse(PngFilters.TryRemove(5, new byte[4], new byte[4], 4));
+    }
 
-        // As the specification of PNG writes it.
-        static int Guess(int filter, int a, int b, int c)
+    [TestMethod]
+    public void AverageAndPaeth_AreRightForAllNeighbors()
+    {
+        // Two pixels of eight bytes. The second one is 0, so that the filter gives the guess, and only the guess comes back.
+        Span<byte> row = stackalloc byte[16], above = stackalloc byte[16], filtered = stackalloc byte[16], expected = stackalloc byte[16];
+        for (var neighbors = 0; neighbors < 65536; neighbors++)
         {
-            switch (filter)
+            var (up, upLeft) = (neighbors & 0xFF, neighbors >> 8);
+            above[..8].Fill((byte)upLeft);
+            above[8..].Fill((byte)up);
+            for (var left = 0; left < 256; left += 8)
             {
-                case 0:
-                    return 0;
-                case 1:
-                    return a;
-                case 2:
-                    return b;
-                case 3:
-                    return (a + b) / 2;
-                default:
-                    var p = a + b - c;
-                    var (pa, pb, pc) = (Math.Abs(p - a), Math.Abs(p - b), Math.Abs(p - c));
-                    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+                for (var filter = PngFilters.Average; filter <= PngFilters.Paeth; filter++)
+                {
+                    row.Clear();
+                    for (var i = 0; i < 8; i++)
+                    {
+                        row[i] = (byte)(left + i);
+                        expected[i] = (byte)(left + i - Guess(filter, 0, upLeft, 0));
+                        expected[i + 8] = (byte)-Guess(filter, left + i, up, upLeft);
+                    }
+                    PngFilters.Apply(filter, row, above, 8, filtered);
+                    Check(expected, filtered);
+
+                    expected[..8].CopyTo(filtered);
+                    filtered[8..].Clear();
+                    PngFilters.TryRemove(filter, filtered, above, 8);
+                    for (var i = 0; i < 8; i++)
+                    {
+                        row[i + 8] = (byte)-expected[i + 8];
+                    }
+                    Check(row, filtered);
+
+                    void Check(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual)
+                    {
+                        if (!expected.SequenceEqual(actual))
+                        {
+                            Assert.Fail($"filter {filter}, from {left} at the left, {up} above, {upLeft} above the left: {Convert.ToHexString(actual)} instead of {Convert.ToHexString(expected)}");
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    // As the specification of PNG writes it.
+    private static int Guess(int filter, int a, int b, int c)
+    {
+        switch (filter)
+        {
+            case 0:
+                return 0;
+            case 1:
+                return a;
+            case 2:
+                return b;
+            case 3:
+                return (a + b) / 2;
+            default:
+                var p = a + b - c;
+                var (pa, pb, pc) = (Math.Abs(p - a), Math.Abs(p - b), Math.Abs(p - c));
+                return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
         }
     }
 

@@ -92,6 +92,53 @@ internal static class Vector128Helper
         return Vector128.Narrow(Vector128.WidenLower(a) * Vector128.WidenLower(b) >>> 16, Vector128.WidenUpper(a) * Vector128.WidenUpper(b) >>> 16);
     }
 
+    /// <summary>
+    /// Puts the numbers of two vectors into one, as <see cref="Vector128.Narrow(Vector128{ushort}, Vector128{ushort})"/> does, if all of them fit.
+    /// That method drops the upper bits of larger numbers, which x64 has no single instruction for.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> NarrowFitting(Vector128<ushort> lower, Vector128<ushort> upper)
+        => Sse2.IsSupported ? Sse2.PackUnsignedSaturate(lower.AsInt16(), upper.AsInt16()) : Vector128.Narrow(lower, upper);
+
+    /// <inheritdoc cref="NarrowFitting(Vector128{ushort}, Vector128{ushort})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> NarrowFitting(Vector128<uint> lower, Vector128<uint> upper)
+        => Sse41.IsSupported ? Sse41.PackUnsignedSaturate(lower.AsInt32(), upper.AsInt32()) : Vector128.Narrow(lower, upper);
+
+    /// <inheritdoc cref="NarrowFitting(Vector128{ushort}, Vector128{ushort})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<short> NarrowFitting(Vector128<int> lower, Vector128<int> upper)
+        => Sse2.IsSupported ? Sse2.PackSignedSaturate(lower, upper) : Vector128.Narrow(lower, upper);
+
+    /// <summary>Writes the lower half of a vector. On x64, <see cref="Vector128.GetLower{T}"/> would go over the stack.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void StoreLower(Vector128<byte> value, ref byte destination)
+    {
+        if (Sse2.IsSupported)
+        {
+            Unsafe.WriteUnaligned(ref destination, value.AsUInt64().ToScalar());
+        }
+        else
+        {
+            value.GetLower().StoreUnsafe(ref destination);
+        }
+    }
+
+    /// <summary>Writes the upper half of a vector.</summary>
+    /// <inheritdoc cref="StoreLower"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void StoreUpper(Vector128<byte> value, ref byte destination)
+    {
+        if (Sse2.IsSupported)
+        {
+            Unsafe.WriteUnaligned(ref destination, value.AsUInt64().GetElement(1));
+        }
+        else
+        {
+            value.GetUpper().StoreUnsafe(ref destination);
+        }
+    }
+
     /// <summary>Exchanges the rows and the columns of a block of 4 × 4 numbers.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transpose(ref Vector128<float> r0, ref Vector128<float> r1, ref Vector128<float> r2, ref Vector128<float> r3)

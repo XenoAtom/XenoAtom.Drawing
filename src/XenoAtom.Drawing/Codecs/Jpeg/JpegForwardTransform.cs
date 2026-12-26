@@ -2,10 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
@@ -62,7 +64,15 @@ internal sealed class JpegForwardTransform
     public void Transform(ReadOnlySpan<byte> samples, int stride, Span<short> coefficients)
     {
         ref var sample = ref MemoryMarshal.GetReference(samples[..(7 * stride + 8)]);
+        ref var coefficient = ref MemoryMarshal.GetReference(coefficients[..64]);
         var step = (nuint)stride;
+        if (Avx2.IsSupported)
+        {
+            JpegTransforms256.Forward(ref sample, step, ref MemoryMarshal.GetArrayDataReference(_offsets), ref MemoryMarshal.GetArrayDataReference(_reciprocals),
+                ref MemoryMarshal.GetArrayDataReference(_scales), ref coefficient);
+            return;
+        }
+
         var r0 = Load(ref sample);
         var r1 = Load(ref Unsafe.Add(ref sample, step));
         var r2 = Load(ref Unsafe.Add(ref sample, 2 * step));
@@ -83,7 +93,6 @@ internal sealed class JpegForwardTransform
         r0 = (r0 + half) >> Pass1Bits;
         r4 = (r4 + half) >> Pass1Bits;
 
-        ref var coefficient = ref MemoryMarshal.GetReference(coefficients[..64]);
         Divide(r0, 0).StoreUnsafe(ref coefficient);
         Divide(r1, 8).StoreUnsafe(ref coefficient, 8);
         Divide(r2, 16).StoreUnsafe(ref coefficient, 16);
@@ -104,9 +113,17 @@ internal sealed class JpegForwardTransform
     internal Vector128<short> Divide(Vector128<short> value, int index)
     {
         var sign = value >> 15;
-        var absolute = ((value ^ sign) - sign).AsUInt16() + Vector128.Create(_offsets.AsSpan(index, 8));
-        var result = Vector128Helper.MultiplyHigh(Vector128Helper.MultiplyHigh(absolute, Vector128.Create(_reciprocals.AsSpan(index, 8))), Vector128.Create(_scales.AsSpan(index, 8)));
+        var absolute = ((value ^ sign) - sign).AsUInt16() + Load(_offsets, index);
+        var result = Vector128Helper.MultiplyHigh(Vector128Helper.MultiplyHigh(absolute, Load(_reciprocals, index)), Load(_scales, index));
         return (result.AsInt16() ^ sign) - sign;
+
+        // Without spans: the JIT has a limit for what it puts into one method, and beyond it, they would be calls.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<ushort> Load(ushort[] numbers, int index)
+        {
+            Debug.Assert(numbers.Length == 64 && index is >= 0 and <= 56);
+            return Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(numbers), (nuint)index);
+        }
     }
 
     // The transform of eight columns at once. The rows 0 and 4 are only sums, whose scale is up to the caller. The factors are those of the inverse.
@@ -146,7 +163,7 @@ internal sealed class JpegForwardTransform
         static Vector128<short> Round(Vector128<int> lower, Vector128<int> upper, [ConstantExpected] int shift)
         {
             var half = Vector128.Create(1 << (shift - 1));
-            return Vector128.Narrow((lower + half) >> shift, (upper + half) >> shift);
+            return Vector128Helper.NarrowFitting((lower + half) >> shift, (upper + half) >> shift);
         }
     }
 }

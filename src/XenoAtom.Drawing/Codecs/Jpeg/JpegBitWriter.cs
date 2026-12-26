@@ -126,9 +126,13 @@ internal ref struct JpegBitWriter
             => Vector128.NarrowWithSaturation(Vector128.Equals(a, Vector128<short>.Zero), Vector128.Equals(b, Vector128<short>.Zero)).ExtractMostSignificantBits();
     }
 
-    // The number of bits without the sign.
+    // The number of bits without the sign. A branch for the sign, as in Math.Abs, would be mispredicted half of the time.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetSize(int value) => 32 - BitOperations.LeadingZeroCount((uint)Math.Abs(value));
+    private static int GetSize(int value)
+    {
+        var sign = value >> 31;
+        return BitOperations.Log2((uint)((value ^ sign) - sign) << 1);
+    }
 
     // Negative numbers are stored as their complement, so that their first bit is 0.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
