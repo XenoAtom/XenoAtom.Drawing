@@ -32,6 +32,51 @@ internal static class FontBuilder
         return collection;
     }
 
+    /// <summary>Creates a <c>GSUB</c> or <c>GPOS</c> table with one feature, which counts for all scripts.</summary>
+    /// <param name="feature">The tag of the feature.</param>
+    /// <param name="lookups">What it does, one after the other: see <see cref="CreateLookup"/>.</param>
+    public static byte[] CreateLayout(string feature, params ReadOnlySpan<byte[]> lookups)
+    {
+        const int scripts = 10, features = scripts + 20;
+        var count = (ushort)lookups.Length;
+        var data = new List<byte>();
+        data.AddRange(CreateWords(1, 0, scripts, features, (ushort)(features + 12 + 2 * count), 1));
+        data.AddRange("DFLT"u8);
+        data.AddRange(CreateWords(8, /* The script */ 4, 0, /* Its language */ 0, 0xFFFF, 1, 0, /* One feature */ 1));
+        data.AddRange(Encoding.ASCII.GetBytes(feature));
+        data.AddRange(CreateWords(8, 0, count));
+        data.AddRange(CreateWords([.. Enumerable.Range(0, count).Select(i => (ushort)i)]));
+        data.AddRange(CreateWords(count));
+        var offset = 2 + 2 * count;
+        foreach (var lookup in lookups)
+        {
+            data.AddRange(CreateWords((ushort)offset));
+            offset += lookup.Length;
+        }
+        foreach (var lookup in lookups)
+        {
+            data.AddRange(lookup);
+        }
+        return [.. data];
+    }
+
+    /// <summary>Creates a lookup for <see cref="CreateLayout"/> with one table.</summary>
+    /// <param name="type">The type of the lookup.</param>
+    /// <param name="flags">Its flags.</param>
+    /// <param name="table">The table.</param>
+    public static byte[] CreateLookup(ushort type, ushort flags, params ReadOnlySpan<ushort> table) => CreateWords([type, flags, 1, 8, .. table]);
+
+    /// <summary>Creates a table of numbers with 16 bits.</summary>
+    public static byte[] CreateWords(params ReadOnlySpan<ushort> values)
+    {
+        var data = new byte[2 * values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(2 * i), values[i]);
+        }
+        return data;
+    }
+
     /// <summary>Adds a table to a font, or replaces the one that it has.</summary>
     public static byte[] WithTable(byte[] font, string tag, byte[] data)
     {

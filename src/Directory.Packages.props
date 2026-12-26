@@ -3,6 +3,13 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
+  <!--
+    With 15.1.0 or later of HarfBuzzSharp.NativeAssets, remove what only 15.0.0 needs:
+    - TextShaper.HasWrongFlags, or those of its three cases without which ShapedTextTests still pass
+    - in doc/fonts.md, the warning about a font made on purpose, and the old number in the example that leaves the binaries out
+    - in ShapingLoopTests, the test of the version: until then, this test is skipped
+    - the step "A newer HarfBuzz" of plan 15
+  -->
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />
     <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />

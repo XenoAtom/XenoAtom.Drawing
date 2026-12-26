@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Shaping;
@@ -378,45 +377,8 @@ public sealed class TextShaperTests
 
     /// <summary>Creates a table <c>GSUB</c> with lookups that each make two of a glyph.</summary>
     internal static byte[] CreateDoublingLookups(ushort glyph, int count)
-    {
-        var data = new List<byte>();
-        const int scriptOffset = 10;
-        const int featureOffset = scriptOffset + 20;
-        var lookupOffset = featureOffset + 12 + 2 * count;
-        Write(1, 0, scriptOffset, featureOffset, (ushort)lookupOffset); // The version and the offsets
-        Write(1); // One script
-        data.AddRange("DFLT"u8);
-        Write(8, 4, 0); // Its offset, the offset of its default language, no other languages
-        Write(0, 0xFFFF, 1, 0); // The language: one feature, the first one
-        Write(1); // One feature
-        data.AddRange("ccmp"u8);
-        Write(8, 0, (ushort)count);
-        Write([.. Enumerable.Range(0, count).Select(i => (ushort)i)]);
-        Assert.AreEqual(lookupOffset, data.Count);
-
-        const int lookupSize = 8 + 22;
-        Write((ushort)count);
-        Write([.. Enumerable.Range(0, count).Select(i => (ushort)(2 + 2 * count + lookupSize * i))]);
-        for (var i = 0; i < count; i++)
-        {
-            Write(2, 0, 1, 8); // One glyph becomes several ones. One table, 8 bytes further
-            Write(1, 8, 1, 14); // The table: coverage at 8, one sequence at 14
-            Write(1, 1, glyph); // The coverage
-            Write(2, glyph, glyph); // The sequence
-            Write(0);
-        }
-        return [.. data];
-
-        void Write(params ReadOnlySpan<ushort> values)
-        {
-            Span<byte> bytes = stackalloc byte[2];
-            foreach (var value in values)
-            {
-                BinaryPrimitives.WriteUInt16BigEndian(bytes, value);
-                data.AddRange(bytes);
-            }
-        }
-    }
+        => FontBuilder.CreateLayout("ccmp", [.. Enumerable.Repeat(
+            FontBuilder.CreateLookup(2, 0, 1, 8, 1, 14, /* The coverage */ 1, 1, glyph, /* The glyphs that it becomes */ 2, glyph, glyph), count)]);
 
     private static string Escape(string text) =>
         string.Concat(text.Select(unit => unit is >= ' ' and <= '~' ? unit.ToString() : $"\\u{(int)unit:X4}"));

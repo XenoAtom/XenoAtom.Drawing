@@ -2,6 +2,8 @@
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing.Text.Tests</RootNamespace>
     <OutputType>Exe</OutputType>
+    <!-- Program.cs is for a test that starts this assembly again -->
+    <GenerateProgramFile>false</GenerateProgramFile>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
