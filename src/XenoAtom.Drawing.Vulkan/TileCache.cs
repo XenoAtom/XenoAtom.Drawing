@@ -62,6 +62,9 @@ internal struct CachedTiles
     /// <summary>Whether they are for a clip, and have a grid.</summary>
     public bool IsClip;
 
+    /// <summary>Whether the dash limit can change with the view. Until the tiles are made, this is true for every dashed stroke.</summary>
+    public bool IsViewOnly;
+
     /// <summary>The size of the grid in tiles, from <see cref="Origin"/> on. Outside, there is nothing.</summary>
     public Size32 GridSize;
 
@@ -516,6 +519,7 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             ref var tiles = ref this[index];
             tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
+            SetDashView(ref tiles, stroke, placement.Visible);
             tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
         }
         return index;
@@ -532,6 +536,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var index = AddEntry(placement.GetRegion(isKept: false));
         ref var tiles = ref this[index];
         tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
+        SetDashView(ref tiles, stroke, placement.Visible);
         tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
         return index;
     }
@@ -550,8 +555,20 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             ref var tiles = ref this[index];
             tiles.Job = _batch.Add(content, command, placement.Matrix, tiles.Region);
+            SetDashView(ref tiles, stroke, placement.Visible);
         }
         return index;
+    }
+
+    private void SetDashView(ref CachedTiles tiles, in Stroke? stroke, Rect32 visible)
+    {
+        if (stroke is { Dashes.IsEmpty: false })
+        {
+            // Another draw of the same path can come before the batch runs. Only promise the visible part until then.
+            _batch.SetDashView(tiles.Job, visible);
+            tiles.Region = visible;
+            tiles.IsViewOnly = true;
+        }
     }
 
     /// <summary>Makes all tiles that are not ready.</summary>
@@ -602,7 +619,8 @@ internal sealed partial class TileCache(TileBatch batch)
             if (exists)
             {
                 ref var tiles = ref this[index];
-                if (tiles.Region.Contains(placement.Visible))
+                // A move can bring too many dashes into view, or hide enough of them to draw the pattern again.
+                if (tiles.IsViewOnly ? tiles.Region == placement.Visible : tiles.Region.Contains(placement.Visible))
                 {
                     if (tiles.LastUse.Frame != _clock.Frame)
                     {
@@ -636,6 +654,11 @@ internal sealed partial class TileCache(TileBatch batch)
     private bool TryComplete(ref CachedTiles tiles, in TileBatchResult result, int maxNewEdges)
     {
         const int size = TileBuilder.TileSize;
+        if (tiles.IsViewOnly && _batch.TryGetMargin(tiles.Job, out var region))
+        {
+            tiles.Region = region;
+            tiles.IsViewOnly = false;
+        }
         tiles.Job = -1;
         tiles.FirstInstance = _instances.Count;
         tiles.FirstEdge = EdgeCount + _newEdges.Count;

@@ -115,6 +115,35 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void DashedPath_KeepsItsTilesOnASmallMove()
+    {
+        var path = new PathBuilder().MoveTo(new(0, 40)).LineTo(new(5000, 40)).Build();
+        var stroke = new Stroke(2) { Dashes = [5, 5] };
+        foreach (var x in new[] { -200, -206, -194, -200 })
+        {
+            Draw(path, Matrix3x2F64.CreateTranslation(x, 0), out _, stroke: stroke);
+            Assert.AreEqual(1, _cache.Count);
+        }
+    }
+
+    [TestMethod]
+    public void DashesAtTheLimit_ChangeOnAMoveInEitherDirection()
+    {
+        var builder = new PathBuilder().MoveTo(new(0, 8)).LineTo(new(1004, 8));
+        for (var i = 0; i < 400; i++)
+        {
+            builder.LineTo(new(1004, i % 2 == 0 ? 790 : 8));
+        }
+        var path = builder.LineTo(new(5000, 8)).Build();
+        var stroke = new Stroke(2) { Join = LineJoin.Bevel, Dashes = [1, 1] };
+        foreach (var x in new[] { 0, -8, 0, -8 })
+        {
+            Draw(path, Matrix3x2F64.CreateTranslation(x, 0), out _, stroke: stroke);
+            Assert.AreEqual(x == -8, _cache.HasTooManyDashes(), $"Move by {x}");
+        }
+    }
+
+    [TestMethod]
     public void PartOfALargePath_HasThePixelsOfTheWhole()
     {
         // What is visible first decides for which part there are tiles. It must not change their coverage.
