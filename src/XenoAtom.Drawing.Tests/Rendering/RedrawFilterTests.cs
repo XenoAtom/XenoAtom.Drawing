@@ -160,6 +160,7 @@ public sealed class RedrawFilterTests
         // What moves in the layer changes only itself, and another matrix changes all that it fills.
         CheckArea([new(100, 100, 120, 110), new(300, 100, 320, 110)], GetArea(Record(100, fill), Record(300, fill)));
         CheckArea([new(50, 60, 800, 500)], GetArea(Record(100, fill), Record(100, s_gray)));
+        CheckArea([new(50, 60, 800, 500)], GetArea(Record(100, fill), Record(100, new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.25f)))));
         Assert.IsTrue(GetArea(Record(100, fill, hasClip: false), Record(100, s_gray)).IsEverything);
 
         Picture Record(double left, ColorMatrix matrix, bool hasClip = true)

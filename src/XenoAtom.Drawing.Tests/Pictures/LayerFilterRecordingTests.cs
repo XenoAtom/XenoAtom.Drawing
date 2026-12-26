@@ -189,6 +189,12 @@ public sealed class LayerFilterRecordingTests
         var bounds = recorder.Finish().Bounds;
         Assert.IsTrue(bounds.IsFinite && bounds.Left < -1e12 && bounds.Top < -1e12 && bounds.Right > 1e12 && bounds.Bottom > 1e12, $"{bounds}");
 
+        // An opacity of 0 hides also what the matrix fills.
+        using (recorder.Layer(new LayerOptions { ColorMatrix = fill, Opacity = 0 }))
+        {
+        }
+        Assert.IsTrue(recorder.Finish().IsEmpty);
+
         // A backdrop has an area of its own, also over nothing.
         recorder.DrawBackdrop(s_rect, new Backdrop { ColorMatrix = fill });
         Assert.AreEqual(s_rect, recorder.Finish().Bounds);
