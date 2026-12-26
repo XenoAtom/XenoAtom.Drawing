@@ -1,6 +1,6 @@
 ---
 title: "Drawing 12: pictures that become pixels of their own"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: The part of the renderer that patterns, animated content, exact filters and perspective all need - content drawn into pixels with a size, a scale and a matrix of its own, read by one or several others, and kept while it does not change.
 ---
