@@ -220,6 +220,52 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ASlantedShadow_EndsAtItsBounds(PainterKind kind)
+    {
+        // A pixel is 50 units wide in the space of the shadow. The blur of a pixel is made there, so it would reach far beyond the bounds, which begin at 38,
+        // and only a layer, a clip or a picture around the shadow would cut it. A layer that shows its shape directly must be the same as one with a page,
+        // which it gets by a second shape that nobody sees.
+        using var painter = new TestPainter(kind, 96, 64);
+        var everything = new RectF64(-1000, -1000, 1000, 1000);
+        var below = Color.FromLinear(0.2f, 0.7f, 0.4f, 0.8f);
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            foreach (var clipRect in new[] { everything, new RectF64(0, 0, 36, 64) })
+            {
+                var (alone, withPage) = (Draw(isAlone: true), Draw(isAlone: false));
+                var isChanged = false;
+                for (var i = 0; i < alone.Length; i++)
+                {
+                    var (x, y) = (i % 96, i / 96);
+                    var message = $"{mode}, clip {clipRect}, pixel {x}, {y}";
+                    Assert.IsLessThanOrEqualTo(0.004f, Vector4.Distance(withPage[i], alone[i]), message);
+                    if (mode == BlendMode.SourceOver)
+                    {
+                        var isInside = x >= 38 && y is >= 30 and < 33 && clipRect == everything;
+                        Assert.IsTrue(isInside || Vector4.Distance(new(0.16f, 0.56f, 0.32f, 0.8f), alone[i]) < 0.001f, $"{message}: {alone[i]}");
+                        isChanged |= alone[i].W > 0.82f;
+                    }
+                }
+                Assert.AreEqual(mode == BlendMode.SourceOver && clipRect == everything, isChanged);
+
+                Vector4[] Draw(bool isAlone) => painter.Draw(recorder =>
+                {
+                    recorder.FillRect(everything, below);
+                    using var clip = recorder.Clip(clipRect);
+                    using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+                    recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Orange, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 40, 30.4));
+                    if (!isAlone)
+                    {
+                        recorder.FillRect(everything, Colors.Black.WithAlpha(1e-6f));
+                    }
+                });
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
     public void AClip_CutsTheShadow(PainterKind kind)

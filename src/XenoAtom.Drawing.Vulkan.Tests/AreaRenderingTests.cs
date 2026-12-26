@@ -330,7 +330,7 @@ public sealed class AreaRenderingTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void SkewedShadow_IncludesTheWidthOfAPixel(bool nested)
+    public void SkewedShadow_IsTheSameInAnArea(bool nested)
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
         using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
@@ -344,7 +344,7 @@ public sealed class AreaRenderingTests
         }
 
         RenderOptions options = new() { Background = Colors.White };
-        PixelArea area = new Rect32(80, 50, 96, 51);
+        PixelArea area = new Rect32(92, 50, 108, 51);
         var expected = DrawTwice(target, renderer, recorder, options);
         var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
         Check(expected, new uint[expected.Length], actual, area, "The blur in a pixel of a skewed shadow");
@@ -395,7 +395,7 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
-    public void SkewedShadow_LayerBoundsCanChangeItsReach()
+    public void SkewedShadow_IsTheSameInAWiderLayer()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
         using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
@@ -408,7 +408,7 @@ public sealed class AreaRenderingTests
         var after = Draw(true);
         var area = history.GetArea(new(Width, Height), 1);
         Check(after, before, after, area, $"The layer extends to the left, area {area}");
-        PixelArea part = new Rect32(80, 50, 96, 51);
+        PixelArea part = new Rect32(92, 50, 108, 51);
         var actual = DrawTwice(target, renderer, recorder, options with { Area = part });
         Check(after, new uint[after.Length], actual, part, "In the layer");
 
@@ -430,7 +430,7 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
-    public void SkewedShadow_BlendedDirectlyReachesBeyondTheLayer()
+    public void SkewedShadow_BlendedDirectlyIsTheSameInAnArea()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
         using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
@@ -440,7 +440,7 @@ public sealed class AreaRenderingTests
             recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
         }
         RenderOptions options = new() { Background = Colors.White };
-        PixelArea area = new Rect32(80, 50, 96, 51);
+        PixelArea area = new Rect32(92, 50, 108, 51);
         var expected = DrawTwice(target, renderer, recorder, options);
         var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
         Check(expected, new uint[expected.Length], actual, area, "A shadow mixed with a mode without its own page");
