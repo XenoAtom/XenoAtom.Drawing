@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
@@ -27,6 +28,7 @@ public sealed class PictureImageRenderingTests
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var rented = RendererPool.Rent(out var renderer);
+        var images = new List<ImageSource>(); // If the GC took them, their texture could go, and then what is left on it is drawn again
         for (var seed = 0; seed < 24; seed++)
         {
             var random = new Random(seed);
@@ -36,10 +38,11 @@ public sealed class PictureImageRenderingTests
             var options = RedrawRenderingTests.GetOptions(seed);
             var bitmap = DrawBitmap(renderer, picture, area, size, options);
             var (image, other) = (new PictureImage(picture, area, size), new PictureImage(CreateEllipse(Colors.Red), new(0, 0, 10, 10), new(20, 20)));
+            images.AddRange([bitmap, image, other]);
             var actual = Draw(CreateFrame(image, other));
             Assert.AreEqual(seed % 4 == 0 || (picture.Content.Effects & PictureEffects.Blends) != 0 ? 2 : 1, renderer.PictureDraws, $"Scene {seed}");
             AssertSame(Draw(CreateFrame(bitmap, other)), actual, $"Scene {seed}, {size}");
-            Assert.AreEqual(0, renderer.PictureDraws);
+            Assert.AreEqual(0, renderer.PictureDraws, $"Scene {seed}");
 
             Vector4[] Draw(Picture frame) => target.Draw(commands =>
             {
@@ -47,6 +50,7 @@ public sealed class PictureImageRenderingTests
                 Assert.IsTrue(result.IsComplete, $"Scene {seed}, {size}: {result}");
             });
         }
+        GC.KeepAlive(images);
 
         static Picture CreateFrame(ImageSource image, ImageSource other) => Record(recorder =>
         {
@@ -400,6 +404,44 @@ public sealed class PictureImageRenderingTests
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
             Assert.AreEqual(draws, renderer.PictureDraws);
             return pixels;
+        }
+    }
+
+    [TestMethod]
+    public void AnImageWhoseTextureIsMostlyEmpty_IsDrawnOnceMore()
+    {
+        // Small images share a texture. Every 120 frames, the renderer looks for images that nobody has any more. When they had most of a texture, it goes, and
+        // the ones that are left get a place in another one.
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var image = new PictureImage(CreateEllipse(Colors.Red), new(0, 0, 10, 10), new(20, 20));
+        var picture = Record(recorder => recorder.DrawImage(image, s_all));
+        DrawWithLostImages();
+        var expected = Draw();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        var draws = 0;
+        for (var i = 0; i < 240; i++)
+        {
+            AssertSame(expected, Draw(), $"Frame {i}");
+            draws += renderer.PictureDraws;
+        }
+        Assert.AreEqual(1, draws);
+
+        Vector4[] Draw() => target.Draw(commands => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, default).IsComplete));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void DrawWithLostImages()
+        {
+            var recorder = new PictureRecorder();
+            recorder.Draw(picture);
+            for (var i = 0; i < 50; i++)
+            {
+                recorder.DrawImage(new PictureImage(CreateEllipse(Colors.Teal), new(0, 0, 10, 10), new(64, 64)), new(0, 0, 10, 10));
+            }
+            target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(1, renderer.PictureDraws);
         }
     }
 
