@@ -23,7 +23,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [ ] The sampler for images, also at their edges. The seamless layers call the paint once for each shape near a pixel, so they are measured too.
   - [ ] When the CPU renderer has taken the pieces: remove the old way. Until then, a switch in the paint table chooses pieces for the GPU and stops for the CPU. Then the switch, the stops of the gradients and the code that reads them go away. The list of the stops stays, because shadows and filters have their numbers there.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
-- [ ] **Many small paths.** `Icons` draws 5,000 small paths that can all be seen. An unchanged frame takes 10 to 16 % longer than before the clips with a profile, and 11 to 12 % without one, with only 3 % more instructions (plan 7). But one program with the same code took 229 µs in one process and 271 µs in the next. So one run says little: compare at least ten processes for each build, and look first at what differs between two processes, such as where the buffers lie in memory. When plan 8 no longer changes the loop, find where the cycles go, on ARM64 and x64. Fix it if the cause is in the source. Since the tolerance is 0.1 pixels, a frame where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
+- [x] **Many small paths.** `Icons` takes 6 to 8 % more cycles than before the clips with a profile of the JIT, and 21 to 22 % more without one. The loop waits more for values, in many places at once, so there is no single line to repair. [Where the cycles go](#many-small-paths).
 - [ ] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. A renderer for Vulkan gives memory back after a huge frame, and `Trim` frees what a hidden window does not need. Still open: the same for `BitmapRenderer`.
 - [ ] **Long run.** `LongRunTests` draws windows that always change, with everything that a picture can have, for 20 seconds, or as many as the variable `XENOATOM_DRAWING_LONG_RUN` says. It checks that no memory grows, that there is no validation message, that frames without a snapshot allocate nothing in any thread, and that all objects are freed. In two minutes on an Apple M4 Pro, the memory of the process, with the validation layer, stayed between 653 and 662 MB after the first ten seconds. It can also change by 64 MB at once, because the device reserves its memory in blocks of this size. The test does not count these blocks as growth of the process. A lost device gives one error, and a new renderer draws the same ([how](../../doc/vulkan.md#when-the-device-is-lost)). Still open: ten minutes, and `BitmapRenderer`.
 - [x] **Samples.** `samples/HelloDrawing` is the quick start in one file. `samples/Gallery` shows each feature on a page of its own and draws PNG files without a window. The CI publishes it with NativeAOT on Linux and draws all pages. It has a window on Windows only, because the library for it, `NWindows` 0.1.0, supports no other system. Its frame loop only draws what has changed. On Linux, the CI runs the same loop with a surface that nothing shows, and checks that its frames allocate nothing, once a page has drawn its largest one. Nobody has tried the window itself yet.
@@ -241,6 +241,25 @@ The second step: the shaders draw the pieces, and each large area has the pipeli
 - A program that makes its gradients again in each frame mostly uses the same colors again. So a new gradient first looks for its stops in a small cache of the renderer. For 1,000 new gradients of two stops, the pieces then add 0.015 ms to a frame. With other colors in every frame, they add 0.138 ms in linear light, and 1.83 ms with the numbers of sRGB. This slow case needs three things at once: a target with the numbers of sRGB, a gradient that mixes in Oklab or linear light, and new colors in every frame.
 - A part of a frame chooses the same pipeline as the whole frame, also when the part cuts an area below the limit. Two shaders can round differently on another GPU.
 - NVIDIA and AMD are measured by the user, with the pushed color and a uniform buffer as two rows of the study.
+
+## Many small paths
+
+`Icons` draws 5,000 small paths that can all be seen. The cycles of a frame in which nothing changed, against the version before the clips by a path (`36687b0`), on an Apple M4 Pro. Each number is the mean over the four places that the stack can have in a cache line, of 3 or 4 processes. Today was measured in two runs:
+
+| `Icons` | With a profile | Without a profile |
+| :--- | ---: | ---: |
+| Before the loop skipped what cannot be seen (`5b30ffb`) | +0.9 % | +0.9 % |
+| After it (`a83041c`) | +19.4 % | +15.6 % |
+| Today (`d844ada`) | +6.1 %, +8.0 % | +20.6 %, +21.7 % |
+| Today, the slowest place of the stack against the fastest, in one process | 24 to 27 % | 1 to 2 % |
+
+- **Skipping stays.** Each path is first asked whether it can be seen. A map that is mostly outside of the window needs 13 to 17 % fewer instructions with it. In `Icons`, it saves nothing. The same commit (`facd60f`) also arranged the loop anew, so its share cannot be told apart.
+- **The place of the stack decides more than most changes.** A folder with a longer name is enough to move it. So `Icons` at one place says nothing about a build. The means over the four places differ by at most 2.3 % between processes of the same build. `FrameBenchmarks` draws its frames at all four places.
+- **The time is spent waiting.** The counters of the processor compare the loop just before the first step (`1a962e2`) with today's, which had the smaller `Stroke` of the trial below, without a profile and with one process for each: of 121,000 more cycles, 119,000 are waits for values inside of the core. Wrong branches cost the same as before. The lookup in the tile cache takes 49,000 more, adding the draw 31,000, and the rest is spread over the other methods.
+- **A smaller `Stroke` was tried and left out.** With 40 instead of 48 bytes, the frame takes 5 % fewer cycles without a profile, but 9 % more with one. Writing each draw directly into its place in the list, on top of that, gained nothing.
+- **x64 is not measured.**
+
+Since the tolerance is 0.1 pixels, a frame of `Icons` where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
 
 ## Not in this plan
 

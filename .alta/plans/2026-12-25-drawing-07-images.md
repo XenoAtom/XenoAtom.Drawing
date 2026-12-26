@@ -253,7 +253,7 @@ Without a profile, as with NativeAOT, no scene is slower, and most are faster. W
 
 **Icons.** A frame needs 12 % more instructions than before the images with a profile, and 1.4 % more without. Before the images, the JIT put all the code for paths into the loop when it had a profile. Now each visible path costs a call, the check against the window, the questions about clips and the clipping of its color. This code stays out of the loop, because that keeps plain shapes fast.
 
-The instructions do not explain the time. Moving the bounds only once saved 9 % of them with a profile, but the scene did not get faster. `FrameBenchmarks.Build` takes 10 to 16 % longer than before the clips with a profile, for 3 % more instructions, and 11 to 12 % longer without, for 6.6 % more. The cause is not known. One program also took 229 µs in one process and 271 in another, so one run says little. Plan 10 looks at the cycles when the loop is final.
+The instructions do not explain the time. Moving the bounds only once saved 9 % of them with a profile, but the scene did not get faster. `FrameBenchmarks.Build` takes 10 to 16 % longer than before the clips with a profile, for 3 % more instructions, and 11 to 12 % longer without, for 6.6 % more. One program also took 229 µs in one process and 271 in another, because the stack was at another place. [Plan 10](2026-12-25-drawing-10-ready.md#many-small-paths) says where the cycles go.
 
 ## Not in this plan
 
