@@ -1,7 +1,7 @@
 # Effects: shadows, blur and colors
 
 - **A rectangle has a [shadow by a formula](#shadows-of-rectangles)**, which is fast.
-- **A [layer](layers.md) has options that change its finished picture**: first its [`Blur`](#blur), then its [`ColorMatrix`](#other-colors), and then its [`Color`](#shadows-of-any-shape).
+- **A [layer](layers.md) has options that change its finished picture**: first its [`Blur`](#blur), then its [`ColorMatrix`](#other-colors), and then its [`TintColor`](#shadows-of-any-shape).
 - **A [backdrop](#frosted-glass) changes what is below it**, as frosted glass does.
 
 ![A card with a shadow, a blurred heart, frosted glass over two circles and a line, a star with a shadow, and two icons beside the same ones with weak colors](img/effects.png)
@@ -66,10 +66,10 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 
 ## Shadows of any shape
 
-With `Color`, all pixels of the finished layer have one color, and only their alpha stays. With a blur, this is the shadow of a text, a path or a picture with a transparent ground:
+With `TintColor`, all pixels of the finished layer have one color, and only their alpha stays. With a blur, this is the shadow of a text, a path or a picture with a transparent ground:
 
 ```csharp
-using (recorder.Layer(new LayerOptions { Blur = 6, Color = Colors.Black.WithAlpha(0.5) }))
+using (recorder.Layer(new LayerOptions { Blur = 6, TintColor = Colors.Black.WithAlpha(0.5) }))
 {
     recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, 3));
 }
@@ -93,4 +93,4 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 - **The last row, `AlphaFactor`, multiplies the alpha**, and does not replace it as in CSS, SVG and Skia. So a pixel without a color stays empty, and the layer has no ground of its own around its content.
 - **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix for the functions of CSS is made for the numbers of sRGB, and one from a filter of SVG for linear light, unless the file says otherwise. On a target without floats, the result is limited to 0 to 1.
 
-**What draws nothing:** a layer with a blur or a matrix that has a number which is infinite or `NaN`, and one whose `Color` is transparent. A blur of more than about a million pixels leaves nothing that can be seen.
+**What draws nothing:** a layer with a blur or a matrix that has a number which is infinite or `NaN`, and one whose `TintColor` is transparent. A blur of more than about a million pixels leaves nothing that can be seen.

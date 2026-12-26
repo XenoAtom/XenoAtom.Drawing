@@ -70,5 +70,5 @@ public readonly struct LayerOptions
     /// the color. The default is <c>null</c>: they keep their colors.
     /// </summary>
     /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
-    public Color? Color { get; init; }
+    public Color? TintColor { get; init; }
 }

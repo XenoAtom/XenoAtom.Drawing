@@ -42,7 +42,7 @@ internal sealed partial class SvgPainter
 
     private static Picture DrawShadow(Picture picture, SizeF64 offset, double deviation, Color color) => Record(own =>
     {
-        using (own.Layer(new LayerOptions { Blur = 2 * deviation, Color = color }))
+        using (own.Layer(new LayerOptions { Blur = 2 * deviation, TintColor = color }))
         {
             own.Draw(picture, Matrix3x2F64.CreateTranslation(offset));
         }
@@ -176,7 +176,7 @@ internal sealed partial class SvgPainter
             (Picture Picture, RectF64 Region) GetInput(XElement element) => (string?)element.Attribute("in") switch
             {
                 "SourceGraphic" => graphic,
-                "SourceAlpha" => (Record(graphic.Picture, new LayerOptions { Color = Colors.Black }), region),
+                "SourceAlpha" => (Record(graphic.Picture, new LayerOptions { TintColor = Colors.Black }), region),
                 "BackgroundImage" or "BackgroundAlpha" or "FillPaint" or "StrokePaint" => throw new SvgNotSupportedException("a filter of the background or a paint"),
                 { } id when results.TryGetValue(id, out var result) => result,
                 _ => last,

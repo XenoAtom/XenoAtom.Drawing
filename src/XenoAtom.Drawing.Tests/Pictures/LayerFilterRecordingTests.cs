@@ -16,7 +16,7 @@ public sealed class LayerFilterRecordingTests
     [TestMethod]
     public void Options_ChangeNothingByDefault()
     {
-        Assert.AreEqual((0, null, null), (default(LayerOptions).Blur, default(LayerOptions).ColorMatrix, default(LayerOptions).Color));
+        Assert.AreEqual((0, null, null), (default(LayerOptions).Blur, default(LayerOptions).ColorMatrix, default(LayerOptions).TintColor));
         foreach (var options in (LayerOptions[])[new() { Blur = 0 }, new() { Blur = -5 }, new() { ColorMatrix = ColorMatrix.Identity }])
         {
             Assert.AreEqual("Rect", GetKinds(Record(options)));
@@ -88,7 +88,7 @@ public sealed class LayerFilterRecordingTests
         wrong = new(wrong.Red, wrong.Green with { W = float.NaN }, wrong.Blue, wrong.AlphaFactor);
         foreach (var options in (LayerOptions[])[
             new() { Blur = double.NaN }, new() { Blur = double.PositiveInfinity }, new() { Blur = double.MaxValue }, new() { Blur = double.NegativeInfinity }, new() { ColorMatrix = wrong },
-            new() { ColorMatrix = ColorMatrix.CreateBrightness(float.PositiveInfinity) }, new() { Color = Colors.Transparent }, new() { Color = Color.FromLinear(float.NaN, 0, 0) }])
+            new() { ColorMatrix = ColorMatrix.CreateBrightness(float.PositiveInfinity) }, new() { TintColor = Colors.Transparent }, new() { TintColor = Color.FromLinear(float.NaN, 0, 0) }])
         {
             var picture = Record(options);
             Assert.AreEqual("", GetKinds(picture));
@@ -106,7 +106,7 @@ public sealed class LayerFilterRecordingTests
         var recorder = new PictureRecorder();
         for (var i = 0; i < 3; i++)
         {
-            using var layer = recorder.Layer(new LayerOptions { ColorMatrix = i == 1 ? matrix : ColorMatrix.LuminanceToAlpha, Color = i == 2 ? Colors.Teal : null });
+            using var layer = recorder.Layer(new LayerOptions { ColorMatrix = i == 1 ? matrix : ColorMatrix.LuminanceToAlpha, TintColor = i == 2 ? Colors.Teal : null });
             recorder.FillRect(s_rect, Colors.Red);
         }
         var content = recorder.Finish().Content;
@@ -157,7 +157,7 @@ public sealed class LayerFilterRecordingTests
                 recorder.Clear();
                 for (var j = 0; j < 20; j++)
                 {
-                    using var layer = recorder.Layer(new LayerOptions { Blur = 5, ColorMatrix = ColorMatrix.LuminanceToAlpha, Color = Colors.Red });
+                    using var layer = recorder.Layer(new LayerOptions { Blur = 5, ColorMatrix = ColorMatrix.LuminanceToAlpha, TintColor = Colors.Red });
                     recorder.FillRect(s_rect, Colors.Red);
                     Assert.IsFalse(recorder.Content.Commands.IsEmpty);
                 }

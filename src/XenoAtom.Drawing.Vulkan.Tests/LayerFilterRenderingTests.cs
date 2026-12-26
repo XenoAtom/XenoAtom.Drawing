@@ -97,7 +97,7 @@ public sealed class LayerFilterRenderingTests
             var expected = Draw(target, renderer, recorder => recorder.DrawShadow(rect, new Shadow { Color = color, Blur = blur }));
             var actual = Draw(target, renderer, recorder =>
             {
-                using var layer = recorder.Layer(new LayerOptions { Blur = blur, Color = color });
+                using var layer = recorder.Layer(new LayerOptions { Blur = blur, TintColor = color });
                 recorder.FillRoundedRect(rect, Colors.White);
             });
             Compare(expected, actual, 0.007, $"Blur {blur}");
@@ -203,7 +203,7 @@ public sealed class LayerFilterRenderingTests
             });
             var actual = DrawPixels(recorder =>
             {
-                using var layer = recorder.Layer(new LayerOptions { ColorMatrix = matrix, Color = color, Opacity = opacity });
+                using var layer = recorder.Layer(new LayerOptions { ColorMatrix = matrix, TintColor = color, Opacity = opacity });
                 recorder.Draw(content);
             });
             var values = color is { } value ? (Vector4D)(isEncoded ? ToEncoded(value) : value.ToPremultiplied()) : default;
@@ -324,7 +324,7 @@ public sealed class LayerFilterRenderingTests
         foreach (var mode in Enum.GetValues<BlendMode>())
         {
             var (below, content) = (CreateContent(random), CreateContent(random));
-            var filter = new LayerOptions { Blur = random.NextInt(3) * (kind == PainterKind.Cpu ? 0 : 7) /* TODO: blur */, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), Color = (int)mode % 3 == 0 ? Colors.Orange : null };
+            var filter = new LayerOptions { Blur = random.NextInt(3) * (kind == PainterKind.Cpu ? 0 : 7) /* TODO: blur */, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), TintColor = (int)mode % 3 == 0 ? Colors.Orange : null };
 
             // One layer for both, or one for each. A step of a 16-bit float is more after the way back from sRGB.
             var error = space == BlendSpace.Linear ? 0.004 : 0.009;
@@ -340,7 +340,7 @@ public sealed class LayerFilterRenderingTests
                 var recorder = new PictureRecorder();
                 recorder.Draw(below);
                 using (recorder.Clip(new RoundedRectF64(new(15, 10, 130, 100), 20)))
-                using (recorder.Layer(hasTwoLayers ? new LayerOptions { BlendMode = mode, Opacity = 0.8f } : new LayerOptions { BlendMode = mode, Opacity = 0.8f, Blur = filter.Blur, ColorMatrix = filter.ColorMatrix, Color = filter.Color }))
+                using (recorder.Layer(hasTwoLayers ? new LayerOptions { BlendMode = mode, Opacity = 0.8f } : new LayerOptions { BlendMode = mode, Opacity = 0.8f, Blur = filter.Blur, ColorMatrix = filter.ColorMatrix, TintColor = filter.TintColor }))
                 {
                     using var layer = hasTwoLayers ? recorder.Layer(filter) : default;
                     recorder.Draw(content);
@@ -486,7 +486,7 @@ public sealed class LayerFilterRenderingTests
         for (var i = 0; i < 300; i++)
         {
             var recorder = new PictureRecorder();
-            using (recorder.Layer(new LayerOptions { Blur = random.NextAny(), ColorMatrix = i % 2 == 0 ? new(CreateRow(), CreateRow(), CreateRow(), CreateRow()) : null, Color = i % 3 == 0 ? Color.FromLinear(CreateNumber(), CreateNumber(), CreateNumber(), CreateNumber()) : null, Opacity = CreateNumber(), BlendMode = (BlendMode)random.NextInt(30) }))
+            using (recorder.Layer(new LayerOptions { Blur = random.NextAny(), ColorMatrix = i % 2 == 0 ? new(CreateRow(), CreateRow(), CreateRow(), CreateRow()) : null, TintColor = i % 3 == 0 ? Color.FromLinear(CreateNumber(), CreateNumber(), CreateNumber(), CreateNumber()) : null, Opacity = CreateNumber(), BlendMode = (BlendMode)random.NextInt(30) }))
             {
                 recorder.FillRect(new(random.NextFinite(), random.NextFinite(), 50, 60), Color.FromLinear(CreateNumber(), CreateNumber(), CreateNumber()));
                 recorder.FillEllipse(new(20, 10, random.NextFinite(), 90), Colors.Red.WithAlpha(0.5f));

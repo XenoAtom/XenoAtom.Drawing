@@ -292,7 +292,7 @@ public sealed class LayerDrawingTests
             BlendMode = (BlendMode)random.NextInt(s_modes.Length + 1),
             Opacity = NextFloat(),
             ColorMatrix = random.NextInt(3) == 0 ? CreateMatrix() : null,
-            Color = random.NextInt(3) == 0 ? CreateColor() : null,
+            TintColor = random.NextInt(3) == 0 ? CreateColor() : null,
             IsSeamless = random.NextInt(3) == 0,
         };
     }
@@ -379,7 +379,7 @@ public sealed class LayerDrawingTests
                             BlendMode = random.NextInt(3) > 0 ? BlendMode.SourceOver : s_modes[random.NextInt(s_modes.Length)],
                             Opacity = random.NextInt(2) == 0 ? 1 : (float)random.Next(0.2, 1),
                             ColorMatrix = random.NextInt(6) == 0 ? ColorMatrix.CreateSaturation((float)random.Next(0, 2)) : null,
-                            Color = random.NextInt(12) == 0 ? color : null,
+                            TintColor = random.NextInt(12) == 0 ? color : null,
                             IsSeamless = random.NextInt(4) == 0,
                         };
                         using (recorder.Layer(options))

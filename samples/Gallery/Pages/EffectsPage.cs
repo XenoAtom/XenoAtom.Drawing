@@ -61,7 +61,7 @@ internal sealed class EffectsPage : Page
 
         // The layer has only one color, and is drawn below the text
         var place = new PointF64(160 - _word.Width / 2, 404 - _word.Height / 2);
-        using (recorder.Layer(new LayerOptions { Blur = 8, Color = Colors.Black.WithAlpha(0.6) }))
+        using (recorder.Layer(new LayerOptions { Blur = 8, TintColor = Colors.Black.WithAlpha(0.6) }))
         {
             _word.Draw(recorder, new PointF64(place.X + 2, place.Y + 5));
         }
@@ -69,7 +69,7 @@ internal sealed class EffectsPage : Page
 
         // A heart of 24 × 24 units, three times as large. The matrix is not around the layer, so it does not change the blur
         var heart = Matrix3x2F64.CreateScale(3) * Matrix3x2F64.CreateTranslation(364, 368);
-        using (recorder.Layer(new LayerOptions { Blur = 24, Color = Colors.DeepPink }))
+        using (recorder.Layer(new LayerOptions { Blur = 24, TintColor = Colors.DeepPink }))
         {
             recorder.Fill(_heart, Colors.Black, heart);
         }

@@ -19,9 +19,9 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.NineSliceCenter` |
 | `SkSamplingOptions` | `ImageFilter`, see [Images](images.md#filters) |
 | `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix` |
-| `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.Color` |
+| `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.TintColor` |
 | `SkImageFilters::Blur`, `SkMaskFilter::MakeBlur` | `LayerOptions.Blur`, see [Effects](effects.md) |
-| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `Color` for all else |
+| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `TintColor` for all else |
 | `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |
 | `SkPathMeasure`, `SkTrimPathEffect` | `PathMeasure`, with `GetPart` for a part of a path |
 | `SkDashPathEffect` | `Stroke.Dashes` |

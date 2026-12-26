@@ -80,11 +80,11 @@ public sealed partial class PictureRecorder
     private bool TryAddFilter(in LayerOptions options, out PictureLayerFilter filter)
     {
         filter = default;
-        if (!double.IsFinite(options.Blur) || options.ColorMatrix is { IsFinite: false } || options.Color is { IsFinite: false } or { A: < Paint.MinAlpha })
+        if (!double.IsFinite(options.Blur) || options.ColorMatrix is { IsFinite: false } || options.TintColor is { IsFinite: false } or { A: < Paint.MinAlpha })
         {
             return false;
         }
-        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), options.Color);
+        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), options.TintColor);
         return true;
     }
 
