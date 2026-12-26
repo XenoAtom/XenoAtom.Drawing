@@ -73,6 +73,64 @@ public sealed class ShaderStructureTests
         }
     }
 
+    [TestMethod]
+    [DataRow(16u, 128u)] // What each device has at least
+    [DataRow(1u << 20, 200u)]
+    [DataRow(96u, 1u << 20)]
+    public void ImageArray_LeavesRoomForAllOtherResources(uint maxTextures, uint maxResources)
+    {
+        var images = ImageArray.GetFreeTextures(VulkanRenderer.ResourcesWithImages, maxTextures, maxResources);
+        var shaders = typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.Name.EndsWith("WithImages_frag", StringComparison.Ordinal)).ToArray();
+        Assert.IsGreaterThan(5, shaders.Length);
+        var hasUsedAll = false;
+        foreach (var shader in shaders)
+        {
+            var (textures, buffers) = CountOtherResources(shader.GetMethod!.CreateDelegate<GetCode>()());
+            Assert.IsLessThanOrEqualTo(maxTextures, images + textures, shader.Name);
+            var resources = images + textures + buffers + 1; // With the target of its color
+            Assert.IsLessThanOrEqualTo(maxResources, resources, shader.Name);
+            hasUsedAll |= images + textures == maxTextures || resources == maxResources;
+        }
+        Assert.IsTrue(hasUsedAll, "A device allows more images.");
+    }
+
+    private delegate ReadOnlySpan<byte> GetCode();
+
+    // The textures and the buffers of a shader, without the set of the images. Two buffers can share a binding.
+    private static (uint Textures, uint Buffers) CountOtherResources(ReadOnlySpan<byte> code)
+    {
+        const int OpTypeImage = 25, OpTypePointer = 32, OpVariable = 59, OpDecorate = 71;
+        const int DecorationBinding = 33, DecorationDescriptorSet = 34;
+        const int SetOfImages = 1;
+        var (images, pointers, variables) = (new HashSet<int>(), new Dictionary<int, int>(), new Dictionary<int, int>());
+        var (sets, bindings) = (new Dictionary<int, int>(), new Dictionary<int, int>());
+        var words = MemoryMarshal.Cast<byte, int>(code);
+        for (var i = 5; i < words.Length; i += words[i] >> 16)
+        {
+            var arguments = words.Slice(i + 1, (words[i] >> 16) - 1);
+            switch (words[i] & 0xFFFF)
+            {
+                case OpTypeImage:
+                    images.Add(arguments[0]);
+                    break;
+                case OpTypePointer:
+                    pointers[arguments[0]] = arguments[2];
+                    break;
+                case OpVariable:
+                    variables[arguments[1]] = arguments[0];
+                    break;
+                case OpDecorate when arguments[1] == DecorationDescriptorSet:
+                    sets[arguments[0]] = arguments[2];
+                    break;
+                case OpDecorate when arguments[1] == DecorationBinding:
+                    bindings[arguments[0]] = arguments[2];
+                    break;
+            }
+        }
+        var others = sets.Where(static set => set.Value != SetOfImages).DistinctBy(set => (set.Value, bindings[set.Key])).ToLookup(set => images.Contains(pointers[variables[set.Key]]));
+        return ((uint)others[true].Count(), (uint)others[false].Count());
+    }
+
     private static bool IsFilter((int Stride, int[] Offsets) buffer) => buffer.Offsets[3] == (int)Marshal.OffsetOf<GpuFilter>(nameof(GpuFilter.Flags));
 
     private static void Check<T>(IEnumerable<(int Stride, int[] Offsets)> buffers) where T : unmanaged => Check<T>(buffers.Single());
