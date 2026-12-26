@@ -326,7 +326,8 @@ internal sealed partial class TileCache(TileBatch batch)
         IsAtlasFull |= AtlasCapacity == 0 || _strikes.Count > MaxStrikes;
         (IsAtlasCounted, _wasAtlasFull) = (_wasAtlasFull && IsAtlasFull, IsAtlasFull);
         _hasUnusedLists = _listUse.EndFrame(
-            (long)Unsafe.SizeOf<CachedTiles>() * _entries.Count + (long)Unsafe.SizeOf<GpuInstance>() * _instances.Count + _cells.Count + (long)Unsafe.SizeOf<TileEdge>() * _lastNewEdges);
+            (long)Unsafe.SizeOf<CachedTiles>() * _entries.Count + (long)Unsafe.SizeOf<GpuInstance>() * _instances.Count + _cells.Count + (long)Unsafe.SizeOf<TileEdge>() * _lastNewEdges
+            + _batch.TakeListSize());
         if (_frame % MaxAge != 0 || _hasUnusedLists)
         {
             return _hasUnusedLists;

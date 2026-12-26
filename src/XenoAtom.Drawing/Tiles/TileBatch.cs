@@ -52,6 +52,7 @@ internal sealed class TileBatch : SharedWork
     private long _costOfChunk;
     private long _maxEdges;
     private long _edgeCount;
+    private long _listSize;
 
     /// <summary>Creates a batch.</summary>
     /// <param name="maxEdgesPerTile">A tile with more edges gets the coverage of its pixels in place of them.</param>
@@ -218,14 +219,25 @@ internal sealed class TileBatch : SharedWork
     /// <summary>Forgets all shapes and their tiles.</summary>
     public void Clear()
     {
+        var size = (long)Unsafe.SizeOf<Job>() * _jobs.Count + (long)Unsafe.SizeOf<Shape>() * _shapes.Count;
         foreach (var worker in _workers)
         {
+            size += worker.Tiles.ListSize + worker.TakeListSize();
             worker.Tiles.Clear();
         }
+        _listSize = Math.Max(_listSize, size);
         _jobs.Clear();
         _shapes.Clear();
         _chunks.Clear();
         _cost = 0;
+    }
+
+    /// <summary>Gets about how many bytes the lists have needed since the last call, up to the last <see cref="Clear"/>.</summary>
+    public long TakeListSize()
+    {
+        var size = _listSize;
+        _listSize = 0;
+        return size;
     }
 
     /// <summary>What to do, and where the result is.</summary>
@@ -272,6 +284,9 @@ internal sealed class TileBatch : SharedWork
         private readonly PathBuilder _fittedPath = new();
 
         public readonly TileList Tiles = new();
+
+        /// <inheritdoc cref="TileBuilder.TakeListSize" />
+        public long TakeListSize() => _tiler.TakeListSize();
 
         // A later chunk may have used the last edges first. Now only the calling thread works.
         public void ApplyLimit()
