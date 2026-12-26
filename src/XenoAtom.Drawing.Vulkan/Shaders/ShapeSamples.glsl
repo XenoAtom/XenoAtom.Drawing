@@ -76,7 +76,7 @@ uint GetSamples(vec4 color, out float share)
     }
     else if (kind == KindAtlas)
     {
-        share = texelFetch(Atlas, ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner, 0).r;
+        share = ReadAtlas(ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner);
     }
     else if (kind == KindCoverage)
     {

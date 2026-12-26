@@ -46,7 +46,7 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 
 ### Many transparent layers
 
-On the GPU, a target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
+On the GPU, a target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white leave 255 or 254, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
 
 ## Text
 
@@ -91,7 +91,6 @@ The renderer does not know what is below a text, and assumes the opposite of its
 - **Two shapes that share an edge** have a thin line of the background between them. Draw one a little below the other, put both into one path, or into a [seamless layer](layers.md#shapes-that-share-an-edge).
 - A blur and a shadow differ from the real one by about one step of 255. Only a shadow of a rectangle whose corners are ellipses of clearly different sizes is less exact: by up to about 3 steps, and by up to about 9 in a long thin bar.
 - The place in an image is rounded to 1/256 of a pixel.
-- When a path is drawn for the first time, single pixels on its edges can differ by one step of 255 from the next frames.
 - **A new version can change pixels a little**, for example because an edge is more exact. So compare pictures in a test with a tolerance.
 
 ## When something is missing

@@ -185,26 +185,41 @@ public sealed class AreaRenderingTests
     [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
     public void Area_IsAsInACompleteFrame_WithNumbersOfAnyKind(PixelFormat format)
     {
-        // These have more digits than a color needs, so they show each number that is rounded in another way.
+        // These have more digits than a color needs, so they show each number that is rounded in another way. The complete frame is drawn twice, and has the
+        // coverage of its paths from the atlas. The part is the first frame of its renderer with this scene, and computes the coverage from the edges.
         using var target = new GpuTarget(Width, Height, format: format);
         using var rentedComplete = RendererPool.Rent(out var complete);
         using var rented = RendererPool.Rent(out var renderer);
         var (random, size, recorder) = (new Random(2), new Size32(Width, Height), new PictureRecorder());
         var ground = new RgbaFloat(0.125f, 0.25f, 0.5f, 0.75f);
+        var (count, tilesInAtlas, largest, text) = (0, 0, 0f, "");
         for (var seed = 0; seed < 12; seed++)
         {
             new RandomScene(seed, size, 12, RandomSceneParts.All).Record(recorder);
             var options = RedrawRenderingTests.GetOptions(seed);
+            Draw(complete, options);
             var expected = Draw(complete, options);
+            tilesInAtlas += complete.AtlasCount;
             var area = CreateArea(random);
             var actual = Draw(renderer, options with { Area = area });
             for (var i = 0; i < actual.Length; i++)
             {
                 var isInArea = RedrawRenderingTests.Contains(area, i % Width, i / Width);
-                Assert.AreEqual(isInArea ? expected[i] : ground.ToVector4(), actual[i], $"Scene {seed}, pixel {i % Width}, {i / Width}, in the area: {isInArea}, area {area}");
+                var pixel = isInArea ? expected[i] : ground.ToVector4();
+                if (pixel != actual[i])
+                {
+                    count++;
+                    var error = Vector4.Abs(pixel - actual[i]);
+                    if (Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)) is var most && !(most <= largest))
+                    {
+                        (largest, text) = (most, $"scene {seed}, pixel {i % Width}, {i / Width}, in the area: {isInArea}, area {area}: {actual[i]} and not {pixel}");
+                    }
+                }
             }
             recorder.Clear();
         }
+        Assert.IsGreaterThan(100, tilesInAtlas);
+        Assert.AreEqual(0, count, $"{count} pixels differ, by up to {largest}: {text}");
 
         Vector4[] Draw(VulkanRenderer renderer, RenderOptions options) => format == PixelFormat.R32_G32_B32_A32_Float
             ? target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground)
