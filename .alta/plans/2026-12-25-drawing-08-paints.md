@@ -1,6 +1,6 @@
 ---
 title: "Drawing 8: paints, clips, layers and effects"
-status: in-progress
+status: done
 created: 2026-12-25
 summary: Gradients, clips by any path without seams, layers with opacity and all CSS blend modes, masks, shadows, blur and color filters, scheduled over the whole frame.
 ---
@@ -236,7 +236,7 @@ The 16 shares stay in the registers, and each pixel of the page is written once.
 - [x] The blur against Graphite with 4 samples. The goal was at most 1.2 times its time on this Mac, with no loss of quality. **It takes 1.6 to 2.2 times as long**, its largest errors are 3 to 12 times smaller, and nothing that would save much time leaves the picture as it is. The numbers and the reasons are in [a part of their own](#the-blur-next-to-graphite).
 - [x] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
-- [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
+- [x] `doc/paints.md` and `doc/layers.md` with pictures, and the review. What it found is at [the end](#the-review).
 
 ## Results
 
@@ -699,6 +699,32 @@ These are the passes of `Blurred window`: 0.32 ms for the content, 0.15, 0.08 an
 | Pages of the exact size, 3074 × 2050 in place of 4096 × 2560 | 1.04 → 1.00 | 0.92 → 0.88 | [Lavapipe needs lengths of $2^i + 2^j$](#in-the-frame), and a window that changes its size would need new pages all the time |
 
 **So the blur stays as it is.** What saves much can be seen in the picture. The one gain that cannot be seen is the exact size of the pages: 4 % in these two scenes, 10 % for the blurred dashboard, and none in all rounds for `Glass cards`. That is too little for what it costs. All this was measured on an Apple M4 Pro, where Vulkan runs over Metal and Skia uses Metal itself. The run on Windows checks it.
+
+### The review
+
+A second model reviewed the code in a worktree of its own, and wrote a failing test for each fault that it found. I checked each one: all ten were right, and none was in the design.
+
+- **Partial redraws:** an empty `ClipOut` and a clip by an empty path have no shape, but the comparison of two frames read one. It threw, or compared the numbers of another shape.
+- **The recorder:** a layer that is not drawn left its data in the picture. Its images stayed alive, and its depth could make a later picture too deep to be drawn.
+- **Extreme numbers:** radial gradients, blurs and shadows used squares, which are 0 or infinite for very small or large numbers. They use `double.Hypot` now.
+- **Colors outside of sRGB:** in a target with floats, `Multiply` gave other numbers below 0 where the GPU blends with two sources than in the shader and on the CPU. `Multiply`, `Darken`, `Lighten` and `Difference` keep such numbers now on all ways, and one test compares all 28 modes. In targets from 0 to 1, the bytes of 640 random pictures stayed the same.
+- **The color of a layer:** an alpha above 1 made transparent pixels opaque. It counts as 1.
+- **The largest target:** a color matrix without a blur lost the last pixels to a border that it does not need.
+- **Clips:** a clip by a path counted all shapes around it, also those that cannot cut its pixels. So the 65th clip hid everything, even if it changed nothing.
+- **Seamless layers:** after a backdrop without room for its steps, the shapes had seams.
+- **Memory:** the page of a layer that is one pixel wide or high was created again in each frame.
+
+The second round read these fixes, and found two more faults:
+
+- **`Multiply`** divided both colors by their alphas, so a huge color that is nearly transparent became infinite. The alphas cancel out, so now it works without them, as the blending with two sources does.
+- **A layer without pixels** still kept the numbers of its color matrix in the picture.
+
+What I changed in its solutions:
+
+- **Colors outside of sRGB:** it only changed `Multiply`. The other three modes need the same.
+- **Shadows:** it added a second formula for extreme numbers. Now one formula is there for all.
+
+A frame is built with the same number of instructions as before the review, in all 11 scenes that were counted (within 1.1 %, and 0.1 % without the optimizations by a profile). To record a layer takes up to 3 ns more, 8 ns with an opacity of 1, and 11 ns if nobody sees it, because the recorder remembers what it had before the layer. Without layers, nothing changed.
 
 ## Not in this plan
 
