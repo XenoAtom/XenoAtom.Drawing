@@ -56,7 +56,24 @@ public sealed partial class PictureRecorder
     /// <param name="options">How it is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
     [OverloadResolutionPriority(1)] // So that new() { Opacity = 0.5 } means these options, and not a number.
-    public RecordingScope Layer(in LayerOptions options)
+    public RecordingScope Layer(in LayerOptions options) => Layer(options, Matrix3x2F64.Identity);
+
+    /// <summary>Starts a layer with a space of its own: what is drawn next becomes one picture, which a matrix then moves to its place.</summary>
+    /// <remarks>
+    /// <para>
+    /// This gives the same as <see cref="Draw(Picture, in Matrix3x2F64)"/> with a picture that has only this layer, but needs no picture. Shapes, clips and
+    /// the <see cref="LayerOptions.Blur"/> are in the space of the layer, so a matrix that stretches it stretches its blur too. Nothing is enlarged: the
+    /// shapes and the text in the layer are drawn with the pixels of the target. The clips around the layer are not in its space.
+    /// </para>
+    /// <para>
+    /// For content that only moves, record it at the same place each time and change this matrix. Then <see cref="RedrawHistory"/> finds the pixels of the
+    /// layer before and after, and does not have to compare what is in it.
+    /// </para>
+    /// </remarks>
+    /// <param name="options">How it is drawn.</param>
+    /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
+    /// <returns>What ends the layer when it is disposed.</returns>
+    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform)
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
         var data = GetDataCounts();
@@ -66,8 +83,12 @@ public sealed partial class PictureRecorder
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
-        var area = fillsEmpty ? GetClipBounds() : default; // Of the clips around the layer
-        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, Data = data });
+        var area = fillsEmpty && transform.TryInvert(out var toLayer) ? toLayer.TransformBounds(GetClipBounds()) : default; // Of the clips around the layer
+        _openLayers.Add(new()
+        {
+            Layer = _layer, Opacity = opacity, Style = style, Transform = transform, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip,
+            Bounds = _bounds, GlyphBounds = _glyphBounds, Data = data,
+        });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, options.IsCutOnce ? PictureEffects.IsCutOnce : PictureEffects.None);
         if (fillsEmpty)
@@ -181,11 +202,11 @@ public sealed partial class PictureRecorder
         var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }] && !PictureClip.CanHide(commands[0].Clip, clips);
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
-            && TryAddGlyphBounds(style.Filter.GetBounds(bounds), style.Filter.GetBounds(content));
+            && TryAddGlyphBounds(open.Transform.TransformBounds(style.Filter.GetBounds(bounds)), open.Transform.TransformBounds(style.Filter.GetBounds(content)));
         if (hasContent)
         {
             _effects |= style.OuterEffects;
-            if (open.Opacity >= 1 && style.ChangesNothing)
+            if (open.Opacity >= 1 && style.ChangesNothing && open.Transform.IsIdentity)
             {
                 RemoveLayer(open.Command, firstClip);
                 return;
@@ -203,11 +224,17 @@ public sealed partial class PictureRecorder
         _commands.UnsafeSetCount(open.Command);
         if (hasContent && isAlone)
         {
-            _commands.Add(commands[0].MultiplyOpacity(open.Opacity, _clip));
+            var command = commands[0].MultiplyOpacity(open.Opacity, _clip);
+            if (!open.Transform.IsIdentity)
+            {
+                var transform = command.Transform == 0 ? open.Transform : _transforms[command.Transform - 1] * open.Transform;
+                command = command.WithTransform(AddTransform(transform));
+            }
+            _commands.Add(command);
         }
-        else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), Matrix3x2F64.Identity))
+        else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), open.Transform))
         {
-            _commands.Add(new(_layers.Add(hasContent ? content : default, commands, clips, style), hasContent ? open.Opacity : 1, _clip));
+            _commands.Add(new(_layers.Add(hasContent ? content : default, commands, clips, style), hasContent ? open.Opacity : 1, hasContent ? AddTransform(open.Transform) : 0, _clip));
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
         }
@@ -258,7 +285,7 @@ public sealed partial class PictureRecorder
             return false;
         }
         ref readonly var layer = ref _openLayers.UnsafeGetRefAt(0);
-        return layer.Style.BlendMode.ReachesOut() && (layer.Clip == 0 || !_clips[layer.FirstClip + layer.Clip - 1].Bounds.IsEmpty);
+        return layer.Style.BlendMode.ReachesOut() && layer.Transform.IsFinite && (layer.Clip == 0 || !_clips[layer.FirstClip + layer.Clip - 1].Bounds.IsEmpty);
     }
 
     // What was recorded if all layers ended here. They stay open: they only end in a copy, and by the same code. So the pixels are the same as later.
@@ -292,7 +319,8 @@ public sealed partial class PictureRecorder
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            bounds = open.Style.Filter.GetBounds(bounds);
+            bounds = bounds.IsEmpty ? default : open.Transform.TransformBounds(open.Style.Filter.GetBounds(bounds));
+            bounds = bounds.IsFinite ? bounds : default; // At its end, nothing of the layer is drawn
             bounds = RectF64.Union(open.Bounds, open.Clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[open.FirstClip + open.Clip - 1].Bounds));
         }
         return bounds;
@@ -307,6 +335,9 @@ public sealed partial class PictureRecorder
 
         /// <summary>How it is drawn. The effects are the ones of what was recorded around it until now.</summary>
         public PictureLayerStyle Style;
+
+        /// <summary>From its space to the one of what is around it.</summary>
+        public Matrix3x2F64 Transform;
 
         /// <summary>The place of its own command. The ones in it follow.</summary>
         public int Command;

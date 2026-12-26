@@ -286,6 +286,13 @@ public sealed class ReuseTests
                         recorder.Fill(s_paths[i], Colors.Blue, matrix);
                     }
                 }
+                using (recorder.Layer(default, matrix))
+                {
+                    recorder.Fill(s_paths[3], gradient);
+                    using var layer = recorder.Layer(new LayerOptions { Opacity = 0.5 }, matrix);
+                    recorder.FillRect(new(10, 10, 50, 50), Colors.Red);
+                    recorder.FillEllipse(new(10, 10, 50, 50), Colors.Teal);
+                }
                 using (recorder.Layer(new LayerOptions { IsSeamless = true }))
                 {
                     recorder.Fill(s_paths[3], gradient, matrix);

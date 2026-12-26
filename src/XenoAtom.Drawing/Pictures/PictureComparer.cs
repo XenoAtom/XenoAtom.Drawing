@@ -224,9 +224,10 @@ internal sealed class PictureComparer
         var visible = GetVisible(pair, pair.After, after);
         if (!visible.IsEmpty)
         {
+            var matrix = pair.After.GetTransform(after.Transform) * pair.Matrix;
             var isSame = before.Kind == PictureCommandKind.Layer
-                ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), visible)
-                : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, pair.After.GetTransform(after.Transform) * pair.Matrix, visible, pair.Depth + 1);
+                ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), matrix, visible)
+                : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, matrix, visible, pair.Depth + 1);
             if (!isSame)
             {
                 AddBounds(pair, pair.Before, before);
@@ -237,22 +238,22 @@ internal sealed class PictureComparer
     }
 
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
-    private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
+    private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
     {
         // A layer cuts a slanted shadow at its bounds. A change at another place can move that cut.
-        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(pair.Matrix) || pair.After.GetContent(after).HasSlantedShadow(pair.Matrix)))
+        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(matrix) || pair.After.GetContent(after).HasSlantedShadow(matrix)))
         {
             return false;
         }
         var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
         return interrupts || after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
-            ? TryCompareInLayer(pair, before, after, visible, interrupts)
-            : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), pair.Matrix, visible, pair.Depth + 1);
+            ? TryCompareInLayer(pair, before, after, matrix, visible, interrupts)
+            : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), matrix, visible, pair.Depth + 1);
     }
 
     // Not inlined, so that simple layers do not need its place on the stack.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryCompareInLayer(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible, bool interrupts)
+    private bool TryCompareInLayer(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 transform, RectF64 visible, bool interrupts)
     {
         var first = pair.Before.GetContent(before);
         var second = pair.After.GetContent(after);
@@ -263,17 +264,17 @@ internal sealed class PictureComparer
             {
                 return false; // The size of a layer decides how it is blurred
             }
-            visible = RectF64.Intersect(visible, pair.Matrix.TransformBounds(after.OuterBounds).Inflate(1));
+            visible = RectF64.Intersect(visible, transform.TransformBounds(after.OuterBounds).Inflate(1));
         }
 
-        var (area, way, move, reach) = (_area, _way, Way - _way, GetReach(filter, pair.Matrix));
+        var (area, way, move, reach) = (_area, _way, Way - _way, GetReach(filter, transform));
         var inner = visible.Offset(new(move, move)).Inflate(reach);
         if (inner.Left < 0 || inner.Top < 0)
         {
             return false;
         }
         (_area, _way) = (PixelArea.Empty, Way);
-        var matrix = pair.Matrix * Matrix3x2F64.CreateTranslation(move, move);
+        var matrix = transform * Matrix3x2F64.CreateTranslation(move, move);
         var isKnown = visible.IsEmpty || (TryCompare(first, second, matrix, inner, depth) && TryAddBackdrops(second, matrix, inner, depth));
         var changes = _area;
         (_area, _way) = (area, way);

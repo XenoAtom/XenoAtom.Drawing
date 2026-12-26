@@ -27,7 +27,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 - **A layer has no size.** It is as large as what is in it.
 - **To fade a picture, put a layer around it.** `recorder.Draw(picture)` is no layer: it gives the same pixels as the commands of the picture at this place.
 - **A layer has no [LCD text](rendering.md#text-for-lcd-screens)**, also if the rest of the picture has it. The edges of its text are smooth in the usual way.
-- **With an opacity of 1 and no other option, there is no layer.** Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
+- **With an opacity of 1 and no other option, there is no layer,** also if it has [a matrix](#a-layer-with-a-matrix). Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
 
 ## One cut for a group
 
@@ -43,6 +43,25 @@ using (recorder.Layer(new LayerOptions { IsCutOnce = true }))
 ```
 
 This costs [as much as any layer](#what-a-layer-costs), and text in it is gray. So use it where shapes with different colors lie on top of each other at the edge of a clip. A web engine sets it for the group of an element with round corners and `overflow: hidden`, and only if more than one thing in it reaches the edge.
+
+## A layer with a matrix
+
+A matrix moves, turns or scales the finished layer. What is in it keeps its numbers:
+
+```csharp
+var place = Matrix3x2F64.CreateRotation(0.1) * Matrix3x2F64.CreateTranslation(300, 120);
+using (recorder.Layer(new LayerOptions { Opacity = 0.9 }, place))
+{
+    recorder.FillRoundedRect(new RoundedRectF64(new RectF64(0, 0, 200, 120), 12), Colors.White);
+    recorder.FillRect(new RectF64(0, 40, 200, 42), Colors.Teal);
+}
+```
+
+- **It gives the same pixels as a picture with this layer** that is drawn with the matrix, but needs no picture. So it is the simple way for content that is new in each frame.
+- **The clips and the [blur](effects.md#blur) in the layer are in its units.** A clip around it is not.
+- **Edges and text stay sharp at each scale,** because the shapes are drawn with the pixels of the target. The finished layer is not enlarged like an image.
+- **For content that moves, change only the matrix.** Then a [`RedrawHistory`](redraw.md#what-counts-as-a-change) has one change to find, and not one for each shape.
+- **A matrix alone costs nothing.** Without another option, the shapes are drawn at their new places, and text keeps its colors for LCDs.
 
 ## Blend modes
 
@@ -134,7 +153,7 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 
 A renderer needs memory for the pixels of a layer, and draws them twice. So use a layer where shapes overlap, and give the opacity to the paints where they do not. These cost nothing:
 
-- one with an opacity of 1 and no other option, but not with `IsCutOnce`,
+- one with an opacity of 1 and no other option except a matrix, but not with `IsCutOnce`,
 - one with a single shape or image, and no clip in it: the shape gets the opacity itself. With a blend mode, a blur or other colors it can need the layer.
 
 **Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Fast frames](performance.md#what-layers-cost) says more about the costs with the GPU.

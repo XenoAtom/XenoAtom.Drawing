@@ -70,7 +70,11 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (layer.Style.Filter != default)
+        if (content.IsOnlyMoved(command))
+        {
+            Add(content.GetContent(layer), transform, clip);
+        }
+        else if (layer.Style.Filter != default)
         {
             AddFilteredLayer(content, layer, command.Opacity, transform, clip);
         }

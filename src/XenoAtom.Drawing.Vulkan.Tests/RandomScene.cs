@@ -225,7 +225,7 @@ internal sealed class RandomScene
         group.Rect = NextRect(center, 100);
         group.Path = NextPath(center, 150);
         group.Matrix = NextMatrix(center);
-        if (Has(RandomSceneParts.LongPaths) && _random.Next(4) == 0)
+        if (Has(RandomSceneParts.LongPaths) && group.Kind != GroupKind.Layer && _random.Next(4) == 0)
         {
             (group.Path, group.Matrix, _) = NextLongPath(center);
         }
@@ -234,7 +234,7 @@ internal sealed class RandomScene
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
             BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
             IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
-            IsCutOnce = Math.Abs(group.Rect.Left) % 2 < 1, // Without another random number, so that all scenes stay the same
+            IsCutOnce = _random.Next(2) == 0,
             Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
             ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };
@@ -359,7 +359,7 @@ internal sealed class RandomScene
                 GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
                 GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
-                GroupKind.Layer => recorder.Layer(Options),
+                GroupKind.Layer => recorder.Layer(Options, Matrix),
                 _ => default,
             };
             DrawItems(recorder);

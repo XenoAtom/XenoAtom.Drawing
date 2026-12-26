@@ -158,16 +158,9 @@ public sealed class PartOfAFilterTests
                     var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : random.NextInt(4) == 0 ? s_fill : null };
                     recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop, CreateMatrix(random, kind));
                     break;
-                case 2 when kind == "SlantedRects":
-                    var inner = new PictureRecorder();
-                    using (inner.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f }))
-                    {
-                        AddObjects(inner, random, kind, depth + 1);
-                    }
-                    recorder.Draw(inner.Finish(), CreateMatrix(random, kind));
-                    break;
                 case 2:
-                    using (recorder.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 }))
+                    var options = new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 };
+                    using (recorder.Layer(options, CreateMatrix(random, kind)))
                     {
                         AddObjects(recorder, random, kind, depth + 1);
                     }

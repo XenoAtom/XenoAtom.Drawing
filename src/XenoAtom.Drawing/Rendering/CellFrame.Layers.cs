@@ -63,6 +63,14 @@ internal sealed partial class CellFrame
     {
         ref readonly var layer = ref content.GetLayer(command);
         var (style, filter) = (layer.Style, layer.Style.Filter);
+        if (content.IsOnlyMoved(command))
+        {
+            if (!RectF64.Intersect(transform.TransformBounds(layer.OuterBounds), Clips[clip].Rect).IsEmpty)
+            {
+                Add(content.GetContent(layer), transform, clip);
+            }
+            return;
+        }
         var options = new CellLayer
         {
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,

@@ -123,6 +123,7 @@ The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also
 
 - **The same path, `GlyphRun`, gradient or image must be the same object.** For another object with the same content, its pixels count as changed. So keep a `TextLayout` and a `GeometryPath`. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
 - **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
+- **Content that moves belongs into a picture or a [layer with a matrix](layers.md#a-layer-with-a-matrix).** Then only its matrix changes. If each of its shapes gets a new place, each one is a change of its own.
 - Of a `WritableBitmap`, only the pixels that were written count. A [texture of the application](vulkan.md#textures-of-the-application) always counts as changed.
 - A change in a [layer with a blur](effects.md#blur) counts as far as the blur can bring it, and one near a [backdrop](effects.md#frosted-glass) also changes this one.
 - These change everything: other `RenderOptions` except `Area`, more than 1,024 changes in one picture, and a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip.

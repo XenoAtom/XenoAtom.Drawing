@@ -1,3 +1,4 @@
+using System.Numerics;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Pictures;
@@ -108,6 +109,119 @@ public sealed class LayerRecordingTests
             recorder.FillRect(s_rect, Colors.Red);
         }).Content));
         Assert.AreEqual("", GetKinds(Record(recorder => recorder.Layer(options).Dispose()).Content));
+    }
+
+    [TestMethod]
+    public void ALayerWithAMatrix_KeepsItsShapesInItsSpace()
+    {
+        // The layer stays although nothing else is special about it, so that the shapes keep their numbers wherever it goes.
+        var matrix = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(100, 50);
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new RectF64(0, 0, 300, 100)))
+        using (recorder.Layer(default, matrix))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            using var clip = recorder.Clip(new RectF64(0, 0, 50, 50));
+            recorder.FillRect(s_rect, Colors.Blue, Matrix3x2F64.CreateTranslation(5, 0));
+            Assert.AreEqual(new RectF64(120, 90, 300, 100), recorder.Bounds);
+        }
+        Assert.AreEqual(new RectF64(120, 90, 300, 100), recorder.Bounds);
+
+        var content = recorder.Finish().Content;
+        Assert.AreEqual("Layer", GetKinds(content));
+        Assert.AreEqual((1f, 1, matrix), (content.Commands[0].Opacity, content.Commands[0].Clip, content.GetTransform(content.Commands[0].Transform)));
+        Assert.IsTrue(content.IsOnlyMoved(content.Commands[0]));
+        ref readonly var layer = ref content.GetLayer(content.Commands[0]);
+        Assert.AreEqual(s_rect, layer.Bounds);
+        var inner = content.GetContent(layer);
+        Assert.AreEqual("Rect, Rect", GetKinds(inner));
+        Assert.AreEqual((0, new RectF64(0, 0, 50, 50)), (inner.Commands[0].Transform, inner.GetClip(inner.Commands[1].Clip).Bounds));
+        Assert.AreEqual(Matrix3x2F64.CreateTranslation(5, 0), inner.GetTransform(inner.Commands[1].Transform));
+
+        // The identity is no matrix, and a layer with an effect does not only move.
+        Assert.AreEqual("Rect, Rect", GetKinds(RecordTwo(default, Matrix3x2F64.Identity)));
+        Assert.IsFalse(IsOnlyMoved(new() { Opacity = 0.5 }));
+        Assert.IsFalse(IsOnlyMoved(new() { IsCutOnce = true }));
+        Assert.IsFalse(IsOnlyMoved(new() { Blur = 1 }));
+
+        bool IsOnlyMoved(LayerOptions options)
+        {
+            var content = RecordTwo(options, matrix);
+            Assert.AreEqual("Layer", GetKinds(content));
+            return content.IsOnlyMoved(content.Commands[0]);
+        }
+
+        static PictureContent RecordTwo(LayerOptions options, Matrix3x2F64 matrix) => Record(recorder =>
+        {
+            using var layer = recorder.Layer(options, matrix);
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+        }).Content;
+    }
+
+    [TestMethod]
+    public void ASingleShape_GetsTheMatrixOfItsLayer()
+    {
+        var (first, second, third) = (Matrix3x2F64.CreateRotation(0.5), Matrix3x2F64.CreateScale(2, 3), Matrix3x2F64.CreateTranslation(100, 50));
+        var content = Record(recorder =>
+        {
+            using (recorder.Clip(new RectF64(-1000, -1000, 1000, 1000)))
+            using (recorder.Layer(new LayerOptions { Opacity = 0.5 }, third))
+            using (recorder.Layer(new LayerOptions { Opacity = 0.5 }, second))
+            {
+                recorder.FillRect(s_rect, Colors.Red, first);
+            }
+            using (recorder.Layer(default, third))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+            }
+        }).Content;
+        Assert.AreEqual("Rect, Rect", GetKinds(content));
+        Assert.AreEqual((0.25f, 1), (content.Commands[0].Color.A, content.Commands[0].Clip));
+        Assert.AreEqual(first * second * third, content.GetTransform(content.Commands[0].Transform));
+        Assert.AreEqual((1f, 0, third), (content.Commands[1].Color.A, content.Commands[1].Clip, content.GetTransform(content.Commands[1].Transform)));
+    }
+
+    [TestMethod]
+    public void ALayerWithoutAUsableMatrix_IsNotDrawn()
+    {
+        var recorder = new PictureRecorder();
+        Matrix3x2F64[] matrices =
+        [
+            new(double.NaN, 0, 0, 1, 0, 0), new(1, 0, 0, 1, double.PositiveInfinity, 0), new(double.NegativeInfinity, 0, 0, 1, 0, 0), new(1e300, 0, 0, 1e300, 1e308, 0),
+            default, Matrix3x2F64.CreateScale(0, 1),
+        ];
+        foreach (var (matrix, mode, count) in from a in matrices from b in new[] { BlendMode.SourceOver, BlendMode.Clear } from c in new[] { 1, 2 } select (a, b, c))
+        {
+            recorder.Layer(new LayerOptions { BlendMode = mode }, matrix);
+            for (var i = 0; i < count; i++)
+            {
+                recorder.FillRect(new(1e10, 1e10, 2e10, 2e10), Colors.Red);
+            }
+
+            // A mode that also changes the pixels around the layer does this for any finite matrix, as with an empty layer.
+            var isEmpty = mode == BlendMode.SourceOver || !matrix.IsFinite;
+            Assert.IsTrue(recorder.Bounds.IsEmpty, $"{matrix}: {recorder.Bounds}");
+            Assert.AreEqual(isEmpty ? "" : "Layer", GetKinds(recorder.Content), $"{matrix}, {mode}, {count}");
+            Assert.AreEqual(isEmpty, recorder.Finish().IsEmpty, $"{matrix}, {mode}, {count}");
+        }
+    }
+
+    [TestMethod]
+    public void AMatrixThatFillsWhatIsEmpty_ReachesTheClipAroundTheLayer()
+    {
+        // The clip has other numbers in the space of the layer. Without a way back to it, there is no pixel either.
+        var fill = new LayerOptions { ColorMatrix = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f)) };
+        var clip = new RectF64(100, 100, 300, 200);
+        Assert.AreEqual(clip, Fill(Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(1000, 50)).Bounds);
+        Assert.AreEqual(clip, Fill(Matrix3x2F64.CreateRotation(1)).Bounds);
+        Assert.IsTrue(Fill(Matrix3x2F64.CreateScale(1, 0)).IsEmpty);
+
+        Picture Fill(Matrix3x2F64 matrix) => Record(recorder =>
+        {
+            recorder.Clip(clip);
+            recorder.Layer(fill, matrix);
+        });
     }
 
     [TestMethod]
@@ -586,7 +700,7 @@ public sealed class LayerRecordingTests
         for (var i = 0; i < 300; i++)
         {
             var recorder = new PictureRecorder();
-            var open = new List<(RecordingScope Scope, int Id, float Opacity)>();
+            var open = new List<(RecordingScope Scope, int Id, float Opacity, int Offset)>();
             var ended = new List<RecordingScope>();
             var (shapes, expected) = (0, new List<string>());
             for (var step = random.NextInt(60); step >= 0; step--)
@@ -594,11 +708,12 @@ public sealed class LayerRecordingTests
                 switch (random.NextInt(5))
                 {
                     case 0:
-                        open.Add((recorder.Clip(new RectF64(0, 0, 1000, 1000 + open.Count)), 0, 1));
+                        open.Add((recorder.Clip(new RectF64(0, 0, 1000, 1000 + open.Count)), 0, 1, 0));
                         break;
                     case 1:
                         var opacity = random.NextInt(4) == 0 ? 1 : (float)random.Next(0.5, 0.9);
-                        open.Add((recorder.Layer(opacity), step + 1, opacity));
+                        var offset = random.NextInt(2) * random.NextInt(10);
+                        open.Add((recorder.Layer(new LayerOptions { Opacity = opacity }, Matrix3x2F64.CreateTranslation(0, offset)), step + 1, opacity, offset));
                         break;
                     case 2 when open.Count > 0:
                         var index = open.Count - 1 - random.NextInt(Math.Min(open.Count, 3));
@@ -610,9 +725,9 @@ public sealed class LayerRecordingTests
                         ended[random.NextInt(ended.Count)].Dispose();
                         break;
                     default:
-                        // What is in a layer with this shape: the product of the opacities, and how many clips there are.
+                        // What is in a layer with this shape: the product of the opacities, how many clips there are, and where the shape is.
                         recorder.FillRect(new(shapes++, 0, 1000, 1), Colors.Red);
-                        expected.Add($"{open.Aggregate(1f, (product, item) => product * item.Opacity):F3} {open.Count(item => item.Id == 0)}");
+                        expected.Add($"{open.Aggregate(1f, (product, item) => product * item.Opacity):F3} {open.Count(item => item.Id == 0)} {open.Sum(item => item.Offset)}");
                         break;
                 }
                 if (step % 7 == 0)
@@ -626,14 +741,15 @@ public sealed class LayerRecordingTests
         static void CheckShapes(PictureContent content, List<string> expected)
         {
             var actual = new List<string>();
-            AddShapes(content, 1, 0, actual);
+            AddShapes(content, 1, 0, Matrix3x2F64.Identity, actual);
             CollectionAssert.AreEqual(expected, actual);
         }
 
-        static void AddShapes(PictureContent content, float opacity, int clips, List<string> result)
+        static void AddShapes(PictureContent content, float opacity, int clips, Matrix3x2F64 matrix, List<string> result)
         {
             foreach (ref readonly var command in content.Commands)
             {
+                var transform = content.GetTransform(command.Transform) * matrix;
                 var count = clips;
                 for (var clip = command.Clip; clip != 0; clip = content.GetClip(clip).Parent)
                 {
@@ -641,12 +757,12 @@ public sealed class LayerRecordingTests
                 }
                 if (command.Kind == PictureCommandKind.Layer)
                 {
-                    AddShapes(content.GetContent(content.GetLayer(command)), opacity * command.Opacity, count, result);
+                    AddShapes(content.GetContent(content.GetLayer(command)), opacity * command.Opacity, count, transform, result);
                 }
                 else
                 {
                     Assert.AreEqual(result.Count, content.GetRect(command.Shape).Left);
-                    result.Add($"{opacity * command.Opacity:F3} {count}");
+                    result.Add($"{opacity * command.Opacity:F3} {count} {transform.M32}");
                 }
             }
         }
@@ -706,7 +822,7 @@ public sealed class LayerRecordingTests
                 {
                     using var layer = recorder.Layer(0.5f);
                     recorder.FillRect(s_rect, Colors.Red);
-                    using var inner = recorder.Layer(0.5f);
+                    using var inner = recorder.Layer(new LayerOptions { Opacity = 0.5f }, Matrix3x2F64.CreateTranslation(i, j));
                     recorder.FillRect(s_rect, Colors.Red);
                     recorder.FillRect(s_rect, Colors.Red);
                     Assert.IsFalse(recorder.Content.Commands.IsEmpty);

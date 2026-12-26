@@ -87,9 +87,9 @@ internal static class BackdropArea
                     break;
                 case PictureCommandKind.Layer:
                     ref readonly var layer = ref content.GetLayer(command);
-                    SizeF64 blur = layer.Style.Filter.GetReach(matrix);
-                    var pixels = Inflate(RectF64.Intersect(inner, matrix.TransformBounds(layer.OuterBounds).Inflate(1)), blur);
-                    if (!TryAdd(content.GetContent(layer), matrix, pixels, pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+                    SizeF64 blur = layer.Style.Filter.GetReach(transform);
+                    var pixels = Inflate(RectF64.Intersect(inner, transform.TransformBounds(layer.OuterBounds).Inflate(1)), blur);
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;
                     }

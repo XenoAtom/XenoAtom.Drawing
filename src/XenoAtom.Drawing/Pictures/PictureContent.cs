@@ -105,16 +105,17 @@ internal readonly struct PictureCommand
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
         => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 4;
 
-    /// <summary>Creates a command that draws a layer: its index, its opacity, and the clip around it.</summary>
-    public PictureCommand(int layer, float opacity, int clip)
-        : this(PictureCommandKind.Layer, FillRule.NonZero, layer, 0, 0, clip, Color.FromLinear(new(0, 0, 0, opacity)))
+    /// <summary>Creates a command that draws a layer: its index, its opacity, its matrix, and the clip around it.</summary>
+    public PictureCommand(int layer, float opacity, int transform, int clip)
+        : this(PictureCommandKind.Layer, FillRule.NonZero, layer, 0, transform, clip, Color.FromLinear(new(0, 0, 0, opacity)))
     {
     }
 
-    private PictureCommand(in PictureCommand command, float alpha, int clip)
+    private PictureCommand(in PictureCommand command, float alpha, int transform, int clip)
     {
         this = command;
         _color.W = alpha;
+        Transform = transform;
         Clip = clip;
     }
 
@@ -152,7 +153,11 @@ internal readonly struct PictureCommand
 
     /// <summary>Gets the same command with another clip.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
-    public PictureCommand WithClip(int clip) => new(this, _color.W, clip);
+    public PictureCommand WithClip(int clip) => new(this, _color.W, Transform, clip);
+
+    /// <summary>Gets the same command with another matrix.</summary>
+    /// <param name="transform">The index of the matrix, starting with 1, or 0 for the identity.</param>
+    public PictureCommand WithTransform(int transform) => new(this, _color.W, transform, Clip);
 
     /// <summary>Gets the same command, more transparent.</summary>
     /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
@@ -162,7 +167,7 @@ internal readonly struct PictureCommand
     /// <param name="opacity">The number from 0 to 1 that the opacity is multiplied with.</param>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
     public PictureCommand MultiplyOpacity(float opacity, int clip)
-        => new(this, HasSource ? Math.Min(_color.W * opacity, -Paint.MinAlpha) : _color.W * opacity, clip); // A source stays one, whatever is left
+        => new(this, HasSource ? Math.Min(_color.W * opacity, -Paint.MinAlpha) : _color.W * opacity, Transform, clip); // A source stays one, whatever is left
 }
 
 /// <summary>What a clip hides.</summary>
@@ -240,6 +245,12 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
+
+    /// <summary>
+    /// Gets whether the shapes in a layer are drawn as if there was no layer, because it only has a matrix for them. Without a matrix, the recorder makes no
+    /// layer of it.
+    /// </summary>
+    public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style.ChangesNothing;
 
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
     public PictureContent GetContent(in PictureLayer layer) => this with
@@ -337,7 +348,11 @@ internal readonly ref struct PictureContent
                 ref readonly var layer = ref GetLayer(command);
                 if (TryGetBlendedShadow(layer, out var shadow))
                 {
-                    return GetBoundsInPixels(shadow, matrix);
+                    return GetBoundsInPixels(shadow, transform);
+                }
+                if (IsOnlyMoved(command) && GetContent(layer).HasSlantedShadow(transform))
+                {
+                    goto default;
                 }
                 bounds = layer.OuterBounds;
                 break;
@@ -400,21 +415,31 @@ internal readonly ref struct PictureContent
                     return true;
                 }
             }
-            else
+            else if (command.Kind != PictureCommandKind.Layer)
             {
-                var shape = command;
-                if (command.Kind == PictureCommandKind.Layer && !TryGetBlendedShadow(GetLayer(command), out shape))
-                {
-                    continue;
-                }
-                if (shape.Kind == PictureCommandKind.Shadow && IsSlanted(GetTransform(shape.Transform) * matrix) && GetShadow(shape.Shape).Deviation > 0)
+                if (IsSlantedShadow(command, matrix))
                 {
                     return true;
                 }
             }
+            else if (IsOnlyMoved(command))
+            {
+                remaining -= GetLayer(command).CommandCount;
+                if (remaining < 0 || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || GetContent(GetLayer(command)).HasSlantedShadow(GetTransform(command.Transform) * matrix, ref remaining))
+                {
+                    return true;
+                }
+            }
+            else if (TryGetBlendedShadow(GetLayer(command), out var shadow) && IsSlantedShadow(shadow, GetTransform(command.Transform) * matrix))
+            {
+                return true;
+            }
         }
         return false;
     }
+
+    private bool IsSlantedShadow(in PictureCommand command, in Matrix3x2F64 matrix)
+        => command.Kind == PictureCommandKind.Shadow && IsSlanted(GetTransform(command.Transform) * matrix) && GetShadow(command.Shape).Deviation > 0;
 
     private static bool HasSlantedShadow(Picture picture, in Matrix3x2F64 transform, ref int remaining)
     {
