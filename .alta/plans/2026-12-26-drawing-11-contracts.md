@@ -66,7 +66,7 @@ Nobody uses the packages yet, so a change costs nothing today. This plan has onl
   - A run that turns one glyph draws all of them as exact outlines. Images of small glyphs only have a few places within a pixel, and no angles.
 - [x] The text and the clusters of a run. `TextLayout` gives them only if an option asks for it, so a screen never pays. The tests: right to left, where the indices fall, two marks in one cluster, a ligature, an added hyphen, and an ellipsis.
 - [x] `FontOptions`, the angle of `FontStyle`, the size 0. `FontMetrics` is documented as numbers for the layout, and never as the box of the ink. The tests of the angle: a font with only negative angles, 0, both sides of 11 degrees, and that `WithSize`, `WithPalette` and the fallback keep it.
-- [ ] A field with a reference in `LayerOptions` and `RenderOptions`, with a test that code of a caller for the later versions already compiles today.
+- [x] A field with a reference in `LayerOptions` and `RenderOptions`, with a test that code of a caller for the later versions already compiles today.
 - [ ] What the docs promise is read once more: a `Bitmap` can get other primaries than sRGB, a target can get other colors, new kinds of things can appear in a picture, and caches know an object by its reference. Also: a color profile that is refused today can be read later, an image that is reduced today because it is too large can be sharp later, shaping can change with the version of HarfBuzz and of Unicode, and a `RenderResult` can have new kinds of limits.
 - [ ] The review of the API and the docs for these types.
 

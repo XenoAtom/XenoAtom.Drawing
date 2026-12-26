@@ -11,6 +11,12 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 {
     private readonly double? _opacity;
 
+    // Always null: a later version has options that are objects, such as a filter. The field is here today because of the callers. Without a reference in it,
+    // this type could be used with stackalloc and as an unmanaged type argument, and the first option that is an object would break such code.
+#pragma warning disable CS0169 // Nobody uses it, on purpose
+    private readonly object? _reference;
+#pragma warning restore CS0169
+
     /// <summary>
     /// Gets what the alpha of the finished layer is multiplied with, from 0 to 1. The default is 1, and more counts as 1. With 0 or <c>NaN</c>,
     /// the layer is empty. Modes that change pixels where the layer is empty still apply.

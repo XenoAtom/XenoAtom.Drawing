@@ -25,6 +25,17 @@ public sealed class PublicStructTests
         CollectionAssert.AreEquivalent(types.ToArray(), Array.ConvertAll(s_values, static value => value.GetType()));
     }
 
+    /// <summary>
+    /// A struct without a reference can be used with <c>stackalloc</c> and as an unmanaged type argument. So none of the others may get one after a release.
+    /// </summary>
+    [TestMethod]
+    public void OnlySomeStructs_HaveAReference()
+    {
+        Type[] expected = [typeof(FontOptions), typeof(LayerOptions), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions), typeof(Stroke), typeof(TextRun)];
+        var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
+        CollectionAssert.AreEquivalent(expected, s_values.Select(static value => value.GetType()).Where(type => (bool)method.MakeGenericMethod(type).Invoke(null, null)!).ToArray());
+    }
+
     [TestMethod]
     public void EachStruct_CanBeComparedAndWritten() => ForEach(nameof(Compare));
 
