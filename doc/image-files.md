@@ -134,7 +134,7 @@ In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the sig
 
 **Inks without a profile** are only estimated: each ink takes its part of the light away, and black takes it from all colors. With a profile, the image has the colors of the print. Paper without ink is white. A profile can have several tables: the one for photos is used (`A2B0`), or else the one that keeps the measured colors (`A2B1`).
 
-**Other profiles are refused**, such as one for gray in an image with colors. The numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
+**Other profiles are refused**, such as one for gray in an image with colors, or one with more than 8 MiB. The numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
 
 ## Other formats
 

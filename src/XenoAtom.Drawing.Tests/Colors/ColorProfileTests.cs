@@ -338,6 +338,32 @@ public sealed class ColorProfileTests
     }
 
     [TestMethod]
+    public void ProfilesWithMoreThan8MiB_AreNotConverted()
+    {
+        var profile = IccBuilder.CreateRgb("Large", IccBuilder.SrgbColors, IccBuilder.Curve());
+        Array.Resize(ref profile, 8 << 20);
+        Check(profile, "Large", isSupported: true);
+        Array.Resize(ref profile, (8 << 20) + 1);
+        Check(profile, "ICC profile with more than 8 MiB", isSupported: false);
+
+        static void Check(byte[] profile, string name, bool isSupported)
+        {
+            // A segment of a JPEG has at most 65,519 bytes of a profile.
+            var parts = profile.Chunk(65_519).ToArray();
+            var jpeg = InsertParts(TestFiles.Read("Jpeg", "420.jpg"), [.. parts.Select((part, i) => (i + 1, parts.Length, part))]);
+            var image = TestFiles.Read("WebP", "lossy.webp");
+            var webp = new WebPBuilder(BitmapInfo.Read(image).Size, flags: 0x20).AddChunk("ICCP", profile).ToArray();
+            webp = [.. webp, .. WebPBuilder.GetImageChunks(image)];
+            BinaryPrimitives.WriteInt32LittleEndian(webp.AsSpan(4), webp.Length - 8);
+            foreach (var actual in new[] { ColorProfile.FromIcc(profile), BitmapInfo.Read(jpeg).Profile, BitmapInfo.Read(webp).Profile })
+            {
+                Assert.AreEqual(name, actual.Name);
+                Assert.AreEqual(isSupported, actual.IsSupported);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Jpeg_ProfileInParts()
     {
         var plain = TestFiles.Read("Jpeg", "420.jpg");

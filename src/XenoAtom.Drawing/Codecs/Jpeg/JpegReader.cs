@@ -139,6 +139,10 @@ internal sealed class JpegReader
             }
             profileLength += parts[i].Length;
         }
+        if (profileLength > IccReader.MaxLength)
+        {
+            return IccReader.CreateTooLong();
+        }
 
         var profile = new byte[profileLength];
         var end = 0;

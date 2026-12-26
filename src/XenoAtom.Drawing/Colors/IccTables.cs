@@ -59,8 +59,21 @@ internal sealed class IccTables
     /// <summary>Gets the number of channels.</summary>
     public int ChannelCount => Model == ColorModel.Cmyk ? 4 : 3;
 
-    /// <summary>Gets the colors of all values. The first call computes them.</summary>
-    public ColorGrid Grid => _grid ??= new(this);
+    /// <summary>Gets the colors of all values. The first call computes them, and others that come at the same time wait for it.</summary>
+    public ColorGrid Grid
+    {
+        get
+        {
+            if (_grid is { } grid)
+            {
+                return grid;
+            }
+            lock (_tag)
+            {
+                return _grid ??= new(this);
+            }
+        }
+    }
 
     /// <summary>Reads a table that goes from the channels of an image to colors.</summary>
     /// <param name="tag">The part of the profile, such as <c>A2B0</c>.</param>
@@ -75,15 +88,9 @@ internal sealed class IccTables
         }
         lock (s_kept)
         {
-            for (var i = s_kept.Count - 1; i >= 0; i--)
+            if (FindKept(tag, model, isLab) is { } kept)
             {
-                var kept = s_kept[i];
-                if (kept.Model == model && kept._isLab == isLab && tag.SequenceEqual(kept._tag))
-                {
-                    s_kept.RemoveAt(i);
-                    s_kept.Add(kept);
-                    return kept;
-                }
+                return kept;
             }
         }
 
@@ -98,6 +105,11 @@ internal sealed class IccTables
         }
         lock (s_kept)
         {
+            // Another thread may have read the same profile meanwhile, such as for the next photo of a page.
+            if (FindKept(tag, model, isLab) is { } kept)
+            {
+                return kept;
+            }
             if (s_kept.Count == MaxKeptCount)
             {
                 s_kept.RemoveAt(0);
@@ -105,6 +117,22 @@ internal sealed class IccTables
             s_kept.Add(tables);
         }
         return tables;
+    }
+
+    // The caller has the lock.
+    private static IccTables? FindKept(ReadOnlySpan<byte> tag, ColorModel model, bool isLab)
+    {
+        for (var i = s_kept.Count - 1; i >= 0; i--)
+        {
+            var kept = s_kept[i];
+            if (kept.Model == model && kept._isLab == isLab && tag.SequenceEqual(kept._tag))
+            {
+                s_kept.RemoveAt(i);
+                s_kept.Add(kept);
+                return kept;
+            }
+        }
+        return null;
     }
 
     /// <summary>Gets the number of points of the table in the direction of a channel. It is 2 if the profile has only curves.</summary>

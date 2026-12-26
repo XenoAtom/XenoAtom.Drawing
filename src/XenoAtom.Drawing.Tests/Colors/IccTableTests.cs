@@ -235,6 +235,44 @@ public sealed class IccTableTests
     }
 
     [TestMethod]
+    public void ANewProfileOfManyThreads_IsKeptOnce()
+    {
+        var random = new Random(8);
+        var others = Enumerable.Range(0, 3).Select(_ => CreateProfile()).ToArray();
+        var kept = others.Select(static profile => ColorProfile.FromIcc(profile).Tables).ToArray();
+        const int threadCount = 8;
+        using var barrier = new Barrier(threadCount);
+        for (var round = 0; round < 50; round++)
+        {
+            // All threads read a profile that nobody has seen before. It takes one place, so the three others stay.
+            var profile = CreateProfile();
+            var tables = new IccTables?[threadCount];
+            var grids = new ColorGrid?[threadCount];
+            var threads = Enumerable.Range(0, threadCount).Select(i => new Thread(() =>
+            {
+                barrier.SignalAndWait();
+                tables[i] = ColorProfile.FromIcc(profile).Tables;
+                grids[i] = tables[i]?.Grid;
+            })).ToArray();
+            Array.ForEach(threads, static thread => thread.Start());
+            Array.ForEach(threads, static thread => thread.Join());
+            Assert.IsNotNull(tables[0]);
+            Assert.IsNotNull(grids[0]);
+            for (var i = 1; i < threadCount; i++)
+            {
+                Assert.AreSame(tables[0], tables[i]);
+                Assert.AreSame(grids[0], grids[i]);
+            }
+            for (var i = 0; i < others.Length; i++)
+            {
+                Assert.AreSame(kept[i], ColorProfile.FromIcc(others[i]).Tables);
+            }
+        }
+
+        byte[] CreateProfile() => IccBuilder.Create("RGB ", "Lab ", ("A2B0", RandomTable.Create(random, 3, isLab: true, 8, isVersion4: false, 2, isSmooth: true).ToBytes()));
+    }
+
+    [TestMethod]
     public void DamagedTables()
     {
         var random = new Random(10);

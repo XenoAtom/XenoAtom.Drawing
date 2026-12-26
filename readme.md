@@ -12,7 +12,7 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 - **[Shapes](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md)** with smooth edges: rectangles, ellipses, lines and any [path](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paths.md), filled or as a stroke with joins, caps and dashes
 - **[Gradients and patterns](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paints.md)**: linear, radial and sweep gradients without bands, and images that repeat
 - **[Text](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/text.md)** in any script: paragraphs with styles, emoji in color, variable fonts, carets and selections
-- **[Images](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/images.md)**: PNG, JPEG and WebP with color profiles, animations, also as GIF, BMP and icons, other formats with a codec of your own, and textures of a 3D scene
+- **[Images](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/images.md)**: PNG, JPEG, WebP, GIF, BMP and icons, with color profiles and animations, other formats with a codec of your own, and textures of a 3D scene
 - **[Layers](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/layers.md) and [effects](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/effects.md)**: opacity, blend modes, masks, shadows, blur and frosted glass
 - **Accurate colors**: transparent colors are mixed in linear light, or as a browser does it if you choose so
 - **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and later frames allocate nothing

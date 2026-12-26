@@ -60,7 +60,7 @@ public sealed class ColorProfile
 
     /// <summary>Reads an ICC profile, such as the one inside of an image.</summary>
     /// <param name="data">The profile.</param>
-    /// <returns>The profile. If it is damaged or cannot be converted, <see cref="IsSupported"/> is <c>false</c>.</returns>
+    /// <returns>The profile. If it is damaged, cannot be converted or has more than 8 MiB, <see cref="IsSupported"/> is <c>false</c>.</returns>
     public static ColorProfile FromIcc(ReadOnlySpan<byte> data) => IccReader.Read(data);
 
     /// <summary>Creates a profile from the numbers of ITU-T H.273, which video, PNG, AVIF and HEIF use.</summary>

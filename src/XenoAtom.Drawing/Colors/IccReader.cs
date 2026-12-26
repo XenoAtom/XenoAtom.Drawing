@@ -10,14 +10,28 @@ namespace XenoAtom.Drawing;
 /// <summary>Reads the parts of an ICC profile that this library can convert: curves, the three colors of a matrix, and tables.</summary>
 internal static class IccReader
 {
+    /// <summary>
+    /// The largest number of bytes of a profile. Usual ones have less, also with large tables. The limits for an image do not count its profile, and a table
+    /// needs several times its length while its colors are computed.
+    /// </summary>
+    public const int MaxLength = 8 << 20;
+
     // Usual profiles have 10 to 20.
     private const int MaxTagCount = 200;
 
     // How many numbers the kinds of formulas have
     private static ReadOnlySpan<byte> ParameterCounts => [1, 3, 4, 5, 7];
 
+    /// <summary>Creates the profile for one that is longer than <see cref="MaxLength"/>, which a codec can know before it has all of it.</summary>
+    public static ColorProfile CreateTooLong() => ColorProfile.CreateUnsupported($"ICC profile with more than {MaxLength >> 20} MiB");
+
     public static ColorProfile Read(ReadOnlySpan<byte> data)
     {
+        if (data.Length > MaxLength)
+        {
+            return CreateTooLong();
+        }
+
         // The mark at 36 is in each profile.
         if (data.Length < 132 || !data.Slice(36, 4).SequenceEqual("acsp"u8))
         {
