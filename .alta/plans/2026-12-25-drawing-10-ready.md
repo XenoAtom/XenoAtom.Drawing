@@ -328,7 +328,7 @@ For gradients the reason is our pattern against bands, and this is accepted. Two
 
 ### A shorter formula for rounded rectangles
 
-When a side is parallel to a side of the pixel, the shader only needs the distance along one axis. It keeps the general formula for the corners and for turned shapes. The inside of a stroke uses the same code as the outside.
+When a side is parallel to a side of the pixel, the shader only needs the distance along one axis. It keeps the general formula for the corners and for turned shapes. The inside of a stroke uses the same code as the outside. Quarter turns keep the general formula because they are rare and one more check would cost every shape.
 
 Before clips had a pipeline of their own, this saved no time on the Apple M4 Pro. Now two runs of four pairs each gave these GPU times for a still frame, in ms. The two builds took turns. The change is the middle of the four changes, with their range.
 
