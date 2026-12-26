@@ -538,7 +538,7 @@ public sealed class BitmapRendererTests
     {
         // The first cells are covered completely, the others in part. What is above the gradient stays.
         _recorder.FillRect(new(0, 0, 64, 32), Colors.White);
-        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorInterpolation.EncodedSrgb });
+        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorSpace.EncodedSrgb });
         _recorder.FillRect(new(4, 4, 6, 6), Color.FromSrgb(0, 200, 0));
         var bitmap = _recorder.Finish().ToBitmap(64, 32);
         for (var y = 0; y < 32; y++)
@@ -572,7 +572,7 @@ public sealed class BitmapRendererTests
     public void SlowGradient_HasNoBands(BlendSpace blendSpace)
     {
         // Three steps of gray in 192 pixels. The mean of each 8 x 8 pixels is the exact gray, which a band is up to half a step away from.
-        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorInterpolation.EncodedSrgb };
+        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorSpace.EncodedSrgb };
         _recorder.FillRect(new(0, 0, 192, 16), gradient);
         var bitmap = _recorder.Finish().ToBitmap(192, 16, new RenderOptions { BlendSpace = blendSpace });
         for (var block = 0; block < 48; block++)
@@ -879,7 +879,7 @@ public sealed class BitmapRendererTests
             {
                 stop = new(random.NextInt(5) == 0 ? random.NextAny() : random.Next(0, 1), random.NextInt(5) == 0 ? color : Color.FromLinear((float)random.Next(0, 1), 0, 1, (float)random.Next(0, 1)));
             }
-            var (spread, interpolation, toShape) = ((GradientSpread)random.NextInt(3), (ColorInterpolation)random.NextInt(3), random.NextInt(3) == 0 ? new Matrix3x2F64(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity);
+            var (spread, interpolation, toShape) = ((GradientSpread)random.NextInt(3), (ColorSpace)random.NextInt(3), random.NextInt(3) == 0 ? new Matrix3x2F64(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity);
             Gradient gradient = random.NextInt(3) switch
             {
                 0 => new LinearGradient(new(Next(), Next()), new(Next(), Next()), stops) { Spread = spread, Interpolation = interpolation, Transform = toShape },
@@ -1059,7 +1059,7 @@ public sealed class BitmapRendererTests
             stops[i] = new((double)i / (stops.Length - 1), i == 0 ? color : Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), color.A));
         }
         var spread = (GradientSpread)random.NextInt(3);
-        var interpolation = (ColorInterpolation)random.NextInt(3);
+        var interpolation = (ColorSpace)random.NextInt(3);
         return random.NextInt(3) switch
         {
             0 => new LinearGradient(rect.TopLeft, rect.Center, stops) { Spread = spread, Interpolation = interpolation },

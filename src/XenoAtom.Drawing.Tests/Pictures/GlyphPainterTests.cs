@@ -42,7 +42,7 @@ public sealed class GlyphPainterTests
     public void Gradients_GoFromTheirFirstToTheirLastColor()
     {
         var gradient = (LinearGradient)Record(new Linear(new(0, 0), new(100, 0), new(0, 100), GradientSpread.Repeat, (-0.5, 0, 1), (0, TextColor, 0.5f), (1.5, 0, 0.5f)), s_blue);
-        Assert.AreEqual((new PointF64(-50, 0), new PointF64(150, 0), GradientSpread.Repeat, ColorInterpolation.Linear), (gradient.Start, gradient.End, gradient.Spread, gradient.Interpolation));
+        Assert.AreEqual((new PointF64(-50, 0), new PointF64(150, 0), GradientSpread.Repeat, ColorSpace.Linear), (gradient.Start, gradient.End, gradient.Spread, gradient.Interpolation));
         CollectionAssert.AreEqual(
             (GradientStop[])[new(0, Color.FromLinear(1, 0, 0)), new(0.25, Color.FromLinear(0, 0, 1, 0.5f)), new(1, Color.FromLinear(1, 0, 0, 0.5f))], gradient.Stops.ToArray());
 

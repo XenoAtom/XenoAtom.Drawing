@@ -62,7 +62,7 @@ internal static class PaintStudy
         using var device = GpuChoice.GetAdapter(manager).CreateDevice();
         using var renderer = new VulkanSceneRenderer(device, hasDepth: false);
 
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             Write($"interpolation-{interpolation.ToString().ToLowerInvariant()}.png", 480, 150, recorder =>
             {
@@ -116,9 +116,9 @@ internal static class PaintStudy
         const int width = 160, height = 120, count = 100;
         Console.WriteLine("| Gradient | Mixed in | Pixels | Not the same | Largest difference of the others |");
         Console.WriteLine("|---|---|--:|--:|--:|");
-        foreach (var interpolation in new[] { ColorInterpolation.Linear, ColorInterpolation.EncodedSrgb })
+        foreach (var interpolation in new[] { ColorSpace.Linear, ColorSpace.EncodedSrgb })
         {
-            using var space = interpolation == ColorInterpolation.Linear ? SKColorSpace.CreateSrgbLinear() : SKColorSpace.CreateSrgb();
+            using var space = interpolation == ColorSpace.Linear ? SKColorSpace.CreateSrgbLinear() : SKColorSpace.CreateSrgb();
             using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.RgbaF32, SKAlphaType.Premul, space));
             var random = new RandomNumbers(8);
             foreach (var kind in new[] { "Linear", "Radial", "Two circles", "Sweep" })
@@ -155,7 +155,7 @@ internal static class PaintStudy
                         {
                             var k = (j + 4) % 9;
                             var expected = GradientReference.GetColor(gradient, toGradient.Transform(point + new SizeF64((k % 3 - 1) * 0.002, (k / 3 - 1) * 0.002)));
-                            if (interpolation == ColorInterpolation.EncodedSrgb && expected.W > 0)
+                            if (interpolation == ColorSpace.EncodedSrgb && expected.W > 0)
                             {
                                 var (red, green, blue) = Color.FromPremultiplied(expected).ToSrgbF32();
                                 expected = new Vector4(red, green, blue, 1) * expected.W;
@@ -172,7 +172,7 @@ internal static class PaintStudy
         Console.WriteLine();
     }
 
-    private static Gradient CreateGradient(string kind, RandomNumbers random, ColorInterpolation interpolation, GradientSpread spread)
+    private static Gradient CreateGradient(string kind, RandomNumbers random, ColorSpace interpolation, GradientSpread spread)
     {
         // Opaque colors, because Skia does not multiply them by their alpha before it mixes them.
         var offset = 0.0;
@@ -237,7 +237,7 @@ internal static class PaintStudy
         foreach (var alpha in new[] { 0.5f, 1 })
         {
             MeasurePaint(OneColor, Colors.Red.WithAlpha(alpha));
-            foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+            foreach (var interpolation in Enum.GetValues<ColorSpace>())
             {
                 MeasurePaint($"linear, 2 colors, {interpolation}", new LinearGradient(default, center, Colors.Red.WithAlpha(alpha), Colors.Blue.WithAlpha(alpha)) { Interpolation = interpolation });
             }

@@ -109,7 +109,7 @@ internal static class SampleImages
         for (var row = 0; row < 6; row++)
         {
             // The nearer, the larger and the darker
-            var color = Color.Lerp(Color.Parse("#a9cfc2"), Color.Parse("#0c2f2d"), row / 5.0, ColorInterpolation.Oklab);
+            var color = Color.Lerp(Color.Parse("#a9cfc2"), Color.Parse("#0c2f2d"), row / 5.0, ColorSpace.Oklab);
             var top = 190 + row * 52;
             for (double x = -20; x < 740; x += 13 + row * 8)
             {

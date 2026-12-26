@@ -13,7 +13,7 @@ public class GradientPiecesBenchmarks
     public int Stops { get; set; }
 
     [ParamsAllValues]
-    public ColorInterpolation Interpolation { get; set; }
+    public ColorSpace Interpolation { get; set; }
 
     [GlobalSetup]
     public void Setup()

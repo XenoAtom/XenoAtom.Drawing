@@ -54,7 +54,7 @@ internal sealed class WebFeedScene : WebScene, IScrollingPage
     ];
 
     // The ring around the image of somebody who has a new story.
-    private static readonly SweepGradient s_ring = new(new(36, 36), [new(0, new ColorRgba8(255, 180, 40)), new(0.35, new ColorRgba8(240, 50, 90)), new(0.7, new ColorRgba8(150, 60, 220)), new(1, new ColorRgba8(255, 180, 40))]) { Interpolation = ColorInterpolation.EncodedSrgb };
+    private static readonly SweepGradient s_ring = new(new(36, 36), [new(0, new ColorRgba8(255, 180, 40)), new(0.35, new ColorRgba8(240, 50, 90)), new(0.7, new ColorRgba8(150, 60, 220)), new(1, new ColorRgba8(255, 180, 40))]) { Interpolation = ColorSpace.EncodedSrgb };
 
     private readonly (object Picture, double Top, double Height)[] _posts = new (object, double, double)[PostCount];
     private readonly Bitmap[] _film = new Bitmap[FilmLength];

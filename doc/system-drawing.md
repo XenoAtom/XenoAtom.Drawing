@@ -26,5 +26,5 @@
 - **What happens first is written first in a matrix.** `TranslateTransform(200, 160)` and then `RotateTransform(30)` turns a shape and then moves it. Here, this is `Matrix3x2F64.CreateRotation(Math.PI / 6) * Matrix3x2F64.CreateTranslation(200, 160)`.
 - **The size of a font has the unit of the picture**, and not points. With a pixel as the unit, 12 points are 16 at 96 DPI.
 - **The place of a text is its top left corner**, without the space that `DrawString` leaves around it.
-- **Colors are mixed in another way:** transparent ones in linear light, and the ones of a gradient in Oklab. `System.Drawing` mixes the numbers of sRGB. For this, set `BlendSpace = BlendSpace.EncodedSrgb` in the `RenderOptions`, and `Interpolation = ColorInterpolation.EncodedSrgb` in each gradient.
+- **Colors are mixed in another way:** transparent ones in linear light, and the ones of a gradient in Oklab. `System.Drawing` mixes the numbers of sRGB. For this, set `BlendSpace = BlendSpace.EncodedSrgb` in the `RenderOptions`, and `Interpolation = ColorSpace.EncodedSrgb` in each gradient.
 - **Only a few things have to be disposed:** a `TextLayoutBuilder`, the lock of a `WritableBitmap`, and what belongs to the GPU. `Clip` and `Layer` end with their `using`.

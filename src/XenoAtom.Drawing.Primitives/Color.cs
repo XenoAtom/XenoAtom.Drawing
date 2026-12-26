@@ -305,13 +305,13 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>
     /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line, as far as <c>float</c> goes.</param>
-    /// <param name="interpolation">The space in which the way is a straight line.</param>
+    /// <param name="space">The space in which the way is a straight line.</param>
     /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends, and when both colors are equal.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="interpolation"/> is not a value of the enumeration.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="space"/> is not a value of the enumeration.</exception>
     /// <remarks>A color counts as much as its alpha, as in <see cref="Lerp(Color, Color, double)"/>, which is much faster than the other spaces.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Color Lerp(Color from, Color to, double amount, ColorInterpolation interpolation)
-        => interpolation == ColorInterpolation.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, (float)amount, interpolation);
+    public static Color Lerp(Color from, Color to, double amount, ColorSpace space)
+        => space == ColorSpace.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, (float)amount, space);
 
     /// <inheritdoc cref="IEquatable{T}.Equals(T)"/>
     /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
@@ -429,11 +429,11 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Color LerpInOtherSpace(Color from, Color to, float amount, ColorInterpolation interpolation)
+    private static Color LerpInOtherSpace(Color from, Color to, float amount, ColorSpace space)
     {
-        if (interpolation is not (ColorInterpolation.EncodedSrgb or ColorInterpolation.Oklab))
+        if (space is not (ColorSpace.EncodedSrgb or ColorSpace.Oklab))
         {
-            throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "The interpolation is not a value of the enumeration.");
+            throw new ArgumentOutOfRangeException(nameof(space), space, "The space is not a value of the enumeration.");
         }
 
         // The way to the other space and back is not exact.
@@ -446,7 +446,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
             return to;
         }
 
-        var isOklab = interpolation == ColorInterpolation.Oklab;
+        var isOklab = space == ColorSpace.Oklab;
         var (alpha, weight) = LerpAlpha(from.A, to.A, amount);
         var (x0, y0, z0) = isOklab ? ColorSpaces.ToOklab(from.R, from.G, from.B) : ColorSpaces.ToSrgb(from.R, from.G, from.B);
         var (x1, y1, z1) = isOklab ? ColorSpaces.ToOklab(to.R, to.G, to.B) : ColorSpaces.ToSrgb(to.R, to.G, to.B);

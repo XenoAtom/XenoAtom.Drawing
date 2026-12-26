@@ -456,10 +456,10 @@ public sealed class ColorTests
     }
 
     [TestMethod]
-    [DataRow(ColorInterpolation.Linear)]
-    [DataRow(ColorInterpolation.EncodedSrgb)]
-    [DataRow(ColorInterpolation.Oklab)]
-    public void Lerp_IsExactAtTheEnds_AndForEqualColors(ColorInterpolation interpolation)
+    [DataRow(ColorSpace.Linear)]
+    [DataRow(ColorSpace.EncodedSrgb)]
+    [DataRow(ColorSpace.Oklab)]
+    public void Lerp_IsExactAtTheEnds_AndForEqualColors(ColorSpace interpolation)
     {
         var random = new RandomNumbers(5);
         for (var i = 0; i < 2000; i++)
@@ -489,7 +489,7 @@ public sealed class ColorTests
         }
 
         // The way to transparent keeps the color, in every space.
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             AreClose(Colors.Orange.WithAlpha(0.75f), Color.Lerp(Colors.Orange, Colors.Transparent, 0.25f, interpolation), 1e-6);
             AreClose(Colors.Orange.WithAlpha(0.25f), Color.Lerp(Colors.Transparent, Colors.Orange, 0.25f, interpolation), 1e-6);
@@ -501,16 +501,16 @@ public sealed class ColorTests
     public void Lerp_UsesTheChosenSpace()
     {
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f));
-        Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.3f), Color.Lerp(Colors.Red, Colors.Blue, 0.3f, ColorInterpolation.Linear));
-        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.EncodedSrgb), 1e-6);
-        AreClose(Color.FromOklab(0.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.Oklab), 1e-6);
+        Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.3f), Color.Lerp(Colors.Red, Colors.Blue, 0.3f, ColorSpace.Linear));
+        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorSpace.EncodedSrgb), 1e-6);
+        AreClose(Color.FromOklab(0.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorSpace.Oklab), 1e-6);
 
         // An amount outside of 0 to 1 continues the line. Colors with 8 bits become linear light first.
         Assert.AreEqual(Color.FromLinear(1.5f, 1.5f, 1.5f), Color.Lerp(Colors.Black, Colors.White, 1.5f));
-        AreClose(Color.FromOklab(1.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 1.5f, ColorInterpolation.Oklab), 1e-5);
+        AreClose(Color.FromOklab(1.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 1.5f, ColorSpace.Oklab), 1e-5);
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(new ColorRgba8(0, 0, 0), new ColorRgba8(255, 255, 255), 0.5f));
 
-        Assert.AreEqual("interpolation", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Color.Lerp(Colors.Red, Colors.Red, 0, (ColorInterpolation)3)).ParamName);
+        Assert.AreEqual("space", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Color.Lerp(Colors.Red, Colors.Red, 0, (ColorSpace)3)).ParamName);
     }
 
     [TestMethod]
@@ -521,7 +521,7 @@ public sealed class ColorTests
         Assert.AreEqual(new Vector4(0.1f, 0.3f, 0.6f, 1), Color.FromLinear(0.1, 0.3, 0.6).ToLinear());
         Assert.AreEqual(Color.FromLinear(1, 0, 0, 0.7f), Colors.Red.WithAlpha(0.7));
         Assert.AreEqual(0.7f, GlyphColor.FromText(0.7).Alpha);
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.7f, interpolation), Color.Lerp(Colors.Red, Colors.Blue, 0.7, interpolation));
         }

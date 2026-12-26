@@ -61,7 +61,7 @@ A conversion that keeps every value is implicit, such as `PointF32` to `PointF64
 - **`Colors.Teal`, `Color.Parse("#336699")` and `Color.FromSrgb(0x33, 0x66, 0x99)`** take the usual numbers of a color.
 - **`Color.FromLinear` takes linear light**, and `R`, `G` and `B` of a `Color` are linear light too: 0.5 is half of the light, which is `#bcbcbc` and not `#808080`. `Color.FromSrgbF32` takes the usual numbers from 0 to 1.
 - **`WithAlpha(0.5)`** makes a color transparent. A `Color` is not multiplied by its alpha. `ToPremultiplied` and `FromPremultiplied` convert.
-- `Color.Lerp` mixes in linear light. With `ColorInterpolation.EncodedSrgb`, it mixes as CSS does with `#rrggbb` colors, and with `ColorInterpolation.Oklab` in steps that look equal.
+- `Color.Lerp` mixes in linear light. With `ColorSpace.EncodedSrgb`, it mixes as CSS does with `#rrggbb` colors, and with `ColorSpace.Oklab` in steps that look equal.
 - `FromHsl`, `FromOklab`, `FromOklch`, `FromDisplayP3` and `FromRec2020` take the numbers of other color spaces. They compute powers or roots, so make such a color once, and not for every pixel.
 - A color that sRGB does not have, such as a strong one of Display P3, has numbers below 0 or above 1. They stay until the cast to `ColorRgba8`, which clips them.
 - Each `ColorRgba8` survives the way to `Color` and back.
