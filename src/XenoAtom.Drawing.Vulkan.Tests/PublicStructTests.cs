@@ -234,9 +234,9 @@ public sealed class PublicStructTests
             new OpenTypeTag("wght"),
             new InlineBox(1, rect),
             new TextDecorationLine(rect, color),
-            new TextHit(new TextPosition(1, true), new TextRange(1, 3), true),
+            new TextHit(new TextPosition(1) { IsAfterPrevious = true }, new TextRange(1, 3), true),
             layout.Lines[0],
-            new TextPosition(1, true),
+            new TextPosition(1) { IsAfterPrevious = true },
             new TextRange(1, 3),
             layout.Runs[0],
         ];

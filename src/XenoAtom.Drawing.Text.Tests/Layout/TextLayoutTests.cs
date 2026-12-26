@@ -130,7 +130,7 @@ public sealed class TextLayoutTests
     {
         var layout = Build($"a{separator}b{separator}c", s_latin);
         AssertTexts([$"a{separator}", $"b{separator}", "c"], GetLines(layout));
-        Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(2, true)));
+        Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(2) { IsAfterPrevious = true }));
     }
 
     [TestMethod]
@@ -253,7 +253,7 @@ public sealed class TextLayoutTests
                 Assert.IsGreaterThan(width - 1, Build(text[..next] + "\u2026", s_latin).Width, $"{width}: {text[..line.ContentEnd]}");
 
                 // What is hidden has its caret before the ellipsis.
-                var end = layout.GetCaret(new TextPosition(line.ContentEnd, true)).Left;
+                var end = layout.GetCaret(new TextPosition(line.ContentEnd) { IsAfterPrevious = true }).Left;
                 Assert.AreEqual(end, layout.GetCaret(new TextPosition(text.Length)).Left);
                 Assert.AreEqual(end, layout.GetCaret(new TextPosition(line.ContentEnd + 1)).Left);
             }
@@ -335,9 +335,9 @@ public sealed class TextLayoutTests
         // Both sides of the place between them: beside c and its space, or beside the first Hebrew letter, which is on the right.
         layout = Build($"abc{Shalom}", s_latin);
         var latin = Build("abc", s_latin).Width;
-        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(3, true)).Left, Tolerance);
+        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(3) { IsAfterPrevious = true }).Left, Tolerance);
         Assert.AreEqual(layout.Width, layout.GetCaret(new TextPosition(3)).Left, Tolerance);
-        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(7, true)).Left, Tolerance);
+        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(7) { IsAfterPrevious = true }).Left, Tolerance);
         Assert.AreEqual(layout.Width, layout.GetCaret(new TextPosition(7)).Left, Tolerance, "The end of the line");
 
         // One selection, two rectangles.
@@ -372,7 +372,7 @@ public sealed class TextLayoutTests
                 foreach (var end in ends[..^1])
                 {
                     var left = layout.GetCaret(new TextPosition(end)).Left;
-                    Assert.AreEqual(left, layout.GetCaret(new TextPosition(end, true)).Left, 1e-6);
+                    Assert.AreEqual(left, layout.GetCaret(new TextPosition(end) { IsAfterPrevious = true }).Left, 1e-6);
                     Assert.AreEqual(new TextPosition(end), layout.HitTest(new PointF64(left - 0.01, 1)).Position, $"{alignment}, {end}, {left}");
                     Assert.AreEqual(new TextPosition(end), layout.HitTest(new PointF64(left + 0.01, 1)).Position, $"{alignment}, {end}, {left}");
                 }
@@ -384,7 +384,7 @@ public sealed class TextLayoutTests
     public void DirectionChange_KeepsBothCaretsFarFromTheOrigin()
     {
         var layout = Build("abc" + Shalom, s_latin, new TextLayoutOptions { MaxWidth = 1e12, Alignment = TextAlignment.Right });
-        var before = new TextPosition(3, true);
+        var before = new TextPosition(3) { IsAfterPrevious = true };
         var left = layout.GetCaret(before).Left;
         Assert.AreEqual(before, layout.HitTest(new PointF64(left - 0.1, 1)).Position);
         Assert.AreEqual(2, layout.GetSelection(new TextRange(2, 5)).Length);
@@ -402,7 +402,7 @@ public sealed class TextLayoutTests
 
         // The end of the first line, and not the start of the second one.
         var end = layout.HitTest(new PointF64(1000, 1));
-        Assert.AreEqual(new TextPosition(4, true), end.Position);
+        Assert.AreEqual(new TextPosition(4) { IsAfterPrevious = true }, end.Position);
         Assert.IsFalse(end.IsInside);
         Assert.AreEqual(0, layout.GetLineIndex(end.Position));
         Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(4)));

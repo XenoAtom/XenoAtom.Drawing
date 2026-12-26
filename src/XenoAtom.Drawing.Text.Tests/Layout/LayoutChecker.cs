@@ -167,7 +167,7 @@ internal static class LayoutChecker
         {
             foreach (var isAfter in new[] { false, true })
             {
-                var position = new TextPosition(i, isAfter);
+                var position = new TextPosition(i) { IsAfterPrevious = isAfter };
                 var caret = layout.GetCaret(position);
                 var line = lines[layout.GetLineIndex(position)];
                 Assert.AreEqual(line.Top, caret.Top, message);

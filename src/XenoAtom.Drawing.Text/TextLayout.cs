@@ -150,7 +150,7 @@ public sealed class TextLayout
             if (end == run.Range.End || (run.IsRightToLeft ? point.X >= left : point.X < left + width))
             {
                 var isFirstHalf = point.X < left + width / 2 != run.IsRightToLeft;
-                var position = isFirstHalf ? new TextPosition(start) : Normalize(new TextPosition(end, true));
+                var position = isFirstHalf ? new TextPosition(start) : Normalize(new TextPosition(end) { IsAfterPrevious = true });
                 var isInside = point.X >= left && point.X < left + width && point.Y >= line.Top && point.Y < line.Top + line.Height;
                 return new TextHit(position, new TextRange(start, end), isInside);
             }
