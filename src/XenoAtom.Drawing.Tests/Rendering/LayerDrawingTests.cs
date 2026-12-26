@@ -125,6 +125,32 @@ public sealed class LayerDrawingTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    public void SeamlessLayer_CanBeInLayersThatChangeNothing(int count)
+    {
+        // Where such a layer covers a whole cell, what is in it is drawn there as if it was not in a layer. At its edge, it is in one.
+        DrawInLayers(count);
+        var pixels = RenderFloats(default);
+        for (var row = 0; row < 150; row++)
+        {
+            Assert.AreEqual(new(1, 0, 0, 1), pixels[row * 300 + 40], $"Row {row}");
+        }
+
+        void DrawInLayers(int count)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { IsCutOnce = count > 0, IsSeamless = count == 0 });
+            if (count > 0)
+            {
+                DrawInLayers(count - 1);
+                return;
+            }
+            _recorder.FillRect(new(0, 0, 40.5, 150), Colors.Red);
+            _recorder.FillRect(new(40.5, 0, 250, 150), Colors.Red);
+        }
+    }
+
+    [TestMethod]
     public void OnlySomeModes_RemoveOpaquePixels()
     {
         // The painter does not look at the alpha of a cell that stays opaque.
