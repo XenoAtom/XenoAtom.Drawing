@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>How the glyphs of a frame are drawn.</summary>
 /// <param name="Weight">How much their weight is corrected, from 0 to 1. Without linear light, there is nothing to correct.</param>
