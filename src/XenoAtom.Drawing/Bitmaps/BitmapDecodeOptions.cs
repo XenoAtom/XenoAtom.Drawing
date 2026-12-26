@@ -122,7 +122,7 @@ public sealed class BitmapDecodeOptions
     /// <exception cref="BitmapDecodeException">
     /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
     /// </exception>
-    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<byte> pixels, int stride) => CreateBitmap(info, size, RowLayout.Rgba8, pixels, stride);
+    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<byte> pixels, int stride) => CreateBitmap(info, size, RowLayout.Rgba8, pixels, stride, nameof(stride));
 
     /// <summary>
     /// Makes the bitmap that these options want of pixels with 16 bits for each color. Numbers with 10 or 12 bits have to be scaled to the whole
@@ -131,7 +131,7 @@ public sealed class BitmapDecodeOptions
     /// <param name="info">What the file says about the image. Its orientation, its profile and whether it is gray matter here.</param>
     /// <param name="size">The size of the decoded image before it is turned.</param>
     /// <param name="pixels">Red, green, blue and alpha, as the file has them. The top row is the first.</param>
-    /// <param name="stride">The number of elements from the start of a row to the start of the next one.</param>
+    /// <param name="strideInElements">The number of elements from the start of a row to the start of the next one. It does not count bytes.</param>
     /// <returns>The bitmap. It is <see cref="BitmapAlpha.Opaque"/> if all pixels are.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="info"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the stride is shorter than a row.</exception>
@@ -139,17 +139,17 @@ public sealed class BitmapDecodeOptions
     /// <exception cref="BitmapDecodeException">
     /// The image is over a limit, or its profile cannot be converted and <see cref="IgnoreUnsupportedProfile"/> is <c>false</c>.
     /// </exception>
-    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int stride)
-        => CreateBitmap(info, size, RowLayout.Rgba16, pixels, stride);
+    public Bitmap CreateBitmap(BitmapInfo info, Size32 size, ReadOnlySpan<ushort> pixels, int strideInElements)
+        => CreateBitmap(info, size, RowLayout.Rgba16, pixels, strideInElements, nameof(strideInElements));
 
-    private Bitmap CreateBitmap<T>(BitmapInfo info, Size32 size, RowLayout layout, ReadOnlySpan<T> pixels, int stride) where T : unmanaged
+    private Bitmap CreateBitmap<T>(BitmapInfo info, Size32 size, RowLayout layout, ReadOnlySpan<T> pixels, int stride, string strideName) where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
         ThrowIfTooLarge(size, RowWriter.GetMemory(size, Format));
         var rowLength = size.Width * layout.Channels;
-        BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels));
+        BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels), strideName);
 
         var profile = GetProfile(info.Profile, info.IsGray);
         using var writer = new RowWriter(size, layout, IgnoreOrientation ? BitmapOrientation.Normal : info.Orientation, Format, profile);
