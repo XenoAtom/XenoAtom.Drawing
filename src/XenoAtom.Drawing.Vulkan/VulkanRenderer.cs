@@ -201,7 +201,7 @@ public sealed partial class VulkanRenderer : IDisposable
     /// </para>
     /// <para>
     /// If the picture draws something or has a <see cref="RenderOptions.Background"/>, the command buffer has the framebuffer afterwards, with the
-    /// viewport and the scissor of all its pixels, but another pipeline and other resources than before.
+    /// viewport, the scissor and the render area of all its pixels, but another pipeline and other resources than before.
     /// </para>
     /// <para>
     /// With a <see cref="RenderOptions.Area"/>, the pixels in it are the same as after a frame without it, and the others keep what they have. The
@@ -428,6 +428,11 @@ public sealed partial class VulkanRenderer : IDisposable
             if (!isComplete)
             {
                 commands.SetFullScissorRects();
+                commands.SetRenderArea(0, 0, framebuffer.Width, framebuffer.Height);
+            }
+            if (!_device.IsClipSpaceYInverted)
+            {
+                commands.SetFullViewports(); // The one of the caller has the direction of the device
             }
         }
         _hasFailed = false;
@@ -614,27 +619,30 @@ public sealed partial class VulkanRenderer : IDisposable
         // Null for a page without memory.
         Framebuffer? GetTarget(in LayerPass pass) => pass.Page is null ? framebuffer : pass.Page.Target?.Framebuffer;
 
-        // The color replaces what is in the target.
-        void BeginPass(Framebuffer target, RgbaFloat? color)
+        // The color replaces what is in the target. Returns the pixels that the pass can change.
+        PixelArea BeginPass(in LayerPass pass, Framebuffer target, RgbaFloat? color)
         {
             TargetChanges++;
+            var areaOfPass = pass.Page is null ? area : new Rect32(0, 0, (int)target.Width, (int)target.Height);
             commands.SetFramebuffer(target);
+            SetRenderArea(commands, target, areaOfPass);
             if (color is { } value)
             {
                 commands.ClearColorTarget(0, value);
             }
-            commands.SetFullViewports();
+            SetViewport(commands, target);
             commands.SetFullScissorRects();
             if (target.OutputDescription.DepthAttachment is not null)
             {
                 commands.ClearDepthStencil(0);
             }
+            return areaOfPass;
         }
 
         // A pixel finds its shapes in the lists of its cell. What was in the page stays below them.
         void DrawSeamlessPass(in LayerPass pass, Framebuffer target, RgbaFloat? color)
         {
-            BeginPass(target, color);
+            BeginPass(pass, target, color);
             var instances = _frame.GetInstances(pass, _frame.Instances.AsSpan());
             if (instances.IsEmpty)
             {
@@ -663,9 +671,8 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
             Pipelines? areas = null, effects = null;
-            BeginPass(target, color);
+            var areaOfPass = BeginPass(pass, target, color);
             var scissor = new Rect32(0, 0, (int)target.Width, (int)target.Height);
-            var areaOfPass = pass.Page is null ? area : scissor;
             DrawInstances(pipelines.Solid, _frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
             DrawInstances(pipelines.Others, _frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
 
@@ -805,6 +812,32 @@ public sealed partial class VulkanRenderer : IDisposable
         TransientBufferRange Write<T>(ReadOnlySpan<T> values) where T : unmanaged => commands.WriteTransient(values.IsEmpty ? [default] : values);
     }
 
+    // A GPU that draws in tiles then only loads and stores the pixels around a small area. For a large one, the whole target was faster on an Apple
+    // M4 Pro: half of it took up to 16 % longer this way, and two small rectangles in opposite corners up to 37 %.
+    private static void SetRenderArea(CommandBuffer commands, Framebuffer framebuffer, in PixelArea area)
+    {
+        var pixels = area[0];
+        for (var i = 1; i < area.Count; i++)
+        {
+            pixels = Rect32.Union(pixels, area[i]);
+        }
+        if (4L * pixels.Width * pixels.Height <= (long)framebuffer.Width * framebuffer.Height)
+        {
+            commands.SetRenderArea((uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
+        }
+    }
+
+    // In the shaders, -1 is the top. On a device with GraphicsDeviceOptions.PreferStandardClipSpaceYDirection it is the bottom of a viewport, so there the
+    // viewport is upside down.
+    private void SetViewport(CommandBuffer commands, Framebuffer framebuffer)
+    {
+        commands.SetFullViewports();
+        if (!_device.IsClipSpaceYInverted)
+        {
+            commands.SetViewport(0, new(0, framebuffer.Height, framebuffer.Width, -(float)framebuffer.Height, 0, 1));
+        }
+    }
+
     private static void SetScissor(CommandBuffer commands, Rect32 pixels)
         => commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
 
@@ -824,11 +857,12 @@ public sealed partial class VulkanRenderer : IDisposable
             _convertPipelines.Add(key, pipeline);
         }
         commands.SetFramebuffer(framebuffer);
+        SetRenderArea(commands, framebuffer, area);
         if (background is not null && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
         {
             commands.ClearColorTarget(0, default); // Every pixel is written, so the GPU need not load the old ones
         }
-        commands.SetFullViewports();
+        SetViewport(commands, framebuffer);
         commands.SetPipeline(pipeline);
         commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1));
         commands.SetGraphicsResources(0, source);

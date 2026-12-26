@@ -251,6 +251,25 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
+    [DataRow(10, false)]
+    [DataRow(10, true)]
+    [DataRow(200, false)]
+    public void AfterAnArea_TheWholeTargetIsThereAgain(int size, bool isPrecise)
+    {
+        // The pass of a small area does not have the other pixels. What the program does next must reach them.
+        using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        var pixels = target.Draw<uint>(commands =>
+        {
+            renderer.Render(commands, target.Framebuffer, recorder, new() { Background = Colors.White, Area = new Rect32(20, 20, 20 + size, 20 + size), IsPrecise = isPrecise });
+            commands.ClearColorTarget(0, RgbaFloat.Red);
+        });
+        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(0xFF0000FFu));
+    }
+
+    [TestMethod]
     public void SmallTextWithoutPlaceInTheAtlas_StaysAsItWas()
     {
         // In a complete frame, text without an image is gray for once. In an area, this would stay beside letters with colors.

@@ -30,7 +30,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 
 ## What it needs
 
-A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
+A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has. With `GraphicsDeviceOptions.PreferStandardClipSpaceYDirection`, a picture looks the same.
 
 On Windows and Linux, the driver of the GPU has Vulkan. macOS has no Vulkan of its own: install the [Vulkan SDK](https://vulkan.lunarg.com/), whose driver KosmicKrisp translates Vulkan to Metal. Its script sets the variables `VULKAN_SDK`, which says where Vulkan is, and `VK_DRIVER_FILES`, which chooses the driver:
 
@@ -167,6 +167,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 - An empty area records nothing. What is outside of the target does not count.
 - With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
 - A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
+- If the box around the area has at most a quarter of the pixels, the GPU only loads and stores this box, and not the whole target.
 - The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
 
 ## Layers
@@ -197,7 +198,7 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 
 `Render` records the picture and does not submit it. Only the tiles and the images that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
 
-One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
+One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport, the scissor and the render area of all its pixels, but other pipelines and resources.
 
 ## Textures of the application
 
