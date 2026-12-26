@@ -184,17 +184,87 @@ public sealed class PictureImageTests
     }
 
     [TestMethod]
+    public void OverTheLimit_OnlyWhatTheFrameNeedsStays()
+    {
+        // Three images have as many bytes as all can have. Two windows take turns, and each of them needs others.
+        var all = Enumerable.Range(0, 6).Select(static seed => new PictureImage(CreatePicture(new(seed)), new(0, 0, 90, 90), new(20, 20))).ToArray();
+        const int bytes = 20 * 20 * 8;
+        var images = new LiveImages { MaxBytesOfPictures = 3 * bytes };
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.AreEqual(3, Update(all[..3]));
+            Assert.AreEqual(3, Update(all[3..]));
+        }
+        Assert.AreEqual(3, Update(all, expectedCount: 6));
+        Assert.AreEqual(0, Update(all[..3]));
+
+        // The oldest one leaves first.
+        Assert.AreEqual(0, Update(all[1..2]));
+        Assert.AreEqual(0, Update(all[..1]));
+        Assert.AreEqual(1, Update(all[4..5]));
+        Assert.AreEqual(0, Update(all[..2]));
+        Assert.AreEqual(1, Update(all[2..3]));
+
+        int Update(PictureImage[] shown, int expectedCount = 3)
+        {
+            images.Update(Record(recorder => Array.ForEach(shown, image => recorder.DrawImage(image, new(0, 0, 30, 30)))).Content, new Rect32(Point32.Zero, s_size), s_options);
+            var steps = images.Steps.ToArray();
+            foreach (var step in steps)
+            {
+                images.SetDrawn(step.Image, default);
+            }
+            images.EndFrame();
+            Assert.IsLessThanOrEqualTo(expectedCount * bytes, images.BytesOfPictures);
+            return steps.Length;
+        }
+    }
+
+    [TestMethod]
+    public void AThreadWithMoreStack_DrawsWhatWasTooDeep()
+    {
+        // Nothing in the image can change, so only what was missing says that it has to be drawn again.
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 60; i++)
+        {
+            var below = recorder.Finish();
+            using var layer = recorder.Layer(new LayerOptions { Opacity = 0.9f });
+            recorder.FillRect(new(0, 0, 40, 40), Colors.Red);
+            recorder.FillEllipse(new(i, 0, 40 + i, 40), Colors.Blue);
+            recorder.Draw(below);
+        }
+        var image = new PictureImage(recorder.Finish(), new(0, 0, 100, 40), new(100, 40));
+        var picture = Record(recorder => recorder.DrawImage(image, new(10, 10, 110, 50)));
+        var expected = NewThread.Run(NewThread.LargeStack, () => Draw(new(), out var result) is var pixels && result.IsComplete ? pixels : []);
+        var parts = 0;
+        for (var size = 160; size <= 400; size += 16)
+        {
+            var renderer = new BitmapRenderer();
+            var (pixels, small) = NewThread.Run(size * 1024, () => (Draw(renderer, out var result), result));
+            parts += small.OmittedBy == RenderLimitKinds.Nesting && pixels.AsSpan().ContainsAnyExcept((byte)255) ? 1 : 0;
+            AssertSame(expected, NewThread.Run(NewThread.LargeStack, () => Draw(renderer, out _)), $"After {size} KB");
+        }
+        Assert.IsGreaterThan(0, parts);
+
+        byte[] Draw(BitmapRenderer renderer, out RenderResult result)
+        {
+            result = Render(picture, out var pixels, renderer);
+            return pixels;
+        }
+    }
+
+    [TestMethod]
     public void AChangeBeforeAnException_IsNotLost()
     {
-        // The frame that fails has seen the change of the first bitmap, but cannot read the second one, because this thread does so already.
+        // The frame that fails has seen the change of the first bitmap, but cannot read the second one, because this thread does so already. That one lies
+        // outside of the image, so it does not lead to another reason to draw it.
         var (first, second) = (new WritableBitmap(CreateImage(new(1), new(20, 20))), new WritableBitmap(CreateImage(new(2), new(20, 20))));
         var content = Record(recorder =>
         {
             recorder.DrawImage(first, new(0, 0, 20, 20));
-            recorder.DrawImage(second, new(20, 0, 40, 20));
+            recorder.DrawImage(second, new(100, 0, 120, 20));
         });
-        var image = new PictureImage(content, new(0, 0, 40, 20), new(40, 20));
-        var picture = Record(recorder => recorder.DrawImage(image, new(10, 10, 50, 30)));
+        var image = new PictureImage(content, new(0, 0, 20, 20), new(20, 20));
+        var picture = Record(recorder => recorder.DrawImage(image, new(10, 10, 30, 30)));
         Render(picture, out var before);
         Write(first, new(3, 3, 15, 15));
         Write(second, new(3, 3, 15, 15));

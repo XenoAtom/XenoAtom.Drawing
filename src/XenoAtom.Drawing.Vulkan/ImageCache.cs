@@ -548,7 +548,9 @@ internal sealed class ImageCache : IPictureImagePixels
             {
                 size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
             }
-            image.Levels = ImageLevels.GetCount(size, isShared: false);
+
+            // An image that has left its shared page looks as before.
+            image.Levels = ImageLevels.GetCount(size, isShared: source is PictureImage { Picture.HasLiveImages: false } && ImageLevels.IsShared(size, isLive: false));
             image.Area = (long)size.Width * size.Height;
             image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false)
             {

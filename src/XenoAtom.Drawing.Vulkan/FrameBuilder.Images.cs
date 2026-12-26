@@ -55,13 +55,9 @@ internal sealed partial class FrameBuilder
         {
             AddLimit(RenderLimitKinds.Nesting);
         }
-        if (shown.Image is PictureImage inPicture && !HasPixels(inPicture, content, command, matrix, clip))
-        {
-            return true;
-        }
         if (command.Kind != PictureCommandKind.Image)
         {
-            return !shown.IsWhole || LacksMemory(slot);
+            return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip)) || LacksMemory(slot);
         }
         Span<double> numbers = stackalloc double[8];
         if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var inner))
@@ -71,7 +67,8 @@ internal sealed partial class FrameBuilder
         object image = shown.Image!;
         var innerContent = content with { Numbers = numbers, Objects = new(in image) };
         var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-        if (IsOutside(transform.TransformBounds(innerContent.GetRect(inner.Shape)), clip) || LacksMemory(slot))
+        if (IsOutside(transform.TransformBounds(innerContent.GetRect(inner.Shape)), clip)
+            || (shown.Image is PictureImage inPicture && !HasPixels(inPicture, innerContent, inner, transform, clip)) || LacksMemory(slot))
         {
             return true;
         }
