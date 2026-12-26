@@ -59,7 +59,7 @@ internal readonly struct CharacterProperties
             | (ulong)joining << 58
             | (isEmoji ? 1UL : 0) << 60
             | (isEmojiModifierBase ? 1UL : 0) << 61
-            | (canHang ? 1UL : 0) << 62;
+            | (canHang ? 0 : 1UL) << 62; // The other way round, so that the second unit of a pair can hang too.
     }
 
     public ulong Bits => _bits;
@@ -121,10 +121,11 @@ internal readonly struct CharacterProperties
     public bool IsEmojiModifierBase => (_bits & 1UL << 61) != 0;
 
     /// <summary>
-    /// Gets whether the character needs no room at the end of a line: a space that is not a no-break space, a line break, or a format character that nobody
-    /// sees, such as those that set a direction. A soft hyphen is none of them, because it is a hyphen at the end of a line.
+    /// Gets whether the character needs no room at the end of a line: a space that is not a no-break space, a line break, or a character that nobody sees,
+    /// such as those that set a direction. A soft hyphen is none of them, because it is a hyphen at the end of a line. The second unit of a pair needs no
+    /// room either, so the first one decides.
     /// </summary>
-    public bool CanHang => (_bits & 1UL << 62) != 0;
+    public bool CanHang => (_bits & 1UL << 62) == 0;
 
     /// <summary>Gets the same properties with another class for the end of a line.</summary>
     public CharacterProperties WithLineBreak(LineBreakClass value) => new(_bits & ~(0x3FUL << 10) | (ulong)value << 10);

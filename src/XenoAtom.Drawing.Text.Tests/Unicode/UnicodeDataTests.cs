@@ -197,15 +197,20 @@ public sealed class UnicodeDataTests
         for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
         {
             var isSpace = bidiClasses[codePoint] is "WS" or "S" or "B" && lineBreaks[codePoint] != "GL";
-            var isInvisible = categories[codePoint] == "Cf" && ignorables[codePoint] && codePoint != 0xAD;
+            var isInvisible = ignorables[codePoint] && codePoint is not (0xAD or 0x115F or 0x1160 or 0x3164 or 0xFFA0);
             Assert.AreEqual(isSpace || isInvisible, UnicodeData.GetProperties(codePoint).CanHang, $"U+{codePoint:X4}");
         }
         foreach (var control in ReadSet("PropList.txt", "Bidi_Control").Index().Where(static character => character.Item))
         {
             Assert.IsTrue(UnicodeData.GetProperties(control.Index).CanHang, $"U+{control.Index:X4}");
         }
-        Assert.IsTrue(new[] { ' ', '\t', '\n', '\u2028', '\u3000', '\u200B' }.All(static character => UnicodeData.GetProperties(character).CanHang));
-        Assert.IsFalse(new[] { 'a', '\u00A0', '\u00AD', '\u0301', '\uFE0F', '\uD83D' }.Any(static character => UnicodeData.GetProperties(character).CanHang));
+        Assert.IsTrue(new[] { ' ', '\t', '\n', '\u2028', '\u3000', '\u200B', '\uFE0F' }.All(static character => UnicodeData.GetProperties(character).CanHang));
+        Assert.IsFalse(new[] { 'a', '\u00A0', '\u00AD', '\u0301', '\uD83D' }.Any(static character => UnicodeData.GetProperties(character).CanHang));
+
+        // Each unit of a text is asked. The first one of a pair decides.
+        var properties = new CharacterProperties[4];
+        UnicodeData.GetProperties("\U000E0001\U0001F600", properties);
+        CollectionAssert.AreEqual(new[] { true, true, false, true }, properties.Select(static character => character.CanHang).ToArray());
     }
 
     [TestMethod]

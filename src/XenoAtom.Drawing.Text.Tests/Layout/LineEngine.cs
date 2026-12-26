@@ -253,5 +253,5 @@ internal sealed class LineEngine
 
     /// <summary>Tests for a space, a line break, or an invisible character.</summary>
     private static bool CanHang(char character) => char.IsWhiteSpace(character) && character is not ('\u00A0' or '\u2007' or '\u202F')
-        || character is '\u061C' or (>= '\u200B' and <= '\u200F') or (>= '\u202A' and <= '\u202E') or (>= '\u2060' and <= '\u206F') or '\uFEFF';
+        || character is '\u061C' or (>= '\u200B' and <= '\u200F') or (>= '\u202A' and <= '\u202E') or (>= '\u2060' and <= '\u206F') or '\uFEFF' or '\u034F' or (>= '\uFE00' and <= '\uFE0F');
 }

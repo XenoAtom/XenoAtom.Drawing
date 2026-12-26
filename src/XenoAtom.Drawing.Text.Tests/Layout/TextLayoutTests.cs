@@ -154,8 +154,12 @@ public sealed class TextLayoutTests
     [DataRow("\u200E")]
     [DataRow("\u200F")]
     [DataRow("\u200B")]
+    [DataRow("\uFE0F")]
+    [DataRow("\u034F")]
+    [DataRow("\U000E0001")]
     public void SpacesAtTheEnd_HangOverTheLine_AlsoWithInvisibleCharacters(string mark)
     {
+        var isPartOfLetter = mark is "\uFE0F" or "\u034F";
         foreach (var word in new[] { "office", Shalom })
         {
             var width = Build(word, s_latin).Width;
@@ -174,7 +178,7 @@ public sealed class TextLayoutTests
                             var message = $"U+{(int)mark[0]:X4}, {word}, {options}, '{end}', '{next}'";
                             Assert.AreEqual(next.Length == 0 ? 1 : 2, layout.Lines.Length, message);
                             Assert.AreEqual(width, layout.Width, Tolerance, message);
-                            Assert.AreEqual(word.Length, layout.Lines[0].ContentEnd, message);
+                            Assert.AreEqual(word.Length + (isPartOfLetter && end.StartsWith(mark, StringComparison.Ordinal) ? 1 : 0), layout.Lines[0].ContentEnd, message);
                             Assert.AreEqual(expected.Lines[0].Left, layout.Lines[0].Left, Tolerance, message);
                             Assert.AreEqual(GetFirst(expected), GetFirst(layout), Tolerance, message);
                         }

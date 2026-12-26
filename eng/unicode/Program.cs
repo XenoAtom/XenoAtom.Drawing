@@ -119,7 +119,7 @@ for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
         emoji[codePoint] is not null,
         emojiModifierBases[codePoint] is not null,
         bidiClass is BidiClass.WS or BidiClass.S or BidiClass.B && lineBreaks[codePoint] != "GL"
-            || categories[codePoint] == "Cf" && ignorables[codePoint] is not null && codePoint != SoftHyphen).Bits;
+            || ignorables[codePoint] is not null && codePoint is not (SoftHyphen or 0x115F or 0x1160 or 0x3164 or 0xFFA0)).Bits; // The last ones fill a Korean syllable.
 }
 
 // ---------------------------------------------------------------- the tables
