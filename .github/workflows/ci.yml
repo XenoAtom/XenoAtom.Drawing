@@ -14,17 +14,25 @@ jobs:
   # All libraries on each system. The values of the primitives must stay in registers with every calling convention: x64 of Windows, x64 of
   # Linux, and ARM64. The renderer runs on Linux only, where a software driver for Vulkan is easy to install.
   test:
-    name: test, ${{ matrix.simd }} (${{ matrix.os }})
+    name: test, ${{ matrix.simd }}${{ matrix.part && format(', part {0} of 2', matrix.part) || '' }} (${{ matrix.os }})
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: ['windows-latest', 'ubuntu-latest', 'ubuntu-26.04-arm']
-        # The results must be the same without vectors, and without the wider ones
-        simd: ['all vectors', 'no AVX2', 'no SIMD']
-        exclude:
-          - { os: 'ubuntu-26.04-arm', simd: 'no AVX2' } # ARM64 has no AVX2
+        # The results must be the same without vectors, and without the wider ones. ARM64 has no AVX2.
+        # Without SIMD, a computer with four cores needs too long for all tests with the renderer, so two jobs share them (see "Test").
+        include:
+          - { os: 'windows-latest', simd: 'all vectors' }
+          - { os: 'windows-latest', simd: 'no AVX2' }
+          - { os: 'windows-latest', simd: 'no SIMD' }
+          - { os: 'ubuntu-latest', simd: 'all vectors' }
+          - { os: 'ubuntu-latest', simd: 'no AVX2' }
+          - { os: 'ubuntu-latest', simd: 'no SIMD', part: 1 }
+          - { os: 'ubuntu-latest', simd: 'no SIMD', part: 2 }
+          - { os: 'ubuntu-26.04-arm', simd: 'all vectors' }
+          - { os: 'ubuntu-26.04-arm', simd: 'no SIMD', part: 1 }
+          - { os: 'ubuntu-26.04-arm', simd: 'no SIMD', part: 2 }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -47,41 +55,43 @@ jobs:
           echo "XENOATOM_DRAWING_REQUIRE_GPU=1" >> "$GITHUB_ENV" # The tests of the renderer fail without a device, and are not skipped
       - name: Build
         run: dotnet build -c Release
-      # The tests of the machine code expect the vectors
+      # The tests of the machine code expect the vectors. On Linux, the tests of the renderer run at the same time as the others, because one project
+      # needs most of the time without SIMD, on a single core. Five processes share them, about the same time each. A group has the beginnings of the
+      # names of its classes, and the last process takes all that no group names.
+      # Where two jobs share the tests, both go through all processes: the first job starts the odd ones, and the second one the even ones.
+      # A test that needs more than 10 minutes hangs. Its process is stopped, without a dump, and the output names the test. The slowest one needs up to 3.
       - name: Test
         run: |
-          filters=()
-          if [ "${{ matrix.simd }}" != 'all vectors' ]; then filters+=('FullyQualifiedName!~MachineCodeTests'); fi
-          if [ "$RUNNER_OS" = 'Linux' ]; then filters+=('FullyQualifiedName!~.Vulkan.Tests.'); fi # The next step runs them
-          dotnet test -c Release --no-build ${filters:+--filter "$(IFS='&'; echo "${filters[*]}")"}
-        env:
-          DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
-          DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
-      # Each new renderer compiles its shaders, on a single core. So five processes share the tests, about the same time each. A group has the
-      # beginnings of the names of its classes, and the last process takes all that no group names.
-      - name: Test the renderer
-        if: ${{ runner.os == 'Linux' }}
-        run: |
-          groups=('Reuse' 'Backdrop Blend Layer Seamless' 'Background Gradient Image PathClip Shadow Shape Subpixel TextureImage' 'Area LargeArea PartOfA Redraw')
           processes=()
+          count=0
           start() {
-            dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --no-build --filter "$1" &
+            count=$((count + 1))
+            if [ -n "$PART" ] && [ $((count % 2)) -ne $((PART % 2)) ]; then return; fi # The other job runs it
+            dotnet test "$@" -c Release --no-build --blame-hang-timeout 10m --blame-hang-dump-type none &
             processes+=($!)
           }
-          others=''
-          for group in "${groups[@]}"; do
-            filter=''
-            for name in $group; do
-              filter+="|FullyQualifiedName~.Vulkan.Tests.$name"
-              others+="&FullyQualifiedName!~.Vulkan.Tests.$name"
+          filters=()
+          if [ "${{ matrix.simd }}" != 'all vectors' ]; then filters+=('FullyQualifiedName!~MachineCodeTests'); fi
+          if [ "$RUNNER_OS" = 'Linux' ]; then filters+=('FullyQualifiedName!~.Vulkan.Tests.'); fi # The other processes run them
+          start ${filters:+--filter "$(IFS='&'; echo "${filters[*]}")"}
+          if [ "$RUNNER_OS" = 'Linux' ]; then
+            groups=('Area LargeArea PartOfA' 'Background Bitmap LongRun Reuse' 'Backdrop Gradient Image LayerFilter Redraw' 'Blend ColorGlyph Shadow')
+            others=''
+            for group in "${groups[@]}"; do
+              filter=''
+              for name in $group; do
+                filter+="|FullyQualifiedName~.Vulkan.Tests.$name"
+                others+="&FullyQualifiedName!~.Vulkan.Tests.$name"
+              done
+              start XenoAtom.Drawing.Vulkan.Tests --filter "${filter:1}"
             done
-            start "${filter:1}"
-          done
-          start "${others:1}"
+            start XenoAtom.Drawing.Vulkan.Tests --filter "${others:1}"
+          fi
           result=0
           for process in "${processes[@]}"; do wait "$process" || result=1; done
           exit $result
         env:
+          PART: ${{ matrix.part }}
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
           DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
       # As a user publishes it: without a warning, all pages, and a window whose frames allocate nothing. One job is enough, and not the slowest one.

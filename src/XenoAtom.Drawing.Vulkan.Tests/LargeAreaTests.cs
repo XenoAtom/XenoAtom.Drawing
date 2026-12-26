@@ -19,7 +19,8 @@ public sealed class LargeAreaTests
     {
         // Areas above and below the limit are on top of each other, with everything that can be around them.
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        using var rented = RendererPool.Rent(out var renderer);
+        renderer.WaitsForAreas = true;
         var random = new RandomNumbers(hasDepth ? 1 : 2);
         var font = new InventedFont().Add(0, new PathBuilder().AddPolygon(new(5, 60), new(48, 3), new(90, 50)).Build());
         var path = new PathBuilder().AddPolygon(new(-20, 90), new(60, -30), new(140, 70)).Build();
@@ -203,7 +204,8 @@ public sealed class LargeAreaTests
         // Each area is a draw call whose pixels have the same paint. But they are in one batch with other textures, and an image in nine parts has a
         // paint for each part.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        using var rented = RendererPool.Rent(out var renderer);
+        renderer.WaitsForAreas = true;
         Bitmap[] images = [CreateImage(new(4, 4), BitmapFormat.Rgba8Srgb), CreateImage(new(40, 30), BitmapFormat.Rgba8Srgb), CreateImage(new(300, 200), BitmapFormat.Rgba8Srgb), CreateImage(new(30, 40), BitmapFormat.RgbaF16Linear)];
         var recorder = new PictureRecorder();
         var count = 0;
@@ -256,7 +258,8 @@ public sealed class LargeAreaTests
     public void OnTargetsWithFewBits_AreasHaveTheSamePattern(PixelFormat format)
     {
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        using var rented = RendererPool.Rent(out var renderer);
+        renderer.WaitsForAreas = true;
         var paints = new Paint[]
         {
             new LinearGradient(new(0, 0), new(Width, Height), Color.FromSrgb(60, 61, 62).WithAlpha(0.9f), Color.FromSrgb(63, 65, 61).WithAlpha(0.9f)), // An opaque one is no area
@@ -322,7 +325,8 @@ public sealed class LargeAreaTests
     {
         // A small one is between two large ones, and an opaque one hides what is below it.
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = 60 * 60, WaitsForAreas = true };
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.MinAreaPixels, renderer.WaitsForAreas) = (60 * 60, true);
         (Rect32 Rect, Color Color)[] shapes =
         [
             (new(0, 0, 100, 90), Color.FromLinear(1, 0, 0, 0.5f)),

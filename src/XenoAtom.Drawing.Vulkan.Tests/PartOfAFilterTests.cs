@@ -26,7 +26,7 @@ public sealed class PartOfAFilterTests
     public void APartOfAFrame_HasTheSamePixels(PixelFormat format, string kind, bool hasSmallParts)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var random = new RandomNumbers(kind.Length);
         var (count, parts, worst, text) = (0, 0, 0.0, "");
 
@@ -86,7 +86,7 @@ public sealed class PartOfAFilterTests
     public void APartWithoutTheGradient_HasThePatternOfItsLayer()
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var gradient = new LinearGradient(new(120, 0), new(240, 0), Colors.Red, Colors.Blue);
         foreach (var draw in (Action<PictureRecorder>[])
         [

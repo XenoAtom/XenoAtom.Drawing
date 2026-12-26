@@ -58,6 +58,10 @@ internal static class BlendModeExtensions
     public static bool ReachesOut(this BlendMode mode)
         => mode is BlendMode.Clear or BlendMode.Source or BlendMode.SourceIn or BlendMode.SourceOut or BlendMode.DestinationIn or BlendMode.DestinationAtop;
 
+    /// <summary>Gets whether pixels that are opaque stay so, whatever a mode mixes with them.</summary>
+    public static bool KeepsOpaque(this BlendMode mode)
+        => !mode.ReachesOut() && mode is not (BlendMode.DestinationOut or BlendMode.Xor);
+
     /// <summary>Gets what a layer with a mode does with the pixels below it.</summary>
     public static PictureEffects GetEffects(this BlendMode mode)
         => mode == BlendMode.SourceOver ? PictureEffects.None : mode.ReachesOut() ? PictureEffects.Blends | PictureEffects.ReachesOut : PictureEffects.Blends;

@@ -271,7 +271,7 @@ internal sealed partial class CellFrame
             Blurs = _options.Blurs with { View = view },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,
-            MaxLayers = _options.MaxLayers - _layerCount - 1,
+            MaxLayers = _options.MaxLayers - _layerCount - (layer.IsSeamless ? 0 : 1), // The frame counts its seamless layer itself
         };
 
         static int Halve(int length, int halvings) => ((length - 1) >> halvings) + 1;

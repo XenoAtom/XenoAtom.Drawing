@@ -272,7 +272,7 @@ public sealed unsafe class FontFace
                     value = variation.Value;
                 }
             }
-            coordinates[i] = (float)Math.Clamp(value, axis.Minimum, axis.Maximum) + 0f; // -0 becomes 0
+            coordinates[i] = (float)Math.Clamp(value, axis.Minimum, axis.Maximum);
         }
 
         var key = new FontInstanceKey(coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0, palette);

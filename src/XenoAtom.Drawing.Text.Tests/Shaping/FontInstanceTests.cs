@@ -7,6 +7,20 @@ namespace XenoAtom.Drawing.Text.Tests.Shaping;
 [TestClass]
 public sealed class FontInstanceTests
 {
+    /// <summary>0 and -0 are equal, and so are all NaN.</summary>
+    [TestMethod]
+    public void EqualKeys_HaveTheSameHash()
+    {
+        var otherNaN = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(float.NaN) ^ 0x12345);
+        foreach (var (number, other) in (ReadOnlySpan<(float, float)>)[(0f, -0f), (float.NaN, otherNaN)])
+        {
+            Assert.AreNotEqual(BitConverter.SingleToInt32Bits(number), BitConverter.SingleToInt32Bits(other));
+            var (key, otherKey) = (new FontInstanceKey([400, number], 12, 1), new FontInstanceKey([400, other], 12, 1));
+            Assert.AreEqual(key, otherKey);
+            Assert.AreEqual(key.GetHashCode(), otherKey.GetHashCode(), $"{number}");
+        }
+    }
+
     [TestMethod]
     public void Outline_HasTheSpaceOfAGlyph()
     {

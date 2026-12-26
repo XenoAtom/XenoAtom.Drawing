@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
 
 namespace XenoAtom.Drawing.Text.Shaping;
 
@@ -28,7 +27,10 @@ internal readonly struct FontInstanceKey(float[] coordinates, float pointSize, i
         var hash = new HashCode();
         hash.Add(PointSize);
         hash.Add(Palette);
-        hash.AddBytes(MemoryMarshal.AsBytes(Coordinates.AsSpan()));
+        foreach (var coordinate in Coordinates)
+        {
+            hash.Add(coordinate); // Not its bits: 0 and -0 are equal
+        }
         return hash.ToHashCode();
     }
 }

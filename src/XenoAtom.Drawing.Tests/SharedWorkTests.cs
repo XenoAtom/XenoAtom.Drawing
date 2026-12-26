@@ -52,6 +52,72 @@ public sealed class SharedWorkTests
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    // What all threads do besides the work. Others also use the threads of the pool, but not between all runs.
+    [TestMethod]
+    public void Runs_AllocateNothingInAnyThread()
+    {
+        var work = new Meeting(helperCount: 3);
+        long? least = null;
+        for (var i = 0; i < 100 && least != 0; i++)
+        {
+            if (work.Run() is { } allocated)
+            {
+                least = Math.Min(least ?? long.MaxValue, allocated);
+            }
+        }
+        Assert.AreEqual(0, least);
+    }
+
+    // Each thread waits in its chunk until all others have one too. So every helper takes part, and does the same number of chunks.
+    private sealed class Meeting(int helperCount) : SharedWork(helperCount, costPerHelper: 1)
+    {
+        private const int ChunksOfAThread = 3;
+
+        // What this thread had allocated at the end of its last chunk.
+        [ThreadStatic] private static long? t_last;
+
+        private readonly int _threadCount = helperCount + 1;
+        private long _allocated;
+        private int _arrivals;
+        private bool _hasNewThread;
+        private bool _isLate;
+
+        // Returns what the threads have allocated since their last chunk in the run before, or null if one was not in a run before, or did not come.
+        public long? Run()
+        {
+            (_allocated, _arrivals, _hasNewThread, _isLate) = (0, 0, false, false);
+            DoAll(ChunksOfAThread * _threadCount, _threadCount - 1);
+            return _hasNewThread || _isLate ? null : _allocated;
+        }
+
+        protected override void Work(int chunk, int worker)
+        {
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            if (t_last is { } last)
+            {
+                Interlocked.Add(ref _allocated, allocated - last);
+            }
+            else
+            {
+                Volatile.Write(ref _hasNewThread, true);
+            }
+
+            // A helper that is still leaving the run before is not asked again, so this one ends without it.
+            var all = (Interlocked.Increment(ref _arrivals) + _threadCount - 1) / _threadCount * _threadCount;
+            var start = Environment.TickCount64;
+            var wait = new SpinWait();
+            while (Volatile.Read(ref _arrivals) < all && !Volatile.Read(ref _isLate))
+            {
+                if (Environment.TickCount64 - start > 1000)
+                {
+                    Volatile.Write(ref _isLate, true);
+                }
+                wait.SpinOnce();
+            }
+            t_last = GC.GetAllocatedBytesForCurrentThread();
+        }
+    }
+
     private sealed class Counter() : SharedWork(maxHelpers: 7, costPerHelper: 100)
     {
         private readonly int[] _counts = new int[100];

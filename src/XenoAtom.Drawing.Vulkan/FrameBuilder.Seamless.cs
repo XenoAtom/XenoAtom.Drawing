@@ -100,6 +100,7 @@ internal sealed partial class FrameBuilder
 
         static bool NeedsLists(in LayerPass pass) => pass.IsSeamless && pass.Page!.Target is not null;
 
+        // A byte that belongs to no field can contain anything, and two equal ones would differ. StructsComparedByTheirBytes_HaveNoUnusedBytes checks each T.
         static bool AreSame<T>(ReadOnlySpan<T> left, ReadOnlySpan<T> right) where T : unmanaged => MemoryMarshal.AsBytes(left).SequenceEqual(MemoryMarshal.AsBytes(right));
     }
 

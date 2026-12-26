@@ -25,7 +25,7 @@ public sealed class ReuseTests
     public void ManyFrames_AreTheSameAsWithANewRenderer(bool hasDepth)
     {
         using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var rented = RendererPool.Rent(out var renderer, MinCapacity, MinAtlasCapacity);
         var random = new RandomNumbers(1);
         for (var frame = 0; frame < 60; frame++)
         {
@@ -44,7 +44,7 @@ public sealed class ReuseTests
         // No shape comes back later, so the buffers and the textures keep their sizes and take turns, but not the ones that a recording waits
         // for. The coverage of a picture is in the atlas from its second frame on.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var rented = RendererPool.Rent(out var renderer, MinCapacity, MinAtlasCapacity);
         var random = new RandomNumbers(2);
         var waiting = new List<(CommandBuffer Commands, Picture Picture)>();
         Picture picture = null!;
@@ -81,7 +81,7 @@ public sealed class ReuseTests
     public void DroppedRecording_LeavesItsData()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        using var rented = RendererPool.Rent(out var renderer, MinCapacity, MinAtlasCapacity);
         using var dropped = GpuTarget.Device.CreateCommandBuffer();
         var random = new RandomNumbers(3);
         for (var frame = 0; frame < 30; frame++)
@@ -154,7 +154,7 @@ public sealed class ReuseTests
         var (edgeCount, differenceCount) = (0, 0);
         for (var i = 0; i < s_paths.Length; i++)
         {
-            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            using var rented = RendererPool.Rent(out var renderer);
             var recorder = new PictureRecorder();
             var fillRule = i % 2 == 0 ? FillRule.NonZero : FillRule.EvenOdd;
             recorder.Fill(s_paths[i], fillRule, Colors.White, Matrix3x2F64.CreateTranslation(i * 0.13, i * 0.07));
@@ -182,7 +182,7 @@ public sealed class ReuseTests
     {
         // The tiles are the same with and without the clip, which hides most of them.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var path = s_paths[0].Transform(Matrix3x2F64.CreateScale(1.5));
         var recorder = new PictureRecorder();
         recorder.Fill(path, Colors.White);
@@ -357,6 +357,40 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
+    public void MemoryOfAPathWithManyLines_IsGivenBack()
+    {
+        // Its tiles have the coverage of their pixels, so only the lists that make them are large.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var small = CreateHugePicture(10, 10);
+        DrawFrames(2 * ListUse.FrameCount);
+        var heap = GC.GetTotalMemory(forceFullCollection: true);
+
+        var random = new RandomNumbers(8);
+        var path = new PathBuilder().MoveTo(new(0, Height));
+        for (var i = 0; i < 100_000; i++)
+        {
+            path.LineTo(new(i * Width / 100_000.0, random.Next(0, Height)));
+        }
+        var recorder = new PictureRecorder();
+        recorder.Fill(path.Build(), Colors.Teal);
+        target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        (path, recorder) = (null, null);
+        Assert.IsGreaterThan(heap + 4 * ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+
+        DrawFrames(4 * ListUse.FrameCount);
+        Assert.IsLessThan(heap + ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+
+        void DrawFrames(int count)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, small, default));
+            }
+        }
+    }
+
+    [TestMethod]
     public void HugeFramesInEachSecond_AllocateNothing()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
@@ -467,7 +501,7 @@ public sealed class ReuseTests
 
     private static Vector4[] DrawAlone(GpuTarget target, Picture picture)
     {
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
     }
 

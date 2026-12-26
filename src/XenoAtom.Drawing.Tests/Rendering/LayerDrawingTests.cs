@@ -97,6 +97,25 @@ public sealed class LayerDrawingTests
     }
 
     [TestMethod]
+    public void OnlySomeModes_RemoveOpaquePixels()
+    {
+        // The painter does not look at the alpha of a cell that stays opaque.
+        RandomNumbers random = new(5);
+        foreach (var mode in s_modes)
+        {
+            var removes = mode is BlendMode.Clear or BlendMode.Source or BlendMode.SourceIn or BlendMode.SourceOut or BlendMode.DestinationIn
+                or BlendMode.DestinationOut or BlendMode.DestinationAtop or BlendMode.Xor;
+            _recorder.Clear();
+            _recorder.FillRect(s_view, Colors.Teal);
+            for (var i = 0; i < 20; i++)
+            {
+                Mix(mode, RectF64.FromSize(random.Next(0, 200), random.Next(0, 100), 90.5, 90.5), Color.FromSrgb(200, 100, 50).WithAlpha(random.Next(0, 1)));
+            }
+            Assert.AreEqual(removes, RenderFloats(default).Any(static pixel => pixel.W < 1), $"{mode}");
+        }
+    }
+
+    [TestMethod]
     public void NextFrames_AllocateNothing()
     {
         _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more

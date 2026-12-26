@@ -4,7 +4,6 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -102,6 +101,7 @@ internal sealed class GradientPiecesCache
     }
 
     // What the pieces depend on. It has the array of the stops and not the gradient, whose other pieces nobody may need.
+    // It compares the fields of a stop and not its bytes: some belong to no field and can contain anything, and 0 and -0 are equal.
     private readonly struct Key : IEquatable<Key>
     {
         private readonly GradientStop[] _stops;
@@ -113,14 +113,14 @@ internal sealed class GradientPiecesCache
             _stops = gradient.StopArray;
             _kind = (int)gradient.Interpolation << 1 | (isEncoded ? 1 : 0);
             var hash = (ulong)(uint)_kind << 32 | (uint)_stops.Length;
-            foreach (var part in MemoryMarshal.Cast<GradientStop, ulong>(_stops))
+            foreach (ref readonly var stop in _stops.AsSpan())
             {
-                hash = (BitOperations.RotateLeft(hash, 5) ^ part) * 0x9E3779B97F4A7C15;
+                hash = (BitOperations.RotateLeft(hash, 5) ^ (uint)stop.GetHashCode()) * 0x9E3779B97F4A7C15;
             }
             _hash = (int)(hash >> 32);
         }
 
-        public bool Equals(Key other) => _hash == other._hash && _kind == other._kind && MemoryMarshal.AsBytes<GradientStop>(_stops).SequenceEqual(MemoryMarshal.AsBytes<GradientStop>(other._stops));
+        public bool Equals(Key other) => _hash == other._hash && _kind == other._kind && _stops.AsSpan().SequenceEqual(other._stops);
 
         public override bool Equals(object? obj) => obj is Key other && Equals(other);
 

@@ -82,6 +82,24 @@ public sealed class LightSurfacesTests
     }
 
     [TestMethod]
+    public void SmallPictures_StayWithinTheLimit()
+    {
+        var surfaces = new LightSurfaces(MaxPixels);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            surfaces.Begin();
+            var used = new List<LightSurface>();
+            while (used.Count < 1000 && surfaces.TryRent(new(0, 0, 3, 2)) is { } surface)
+            {
+                used.Add(surface);
+            }
+            Assert.HasCount(256, used);
+            Assert.IsLessThanOrEqualTo(MaxPixels * 5L / 4, surfaces.Capacity);
+            used.ForEach(surfaces.Return);
+        }
+    }
+
+    [TestMethod]
     public void UnusedSurfaces_Go()
     {
         var surfaces = new LightSurfaces(MaxPixels);

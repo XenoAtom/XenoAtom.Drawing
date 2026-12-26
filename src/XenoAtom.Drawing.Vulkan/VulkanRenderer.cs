@@ -208,7 +208,8 @@ public sealed partial class VulkanRenderer : IDisposable
 
     /// <summary>
     /// Gets or sets whether a frame only draws with the pipelines that it would create as the first one, and not with others that can draw more. So tests
-    /// that share a renderer get the same pixels, to the last bit of a float, whatever it has drawn before.
+    /// that share a renderer get the same pixels, to the last bit of a float, whatever it has drawn before. As in a first frame, large areas then only have
+    /// their pipelines with <see cref="WaitsForAreas"/>.
     /// </summary>
     internal bool HasExactPipelines { get; set; }
 
@@ -819,7 +820,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         areas ??= GetPipelines(target, hasSubpixels).Areas;
                         var color = _frame.Draws[use.FirstDraw].Color;
                         var content = (int)GetContentOfArea(color);
-                        if ((WaitsForAreas ? GetItem(areas, content) : areas.TryGet(content)) is not { } area)
+                        if ((WaitsForAreas ? GetItem(areas, content) : HasExactPipelines ? null : areas.TryGet(content)) is not { } area)
                         {
                             DrawShapes(batch, pipelines.Others, pipelines.HasImages, first, end);
                             return;

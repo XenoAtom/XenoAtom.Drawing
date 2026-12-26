@@ -246,8 +246,8 @@ public sealed class ClipRenderingTests
         // Everything at once: opaque and transparent, with clips, on top of each other.
         using var target = new GpuTarget(Width, Height);
         using var targetWithDepth = new GpuTarget(Width, Height, hasDepth: true, depthFormat: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var rendererWithDepth = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedRendererWithDepth = RendererPool.Rent(out var rendererWithDepth);
         var random = new RandomNumbers(3);
         for (var i = 0; i < 20; i++)
         {
@@ -298,7 +298,7 @@ public sealed class ClipRenderingTests
     public void EdgeThatCoversAPart_ShowsWhatIsBelow()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Color.FromLinear(0, 1, 0));
         recorder.FillRect(new(20, 20.6, 100, 90), Color.FromLinear(1, 0, 0));
@@ -312,7 +312,7 @@ public sealed class ClipRenderingTests
     public void MoreDrawsThanADepthHas_KeepTheirOrder()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, depthFormat: PixelFormat.R16_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         for (var i = 0; i < 70_000; i++)
         {

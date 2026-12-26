@@ -124,7 +124,7 @@ public sealed class SubpixelTextTests
     {
         // With 8 bits, both options draw into another target first. With floats, IsPrecise changes nothing.
         using var target = CreateTarget(format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = Record(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburg", 16), Colors.Black);
         Assert.IsTrue(HasColors(new() { SubpixelOrder = SubpixelOrder.Rgb }));
         Assert.IsFalse(HasColors(new() { SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true }));
@@ -142,7 +142,7 @@ public sealed class SubpixelTextTests
     public void FullSizeAtlas_MakesRoomForTheNextArea()
     {
         using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
         var font = new InventedFont();
         var outline = new PathBuilder().AddRect(new(0, 0, 3800, 1400)).Build();
         // Five glyphs of three parts per row, and 42 rows of 96 pixels. One more needs a new atlas, not a larger one.
@@ -155,7 +155,7 @@ public sealed class SubpixelTextTests
         var first = Record(new GlyphRun(font, 64, [.. Enumerable.Range(0, count).Select(i => (uint)i)], new PointF64[count]), Colors.White);
         Draw(target, renderer, first, options with { Area = new Rect32(0, 0, 20, 20) });
         var next = Record(new GlyphRun(font, 64, [count], [new(50, 100)]), Colors.White);
-        using var other = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        using var rentedOther = RendererPool.Rent(out var other, minAtlasCapacity: AtlasStore.MaxCapacity);
         Draw(target, other, next, options);
         var expected = Draw(target, other, next, options);
         var part = options with { Area = new Rect32(40, 50, 80, 90) };
@@ -170,7 +170,7 @@ public sealed class SubpixelTextTests
     public void KeptRun_AndLateRecording_SurviveAtlasReplacement()
     {
         using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device, 1024, AtlasStore.Columns); // One row of 16 pixels
+        using var rented = RendererPool.Rent(out var renderer, 1024, AtlasStore.Columns); // One row of 16 pixels
         var font = new InventedFont();
         var square = new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build();
         for (uint i = 0; i < 10; i++)
@@ -228,8 +228,8 @@ public sealed class SubpixelTextTests
     public void EverythingElse_IsTheSame(bool hasDepth)
     {
         using var target = CreateTarget(hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var other = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedOther = RendererPool.Rent(out var other);
         var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
         var gradient = new LinearGradient(new(0, 0), new(Width, 0), Colors.Red, Colors.Blue);
         var image = new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, [255, 0, 255, 100]);
@@ -255,11 +255,11 @@ public sealed class SubpixelTextTests
     public void Order_CanChangeInEachFrame()
     {
         using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = Record(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", 14), Colors.Black);
         foreach (var order in (SubpixelOrder[])[SubpixelOrder.Rgb, SubpixelOrder.Rgb, SubpixelOrder.Rgb, SubpixelOrder.Bgr, SubpixelOrder.None, SubpixelOrder.None, SubpixelOrder.Rgb, SubpixelOrder.Bgr])
         {
-            using var other = new VulkanRenderer(GpuTarget.Device);
+            using var rentedOther = RendererPool.Rent(out var other);
             CollectionAssert.AreEqual(Draw(target, other, recorder, new() { SubpixelOrder = order }), Draw(target, renderer, recorder, new() { SubpixelOrder = order }), $"{order}");
         }
     }

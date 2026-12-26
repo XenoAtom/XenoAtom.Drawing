@@ -24,6 +24,9 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     // Which bits of the first pixel the origin keeps.
     private readonly int _originMask = hasSharedGrid ? -TileBuilder.TileSize : -1;
 
+    /// <inheritdoc cref="TileBuilder.TakeListSize" />
+    public long TakeListSize() => _builder.TakeListSize();
+
     /// <summary>Makes the tiles of the inside of a path.</summary>
     /// <param name="path">The path.</param>
     /// <param name="fillRule">What is inside.</param>

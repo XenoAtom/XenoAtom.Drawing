@@ -135,8 +135,9 @@ public sealed class RarePaintTests
     {
         // One renderer has exactly the pipelines that a frame asks for, and the other one those for all paints. Then each rare paint is beside a common one.
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R16_G16_B16_A16_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true, HasExactPipelines = true, MinAreaPixels = isArea ? 1 : long.MaxValue };
-        using var reference = CreateReference();
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.WaitsForAreas, renderer.MinAreaPixels) = (true, isArea ? 1 : long.MaxValue);
+        using var rentedReference = RentReference(out var reference);
         var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
         for (var i = 0; i < s_paints.Length; i++)
         {
@@ -162,7 +163,7 @@ public sealed class RarePaintTests
     {
         // No frame waits for the pipeline of an area. Until it is there, the one for all shapes of the frame draws it, so this one must know the paint too.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_UNorm);
-        using var reference = CreateReference();
+        using var rentedReference = RentReference(out var reference);
         var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
         foreach (var (name, isRare, draw) in s_paints)
         {
@@ -170,7 +171,7 @@ public sealed class RarePaintTests
             {
                 continue;
             }
-            using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = isArea ? 1 : long.MaxValue };
+            using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = isArea ? 1 : long.MaxValue }; // One without pipelines
             Check(target, renderer, reference, options, $"{name}, first frame", Record(draw));
             Check(target, renderer, reference, options, $"{name}, second frame", Record(draw, s_paints[0].Draw));
         }
@@ -193,8 +194,8 @@ public sealed class RarePaintTests
     public void SeamlessLayer_KnowsRarePaints(BlendSpace space)
     {
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_UNorm);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true };
-        using var reference = CreateReference();
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedReference = RentReference(out var reference);
         var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
         foreach (var (name, _, draw) in s_paints)
         {
@@ -213,8 +214,9 @@ public sealed class RarePaintTests
     {
         // The same target gets linear light in one frame and the numbers of sRGB in the next one, whose pipelines are others.
         using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
-        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true, HasExactPipelines = true, MinAreaPixels = 1 };
-        using var reference = CreateReference();
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.WaitsForAreas, renderer.MinAreaPixels) = (true, 1);
+        using var rentedReference = RentReference(out var reference);
         for (var i = 0; i < 2 * s_paints.Length; i++)
         {
             foreach (var isSeamless in (bool[])[false, true])
@@ -230,7 +232,12 @@ public sealed class RarePaintTests
     }
 
     // Draws everything with the shader for all paints, and nothing as a large area.
-    private static VulkanRenderer CreateReference() => new(GpuTarget.Device) { HasExactPipelines = true, MinContent = AllPaints, MinAreaPixels = long.MaxValue };
+    private static RendererPool.Rented RentReference(out VulkanRenderer renderer)
+    {
+        var rented = RendererPool.Rent(out renderer);
+        (renderer.MinContent, renderer.MinAreaPixels) = (AllPaints, long.MaxValue);
+        return rented;
+    }
 
     private static Action<PictureRecorder, double> Fill(Paint paint) => (recorder, opacity) => recorder.FillRect(s_rect, paint.MultiplyOpacity((float)opacity));
 

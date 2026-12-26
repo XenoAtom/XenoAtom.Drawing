@@ -325,7 +325,7 @@ public sealed class LayerFilterRenderingTests
     {
         // The mode and a step of the blur are in the same page, so also in the same pass. Only the mode is limited to some of its pixels.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var expected = DrawBoth(hasMode: false);
         var actual = DrawBoth(hasMode: true);
         for (var i = 0; i < actual.Length; i++)
@@ -429,8 +429,8 @@ public sealed class LayerFilterRenderingTests
     public void ManyFilters_ShareTheirPassesAndPages()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        using var small = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedSmall = RendererPool.Rent(out var small);
         small.Layers.MaxPagesPerLevel = 1;
         var random = new RandomNumbers(3);
         var recorder = new PictureRecorder();

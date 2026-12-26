@@ -237,7 +237,7 @@ public sealed class ColorGlyphTests
         var paint = new Paint(new ImagePattern(bitmap) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Filter = ImageFilter.Nearest }).MultiplyOpacity(alpha);
         foreach (var maxTextures in new[] { 0, 1 })
         {
-            using var painter = new TestPainter(kind, Width, Height, () => new(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures));
+            using var painter = new TestPainter(kind, Width, Height, maxTextures: maxTextures);
             foreach (var glyphs in (uint[][])[[10, 1], [11, 1], [1, 10, 1], [1, 11, 1], [10, 11, 1, 1, 11, 10, 1]])
             {
                 var positions = glyphs.Select((_, i) => new PointF64(5 + i * (Width - size) / glyphs.Length, 85)).ToArray();

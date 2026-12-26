@@ -87,7 +87,7 @@ public sealed class ImageRenderingTests
     public void AnImageWithItsSize_KeepsItsBytes(PixelFormat format, BlendSpace blendSpace)
     {
         // All numbers of a color, in a texture that images share and in one of its own, at whole pixels. A quarter turn shows whole pixels too.
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         const int all = 320;
         using var target = new GpuTarget(all, all, hasDepth: false, format);
         var first = CreateImage(1, new(37, 21), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
@@ -173,7 +173,8 @@ public sealed class ImageRenderingTests
         // unit rounds to 1/256 in each direction. The edges of the destination stay where they are.
         const double shift = 2e-5;
         using var target = new GpuTarget(Width, Height);
-        using var renderer = CreateRendererWithOldMemory();
+        using var rented = RendererPool.Rent(out var renderer);
+        LeaveOldMemory(renderer);
         var random = new RandomNumbers(6);
         for (var i = 0; i < 96; i++)
         {
@@ -212,8 +213,8 @@ public sealed class ImageRenderingTests
         var random = new RandomNumbers(12);
         for (var i = 0; i < 12; i++)
         {
-            using var renderer = new VulkanRenderer(GpuTarget.Device);
-            using var otherRenderer = new VulkanRenderer(GpuTarget.Device);
+            using var rented = RendererPool.Rent(out var renderer);
+            using var rentedOtherRenderer = RendererPool.Rent(out var otherRenderer);
             var (recorder, others) = (new PictureRecorder(), new PictureRecorder());
             for (var j = 0; j < 5; j++)
             {
@@ -239,7 +240,7 @@ public sealed class ImageRenderingTests
         // Black and white columns become gray.
         var bitmap = CreateColumns();
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, RectF64.FromSize(10.5, 10, 40, 30), new() { Filter = filter });
         var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
@@ -255,7 +256,7 @@ public sealed class ImageRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void Images_HaveTheirColors(PainterKind kind)
     {
-        using var painter = new TestPainter(kind, Width, Height, CreateRendererWithOldMemory);
+        using var painter = new TestPainter(kind, Width, Height, LeaveOldMemory);
         var random = new RandomNumbers(1);
         for (var i = 0; i < 240; i++)
         {
@@ -284,7 +285,7 @@ public sealed class ImageRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void NineParts_HaveTheirColors(PainterKind kind)
     {
-        using var painter = new TestPainter(kind, Width, Height, CreateRendererWithOldMemory);
+        using var painter = new TestPainter(kind, Width, Height, LeaveOldMemory);
         var random = new RandomNumbers(2);
         for (var i = 0; i < 200; i++)
         {
@@ -338,7 +339,7 @@ public sealed class ImageRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void Paints_RepeatTheirImage(PainterKind kind)
     {
-        using var painter = new TestPainter(kind, Width, Height, CreateRendererWithOldMemory);
+        using var painter = new TestPainter(kind, Width, Height, LeaveOldMemory);
         var random = new RandomNumbers(3);
         var path = new PathBuilder().MoveTo(new(5, 5)).QuadraticTo(new(150, 0), new(140, 100)).LineTo(new(20, 110)).Close().Build();
         var glyphs = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H O", 80); // No pixel has a part of both
@@ -476,7 +477,7 @@ public sealed class ImageRenderingTests
                 (values[i], values[i + 1], values[i + 2], values[i + 3]) = ((Half)4, (Half)0.25f, (Half)(-1), (Half)0.5f);
             }
         });
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         foreach (var filter in Enum.GetValues<ImageFilter>())
         {
             var recorder = new PictureRecorder();
@@ -546,7 +547,7 @@ public sealed class ImageRenderingTests
     public void LiveBitmap_KeepsItsPixelsInEachRecording()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, s_all);
@@ -614,7 +615,7 @@ public sealed class ImageRenderingTests
     public void APatternFarFromItsOrigin_KeepsItsPhase(ImageTile tile, double distance)
     {
         using var target = new GpuTarget(6, 1);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var image = Bitmap.Create(new(3, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
         {
             pixels[0] = 0;
@@ -636,7 +637,7 @@ public sealed class ImageRenderingTests
     public void AfterAFrameThatFailed_TheNextOnesAreRight()
     {
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var live = new WritableBitmap(CreateImage(1, new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
         var picture = CreatePicture(live, CreateImage(2, new(Width, 40), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
         FailWithAnImageThatIsLost(target, renderer, live);
@@ -721,12 +722,8 @@ public sealed class ImageRenderingTests
     }
 
     // New textures have what a driver can leave in their memory: numbers that no color survives. Bytes cannot be NaN, so these are white.
-    private static VulkanRenderer CreateRendererWithOldMemory()
-    {
-        var renderer = new VulkanRenderer(GpuTarget.Device);
-        renderer.ImageStore.TextureCreated = static texture => Fill(texture, texture.IsFloat ? BitConverter.GetBytes(Half.NaN) : [255]);
-        return renderer;
-    }
+    private static void LeaveOldMemory(VulkanRenderer renderer)
+        => renderer.ImageStore.TextureCreated = static texture => Fill(texture, texture.IsFloat ? BitConverter.GetBytes(Half.NaN) : [255]);
 
     private static void Fill(ImageTexture texture, ReadOnlySpan<byte> number)
     {
@@ -787,7 +784,7 @@ public sealed class ImageRenderingTests
     {
         // The shader mixes the pixels of a tiled image itself. Between a black and a white column, the light is the share itself.
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.FillRect(s_all, new ImagePattern(CreateColumns()) { Filter = ImageFilter.Linear, TileX = tile, TileY = tile, Transform = Matrix3x2F64.CreateScale(4) * Matrix3x2F64.CreateRotation(0.1) });
         var shares = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)).Select(pixel => pixel.X * 256).ToArray();
@@ -815,7 +812,7 @@ public sealed class ImageRenderingTests
         var matrix = Matrix3x2F64.CreateRotation(0.1, new(Width / 2, Height / 2));
         var options = new ImageOptions { Filter = ImageFilter.Linear };
         using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var rented = RendererPool.Rent(out var renderer);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, s_all, options, matrix);
         var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
