@@ -70,7 +70,13 @@ public sealed class Font : IEquatable<Font>
     /// Gets the weight, the slant and the width that the glyphs have. In a variable font they come from the places on the axes, so they can be others
     /// than those of the <see cref="Face"/>.
     /// </summary>
-    public FontStyle Style => Instance.ReadStyle();
+    public FontStyle Style => Instance.Style;
+
+    /// <summary>
+    /// Gets where the glyphs come from, for a <see cref="GlyphRun"/> of glyphs that something else than this library chose. Fonts that differ only in their
+    /// size or their features have the same one.
+    /// </summary>
+    public GlyphSource GlyphSource => Instance;
 
     /// <summary>Gets the face at the places of its axes.</summary>
     internal FontInstance Instance { get; }

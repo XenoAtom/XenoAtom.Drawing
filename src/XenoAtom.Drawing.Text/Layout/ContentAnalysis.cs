@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Matching;
 using XenoAtom.Drawing.Text.Shaping;
@@ -14,18 +15,15 @@ namespace XenoAtom.Drawing.Text.Layout;
 /// What a text is before it has lines: its paragraphs, its items with their glyphs, and the space that each character takes. It keeps its
 /// buffers for the next text.
 /// </summary>
-internal sealed class TextAnalysis(TextContent content, FontCollection fallback, TextShaper shaper)
+internal sealed class ContentAnalysis(TextContent content, FontCollection fallback, TextShaper shaper)
 {
-    /// <summary>How much text a fallback font is tried with at first. It doubles as long as the font has everything.</summary>
-    private const int FirstChunkLength = 64;
-
+    private readonly FallbackFinder _fallback = fallback.CreateFallbackFinder(shaper);
     private BidiResolver _bidiResolver = new();
-    private readonly FallbackCache _fallbackCache = new();
-    private UnsafeList<ScriptRun> _scriptRuns = new();
 
     private CharacterProperties[] _properties = [];
     private TextBoundaries[] _boundaries = [];
     private byte[] _levels = [];
+    private UnicodeScript[] _scripts = [];
     private double[] _advances = [];
 
     public UnsafeList<TextItem> Items = new();
@@ -60,8 +58,6 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     /// <summary>Gets the largest <see cref="TextStyle.LetterSpacing"/> of the text, without its sign. It is 0 when no character has one.</summary>
     public double LargestLetterSpacing { get; private set; }
 
-    public int FallbackCacheCount => _fallbackCache.Count;
-
     /// <summary>Analyzes the text of the content.</summary>
     /// <param name="direction">The direction of the paragraphs.</param>
     public void Analyze(TextDirection direction)
@@ -76,6 +72,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
             _properties = new CharacterProperties[length];
             _boundaries = new TextBoundaries[length];
             _levels = new byte[length];
+            _scripts = new UnicodeScript[length];
             _advances = new double[length];
         }
 
@@ -87,17 +84,10 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         foreach (ref readonly var box in content.Boxes.AsSpan())
         {
             // A mark after a box has nothing to stand on: it goes with the box.
-            boundaries[box.Index] |= TextBoundaries.Cluster;
+            boundaries[box.Index] |= TextBoundaries.Character;
         }
         LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
-        foreach (ref var boundary in boundaries)
-        {
-            // UAX #14 lets a line end between a space and a mark on it, which is inside of what a reader takes for one character.
-            if ((boundary & TextBoundaries.Cluster) == 0)
-            {
-                boundary = TextBoundaries.None;
-            }
-        }
+        TextAnalysis.RemoveInsideCharacters(boundaries);
 
         byte? level = direction switch
         {
@@ -107,14 +97,15 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         };
         for (var start = 0; start < text.Length;)
         {
-            var end = FindParagraphEnd(properties, start);
+            var end = BidiResolver.FindParagraphEnd(properties, start);
             // U+001C..U+001E end a bidi paragraph but are not mandatory breaks in the line breaker.
             boundaries[end] |= TextBoundaries.Line | TextBoundaries.MandatoryLine;
             var paragraphLevel = _bidiResolver.Resolve(text[start..end], properties[start..end], level, _levels.AsSpan(start, end - start));
             _paragraph = new TextParagraph(start, end, paragraphLevel);
             Paragraphs.Add(_paragraph);
-            ScriptItemizer.Find(text[start..end], properties[start..end], boundaries[start..(end + 1)], ref _scriptRuns);
-            _hanLanguage = GetHanLanguage();
+            var scripts = _scripts.AsSpan(start, end - start);
+            ScriptItemizer.Find(text[start..end], properties[start..end], boundaries[start..(end + 1)], scripts);
+            _hanLanguage = GetHanLanguage(scripts);
             AddItems();
             start = end;
         }
@@ -125,32 +116,25 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         }
     }
 
-    /// <summary>Shapes a piece of an item again, because a line ends inside of it.</summary>
+    /// <summary>Gets the glyphs of a part of an item, because a line ends inside of it.</summary>
     /// <param name="item">The item, which is a text.</param>
-    /// <param name="start">The start of the piece in the text.</param>
-    /// <param name="end">The end of the piece in the text.</param>
-    /// <param name="paragraph">The paragraph of the item.</param>
-    /// <param name="advances">Receives the space of each unit of the piece.</param>
-    public ShapedText Shape(in TextItem item, int start, int end, in TextParagraph paragraph, Span<double> advances)
+    /// <param name="part">The part of the text.</param>
+    /// <param name="advances">Receives the space of each unit of the part.</param>
+    public ShapedText Cut(in TextItem item, TextRange part, Span<double> advances)
     {
-        // The text around stays the same: letters that join still join when the line ends between them.
-        var shaped = shaper.Shape(
-            Text[paragraph.Start..paragraph.End], start - paragraph.Start, end - start, item.Font!, (item.Level & 1) != 0, item.Script, item.Language);
-        GetAdvances(shaped, item.Font!, item.Script, start, end, advances);
+        var shaped = shaper.Cut(item.Shaped, part);
+        GetAdvances(shaped, item.Script, advances);
         return shaped;
     }
 
     /// <summary>Shapes a text that is not in the content, such as an ellipsis, with the font of a style or another one that has it.</summary>
-    public (ShapedText Shaped, Font Font) ShapeOther(string text, ResolvedStyle style, bool isRightToLeft)
+    public ShapedText ShapeOther(string text, ResolvedStyle style, bool isRightToLeft)
     {
-        var font = style.ShapingFont;
-        var shaped = shaper.Shape(text, 0, text.Length, font, isRightToLeft, UnicodeScript.Common, style.Style.Language);
-        if (shaped.HasMissingGlyphs && FindFallback(text, font, style.Style.Language) is { } other)
-        {
-            font = other;
-            shaped = shaper.Shape(text, 0, text.Length, font, isRightToLeft, UnicodeScript.Common, style.Style.Language);
-        }
-        return (shaped, font);
+        var shaped = Shape(style.ShapingFont);
+        return shaped.HasMissingGlyphs && _fallback.Find(text, style.FallbackRequest, style.Style.Language) is { } other ? Shape(other) : shaped;
+
+        ShapedText Shape(Font font) => new(
+            shaper.ShapeGlyphs(text, 0, text.Length, font, isRightToLeft, UnicodeScript.Common, style.Style.Language), font, 0, new TextRange(0, text.Length));
     }
 
     /// <summary>Finds the item that has a unit of the text.</summary>
@@ -200,9 +184,8 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     {
         Items = new();
         Paragraphs = new();
-        _scriptRuns = new();
         _bidiResolver = new();
-        (_properties, _boundaries, _levels, _advances) = ([], [], [], []);
+        (_properties, _boundaries, _levels, _scripts, _advances) = ([], [], [], [], []);
     }
 
     /// <summary>Tests whether a character is a space that hangs over the end of a line.</summary>
@@ -225,37 +208,19 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     /// <summary>Gets the space between the characters of a text with one script and one style.</summary>
     public static double GetLetterSpacing(UnicodeScript script, TextStyle style) => IsCursive(script) ? 0 : style.LetterSpacing;
 
-    private static int FindParagraphEnd(ReadOnlySpan<CharacterProperties> properties, int start)
-    {
-        for (var i = start; i < properties.Length; i++)
-        {
-            if (!properties[i].IsTrailingUnit && properties[i].BidiClass == BidiClass.B)
-            {
-                var isPair = properties[i].LineBreak == LineBreakClass.CR && i + 1 < properties.Length && properties[i + 1].LineBreak == LineBreakClass.LF;
-                return isPair ? i + 2 : i + 1;
-            }
-        }
-        return properties.Length;
-    }
-
     /// <summary>Cuts the paragraph into items.</summary>
     private void AddItems()
     {
         var styles = content.Styles.AsSpan();
         var styleIndex = FindStyle(_paragraph.Start);
-        var scriptIndex = 0;
         for (var start = _paragraph.Start; start < _paragraph.End;)
         {
             while (styleIndex + 1 < styles.Length && styles[styleIndex + 1].Start <= start)
             {
                 styleIndex++;
             }
-            while (_paragraph.Start + _scriptRuns[scriptIndex].End <= start)
-            {
-                scriptIndex++;
-            }
             _style = styles[styleIndex].Style;
-            _script = _scriptRuns[scriptIndex].Script;
+            _script = _scripts[start];
             _level = _levels[start];
 
             var end = GetClusterEnd(start);
@@ -267,16 +232,15 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
                 {
                     _advances[start] = FindBox(start).Size.Width;
                 }
-                Items.Add(new TextItem { Start = start, End = end, Kind = kind, Level = _level });
+                Items.AddByRef(new TextItem(start, end, kind, _level));
                 start = end;
                 continue;
             }
 
             // What a reader takes for one character has the style of its first unit.
             var isEmoji = IsEmoji(start, end);
-            var scriptEnd = _paragraph.Start + _scriptRuns[scriptIndex].End;
             var nextStyle = styleIndex + 1;
-            while (end < scriptEnd && _levels[end] == _level && GetKind(end) == TextItemKind.Text)
+            while (end < _paragraph.End && _scripts[end] == _script && _levels[end] == _level && GetKind(end) == TextItemKind.Text)
             {
                 while (nextStyle < styles.Length && styles[nextStyle].Start <= end)
                 {
@@ -345,7 +309,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsEmoji(int start, int end) =>
-        (_properties[start].IsEmojiPresentation || end > start + 1) && EmojiLook.IsEmoji(Text[start..end], _properties.AsSpan(start, end - start));
+        (_properties[start].IsEmojiPresentation || end > start + 1) && EmojiRules.IsEmoji(Text[start..end], _properties[start]);
 
     /// <summary>Checks each sequence, because a font with all the parts need not have the picture.</summary>
     private void AddEmoji(int start, int end)
@@ -357,9 +321,9 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
             var next = GetClusterEnd(place);
             var shaped = Shape(primary, place, next);
             var chosen = primary;
-            if ((shaped.HasMissingGlyphs || !primary.Face.HasColor || EmojiLook.HasSeparateParts(shaped, 1))
-                && FindFallback(Text[place..next], primary, _style.Style.Language) is { } other
-                && (shaped.HasMissingGlyphs || other.Face.HasColor))
+            if ((shaped.HasMissingGlyphs || !primary.Face.HasColorGlyphs || EmojiRules.HasSeparateParts(shaped.Glyphs, 1))
+                && _fallback.FindRun(GetFallbackText(place, next, _style.Style.Language), _style.FallbackRequest, out _) is { } other
+                && (shaped.HasMissingGlyphs || other.Face.HasColorGlyphs))
             {
                 chosen = other;
             }
@@ -367,158 +331,65 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
             {
                 if (place > start)
                 {
-                    AddItem(start, place, font, Shape(font, start, place));
+                    AddItem(Shape(font, start, place));
                 }
                 start = place;
                 font = chosen;
             }
             place = next;
         }
-        AddItem(start, end, font, Shape(font, start, end));
+        AddItem(Shape(font, start, end));
     }
 
     /// <summary>Adds text with the font of the style. What the font does not have gets another one.</summary>
     private void AddText(int start, int end)
     {
-        var font = _style.ShapingFont;
-        var shaped = Shape(font, start, end);
-        if (!shaped.HasMissingGlyphs)
+        var shaped = Shape(_style.ShapingFont, start, end);
+        for (; shaped.TryFindMissing(start, out var missing); start = missing.End)
         {
-            AddItem(start, end, font, shaped);
-            return;
+            if (missing.Start > start)
+            {
+                AddItem(shaper.Cut(shaped, new TextRange(start, missing.Start)));
+            }
+            AddFallback(missing.Start, missing.End);
         }
-
-        for (var place = start; place < end;)
+        if (start < end)
         {
-            var missing = FindMissing(shaped, start, place, end, isFallback: false);
-            if (missing > place)
-            {
-                AddItem(place, missing, font, Shape(font, place, missing));
-            }
-
-            var missingEnd = missing;
-            while (missingEnd < end)
-            {
-                var next = GetUnitEnd(missingEnd, end);
-                if (!shaped.HasMissing(missingEnd - start, next - start))
-                {
-                    break;
-                }
-                missingEnd = next;
-            }
-            AddFallback(missing, missingEnd);
-            place = missingEnd;
+            AddItem(shaper.Cut(shaped, new TextRange(start, end)));
         }
     }
 
     /// <summary>Adds text that the font of the style does not have.</summary>
-    /// <remarks>
-    /// Each unit gets the font that is the best one for it alone. That font goes on as long as it has the text, so the font of a character
-    /// does not depend on what comes after it.
-    /// </remarks>
     private void AddFallback(int start, int end)
     {
         var language = _style.Style.Language ?? (_script is UnicodeScript.Han ? _hanLanguage : null);
         while (start < end)
         {
-            var stop = GetUnitEnd(start, end);
-            var font = FindFallback(Text[start..stop], _style.ShapingFont, language);
-            if (font is null)
-            {
-                // No font has it. The one of the style shows that something is missing.
-                while (stop < end)
-                {
-                    var next = GetUnitEnd(stop, end);
-                    if (FindFallback(Text[stop..next], _style.ShapingFont, language) is not null)
-                    {
-                        break;
-                    }
-                    stop = next;
-                }
-                font = _style.ShapingFont;
-            }
-            else
-            {
-                // Shaping the whole rest for each font would take long for a text that changes the font all the time.
-                var unitEnd = stop;
-                for (var length = FirstChunkLength; stop < end; length *= 2)
-                {
-                    var chunkEnd = length < end - start ? start + length : end;
-                    while ((_boundaries[chunkEnd] & TextBoundaries.Cluster) == 0)
-                    {
-                        chunkEnd++;
-                    }
-                    chunkEnd = Math.Max(chunkEnd, unitEnd);
-                    stop = FindMissing(Shape(font, start, chunkEnd), start, unitEnd, chunkEnd, isFallback: true);
-                    if (stop < chunkEnd)
-                    {
-                        break;
-                    }
-                }
-            }
-            AddItem(start, stop, font, Shape(font, start, stop));
-            start = stop;
+            // If no font has it, the one of the style shows that something is missing.
+            var font = _fallback.FindRun(GetFallbackText(start, end, language), _style.FallbackRequest, out var length) ?? _style.ShapingFont;
+            AddItem(Shape(font, start, start + length));
+            start += length;
         }
     }
 
-    private void AddItem(int start, int end, Font font, ShapedText shaped)
+    private FallbackText GetFallbackText(int start, int end, string? language) => new()
     {
-        GetAdvances(shaped, font, _script, start, end, _advances.AsSpan(start, end - start));
-        Items.Add(new TextItem
-        {
-            Start = start, End = end, Kind = TextItemKind.Text, Level = _level, Script = _script, Font = font, Shaped = shaped, Language = _style.Style.Language,
-        });
+        Text = Text[start..end], Properties = _properties.AsSpan(start, end - start), Boundaries = _boundaries.AsSpan(start, end - start + 1), Language = language,
+    };
+
+    private void AddItem(in ShapedText shaped)
+    {
+        var (start, end) = shaped.Range;
+        GetAdvances(shaped, _script, _advances.AsSpan(start, end - start));
+        Items.AddByRef(new TextItem(shaped, _level, _script));
     }
 
-    private ShapedText Shape(Font font, int start, int end) => shaper.Shape(
-        Text[_paragraph.Start.._paragraph.End], start - _paragraph.Start, end - start, font, (_level & 1) != 0, _script, _style.Style.Language);
-
-    private Font? FindFallback(ReadOnlySpan<char> text, Font font, string? language)
-    {
-        if (!_fallbackCache.TryGet(text, font, language, out var found))
-        {
-            found = fallback.FindFallback(text, font, language, shaper);
-            _fallbackCache.Add(text, font, language, found);
-        }
-        return found;
-    }
-
-    /// <summary>Finds the first unit, from a place on, that a font does not have.</summary>
-    /// <param name="shaped">The text with the font.</param>
-    /// <param name="shapedStart">Where this text starts.</param>
-    /// <param name="start">The place, where a unit starts.</param>
-    /// <param name="end">The end of the search, and the result when the font has everything.</param>
-    /// <param name="isFallback">Whether private characters must stay with the original font.</param>
-    private int FindMissing(ShapedText shaped, int shapedStart, int start, int end, bool isFallback)
-    {
-        if (shaped.HasMissingGlyphs || (isFallback && FallbackFinder.ContainsPrivateUse(Text[start..end])))
-        {
-            while (start < end)
-            {
-                var next = GetUnitEnd(start, end);
-                if (shaped.HasMissing(start - shapedStart, next - shapedStart) || (isFallback && FallbackFinder.ContainsPrivateUse(Text[start..next])))
-                {
-                    return start;
-                }
-                start = next;
-            }
-        }
-        return end;
-    }
-
-    /// <summary>Finds the end of what must have one font: one character, or a word when its letters can join.</summary>
-    private int GetUnitEnd(int start, int end)
-    {
-        var next = GetClusterEnd(start);
-        if (TextShaper.CanJoin(_script))
-        {
-            while (next < end && (_boundaries[next] & TextBoundaries.Line) == 0 && !IsSpace(_properties[next]))
-            {
-                next = GetClusterEnd(next);
-            }
-        }
-        return Math.Min(next, end);
-    }
+    private ShapedText Shape(Font font, int start, int end) => new(
+        shaper.ShapeGlyphs(
+            Text[_paragraph.Start.._paragraph.End], start - _paragraph.Start, end - start, font, (_level & 1) != 0, _script, _style.Style.Language),
+        font,
+        start,
+        new TextRange(start, end));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetClusterEnd(int start)
@@ -527,35 +398,23 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         {
             start++;
         }
-        while ((_boundaries[start] & TextBoundaries.Cluster) == 0);
+        while ((_boundaries[start] & TextBoundaries.Character) == 0);
         return start;
     }
 
     /// <summary>Gets the language of Han characters from the other characters of the paragraph.</summary>
-    private string? GetHanLanguage()
+    private static string? GetHanLanguage(ReadOnlySpan<UnicodeScript> scripts)
     {
-        string? language = null;
-        foreach (var run in _scriptRuns.AsSpan())
-        {
-            if (run.Script is UnicodeScript.Hiragana or UnicodeScript.Katakana)
-            {
-                return "ja";
-            }
-            language ??= run.Script == UnicodeScript.Hangul ? "ko" : null;
-        }
-        return language;
+        var values = MemoryMarshal.AsBytes(scripts);
+        return values.ContainsAny((byte)UnicodeScript.Hiragana, (byte)UnicodeScript.Katakana) ? "ja" : values.Contains((byte)UnicodeScript.Hangul) ? "ko" : null;
     }
 
     /// <summary>Gets the space of each unit of a shaped text, with what the styles add.</summary>
-    private void GetAdvances(ShapedText shaped, Font font, UnicodeScript script, int start, int end, Span<double> advances)
+    private void GetAdvances(in ShapedText shaped, UnicodeScript script, Span<double> advances)
     {
-        var scale = font.Size / shaped.Instance.PartsPerEm;
-        var parts = shaped.Advances;
-        for (var i = 0; i < parts.Length; i++)
-        {
-            advances[i] = parts[i] * scale;
-        }
-
+        shaped.CopyAdvances(advances);
+        var parts = shaped.Parts;
+        var (start, end) = shaped.Range;
         var styles = content.Styles.AsSpan();
         for (var i = FindStyle(start); i < styles.Length && styles[i].Start < end; i++)
         {
@@ -571,7 +430,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
             for (var place = Math.Max(styles[i].Start, start); place < last;)
             {
                 // A style that starts inside a character takes effect at the next character only.
-                if ((_boundaries[place] & TextBoundaries.Cluster) == 0)
+                if ((_boundaries[place] & TextBoundaries.Character) == 0)
                 {
                     place++;
                     continue;

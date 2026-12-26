@@ -21,7 +21,6 @@ public sealed partial class VulkanRenderer
     private PictureRecorder _packRecorder = new();
     private UnsafeList<PictureImage> _packedImages = new();
     private UnsafeList<Point32> _packedPlaces = new();
-    private UnsafeList<int> _packedIndices = new();
 
     /// <summary>Gets how many frames the pictures needed that the last frame shows as images. Small ones share one.</summary>
     internal int PictureDraws { get; private set; }
@@ -162,7 +161,7 @@ public sealed partial class VulkanRenderer
             {
                 return false;
             }
-            Copy(commands, target.Texture, images, places, result, options);
+            Copy(commands, target.Texture, images, places, result);
             return true;
         }
         finally
@@ -178,23 +177,15 @@ public sealed partial class VulkanRenderer
         }
     }
 
-    private void Copy(CommandBuffer commands, Texture source, ReadOnlySpan<PictureImage> images, ReadOnlySpan<Point32> places, RenderResult result, in RenderOptions options)
+    private void Copy(CommandBuffer commands, Texture source, ReadOnlySpan<PictureImage> images, ReadOnlySpan<Point32> places, RenderResult result)
     {
-        ImageTexture? lastTexture = null;
-        _packedIndices.Clear();
         for (var i = 0; i < images.Length; i++)
         {
-            var index = _images.FindPicture(images[i]);
-            ref var image = ref _images[index];
+            ref var image = ref _images[_images.FindPicture(images[i])];
             if (image.Page is not { } page || _imageStore.GetTarget(page) is not { } texture)
             {
                 image.State!.LeaveOut(RenderLimitKinds.Memory);
                 continue;
-            }
-            if (texture != lastTexture)
-            {
-                AddLevels();
-                lastTexture = texture;
             }
             commands.CopyTexture(source, (uint)places[i].X, (uint)places[i].Y, 0, 0, 0, texture.Texture, (uint)image.Place.X, (uint)image.Place.Y, 0, 0, 0, (uint)image.Size.Width, (uint)image.Size.Height, 1, 1);
             if (!page.IsShared && !page.IsDrawnByFrames)
@@ -203,19 +194,8 @@ public sealed partial class VulkanRenderer
             }
             page.Texture = texture;
             image.IsDrawn = true;
-            image.State!.SetDrawn(images[i], options, result, isReduced: image.Size != images[i].Size);
-            _packedIndices.Add(index);
-        }
-        AddLevels();
-
-        // One dispatch for all images in a texture.
-        void AddLevels()
-        {
-            if (lastTexture is not null)
-            {
-                _imageStore.AddLevels(commands, lastTexture, _images, _packedIndices.AsSpan());
-                _packedIndices.Clear();
-            }
+            image.HasLevels = false; // The frame that needs them makes them
+            image.State!.SetDrawn(result, isReduced: image.Size != images[i].Size);
         }
     }
 
@@ -223,6 +203,6 @@ public sealed partial class VulkanRenderer
     {
         _pictureTargets.Clear();
         (_picturePlan, _packRecorder) = (new(), new());
-        (_packedImages, _packedPlaces, _packedIndices) = (new(), new(), new());
+        (_packedImages, _packedPlaces) = (new(), new());
     }
 }

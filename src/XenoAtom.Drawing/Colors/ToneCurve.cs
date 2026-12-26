@@ -47,6 +47,15 @@ internal sealed class ToneCurve
         return (value <= 0.5 ? value * value / 3 : (Math.Exp((value - c) / a) + b) / 12) * 3.7743;
     });
 
+    /// <summary>Gets the curve of a reference display for video, which ITU-R BT.1886 describes.</summary>
+    public static ToneCurve Bt1886 { get; } = CreateGamma(2.4);
+
+    /// <summary>Gets the curve of old displays for NTSC.</summary>
+    public static ToneCurve Gamma22 { get; } = CreateGamma(2.2);
+
+    /// <summary>Gets the curve of old displays for PAL.</summary>
+    public static ToneCurve Gamma28 { get; } = CreateGamma(2.8);
+
     /// <summary>Gets the linear light of all values with 8 bits.</summary>
     public ReadOnlySpan<float> Table8 => _table8 ??= CreateTable(256);
 

@@ -68,6 +68,63 @@ public sealed class ImageStoreTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SmallerLevels_AreMadeWhenADrawReadsThem(bool isLive)
+    {
+        // What nobody has written stays white, which no other pixel is.
+        var random = new Random(9);
+        foreach (var format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear })
+        {
+            using var images = new Images(4096);
+            var bitmaps = new Size32[] { new(40, 30), new(70, 20), new(256, 129), new(300, 200), new(20, 333), new(1, 1) }.Select(size => TestImages.CreateRandom(random, size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight).ConvertTo(format)).ToArray();
+            var sources = bitmaps.Select(bitmap => isLive ? (ImageSource)new WritableBitmap(bitmap) : bitmap).ToArray();
+            images.Draw(static _ => false, sources);
+            foreach (var source in sources)
+            {
+                var image = images.Get(source);
+                Assert.IsFalse(image.HasLevels);
+                Assert.AreEqual(image.Page!.IsShared ? 7 : 1, image.Page.Texture!.Levels);
+                Assert.AreEqual(ImagePage.GetBytes(image.Page.Size, image.Page.Texture.Levels, format.NeedsFloat), image.Page.Bytes);
+            }
+
+            // Only the ones that need them get them, and keep them.
+            foreach (var part in new[] { 2, 1 })
+            {
+                images.Draw(i => i % part == 0, sources);
+                Assert.IsEmpty(images.Cache.OldPages);
+                for (var i = 0; i < sources.Length; i++)
+                {
+                    var image = images.Get(sources[i]);
+                    Assert.AreEqual((i % 2 == 0 || part == 1) && image.Levels > 1, image.HasLevels, $"{i}");
+                    if (image.HasLevels)
+                    {
+                        images.Check(sources[i], bitmaps[i]);
+                        Assert.HasCount(1, image.Page!.Textures);
+                        Assert.AreEqual(ImagePage.GetBytes(image.Page.Size, image.Page.Levels, format.NeedsFloat), image.Page.Bytes);
+                    }
+                }
+            }
+
+            // A new image gets them with its pixels, and one that changes keeps them right.
+            if (isLive)
+            {
+                foreach (var source in sources)
+                {
+                    using var writer = ((WritableBitmap)source).LockWrite();
+                    writer.GetRow(0).Clear();
+                }
+                images.Draw(static _ => false, sources);
+                foreach (var source in sources)
+                {
+                    images.Check(source, ((WritableBitmap)source).ToBitmap());
+                }
+            }
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
     public void ImageLargerThanATexture_IsSmaller()
     {
         // The device can have it, but the cache thinks that it cannot.
@@ -311,9 +368,8 @@ public sealed class ImageStoreTests
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
         ImageSource[] sources = [.. bitmaps, live];
 
-        // XenoAtom.Graphics takes arrays from the pool when it writes into textures. The 70 frames are for its version 1.2.1, which releases the large upload
-        // chunk of the first frame after 120 submissions, two for each frame, and allocates a little then (task v9hz of XenoAtom.Graphics).
-        Assert.AreEqual(0, AllocatedBytes.Count(() => DrawFrames(70), () => DrawFrames(50)));
+        // XenoAtom.Graphics takes arrays from the pool when it writes into textures.
+        Assert.AreEqual(0, AllocatedBytes.Count(() => DrawFrames(20), () => DrawFrames(50)));
 
         void DrawFrames(int count)
         {
@@ -345,17 +401,27 @@ public sealed class ImageStoreTests
     {
         public ImageCache Cache { get; } = new(maxTextureSize, maxBytes);
 
+        // Of a frame that nobody records: only pictures need them.
+        private readonly CommandBuffer _commands = Device.CreateCommandBuffer();
+
         public ImageStore Store { get; } = new(Device, maxLength);
 
-        public void Draw(params ImageSource[] sources)
+        public void Draw(params ImageSource[] sources) => Draw(static _ => true, sources);
+
+        /// <summary>Draws a frame in which some images are so small that their smaller levels are read.</summary>
+        public void Draw(Func<int, bool> readsLevels, params ReadOnlySpan<ImageSource> sources)
         {
             Cache.BeginFrame();
-            foreach (var source in sources)
+            for (var i = 0; i < sources.Length; i++)
             {
-                GetIndex(source);
+                var index = GetIndex(sources[i]);
+                if (Cache[index].Levels > 1 && readsLevels(i))
+                {
+                    Cache.UseLevels(index);
+                }
             }
             Cache.EndFrame();
-            Store.Upload(Cache);
+            Store.Upload(Cache, _commands);
         }
 
         public ref CachedImage Get(ImageSource source) => ref Cache[GetIndex(source)];
@@ -429,6 +495,7 @@ public sealed class ImageStoreTests
             Cache.Clear();
             ImageStore.DisposeOldPages(Cache);
             Store.Dispose();
+            _commands.Dispose();
         }
 
         private int GetIndex(ImageSource source)

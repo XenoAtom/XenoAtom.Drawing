@@ -9,8 +9,8 @@ namespace XenoAtom.Drawing;
 public enum ImageFilter
 {
     /// <summary>
-    /// Mixes the four pixels around a place. For an image that gets smaller, they are from smaller copies of it, so nothing flickers. This is
-    /// the default.
+    /// Mixes the four pixels around a place. Below 0.71 of its size, an image is mixed from smaller copies of itself, so nothing flickers. At exactly 1/2, 1/4 and
+    /// so on of the size, on whole pixels, each pixel is the mean of the ones that it covers. This is the default.
     /// </summary>
     LinearMipmap = 0,
 

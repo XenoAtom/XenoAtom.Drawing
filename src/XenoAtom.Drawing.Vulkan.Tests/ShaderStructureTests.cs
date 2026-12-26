@@ -72,6 +72,10 @@ public sealed class ShaderStructureTests
             Check<GpuImageJob>(image[0]);
             Check<GpuImageBlock>(image[1]);
         }
+        foreach (var video in new[] { ReadBuffers(CompiledShaders.Shaders.VideoPlanes8_comp), ReadBuffers(CompiledShaders.Shaders.VideoTextures16_comp) })
+        {
+            Check<GpuVideoJob>(video[0]);
+        }
     }
 
     [TestMethod]

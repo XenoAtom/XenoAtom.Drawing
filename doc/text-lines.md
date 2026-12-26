@@ -1,0 +1,241 @@
+# Lines of your own
+
+A [`TextLayout`](text.md) makes the lines of a paragraph, and that is enough for most programs. An editor for code or the engine of a browser has rules of its own for lines: floats, columns, hyphens, elements with borders. It uses the types below the layout, which are the ones that the layout uses itself.
+
+| Type | What it does |
+| :--- | :--- |
+| `TextAnalysis` | Says what the rules of Unicode know about a text: directions, scripts, and where characters, words, sentences and lines end |
+| `TextShaper` | Finds the glyphs of a piece of text with one font, one direction and one script |
+| `ShapedText` | Such a piece: its glyphs, its lengths, the places of carets, and what the font does not have |
+| `FontCollection.TryGetFallback` | Finds another font for what the font does not have |
+
+A single piece needs one call:
+
+```csharp
+using var shaper = new TextShaper();
+ShapedText label = shaper.Shape("Save as…", new TextRange(0, 8), font, default);
+recorder.DrawGlyphs(label.CreateRun(new PointF64(20, 40)), Colors.Black); // the left end on the baseline
+double width = label.Advance;
+```
+
+## A paragraph
+
+This is a small engine. It breaks a paragraph with two fonts into lines, and draws them with a selection and a caret. It is right for a text in several directions, and for a font that lacks some of the text.
+
+```csharp
+string text = "Some words are larger, and some are Hebrew: שלום עולם.";
+Font large = font.WithSize(24);
+Func<int, Font> getFont = index => index is >= 5 and < 21 ? large : font;
+var (maximum, lineHeight) = (200.0, 32.0);
+var (selection, caret) = (new TextRange(11, 47), text.Length);
+
+// 1. What the text is
+var levels = new byte[text.Length];
+var scripts = new UnicodeScript[text.Length];
+var places = new TextBoundaries[text.Length + 1];
+TextAnalysis.GetLevels(text, TextDirection.LeftToRight, levels);
+TextAnalysis.GetScripts(text, scripts);
+TextAnalysis.GetBoundaries(text, TextBoundaries.Line, places);
+
+// 2. Pieces with one font, one direction and one script
+using var shaper = new TextShaper(); // Keep it for all texts: it remembers them
+var pieces = new List<ShapedText>();
+for (int start = 0, end; start < text.Length; start = end)
+{
+    end = GetNextCharacter(start);
+    while (end < text.Length && getFont(end) == getFont(start) && levels[end] == levels[start] && scripts[end] == scripts[start])
+    {
+        end = GetNextCharacter(end);
+    }
+    AddPiece(new TextRange(start, end), getFont(start), new ShapingOptions { Direction = TextAnalysis.GetDirection(levels[start]), Script = scripts[start] });
+}
+var advances = new double[text.Length];
+foreach (ShapedText piece in pieces)
+{
+    piece.CopyAdvances(advances.AsSpan(piece.Range.Start));
+}
+
+// 3. Lines
+var top = 0.0;
+for (int start = 0, end; start < text.Length; start = end, top += lineHeight)
+{
+    end = FindEnd(start, text.Length);
+    List<ShapedText> line = CutLine(start, end);
+    while (GetWidth(line) > maximum && FindEnd(start, end - 1) is var earlier && earlier > start)
+    {
+        end = earlier; // The glyphs at a cut can be wider than before
+        line = CutLine(start, end);
+    }
+    DrawLine(line, start, end);
+}
+
+// A letter with an accent and an emoji are one character with several units, and one font has all of it
+int GetNextCharacter(int place)
+{
+    do
+    {
+        place++;
+    }
+    while (places[place] == TextBoundaries.None);
+    return place;
+}
+
+void AddPiece(TextRange range, Font first, ShapingOptions options)
+{
+    ShapedText shaped = shaper.Shape(text, range, first, options);
+    int start = range.Start;
+    for (; shaped.TryFindMissing(start, out TextRange missing); start = missing.End)
+    {
+        if (start < missing.Start)
+        {
+            pieces.Add(shaper.Cut(shaped, new TextRange(start, missing.Start)));
+        }
+        for (int place = missing.Start, length; place < missing.End; place += length)
+        {
+            FontCollection.System.TryGetFallback(text.AsSpan(place, missing.End - place), first.Size, first.Style, options.Language, out Font? other, out length);
+            pieces.Add(shaper.Shape(text, new TextRange(place, place + length), other ?? first, options));
+        }
+    }
+    if (start < range.End)
+    {
+        pieces.Add(shaper.Cut(shaped, new TextRange(start, range.End)));
+    }
+}
+
+// The last place up to `last` where a line can end and its text fits. The first one if nothing fits, and `start` if there is none
+int FindEnd(int start, int last)
+{
+    var (x, width, end) = (0.0, 0.0, start);
+    for (var i = start; i < last;)
+    {
+        x += advances[i];
+        width = NeedsNoRoom(text[i]) ? width : x;
+        i++;
+        if (width > maximum && end > start)
+        {
+            break;
+        }
+        end = (places[i] & TextBoundaries.Line) != 0 ? i : end;
+        if ((places[i] & TextBoundaries.MandatoryLine) != 0)
+        {
+            break;
+        }
+    }
+    return end;
+}
+
+int GetContentEnd(int start, int end)
+{
+    while (end > start && NeedsNoRoom(text[end - 1]))
+    {
+        end--;
+    }
+    return end;
+}
+
+// At the end of a line: spaces, line breaks, and the invisible characters that set a direction
+bool NeedsNoRoom(char c) => char.IsWhiteSpace(c) && c is not ('\u00A0' or '\u2007' or '\u202F')
+    || c is '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+
+List<ShapedText> CutLine(int start, int end)
+{
+    end = GetContentEnd(start, end);
+    var line = new List<ShapedText>();
+    foreach (ShapedText piece in pieces)
+    {
+        var part = new TextRange(Math.Max(start, piece.Range.Start), Math.Min(end, piece.Range.End));
+        if (part.Start < part.End)
+        {
+            line.Add(shaper.Cut(piece, part));
+        }
+    }
+    return line;
+}
+
+double GetWidth(List<ShapedText> line)
+{
+    var width = 0.0;
+    foreach (ShapedText piece in line)
+    {
+        width += piece.Advance;
+    }
+    return width;
+}
+
+// 4. One run of glyphs for each piece, from left to right, with the selection below it
+void DrawLine(List<ShapedText> line, int start, int end)
+{
+    var lineLevels = new byte[line.Count];
+    var order = new int[line.Count];
+    for (var i = 0; i < line.Count; i++)
+    {
+        lineLevels[i] = levels[line[i].Range.Start];
+    }
+    TextAnalysis.GetVisualOrder(lineLevels, order);
+
+    double x = 0, caretX = -1;
+    foreach (int index in order)
+    {
+        ShapedText piece = line[index];
+        var (from, to) = (Math.Max(selection.Start, piece.Range.Start), Math.Min(selection.End, piece.Range.End));
+        if (from < to)
+        {
+            var (a, b) = (piece.GetOffset(from), piece.GetOffset(to));
+            recorder.FillRect(new RectF64(x + Math.Min(a, b), top, x + Math.Max(a, b), top + lineHeight), Colors.LightSkyBlue);
+        }
+        recorder.DrawGlyphs(piece.CreateRun(new PointF64(x, top + 24)), Colors.Black);
+        if (piece.Range.Contains(caret))
+        {
+            caretX = x + piece.GetOffset(caret);
+        }
+        x += piece.Advance;
+    }
+
+    // At the end of the line, a caret stands behind the spaces that hang over it
+    if (caretX < 0 && caret >= start && (caret < end || end == text.Length))
+    {
+        caretX = x;
+        for (int i = GetContentEnd(start, end); i < caret; i++)
+        {
+            caretX += advances[i];
+        }
+    }
+    if (caretX >= 0)
+    {
+        recorder.FillRect(RectF64.FromSize(caretX, top, 1, lineHeight), Colors.Black);
+    }
+}
+```
+
+## Rules
+
+**Pieces**
+
+- **Give `Shape` the whole paragraph and the piece as a range.** Letters that join see their neighbors then, also over the border of two styles. All places in a `ShapedText` are those of the paragraph.
+- **Do not cut a word without a need.** Only the joining goes over the end of a piece. Ligatures and pairs of letters that a font moves closer do not, and neither do the few forms that depend on more than the joining, such as those of the Syriac alaph.
+- **The same color is not needed for one piece.** `CreateRun` gives the glyphs of the whole piece, and `GetGlyphs(part)` says which ones belong to a part of the text: `run.Slice(start, count)` draws them in another color. So pairs of letters stay together where only the color changes.
+- **Cut a text between two characters:** at a place with `TextBoundaries.Character`. A letter with an accent, or a family of emoji, is one character with several `char` values. If a style changes inside of it, the character has the one of its start.
+- **Emoji:** a font without colors can have an emoji too, so it is not missing. To get it in color, let a piece also end where `TextAnalysis.IsEmoji` changes, and ask `TryGetFallback` for the ones that are emoji. Take its answer if `Face.HasColorGlyphs` is true, and go on as for other text if not.
+- **A shaper remembers the last texts**, and a text that it knows needs no allocation. Keep one for each thread.
+
+**Lines**
+
+- **`Cut` always gives the right glyphs for a line that ends there.** Mostly this takes no time. If a ligature is cut, or two letters that a font moves closer, it shapes the part again, and the part can have another width. So measure the line again. Inside of an Arabic word, the letters keep their joined forms.
+- **`GetAdvance(part)` and `GetOffset(index)` are for a text that is not cut**, such as for a caret between the letters of a ligature.
+- **Leave out what needs no room at the end of a line** before you ask for its width and its order: the spaces, and with them the invisible characters that set a direction. An engine adds some of those for `<bdi>`, such as U+2067 and U+2069, and a space can stand before them.
+- **If you keep the spaces, call `TextAnalysis.ApplyLineRules`.** Otherwise the space after a Hebrew word at the end of an English line stands on the wrong side of it. Let a piece also end where the levels change by the call. If its new direction is not that of `IsRightToLeft`, its carets count from the other side: `piece.Advance - piece.GetOffset(index)`.
+- **A line must end at a place with `TextBoundaries.MandatoryLine`**, such as after U+2028, also if more text fits.
+- **Letter spacing and straight sides:** get the lengths with `CopyAdvances`, add to them, and give them to `CreateRun`. Turn off ligatures for a text with letter spacing.
+- **Below the mouse:** add up `CopyAdvances` from the start of the text. `GetOffset` adds them up itself each time, so do not call it for each character.
+
+**Where a line can end**
+
+- `LineBreakOptions` has `line-break` and `word-break` of CSS as `Strictness` and `WordBreak`. `LineBreakPart` gives them to parts of a paragraph.
+- `LineBreakStrictness.Default` is what `TextLayout` does: the rules of Unicode without a change. For `line-break: auto`, take `Normal`, which has what all browsers do: `23/Jan` and `!important` stay together.
+- `Language` matters for Chinese and Japanese with `Loose` and `Normal`.
+- **`overflow-wrap` is no option**, because it depends on the width. It cuts a word only if the word is longer than a whole line: look for the last place with `TextBoundaries.Line` that fits, and only if there is none for the last one with `TextBoundaries.Character`. `LineBreakStrictness.Anywhere` is `line-break: anywhere`, which cuts words also where a space comes before them. For the smallest width of a box, `overflow-wrap: anywhere` counts the places between characters, and `break-word` does not.
+- **Thai, Lao, Khmer and Burmese** have no spaces between words. An `IWordSegmenter` knows the words. Without one, or for a language that it does not know, a line can end between any two of their characters.
+
+**A text that is new in each frame**
+
+`CopyGlyphs` writes the glyphs and their places into memory of the caller, without a `GlyphRun` and without an allocation.

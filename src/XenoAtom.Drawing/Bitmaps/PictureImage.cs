@@ -28,8 +28,9 @@ namespace XenoAtom.Drawing;
 /// renderer draws it again after each change. With a texture of the application in it, it is drawn in each frame, because nobody knows when these pixels change.
 /// </para>
 /// <para>
-/// <b>Memory.</b> Only what is visible is drawn. The pixels take 8 bytes each, and a third more for smaller copies. They count in what a renderer keeps for its
-/// images: if this is too much, the ones that were not used for the longest time leave. The next frame that needs them draws them again.
+/// <b>Memory.</b> Only what is visible is drawn. The pixels take 8 bytes each, and a third more if the image is drawn below 0.71 of its size and
+/// needs smaller copies. They count in what a renderer keeps for its images: if this is too much, the ones that were not used for the longest time leave. The
+/// next frame that needs them draws them again.
 /// </para>
 /// <para>
 /// <b>A picture image in the picture of another one</b> is allowed. If one contains itself, also through an <see cref="ImageSlot"/>, it draws nothing, and
@@ -69,7 +70,7 @@ public sealed class PictureImage : ImageSource
         (Picture, Area, Size, PixelSize) = (picture, area, size, size);
         while ((long)PixelSize.Width * PixelSize.Height > MaxPixels || Math.Max(PixelSize.Width, PixelSize.Height) > MaxLength)
         {
-            PixelSize = new(Math.Max(1, PixelSize.Width / 2), Math.Max(1, PixelSize.Height / 2));
+            PixelSize = ImageLevels.GetNextSize(PixelSize);
         }
     }
 
@@ -89,7 +90,7 @@ public sealed class PictureImage : ImageSource
     /// </remarks>
     public BlendSpace? BlendSpace { get; init; }
 
-    /// <summary>Gets the size with which it is drawn: <see cref="Size"/>, or less if this has too many pixels.</summary>
+    /// <summary>Gets the size with which it is drawn: <see cref="Size"/>, or less if this has too many pixels. A GPU can need even less.</summary>
     internal Size32 PixelSize { get; }
 
     /// <inheritdoc />

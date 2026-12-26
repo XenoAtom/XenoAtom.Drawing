@@ -30,13 +30,9 @@ internal sealed partial class CellFrame
         {
             AddLimit(RenderLimitKinds.Nesting);
         }
-        if (shown.Image is PictureImage inner && !HasPixels(inner, content, command, matrix, clip))
-        {
-            return true;
-        }
         if (command.Kind != PictureCommandKind.Image)
         {
-            return !shown.IsWhole;
+            return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip));
         }
         Span<double> numbers = stackalloc double[8];
         if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var part))
@@ -46,6 +42,10 @@ internal sealed partial class CellFrame
         object image = shown.Image!;
         var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
         var innerContent = content with { Numbers = numbers, Objects = new(in image) };
+        if (shown.Image is PictureImage inner && !HasPixels(inner, innerContent, part, transform, clip))
+        {
+            return true;
+        }
         if (shown.IsWhole)
         {
             AddImageShape(innerContent, part, transform, clip);

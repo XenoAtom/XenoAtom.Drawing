@@ -1,0 +1,7 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#define TARGET_FORMAT rgba8
+#define IS_ENCODED
+#define HAS_TEXTURES
+#include "Video.glsl"

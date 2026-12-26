@@ -906,6 +906,37 @@ public sealed class ImageSlotTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public void AfterAFailedUpdate_AHistoryKeepsNothing(bool isFirst)
+    {
+        // This thread writes the bitmap, so its pixels cannot be read. The film was read before it.
+        var (film, bitmap, history) = (new Film(new(20, 10)), new WritableBitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RedrawHistory());
+        film.Show(CreateBitmap(Colors.Teal));
+        var picture = Record(recorder =>
+        {
+            recorder.DrawImage(film, new(10, 10, 90, 60));
+            recorder.DrawImage(bitmap, new(100, 10, 190, 140));
+        });
+        if (!isFirst)
+        {
+            history.Update(picture, s_options);
+            history.EndFrame();
+            Assert.AreEqual(1, film.Readers);
+            bitmap.LockWrite().Dispose(); // Without a change, its pixels are not read
+        }
+        using (bitmap.LockWrite())
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => history.Update(picture, s_options));
+        }
+        Assert.AreEqual(0, film.Readers);
+
+        history.Update(picture, s_options);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+        Assert.AreEqual(1, film.Readers);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public void FramesThatTakeTurns_AreFreeWhenNobodyReadsThem(bool usesHistory)
     {
         // Another thread can replace the frame at any time. A buffer is only written again when no table of a frame has it.
@@ -960,8 +991,6 @@ public sealed class ImageSlotTests
                 }
             }
         }
-
-        static Bitmap CreateBitmap(Color color) => Bitmap.Create(new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (ColorRgba8)color, static (pixels, color) => MemoryMarshal.Cast<byte, ColorRgba8>(pixels).Fill(color));
     }
 
     // Draws only what has changed after each change, and compares it with the whole frame.
@@ -1134,6 +1163,9 @@ public sealed class ImageSlotTests
 
         internal override void EndRead() => Readers--;
     }
+
+    private static Bitmap CreateBitmap(Color color)
+        => Bitmap.Create(new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (ColorRgba8)color, static (pixels, color) => MemoryMarshal.Cast<byte, ColorRgba8>(pixels).Fill(color));
 
     // An image whose frames are written into buffers that take turns, as those of a video.
     private sealed class Film(Size32 size) : ImageSource

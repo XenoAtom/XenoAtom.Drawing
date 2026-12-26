@@ -8,29 +8,26 @@ using XenoAtom.Drawing.Text.Unicode;
 namespace XenoAtom.Drawing.Text.Matching;
 
 /// <summary>Decides between the look of a text and the one of an emoji, with the rules of UTS #51.</summary>
-internal static class EmojiLook
+internal static class EmojiRules
 {
     private const char TextSelector = '\uFE0E';
     private const char EmojiSelector = '\uFE0F';
 
     /// <summary>Tests whether a cluster should be a colored picture. For several clusters, the first one decides.</summary>
-    public static bool IsEmoji(ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties)
+    /// <param name="text">The text, which is not empty.</param>
+    /// <param name="first">The properties of its first code point.</param>
+    public static bool IsEmoji(ReadOnlySpan<char> text, CharacterProperties first)
     {
-        if (text.IsEmpty)
-        {
-            return false;
-        }
-
-        var next = text.Length > 1 && properties[1].IsTrailingUnit ? 2 : 1;
-        return next < text.Length && text[next] == EmojiSelector
-            || (properties[0].IsEmojiPresentation || next < text.Length && IsEmojiModifier(text[next..]))
-            && !(next < text.Length && text[next] == TextSelector);
+        var next = text.Length > 1 && char.IsSurrogatePair(text[0], text[1]) ? 2 : 1;
+        return next == text.Length ? first.IsEmojiPresentation
+            : text[next] == EmojiSelector ? first.IsEmoji
+            : first.IsEmojiPresentation && text[next] != TextSelector || first.IsEmojiModifierBase && IsEmojiModifier(text[next..]);
     }
 
     /// <summary>A family, a flag or a hand with a color of skin has one advancing glyph, not one per part.</summary>
-    public static bool HasSeparateParts(ShapedText shaped, int clusterCount)
+    public static bool HasSeparateParts(ReadOnlySpan<ShapedGlyph> glyphs, int clusterCount)
     {
-        foreach (ref readonly var glyph in shaped.Glyphs)
+        foreach (ref readonly var glyph in glyphs)
         {
             if (glyph.Advance != 0 && --clusterCount < 0)
             {

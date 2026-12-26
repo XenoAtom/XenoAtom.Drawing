@@ -475,6 +475,7 @@ public sealed class LayerRecordingTests
 
         var picture = recorder.Finish();
         Assert.AreEqual(1, picture.Depth);
+        Assert.IsFalse(picture.HasImages);
         Assert.IsFalse(picture.HasLiveImages);
         CollectionAssert.AreEqual((object[])[gradient], picture.Content.Objects.ToArray());
         Assert.AreEqual(12, picture.Content.Numbers.Length); // Two shapes and the clip
@@ -485,6 +486,43 @@ public sealed class LayerRecordingTests
         // With the depth of the layer, this would be too deep.
         recorder.Draw(picture);
         Assert.IsFalse(recorder.IsEmpty);
+    }
+
+    [TestMethod]
+    [DataRow("image")]
+    [DataRow("nine parts")]
+    [DataRow("pattern")]
+    [DataRow("layer")]
+    [DataRow("picture")]
+    public void AnImageAnywhere_IsKnown(string place)
+    {
+        var bitmap = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (_, _) => { });
+        foreach (var (image, isLive) in new (ImageSource, bool)[] { (bitmap, false), (new WritableBitmap(bitmap), true) })
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_rect, new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue));
+            Assert.AreEqual((false, false), (recorder.Content.HasImages, recorder.Content.HasLiveImages));
+            using (place == "layer" ? recorder.Layer(0.5f) : default)
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                if (place == "pattern")
+                {
+                    recorder.FillEllipse(s_rect, new ImagePattern(image));
+                }
+                else
+                {
+                    recorder.DrawImage(image, s_rect, new() { NineSliceCenter = place == "nine parts" ? new(1, 1, 3, 3) : null });
+                }
+            }
+            if (place == "picture")
+            {
+                recorder.Draw(recorder.Finish());
+            }
+            Assert.AreEqual((true, isLive), (recorder.Content.HasImages, recorder.Content.HasLiveImages));
+            var picture = recorder.Finish();
+            Assert.AreEqual((true, isLive), (picture.HasImages, picture.HasLiveImages));
+            Assert.AreEqual((false, false), (recorder.Content.HasImages, recorder.Content.HasLiveImages));
+        }
     }
 
     [TestMethod]

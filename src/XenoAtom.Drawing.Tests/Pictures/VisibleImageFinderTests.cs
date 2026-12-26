@@ -57,6 +57,92 @@ public sealed class VisibleImageFinderTests
     }
 
     [TestMethod]
+    public void EdgesWithinAPixel_HideNothingThatChangesIt()
+    {
+        // Clips, layers and pictures that end at quarters of a pixel, at almost the same place. Two that share no point can both show a part of one pixel.
+        var renderer = new BitmapRenderer();
+        var size = new Size32(16, 2);
+        var image = new WritableBitmap(new(4, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var (visible, found) = (0, 0);
+        const int count = 4000;
+        for (var seed = 0; seed < count; seed++)
+        {
+            Fill(image, Colors.Teal);
+            var random = new RandomNumbers(seed);
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, 16, 2), Colors.White);
+            DrawEdges(recorder, random, image, depth: 0);
+            var picture = recorder.Finish();
+            var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(seed % 3 == 0 ? 0.5 : 1, 1) };
+            var (visitor, visitsLeft) = (new Counter(), VisibleImageFinder.MaxVisits);
+            Assert.IsTrue(VisibleImageFinder.TryFind(picture.Content, options.Transform, new(0, 0, size.Width, size.Height), visitor, findsAll: false, ref visitsLeft));
+            var history = new RedrawHistory();
+            history.Update(picture, options);
+            history.EndFrame();
+            var before = Render(picture, options);
+            Fill(image, Colors.Red);
+            history.Update(picture, options);
+            var area = history.GetArea(size, 1);
+            var after = Render(picture, options);
+            var isVisible = false;
+            for (var i = 0; i < after.Length; i++)
+            {
+                if (after[i] != before[i])
+                {
+                    var pixel = Rect32.FromSize(i % size.Width, i / size.Width, 1, 1);
+                    Assert.IsFalse(area.Intersect(pixel).IsEmpty, $"Seed {seed}, pixel {pixel}");
+                    isVisible = true;
+                }
+            }
+            Assert.IsTrue(!isVisible || visitor.Count > 0, $"Seed {seed}");
+            visible += isVisible ? 1 : 0;
+            found += visitor.Count > 0 ? 1 : 0;
+        }
+        Assert.IsGreaterThan(count / 5, visible);
+        Assert.IsLessThan(count * 4 / 5, visible);
+        Assert.IsLessThan(visible + (count - visible) / 2, found);
+
+        ColorRgba8[] Render(Picture picture, RenderOptions options)
+        {
+            var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            renderer.Render(target, picture, options);
+            return MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels).ToArray();
+        }
+
+        static void DrawEdges(PictureRecorder recorder, RandomNumbers random, WritableBitmap image, int depth)
+        {
+            var start = 6 + random.NextInt(16) / 4.0;
+            var rect = random.NextInt(2) == 0 ? new RectF64(start, 0, 16, 2) : new RectF64(0, 0, start, 2);
+            switch (depth == 4 ? 0 : random.NextInt(5))
+            {
+                case 0:
+                    recorder.DrawImage(image, rect);
+                    break;
+                case 1:
+                case 2:
+                    using (recorder.Clip(rect))
+                    {
+                        DrawEdges(recorder, random, image, depth + 1);
+                    }
+                    break;
+                case 3:
+                    using (recorder.Clip(rect))
+                    using (recorder.Layer(new LayerOptions { IsCutOnce = random.NextInt(4) != 0, Blur = random.NextInt(4) == 0 ? 0.5 : 0 }))
+                    {
+                        recorder.FillRect(new(0, 0, 16, 2), Colors.Gold);
+                        DrawEdges(recorder, random, image, depth + 1);
+                    }
+                    break;
+                default:
+                    var inner = new PictureRecorder();
+                    DrawEdges(inner, random, image, depth + 1);
+                    recorder.Draw(inner.Finish(), Matrix3x2F64.CreateTranslation(random.NextInt(5) / 4.0 - 0.5, 0));
+                    break;
+            }
+        }
+    }
+
+    [TestMethod]
     public void ACommand_ComesWithItsPictureAndItsMatrix()
     {
         var (first, second) = (new ImageSlot(new(40, 20)), new ImageSlot(new(10, 10)));
@@ -71,7 +157,7 @@ public sealed class VisibleImageFinderTests
         }
         var visitor = new Visitor();
         var visitsLeft = VisibleImageFinder.MaxVisits;
-        Assert.IsTrue(VisibleImageFinder.TryFind(recorder.Finish().Content, Matrix3x2F64.CreateScale(0.5), s_view, visitor, ref visitsLeft));
+        Assert.IsTrue(VisibleImageFinder.TryFind(recorder.Finish().Content, Matrix3x2F64.CreateScale(0.5), s_view, visitor, findsAll: false, ref visitsLeft));
         CollectionAssert.AreEqual(new ImageSource[] { first, second }, visitor.Images);
         CollectionAssert.AreEqual(new[] { Matrix3x2F64.CreateScale(0.5), Matrix3x2F64.CreateTranslation(15, 3.5) }, visitor.Matrices);
         Assert.AreEqual(VisibleImageFinder.MaxVisits - 5, visitsLeft);
@@ -102,7 +188,7 @@ public sealed class VisibleImageFinderTests
         }
         var content = recorder.Content;
         var visitsLeft = VisibleImageFinder.MaxVisits;
-        Assert.IsFalse(VisibleImageFinder.TryFind(content, Matrix3x2F64.Identity, s_view, new Visitor(), ref visitsLeft));
+        Assert.IsFalse(VisibleImageFinder.TryFind(content, Matrix3x2F64.Identity, s_view, new Visitor(), findsAll: false, ref visitsLeft));
         Assert.IsGreaterThan(0, visitsLeft);
     }
 
@@ -123,12 +209,12 @@ public sealed class VisibleImageFinderTests
         void Count()
         {
             var visitsLeft = VisibleImageFinder.MaxVisits;
-            VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, ref visitsLeft);
+            VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, findsAll: false, ref visitsLeft);
         }
     }
 
     // Images and patterns with all that can hide them, also far outside of the target.
-    private static void DrawScene(PictureRecorder recorder, RandomNumbers random, WritableBitmap[] images, int depth)
+    internal static void DrawScene(PictureRecorder recorder, RandomNumbers random, ImageSource[] images, int depth)
     {
         var count = 3 + random.NextInt(4);
         for (var i = 0; i < count; i++)
@@ -179,7 +265,7 @@ public sealed class VisibleImageFinderTests
     private static HashSet<ImageSource> Find(Picture picture, out bool isComplete)
     {
         var (visitor, visitsLeft) = (new Visitor(), VisibleImageFinder.MaxVisits);
-        isComplete = VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, ref visitsLeft);
+        isComplete = VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, findsAll: false, ref visitsLeft);
         return [.. visitor.Images];
     }
 

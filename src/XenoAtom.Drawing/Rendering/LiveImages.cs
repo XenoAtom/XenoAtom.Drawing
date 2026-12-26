@@ -9,17 +9,17 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Copies of the images whose pixels change, as they were when the frame began, and the pixels of picture images.</summary>
 /// <remarks>
-/// All are copied before the target is locked. So a frame has the same pixels in all its parts, an image can be drawn into itself, and two threads
-/// that draw two images into each other do not wait for each other.
+/// All are copied before the target is locked. So a frame has the same pixels of an image in all its parts, an image can be drawn into itself, and two threads
+/// that draw two images into each other do not wait for each other. Only a picture image that is not drawn again can show older pixels: those from just before
+/// the frame, if another thread writes the image while the frame begins. The next frame then draws it.
 /// </remarks>
 internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 {
     // A copy that was not used in so many frames leaves.
     private const int MaxAge = 16;
 
-    // To draw a picture takes longer than to copy pixels. All of them can have as many bytes as the images on a GPU, and more only if one frame needs them.
+    // To draw a picture takes longer than to copy pixels.
     private const int MaxAgeOfPictures = 120;
-    private const long MaxBytesOfPictures = 256L << 20;
 
     private UnsafeDictionary<long, LiveImage> _images = new();
     private readonly LiveImageFinder _finder = new();
@@ -28,13 +28,20 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private readonly PictureImagePlan _plan = new();
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
     private RenderOptions _options;
-    private long _bytesOfPictures;
     private FrameClock _clock;
 
     public LiveImages() => Slots = _ownSlots;
 
     /// <summary>Gets the memory for the pixels of a picture image, which nobody has to clear. Only tests set it.</summary>
     internal Func<int, byte[]> Allocate { get; init; } = static length => GC.AllocateUninitializedArray<byte>(length);
+
+    /// <summary>
+    /// Gets how many bytes the pixels of all picture images can have, as many as the images on a GPU. There are more only if one frame needs them. Only tests set it.
+    /// </summary>
+    internal long MaxBytesOfPictures { get; init; } = 256L << 20;
+
+    /// <summary>Gets how many bytes they have, without their smaller copies.</summary>
+    public long BytesOfPictures { get; private set; }
 
     /// <summary>Gets the number of copies.</summary>
     public int Count => _images.Count;
@@ -104,7 +111,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     {
         var picture = _pictures[image.Id];
         picture.Levels.Restart();
-        picture.State.SetDrawn(image, _options, result, isReduced: image.PixelSize != image.Size);
+        picture.State.SetDrawn(result, isReduced: image.PixelSize != image.Size);
     }
 
     /// <summary>Forgets what the slots showed, so that nobody keeps the images alive.</summary>
@@ -121,20 +128,15 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)
     {
-        if (!image.IsSlot)
-        {
-            Update(image);
-        }
-        else if (Slots.Get(image) is var shown && (shown.IsWhole || !needsAllPixels))
-        {
-            Update(shown.Image);
-        }
+        Update(Slots.GetDrawn(image, needsAllPixels));
     }
 
-    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    Size32 IPictureImagePixels.GetSize(PictureImage image) => image.PixelSize;
+
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info, long turn)
     {
         var picture = GetPicture(image);
-        picture.State.Update(image, _options, Slots, canBeKept: true); // Of a texture, only its fallback can be drawn here
+        picture.State.Update(image, image.PixelSize, _options, Slots, turn, canBeKept: true); // Of a texture, only its fallback can be drawn here
         return picture.State.HasPixels;
     }
 
@@ -146,7 +148,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             picture = new(image, Allocate); // Without memory for it, the table stays as it is
             _pictures.Add(image.Id, picture);
-            _bytesOfPictures += picture.Pixels.Bytes.Length;
+            BytesOfPictures += picture.Pixels.Bytes.Length;
         }
         picture.LastUse = _clock.Use(picture.LastUse);
         return picture;
@@ -208,10 +210,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         }
         _oldImages.Clear();
 
-        // The frame before this one can have needed more.
-        while (_bytesOfPictures > MaxBytesOfPictures)
+        // What this frame needs stays.
+        while (BytesOfPictures > MaxBytesOfPictures)
         {
-            var (oldest, age) = (0L, 1u);
+            var (oldest, age) = (0L, 0u);
             foreach (var (id, picture) in _pictures)
             {
                 if (_clock.Frame - picture.LastUse.Frame > age)
@@ -219,7 +221,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
                     (oldest, age) = (id, _clock.Frame - picture.LastUse.Frame);
                 }
             }
-            if (age == 1)
+            if (age == 0)
             {
                 return;
             }
@@ -229,7 +231,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private void RemovePicture(long id)
     {
-        _bytesOfPictures -= _pictures[id].Pixels.Bytes.Length;
+        BytesOfPictures -= _pictures[id].Pixels.Bytes.Length;
         _pictures.Remove(id);
     }
 
@@ -247,7 +249,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
         public ImagePyramid Levels { get; }
 
-        public PictureImageState State { get; } = new();
+        public PictureImageState State { get; } = new(drawsFallbacks: true);
 
         public FrameUse LastUse { get; set; }
     }

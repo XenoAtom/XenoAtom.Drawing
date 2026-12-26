@@ -15,7 +15,7 @@ internal static class ClusterBreaker
         Joined,
     }
 
-    /// <summary>Adds <see cref="TextBoundaries.Cluster"/> to each place where a cluster starts or ends.</summary>
+    /// <summary>Adds <see cref="TextBoundaries.Character"/> to each place where a cluster starts or ends.</summary>
     /// <param name="text">The properties of the text.</param>
     /// <param name="boundaries">One value more than <paramref name="text"/>: one before each unit, and one for the end.</param>
     public static void Find(ReadOnlySpan<CharacterProperties> text, Span<TextBoundaries> boundaries)
@@ -35,7 +35,7 @@ internal static class ClusterBreaker
             if (properties.IsPlainCluster && before == GraphemeBreakClass.Other)
             {
                 // Most characters are like this. Nothing before them matters to what follows.
-                boundaries[i] |= TextBoundaries.Cluster; // GB999
+                boundaries[i] |= TextBoundaries.Character; // GB999
                 isConjunct = false;
                 emoji = EmojiSequence.None;
                 isOddIndicator = false;
@@ -55,7 +55,7 @@ internal static class ClusterBreaker
                 || isOddIndicator && after == GraphemeBreakClass.RegionalIndicator; // GB12, GB13
             if (IsBoundary(before, after, isJoined))
             {
-                boundaries[i] |= TextBoundaries.Cluster;
+                boundaries[i] |= TextBoundaries.Character;
             }
 
             isConjunct = conjunctBreak == IndicConjunctBreak.Linker || isConjunct && conjunctBreak == IndicConjunctBreak.Extend;
@@ -66,7 +66,7 @@ internal static class ClusterBreaker
             isOddIndicator = after == GraphemeBreakClass.RegionalIndicator && !isOddIndicator;
             before = after;
         }
-        boundaries[text.Length] |= TextBoundaries.Cluster; // GB2
+        boundaries[text.Length] |= TextBoundaries.Character; // GB2
     }
 
     private static bool IsBoundary(GraphemeBreakClass before, GraphemeBreakClass after, bool isJoined)

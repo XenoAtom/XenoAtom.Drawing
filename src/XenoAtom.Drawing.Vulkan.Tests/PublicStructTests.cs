@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -31,7 +32,12 @@ public sealed class PublicStructTests
     [TestMethod]
     public void OnlySomeStructs_HaveAReference()
     {
-        Type[] expected = [typeof(FontOptions), typeof(LayerOptions), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat)];
+        Type[] expected =
+        [
+            typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
+            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
+            typeof(VisibleImage),
+        ];
         var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
         CollectionAssert.AreEquivalent(expected, s_values.Select(static value => value.GetType()).Where(type => (bool)method.MakeGenericMethod(type).Invoke(null, null)!).ToArray());
     }
@@ -221,7 +227,10 @@ public sealed class PublicStructTests
         var (color, rect, matrix) = (Colors.Teal, new RectF64(1, 2, 3, 5), new Matrix3x2F64(1, 2, 3, 4, 5, 6));
         var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 12);
         var layout = TextLayout.Create("ab", new TextStyle(font));
+        using var shaper = new TextShaper();
+        var breakOptions = new LineBreakOptions { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.KeepAll, Language = "ja", Segmenter = new NoWords() };
         var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
+        var view = (TextureView)RuntimeHelpers.GetUninitializedObject(typeof(TextureView)); // Without a device, because it is only compared
         return
         [
             // XenoAtom.Drawing.Primitives
@@ -265,20 +274,35 @@ public sealed class PublicStructTests
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
+            new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
 
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),
             font.Metrics,
             new FontOptions { Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1 },
             FontStyle.CreateOblique(FontWeight.Bold, -10, 75),
+            new FontStyleRange(FontStyle.CreateOblique(FontWeight.Bold, -10, 75), new FontStyle(FontWeight.Black, FontSlant.Italic)),
             new FontVariation("wght", 700),
             new OpenTypeTag("wght"),
             new InlineBox(1, rect),
+            breakOptions,
+            new LineBreakPart(new TextRange(1, 3), breakOptions),
+            shaper.Shape("office", new TextRange(1, 5), font, default),
+            new ShapingOptions { Direction = TextDirection.RightToLeft, Script = UnicodeScript.Latin, Language = "sr" },
             new TextDecorationLine(rect, color),
+            new TextFeature(new FontFeature("tnum", 2), new TextRange(1, 3)),
             new TextHit(new TextPosition(1) { IsAfterPrevious = true }, new TextRange(1, 3), true),
             layout.Lines[0],
             new TextPosition(1) { IsAfterPrevious = true },
             layout.Runs[0],
+
+            // XenoAtom.Drawing.Vulkan
+            new VideoTextures(view, view, view) { Alpha = view },
         ];
+    }
+
+    private sealed class NoWords : IWordSegmenter
+    {
+        public bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart) => false;
     }
 }

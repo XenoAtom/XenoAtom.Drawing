@@ -103,7 +103,7 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 
 ## Textures of the application
 
-A `TextureImage` is a texture of the application as an image, for a 3D view, a video, or a picture that was drawn into a texture. It works everywhere where a `Bitmap` does:
+A `TextureImage` is a texture of the application as an image, for a 3D view, or a picture that was drawn into a texture. It works everywhere where a `Bitmap` does:
 
 ```csharp
 var view = new TextureImage(sceneTexture, BitmapAlpha.Opaque);
@@ -117,10 +117,11 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 ```
 
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
-- **When it changes:** a [`RedrawHistory`](redraw.md) draws it again in each frame, because nobody knows when the application writes to it. For a texture that changes less often, such as a video that can be paused, set `HasExplicitChanges`, and call `Invalidate` for each new frame.
+- **When it changes:** a [`RedrawHistory`](redraw.md) draws it again in each frame, because nobody knows when the application writes to it. For a texture that changes less often, such as a 3D view that can be paused, set `HasExplicitChanges`, and call `Invalidate` for each new frame.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
 - **The alpha** is `Opaque` or `PremultipliedLinear`. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a transparent texture whose format has sRGB or floats. Another program has often [multiplied the colors after they were encoded](images.md#pixels-of-other-libraries): convert them before, because neither value is right for them.
-- **Smaller copies** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
+- **The [smaller copies](images.md#smaller-copies)** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
+- **The planes of a video decoder** have no red, green and blue. A [`VideoImage`](images.md#video) converts them.
 - **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive, and a renderer that has drawn it with `Opaque` can keep its memory until the renderer draws its next frame or is disposed. The `TextureImage` itself needs no disposal.
 
 A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.
@@ -203,7 +204,7 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | All layers of a frame | 64 times the pixels of the target, or 67,108,864 if this is more. A layer that needs a texture of its own counts as 65,536 at least. One as large as a 4K target needs 66 MB | `LayerPixels` |
 | Blend modes and backdrops on top of each other | 256. The ones beside each other count as one | `Blending` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
-| Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp | `ImageSize` |
+| Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp. A larger video is not drawn, and has the kind `Memory` | `ImageSize` |
 | Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |
 
-If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The same is true for small glyphs that are new in a frame, if their outlines have too many edges together. The kind is `Memory`.
+If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The same is true for small glyphs that are new in a frame, if their outlines have too many edges together. The kind is `Memory`. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and `ReducedBy` has this kind.

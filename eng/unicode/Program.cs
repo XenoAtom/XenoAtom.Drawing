@@ -6,6 +6,8 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
+using XenoAtom.Drawing.Text;
 using XenoAtom.Drawing.Text.Unicode;
 using XenoAtom.Drawing.UnicodeGenerator;
 
@@ -30,9 +32,14 @@ var widths = UnicodeFile.ReadValues("EastAsianWidth.txt");
 var categories = UnicodeFile.ReadValues("DerivedGeneralCategory.txt");
 var graphemeBreaks = UnicodeFile.ReadValues("GraphemeBreakProperty.txt");
 var wordBreaks = UnicodeFile.ReadValues("WordBreakProperty.txt");
+var sentenceBreaks = UnicodeFile.ReadValues("SentenceBreakProperty.txt");
+var orientations = UnicodeFile.ReadValues("VerticalOrientation.txt");
+var joiningTypes = UnicodeFile.ReadValues("DerivedJoiningType.txt");
 var conjunctBreaks = UnicodeFile.ReadProperty("DerivedCoreProperties.txt", "InCB");
 var pictographics = UnicodeFile.ReadProperty("emoji-data.txt", "Extended_Pictographic");
+var emoji = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji");
 var emojiPresentations = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Presentation");
+var emojiModifierBases = UnicodeFile.ReadProperty("emoji-data.txt", "Emoji_Modifier_Base");
 var prevowels = UnicodeFile.ReadProperty("PropList.txt", "Logical_Order_Exception");
 var scriptNames = UnicodeFile.ReadValues("Scripts.txt");
 
@@ -44,13 +51,20 @@ foreach (var (bracket, _, fields) in UnicodeFile.ReadRanges("BidiBrackets.txt"))
     openingBrackets[bracket] = fields[1] == "o";
 }
 
-// The three values that are no script come first, so that code can test them with one comparison.
-string[] implicitScripts = ["Common", "Inherited", "Unknown"];
+// The enum is public, so a script keeps its number: a new one comes after all others. The three values that are no script are the first ones, so that
+// code can test them with one comparison.
+var scriptFile = Path.Combine(outputFolder, "UnicodeScript.g.cs");
+var scriptNumbers = Regex.Matches(File.ReadAllText(scriptFile), @"^    (\w+) = (\d+),", RegexOptions.Multiline)
+    .ToDictionary(match => match.Groups[1].Value, match => int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture));
 var scripts = UnicodeFile.ReadAliases("sc")
     .Where(script => scriptNames.Contains(script.Long))
-    .OrderBy(script => Array.IndexOf(implicitScripts, script.Long) is >= 0 and var index ? index : implicitScripts.Length)
+    .OrderBy(script => scriptNumbers.GetValueOrDefault(GetName(script.Long), int.MaxValue))
     .ThenBy(script => script.Long, StringComparer.Ordinal)
     .ToList();
+if (scripts.Index().Any(script => scriptNumbers.TryGetValue(GetName(script.Item.Long), out var number) && number != script.Index))
+{
+    throw new InvalidOperationException("A script would get another number.");
+}
 var scriptValues = scripts.Index().ToDictionary(script => script.Item.Long, script => (UnicodeScript)script.Index);
 var scriptCodes = scripts.Index().ToDictionary(script => script.Item.Short, script => (byte)script.Index);
 
@@ -88,7 +102,20 @@ for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
         ParseEnum<WordBreakClass>(wordBreaks[codePoint]),
         emojiPresentations[codePoint] is not null,
         scriptValues[scriptNames[codePoint]],
-        extensions[codePoint]).Bits;
+        extensions[codePoint],
+        ParseEnum<SentenceBreakClass>(sentenceBreaks[codePoint]),
+        GetLineBreakGroup(codePoint),
+        categories[codePoint][0] == 'L',
+        ParseEnum<VerticalOrientation>(orientations[codePoint]),
+        joiningTypes[codePoint] switch
+        {
+            "U" or "Non_Joining" => JoiningKind.None,
+            "T" => JoiningKind.Transparent,
+            "C" or "D" or "L" or "R" => JoiningKind.Joins,
+            var type => throw new InvalidOperationException($"U+{codePoint:X4} has the unknown joining type {type}."),
+        },
+        emoji[codePoint] is not null,
+        emojiModifierBases[codePoint] is not null).Bits;
 }
 
 // ---------------------------------------------------------------- the tables
@@ -135,15 +162,28 @@ data.Length--;
 data.Append("}\n");
 File.WriteAllText(Path.Combine(outputFolder, "UnicodeData.g.cs"), data.ToString());
 
-var scriptEnum = new StringBuilder(Header);
-scriptEnum.Append("/// <summary>The property <c>Script</c> of UAX #24. The numbers change with the version of Unicode.</summary>\ninternal enum UnicodeScript : byte\n{\n");
+var scriptEnum = new StringBuilder(Header.Replace(".Unicode;", ";", StringComparison.Ordinal));
+scriptEnum.Append("""
+    /// <summary>A script, such as the Latin or the Arabic one: the property <c>Script</c> of UAX #24.</summary>
+    /// <remarks>The numbers never change. A new version of Unicode adds its scripts at the end.</remarks>
+    public enum UnicodeScript : byte
+    {
+
+    """);
 foreach (var (index, script) in scripts.Index())
 {
-    scriptEnum.Append(CultureInfo.InvariantCulture, $"    /// <summary><c>{script.Short}</c>.</summary>\n    {script.Long.Replace("_", "")} = {index},\n\n");
+    var summary = script.Long switch
+    {
+        "Common" => "Characters that many scripts use, such as spaces, digits and most punctuation",
+        "Inherited" => "Marks that have the script of the character before them",
+        "Unknown" => "Characters that are not assigned, and those for private use",
+        _ => script.Long.Replace('_', ' '),
+    };
+    scriptEnum.Append(CultureInfo.InvariantCulture, $"    /// <summary>{summary} (<c>{script.Short}</c>).</summary>\n    {GetName(script.Long)} = {index},\n\n");
 }
 scriptEnum.Length--;
 scriptEnum.Append("}\n");
-File.WriteAllText(Path.Combine(outputFolder, "UnicodeScript.g.cs"), scriptEnum.ToString());
+File.WriteAllText(scriptFile, scriptEnum.ToString());
 
 var size = groupIndices.Length + (groups.Length + blocks.Length) * sizeof(ushort) + records.Length * sizeof(ulong)
     + setOffsets.Count * sizeof(ushort) + setScripts.Count + scripts.Count * sizeof(uint);
@@ -175,7 +215,22 @@ LineBreakClass ResolveLineBreak(int codePoint)
     return codePoint == DottedCircle ? LineBreakClass.DottedCircle : result;
 }
 
-static TEnum ParseEnum<TEnum>(string name) where TEnum : struct, Enum => Enum.Parse<TEnum>(name.Replace("_", ""));
+// What the rules of CSS Text name beside the classes, see LineBreakGroup.
+LineBreakGroup GetLineBreakGroup(int codePoint) => codePoint switch
+{
+    '!' or '/' or '|' => LineBreakGroup.KeepsLetter,
+    0x2010 or 0x2013 => LineBreakGroup.Hyphen,
+    0x301C or 0x30A0 => LineBreakGroup.EastAsianHyphen,
+    0x3005 or 0x303B or 0x309D or 0x309E or 0x30FD or 0x30FE => LineBreakGroup.IterationMark,
+    0x30FB or 0xFF1A or 0xFF1B or 0xFF65 or 0x203C or 0x2047 or 0x2048 or 0x2049 or 0xFF01 or 0xFF1F => LineBreakGroup.CenteredPunctuation,
+    _ when lineBreaks[codePoint] == "CJ" => LineBreakGroup.SmallKana,
+    _ when lineBreaks[codePoint] is "PO" or "PR" && widths[codePoint] is "A" or "F" or "W" => LineBreakGroup.WideAffix,
+    _ => LineBreakGroup.None,
+};
+
+static string GetName(string name) => name.Replace("_", "");
+
+static TEnum ParseEnum<TEnum>(string name) where TEnum : struct, Enum => Enum.Parse<TEnum>(GetName(name));
 
 static string Format(int value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -222,11 +277,12 @@ async Task DownloadAsync()
     [
         // For the tables
         "BidiBrackets.txt", "DerivedCoreProperties.txt", "EastAsianWidth.txt", "LineBreak.txt", "PropertyValueAliases.txt", "PropList.txt",
-        "ScriptExtensions.txt", "Scripts.txt", "auxiliary/GraphemeBreakProperty.txt", "auxiliary/WordBreakProperty.txt", "emoji/emoji-data.txt",
-        "extracted/DerivedBidiClass.txt", "extracted/DerivedGeneralCategory.txt",
+        "ScriptExtensions.txt", "Scripts.txt", "VerticalOrientation.txt", "auxiliary/GraphemeBreakProperty.txt", "auxiliary/SentenceBreakProperty.txt",
+        "auxiliary/WordBreakProperty.txt", "emoji/emoji-data.txt", "extracted/DerivedBidiClass.txt", "extracted/DerivedGeneralCategory.txt",
+        "extracted/DerivedJoiningType.txt",
         // For the tests
-        "BidiCharacterTest.txt", "BidiTest.txt", "auxiliary/GraphemeBreakTest.txt", "auxiliary/LineBreakTest.txt", "auxiliary/WordBreakTest.txt",
-        "extracted/DerivedEastAsianWidth.txt", "extracted/DerivedLineBreak.txt",
+        "BidiCharacterTest.txt", "BidiTest.txt", "auxiliary/GraphemeBreakTest.txt", "auxiliary/LineBreakTest.txt",
+        "auxiliary/SentenceBreakTest.txt", "auxiliary/WordBreakTest.txt", "extracted/DerivedEastAsianWidth.txt", "extracted/DerivedLineBreak.txt",
     ];
     using var client = new HttpClient();
     await Parallel.ForEachAsync(files, async (file, cancellationToken) =>

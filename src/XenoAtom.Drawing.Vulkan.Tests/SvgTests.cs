@@ -54,7 +54,7 @@ public sealed class SvgTests
 
         // Without the counts, nobody would see that the reader gives up a file
         int Count(SvgOutcome outcome) => results.Count(result => result.Outcome == outcome);
-        Assert.AreEqual((987, 78, 246), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+        Assert.AreEqual((986, 79, 246), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
 
         // As in the target of the GPU: the numbers of sRGB are multiplied
         static ColorRgba8[] ToPremultiplied(ColorRgba8[] pixels)

@@ -3,18 +3,29 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
 
 /// <summary>Which levels of an image a draw reads, and which pixels of them.</summary>
 /// <remarks>
+/// <para>
+/// Each level has half the size of the one before. A draw mixes the two levels around the one whose pixels are 1.4 times as fine as those of the target. The
+/// level with the size of the target would be too soft, because the filter between its pixels makes it soft once more. So an image is read alone down to 0.71
+/// of its size.
+/// </para>
+/// <para>
 /// A pixel of a smaller level is a mean of several pixels of the image. If one of these is outside of the source rectangle, the pixel is not
 /// read. So a part of an image never shows its neighbors. When a level has no pixel left, the draw stays at the one before.
+/// </para>
 /// </remarks>
 internal readonly struct ImageLevels
 {
     /// <summary>The largest width and height of an image that shares a texture with others.</summary>
     public const int MaxSharedSize = 256;
+
+    // How far the level to read is before the one with the size of the target: half a level is a factor of 1.4.
+    private const double Bias = 0.5;
 
     /// <summary>The larger of the two levels.</summary>
     public readonly int Level;
@@ -28,37 +39,57 @@ internal readonly struct ImageLevels
     /// <summary>The ones of the next level, or the same if it is not read.</summary>
     public readonly Rect32 NextPixels;
 
-    /// <summary>Finds the levels.</summary>
+    /// <summary>Finds the pixels of the levels to read.</summary>
     /// <param name="size">The size of the image in its largest level.</param>
-    /// <param name="levels">The number of levels.</param>
     /// <param name="source">The part of the image to show, in pixels of the largest level. It is not empty.</param>
-    /// <param name="scale">How many pixels of the image are in one pixel of the target.</param>
-    public ImageLevels(Size32 size, int levels, RectF64 source, double scale)
+    /// <param name="wanted">The level, with the share of the next one behind the point, see <see cref="GetLevel"/>.</param>
+    public ImageLevels(Size32 size, RectF64 source, double wanted)
     {
-        // An edge can be within a pixel, which then belongs to the source. Outside, the border of the image goes on.
-        var outer = source.RoundOut();
-        var (left, top) = (Math.Clamp(outer.Left, 0, size.Width - 1), Math.Clamp(outer.Top, 0, size.Height - 1));
-        Pixels = new(left, top, Math.Clamp(outer.Right, left + 1, size.Width), Math.Clamp(outer.Bottom, top + 1, size.Height));
-
-        // NaN and what is not smaller than the image take the largest level.
-        var wanted = scale > 1 ? Math.Min(Math.Log2(scale), levels - 1) : 0;
-        while (true)
+        NextPixels = Pixels = GetPixels(size, source);
+        while (wanted > Level) // Not for an image at its own size, the most frequent one
         {
-            var nextSize = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-            NextPixels = GetNextPixels(Pixels, size, nextSize);
-            if (wanted <= Level || NextPixels.IsEmpty)
+            var nextSize = GetNextSize(size);
+            var next = GetNextPixels(Pixels, size, nextSize);
+            if (next.IsEmpty)
             {
-                NextPixels = Pixels;
                 return;
             }
+            NextPixels = next;
             if (wanted < Level + 1)
             {
                 NextShare = (float)(wanted - Level);
                 return;
             }
-            (Pixels, size) = (NextPixels, nextSize);
+            (Pixels, size) = (next, nextSize);
             Level++;
         }
+    }
+
+    /// <summary>Finds the level for a scale, with the share of the next one behind the point.</summary>
+    /// <param name="size">The size of the image in its largest level.</param>
+    /// <param name="levels">The number of levels.</param>
+    /// <param name="source">The part of the image to show, in pixels of the largest level. It is not empty.</param>
+    /// <param name="scale">How many pixels of the image are in one pixel of the target.</param>
+    /// <param name="isAligned">Whether the scale is 1, 2, 4 and so on, and the pixels of the target cover squares of the image that begin at a multiple of it.</param>
+    public static double GetLevel(Size32 size, int levels, RectF64 source, double scale, bool isAligned)
+    {
+        // NaN and what is not smaller than the image take the largest level.
+        if (!(scale > 1))
+        {
+            return 0;
+        }
+        var level = Math.Log2(scale);
+        if (isAligned && level < levels)
+        {
+            // The mix would give the mean of the pixels in each square. The pixels of this level are the same means, if the image and the part consist of
+            // whole squares. So this reads one level instead of two.
+            var pixels = GetPixels(size, source);
+            if (((size.Width | size.Height | pixels.Left | pixels.Top | pixels.Right | pixels.Bottom) & ((1 << (int)level) - 1)) == 0)
+            {
+                return level;
+            }
+        }
+        return Math.Clamp(level - Bias, 0, levels - 1);
     }
 
     /// <summary>Gets whether an image shares a texture with others on a GPU. Then it has fewer levels, also in a renderer without one.</summary>
@@ -76,6 +107,11 @@ internal readonly struct ImageLevels
         return isShared ? Math.Max(1, last - 1) : last + 1;
     }
 
+    /// <summary>Gets the size of the next level. An image that is too large is also drawn with it.</summary>
+    /// <param name="size">The size of a level.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Size32 GetNextSize(Size32 size) => new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
+
     /// <summary>Finds the pixels of a copy of an image that only cover some pixels of it.</summary>
     /// <param name="pixels">The pixels of the image.</param>
     /// <param name="size">The size of the image.</param>
@@ -87,11 +123,19 @@ internal readonly struct ImageLevels
         pixels = GetNextPixels(pixels, size, drawn);
         while ((drawn.Width > copy.Width || drawn.Height > copy.Height) && !pixels.IsEmpty)
         {
-            var next = new Size32(Math.Max(1, drawn.Width / 2), Math.Max(1, drawn.Height / 2));
+            var next = GetNextSize(drawn);
             pixels = GetNextPixels(pixels, drawn, next);
             drawn = next;
         }
         return pixels.IsEmpty ? Rect32.Empty : pixels;
+    }
+
+    // An edge can be within a pixel, which then belongs to the source. Outside, the border of the image goes on.
+    private static Rect32 GetPixels(Size32 size, RectF64 source)
+    {
+        var outer = source.RoundOut();
+        var (left, top) = (Math.Clamp(outer.Left, 0, size.Width - 1), Math.Clamp(outer.Top, 0, size.Height - 1));
+        return new(left, top, Math.Clamp(outer.Right, left + 1, size.Width), Math.Clamp(outer.Bottom, top + 1, size.Height));
     }
 
     // The pixels of the next level that only cover these.

@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>What a texture has: one image, or many small ones. The texture can also be one of the application.</summary>
 /// <param name="order">A number that no other page has.</param>
 /// <param name="size">The size of the texture.</param>
-/// <param name="levels">The number of its levels.</param>
+/// <param name="levels">The number of its levels, until <see cref="SetLevels"/>.</param>
 /// <param name="isFloat">Whether a color has 16 bits for each number.</param>
 /// <param name="isShared">Whether it has many images.</param>
 /// <param name="source">The texture of the application, which has all levels already, or null.</param>
@@ -21,18 +21,21 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 {
     // Rows of images with a similar height, from the top to the bottom.
     private UnsafeList<Shelf> _shelves = new();
-    private readonly long _bytes = source is null ? GetBytes(size, levels, isFloat) : 0; // The budget is for our own
+    private long _bytes = source is null ? GetBytes(size, levels, isFloat) : 0; // The budget is for our own
 
     // Not the image itself, or the cache would keep it alive.
     private readonly BindableResource? _resource = source?.Resource;
     private readonly TextureView? _applicationView = source?.View;
     private int _bottom;
 
+    private long _levelsFrame;
+
     public long Order { get; } = order;
 
     public Size32 Size { get; } = size;
 
-    public int Levels { get; } = levels;
+    /// <summary>Gets the number of levels that its texture needs. The one that is there can have fewer until <c>ImageStore</c> replaces it.</summary>
+    public int Levels { get; private set; } = levels;
 
     public bool IsFloat { get; } = isFloat;
 
@@ -49,6 +52,12 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// enough: each recording writes it before it reads it.
     /// </summary>
     public bool IsDrawnByFrames { get; init; }
+
+    /// <summary>Gets whether it has a video.</summary>
+    public bool IsVideo { get; init; }
+
+    /// <summary>Gets how many levels of a video this frame reads until now. Most frames need only the largest one.</summary>
+    public int NeededLevels { get; private set; }
 
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
@@ -85,6 +94,13 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     /// <summary>Gets how many bytes all textures have, with their levels.</summary>
     public long Bytes => _bytes * Math.Max(1, Textures.Count);
+
+    /// <summary>Changes the number of levels.</summary>
+    public void SetLevels(int levels)
+    {
+        Levels = levels;
+        _bytes = GetBytes(Size, levels, IsFloat);
+    }
 
     /// <summary>Gets how many bytes a texture has.</summary>
     public static long GetBytes(Size32 size, int levels, bool isFloat)
@@ -127,6 +143,19 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
         return true;
     }
 
+    /// <summary>Starts to count the levels of a video, unless this frame has done it.</summary>
+    /// <param name="frame">The <see cref="ImageCache.FrameNumber"/>.</param>
+    public void BeginLevels(long frame)
+    {
+        if (_levelsFrame != frame)
+        {
+            (_levelsFrame, NeededLevels) = (frame, 1);
+        }
+    }
+
+    /// <summary>Says that this frame reads so many levels of a video.</summary>
+    public void NeedLevels(int count) => NeededLevels = Math.Max(NeededLevels, count);
+
     private static int Align(int value, int alignment) => (value + alignment - 1) & -alignment;
 
     private struct Shelf
@@ -155,7 +184,14 @@ internal struct CachedImage
     /// <summary>The size of the largest level, which is smaller than the image if this is too large for a texture.</summary>
     public Size32 Size;
 
+    /// <summary>How many levels it can have, with the largest one.</summary>
     public int Levels;
+
+    /// <summary>Whether the texture has the pixels of all levels, and not only the ones of the largest.</summary>
+    public bool HasLevels;
+
+    /// <summary>The last frame that needed smaller levels which were not there.</summary>
+    public long LastFrameWithoutLevels;
 
     /// <summary>The numbers of the pixels that are drawn, which can differ between a texture and its fallback.</summary>
     public ImageColors Colors;
@@ -173,7 +209,8 @@ internal struct CachedImage
     public bool IsDrawn;
 
     /// <summary>Gets what a paint needs to know of it.</summary>
-    public readonly ImagePlace GetPlace() => new(Place, Size, Levels, Colors);
+    /// <param name="canAddLevels">Whether levels that are not there yet can be read too.</param>
+    public readonly ImagePlace GetPlace(bool canAddLevels = true) => new(Place, Size, HasLevels || canAddLevels ? Levels : 1, Colors);
 }
 
 /// <summary>
@@ -184,13 +221,17 @@ internal struct CachedImage
 /// Small images share pages, so that many of them need few textures. An image that is larger, or one whose pixels change, has a page of its own.
 /// </para>
 /// <para>
+/// An image gets its smaller levels when a draw needs them for the first time, see <see cref="UseLevels"/>. A page of its own has no memory for them before.
+/// A shared page always has it, but nobody makes levels that are not needed.
+/// </para>
+/// <para>
 /// A place is written once. When most of a shared page is of no use any more, the page leaves, and the images that are drawn again get a place in
 /// another one. A recording that still needs the page keeps its texture alive.
 /// </para>
 /// <para>
 /// In a frame, call <see cref="BeginFrame"/>, then <see cref="GetImage"/> for all images, and then <see cref="EndFrame"/>. The images of
-/// <see cref="NewImages"/> need their pixels or their view, the ones of <see cref="LiveImages"/> may have changed, and the pages of
-/// <see cref="OldPages"/> are not used any more.
+/// <see cref="NewImages"/> need their pixels or their view, the ones of <see cref="LiveImages"/> may have changed, the ones of
+/// <see cref="ImagesWithoutLevels"/> need these, and the pages of <see cref="OldPages"/> are not used any more.
 /// </para>
 /// <para>
 /// The pictures that a frame shows as images are frames of their own before it. All of these are parts of one frame, and what one of them has used stays for
@@ -221,6 +262,7 @@ internal sealed class ImageCache : IPictureImagePixels
     private UnsafeList<int> _freeIndices = new();
     private UnsafeList<int> _newImages = new();
     private UnsafeList<int> _liveImages = new();
+    private UnsafeList<int> _imagesWithoutLevels = new();
     private UnsafeList<int> _failedImages = new();
     private long _frame;
     private long _firstFrame; // The first part of the current one
@@ -272,8 +314,23 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <summary>Gets the images of this frame whose pixels can change.</summary>
     public ReadOnlySpan<int> LiveImages => _liveImages.AsSpan();
 
-    /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
+    /// <summary>
+    /// Gets the images of this frame that need smaller levels and did not have them. New ones and those that change can have got them with their pixels, see
+    /// <see cref="CachedImage.HasLevels"/>. After <see cref="EndFrame"/>, the ones of a page follow each other.
+    /// </summary>
+    public ReadOnlySpan<int> ImagesWithoutLevels => _imagesWithoutLevels.AsSpan();
+
+    /// <summary>Gets the number of the frame, which all of its parts have.</summary>
+    public long FrameNumber => _firstFrame;
+
+    /// <summary>Gets how many images of this frame have no page, because there was no memory for them.</summary>
+    public int FailedImages => _failedImages.Count;
+
+    /// <summary>Gets whether there is such an image.</summary>
     public bool HasFailedImages => _failedImages.Count > 0;
+
+    /// <summary>Gets whether an image of this frame lacks its smaller levels, because there was no memory for them.</summary>
+    public bool HasFailedLevels { get; private set; }
 
     /// <summary>Gets whether a page has <see cref="ImagePage.IsReduced"/>. Most programs never have one.</summary>
     public bool HasReducedImages => _reducedPages > 0;
@@ -302,6 +359,8 @@ internal sealed class ImageCache : IPictureImagePixels
         _frame++;
         _firstFrame = isPart ? _firstFrame : _frame;
         _liveImages.Clear();
+        _imagesWithoutLevels.Clear();
+        HasFailedLevels = false;
         foreach (var index in _failedImages.AsSpan())
         {
             Remove(index); // The next draw tries again
@@ -350,6 +409,34 @@ internal sealed class ImageCache : IPictureImagePixels
         return index;
     }
 
+    /// <summary>Gets the place of a video, whatever frame it shows, and gives it one if it has none.</summary>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetVideo(VideoImage source)
+    {
+        var index = GetImage(source, source.IsFloat, isLive: true);
+        this[index].Page!.BeginLevels(_firstFrame);
+        return index;
+    }
+
+    /// <summary>Says that a draw of this frame reads the smaller levels of an image.</summary>
+    /// <param name="index">The index of the image.</param>
+    public void UseLevels(int index)
+    {
+        ref var image = ref this[index];
+        if (!image.HasLevels && image.LastFrameWithoutLevels != _frame)
+        {
+            image.LastFrameWithoutLevels = _frame;
+            _imagesWithoutLevels.Add(index);
+            if (image.Page is { IsShared: false } page)
+            {
+                page.SetLevels(image.Levels);
+            }
+        }
+    }
+
+    /// <summary>Gets whether a draw of this frame needs smaller levels of an image that were not there when it began.</summary>
+    public bool NeedsLevels(in CachedImage image) => image.LastFrameWithoutLevels == _frame;
+
     /// <summary>Says for which frame <see cref="IPictureImagePixels"/> is asked, until the next call.</summary>
     /// <param name="options">Its options.</param>
     /// <param name="slots">Its table.</param>
@@ -358,6 +445,9 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <summary>Gets a picture image that this frame has looked for, or -1. It has no pixels unless <see cref="PictureImageState.HasPixels"/> says so.</summary>
     /// <returns>Its index, until the next frame begins.</returns>
     public int FindPicture(PictureImage source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame >= _firstFrame ? index : -1;
+
+    /// <summary>Gets an image that has a place. This is for tests.</summary>
+    internal CachedImage Find(ImageSource source) => this[_indices[source.Id]];
 
     /// <summary>Gets a picture image with pixels.</summary>
     /// <returns>Its index, until the next frame begins.</returns>
@@ -376,14 +466,17 @@ internal sealed class ImageCache : IPictureImagePixels
         return index;
     }
 
-    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    /// <inheritdoc />
+    public Size32 GetSize(PictureImage image) => Reduce(image.PixelSize, Math.Min(MaxPictureSize, _maxTextureSize));
+
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info, long turn)
     {
-        var (state, isLive) = (default(PictureImageState), image.Picture.HasLiveImages);
+        var (state, isLive, size) = (default(PictureImageState), image.Picture.HasLiveImages, GetSize(image));
         if (_indices.TryGetValue(image.Id, out var index))
         {
             ref var old = ref this[index];
             state = old.State!;
-            state.Update(image, _options, _slots!, canBeKept: !info.HasTexture);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
             var isInPlace = old.Page is { } page && page.IsDrawnByFrames == info.HasTexture && (state.HasPixels || !page.IsShared || !old.IsDrawn);
             if (isInPlace)
             {
@@ -404,10 +497,10 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         else
         {
-            state = new();
-            state.Update(image, _options, _slots!, canBeKept: !info.HasTexture);
+            state = new(drawsFallbacks: false);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
         }
-        var next = Create(image, image.PixelSize, isFloat: true, isLive, info.HasTexture);
+        var next = Create(image, size, isFloat: true, isLive, info.HasTexture);
         next.State = state;
         next.LastFrame = next.Page!.LastFrame = _frame;
         _indices.Add(image.Id, AddImage(next));
@@ -426,7 +519,7 @@ internal sealed class ImageCache : IPictureImagePixels
         {
             var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
             _pages.Add(page);
-            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, Colors = source.Colors, Area = (long)source.Size.Width * source.Size.Height });
+            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, HasLevels = true, Colors = source.Colors, Area = (long)source.Size.Width * source.Size.Height });
             if (page.OpaqueView is not null)
             {
                 _newImages.Add(index);
@@ -447,6 +540,10 @@ internal sealed class ImageCache : IPictureImagePixels
         if (_newImages.Count > 1)
         {
             _newImages.AsSpan().Sort(_comparison);
+        }
+        if (_imagesWithoutLevels.Count > 1)
+        {
+            _imagesWithoutLevels.AsSpan().Sort(_comparison);
         }
         for (var bytes = Bytes; bytes > _maxBytes;)
         {
@@ -492,6 +589,13 @@ internal sealed class ImageCache : IPictureImagePixels
         RemovePage(page);
     }
 
+    /// <summary>Says that there is no memory for the smaller levels of a page with one image. The next frame that needs them tries again.</summary>
+    public void FailLevels(ImagePage page)
+    {
+        page.SetLevels(page.Texture!.Levels);
+        HasFailedLevels = true;
+    }
+
     // Forgets a page with all its images.
     private void Leave(ImagePage page)
     {
@@ -524,14 +628,15 @@ internal sealed class ImageCache : IPictureImagePixels
         _freeIndices.Clear();
         _newImages.Clear();
         _liveImages.Clear();
+        _imagesWithoutLevels.Clear();
         _failedImages.Clear();
+        HasFailedLevels = false;
         _reducedPages = 0;
     }
 
     // Finds a page. The size can be less than the one of a picture image, which then says itself that it is reduced.
     private CachedImage Create(ImageSource source, Size32 size, bool isFloat, bool isLive, bool isDrawnByFrames = false)
     {
-        var maxSize = source is PictureImage ? Math.Min(MaxPictureSize, _maxTextureSize) : _maxTextureSize;
         var image = new CachedImage { Source = new(source), Id = source.Id, Colors = source.Colors };
         if (ImageLevels.IsShared(size, isLive) && _maxTextureSize >= MinPageSize)
         {
@@ -544,22 +649,32 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         else
         {
-            while (Math.Max(size.Width, size.Height) > maxSize)
-            {
-                size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-            }
-            image.Levels = ImageLevels.GetCount(size, isShared: false);
+            size = Reduce(size, _maxTextureSize);
+
+            // An image that has left its shared page looks as before.
+            image.Levels = ImageLevels.GetCount(size, isShared: source is PictureImage { Picture.HasLiveImages: false } && ImageLevels.IsShared(size, isLive: false));
             image.Area = (long)size.Width * size.Height;
-            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false)
+            image.HasLevels = source is VideoImage; // It has room for all, and makes the ones that a frame reads: ImagePage.NeededLevels
+            image.Page = new(_pageCount++, size, image.HasLevels ? image.Levels : 1, isFloat, isShared: false)
             {
                 ReducedFrom = size == source.Size || source is PictureImage ? default : source.Size,
                 IsDrawnByFrames = isDrawnByFrames,
+                IsVideo = source is VideoImage,
             };
             _reducedPages += image.Page.IsReduced ? 1 : 0;
             _pages.Add(image.Page);
         }
         image.Size = size;
         return image;
+    }
+
+    private static Size32 Reduce(Size32 size, int maxLength)
+    {
+        while (Math.Max(size.Width, size.Height) > maxLength)
+        {
+            size = ImageLevels.GetNextSize(size);
+        }
+        return size;
     }
 
     // A call of its own: with this struct on its stack, GetImage would clear it for each image that is there already.
