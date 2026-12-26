@@ -94,13 +94,13 @@ internal sealed class TileBatch : SharedWork
     public bool HasTooManyDashes { get; private set; }
 
     /// <summary>Adds the inside of a path, or its stroke.</summary>
-    /// <param name="path">The path.</param>
+    /// <param name="path">The path. If it is one of a recorder, this must not change before the end of <see cref="Run"/>.</param>
     /// <param name="fillRule">What is inside, if there is no stroke.</param>
     /// <param name="stroke">How to draw its outline, or null to fill it.</param>
     /// <param name="matrix">Moves the points of the path to pixels.</param>
     /// <param name="view">The pixels that somebody sees.</param>
     /// <returns>The index of its result.</returns>
-    public int Add(GeometryPath path, FillRule fillRule, in Stroke? stroke, in Matrix3x2F64 matrix, Rect32 view)
+    public int Add(in PicturePath path, FillRule fillRule, in Stroke? stroke, in Matrix3x2F64 matrix, Rect32 view)
     {
         ref var job = ref AddJob(matrix, view, path.Points.Length, stroke.HasValue);
         job.Path = path;
@@ -276,8 +276,8 @@ internal sealed class TileBatch : SharedWork
     /// <summary>What to do, and where the result is.</summary>
     private struct Job
     {
-        /// <summary>The path, or null for a glyph or a <see cref="TileBatch.Shape"/>.</summary>
-        public GeometryPath? Path;
+        /// <summary>The path, or none for a glyph or a <see cref="TileBatch.Shape"/>.</summary>
+        public PicturePath Path;
 
         /// <summary>What has the glyph, or null for a path or a shape.</summary>
         public GlyphSource? Glyphs;
@@ -398,11 +398,18 @@ internal sealed class TileBatch : SharedWork
         // Returns false if the shape has more lines than a TileBuilder takes.
         private bool MakeTiles(in Job job, out Point32 origin)
         {
-            if (job.Path is { } path)
+            if (job.Path.Object is { } path)
             {
                 return job.Stroke.HasValue
                     ? _tiler.TryAdd(path, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
                     : _tiler.TryAdd(path, job.FillRule, job.Matrix, job.View, Tiles, out origin);
+            }
+            if (!job.Path.IsNone)
+            {
+                ref readonly var copy = ref job.Path;
+                return job.Stroke.HasValue
+                    ? _tiler.TryAdd(copy.Verbs, copy.Points, copy.Bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
+                    : _tiler.TryAdd(copy.Verbs, copy.Points, copy.Bounds, isConvex: false, job.FillRule, job.Matrix, job.View, Tiles, out origin);
             }
 
             _path.Clear();
@@ -436,8 +443,8 @@ internal sealed class TileBatch : SharedWork
                     break;
             }
             return job.Stroke.HasValue
-                ? _tiler.TryAdd(_path, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
-                : _tiler.TryAdd(_path, bounds, isConvex: true, FillRule.NonZero, job.Matrix, job.View, Tiles, out origin);
+                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
+                : _tiler.TryAdd(_path.Verbs, _path.Points, bounds, isConvex: true, FillRule.NonZero, job.Matrix, job.View, Tiles, out origin);
         }
     }
 }

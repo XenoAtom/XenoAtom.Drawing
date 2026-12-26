@@ -25,16 +25,15 @@ public sealed class VisibleImageFinderTests
             {
                 Fill(image, Colors.Teal);
             }
-            var recorder = new PictureRecorder();
+            var recorder = new PictureRecorder(); // It is not finished, so it still has the paths of builders
             DrawScene(recorder, new(seed), images, depth: 0);
-            var picture = recorder.Finish();
-            var list = Find(picture, out var isComplete);
+            var list = Find(recorder.Content, out var isComplete);
             Assert.IsTrue(isComplete);
-            var expected = Render(picture);
+            var expected = Render(recorder);
             foreach (var image in images)
             {
                 Fill(image, Colors.Red);
-                var isVisible = !Render(picture).AsSpan().SequenceEqual(expected);
+                var isVisible = !Render(recorder).AsSpan().SequenceEqual(expected);
                 Fill(image, Colors.Teal);
                 Assert.IsTrue(!isVisible || list.Contains(image), $"Seed {seed}, image {Array.IndexOf(images, image)}");
                 visible += isVisible ? 1 : 0;
@@ -48,7 +47,7 @@ public sealed class VisibleImageFinderTests
         Assert.IsLessThan(all * 9 / 10, visible);
         Assert.IsLessThan(visible + (all - visible) / 2, found);
 
-        byte[] Render(Picture picture)
+        byte[] Render(PictureRecorder picture)
         {
             var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
             renderer.Render(target, picture);
@@ -177,7 +176,7 @@ public sealed class VisibleImageFinderTests
             recorder.Draw(picture);
             recorder.Draw(picture);
         }
-        Find(recorder.Finish(), out var isComplete);
+        Find(recorder.Finish().Content, out var isComplete);
         Assert.IsFalse(isComplete);
 
         // Too deep for the stack. Each layer has a second thing, so that it stays a layer.
@@ -217,6 +216,7 @@ public sealed class VisibleImageFinderTests
     internal static void DrawScene(PictureRecorder recorder, RandomNumbers random, ImageSource[] images, int depth)
     {
         var count = 3 + random.NextInt(4);
+        var triangle = new PathBuilder();
         for (var i = 0; i < count; i++)
         {
             var place = Matrix3x2F64.CreateRotation(random.NextInt(3) == 0 ? random.Next(0, 6) : 0) * Matrix3x2F64.CreateScale(random.Next(0.3, 2), random.Next(0.3, 2))
@@ -228,13 +228,22 @@ public sealed class VisibleImageFinderTests
                     recorder.DrawImage(image, RectF64.FromSize(0, 0, random.Next(1, 50), random.Next(1, 40)), place);
                     break;
                 case 1:
-                    recorder.FillEllipse(RectF64.FromSize(0, 0, random.Next(1, 50), random.Next(1, 40)), new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat }, place);
+                    var (size, pattern) = (new SizeF64(random.Next(1, 50), random.Next(1, 40)), new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+                    if (i % 2 == 0)
+                    {
+                        recorder.FillEllipse(new(default, size), pattern, place);
+                    }
+                    else
+                    {
+                        recorder.Fill(SetTriangle(size.Width, size.Height), pattern, place);
+                    }
                     break;
                 case 2:
                     recorder.FillRect(RectF64.FromSize(0, 0, random.Next(1, 30), random.Next(1, 30)), Colors.Gold, place);
                     break;
                 case 3:
-                    using (recorder.Clip(RectF64.FromSize(0, 0, random.Next(1, 90), random.Next(1, 90)), place))
+                    var (width, height) = (random.Next(1, 90), random.Next(1, 90));
+                    using (i % 2 == 0 ? recorder.Clip(RectF64.FromSize(0, 0, width, height), place) : recorder.Clip(SetTriangle(width, height), place))
                     {
                         DrawScene(recorder, random, images, depth + 1);
                     }
@@ -260,12 +269,18 @@ public sealed class VisibleImageFinderTests
                     break;
             }
         }
+
+        PathBuilder SetTriangle(double width, double height)
+        {
+            triangle.Clear();
+            return triangle.MoveTo(default).LineTo(new(width, 0)).LineTo(new(0, height)).Close();
+        }
     }
 
-    private static HashSet<ImageSource> Find(Picture picture, out bool isComplete)
+    private static HashSet<ImageSource> Find(in PictureContent content, out bool isComplete)
     {
         var (visitor, visitsLeft) = (new Visitor(), VisibleImageFinder.MaxVisits);
-        isComplete = VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, findsAll: false, ref visitsLeft);
+        isComplete = VisibleImageFinder.TryFind(content, Matrix3x2F64.Identity, s_view, visitor, findsAll: false, ref visitsLeft);
         return [.. visitor.Images];
     }
 

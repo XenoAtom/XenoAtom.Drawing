@@ -266,6 +266,7 @@ public sealed class ReuseTests
         Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops) { Spread = GradientSpread.Repeat }]; // The last one is rare
         BlendMode[] modes = [BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay, BlendMode.DestinationIn, BlendMode.Luminosity]; // Each way to mix, and one that removes
         var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
+        var wave = new PathBuilder();
         var commands = target.Commands;
 
         // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
@@ -301,6 +302,17 @@ public sealed class ReuseTests
                 using (recorder.ClipOut(new RectF64(20, 20, 40, 40), matrix))
                 {
                     recorder.FillRect(new(0, 0, 100, 100), Colors.Teal);
+                    recorder.Fill(s_paths[1], Colors.Teal, matrix);
+                }
+                SetWave(wave, frame % 50 * 0.1);
+                recorder.Fill(wave, FillRule.EvenOdd, gradient);
+                recorder.Stroke(wave, new Stroke(2) { Join = LineJoin.Round }, Colors.Black, matrix);
+                recorder.Stroke(wave, Matrix3x2F64.CreateScale(1, 0.5), new Stroke(2), Colors.Red);
+                recorder.Stroke(s_paths[0], Matrix3x2F64.CreateScale(1, 1 + frame % 50 * 0.01), new Stroke(2), Colors.Red, matrix);
+                using (recorder.Clip(wave))
+                using (recorder.ClipOut(wave, matrix))
+                {
+                    recorder.FillRect(new(0, 0, 100, 100), Colors.Blue);
                     recorder.Fill(s_paths[1], Colors.Teal, matrix);
                 }
                 using (recorder.Layer(0.5f))
@@ -350,6 +362,17 @@ public sealed class ReuseTests
                 GpuTarget.Device.Submit(commands).Wait();
             }
             return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+
+        static void SetWave(PathBuilder wave, double phase)
+        {
+            wave.Clear();
+            wave.MoveTo(new(0, 100));
+            for (var x = 0; x <= 100; x += 5)
+            {
+                wave.LineTo(new(x, 50 + 30 * Math.Sin(x * 0.1 + phase)));
+            }
+            wave.QuadraticTo(new(120, 80), new(100, 100)).Close();
         }
 
         static GlyphRun CreateGlyphs(double size)

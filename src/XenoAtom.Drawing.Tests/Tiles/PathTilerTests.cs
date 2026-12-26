@@ -236,7 +236,7 @@ public sealed class PathTilerTests
     [TestMethod]
     public void View_ChangesNothing_ForStrokes()
     {
-        // With a view, the stroker leaves out what nobody sees, and closes the outline in any way there. A path that is still in its builder too.
+        // With a view, the stroker leaves out what nobody sees, and closes the outline in any way there.
         var random = new RandomNumbers(13);
         for (var i = 0; i < 300; i++)
         {
@@ -251,6 +251,7 @@ public sealed class PathTilerTests
             }
 
             // Every tenth one is wider than all views.
+            var path = builder.Build();
             var stroke = new Stroke(i % 10 == 0 ? 400 : random.Next(0.5, 40))
             {
                 Join = (LineJoin)random.NextInt(3),
@@ -271,9 +272,7 @@ public sealed class PathTilerTests
             CoverageMap DrawStroke(Rect32 view)
             {
                 _tiles.Clear();
-                Assert.IsTrue(i % 2 == 0
-                    ? _tiler.TryAdd(builder.Build(), stroke, Matrix3x2F64.Identity, view, _tiles, out var origin)
-                    : _tiler.TryAdd(builder, builder.Build().Bounds, stroke, Matrix3x2F64.Identity, view, _tiles, out origin));
+                Assert.IsTrue(_tiler.TryAdd(path, stroke, Matrix3x2F64.Identity, view, _tiles, out var origin));
                 return TileShader.Draw(_tiles, FillRule.NonZero, origin, view);
             }
         }

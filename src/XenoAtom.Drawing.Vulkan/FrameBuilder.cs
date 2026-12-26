@@ -202,7 +202,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsOutside(RectF64 bounds, int clip) => RectF64.Intersect(bounds.Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty;
 
-    // A rectangle around what is neither a plain shape nor a path.
+    // A rectangle around what is neither a plain shape nor a path that is an object.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static RectF64 GetBounds(in PictureContent content, in PictureCommand command)
     {
@@ -214,8 +214,17 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 return ((GlyphRun)content.Objects[command.Shape]).Bounds;
             case PictureCommandKind.Layer:
                 return content.GetLayer(command).OuterBounds;
+            case PictureCommandKind.PathCopy:
+                return GetBoundsOfCopy(content, command);
             default:
                 return content.GetRect(command.Shape);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static RectF64 GetBoundsOfCopy(in PictureContent content, in PictureCommand command)
+        {
+            var bounds = content.GetPath(command.Kind, command.Shape).Bounds;
+            return command.Stroke == 0 ? bounds : bounds.Inflate(content.GetStroke(command.Stroke).GetReach(hasCorners: true));
         }
     }
 
@@ -251,6 +260,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
         switch (command.Kind)
         {
+            case PictureCommandKind.PathCopy:
+                AddCopiedPath(content, command, transform, clip);
+                break;
             case PictureCommandKind.Picture:
                 Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
                 break;
@@ -327,7 +339,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private void AddPath(GeometryPath path, RectF64 bounds, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
-        if (HasTiles(clip) && stroke is null && IsClippedByItself(path, command.FillRule, transform, ref clip))
+        if (HasTiles(clip) && stroke is null && IsClippedByItself(content, command, transform, ref clip))
         {
             return;
         }
@@ -335,6 +347,24 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (!placement.Visible.IsEmpty)
         {
             AddTiles(_cache.GetTiles(path, command.FillRule, stroke, placement), placement, content, command, transform, clip);
+        }
+    }
+
+    // Few pictures have one, so it does not come here through the loop, but as an object.
+    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddCopiedPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var path = content.GetPath(command.Kind, command.Shape);
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        if (HasTiles(clip) && stroke is null && IsClippedByItself(content, command, transform, ref clip))
+        {
+            return;
+        }
+        var placement = new TilePlacement(path.Bounds, stroke, transform, _clips[clip].Pixels);
+        if (!placement.Visible.IsEmpty)
+        {
+            AddTiles(_cache.GetTilesOfCopy(path, command.FillRule, stroke, placement), placement, content, command, transform, clip);
         }
     }
 

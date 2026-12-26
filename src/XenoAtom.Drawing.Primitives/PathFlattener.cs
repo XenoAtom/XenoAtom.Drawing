@@ -113,7 +113,7 @@ public static class PathFlattener
     }
 
     [SkipLocalsInit]
-    private static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    internal static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         CheckTolerance(tolerance);
         var bounds = RectF64.FromPoints(points);

@@ -64,8 +64,8 @@ internal struct CellTileClip
 
     public FillRule FillRule;
 
-    /// <summary>The path, or null for a rectangle.</summary>
-    public GeometryPath? Path;
+    /// <summary>The path, or none for a rectangle.</summary>
+    public PicturePath Path;
 
     public Matrix3x2F64 Transform;
 }
@@ -154,7 +154,7 @@ internal sealed partial class CellFrame
         {
             return clip.Kind == PictureClipKind.Outside ? parent : Nothing;
         }
-        if (clip.Kind == PictureClipKind.Inside && clip.ShapeKind != PictureCommandKind.Path)
+        if (clip.Kind == PictureClipKind.Inside && !clip.ShapeKind.IsPath())
         {
             var shape = content.GetRoundedRect(clip.ShapeKind, clip.Shape);
             if (shape.IsRect && transform.IsAxisAligned)
@@ -209,9 +209,9 @@ internal sealed partial class CellFrame
     private int AddTileClip(in PictureContent content, in PictureClip clip, in Matrix3x2F64 transform, int parent)
     {
         var outer = Clips[parent];
-        var path = clip.ShapeKind == PictureCommandKind.Path ? (GeometryPath)content.Objects[clip.Shape] : null;
+        var path = clip.ShapeKind.IsPath() ? content.GetPath(clip.ShapeKind, clip.Shape) : default;
         var isOut = clip.Kind == PictureClipKind.Outside;
-        var bounds = transform.TransformBounds(path is null ? content.GetRect(clip.Shape) : path.Bounds);
+        var bounds = transform.TransformBounds(path.IsNone ? content.GetRect(clip.Shape) : path.Bounds);
         var pixels = bounds.IsFinite ? Rect32.Intersect(bounds.RoundOut(), outer.Pixels) : Rect32.Empty;
         if (pixels.IsEmpty)
         {
@@ -222,14 +222,14 @@ internal sealed partial class CellFrame
             (outer.Shape, outer.ShapeCount) = (0, 0); // Only the shapes that can cut the same pixels count
         }
 
-        var tiles = path is null
+        var tiles = path.IsNone
             ? _clipBatch.Add(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), transform, GetView(parent))
             : _clipBatch.Add(path, clip.FillRule, null, transform, GetView(parent));
         if (!HasPlaceForShape(ref outer.Shape, ref outer.ShapeCount))
         {
             return HasEffect(tiles, isOut, outer.Pixels) ? HideAll(RenderLimitKinds.Nesting) : parent;
         }
-        TileClips.Add(new() { Tiles = tiles, FillRule = path is null ? FillRule.NonZero : clip.FillRule, Path = path, Transform = transform });
+        TileClips.Add(new() { Tiles = tiles, FillRule = path.IsNone ? FillRule.NonZero : clip.FillRule, Path = path, Transform = transform });
         return AddClip(new CellClip
         {
             Rect = isOut ? outer.Rect : RectF64.Intersect(pixels, outer.Rect),
@@ -297,7 +297,7 @@ internal sealed partial class CellFrame
     }
 
     // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.
-    private bool IsClippedByItself(GeometryPath path, FillRule fillRule, in Matrix3x2F64 transform, ref int clip)
+    private bool IsClippedByItself(in PicturePath path, FillRule fillRule, in Matrix3x2F64 transform, ref int clip)
     {
         ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
         if (state.Kind != CellClipKind.Tiles)
@@ -305,7 +305,7 @@ internal sealed partial class CellFrame
             return false;
         }
         ref readonly var tileClip = ref TileClips.UnsafeGetRefAt(state.Index);
-        if (tileClip.Path != path || tileClip.FillRule != fillRule || tileClip.Transform != transform)
+        if (!tileClip.Path.IsSame(path) || tileClip.FillRule != fillRule || tileClip.Transform != transform)
         {
             return false;
         }

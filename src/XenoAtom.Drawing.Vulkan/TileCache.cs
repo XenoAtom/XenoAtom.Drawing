@@ -169,7 +169,8 @@ internal readonly struct TilePlacement
     private static Matrix3x2F64 WithoutMove(in Matrix3x2F64 transform) => new(transform.M11, transform.M12, transform.M21, transform.M22, 0, 0);
 
     /// <summary>The pixels for which it is worth to make tiles.</summary>
-    public Rect32 GetRegion()
+    /// <param name="isKept">Whether another frame can find the tiles.</param>
+    public Rect32 GetRegion(bool isKept)
     {
         const int smallSize = 256, largeSize = 1 << 15, maxSize = 1 << 24;
         long width = (long)Bounds.Right - Bounds.Left, height = (long)Bounds.Bottom - Bounds.Top;
@@ -188,7 +189,7 @@ internal readonly struct TilePlacement
 
         // With a margin, so that a small move finds its tiles. The tiles begin where those of the whole shape do: edges are cut and rounded there, so with
         // other tiles, single pixels would differ by one step, depending on what was visible first.
-        int marginX = Visible.Width / 4, marginY = Visible.Height / 4;
+        var (marginX, marginY) = isKept ? (Visible.Width / 4, Visible.Height / 4) : (0, 0);
         int left = Bounds.Left + ((Visible.Left - marginX - Bounds.Left) & -TileBuilder.TileSize), top = Bounds.Top + ((Visible.Top - marginY - Bounds.Top) & -TileBuilder.TileSize);
         return Rect32.Intersect(Bounds, new(left, top, Visible.Right + marginX, Visible.Bottom + marginY));
     }
@@ -520,6 +521,21 @@ internal sealed partial class TileCache(TileBatch batch)
         return index;
     }
 
+    /// <summary>Gets the tiles of a path that a recorder has copied. No other frame finds them.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="fillRule">What is inside, if there is no stroke.</param>
+    /// <param name="stroke">How to draw its outline, or null to fill it.</param>
+    /// <param name="placement">Where it is.</param>
+    /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    public int GetTilesOfCopy(in PicturePath path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
+    {
+        var index = AddEntry(placement.GetRegion(isKept: false));
+        ref var tiles = ref this[index];
+        tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
+        tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
+        return index;
+    }
+
     /// <summary>Gets the tiles of a shape that is not a path.</summary>
     /// <param name="content">The picture.</param>
     /// <param name="command">The command that draws it.</param>
@@ -601,11 +617,16 @@ internal sealed partial class TileCache(TileBatch batch)
         }
 
         isNew = true;
+        return AddEntry(placement.GetRegion(isKept: true));
+    }
+
+    private int AddEntry(Rect32 region)
+    {
         var last = _entries.Count;
         _entries.UnsafeSetCount(last + 1);
         ref var entry = ref _entries.UnsafeGetRefAt(last); // Written in its place, because a copy of so many small parts waits for all of them
         entry = default;
-        entry.Region = placement.GetRegion();
+        entry.Region = region;
         entry.LastUse = _clock.Use(default);
         entry.AtlasCount = -1;
         return last;

@@ -51,8 +51,15 @@ public readonly record struct GradientStop(double Offset, Color Color)
 - [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
 - [ ] **`BitmapAlpha.PremultipliedSrgb`** for bitmaps and textures, for canvases with WebGL and the pixels of Skia, WPF and Cairo.
 - [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.
-- [ ] **A stroke that does not scale** (`non-scaling-stroke`): an overload of `Stroke` with a matrix for the path alone. The path stays the same object.
-- [ ] **`Fill`, `Stroke` and `Clip` with a `PathBuilder`**, whose points the recorder copies. A path that is new in each frame then allocates nothing: an animated `clip-path`, a chart, and above all a canvas.
+- [x] **A stroke that does not scale** (`non-scaling-stroke`): `Stroke(path, pathTransform, stroke, paint)` with a matrix for the path alone. The path stays the same object.
+  - The paint is in the space of the pen, as the width and the dashes.
+  - A matrix that is not finite or cannot be inverted draws nothing. A canvas with `scale(0, 1)` gets there, so it is no exception.
+- [x] **`Fill`, `Stroke`, `Clip` and `ClipOut` with a `PathBuilder`**, whose points the recorder copies. A path that is new in each frame then allocates nothing: an animated `clip-path`, a chart, and above all a canvas.
+  - The copies are in `PictureLayers.Paths`, with all that only some pictures have. As a field of `PictureContent`, they cost 16 instructions for each picture in another one, which is 0.15 % of `Board`.
+  - A command for a copy has a kind of its own, `PathCopy`. So no other command pays for the question where its path is.
+  - A path that is filled and then stroked is copied once. A finished `Picture` has a `GeometryPath` for each copy, so a renderer finds its tiles again.
+  - `RedrawHistory` compares the points, up to a million in a frame. So a canvas that draws the same again changes no pixel, and one that moves a point only what is around it.
+  - The five scenes without a profile: Dashboard +0.04 % instructions, Map −0.05 %, and Moving shapes, Board and Icons within 0.01 %.
 - [ ] **A rectangle on whole pixels** for a scale of the screen: a recipe in the docs, or a method if the recipe is longer than two lines.
 - [ ] **Whether a point on the outline counts as inside**, for `isPointInPath` and `isPointInStroke` of the canvas. These are new methods, with the exact outline of a stroke. `Contains` and `StrokeContains` keep what they give: for two shapes beside each other, a point belongs to one.
 
