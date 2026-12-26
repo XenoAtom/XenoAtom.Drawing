@@ -302,24 +302,23 @@ public sealed class PathBuilder : ILineSink
             return this; // A stroke with round caps would draw a dot for a contour that is one point
         }
         var numbers = glyphs.Glyphs;
-        var isMoveReplaced = EndsWithMove;
-        var (firstVerb, firstPoint) = (_verbs.Count - (isMoveReplaced ? 1 : 0), _points.Count - (isMoveReplaced ? 1 : 0));
         for (var i = 0; i < numbers.Length; i++)
         {
             // The first point of the glyph takes the place of a move at the end.
-            var (verbCount, first) = (_verbs.Count, _points.Count - (EndsWithMove ? 1 : 0));
+            var replaced = EndsWithMove ? 1 : 0;
+            var (verbCount, first) = (_verbs.Count, _points.Count - replaced);
             var transform = glyphs.GetGlyphTransform(i);
             if (transform.IsFinite && glyphs.Source.TryGetOutline(numbers[i], this) && _verbs.Count > verbCount)
             {
                 var points = _points.AsSpan()[first..];
                 transform.Transform(points, points);
+                MakeClockwise(verbCount - replaced, first);
             }
         }
-        MakeClockwise(firstVerb, firstPoint);
         return this;
     }
 
-    // The contours of a TrueType font go the other way than those of a CFF font. All glyphs of a run have one font, so they are turned around together.
+    // The contours of a TrueType font go the other way than those of a CFF font. A glyph is turned around as a whole, so its holes stay.
     private void MakeClockwise(int firstVerb, int firstPoint)
     {
         var verbs = _verbs.AsSpan()[firstVerb..];

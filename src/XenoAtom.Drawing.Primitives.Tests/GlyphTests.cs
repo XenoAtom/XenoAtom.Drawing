@@ -690,6 +690,19 @@ public sealed class GlyphTests
         }
     }
 
+    [TestMethod]
+    public void AddGlyphs_TurnsEachGlyphAlone()
+    {
+        // The same square in both directions: together they have no area.
+        var font = new IconFont(GeometryPath.Parse("M 0 0 L 1 0 L 1 1 L 0 1 Z"), GeometryPath.Parse("M 0 0 L 0 1 L 1 1 L 1 0 Z"));
+        foreach (var glyphs in new uint[][] { [0, 1], [1, 0], [1, 1] })
+        {
+            var path = new PathBuilder().AddGlyphs(new(font, 1, glyphs, [new(0, 0), new(2, 0)])).AddRect(new(0, 0.25, 3, 0.75)).Build();
+            Assert.IsTrue(path.Contains(new(0.5, 0.5)));
+            Assert.IsTrue(path.Contains(new(2.5, 0.5)));
+        }
+    }
+
     /// <summary>The reference takes many points on the outline of each glyph.</summary>
     [TestMethod]
     public void Ink_OfRandomOutlines_IsTheOneOfTheirPoints()
