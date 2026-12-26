@@ -73,6 +73,17 @@ internal sealed class ShapedText
     public bool CanCutAt(int index) =>
         index == 0 || index == _flags.Length || (_flags[index] & (CharacterFlags.ClusterStart | CharacterFlags.UnsafeToCut)) == CharacterFlags.ClusterStart;
 
+    /// <summary>Finds the end of the text whose glyphs start at a place: the place where those of the next text start.</summary>
+    public int GetClusterEnd(int start)
+    {
+        do
+        {
+            start++;
+        }
+        while (start < _flags.Length && (_flags[start] & CharacterFlags.ClusterStart) == 0);
+        return start;
+    }
+
     /// <summary>Tests whether the glyphs of a cluster start at this place, and the font does not have its characters.</summary>
     public bool IsMissingAt(int index) => (_flags[index] & CharacterFlags.MissingGlyph) != 0;
 

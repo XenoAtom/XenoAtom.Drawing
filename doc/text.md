@@ -48,6 +48,7 @@ var paragraph = TextLayout.Create("A long text that needs several lines.", new T
 | `LineHeight` | The distance from one line to the next one | What the largest font of the line asks for |
 | `TabWidth` | The distance between two tab stops | 8 spaces |
 | `Direction` | The direction of the paragraphs | The one of their first letter |
+| `IncludeTextInGlyphs` | The [glyphs have their text](glyphs.md#rules), for a target that keeps it, such as a file in which somebody can search | `false` |
 
 `Draw` also takes a matrix in place of a point. To draw to something else than a recorder, implement [`ITextTarget`](glyphs.md).
 

@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Text;
+namespace XenoAtom.Drawing;
 
 /// <summary>A piece of a text, in UTF-16 units as in <see cref="string"/>.</summary>
 /// <param name="Start">The place of the first unit.</param>

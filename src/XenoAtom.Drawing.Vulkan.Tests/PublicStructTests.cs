@@ -233,6 +233,7 @@ public sealed class PublicStructTests
             new SizeF32(1, 2),
             new SizeF64(1, 2),
             new Stroke(2) { Join = LineJoin.Round, MiterLimit = 3, Cap = LineCap.Round, Dashes = [1, 2], DashOffset = 1 },
+            new TextRange(1, 3),
 
             // XenoAtom.Drawing
             new Backdrop { Blur = 2, ColorMatrix = colors },
@@ -262,7 +263,6 @@ public sealed class PublicStructTests
             new TextHit(new TextPosition(1) { IsAfterPrevious = true }, new TextRange(1, 3), true),
             layout.Lines[0],
             new TextPosition(1) { IsAfterPrevious = true },
-            new TextRange(1, 3),
             layout.Runs[0],
         ];
     }

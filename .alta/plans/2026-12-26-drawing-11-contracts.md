@@ -40,7 +40,9 @@ Nobody uses the packages yet, so a change costs nothing today. This plan has onl
   - A radial gradient takes $f$ at the smallest valid $t$, in the interpolation of the gradient. It gets no extra stop that is mixed in linear light.
   - What a period below one pixel gives is not promised. Plan 14 builds the mean color.
 - **A glyph is turned around the origin of its place, before the matrix of the call, and the paint does not turn with it.** The reference is the turned outlines under one common paint. The same glyph drawn alone with a matrix would turn a gradient too.
-- **A run has the immutable text of its whole part of the paragraph, and one index into it for each glyph.** `Slice` keeps the text and the indices, and copies nothing. So a cluster can be in two slices, and who extracts the text joins them by the index.
+- **A run has the immutable text of its whole part of the paragraph, and the part of it that each glyph shows.** `Slice` keeps the text and these parts, and copies nothing. So a cluster can be in two slices, and who extracts the text joins them by their place.
+  - It is a part with a start and an end, and not one index. With an index only, nobody knows where the last cluster of a slice ends: the next one can be in another slice, or in a run with another font.
+  - `TextRange` is in the primitives for this. A glyph that is not in the text has a part without a length.
 - **The angle of an oblique style has a sign.** It counts when a face is found, in the order of CSS Fonts 4, which is another one for negative angles and for those below 11 degrees. The axis `slnt` has the opposite sign.
 - **The size 0 returns before it touches a path or the glyphs of a font**, so a stroke with round caps makes no dots. A tab without a width does not divide by 0. The spacing of letters and words that the caller sets stays.
 - **The spread of a shadow follows CSS only for the box that casts an outer shadow.** `RoundedRectF64.Inflate` and `Deflate`, and the hole of an inner shadow, keep their meaning.
@@ -62,7 +64,7 @@ Nobody uses the packages yet, so a change costs nothing today. This plan has onl
   - A `GlyphRotation` comes from an angle, or from a direction as `PathMeasure` gives it. It has no scale, so its sine and cosine are always right.
   - `GetGlyphTransform` gives the whole matrix of a glyph, so that a reader of a run cannot forget the rotation.
   - A run that turns one glyph draws all of them as exact outlines. Images of small glyphs only have a few places within a pixel, and no angles.
-- [ ] The text and the clusters of a run. `TextLayout` gives them only if an option asks for it, so a screen never pays. The tests: right to left, where the indices fall, two marks in one cluster, a ligature, an added hyphen, and an ellipsis.
+- [x] The text and the clusters of a run. `TextLayout` gives them only if an option asks for it, so a screen never pays. The tests: right to left, where the indices fall, two marks in one cluster, a ligature, an added hyphen, and an ellipsis.
 - [ ] `FontOptions`, the angle of `FontStyle`, the size 0. `FontMetrics` is documented as numbers for the layout, and never as the box of the ink. The tests of the angle: a font with only negative angles, 0, both sides of 11 degrees, and that `WithSize`, `WithPalette` and the fallback keep it.
 - [ ] A field with a reference in `LayerOptions` and `RenderOptions`, with a test that code of a caller for the later versions already compiles today.
 - [ ] What the docs promise is read once more: a `Bitmap` can get other primaries than sRGB, a target can get other colors, new kinds of things can appear in a picture, and caches know an object by its reference. Also: a color profile that is refused today can be read later, an image that is reduced today because it is too large can be sharp later, shaping can change with the version of HarfBuzz and of Unicode, and a `RenderResult` can have new kinds of limits.

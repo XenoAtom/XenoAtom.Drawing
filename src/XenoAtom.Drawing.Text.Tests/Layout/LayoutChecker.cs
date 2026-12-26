@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -54,6 +55,7 @@ internal static class LayoutChecker
 
             CheckEnd(line, isLast: i == lines.Length - 1, options, boundaries, text, where);
             CheckRuns(layout, line, where);
+            CheckClusters(layout, line, options, where);
             CheckPlace(layout, line, options, where);
         }
         Assert.AreEqual(top, layout.Height, Tolerance, message);
@@ -136,6 +138,47 @@ internal static class LayoutChecker
                 Assert.IsTrue(position.X > run.Left - 8 * run.Font.Size && position.X < run.Left + run.Width + 8 * run.Font.Size, message);
             }
         }
+    }
+
+    /// <summary>The glyphs of a run have all of its text, in its direction.</summary>
+    private static void CheckClusters(TextLayout layout, TextLine line, TextLayoutOptions options, string message)
+    {
+        var place = line.Range.Start;
+        foreach (var run in layout.RunArray.AsSpan(line.FirstRun, line.RunCount).ToArray().Where(run => run.Glyphs is not null).OrderBy(run => run.Range.Start))
+        {
+            var glyphs = run.Glyphs!;
+            var clusters = glyphs.Clusters.ToArray();
+            if (!options.IncludeTextInGlyphs)
+            {
+                Assert.IsNull(glyphs.Text, message);
+                Assert.IsEmpty(clusters, message);
+                continue;
+            }
+            Assert.AreSame(layout.Text, glyphs.Text, message);
+            Assert.HasCount(glyphs.Count, clusters, message);
+            if (run.IsAdded)
+            {
+                Assert.IsTrue(clusters.All(cluster => cluster == run.Range), message);
+                continue;
+            }
+
+            // They go in the direction of the run. Spaces at the end of a line have its direction, but their glyphs have the one of the text before.
+            var parts = clusters.Where((cluster, i) => i == 0 || cluster != clusters[i - 1]).ToArray();
+            var starts = parts.Where(part => !layout.Text.AsSpan(part.Start, part.Length).ToArray().All(IsInvisible)).Select(part => part.Start).ToArray();
+            CollectionAssert.AreEqual(run.IsRightToLeft ? starts.OrderDescending().ToArray() : starts.Order().ToArray(), starts, message);
+
+            // Each one ends where the next one of the text starts. A ligature can go on in the next run, which has another color.
+            Array.Sort(parts, static (x, y) => x.Start.CompareTo(y.Start));
+            Assert.AreEqual(Math.Max(place, run.Range.Start), parts[0].Start, message);
+            foreach (var part in parts)
+            {
+                Assert.IsTrue(part.Length > 0 && (part == parts[0] || part.Start == place), message);
+                place = part.End;
+            }
+            Assert.IsGreaterThanOrEqualTo(run.Range.End, place, message);
+        }
+
+        static bool IsInvisible(char character) => char.IsWhiteSpace(character) || char.GetUnicodeCategory(character) is UnicodeCategory.Format;
     }
 
     /// <summary>The line stands where the alignment wants it. Spaces at its end are outside.</summary>

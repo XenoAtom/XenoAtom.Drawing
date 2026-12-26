@@ -139,6 +139,38 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Run_KeepsItsText()
+    {
+        // A letter with a mark, the hyphen at the end of a line, and a ligature.
+        const string text = "a\u0301-ffi";
+        TextRange[] clusters = [new(0, 2), new(0, 2), new(3, 3), new(3, 6)];
+        var run = new GlyphRun(s_icons, 16, [1, 1, 1, 1], new PointF64[4], [], text, clusters);
+        clusters[0] = default;
+        Assert.AreSame(text, run.Text);
+        CollectionAssert.AreEqual(new TextRange[] { new(0, 2), new(0, 2), new(3, 3), new(3, 6) }, run.Clusters.ToArray());
+        Assert.IsTrue(run.Rotations.IsEmpty);
+
+        // Two parts of a cluster have the same place in the same text.
+        var (first, second) = (run.Slice(0, 1), run.Slice(1, 3));
+        Assert.AreSame(text, first.Text);
+        Assert.AreSame(text, second.Text);
+        CollectionAssert.AreEqual(new TextRange[] { new(0, 2) }, first.Clusters.ToArray());
+        CollectionAssert.AreEqual(new TextRange[] { new(0, 2), new(3, 3), new(3, 6) }, second.Clusters.ToArray());
+
+        var without = new GlyphRun(s_icons, 16, [1], [default]);
+        Assert.IsNull(without.Text);
+        Assert.IsTrue(without.Clusters.IsEmpty);
+        CollectionAssert.AreEqual(new GlyphRotation[] { new(1) }, new GlyphRun(s_icons, 16, [1], [default], [new(1)], "", [default]).Rotations.ToArray());
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(s_icons, 16, [1], [default], [], null!, [default]));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [1], [default], [], "a", []));
+        foreach (var cluster in new TextRange[] { new(-1, 0), new(0, 2), new(1, 0), new(2, 2), new(int.MinValue, int.MaxValue) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [1], [default], [], "a", [cluster]));
+        }
+    }
+
+    [TestMethod]
     public void TurnedGlyphs_HaveBounds()
     {
         // The square goes from (2, -8) to (12, 0). A quarter of a turn to the right brings what is above the origin to its right.

@@ -40,6 +40,13 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned. The paint of the run does not turn with a glyph.
 
+**Text.** Nobody needs the text of a run to draw it. But a file in which somebody can search or copy needs it, and it cannot be found again from the numbers of the glyphs. So a run can have it:
+
+- `Text` is the whole text, such as a paragraph, also for a run that shows only a part of it. `Clusters` has the part of it for each glyph. Both are missing if nobody gave them: a `TextLayout` does with `IncludeTextInGlyphs`.
+- Several glyphs beside each other can have the same part, such as a letter and its marks. A ligature has a part with several characters. From right to left, the parts go backwards.
+- A part without a length is not in the text, such as a hyphen at the end of a line.
+- `Slice` keeps the text. If it cuts between a letter and its mark, both slices have the same part: count it once.
+
 **Sources.** A source never changes. Other axes or another palette are another source. Another size is not, except when the font has the axis `opsz` for it.
 
 **Heights.** A source can say how high its x and its H are, with `XHeight` and `CapHeight` as parts of the size. A renderer can then make small text sharp, by moving these heights to whole pixels. The default is 0: unknown, and nothing is moved. The icons above need nothing else.
