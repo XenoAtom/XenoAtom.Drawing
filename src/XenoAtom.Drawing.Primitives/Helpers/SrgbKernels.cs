@@ -17,7 +17,7 @@ namespace XenoAtom.Drawing.Helpers;
 internal static class SrgbKernels
 {
     // How many floats beside the middle of two values EncodeOpaque calls near.
-    private const uint NearMiddle = 32;
+    private const uint NearMiddle = 128;
 
     // Numbers for 0 and 255 that are far from the middle of two values: in the middle of the first piece of the table, and of the last one.
     private const uint BlackBits = SrgbTables.LowestBits | 1 << (SrgbTables.BucketShift - 1);
@@ -51,7 +51,7 @@ internal static class SrgbKernels
     /// <summary>Gets the nearest opaque color with 8 bits, and whether a formula for the curve can give another one.</summary>
     /// <param name="color">The color. Its alpha is not read.</param>
     /// <param name="isNearMiddle">
-    /// Whether one of its numbers is at most 32 floats beside the middle of two values. It is also true for a few others, but never for 0 and 1.
+    /// Whether one of its numbers is at most 128 floats beside the middle of two values. It is also true for a few others, but never for 0 and 1.
     /// </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint EncodeOpaque(Vector128<float> color, out bool isNearMiddle)
