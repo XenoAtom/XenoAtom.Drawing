@@ -48,6 +48,10 @@ internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDispo
     public void Replace(int count, ReadOnlySpan<EdgeCopy> copies)
     {
         var capacity = Math.Max(_minCapacity, (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)count), _device.Adapter.Limits.MaxStructuredBufferRange / s_edgeSize));
+        if (_page.Capacity == capacity * 2)
+        {
+            capacity = _page.Capacity; // A picture that changes needs a bit more or less each time, and would get a new buffer again and again
+        }
         var page = TakePage(capacity);
         if (!copies.IsEmpty)
         {

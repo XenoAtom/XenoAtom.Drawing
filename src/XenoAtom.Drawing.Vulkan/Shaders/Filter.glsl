@@ -72,25 +72,26 @@ vec4 MixColors(vec4 first, vec4 second, float share) { return first + (second - 
 
 // The finished blur has the size of the target again. A cubic B-spline gives a smooth picture without the small pixels. Two of its four pixels in a
 // direction are one read.
-vec4 GetBlurredColor(Filter layer)
+vec4 GetBlurredColor(Filter layer, vec2 pixel)
 {
-    vec2 place = gl_FragCoord.xy * layer.Scale + layer.Offset;
+    vec2 place = pixel * layer.Scale + layer.Offset;
     if (layer.Step == vec2(0))
     {
         return ReadPixel(layer, place);
     }
-    vec2 pixel = floor(place - 0.5), share = place - 0.5 - pixel, rest = 1 - share;
+    vec2 whole = floor(place - 0.5), share = place - 0.5 - whole, rest = 1 - share;
     vec2 first = rest * rest * rest / 6, last = share * share * share / 6;
     vec2 high = (1 + 3 * share * (1 + share * rest)) / 6 + last, low = 1 - high;
-    vec2 near = mix(place, pixel + 0.5 - RoundPlace(first / low), layer.Step), far = mix(place, pixel + 1.5 + RoundPlace(last / high), layer.Step);
+    vec2 near = mix(place, whole + 0.5 - RoundPlace(first / low), layer.Step), far = mix(place, whole + 1.5 + RoundPlace(last / high), layer.Step);
     return MixColors(
         MixColors(ReadLayer(layer, near), ReadLayer(layer, vec2(far.x, near.y)), high.x),
         MixColors(ReadLayer(layer, vec2(near.x, far.y)), ReadLayer(layer, far), high.x), high.y);
 }
 
-vec4 GetColorOfFilter(Filter layer)
+// The color of a pixel of the target. The place of the layer around it changes nothing.
+vec4 GetColorOfFilter(Filter layer, vec2 pixel)
 {
-    vec4 color = GetBlurredColor(layer);
+    vec4 color = GetBlurredColor(layer, pixel);
     uint stop = layer.FirstStop;
     if ((layer.Count & FilterMatrix) != 0)
     {

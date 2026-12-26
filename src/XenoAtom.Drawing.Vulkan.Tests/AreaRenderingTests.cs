@@ -1,0 +1,399 @@
+using System.Numerics;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Tests <see cref="RenderOptions.Area"/>: what is in it has the pixels of a complete frame, and all others stay.</summary>
+[TestClass]
+public sealed class AreaRenderingTests
+{
+    private const int Width = 256;
+    private const int Height = 192;
+
+    [TestMethod]
+    [DataRow(RandomSceneParts.None, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Shadows, 16, false, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.LongPaths | RandomSceneParts.Clips, 16, true, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.LongPaths | RandomSceneParts.Gradients | RandomSceneParts.Layers, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Text | RandomSceneParts.Pictures, 16, true, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Images | RandomSceneParts.Pictures, 16, false, PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(RandomSceneParts.Clips | RandomSceneParts.Shadows, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Layers | RandomSceneParts.Seamless | RandomSceneParts.Gradients, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Modes | RandomSceneParts.Gradients, 10, true, PixelFormat.B8_G8_R8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Seamless | RandomSceneParts.Modes | RandomSceneParts.Backdrops, 12, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Filters | RandomSceneParts.Gradients | RandomSceneParts.Clips, 10, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Filters | RandomSceneParts.Text | RandomSceneParts.Images, 10, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Pictures | RandomSceneParts.Text, 12, true, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Layers, 12, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Modes | RandomSceneParts.Clips, 12, true, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.All, 12, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.All, 12, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    public void Area_IsAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth, format);
+        using var complete = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var other = new VulkanRenderer(GpuTarget.Device);
+        var (random, size, recorder, oldRecorder) = (new Random(1), new Size32(Width, Height), new PictureRecorder(), new PictureRecorder());
+        new RandomScene(1000, size, 40, RandomSceneParts.Gradients).Record(oldRecorder);
+        RenderOptions oldOptions = new() { Background = Colors.Fuchsia };
+        var old = target.Draw<uint>(commands => other.Render(commands, target.Framebuffer, oldRecorder, oldOptions));
+        for (var seed = 0; seed < 12; seed++)
+        {
+            var scene = new RandomScene(seed, size, count, parts);
+            var options = RedrawRenderingTests.GetOptions(seed);
+            for (var frame = 0; frame < 8; frame++)
+            {
+                if (frame % 2 != 0)
+                {
+                    scene.Change();
+                }
+                recorder.Clear();
+                scene.Record(recorder);
+                var area = CreateArea(random);
+                var expected = target.Draw<uint>(commands => complete.Render(commands, target.Framebuffer, recorder, options));
+                var actual = target.Draw<uint>(commands =>
+                {
+                    other.Render(commands, target.Framebuffer, oldRecorder, oldOptions);
+                    renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area });
+                });
+                Check(expected, old, actual, area, $"Scene {seed}, frame {frame}, area {area}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R16_G16_B16_A16_Float)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
+    public void Area_IsAsInACompleteFrame_WithNumbersOfAnyKind(PixelFormat format)
+    {
+        // These have more digits than a color needs, so they show each number that is rounded in another way.
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var complete = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (random, size, recorder) = (new Random(2), new Size32(Width, Height), new PictureRecorder());
+        var ground = new RgbaFloat(0.125f, 0.25f, 0.5f, 0.75f);
+        for (var seed = 0; seed < 12; seed++)
+        {
+            new RandomScene(seed, size, 12, RandomSceneParts.All).Record(recorder);
+            var options = RedrawRenderingTests.GetOptions(seed);
+            var expected = Draw(complete, options);
+            var area = CreateArea(random);
+            var actual = Draw(renderer, options with { Area = area });
+            for (var i = 0; i < actual.Length; i++)
+            {
+                var isInArea = RedrawRenderingTests.Contains(area, i % Width, i / Width);
+                Assert.AreEqual(isInArea ? expected[i] : ground.ToVector4(), actual[i], $"Scene {seed}, pixel {i % Width}, {i / Width}, in the area: {isInArea}, area {area}");
+            }
+            recorder.Clear();
+        }
+
+        Vector4[] Draw(VulkanRenderer renderer, RenderOptions options) => format == PixelFormat.R32_G32_B32_A32_Float
+            ? target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground)
+            : [.. target.Draw<(Half X, Half Y, Half Z, Half W)>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground)
+                .Select(pixel => new Vector4((float)pixel.X, (float)pixel.Y, (float)pixel.Z, (float)pixel.W))];
+    }
+
+    [TestMethod]
+    [DataRow(false, 0.0, true)]
+    [DataRow(true, 0.0, false)]
+    [DataRow(true, 6.0, true)]
+    public void AreaThatTouchesABackdrop_OnlyChangesItsOwnPixels(bool isInLayer, double blurOfLayer, bool hasDepth)
+    {
+        // Something beside the area has changed. The blur in the area reads its new pixels, but the target keeps the old ones there. In a layer, the
+        // backdrop reads the texture of this layer, and the picture is drawn into the target without a texture between them.
+        using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (before, after) = (Record(60, Colors.Red), Record(65, Colors.Blue));
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(110, 70, 130, 90);
+        var drawn = BackdropArea.GetAreaToDraw(after.Content, Matrix3x2F64.Identity, area, new(0, 0, Width, Height));
+        var expected = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, after, options));
+        var old = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, before, options));
+        var actual = target.DrawOver<uint>(commands => renderer.Render(commands, target.Framebuffer, after, options with { Area = area }));
+        var (inArea, around) = (0, 0);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var isInArea = RedrawRenderingTests.Contains(area, i % Width, i / Width);
+            inArea += isInArea && expected[i] != old[i] ? 1 : 0;
+            around += !isInArea && RedrawRenderingTests.Contains(drawn, i % Width, i / Width) && expected[i] != old[i] ? 1 : 0;
+        }
+        Assert.IsGreaterThan(100, inArea);
+        Assert.IsGreaterThan(1000, around);
+        Check(expected, old, actual, area, $"Drawn {drawn}");
+
+        Picture Record(double left, Color color)
+        {
+            var recorder = new PictureRecorder();
+            using (isInLayer ? recorder.Layer(new LayerOptions { Blur = blurOfLayer, Opacity = 0.9f }) : default)
+            {
+                recorder.FillRect(new(left, 20, left + 40, 170), color);
+                recorder.DrawBackdrop(new RectF64(50, 40, 200, 150), new Backdrop { Blur = 10 });
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SeamlessLayer_KnowsTheModesBesideTheArea(bool isBackdrop)
+    {
+        // The two triangles have a common side. After a mode anywhere in the layer, the second one does not know the samples of the first one any more.
+        // The area does not touch the mode, but its pixels must still be the ones of the complete frame.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(40, 30, 80, 70);
+        var expected = Draw(Record(hasMode: true), PixelArea.Everything);
+        var withoutMode = Draw(Record(hasMode: false), PixelArea.Everything);
+        var actual = Draw(Record(hasMode: true), area);
+        Assert.IsGreaterThan(10, Enumerable.Range(0, expected.Length).Count(i => RedrawRenderingTests.Contains(area, i % Width, i / Width) && expected[i] != withoutMode[i]));
+        Check(expected, new uint[expected.Length], actual, area, $"Backdrop: {isBackdrop}");
+
+        uint[] Draw(Picture picture, PixelArea area) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, picture, options with { Area = area }));
+
+        Picture Record(bool hasMode)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                recorder.FillRect(new(190, 140, 250, 185), Colors.Gold);
+                recorder.Fill(new PathBuilder().MoveTo(new(20, 20)).LineTo(new(100, 90)).LineTo(new(20, 90)).Close().Build(), Colors.Teal);
+                if (hasMode && isBackdrop)
+                {
+                    recorder.DrawBackdrop(new RectF64(200, 150, 240, 180), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) });
+                }
+                else if (hasMode)
+                {
+                    using var mode = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply });
+                    recorder.FillRect(new(200, 150, 240, 180), Colors.Red);
+                }
+                recorder.Fill(new PathBuilder().MoveTo(new(20, 20)).LineTo(new(100, 20)).LineTo(new(100, 90)).Close().Build(), Colors.Teal);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    public void Background_IsTheOneOfACompleteFrame(PixelFormat format)
+    {
+        // The clear of a pass and a shape can round a color in another way.
+        using var target = new GpuTarget(Width, Height, hasDepth: true, format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (random, empty) = (new Random(3), new PictureRecorder());
+        PixelArea area = new Rect32(10, 10, 200, 100);
+        for (var i = 0; i < 64; i++)
+        {
+            var color = Color.FromLinear(random.NextSingle(), random.NextSingle(), random.NextSingle(), i % 4 == 0 ? random.NextSingle() : 1);
+            RenderOptions options = new() { Background = i == 8 ? default(Color) : color, BlendSpace = (BlendSpace)(i & 1), IsPrecise = i % 8 >= 6 };
+            var expected = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, empty, options), RgbaFloat.Red);
+            var actual = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, empty, options with { Area = area }), RgbaFloat.Red);
+            Assert.AreEqual(expected[0], actual[50 * Width + 50], $"{color}, {options.BlendSpace}, precise: {options.IsPrecise}: {actual[50 * Width + 50]:X8} and not {expected[0]:X8}");
+            Assert.AreNotEqual(expected[0], actual[0]);
+            Assert.AreEqual(actual[0], actual[50 * Width + 9]);
+        }
+    }
+
+    [TestMethod]
+    public void EmptyArea_ChangesNothing()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        foreach (var area in (PixelArea[])[PixelArea.Empty, new Rect32(Width, 0, Width + 10, 10), new Rect32(-10, -10, 0, 0), new Rect32(int.MinValue, 0, 0, int.MaxValue)])
+        {
+            foreach (var isPrecise in (bool[])[false, true])
+            {
+                var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { Background = Colors.White, Area = area, IsPrecise = isPrecise }), RgbaFloat.Black);
+                Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(0xFF000000u), $"{area}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AreaWithoutABackground_IsRefused()
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        var pixels = target.Draw(commands =>
+        {
+            foreach (var area in (PixelArea[])[PixelArea.Empty, new Rect32(0, 0, 10, 10), new Rect32(0, 0, Width, Height)])
+            {
+                var exception = Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(commands, target.Framebuffer, recorder, new() { Area = area }));
+                Assert.AreEqual("options", exception.ParamName);
+            }
+        });
+        Assert.AreEqual(default, pixels[0]);
+    }
+
+    [TestMethod]
+    public void WholeTargetAsAnArea_IsACompleteFrame()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        new RandomScene(1, new(Width, Height), 20, RandomSceneParts.All).Record(recorder);
+        RenderOptions options = new() { Background = Colors.Gold };
+        var expected = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        foreach (var area in (PixelArea[])[new Rect32(0, 0, Width, Height), new Rect32(-5, -10, 10000, int.MaxValue), PixelArea.Everything])
+        {
+            Assert.IsTrue(expected.AsSpan().SequenceEqual(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area }))), $"{area}");
+        }
+    }
+
+    [TestMethod]
+    public void SmallTextWithoutPlaceInTheAtlas_StaysAsItWas()
+    {
+        // In a complete frame, text without an image is gray for once. In an area, this would stay beside letters with colors.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var complete = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1 << 10, minAtlasCapacity: 1 << 9);
+        RenderOptions options = new() { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb };
+        var (recorder, random) = (new PictureRecorder(), new Random(4));
+        for (var i = 0; i < 40; i++)
+        {
+            recorder.Clear();
+            for (var j = 0; j < 6; j++)
+            {
+                recorder.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv ABCDEFGH", 9 + i % 13 + j * 0.37), Colors.Black, Matrix3x2F64.CreateTranslation(5, 25 + j * 30));
+            }
+            var expected = target.Draw<uint>(commands => complete.Render(commands, target.Framebuffer, recorder, options));
+            var area = i % 10 == 0 ? new Rect32(0, 0, Width, Height) : CreateArea(random);
+            var actual = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area }), RgbaFloat.Black);
+            for (var pixel = 0; pixel < actual.Length; pixel++)
+            {
+                var isInArea = RedrawRenderingTests.Contains(area, pixel % Width, pixel / Width);
+                Assert.AreEqual(isInArea ? expected[pixel] : 0xFF000000, actual[pixel], $"Frame {i}, pixel {pixel % Width}, {pixel / Width}, area {area}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ManyFramesOfAnArea_KeepTheirMemoryAndTheOtherTiles()
+    {
+        // A chart whose shapes are new in each frame, but not larger, beside a page that does not change. The target is never drawn completely again.
+        using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, minEdgeCapacity: 1 << 17, minAtlasCapacity: 1 << 10);
+        var (recorder, random) = (new PictureRecorder(), new Random(5));
+        var page = Enumerable.Range(0, 60).Select(i => CreatePath(random, new(20 + i * 37 % 100, 10 + i * 53 % 170), 15)).ToArray();
+        var text = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", 14);
+        RenderOptions options = new() { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb };
+        PixelArea area = new Rect32(150, 0, 250, 180);
+        Draw(0, PixelArea.Everything);
+        Draw(0, PixelArea.Everything);
+        var (allocated, maxCapacity, maxTaken, maxTiles) = (0L, 0, 0, 0);
+        using (new ReuseTests.BusyThreadPool())
+        {
+            // This thread does all the work now. With many more shapes than later, its lists get larger than the chart ever needs.
+            DrawFrames(1, 10, otherCount: 800);
+            DrawFrames(10, 100);
+        }
+        DrawFrames(100, 1500);
+        (allocated, maxCapacity, maxTaken, maxTiles) = (0, 0, 0, 0);
+        DrawFrames(1500, 3001);
+        GpuDevice.CheckMessages();
+        Console.WriteLine($"{allocated} bytes allocated, at most {maxCapacity} edges, {maxTaken} slots of the atlas and tiles of {maxTiles} shapes");
+        Assert.AreEqual(0, allocated);
+        Assert.IsLessThanOrEqualTo(1 << 18, maxCapacity);
+        Assert.IsLessThan(20_000, maxTaken);
+        Assert.IsLessThan(6_000, maxTiles);
+
+        // The paths of the page are still there: a complete frame only needs new edges for the chart, as the area does, and for the text of the page. The
+        // images of small glyphs are in the atlas and nowhere else, and it was replaced.
+        Draw(3000, area);
+        var edges = renderer.NewEdgeCount;
+        using (var textRenderer = new VulkanRenderer(GpuTarget.Device))
+        {
+            var textRecorder = new PictureRecorder();
+            textRecorder.DrawGlyphs(text, Colors.Black, Matrix3x2F64.CreateTranslation(10, 100));
+            target.Draw<uint>(commands => textRenderer.Render(commands, target.Framebuffer, textRecorder, options));
+            edges += textRenderer.NewEdgeCount;
+        }
+        Draw(3000, PixelArea.Everything);
+        Assert.IsLessThanOrEqualTo(edges, renderer.NewEdgeCount);
+
+        void DrawFrames(int start, int end, int otherCount = 0)
+        {
+            for (var frame = start; frame < end; frame++)
+            {
+                allocated += Draw(frame, area, otherCount);
+                (maxCapacity, maxTaken, maxTiles) = (Math.Max(maxCapacity, renderer.EdgeCapacity), Math.Max(maxTaken, renderer.AtlasTaken), Math.Max(maxTiles, renderer.TileCount));
+            }
+        }
+
+        long Draw(int frame, PixelArea area, int otherCount = 0)
+        {
+            recorder.Clear();
+            foreach (var path in page)
+            {
+                recorder.Fill(path, Colors.Teal);
+            }
+            recorder.DrawGlyphs(text, Colors.Black, Matrix3x2F64.CreateTranslation(10, 100));
+            var step = frame % 500;
+            for (var i = 0; i < 4; i++)
+            {
+                recorder.Fill(CreatePath(new(i), new(200, 40 + i * 30 + step % 10), 30), Colors.Gold);
+                recorder.StrokeLine(new(160, 20 + i * 30 + step * 0.01), new(240, 40 + i * 30), new Stroke(2), Colors.Red);
+            }
+            for (var i = 0; i < otherCount; i++)
+            {
+                recorder.Fill(CreatePath(random, new(200, 90), 40), Colors.Silver);
+            }
+            recorder.DrawGlyphs(text, Colors.Black, Matrix3x2F64.CreateScale(0.5 + step * 0.001) * Matrix3x2F64.CreateTranslation(160, 100));
+            var commands = target.Commands;
+            commands.Begin(CommandBufferBeginFlags.OneTime);
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area });
+            var result = GC.GetAllocatedBytesForCurrentThread() - start;
+            commands.End();
+            GpuTarget.Device.Submit(commands).Wait();
+            return result;
+        }
+    }
+
+    // Some rectangles, small and large ones. Some reach beyond the target.
+    private static PixelArea CreateArea(Random random)
+    {
+        var area = PixelArea.Empty;
+        for (var i = random.Next(1, 7); i > 0; i--)
+        {
+            var size = random.Next(3) == 0 ? 120 : 30;
+            area = area.Union(Rect32.FromSize(random.Next(-10, Width), random.Next(-10, Height), random.Next(1, size), random.Next(1, size)));
+        }
+        return area;
+    }
+
+    private static GeometryPath CreatePath(Random random, PointF64 center, double size)
+    {
+        var path = new PathBuilder().MoveTo(Next());
+        for (var i = 0; i < 4; i++)
+        {
+            path.CubicTo(Next(), Next(), Next());
+        }
+        return path.Close().Build();
+
+        PointF64 Next() => new(center.X + (random.NextDouble() * 2 - 1) * size, center.Y + (random.NextDouble() * 2 - 1) * size);
+    }
+
+    private static void Check(uint[] expected, uint[] old, uint[] actual, PixelArea area, string message)
+    {
+        for (var i = 0; i < actual.Length; i++)
+        {
+            var isInArea = RedrawRenderingTests.Contains(area, i % Width, i / Width);
+            if (actual[i] != (isInArea ? expected[i] : old[i]))
+            {
+                var count = Enumerable.Range(0, actual.Length).Count(i => actual[i] != (RedrawRenderingTests.Contains(area, i % Width, i / Width) ? expected[i] : old[i]));
+                Assert.Fail($"{message}, pixel {i % Width}, {i / Width}, in the area: {isInArea}: {actual[i]:X8} and not {(isInArea ? expected[i] : old[i]):X8}. {count} pixels are wrong.");
+            }
+        }
+    }
+}

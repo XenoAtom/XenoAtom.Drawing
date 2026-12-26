@@ -192,11 +192,11 @@ vec4 GetColorOfStops(uint first, uint count, float place, out bool isChanging)
 // of their own.
 layout(constant_id = 2) const bool HasEffects = true;
 
-// The color of the pixel, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes. Only in a fragment shader.
-vec4 GetColorOfPaint(Paint paint, out bool isChanging)
+// The color of a pixel of the target, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes.
+vec4 GetColorOfPaint(Paint paint, vec2 pixel, out bool isChanging)
 {
     isChanging = false;
-    vec2 position = mat2(paint.Matrix.xy, paint.Matrix.zw) * gl_FragCoord.xy + paint.Offset;
+    vec2 position = mat2(paint.Matrix.xy, paint.Matrix.zw) * pixel + paint.Offset;
     uint kind = paint.Flags & 0xFFu, spread = (paint.Flags >> 8) & 0xFu;
     if (HasEffects && kind >= PaintShadow)
     {
@@ -235,11 +235,11 @@ layout(constant_id = 0) const bool HasPaints = true;
 #include "Image.glsl"
 #include "Filter.glsl"
 
-vec4 GetColorOfImage(uint index, uint kind)
+vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
 {
     if (HasEffects && kind == PaintFilteredLayer)
     {
-        return GetColorOfFilter(Filters[index]);
+        return GetColorOfFilter(Filters[index], pixel);
     }
     if (kind == PaintLayer)
     {
@@ -249,15 +249,15 @@ vec4 GetColorOfImage(uint index, uint kind)
     {
         // The part in which the middle of the pixel is.
         Paint parts = Paints[index];
-        vec2 position = mat2(parts.Matrix.xy, parts.Matrix.zw) * gl_FragCoord.xy + parts.Offset;
+        vec2 position = mat2(parts.Matrix.xy, parts.Matrix.zw) * pixel + parts.Offset;
         uvec2 part = uvec2(greaterThanEqual(position, parts.Start.xy)) + uvec2(greaterThanEqual(position, parts.Start.zw));
         index = parts.FirstStop + part.x + part.y * 3;
     }
-    return ToTarget(ReadImage(Images[index]), Images[index].Flags);
+    return ToTarget(ReadImage(Images[index], pixel), Images[index].Flags);
 }
 #endif
 
-// The color of a draw, or the one of its paint.
+// The color of a draw, or the one of its paint at this pixel. Only in a fragment shader.
 vec4 GetColor(vec4 color)
 {
     if (!(HasPaints && color.a < 0))
@@ -265,11 +265,12 @@ vec4 GetColor(vec4 color)
         return color;
     }
     uint index = uint(color.x), target = Paints[index].Flags >> 16;
+    vec2 pixel = gl_FragCoord.xy - color.yz; // In the page of a layer, the target is somewhere else
 #ifdef HAS_IMAGES
     uint kind = Paints[index].Flags & 0xFFu;
     if (kind >= PaintImage)
     {
-        vec4 image = GetColorOfImage(index, kind) * -color.a;
+        vec4 image = GetColorOfImage(index, kind, pixel) * -color.a;
 
         // With kind >= PaintLayer, plain layers took 10 % more time on a Mac: the compiler must see that the code above has asked the same.
         bool isLayer = kind == PaintLayer || (HasEffects && kind == PaintFilteredLayer);
@@ -278,6 +279,6 @@ vec4 GetColor(vec4 color)
 #endif
     Paint paint = Paints[index];
     bool isChanging;
-    vec4 result = GetColorOfPaint(paint, isChanging) * -color.a;
+    vec4 result = GetColorOfPaint(paint, pixel, isChanging) * -color.a;
     return isChanging && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(result, target) : result;
 }

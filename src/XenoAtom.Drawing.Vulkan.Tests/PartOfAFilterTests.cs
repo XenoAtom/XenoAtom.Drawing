@@ -30,9 +30,6 @@ public sealed class PartOfAFilterTests
         var random = new RandomNumbers(kind.Length);
         var (count, parts, worst, text) = (0, 0, 0.0, "");
 
-        // A blur adds no difference. But a shape between pixels, a gradient or an image is rounded a little differently for each place of its layer in a
-        // page, which can be some steps of a 16-bit float after a few layers.
-        var limit = kind == "WholePixels" ? 0 : format == PixelFormat.R8_G8_B8_A8_UNorm ? 1.01 / 255 : 0.004;
         for (var i = 0; i < 40; i++)
         {
             var recorder = new PictureRecorder();
@@ -52,38 +49,34 @@ public sealed class PartOfAFilterTests
                 {
                     needed = Rect32.Intersect(needed, Rect32.FromSize(left, top, 9, 9));
                 }
-                var part = GetPartToDraw(picture, needed);
-                parts += part == new Rect32(0, 0, Width, Height) ? 0 : 1;
-                Draw(picture, part);
-                var actual = Draw(picture, part);
+                var drawn = BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, needed, new(0, 0, Width, Height));
+                parts += drawn[0] == new Rect32(0, 0, Width, Height) ? 0 : 1;
+                Draw(picture, needed);
+                var actual = Draw(picture, needed);
                 for (var k = 0; k < actual.Length; k++)
                 {
-                    if (actual[k] != expected[k] && part.Contains(new Point32(k % Width, k / Width)))
+                    if (actual[k] != expected[k] && needed.Contains(new Point32(k % Width, k / Width)))
                     {
                         count++;
                         if (Vector4D.GetError(expected[k], actual[k]) is var error && error > worst)
                         {
-                            (worst, text) = (error, string.Create(CultureInfo.InvariantCulture, $"picture {i}, part {part}, pixel {k % Width}, {k / Width}: {actual[k]} instead of {expected[k]}, with pages of {GetPagesWithFilter(renderer)} instead of {pages}"));
+                            (worst, text) = (error, string.Create(CultureInfo.InvariantCulture, $"picture {i}, part {needed}, pixel {k % Width}, {k / Width}: {actual[k]} instead of {expected[k]}, with pages of {GetPagesWithFilter(renderer)} instead of {pages}"));
                         }
                     }
                 }
             }
         }
-        Assert.IsLessThanOrEqualTo(limit, worst, $"{count} pixels differ, by up to {worst}: {text}");
+        Assert.AreEqual(0, count, $"{count} pixels differ, by up to {worst}: {text}");
         Assert.IsGreaterThan(hasSmallParts ? 30 : 10, parts);
 
-        Vector4[] Draw(Picture picture, RectF64? part)
+        Vector4[] Draw(Picture picture, Rect32? part)
         {
-            var recorder = new PictureRecorder();
-            using (part is { } rect ? recorder.Clip(rect) : default)
-            {
-                recorder.Draw(picture);
-            }
+            RenderOptions options = new() { Background = default(Color), Area = part is { } rect ? rect : PixelArea.Everything };
             return format == PixelFormat.R8_G8_B8_A8_UNorm
                 ? [.. target.Draw<uint>(Render).Select(static pixel => new Vector4(pixel & 255, (pixel >> 8) & 255, (pixel >> 16) & 255, pixel >> 24) / 255)]
                 : target.Draw(Render);
 
-            void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, default);
+            void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, picture, options);
         }
     }
 
@@ -144,23 +137,6 @@ public sealed class PartOfAFilterTests
             }
         }
         return string.Join(", ", sizes.Distinct());
-    }
-
-    // One rectangle around all that has to be drawn: the clip of these tests has only one.
-    private static Rect32 GetPartToDraw(Picture picture, Rect32 part)
-    {
-        while (true)
-        {
-            var area = BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, part, new(0, 0, Width, Height));
-            if (area.Count == 1)
-            {
-                return area[0];
-            }
-            for (var i = 0; i < area.Count; i++)
-            {
-                part = Rect32.Union(part, area[i]);
-            }
-        }
     }
 
     private static void AddObjects(PictureRecorder recorder, RandomNumbers random, string kind, int depth)

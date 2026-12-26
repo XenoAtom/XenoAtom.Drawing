@@ -225,6 +225,22 @@ public sealed class RedrawHistoryTests
         Check("layer", new(498, 298, 602, 402), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.5f, Colors.Blue));
         Check("opacity of a layer", new(448, 248, 652, 452), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.6f, Colors.Red));
 
+        // A renderer can mix a shape without a layer if it is alone. So a second one changes its pixels too, but a third one does not.
+        Check("second shape with a mode", new(498, 298, 722, 402), r => Blended(r, 1), r => Blended(r, 2));
+        Check("third shape with a mode", new(748, 298, 772, 322), r => Blended(r, 2), r => Blended(r, 3));
+
+        void Blended(PictureRecorder recorder, int count)
+        {
+            using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+            {
+                recorder.FillRect(rect, Colors.Red);
+                for (var i = 1; i < count; i++)
+                {
+                    recorder.FillEllipse(new(650 + i * 50, 300, 670 + i * 50, 320), Colors.Blue);
+                }
+            }
+        }
+
         void Clip(PictureRecorder recorder, RectF64 clip)
         {
             using (recorder.Clip(clip))

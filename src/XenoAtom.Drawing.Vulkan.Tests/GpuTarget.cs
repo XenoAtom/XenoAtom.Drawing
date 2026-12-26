@@ -39,12 +39,24 @@ internal sealed class GpuTarget : IDisposable
         return Submit<T>(Commands);
     }
 
+    /// <summary>Records something that changes the last pixels of the target, waits for the GPU, and returns all of them.</summary>
+    public T[] DrawOver<T>(Action<CommandBuffer> record) where T : unmanaged
+    {
+        Record(Commands, record, null);
+        return Submit<T>(Commands);
+    }
+
     /// <summary>Makes a recording that clears the target and draws something.</summary>
-    public void Record(CommandBuffer commands, Action<CommandBuffer> record, RgbaFloat background = default)
+    public void Record(CommandBuffer commands, Action<CommandBuffer> record, RgbaFloat background = default) => Record(commands, record, (RgbaFloat?)background);
+
+    private void Record(CommandBuffer commands, Action<CommandBuffer> record, RgbaFloat? background)
     {
         commands.Begin();
-        commands.SetFramebuffer(Framebuffer);
-        commands.ClearColorTarget(0, background);
+        if (background is { } color)
+        {
+            commands.SetFramebuffer(Framebuffer);
+            commands.ClearColorTarget(0, color);
+        }
         record(commands);
         commands.CopyTexture(_texture, _staging);
         commands.End();

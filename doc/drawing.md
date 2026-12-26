@@ -86,7 +86,7 @@ Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not 
 
 ## What has changed
 
-A `RedrawHistory` compares each frame with the one before, and says which pixels can differ. So a program finds out that a frame changes nothing, and need not draw it. Each window needs a history of its own.
+A `RedrawHistory` compares each frame with the one before, and says which pixels can differ. So a program finds out that a frame changes nothing, and need not draw it, or [draws only these pixels](vulkan.md#drawing-only-what-has-changed). Each window needs a history of its own.
 
 ```csharp
 using XenoAtom.Drawing;

@@ -252,6 +252,47 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
+    public void AnAreaOfTheFrame_HasItsOwnSmallLists()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var complete = new VulkanRenderer(GpuTarget.Device);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { IsSeamless = true, Opacity = 0.8f }))
+        {
+            AddParts(recorder, "Curves", 0, null!);
+            recorder.Fill(CreateBlob(), new RadialGradient(new(80, 60), 50, Colors.White, Colors.Teal));
+            for (var i = 0; i < 100; i++)
+            {
+                recorder.FillRect(new(i % 10 * 16 + 0.3, i / 10 * 12 + 0.4, i % 10 * 16 + 16.3, i / 10 * 12 + 12.4), Colors.Gold.WithAlpha(0.3f));
+            }
+        }
+        var picture = recorder.Finish();
+        RenderOptions options = new() { Background = Colors.White };
+        var expected = target.Draw(commands => complete.Render(commands, target.Framebuffer, picture, options));
+
+        // The first two have the same size, so only their place is different. The third one is the second one again.
+        PixelArea[] areas = [new Rect32(20, 30, 60, 50), new Rect32(70, 61, 110, 81), new Rect32(70, 61, 110, 81), new PixelArea(new Rect32(1, 2, 30, 9)).Union(new Rect32(90, 70, 110, 100)), PixelArea.Everything];
+        var lists = 0;
+        for (var i = 0; i < areas.Length; i++)
+        {
+            var area = areas[i];
+            lists += i == 2 ? 0 : 1;
+            var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options with { Area = area }));
+            for (var pixel = 0; pixel < actual.Length; pixel++)
+            {
+                Assert.AreEqual(RedrawRenderingTests.Contains(area, pixel % Width, pixel / Width) ? expected[pixel] : default, actual[pixel], $"Area {area}, pixel {pixel % Width}, {pixel / Width}");
+            }
+            Assert.AreEqual(lists, renderer.ListsCount, $"Area {area}");
+            if (i < 3)
+            {
+                Assert.IsLessThan(complete.Lists.Entries.Count / 4, renderer.Lists.Entries.Count, $"Area {area}");
+            }
+        }
+        Assert.AreEqual(complete.Lists.Entries.Count, renderer.Lists.Entries.Count);
+    }
+
+    [TestMethod]
     public void TheLists_AreFreedWhenNoFrameNeedsThem()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);

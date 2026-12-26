@@ -34,7 +34,7 @@ public sealed partial class VulkanRenderer
                 BlendWay.Factors => CreateBlendPipeline(output, GetFactors(use.Mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0),
                 BlendWay.Filter => CreateBlendPipeline(output, null, _filterShaders, [_layout, _imageArray.Layout], 0),
                 BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(use.Mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>()),
-                _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), hasScissorTest: true),
+                _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>()),
             };
             _blendPipelines.Add(key, pipeline);
         }
@@ -52,11 +52,11 @@ public sealed partial class VulkanRenderer
         return pipeline;
     }
 
-    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize, bool hasScissorTest = false)
+    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize)
         => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             blend is { } value ? new BlendStateDescription(RgbaFloat.Black, value) : BlendStateDescription.SingleOverrideBlend,
             output.DepthAttachment is null ? DepthStencilStateDescription.Disabled : new(true, false, ComparisonKind.Greater),
-            RasterizerStateDescription.CullNone with { ScissorTestEnabled = hasScissorTest }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), layouts, output)
+            RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), layouts, output)
         {
             PushConstantRanges = constantsSize == 0 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
                 : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), constantsSize)],
