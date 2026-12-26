@@ -61,6 +61,10 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// have, and with <see cref="PixelArea.Empty"/>, these are all. What is outside of the target does not count.
     /// </para>
     /// <para>
+    /// A new bitmap is transparent outside of the area, and needs no <see cref="Background"/> for it. <see cref="Picture.ToBitmap(int, int, in RenderOptions)"/>
+    /// creates one.
+    /// </para>
+    /// <para>
     /// On a GPU, another shader computes the edges of a path when it is drawn for the first time. So single pixels on them can differ by one step of
     /// 8 bits between two frames, whether these are complete or not.
     /// </para>

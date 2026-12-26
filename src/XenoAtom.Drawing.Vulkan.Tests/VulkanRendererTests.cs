@@ -128,27 +128,33 @@ public sealed class VulkanRendererTests
         GpuDevice.CheckMessages();
     }
 
+    // A new bitmap has no old pixels, so an area needs no background there. Both renderers must agree on it.
     [TestMethod]
-    public void RenderToBitmap_IsTransparentAroundAnArea()
+    public void NewBitmap_IsTransparentAroundAnArea()
     {
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var recorder = new PictureRecorder();
         recorder.FillRect(new RectF64(0, 0, 64, 20), Colors.Blue);
-        var area = new Rect32(10, 15, 40, 30);
+        var picture = recorder.Finish();
         foreach (var background in new Color?[] { Color.FromSrgb(200, 100, 50), null })
         {
-            var bitmap = renderer.RenderToBitmap(recorder, 64, 48, new RenderOptions { Background = background, Area = area });
-            Assert.AreEqual(BitmapAlpha.Straight, bitmap.Alpha);
-            var expected = new byte[64 * 48 * 4];
-            for (var y = area.Top; y < area.Bottom; y++)
+            foreach (var area in (PixelArea[])[new Rect32(10, 15, 40, 30), new PixelArea(new Rect32(0, 0, 3, 48)).Union(new Rect32(60, 10, 90, 30)), PixelArea.Empty, new Rect32(0, 0, 64, 48)])
             {
-                for (var x = area.Left; x < area.Right; x++)
+                var options = new RenderOptions { Background = background, Area = area };
+                var expected = new byte[64 * 48 * 4];
+                for (var i = 0; i < 64 * 48; i++)
                 {
-                    ReadOnlySpan<byte> color = y < 20 ? [0, 0, 255, 255] : background is null ? [0, 0, 0, 0] : [200, 100, 50, 255];
-                    color.CopyTo(expected.AsSpan((y * 64 + x) * 4));
+                    if (RedrawRenderingTests.Contains(area, i % 64, i / 64))
+                    {
+                        ReadOnlySpan<byte> color = i / 64 < 20 ? [0, 0, 255, 255] : background is null ? [0, 0, 0, 0] : [200, 100, 50, 255];
+                        color.CopyTo(expected.AsSpan(i * 4));
+                    }
                 }
+                var (gpu, cpu) = (renderer.RenderToBitmap(picture, 64, 48, options), picture.ToBitmap(64, 48, options));
+                CollectionAssert.AreEqual(expected, gpu.Pixels.ToArray(), $"GPU, {background}, {area}");
+                CollectionAssert.AreEqual(expected, cpu.Pixels.ToArray(), $"CPU, {background}, {area}");
+                Assert.AreEqual(gpu.Alpha, cpu.Alpha, $"{background}, {area}");
             }
-            CollectionAssert.AreEqual(expected, bitmap.Pixels.ToArray());
         }
         GpuDevice.CheckMessages();
     }

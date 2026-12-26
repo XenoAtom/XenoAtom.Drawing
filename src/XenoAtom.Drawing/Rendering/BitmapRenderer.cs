@@ -364,7 +364,7 @@ public sealed class BitmapRenderer
     {
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         var pixels = new byte[BitmapMemory.GetLength(size, format, BitmapAlpha.Straight)];
-        new BitmapRenderer().Render(content, new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), options);
+        new BitmapRenderer().Render(content, new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), options with { Background = options.Background ?? default(Color) });
         return Bitmap.FromArray(pixels, size, format, PixelKernels.IsOpaque8(pixels) ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
     }
 }
