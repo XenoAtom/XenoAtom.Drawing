@@ -133,7 +133,7 @@ One thread at a time can use a renderer. Afterwards, the command buffer still ha
 
 ## A faster start
 
-The first frame of a program has to create pipelines. On an Apple M4 Pro, this takes about 90 of the 270 ms until the frame is there, and more if it has an image. With the pipelines of an earlier run, it takes 5 ms. So save them at the end, and give them to the device at the next start:
+The first frame of a program has to create pipelines. On an Apple M4 Pro, a small program that is published with NativeAOT needs about 270 ms until its first frame is there, and 90 ms of them are for the pipelines. An image in the frame needs more of them. With the JIT, the program needs about 410 ms. With the pipelines of an earlier run, the 90 ms become 5 ms. So save them at the end, and give them to the device at the next start:
 
 ```csharp
 var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyProgram", "pipelines.bin");
