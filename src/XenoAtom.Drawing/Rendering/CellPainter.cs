@@ -15,8 +15,8 @@ namespace XenoAtom.Drawing;
 /// covers a whole cell closes it: nobody sees what is below. So a list has only what can be seen, and in the order in which it is drawn.
 /// </para>
 /// <para>
-/// Then it finishes one cell after the other. As long as items cover the whole cell, it is one color. Its pixels are needed only from the first
-/// item on that does not.
+/// Then it finishes one cell after the other. As long as items with one color cover the whole cell, it is one color. Its pixels are needed only from
+/// the first other item on.
 /// </para>
 /// </remarks>
 /// <param name="maxEntries">How many items the cells of a row can have together. A row with more is drawn in parts.</param>
@@ -30,9 +30,10 @@ internal sealed class CellPainter(int maxEntries)
 
     private readonly CellClipper _clipper = new();
 
-    // The pixels of a cell, and how much of them an item covers.
+    // The pixels of a cell, how much of them an item covers, and their colors if it has a paint.
     private readonly float[] _cell = new float[TileBlendKernels.CellLength];
     private readonly float[] _coverage = new float[TileSize * TileSize];
+    private readonly float[] _colors = new float[TileBlendKernels.CellLength];
 
     // For each cell of the row, the first entry of its list, or -1, and whether it is closed.
     private UnsafeList<int> _first = new();
@@ -223,6 +224,10 @@ internal sealed class CellPainter(int maxEntries)
                 break;
             }
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
+            if (item.Paint != 0)
+            {
+                break;
+            }
             color = item.IsOpaque ? item.Color : color * (1 - item.Color.W) + item.Color;
         }
         var isOpaque = _isClosed[column];
@@ -231,6 +236,7 @@ internal sealed class CellPainter(int maxEntries)
             return true;
         }
 
+        int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var cell = _cell.AsSpan();
         TileBlendKernels.Fill(cell, color);
         for (; i >= 0; i = _entries[i].Next)
@@ -239,13 +245,34 @@ internal sealed class CellPainter(int maxEntries)
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             if (entry.IsWhole)
             {
-                TileBlendKernels.Blend(cell, item.Color, isOpaque);
+                if (item.Paint == 0)
+                {
+                    TileBlendKernels.Blend(cell, item.Color, isOpaque);
+                }
+                else if (item.IsOpaque)
+                {
+                    ComputeColors(frame, item, left, top, TileBox.All, cell);
+                }
+                else
+                {
+                    ComputeColors(frame, item, left, top, TileBox.All, _colors);
+                    TileBlendKernels.Blend(cell, _colors, isOpaque);
+                }
                 continue;
             }
-            var box = entry.Tile == WholeCell ? TileBox.All : GetCoverage(frame, item, entry.Tile, (_firstColumn + column) * TileSize, row * TileSize);
-            if (!entry.IsCut || _clipper.TryCut(item, entry.Tile, column, _coverage, ref box))
+            var box = entry.Tile == WholeCell ? TileBox.All : GetCoverage(frame, item, entry.Tile, left, top);
+            if (entry.IsCut && !_clipper.TryCut(item, entry.Tile, column, _coverage, ref box))
+            {
+                continue;
+            }
+            if (item.Paint == 0)
             {
                 TileBlendKernels.Blend(cell, _coverage, item.Color, box, isOpaque);
+            }
+            else
+            {
+                ComputeColors(frame, item, left, top, box, _colors);
+                TileBlendKernels.Blend(cell, _coverage, _colors, box, isOpaque);
             }
         }
         if (isOpaque)
@@ -258,6 +285,9 @@ internal sealed class CellPainter(int maxEntries)
         }
         return false;
     }
+
+    private static void ComputeColors(CellFrame frame, in CellItem item, int left, int top, TileBox box, Span<float> colors)
+        => GradientKernels.Compute(frame.Paints.Paints.UnsafeGetRefAt(item.Paint - 1), frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
 
     // How much of each pixel of a cell an item covers, and the pixels that it can touch.
     private TileBox GetCoverage(CellFrame frame, in CellItem item, int tileIndex, int left, int top)

@@ -272,7 +272,7 @@ public sealed class BitmapRendererTests
 
         var view = new Rect32(0, 0, 300, 200);
         var frame = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, isLimited: false));
+        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
 
         // Each part has all clips, so their number must be below all limits here. Otherwise some would hide what is in them.
         Assert.IsTrue(hasClips ? frame.Clips.Count is > 100 and < 200 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
@@ -280,7 +280,7 @@ public sealed class BitmapRendererTests
 
         // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
         var half = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, isLimited: false));
+        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
         Assert.IsLessThan(frame.Items.Count, half.Items.Count);
         Assert.IsGreaterThan(50, half.Batch.Count);
         Assert.IsTrue(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
@@ -317,6 +317,87 @@ public sealed class BitmapRendererTests
         Assert.AreEqual(new ColorRgba8(0, 0, 200), GetPixel(bitmap, 40, 20));
         Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 63, 0));
         Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 70, 20));
+    }
+
+    [TestMethod]
+    public void OpaqueGradient_HidesWhatIsBelow()
+    {
+        // The first cells are covered completely, the others in part. What is above the gradient stays.
+        _recorder.FillRect(new(0, 0, 64, 32), Colors.White);
+        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorInterpolation.Srgb });
+        _recorder.FillRect(new(4, 4, 6, 6), Color.FromSrgb(0, 200, 0));
+        var bitmap = _recorder.Finish().ToBitmap(64, 32);
+        for (var y = 0; y < 32; y++)
+        {
+            for (var x = 0; x < 64; x++)
+            {
+                var pixel = GetPixel(bitmap, x, y);
+                if (x is 4 or 5 && y is 4 or 5)
+                {
+                    Assert.AreEqual(new ColorRgba8(0, 200, 0), pixel);
+                }
+                else if (x < 40 && y < 20)
+                {
+                    // The pattern against bands moves a number by less than half a step before it is rounded.
+                    var place = (x + 0.5) / 64;
+                    Assert.AreEqual(200 * (1 - place), pixel.R, 1.01, $"Pixel {x}, {y}");
+                    Assert.AreEqual(200 * place, pixel.B, 1.01, $"Pixel {x}, {y}");
+                    Assert.AreEqual((0, 255), (pixel.G, pixel.A), $"Pixel {x}, {y}");
+                }
+                else
+                {
+                    Assert.AreEqual(new ColorRgba8(255, 255, 255), pixel, $"Pixel {x}, {y}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void SlowGradient_HasNoBands(BlendSpace blendSpace)
+    {
+        // Three steps of gray in 192 pixels. The mean of each 8 x 8 pixels is the exact gray, which a band is up to half a step away from.
+        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorInterpolation.Srgb };
+        _recorder.FillRect(new(0, 0, 192, 16), gradient);
+        var bitmap = _recorder.Finish().ToBitmap(192, 16, new RenderOptions { BlendSpace = blendSpace });
+        for (var block = 0; block < 48; block++)
+        {
+            var (left, top, sum) = (block % 24 * 8, block / 24 * 8, 0);
+            for (var i = 0; i < 64; i++)
+            {
+                sum += GetPixel(bitmap, left + i % 8, top + i / 8).G;
+            }
+            Assert.AreEqual(100 + 3 * (left + 4) / 192.0, sum / 64.0, 0.05, $"Block {block}");
+        }
+    }
+
+    [TestMethod]
+    public void PatternAgainstBands_HasEachNumberOnce()
+    {
+        var numbers = Enumerable.Range(0, 64).Select(i => GradientKernels.GetPattern(i % 8, i / 8)).Order().ToArray();
+        CollectionAssert.AreEqual(Enumerable.Range(0, 64).Select(i => (i - 31.5f) / 64).ToArray(), numbers);
+    }
+
+    [TestMethod]
+    public void ManyStops_HaveTheColorsOfFew()
+    {
+        // More copies of the last stop change nothing, but another way finds the colors.
+        GradientStop[] few = [new(0, Colors.Red), new(0.1, Colors.Lime), new(0.1, Colors.White), new(0.4, Colors.Blue), new(0.45, Colors.Gold.WithAlpha(0.3f)), new(1, Colors.Black)];
+        foreach (var spread in Enum.GetValues<GradientSpread>())
+        {
+            var expected = Draw(few);
+            CollectionAssert.AreEqual(expected, Draw([.. few, .. Enumerable.Repeat(few[^1], 10)]));
+            CollectionAssert.AreEqual(expected, Draw([.. few, .. Enumerable.Repeat(few[^1], 11)]));
+            CollectionAssert.AreEqual(expected, Draw([.. few, .. Enumerable.Repeat(few[^1], 300)]));
+
+            byte[] Draw(GradientStop[] stops)
+            {
+                _recorder.Clear();
+                _recorder.FillEllipse(new(2, 3, 95, 68), new RadialGradient(new(40, 30), 25, stops) { Spread = spread });
+                return _recorder.Finish().ToBitmap(100, 70).Pixels.ToArray();
+            }
+        }
     }
 
     [TestMethod]
@@ -400,7 +481,7 @@ public sealed class BitmapRendererTests
         var frame = new CellFrame(CellLimits.Default);
         foreach (var bottom in (int[])[64, 200])
         {
-            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, isLimited: true);
+            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: true);
             Assert.AreEqual(bottom == 64 ? 0 : CellLimits.Default.Items, frame.Items.Count);
         }
     }
@@ -521,8 +602,21 @@ public sealed class BitmapRendererTests
                 4 => _recorder.ClipOut(new PathBuilder().AddPolygon(new(Next(), Next()), new(Next(), Next()), new(Next(), Next())).Build(), matrix),
                 _ => default,
             };
+            var stops = new GradientStop[1 + random.NextInt(20)];
+            foreach (ref var stop in stops.AsSpan())
+            {
+                stop = new(random.NextInt(5) == 0 ? random.NextAny() : random.Next(0, 1), random.NextInt(5) == 0 ? color : Color.FromLinear((float)random.Next(0, 1), 0, 1, (float)random.Next(0, 1)));
+            }
+            var (spread, interpolation, toShape) = ((GradientSpread)random.NextInt(3), (ColorInterpolation)random.NextInt(3), random.NextInt(3) == 0 ? new Matrix3x2F64(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity);
+            Gradient gradient = random.NextInt(3) switch
+            {
+                0 => new LinearGradient(new(Next(), Next()), new(Next(), Next()), stops) { Spread = spread, Interpolation = interpolation, Transform = toShape },
+                1 => new RadialGradient(new(Next(), Next()), Next(), new(Next(), Next()), Next(), stops) { Spread = spread, Interpolation = interpolation, Transform = toShape },
+                _ => new SweepGradient(new(Next(), Next()), Next(), Next(), stops) { Spread = spread, Interpolation = interpolation, Transform = toShape },
+            };
+            _recorder.FillRect(new(10, 10, 60, 50), gradient);
             _recorder.FillRect(rect, color, matrix);
-            _recorder.FillEllipse(rect, color, matrix);
+            _recorder.FillEllipse(rect, gradient, matrix);
             _recorder.StrokeRoundedRect(new(rect, Math.Abs(Next())), stroke, color, matrix);
             _recorder.StrokeLine(new(Next(), Next()), new(Next(), Next()), stroke, color, matrix);
             _recorder.Fill(new PathBuilder().MoveTo(new(Next(), Next())).QuadraticTo(new(Next(), Next()), new(Next(), Next())).LineTo(new(Next(), Next())).Build(), FillRule.EvenOdd, color, matrix);
@@ -554,7 +648,7 @@ public sealed class BitmapRendererTests
         var rect = new RectF64(2, 2, 18, 18);
         var image = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Opaque, new byte[4]);
         var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
-        Check("Gradient", recorder => recorder.FillRect(rect, new LinearGradient(rect.TopLeft, rect.BottomRight, Colors.Black, Colors.White)));
+        Check("Pattern", recorder => recorder.FillRect(rect, new ImagePattern(image)));
         Check("Image", recorder => recorder.DrawImage(image, rect));
         Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
         Check("Layer", recorder =>
@@ -592,42 +686,61 @@ public sealed class BitmapRendererTests
 
     private void DrawRandomShapes(RandomNumbers random, int count, bool hasClips = false)
     {
-        // The clips have random numbers of their own, so that the shapes stay the same.
-        var randomClips = new RandomNumbers(1);
+        // The clips and the gradients have random numbers of their own, so that the shapes stay the same.
+        RandomNumbers randomClips = new(1), randomPaints = new(2);
         for (var i = 0; i < count; i++)
         {
             var color = Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256), (byte)(random.NextInt(2) == 0 ? 255 : random.NextInt(256)));
             double left = random.Next(-30, 290), top = random.Next(-30, 190);
             var rect = new RectF64(left, top, left + random.Next(1, 80), top + random.Next(1, 80));
             var matrix = random.NextInt(2) == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.Next(0, 6), rect.Center);
+            Paint paint = randomPaints.NextInt(3) == 0 ? CreateGradient(randomPaints, rect, color) : color;
             using var first = hasClips ? AddClip(randomClips, rect) : default;
             using var second = hasClips ? AddClip(randomClips, rect) : default;
             switch (random.NextInt(7))
             {
                 case 5:
-                    _recorder.Fill(new PathBuilder().AddEllipse(rect.Inflate(random.Next(0, 600))).AddEllipse(rect).Build(), (FillRule)random.NextInt(2), color, matrix);
+                    _recorder.Fill(new PathBuilder().AddEllipse(rect.Inflate(random.Next(0, 600))).AddEllipse(rect).Build(), (FillRule)random.NextInt(2), paint, matrix);
                     break;
                 case 6:
-                    _recorder.StrokeEllipse(rect.Inflate(random.Next(0, 200)), new Stroke(random.Next(0.5, 9)) { Dashes = [12, 5, 1, 5], Cap = LineCap.Round }, color, matrix);
+                    _recorder.StrokeEllipse(rect.Inflate(random.Next(0, 200)), new Stroke(random.Next(0.5, 9)) { Dashes = [12, 5, 1, 5], Cap = LineCap.Round }, paint, matrix);
                     break;
                 case 0:
-                    _recorder.FillRect(rect, color, matrix);
+                    _recorder.FillRect(rect, paint, matrix);
                     break;
                 case 1:
-                    _recorder.FillEllipse(rect, color, matrix);
+                    _recorder.FillEllipse(rect, paint, matrix);
                     break;
                 case 2:
-                    _recorder.StrokeRoundedRect(new(rect, 6), new Stroke(random.Next(0.5, 9)), color, matrix);
+                    _recorder.StrokeRoundedRect(new(rect, 6), new Stroke(random.Next(0.5, 9)), paint, matrix);
                     break;
                 case 3:
-                    _recorder.StrokeLine(rect.TopLeft, rect.BottomRight, new Stroke(random.Next(0.5, 9)) { Cap = LineCap.Round }, color, matrix);
+                    _recorder.StrokeLine(rect.TopLeft, rect.BottomRight, new Stroke(random.Next(0.5, 9)) { Cap = LineCap.Round }, paint, matrix);
                     break;
                 default:
                     var path = new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).LineTo(rect.TopRight).Build();
-                    _recorder.Fill(path, (FillRule)random.NextInt(2), color, matrix);
+                    _recorder.Fill(path, (FillRule)random.NextInt(2), paint, matrix);
                     break;
             }
         }
+    }
+
+    // As opaque as the color
+    private static Gradient CreateGradient(RandomNumbers random, RectF64 rect, Color color)
+    {
+        var stops = new GradientStop[2 + random.NextInt(3) * 9];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            stops[i] = new((double)i / (stops.Length - 1), i == 0 ? color : Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), color.A));
+        }
+        var spread = (GradientSpread)random.NextInt(3);
+        var interpolation = (ColorInterpolation)random.NextInt(3);
+        return random.NextInt(3) switch
+        {
+            0 => new LinearGradient(rect.TopLeft, rect.Center, stops) { Spread = spread, Interpolation = interpolation },
+            1 => new RadialGradient(rect.Center, 5, rect.TopLeft, 0.3 * rect.Width + 1, stops) { Spread = spread, Interpolation = interpolation },
+            _ => new SweepGradient(rect.Center, 0.5, 3, stops) { Spread = spread, Interpolation = interpolation },
+        };
     }
 
     // Often none, or one that cuts a rectangle.

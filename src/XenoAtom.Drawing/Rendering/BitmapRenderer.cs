@@ -35,7 +35,7 @@ namespace XenoAtom.Drawing;
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills and strokes with one color, and pictures of them, with and without clips. With a gradient, an
+/// This renderer is not finished. So far it draws fills and strokes with colors and gradients, and pictures of them, with and without clips. With an
 /// image, text, a layer or a shadow, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
@@ -225,7 +225,8 @@ public sealed class BitmapRenderer
     private bool TryBuild(in PictureContent content, Rect32 view, Rect32 visible, BitmapFormat format, in RenderOptions options)
     {
         var isLimited = _divisionsLeft == 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, isLimited);
+        var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
+        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, isLimited);
     }
 
     private void DrawRows(BitmapSpan target, in RenderOptions options)
