@@ -15,7 +15,7 @@ public sealed class FontInstanceTests
         foreach (var (number, other) in (ReadOnlySpan<(float, float)>)[(0f, -0f), (float.NaN, otherNaN)])
         {
             Assert.AreNotEqual(BitConverter.SingleToInt32Bits(number), BitConverter.SingleToInt32Bits(other));
-            var (key, otherKey) = (new FontInstanceKey([400, number], 12, 1), new FontInstanceKey([400, other], 12, 1));
+            var (key, otherKey) = (new FontInstanceKey([400, number], 12, 1, [], 0, 0), new FontInstanceKey([400, other], 12, 1, [], 0, 0));
             Assert.AreEqual(key, otherKey);
             Assert.AreEqual(key.GetHashCode(), otherKey.GetHashCode(), $"{number}");
         }

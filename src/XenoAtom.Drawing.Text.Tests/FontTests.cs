@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Text.Tests;
@@ -47,9 +48,116 @@ public sealed class FontTests
         Assert.AreEqual(50, metrics.UnderlineThickness, 1e-9);
         Assert.AreEqual(322, metrics.StrikeoutPosition, 1e-9);
         Assert.AreEqual(50, metrics.StrikeoutThickness, 1e-9);
+        Assert.AreEqual((600, 75, 600, 350), (metrics.SubscriptSize, metrics.SubscriptPosition, metrics.SuperscriptSize, metrics.SuperscriptPosition));
 
         Assert.AreEqual(5.36, new Font(s_latin, 10).Metrics.XHeight, 1e-9);
         Assert.AreEqual(553, new Font(s_latin, 1000, new FontOptions { Variations = [new("wght", 900)] }).Metrics.XHeight, 1e-9, "A bold font has higher small letters.");
+    }
+
+    [TestMethod]
+    public void SubAndSuperscript_WithoutNumbers_HaveTheUsualOnes()
+    {
+        // The place of the four numbers in the table, which some fonts fill with zeros
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var table = FontBuilder.ReadTables(data)["OS/2"];
+        table.AsSpan(10, 16).Clear();
+        foreach (var font in new[] { FontBuilder.WithTable(data, "OS/2", table), FontBuilder.WithoutTables(data, "OS/2") })
+        {
+            var metrics = new Font(FontFace.Load(font), 100).Metrics;
+            Assert.AreEqual(65, metrics.SubscriptSize, 1e-9);
+            Assert.AreEqual(15, metrics.SubscriptPosition, 1e-9);
+            Assert.AreEqual(65, metrics.SuperscriptSize, 1e-9);
+            Assert.AreEqual(35, metrics.SuperscriptPosition, 1e-9);
+        }
+    }
+
+    [TestMethod]
+    public void Overrides_ChangeTheLinesAndNotTheGlyphs()
+    {
+        var font = new Font(s_latin, 20);
+        var changed = new Font(s_latin, 20, new FontOptions { AscentOverride = 1, DescentOverride = 0.5, LineGapOverride = 0.25 });
+        Assert.AreSame(font.GlyphSource, changed.GlyphSource);
+        Assert.AreEqual((20, 10, 5, 35), (changed.Metrics.Ascent, changed.Metrics.Descent, changed.Metrics.LineGap, changed.Metrics.LineHeight));
+        Assert.AreEqual(font.Metrics.XHeight, changed.Metrics.XHeight);
+        Assert.AreEqual(font.VerticalMetrics, changed.VerticalMetrics);
+        Assert.AreEqual(17.5, changed.WithSize(10).Metrics.LineHeight);
+
+        // Each one alone, also with 0
+        Assert.AreEqual(font.Metrics with { Ascent = 0 }, new Font(s_latin, 20, new FontOptions { AscentOverride = 0 }).Metrics);
+        Assert.AreEqual(font.Metrics with { Descent = 0 }, new Font(s_latin, 20, new FontOptions { DescentOverride = 0 }).Metrics);
+        Assert.AreEqual(font.Metrics with { LineGap = 20 }, new Font(s_latin, 20, new FontOptions { LineGapOverride = 1 }).Metrics);
+
+        var layout = TextLayout.Create("a\nb", new TextStyle(changed));
+        Assert.AreEqual(70, layout.Height, 1e-9);
+        Assert.AreEqual(35, layout.Lines[1].Baseline - layout.Lines[0].Baseline, 1e-9);
+        Assert.AreEqual(22.5, layout.Lines[0].Baseline, 1e-9, "Half of the gap is above the line.");
+
+        foreach (var value in new[] { -0.001, double.NaN, double.PositiveInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { AscentOverride = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { DescentOverride = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { LineGapOverride = value });
+        }
+    }
+
+    [TestMethod]
+    public void VerticalMetrics_CountFromTheMiddleOfTheLine()
+    {
+        var japanese = File.ReadAllBytes(TestFonts.GetPath(TestFonts.Japanese));
+        var half = new FontVerticalMetrics { Ascent = 10, Descent = 10 };
+        Assert.AreEqual(half, new Font(FontFace.Load(japanese), 20).VerticalMetrics);
+        Assert.AreEqual(half, new Font(FontFace.Load(FontBuilder.WithoutTables(japanese, "vhea")), 20).VerticalMetrics);
+        Assert.AreEqual(half, new Font(s_latin, 20).VerticalMetrics, "A font for horizontal text has none.");
+        Assert.AreEqual(20, half.LineHeight);
+
+        // With other numbers: 600 and -300 of 1000, and a gap of 100
+        var table = FontBuilder.ReadTables(japanese)["vhea"];
+        BinaryPrimitives.WriteInt16BigEndian(table.AsSpan(4), 600);
+        BinaryPrimitives.WriteInt16BigEndian(table.AsSpan(6), -300);
+        BinaryPrimitives.WriteInt16BigEndian(table.AsSpan(8), 100);
+        var metrics = new Font(FontFace.Load(FontBuilder.WithTable(japanese, "vhea", table)), 1000).VerticalMetrics;
+        Assert.AreEqual((600, 300, 100, 1000), (metrics.Ascent, metrics.Descent, metrics.LineGap, metrics.LineHeight));
+        Assert.AreEqual(default, new Font(s_latin, 0).VerticalMetrics);
+    }
+
+    [TestMethod]
+    public void GetBaseline_TakesTheNumbersOfTheFont()
+    {
+        // From the table BASE of the font, for all scripts: icfb -78, icft 838, ideo -120
+        var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.Japanese)), 1000);
+        foreach (var script in new[] { UnicodeScript.Common, UnicodeScript.Han, UnicodeScript.Latin, UnicodeScript.Thai })
+        {
+            Assert.AreEqual(0, font.GetBaseline(FontBaseline.Alphabetic, script));
+            Assert.AreEqual(-78, font.GetBaseline(FontBaseline.IdeographicInkBottom, script), 1e-9);
+            Assert.AreEqual(838, font.GetBaseline(FontBaseline.IdeographicInkTop, script), 1e-9);
+            Assert.AreEqual(-120, font.GetBaseline(FontBaseline.IdeographicBottom, script), 1e-9);
+            Assert.AreEqual(880, font.GetBaseline(FontBaseline.IdeographicTop, script), 1e-9);
+            Assert.AreEqual(380, font.GetBaseline(FontBaseline.IdeographicCenter, script), 1e-9);
+        }
+        Assert.AreEqual(-1.2, font.WithSize(10).GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Han), 1e-9);
+    }
+
+    [TestMethod]
+    public void GetBaseline_WithoutNumbers_FindsAPlace()
+    {
+        var font = new Font(s_latin, 100);
+        foreach (var baseline in Enum.GetValues<FontBaseline>())
+        {
+            foreach (var script in Enum.GetValues<UnicodeScript>())
+            {
+                Assert.IsTrue(Math.Abs(font.GetBaseline(baseline, script)) <= 150, $"{baseline}, {script}");
+            }
+        }
+
+        // The signs stand around the middle of the small letters. Without the square of a Chinese character, the edges of the line take its place, as in CSS.
+        Assert.AreEqual(font.Metrics.XHeight / 2, font.GetBaseline(FontBaseline.Mathematical, UnicodeScript.Common), 10);
+        var (bottom, top) = (font.GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Common), font.GetBaseline(FontBaseline.IdeographicTop, UnicodeScript.Common));
+        Assert.AreEqual((-font.Metrics.Descent, font.Metrics.Ascent), (bottom, top));
+        Assert.AreEqual((bottom + top) / 2, font.GetBaseline(FontBaseline.IdeographicCenter, UnicodeScript.Common), 0.01);
+        Assert.IsTrue(font.GetBaseline(FontBaseline.Hanging, UnicodeScript.Devanagari) is > 40 and < 100);
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => font.GetBaseline((FontBaseline)8, UnicodeScript.Common));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => font.GetBaseline((FontBaseline)(-1), UnicodeScript.Common));
     }
 
     [TestMethod]
@@ -95,6 +203,22 @@ public sealed class FontTests
         Assert.IsTrue(options != options with { Palette = 0 });
 
         Assert.AreEqual(default, options with { Variations = [], Features = [], Palette = 0 });
+
+        options = new FontOptions
+        {
+            PaletteColors = [new(3, Colors.Red), new(1, Colors.Lime), new(3, Colors.Blue)], SyntheticBold = 0.25, SyntheticSlant = -14, AscentOverride = 1.5, DescentOverride = 0, LineGapOverride = 0.5,
+        };
+        same = new FontOptions
+        {
+            LineGapOverride = 0.5, DescentOverride = -0.0, AscentOverride = 1.5, SyntheticSlant = -14, SyntheticBold = 0.25, PaletteColors = [new(1, Colors.Lime), new(3, Colors.Blue)],
+        };
+        Assert.IsTrue(options == same && options.GetHashCode() == same.GetHashCode());
+        Assert.AreEqual($"color 1: {Colors.Lime}, color 3: {Colors.Blue}, bold 0.25, slant -14, ascent 1.5, descent 0, line gap 0.5", options.ToString());
+        Assert.IsTrue(options != options with { PaletteColors = [new(1, Colors.Lime)] });
+        Assert.IsTrue(options != options with { DescentOverride = null }, "0 is not the number of the font.");
+        Assert.AreEqual(default, options with { PaletteColors = [], SyntheticBold = -0.0, SyntheticSlant = -0.0, AscentOverride = null, DescentOverride = null, LineGapOverride = null });
+        Assert.AreEqual(default(FontOptions).GetHashCode(), new FontOptions { SyntheticSlant = -0.0 }.GetHashCode());
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontPaletteColor(-1, Colors.Red));
         Assert.AreEqual("", default(FontOptions).ToString());
         Assert.IsTrue(default(FontOptions).Variations.IsEmpty && default(FontOptions).Features.IsEmpty);
         Assert.AreEqual(new Font(s_latin, 12), new Font(s_latin, 12, default));
@@ -110,6 +234,12 @@ public sealed class FontTests
         Assert.AreSame(new Font(s_latin, 14, new FontOptions { Variations = [new("wght", 900)] }).Instance, new Font(s_latin, 14, new FontOptions { Variations = [new("wght", 5000)] }).Instance);
         Assert.AreSame(new Font(s_latin, 14, new FontOptions { Variations = [new("wght", 100)] }).Instance, new Font(s_latin, 14, new FontOptions { Variations = [new("wght", double.MinValue)] }).Instance);
         Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { Variations = [new("wght", 401)] }).Instance);
+
+        // The font has no palette, and the measures do not change the glyphs.
+        Assert.AreSame(instance, new Font(s_latin, 14, new FontOptions { PaletteColors = [new(0, Colors.Red)], AscentOverride = 1 }).Instance);
+        Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { SyntheticBold = 0.01 }).Instance);
+        Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { SyntheticSlant = 1 }).Instance);
+        Assert.AreSame(new Font(s_latin, 14, new FontOptions { SyntheticSlant = 80 }).Instance, new Font(s_latin, 14, new FontOptions { SyntheticSlant = 90 }).Instance);
     }
 
     [TestMethod]

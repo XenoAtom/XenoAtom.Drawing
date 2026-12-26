@@ -305,7 +305,8 @@ public sealed unsafe class TextShaper : IDisposable
             var (feature, range) = request.PartFeatures[i];
             features[request.Features.Length + i] = new hb_feature_t { tag = feature.Tag.Value, value = (uint)feature.Value, start = (uint)range.Start, end = (uint)range.End };
         }
-        hb_shape(request.Instance.Handle, buffer, features);
+        var instance = request.Instance.Unbolded;
+        hb_shape(instance.Handle, buffer, features);
 
         // A broken font can make more and more glyphs of a few characters. HarfBuzz stops it, and what is in the buffer has no meaning then.
         var result = hb_buffer_allocation_successful(buffer) != 0 ? ReadBuffer(request, isReversed) : CreateMissing(request);
@@ -314,7 +315,7 @@ public sealed unsafe class TextShaper : IDisposable
             DestroyBuffer();
         }
         GC.KeepAlive(this);
-        GC.KeepAlive(request.Instance);
+        GC.KeepAlive(instance);
         return request.IsVertical ? TurnGlyphs(request, result) : result;
     }
 

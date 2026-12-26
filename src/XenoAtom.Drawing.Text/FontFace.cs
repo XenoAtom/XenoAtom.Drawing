@@ -61,7 +61,7 @@ public sealed unsafe class FontFace
             _axes = ReadAxes();
             _hasTracking = HasTable(s_tracking);
             hb_face_make_immutable(_face);
-            _defaultInstance = GetInstance([], 0, 0);
+            _defaultInstance = GetInstance(default, 0);
         }
         catch
         {
@@ -407,18 +407,18 @@ public sealed unsafe class FontFace
     /// <summary>Gets how many instances the face remembers, with those that nobody uses any more.</summary>
     internal int InstanceCount => _instances.Count;
 
-    /// <summary>Gets the instance for a place on the axes and a palette. The same ones give the same instance while somebody uses it.</summary>
-    /// <param name="variations">The places that somebody chose. The last one of an axis counts.</param>
+    /// <summary>Gets the instance for what changes the glyphs. The same options give the same instance while somebody uses it.</summary>
+    /// <param name="options">The options. The features and the metrics do not count here.</param>
     /// <param name="size">The size, which is also the place on the axis for the optical size, unless somebody chose another one.</param>
-    /// <param name="palette">The number of the palette.</param>
-    internal FontInstance GetInstance(ReadOnlySpan<FontVariation> variations, double size, int palette)
+    internal FontInstance GetInstance(in FontOptions options, double size)
     {
+        const double maximumSlant = 80;
         var coordinates = _axes.Length == 0 ? [] : new float[_axes.Length];
         for (var i = 0; i < coordinates.Length; i++)
         {
             var axis = _axes[i];
             var value = axis.Tag == s_opticalSize && size > 0 ? size : axis.Default;
-            foreach (var variation in variations)
+            foreach (var variation in options.Variations)
             {
                 if (variation.Tag == axis.Tag)
                 {
@@ -428,7 +428,17 @@ public sealed unsafe class FontFace
             coordinates[i] = (float)Math.Clamp(value, axis.Minimum, axis.Maximum);
         }
 
-        var key = new FontInstanceKey(coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0, palette);
+        var paletteColors = options.PaletteColorArray;
+        var slant = options.SyntheticSlant == 0 ? 0 : Math.Tan(Math.Clamp(options.SyntheticSlant, -maximumSlant, maximumSlant) * Math.PI / 180);
+        var key = new FontInstanceKey(
+            coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0, options.Palette, paletteColors.Length > 0 && !Palettes.IsEmpty ? paletteColors : [],
+            (float)options.SyntheticBold, (float)slant);
+        return GetInstance(key);
+    }
+
+    /// <summary>Gets the instance for a key. The same key gives the same instance while somebody uses it.</summary>
+    internal FontInstance GetInstance(in FontInstanceKey key)
+    {
         lock (_instancesLock)
         {
             ref var reference = ref _instances.GetValueRefOrAddDefault(key, out _);
@@ -489,12 +499,26 @@ public sealed unsafe class FontFace
             var name = hb_ot_color_palette_get_name_id(_face, (uint)i);
             var flags = hb_ot_color_palette_get_flags(_face, (uint)i);
             palettes[i] = new FontPalette(
+                this, i,
                 name == hb_ot_name_id_t.HB_OT_NAME_ID_INVALID ? "" : GetName(name, name),
                 (flags & hb_ot_color_palette_flags_t.HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_LIGHT_BACKGROUND) != 0,
                 (flags & hb_ot_color_palette_flags_t.HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_DARK_BACKGROUND) != 0);
         }
         GC.KeepAlive(this);
         return palettes;
+    }
+
+    /// <summary>Reads the colors of a palette. A small damaged font can have millions of them, so this is not done for all palettes at once.</summary>
+    internal Color[] ReadPaletteColors(int palette)
+    {
+        var count = hb_ot_color_palette_get_colors(_face, (uint)palette, 0, null, null);
+        var values = new hb_color_t[count];
+        fixed (hb_color_t* pointer = values)
+        {
+            hb_ot_color_palette_get_colors(_face, (uint)palette, 0, &count, pointer);
+        }
+        GC.KeepAlive(this);
+        return Array.ConvertAll(values, static color => Color.FromSrgb(hb_color_get_red(color), hb_color_get_green(color), hb_color_get_blue(color), hb_color_get_alpha(color)));
     }
 
     private bool HasTable(OpenTypeTag tag)

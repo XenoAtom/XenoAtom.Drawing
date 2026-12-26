@@ -12,8 +12,14 @@ namespace XenoAtom.Drawing.Text;
 [DebuggerDisplay("{ToString(),nq}")]
 public sealed class FontPalette
 {
-    internal FontPalette(string name, bool isForLightBackground, bool isForDarkBackground)
+    private readonly FontFace _face;
+    private readonly int _index;
+    private Color[]? _colors;
+
+    internal FontPalette(FontFace face, int index, string name, bool isForLightBackground, bool isForDarkBackground)
     {
+        _face = face;
+        _index = index;
         Name = name;
         IsForLightBackground = isForLightBackground;
         IsForDarkBackground = isForDarkBackground;
@@ -27,6 +33,9 @@ public sealed class FontPalette
 
     /// <summary>Gets whether the font says that the palette fits a dark background. Many fonts say nothing.</summary>
     public bool IsForDarkBackground { get; }
+
+    /// <summary>Gets the colors. All palettes of a font have the same number of them. <see cref="FontOptions.PaletteColors"/> can replace some.</summary>
+    public ReadOnlySpan<Color> Colors => _colors ??= _face.ReadPaletteColors(_index);
 
     /// <summary>Returns <see cref="Name"/>.</summary>
     public override string ToString() => Name;

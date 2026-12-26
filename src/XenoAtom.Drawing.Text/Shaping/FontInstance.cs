@@ -2,13 +2,14 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Drawing.Text.Unicode;
 using static XenoAtom.Interop.harfbuzz;
 
 namespace XenoAtom.Drawing.Text.Shaping;
 
 /// <summary>
-/// A face at one place on its axes, with one palette. All fonts with the same ones share it, whatever their size: the numbers it gives are parts of
-/// a unit of the font. It is immutable, and several threads can use it.
+/// A face at one place on its axes, with one palette, and what makes it bold or slanted. All fonts with the same ones share it, whatever their size: the
+/// numbers it gives are parts of a unit of the font. It is immutable, and several threads can use it.
 /// </summary>
 internal sealed unsafe class FontInstance : GlyphSource
 {
@@ -23,10 +24,15 @@ internal sealed unsafe class FontInstance : GlyphSource
 
     private readonly hb_font_t _font;
     private Metrics? _metrics;
+
+    private FontInstance? _unbolded;
     private LetterHeights? _letterHeights;
     private StyleValue? _style;
 
     private readonly bool _hasColor;
+
+    // All colors of the palette, if some are not those of the font.
+    private readonly Color[]? _paletteColors;
 
     // What is known of the glyphs, because somebody asked for them.
     private readonly GlyphInfo[]?[] _pages;
@@ -46,7 +52,26 @@ internal sealed unsafe class FontInstance : GlyphSource
         {
             hb_font_set_ptem(_font, key.PointSize);
         }
+        if (key.Bold != 0)
+        {
+            hb_font_set_synthetic_bold(_font, key.Bold, key.Bold, in_place: true); // With the same advances
+        }
+        if (key.Slant != 0)
+        {
+            hb_font_set_synthetic_slant(_font, key.Slant);
+        }
         hb_font_make_immutable(_font);
+        if (key.PaletteColors.Length > 0)
+        {
+            _paletteColors = face.ReadPaletteColors(key.Palette);
+            foreach (var color in key.PaletteColors)
+            {
+                if (color.Index < _paletteColors.Length)
+                {
+                    _paletteColors[color.Index] = color.Color;
+                }
+            }
+        }
         _hasColor = face.HasColorGlyphs && PaintingReader.CanVary(nativeFace);
         _pages = new GlyphInfo[]?[(face.GlyphCount + PageLength - 1) / PageLength];
     }
@@ -64,7 +89,13 @@ internal sealed unsafe class FontInstance : GlyphSource
     public hb_font_t Handle => _font;
 
     /// <summary>Gets the measures of the font for a size of 1.</summary>
-    public ref readonly FontMetrics UnitMetrics => ref (_metrics ??= new Metrics(ReadMetrics())).Value;
+    public ref readonly FontMetrics UnitMetrics => ref (_metrics ??= new Metrics(Unbolded.ReadMetrics())).Value;
+
+    /// <summary>
+    /// Gets the instance with the strokes that the font has. It gives all measures and places: for HarfBuzz, a bold font has higher lines, and longer advances
+    /// in vertical text. In a browser both stay.
+    /// </summary>
+    public FontInstance Unbolded => Key.Bold == 0 ? this : _unbolded ??= Face.GetInstance(Key.WithoutBold());
 
     /// <inheritdoc />
     public override double XHeight => Heights.X;
@@ -129,7 +160,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             // It must not cut what is drawn, or a pixel at the edge would be cut twice. So it is a unit larger on each side.
             painter.PushClip(info.Bounds.Inflate(1));
         }
-        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painter, clock: null);
+        PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, _paletteColors, painter, clock: null);
         if (info.NeedsClip)
         {
             painter.PopClip();
@@ -160,7 +191,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             if (_hasColor && PaintingReader.HasPainting(_font, glyph))
             {
                 var painting = new PaintingBounds();
-                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, painting, TimeProvider.System) && !painting.Bounds.IsEmpty)
+                if (PaintingReader.TryRead(_font, glyph, Scale, Key.Palette, _paletteColors, painting, TimeProvider.System) && !painting.Bounds.IsEmpty)
                 {
                     (kind, bounds, needsClip) = (GlyphKind.Painting, painting.Bounds, painting.NeedsClip);
                 }
@@ -188,10 +219,12 @@ internal sealed unsafe class FontInstance : GlyphSource
     private FontStyle ReadStyle()
     {
         var weight = (FontWeight)Math.Clamp((int)MathF.Round(hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WEIGHT)), 1, 1000);
+        weight = Key.Bold != 0 && weight < FontWeight.Bold ? FontWeight.Bold : weight;
         var width = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WIDTH);
         width = width > 0 ? width : 100;
         var isItalic = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_ITALIC) > 0;
         var degrees = 0.0 - hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_SLANT_ANGLE); // A font counts the other way round.
+        degrees = Key.Slant != 0 ? Math.Round(degrees, 3) : degrees; // HarfBuzz makes the angle again from a number with few digits.
         GC.KeepAlive(this);
         return isItalic || degrees == 0
             ? new FontStyle(weight, isItalic ? FontSlant.Italic : FontSlant.Upright, width)
@@ -201,6 +234,9 @@ internal sealed unsafe class FontInstance : GlyphSource
     private FontMetrics ReadMetrics()
     {
         var hasExtents = hb_font_get_h_extents(_font, out var extents) != 0 && (extents.ascender != 0 || extents.descender != 0);
+        // Some fonts have the table and only zeros in it.
+        var hasSubscript = hb_ot_metrics_get_position(_font, hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_SUBSCRIPT_EM_Y_SIZE, out var size) != 0 && size > 0;
+        var hasSuperscript = hb_ot_metrics_get_position(_font, hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_SUPERSCRIPT_EM_Y_SIZE, out size) != 0 && size > 0;
         var metrics = new FontMetrics
         {
             // Without extents: the usual parts of a line, as browsers have them.
@@ -213,6 +249,10 @@ internal sealed unsafe class FontInstance : GlyphSource
             UnderlineThickness = Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_UNDERLINE_SIZE),
             StrikeoutPosition = Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_STRIKEOUT_OFFSET),
             StrikeoutThickness = Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_STRIKEOUT_SIZE),
+            SubscriptSize = hasSubscript ? Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_SUBSCRIPT_EM_Y_SIZE) : 0.65,
+            SubscriptPosition = hasSubscript ? Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_SUBSCRIPT_EM_Y_OFFSET) : 0.15,
+            SuperscriptSize = hasSuperscript ? Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_SUPERSCRIPT_EM_Y_SIZE) : 0.65,
+            SuperscriptPosition = hasSuperscript ? Read(hb_ot_metrics_tag_t.HB_OT_METRICS_TAG_SUPERSCRIPT_EM_Y_OFFSET) : 0.35,
         };
         GC.KeepAlive(this);
         return metrics;
@@ -222,6 +262,47 @@ internal sealed unsafe class FontInstance : GlyphSource
             hb_ot_metrics_get_position_with_fallback(_font, tag, out var position);
             return (double)position / PartsPerEm;
         }
+    }
+
+    /// <summary>Gets the measures for a line that goes down, for a size of 1. Without any, there is half of the size on each side of its middle.</summary>
+    public FontVerticalMetrics VerticalMetrics => Unbolded.ReadVerticalMetrics();
+
+    private FontVerticalMetrics ReadVerticalMetrics()
+    {
+        hb_font_extents_t extents;
+        hb_font_get_extents_for_direction(_font, hb_direction_t.HB_DIRECTION_TTB, &extents);
+        GC.KeepAlive(this);
+        return new FontVerticalMetrics
+        {
+            Ascent = (double)extents.ascender / PartsPerEm, Descent = -(double)extents.descender / PartsPerEm, LineGap = Math.Max(0, (double)extents.line_gap / PartsPerEm),
+        };
+    }
+
+    /// <summary>Finds how far a baseline is above the one of Latin letters, for a size of 1.</summary>
+    public double GetBaseline(FontBaseline baseline, UnicodeScript script) => Unbolded.ReadBaseline(baseline, script);
+
+    private double ReadBaseline(FontBaseline baseline, UnicodeScript script)
+    {
+        var tag = baseline switch
+        {
+            FontBaseline.Hanging => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_HANGING,
+            FontBaseline.Mathematical => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_MATH,
+            FontBaseline.IdeographicBottom => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_IDEO_EMBOX_BOTTOM_OR_LEFT,
+            FontBaseline.IdeographicCenter => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_IDEO_EMBOX_CENTRAL,
+            FontBaseline.IdeographicTop => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_IDEO_EMBOX_TOP_OR_RIGHT,
+            FontBaseline.IdeographicInkBottom => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_IDEO_FACE_BOTTOM_OR_LEFT,
+            FontBaseline.IdeographicInkTop => hb_ot_layout_baseline_tag_t.HB_OT_LAYOUT_BASELINE_TAG_IDEO_FACE_TOP_OR_RIGHT,
+            _ => default,
+        };
+        if (tag == default)
+        {
+            return 0;
+        }
+        var position = 0;
+        hb_ot_layout_get_baseline_with_fallback2(
+            _font, tag, hb_direction_t.HB_DIRECTION_LTR, hb_script_from_iso15924_tag(UnicodeData.GetScriptTag(script)), default, &position);
+        GC.KeepAlive(this);
+        return (double)position / PartsPerEm;
     }
 
     /// <summary>What a glyph shows.</summary>

@@ -112,15 +112,16 @@ internal static unsafe class PaintingReader
     /// <param name="glyph">The glyph.</param>
     /// <param name="scale">What to multiply the units of the font with.</param>
     /// <param name="palette">The number of the palette. The first one is used for a number that the font does not have.</param>
+    /// <param name="paletteColors">All colors of the palette, or <see langword="null"/> to take those of the font.</param>
     /// <param name="painter">What draws it.</param>
     /// <param name="clock">
     /// What measures the time for the outlines, or <see langword="null"/> if it does not count, because the painting was read before and was not over a
     /// limit.
     /// </param>
     /// <returns><see langword="false"/> if the painting is over a limit. The painter gets the pops of its pushes then, and not the rest.</returns>
-    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, IGlyphPainter painter, TimeProvider? clock)
+    public static bool TryRead(hb_font_t font, uint glyph, double scale, int palette, Color[]? paletteColors, IGlyphPainter painter, TimeProvider? clock)
     {
-        var sink = new Sink(painter, scale, clock);
+        var sink = new Sink(painter, scale, clock) { PaletteColors = paletteColors, IsSlantNext = hb_font_get_synthetic_slant(font) != 0 };
 
         // With an opaque color of the text, the alpha that comes back is the one of the painting.
         hb_font_paint_glyph(font, glyph, s_functions, Unsafe.AsPointer(ref sink), (uint)palette, HB_COLOR(0, 0, 0, 255));
@@ -150,6 +151,7 @@ internal static unsafe class PaintingReader
         hb_paint_funcs_set_radial_gradient_func(functions, new(&FillRadial), null, default);
         hb_paint_funcs_set_sweep_gradient_func(functions, new(&FillSweep), null, default);
         hb_paint_funcs_set_image_func(functions, new(&DrawImage), null, default);
+        hb_paint_funcs_set_custom_palette_color_func(functions, new(&GetPaletteColor), null, default);
         hb_paint_funcs_make_immutable(functions);
         return functions;
     }
@@ -163,11 +165,17 @@ internal static unsafe class PaintingReader
         /// <summary>What measures the time for the outlines, or <see langword="null"/> if it does not count.</summary>
         private readonly TimeProvider? _clock;
 
+        /// <summary>All colors of the palette, or <see langword="null"/> to take those of the font.</summary>
+        public Color[]? PaletteColors { get; init; }
+
         /// <summary>What the painter has thrown. An exception must not go through the native code.</summary>
         public Exception? Error;
 
         /// <summary>Whether the painter is in the space of HarfBuzz. A bitmap does not need it.</summary>
         public bool HasSpace;
+
+        /// <summary>Whether the next transform is the one with which HarfBuzz slants the whole painting. It is the first one, if the font is slanted.</summary>
+        public bool IsSlantNext;
 
         /// <summary>Whether a limit was reached.</summary>
         public bool IsTooLarge;
@@ -298,10 +306,34 @@ internal static unsafe class PaintingReader
             Painter.PushTransform(transform);
         }
 
+        /// <summary>Gives the painter the slant of the whole painting. It stays in the space of the glyph, because a bitmap is not in the one of HarfBuzz.</summary>
+        public void PushSlant(double slant)
+        {
+            IsSlantNext = false;
+            _transforms.Add(new Matrix3x2F64(1, 0, slant, 1, 0, 0) * _transforms.Peek());
+            Painter.PushTransform(new Matrix3x2F64(1, 0, -slant, 1, 0, 0));
+        }
+
         public void PopTransform()
         {
             _transforms.Pop();
             Painter.PopTransform();
+        }
+
+        /// <summary>Gets a color that HarfBuzz has given. It can be the place in <see cref="PaletteColors"/>: see <see cref="GetPaletteColor"/>.</summary>
+        public readonly GlyphColor GetColor(bool isTextColor, hb_color_t color)
+        {
+            var alpha = hb_color_get_alpha(color);
+            if (isTextColor)
+            {
+                return GlyphColor.FromText(alpha / 255f);
+            }
+            if (PaletteColors is { } colors)
+            {
+                var place = hb_color_get_red(color) | hb_color_get_green(color) << 8;
+                return new GlyphColor(place < colors.Length ? colors[place].WithAlpha(colors[place].A * (alpha / 255f)) : default);
+            }
+            return new GlyphColor(Color.FromSrgb(hb_color_get_red(color), hb_color_get_green(color), hb_color_get_blue(color), alpha));
         }
 
         private bool Call(int count)
@@ -310,14 +342,6 @@ internal static unsafe class PaintingReader
             IsTooLarge |= _calls > MaximumCalls;
             return !IsTooLarge;
         }
-    }
-
-    private static GlyphColor GetColor(bool isTextColor, hb_color_t color)
-    {
-        var alpha = hb_color_get_alpha(color);
-        return isTextColor
-            ? GlyphColor.FromText(alpha / 255f)
-            : new GlyphColor(Color.FromSrgb(hb_color_get_red(color), hb_color_get_green(color), hb_color_get_blue(color), alpha));
     }
 
     /// <summary>Reads the colors of a gradient in the order of their offsets.</summary>
@@ -347,7 +371,7 @@ internal static unsafe class PaintingReader
             {
                 return false;
             }
-            stops[i] = new GlyphColorStop(stop.offset - start, GetColor(stop.is_foreground, stop.color));
+            stops[i] = new GlyphColorStop(stop.offset - start, sink.GetColor(stop.is_foreground, stop.color));
             isInOrder &= i == 0 || stops[i - 1].Offset <= stops[i].Offset;
         }
         if (!isInOrder)
@@ -403,6 +427,18 @@ internal static unsafe class PaintingReader
         _ => BlendMode.Clear, // The specification of COLR wants this for a number that it does not have.
     };
 
+    // HarfBuzz has colors of 8 bits in sRGB. So it gets the place in the palette in the place of red and green, and only multiplies the alpha.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static hb_bool_t GetPaletteColor(hb_paint_funcs_t functions, void* data, uint place, hb_color_t* color, void* user)
+    {
+        if (Unsafe.AsRef<Sink>(data).PaletteColors is null)
+        {
+            return false;
+        }
+        *color = HB_COLOR(0, (byte)(place >> 8), (byte)place, 255);
+        return true;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void PushTransform(hb_paint_funcs_t functions, void* data, float xx, float yx, float xy, float yy, float dx, float dy, void* user)
     {
@@ -413,6 +449,11 @@ internal static unsafe class PaintingReader
         }
         try
         {
+            if (sink.IsSlantNext)
+            {
+                sink.PushSlant(xy);
+                return;
+            }
             sink.Start();
             sink.PushTransform(new Matrix3x2F64(xx, yx, xy, yy, dx, dy));
         }
@@ -548,7 +589,7 @@ internal static unsafe class PaintingReader
         try
         {
             sink.Start();
-            sink.Painter.Fill(GetColor(isTextColor, color));
+            sink.Painter.Fill(sink.GetColor(isTextColor, color));
         }
         catch (Exception e)
         {

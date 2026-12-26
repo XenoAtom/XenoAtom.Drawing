@@ -961,14 +961,14 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         var hasHeight = _options.LineHeight > 0;
         if (_pieces.Count == 0)
         {
-            Add(analysis.Content.Styles[analysis.FindStyle(start)].Style.Metrics);
+            Add(analysis.Content.Styles[analysis.FindStyle(start)].Style.LineMetrics);
         }
         foreach (ref readonly var piece in _pieces.AsSpan())
         {
-            Add(piece.Style.Metrics);
+            Add(piece.Style.LineMetrics);
             if (!hasHeight && piece.Shaped.FontOrNull is { } font && !ReferenceEquals(font, piece.Style.ShapingFont))
             {
-                Add(font.Metrics);
+                Add(font.LineMetrics);
             }
         }
         // Keep a given height exactly. The sum of the adjusted ascent and descent can lose it to rounding.
@@ -994,7 +994,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
         }
         return (ascent, height);
 
-        void Add(in FontMetrics metrics)
+        void Add((double Ascent, double Descent, double LineGap) metrics)
         {
             var gap = hasHeight ? 0 : metrics.LineGap / 2;
             ascent = Math.Max(ascent, metrics.Ascent + gap);
@@ -1118,7 +1118,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
 
     private void AddDecorations(ResolvedStyle style, double left, double right, double baseline)
     {
-        ref readonly var metrics = ref style.Metrics;
+        var metrics = style.Style.Font.Metrics;
         if ((style.Style.Decorations & TextDecorations.Underline) != 0)
         {
             Add(baseline + metrics.UnderlinePosition, metrics.UnderlineThickness);

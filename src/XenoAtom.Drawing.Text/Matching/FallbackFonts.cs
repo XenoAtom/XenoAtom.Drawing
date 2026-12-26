@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Text.Matching;
 /// <param name="Asking">The font that does not have the text, or <see langword="null"/>. If its face is the best one, it is the result itself.</param>
 /// <param name="Size">The size.</param>
 /// <param name="Style">The style.</param>
-/// <param name="Options">The features. The axes and the palette are not taken: those of another face are other ones.</param>
+/// <param name="Options">The options of the text. Another face takes only what does not belong to the first one: see <see cref="FontOptions.ForOtherFace"/>.</param>
 internal readonly record struct FontRequest(Font? Asking, double Size, FontStyle Style, FontOptions Options)
 {
     /// <summary>Asks for a font that is like another one.</summary>
@@ -46,7 +46,7 @@ internal sealed class FallbackFonts
                 {
                     return null;
                 }
-                font = new Font(face, request.Size, request.Options with { Variations = face.GetVariations(request.Style), Palette = 0 });
+                font = new Font(face, request.Size, request.Options.ForOtherFace(face, request.Style));
                 if (_fonts.Count == MaximumCount)
                 {
                     _fonts.Clear();

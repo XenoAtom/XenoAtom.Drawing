@@ -28,7 +28,7 @@ if (!fonts.TryGetFont("Fira Code", 14, bold, out var code))
 - **Installed fonts are different on each computer**, and a container of Linux often has none. An application that must look the same everywhere brings its fonts, and uses `FromFolder` or `FromFaces`.
 - In `Combine`, the first collection that has the family gives the font.
 - The name can be in any language that the font has, and in upper or lower case.
-- **The style is matched as in CSS:** the width counts first, then the slant, then the weight. No style is imitated: a font without a bold face stays as it is, and `font.Style` says what was found.
+- **The style is matched as in CSS:** the width counts first, then the slant, then the weight. A family without a bold font gives one that it has, and `font.Style` says which. To make it bold yourself, see [styles that a family lacks](#styles-that-a-family-lacks).
 - **A program with a list of its own**, such as the rules `@font-face` of a page, gets the same choice from `FontStyleRange.FindBest`. The files do not have to be loaded for it. `face.GetVariations(style)` then gives the places on the axes.
 - **`TryGetFallback` finds a font for a text that another font does not have.** [Lines of your own](text-lines.md) shows how. A `TextLayout` does it itself.
 - **`FontStyle.CreateOblique(FontWeight.Regular, 10)` asks for letters that lean by an angle**, as `oblique 10deg` of CSS. Above 0, they lean to the right. The axis `slnt` of a variable font has the opposite sign, and the collection takes care of that.
@@ -51,8 +51,8 @@ byte[] math = face.ReadTable(new OpenTypeTag("MATH")); // empty if the font has 
 - **Load a file once and share the face.** Two faces of the same file are different ones, and each has its own caches. A face and a `Font` never change, several threads can use them, and there is nothing to dispose.
 - **The file, or the memory that you give to `Load`, is used without a copy.** It must not change while the font is in use.
 - The formats are TrueType and OpenType, and [WOFF and WOFF2](#fonts-of-web-pages). For a file with several fonts, `Load(path, index)` takes one of its `FaceCount` fonts.
-- `Metrics` has the numbers that place lines of text. They are not a box around the glyphs, which can reach out of it: that is `Bounds` of a `GlyphRun`.
-- Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored.
+- `Metrics` has the numbers that [place lines of text](#measures-of-a-line).
+- Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored. If a font makes more than 64 glyphs of one character, the text counts as [missing](text-lines.md#a-paragraph) in it.
 
 ## Fonts of web pages
 
@@ -75,11 +75,12 @@ static FontFace? LoadFromPage(byte[] file)
 - **The font is unpacked at once, into memory of its own.** The file, or the memory that you gave, is not used after that. Unpacking 170 KB takes about 1 ms on an Apple M4 Pro.
 - **A small file can have a very large font.** Without options, the limit is 128 MB. The lengths in a file are not believed: memory is only taken for data that is there.
 - What the browsers refuse is refused here too, such as tables that overlap.
+- **A font made on purpose can still stop your program:** with HarfBuzz 15.0, a few wrong rules for the places of glyphs make a loop without an end. HarfBuzz 15.1 has the fix, and this library takes it as soon as its packages are there. Until then, shape text with fonts of strangers in a process that you can end.
 - `FromFolder` does not look for `.woff` and `.woff2` files. Load them yourself, and use `FromFaces`.
 
 ## Variable fonts and features
 
-`FontOptions` has what a `Font` chooses from its face: `Variations`, `Features` and a `Palette`. `font.Options` gives them back. For another face, use `new Font(other, 16, font.Options with { Palette = 0 })`: an axis or a feature that it does not have is ignored, but a palette that it does not have throws an `ArgumentOutOfRangeException`.
+`FontOptions` has what a `Font` chooses from its face, such as `Variations` and `Features`. `font.Options` gives them back. For another face, use `new Font(other, 16, font.Options with { Palette = 0 })`: an axis or a feature that it does not have is ignored, but a palette that it does not have throws an `ArgumentOutOfRangeException`.
 
 ![The heights of a font, letters from thin to black, from narrow to wide and from upright to leaning, and digits, arrows and pairs with a feature and without it](img/gallery/fonts.png)
 
@@ -88,13 +89,56 @@ static FontFace? LoadFromPage(byte[] file)
 - **A `FontFeature` turns on a feature of OpenType**, such as `tnum` for digits of the same width.
 - If an axis or a feature is there twice, the last one counts.
 
+## Styles that a family lacks
+
+A page often has only the regular font of a family, and still a word in bold or in italics. A browser makes the strokes thicker then, or slants the letters. `GetSynthesis` says what it would do for a style, and `FontOptions` does it:
+
+```csharp
+static Font CreateLikeABrowser(FontFace face, double size, FontStyle style)
+{
+    face.StyleRange.GetSynthesis(style, out double bold, out double slant); // 0 for what the font has itself
+    return new Font(face, size, new FontOptions { Variations = face.GetVariations(style), SyntheticBold = bold, SyntheticSlant = slant });
+}
+```
+
+- **Nothing does this by itself.** A real bold or italic font always looks better, and a collection gives what it has.
+- **Letters keep their width**, as in CSS, so a bold text has the same lines. `SyntheticBold` is what the strokes get, as a part of the size.
+- `SyntheticSlant` is an angle in degrees, to the right above 0. Emoji are slanted too, and never bolder.
+- A font that helps out in a `TextLayout` is changed in the same way, but only if it lacks the style too.
+
+## Measures of a line
+
+```csharp
+FontMetrics metrics = font.Metrics;
+double next = metrics.LineHeight; // from one baseline to the next one
+Font small = font.WithSize(metrics.SuperscriptSize); // for a superscript, whose baseline is SuperscriptPosition above the other one
+
+// A font of the system that stands in for one that is not loaded yet, with the line of that one
+var standIn = new Font(font.Face, 16, new FontOptions { AscentOverride = 0.93, DescentOverride = 0.24, LineGapOverride = 0 });
+
+// A small text beside a large one, both on the lower edge of the Chinese characters: how far the baseline of the small one is below the other
+double down = small.GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Han) - font.GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Han);
+```
+
+- They are numbers of the font, in the unit of its size, and not a box around the glyphs, which can reach out of it: that is `Bounds` of a `GlyphRun`.
+- **The overrides are parts of the size**, so 0.93 is `ascent-override: 93%` of CSS. They change the lines of a `TextLayout`, but not the glyphs, and not the fonts that help out. For `size-adjust`, use another size.
+- `VerticalMetrics` has the numbers for a [line that goes down](text-lines.md#vertical-lines). They count from its middle.
+- `GetBaseline` gives the height of the line on which the letters of a script stand or hang, above the one of Latin letters. It asks the font each time, so keep the number.
+- What a font does not say is guessed as in the browsers.
+
 ## Color fonts
 
 Emoji are drawn in their colors, from layers and gradients (`COLR`, versions 0 and 1) or bitmaps (`sbix`, `CBDT`). Pictures in SVG are not read: such a glyph is its outline in the color of the text. So is a picture that needs far more work than those of real fonts.
 
 ![A large fox, hands, a flag and keys from two kinds of fonts, an octopus in five sizes, and emoji in a sentence](img/gallery/color-fonts.png)
 
-`FontFace.Palettes` lists the palettes of a color font, and `font.WithPalette(1)` chooses the second one, as `Palette` of the `FontOptions` does.
+`FontFace.Palettes` lists the palettes of a color font with their colors, and `font.WithPalette(1)` chooses the second one, as `Palette` of the `FontOptions` does. `PaletteColors` puts your own colors in the place of some of them:
+
+```csharp
+var fox = new Font(font.Face, 48, new FontOptions { PaletteColors = [new(0, Colors.OrangeRed), new(2, Color.FromDisplayP3(1, 0.8, 0))] });
+```
+
+Other colors are another source of glyphs, so a renderer draws their images again. Do not change them in each frame of a long text.
 
 ## The native library
 
@@ -102,7 +146,7 @@ The glyphs and their places come from [HarfBuzz](https://harfbuzz.github.io/), a
 
 **Another version of HarfBuzz or of Unicode can give a text other glyphs, widths and lines.** So does a new version of this library, which has its own tables of Unicode. If you save a document, save its text, and not the places of its glyphs or where its lines end.
 
-To use the HarfBuzz of the system instead, version 7.0 or later, leave the binaries out in the project of the application:
+To use the HarfBuzz of the system instead, version 8.0 or later, leave the binaries out in the project of the application:
 
 ```xml
 <ItemGroup>

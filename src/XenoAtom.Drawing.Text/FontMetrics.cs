@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing.Text;
 
 /// <summary>The measures of a <see cref="Font"/> that a line of text needs, in the unit of its size.</summary>
 /// <remarks>
-/// <para>They come from the font. Where it has none, they are guessed. Each property says in which direction it is positive, or is a length.</para>
+/// <para>They come from the font, or from its <see cref="FontOptions"/>. Where it has none, they are guessed. Each property says in which direction it is positive, or is a length.</para>
 /// <para>
 /// They are numbers to place lines of text, and not a box around what is drawn: accents, long letters and signs can reach out of it, and in most lines
 /// there is space left. <see cref="GlyphRun.Bounds"/> has that box.
@@ -44,6 +44,18 @@ public readonly record struct FontMetrics
     /// <summary>Gets the thickness of a line that strikes the text out.</summary>
     public double StrikeoutThickness { get; internal init; }
 
+    /// <summary>Gets the size of a font for a subscript, for <see cref="Font.WithSize"/>.</summary>
+    public double SubscriptSize { get; internal init; }
+
+    /// <summary>Gets the distance from the baseline down to the one of a subscript.</summary>
+    public double SubscriptPosition { get; internal init; }
+
+    /// <summary>Gets the size of a font for a superscript, for <see cref="Font.WithSize"/>.</summary>
+    public double SuperscriptSize { get; internal init; }
+
+    /// <summary>Gets the distance from the baseline up to the one of a superscript.</summary>
+    public double SuperscriptPosition { get; internal init; }
+
     internal FontMetrics Scale(double factor) => new()
     {
         Ascent = Ascent * factor,
@@ -55,5 +67,9 @@ public readonly record struct FontMetrics
         UnderlineThickness = UnderlineThickness * factor,
         StrikeoutPosition = StrikeoutPosition * factor,
         StrikeoutThickness = StrikeoutThickness * factor,
+        SubscriptSize = SubscriptSize * factor,
+        SubscriptPosition = SubscriptPosition * factor,
+        SuperscriptSize = SuperscriptSize * factor,
+        SuperscriptPosition = SuperscriptPosition * factor,
     };
 }

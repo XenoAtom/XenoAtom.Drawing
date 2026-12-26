@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Shaping;
@@ -462,7 +463,7 @@ public sealed class PaintingTests
         var instance = (FontInstance)CreateSource(ColorTables.CreateGraphs(s_box, ((int)Painted, paint)));
         var clock = new Clock(first, second);
         var painter = new Recorder();
-        Assert.AreEqual(isPainting, PaintingReader.TryRead(instance.Handle, Painted, 1, 0, painter, clock));
+        Assert.AreEqual(isPainting, PaintingReader.TryRead(instance.Handle, Painted, 1, 0, null, painter, clock));
         painter.CheckBalance();
         Assert.AreEqual(readCount, clock.ReadCount);
         GC.KeepAlive(instance);
@@ -527,7 +528,7 @@ public sealed class PaintingTests
         var graph = new Layers([.. Enumerable.Repeat(row, 100)]);
         var font = new Font(CreateFace(ColorTables.CreateGraphs(s_box, ((int)Painted, graph)), ColorTables.CreatePalettes(s_palette)), 16);
         var painter = new Recorder();
-        Assert.IsFalse(PaintingReader.TryRead(font.Instance.Handle, Painted, 1.0 / font.Instance.PartsPerEm, 0, painter, clock: null));
+        Assert.IsFalse(PaintingReader.TryRead(font.Instance.Handle, Painted, 1.0 / font.Instance.PartsPerEm, 0, null, painter, clock: null));
         GC.KeepAlive(font);
         painter.CheckBalance();
     }
@@ -611,6 +612,146 @@ public sealed class PaintingTests
             Assert.IsTrue(source.TryPaint(Painted, painter));
             return painter.Colors;
         }
+    }
+
+    [TestMethod]
+    public void OwnColors_TakeThePlaceOfThoseOfThePalette()
+    {
+        // A color outside of sRGB, one with an alpha, a place that the palette does not have, and the number that stands for the color of the text
+        var (wide, half) = (Color.FromDisplayP3(1, 0.2, 0), Color.FromLinear(0.123456, 0.5, 2, 0.5));
+        var options = new FontOptions { PaletteColors = [new(1, wide), new(2, half), new(4, Colors.Black), new(TextColor, Colors.Black)] };
+        var letter = new Shape(s_shapes[0], new Solid(1, 1));
+        var gradient = new Shape(s_shapes[1], new Linear(new(0, 0), new(800, 0), new(0, 100), GradientSpread.Pad, (0, 2, 1), (0.5, 0, 1), (1, TextColor, 1)));
+        var graphs = ColorTables.CreateGraphs(s_box, ((int)Painted, new Layers(letter, gradient, new Shape(s_shapes[2], new Solid(2, 0.5f)))));
+        var layers = ColorTables.CreateLayers((int)Painted, ((int)s_shapes[0], 1), ((int)s_shapes[1], 3), ((int)s_shapes[2], TextColor), ((int)s_shapes[2], 2));
+
+        CollectionAssert.AreEqual(
+            new[] { new GlyphColor(wide), new(half), new(s_palette[0]), GlyphColor.FromText(1), new(half.WithAlpha(0.5 * 128 / 255)) },
+            GetColors(CreateFace(graphs, ColorTables.CreatePalettes(s_palette)), options));
+        CollectionAssert.AreEqual(
+            new[] { new GlyphColor(wide), new(s_palette[3]), GlyphColor.FromText(1), new(half) }, GetColors(CreateFace(layers, ColorTables.CreatePalettes(s_palette)), options));
+
+        // The rest comes from the palette that somebody chose.
+        ColorRgba8[] dark = [new(1, 2, 3), new(4, 5, 6), new(7, 8, 9), new(10, 11, 12)];
+        var face = CreateFace(layers, ColorTables.CreatePalettes(s_palette, dark));
+        CollectionAssert.AreEqual(new[] { new GlyphColor(wide), new(dark[3]), GlyphColor.FromText(1), new(half) }, GetColors(face, options with { Palette = 1 }));
+        CollectionAssert.AreEqual(dark.Select(static color => (Color)color).ToArray(), face.Palettes[1].Colors.ToArray());
+        CollectionAssert.AreEqual(s_palette.Select(static color => (Color)color).ToArray(), face.Palettes[0].Colors.ToArray());
+
+        var font = new Font(face, 10, options);
+        Assert.AreSame(font.GlyphSource, new Font(face, 20, options with { Features = [new("tnum")] }).GlyphSource);
+        Assert.AreNotSame(font.GlyphSource, new Font(face, 10).GlyphSource);
+        Assert.AreEqual(options with { Palette = 1 }, font.WithPalette(1).Options);
+
+        static GlyphColor[] GetColors(FontFace face, FontOptions options)
+        {
+            var painter = new Recorder();
+            Assert.IsTrue(new Font(face, 10, options).GlyphSource.TryPaint(Painted, painter));
+            return [.. painter.Colors];
+        }
+    }
+
+    [TestMethod]
+    public void ManyPalettes_AreNotReadAtOnce()
+    {
+        // 65,535 palettes with 65,535 colors each, which all start at the same place: 64 GB of colors in a table of 400 KB
+        const int Count = 0xFFFF;
+        var table = new byte[12 + Count * 2 + Count * 4];
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(2), Count); // Colors of a palette
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(4), Count); // Palettes
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(6), Count); // Records of colors
+        BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(8), 12 + Count * 2);
+        var (count, colors, bytes) = NewThread.Run(NewThread.LargeStack, () =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var palettes = FontFace.Load(FontBuilder.WithTable(s_letters, "CPAL", table)).Palettes;
+            return (palettes.Length, palettes[^1].Colors.Length, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+        Assert.AreEqual((Count, Count), (count, colors));
+        Assert.IsLessThan(20_000_000, bytes);
+    }
+
+    [TestMethod]
+    [DataRow(TestFonts.EmojiLayers)]
+    [DataRow(TestFonts.EmojiBitmaps)]
+    public void ASlantedPainting_IsThePaintingWithAMatrix(string name)
+    {
+        var face = ShapingCase.GetFace(name);
+        var (upright, slanted) = (new Font(face, 10).GlyphSource, new Font(face, 10, new FontOptions { SyntheticSlant = 14 }).GlyphSource);
+        var slant = new Matrix3x2F64(1, 0, -Math.Tan(14 * Math.PI / 180), 1, 0, 0);
+        foreach (var text in (string[])["😀", "👨‍👩‍👧", "1️⃣"])
+        {
+            var glyph = GetGlyph(name, text);
+            Assert.AreEqual(GlyphKind.Painting, slanted.GetKind(glyph));
+            var (expected, actual) = (Draw(upright, glyph, slant), Draw(slanted, glyph, Matrix3x2F64.Identity));
+            var pixelCount = 0;
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Assert.IsLessThan(0.02f, (expected[i].ToPremultiplied() - actual[i].ToPremultiplied()).Length(), $"{text}, pixel {i}");
+                pixelCount += expected[i].A > 0 ? 1 : 0;
+            }
+            Assert.IsGreaterThan(400, pixelCount);
+
+            // What is above the baseline moves to the right, and what is below it to the left.
+            var (bounds, box) = (upright.GetBounds(glyph), slanted.GetBounds(glyph));
+            Assert.AreEqual(bounds.Top, box.Top, 1e-3);
+            Assert.AreEqual(bounds.Bottom, box.Bottom, 1e-3);
+            Assert.IsTrue(box.Width > bounds.Width + 0.1 && box.Width <= bounds.Width + bounds.Height * Math.Tan(14 * Math.PI / 180) + 1e-3, $"{bounds} and {box}");
+        }
+
+        static Color[] Draw(GlyphSource source, uint glyph, Matrix3x2F64 matrix)
+        {
+            var pixels = new Rect32(-8, -32, 40, 12);
+            var picture = new ReferenceGlyphPainter(pixels, matrix * Matrix3x2F64.CreateScale(24), s_text);
+            Assert.IsTrue(source.TryPaint(glyph, new BitmapReader(picture)));
+            return [.. Enumerable.Range(0, pixels.Width * pixels.Height).Select(i => picture[pixels.Left + i % pixels.Width, pixels.Top + i / pixels.Width])];
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Graphs))]
+    public void ASlantedGraph_IsTheGraphWithAMatrix(string name, Paint paint)
+    {
+        foreach (var box in new Rect32?[] { s_box, null })
+        {
+            var face = CreateFace(ColorTables.CreateGraphs(box, ((int)Painted, paint)), ColorTables.CreatePalettes(s_palette));
+            var (upright, slanted) = (new Font(face, 10).GlyphSource, new Font(face, 10, new FontOptions { SyntheticSlant = -20 }).GlyphSource);
+            Assert.AreEqual(upright.GetKind(Painted), slanted.GetKind(Painted));
+            if (upright.GetKind(Painted) != GlyphKind.Painting)
+            {
+                continue;
+            }
+
+            var slant = new Matrix3x2F64(1, 0, Math.Tan(20 * Math.PI / 180), 1, 0, 0);
+            var (expected, actual) = (Draw(upright, slant), Draw(slanted, Matrix3x2F64.Identity));
+            for (var y = -12; y < 4; y++)
+            {
+                for (var x = -4; x < 12; x++)
+                {
+                    Assert.IsLessThan(0.02f, (expected[x, y].ToPremultiplied() - actual[x, y].ToPremultiplied()).Length(), $"{name}, box {box}, pixel {x}, {y}");
+                }
+            }
+        }
+
+        static ReferenceGlyphPainter Draw(GlyphSource source, Matrix3x2F64 matrix)
+        {
+            var picture = new ReferenceGlyphPainter(new(-4, -12, 12, 4), matrix * Matrix3x2F64.CreateScale(12), s_text);
+            Assert.IsTrue(source.TryPaint(Painted, picture));
+            return picture;
+        }
+    }
+
+    [TestMethod]
+    public void ABoldFont_LeavesPaintingsAlone()
+    {
+        var face = ShapingCase.GetFace(TestFonts.EmojiLayers);
+        var (font, bold) = (new Font(face, 10), new Font(face, 10, new FontOptions { SyntheticBold = 0.1 }));
+        var glyph = GetGlyph(TestFonts.EmojiLayers, "😀");
+        Assert.AreEqual(font.GlyphSource.GetBounds(glyph), bold.GlyphSource.GetBounds(glyph));
+        var (painter, other) = (new Recorder(), new Recorder());
+        Assert.IsTrue(font.GlyphSource.TryPaint(glyph, painter) && bold.GlyphSource.TryPaint(glyph, other));
+        Assert.AreEqual(painter.Calls, other.Calls);
+        CollectionAssert.AreEqual(painter.Colors, other.Colors);
     }
 
     [TestMethod]
@@ -809,7 +950,7 @@ public sealed class PaintingTests
             {
                 continue;
             }
-            var source = new Font(face, 10).Instance;
+            var source = new Font(face, 10, round % 2 == 0 ? default : new FontOptions { SyntheticSlant = 20, SyntheticBold = 0.1, PaletteColors = [new(1, Colors.Red)] }).Instance;
             for (var glyph = 0u; glyph < face.GlyphCount; glyph++)
             {
                 paintings += CheckPainting(source, glyph) ? 1 : 0;

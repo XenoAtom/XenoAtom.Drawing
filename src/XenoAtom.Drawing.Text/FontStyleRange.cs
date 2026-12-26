@@ -76,6 +76,32 @@ public readonly struct FontStyleRange : IEquatable<FontStyleRange>
     /// <returns>The index of the best one, the first of several that are equal, or -1 if there is none at all.</returns>
     public static int FindBest(ReadOnlySpan<FontStyleRange> styles, FontStyle wanted) => StyleMatcher.Find(styles, static range => range, wanted);
 
+    /// <summary>Gets what browsers change in a font of these styles, if a text needs a bold or slanted one and there is none.</summary>
+    /// <remarks>
+    /// <para>
+    /// A text with the weight 600 or more gets thicker strokes, if the font has only weights below 600. A text that should lean gets slanted, if the font has
+    /// only upright letters: by the angle of the text, or by 14 degrees for italics. Nothing else is changed: no font gets lighter, wider or upright.
+    /// </para>
+    /// <code>
+    /// var style = new FontStyle(FontWeight.Bold, FontSlant.Italic);
+    /// face.StyleRange.GetSynthesis(style, out var bold, out var slant);
+    /// var font = new Font(face, 16, new FontOptions { Variations = face.GetVariations(style), SyntheticBold = bold, SyntheticSlant = slant });
+    /// </code>
+    /// <para>
+    /// Browsers make the strokes thicker by 1/24 of the size in small text and by 1/32 in large text. The value here is between them. An engine that wants
+    /// the same picture as one of them takes its own.
+    /// </para>
+    /// </remarks>
+    /// <param name="wanted">The style that the text should have.</param>
+    /// <param name="bold">The value for <see cref="FontOptions.SyntheticBold"/>, or 0.</param>
+    /// <param name="slant">The value for <see cref="FontOptions.SyntheticSlant"/>, or 0.</param>
+    public void GetSynthesis(FontStyle wanted, out double bold, out double slant)
+    {
+        bold = wanted.Weight >= FontWeight.SemiBold && To.Weight < FontWeight.SemiBold ? 1.0 / 26 : 0;
+        var canLean = HasItalic || From.ObliqueDegrees != 0 || To.ObliqueDegrees != 0;
+        slant = canLean ? 0 : wanted.Slant == FontSlant.Italic ? new FontStyle(FontWeight.Regular, FontSlant.Oblique).ObliqueDegrees : wanted.ObliqueDegrees;
+    }
+
     /// <inheritdoc />
     public bool Equals(FontStyleRange other) => From == other.From && To == other.To && HasItalic == other.HasItalic;
 

@@ -276,10 +276,16 @@ public sealed class PublicStructTests
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),
             font.Metrics,
-            new FontOptions { Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1 },
+            new FontOptions
+            {
+                Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1, PaletteColors = [new(1, color)], SyntheticBold = 0.1, SyntheticSlant = 14,
+                AscentOverride = 1, DescentOverride = 0, LineGapOverride = 2,
+            },
+            new FontPaletteColor(1, color),
             FontStyle.CreateOblique(FontWeight.Bold, -10, 75),
             new FontStyleRange(FontStyle.CreateOblique(FontWeight.Bold, -10, 75), new FontStyle(FontWeight.Black, FontSlant.Italic)),
             new FontVariation("wght", 700),
+            font.VerticalMetrics,
             new OpenTypeTag("wght"),
             new InlineBox(1, rect),
             breakOptions,

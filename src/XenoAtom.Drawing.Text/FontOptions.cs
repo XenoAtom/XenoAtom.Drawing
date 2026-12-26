@@ -9,7 +9,10 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Text;
 
-/// <summary>What a <see cref="Font"/> chooses from its face: places on the axes, features and a palette. <c>default</c> takes the face as it is.</summary>
+/// <summary>
+/// What a <see cref="Font"/> chooses from its face, such as places on the axes, features and a palette, and what it changes. <c>default</c> takes the face
+/// as it is.
+/// </summary>
 /// <remarks>Two values with the same meaning are equal: the order of the axes and of the features does not count.</remarks>
 /// <example>
 /// <code>
@@ -21,6 +24,10 @@ public readonly struct FontOptions : IEquatable<FontOptions>
 {
     private readonly FontVariation[]? _variations;
     private readonly FontFeature[]? _features;
+    private readonly FontPaletteColor[]? _paletteColors;
+
+    // What few fonts have, or null if none of it is set. So the options of the others stay small.
+    private readonly Changes? _changes;
 
     /// <summary>Gets the places on the axes of a variable face, in the order of their tags. If an axis is given twice, the last place counts.</summary>
     /// <remarks>
@@ -30,7 +37,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     public ReadOnlySpan<FontVariation> Variations
     {
         get => _variations;
-        init => _variations = Normalize(value, static variation => variation.Tag);
+        init => _variations = Normalize(value, static variation => variation.Tag.Value);
     }
 
     /// <summary>
@@ -39,7 +46,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     public ReadOnlySpan<FontFeature> Features
     {
         get => _features;
-        init => _features = Normalize(value, static feature => feature.Tag);
+        init => _features = Normalize(value, static feature => feature.Tag.Value);
     }
 
     /// <summary>
@@ -47,12 +54,116 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     /// </summary>
     public int Palette { get; init; }
 
+    /// <summary>
+    /// Gets the colors that take the place of those of the <see cref="Palette"/>, in the order of their places. If a place is given twice, the last color
+    /// counts, and a place that the palette does not have is ignored. The options keep a copy.
+    /// </summary>
+    /// <remarks>Fonts with other colors have other <see cref="Font.GlyphSource"/>s, so a renderer makes the images of their glyphs again.</remarks>
+    public ReadOnlySpan<FontPaletteColor> PaletteColors
+    {
+        get => _paletteColors;
+        init => _paletteColors = Normalize(value, static color => (uint)color.Index);
+    }
+
+    /// <summary>
+    /// Gets how much thicker the strokes become, as a part of the size: for a bold text whose family has no bold font. <see cref="FontStyleRange.GetSynthesis"/>
+    /// says when a browser does this, and with which value.
+    /// </summary>
+    /// <remarks>
+    /// The advances stay the same, as in CSS, so the letters come closer to each other. Letters grow up from the baseline and to both sides. Glyphs with colors
+    /// of their own stay as they are. A bold font is always better.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not between 0 and 1.</exception>
+    public double SyntheticBold
+    {
+        get => _changes?.Bold ?? 0;
+        init
+        {
+            ThrowIfNotBetween(value, 0, 1);
+            _changes = Changes.Create((_changes ?? Changes.None) with { Bold = Math.Abs(value) }); // Not -0.0
+        }
+    }
+
+    /// <summary>
+    /// Gets the angle by which the letters are slanted, in degrees, to the right if it is above 0: for a text in italics whose family has only upright fonts.
+    /// <see cref="FontStyleRange.GetSynthesis"/> says when a browser does this, and with which angle.
+    /// </summary>
+    /// <remarks>
+    /// The advances stay the same. An angle beyond 80 degrees counts as 80. For an upright text in a vertical line, do not set this: CSS slants it up and down,
+    /// which a matrix for the whole line does.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not between -90 and 90.</exception>
+    public double SyntheticSlant
+    {
+        get => _changes?.Slant ?? 0;
+        init
+        {
+            ThrowIfNotBetween(value, -90, 90);
+            _changes = Changes.Create((_changes ?? Changes.None) with { Slant = value });
+        }
+    }
+
+    /// <summary>
+    /// Gets what <see cref="FontMetrics.Ascent"/> is instead of the number of the font, as a part of the size, or <see langword="null"/>. A page uses this for a
+    /// font that stands in for another one, so that the lines stay where they are when the other one is there.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
+    public double? AscentOverride
+    {
+        get => _changes?.Ascent;
+        init => _changes = Changes.Create((_changes ?? Changes.None) with { Ascent = CheckMetric(value) });
+    }
+
+    /// <summary>Gets what <see cref="FontMetrics.Descent"/> is instead of the number of the font, as a part of the size, or <see langword="null"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
+    public double? DescentOverride
+    {
+        get => _changes?.Descent;
+        init => _changes = Changes.Create((_changes ?? Changes.None) with { Descent = CheckMetric(value) });
+    }
+
+    /// <summary>Gets what <see cref="FontMetrics.LineGap"/> is instead of the number of the font, as a part of the size, or <see langword="null"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
+    public double? LineGapOverride
+    {
+        get => _changes?.LineGap;
+        init => _changes = Changes.Create((_changes ?? Changes.None) with { LineGap = CheckMetric(value) });
+    }
+
     /// <summary>Gets <see cref="Features"/>. Nobody changes the array.</summary>
     internal FontFeature[] FeatureArray => _features ?? [];
 
+    /// <summary>Gets <see cref="PaletteColors"/>. Nobody changes the array.</summary>
+    internal FontPaletteColor[] PaletteColorArray => _paletteColors ?? [];
+
+    /// <summary>Gets the options for another face that helps out. What belongs to the first face is left out: its axes, its palette and its metrics.</summary>
+    /// <param name="face">The other face.</param>
+    /// <param name="style">The style that the text should have.</param>
+    internal FontOptions ForOtherFace(FontFace face, FontStyle style)
+    {
+        var options = new FontOptions { Variations = face.GetVariations(style), Features = Features };
+        if (SyntheticBold != 0 || SyntheticSlant != 0)
+        {
+            // Only what the other face does not have by itself.
+            face.StyleRange.GetSynthesis(style, out var bold, out var slant);
+            options = options with { SyntheticBold = bold != 0 ? SyntheticBold : 0, SyntheticSlant = slant != 0 ? SyntheticSlant : 0 };
+        }
+        return options;
+    }
+
+    /// <summary>Tests whether some metrics may not be those of the font.</summary>
+    internal bool HasMetrics => _changes is not null;
+
+    /// <summary>Changes the metrics of a font for a size of 1.</summary>
+    internal FontMetrics Change(in FontMetrics metrics) => !HasMetrics ? metrics : metrics with
+    {
+        Ascent = AscentOverride ?? metrics.Ascent, Descent = DescentOverride ?? metrics.Descent, LineGap = LineGapOverride ?? metrics.LineGap,
+    };
+
     /// <inheritdoc />
     public bool Equals(FontOptions other)
-        => Palette == other.Palette && Variations.SequenceEqual(other.Variations) && Features.SequenceEqual(other.Features);
+        => Palette == other.Palette && Equals(_changes, other._changes) && Variations.SequenceEqual(other.Variations) && Features.SequenceEqual(other.Features)
+            && PaletteColors.SequenceEqual(other.PaletteColors);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is FontOptions other && Equals(other);
@@ -70,6 +181,11 @@ public readonly struct FontOptions : IEquatable<FontOptions>
         {
             hash.Add(feature);
         }
+        foreach (var color in PaletteColors)
+        {
+            hash.Add(color);
+        }
+        hash.Add(_changes);
         return hash.ToHashCode();
     }
 
@@ -79,7 +195,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     /// <summary>Compares two values.</summary>
     public static bool operator !=(in FontOptions left, in FontOptions right) => !left.Equals(right);
 
-    /// <summary>Returns a text such as <c>wght=650, tnum=1, palette 2</c>. It is empty for <c>default</c>.</summary>
+    /// <summary>Returns a text such as <c>wght=650, tnum=1, palette 2, bold 0.04</c>. It is empty for <c>default</c>.</summary>
     public override string ToString()
     {
         var parts = new UnsafeList<string>();
@@ -93,13 +209,51 @@ public readonly struct FontOptions : IEquatable<FontOptions>
         }
         if (Palette != 0)
         {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"palette {Palette}"));
+            Add("palette", Palette);
+        }
+        foreach (var color in PaletteColors)
+        {
+            parts.Add($"color {color}");
+        }
+        if (_changes is { } changes)
+        {
+            Add("bold", changes.Bold == 0 ? null : changes.Bold);
+            Add("slant", changes.Slant == 0 ? null : changes.Slant);
+            Add("ascent", changes.Ascent);
+            Add("descent", changes.Descent);
+            Add("line gap", changes.LineGap);
         }
         return string.Join(", ", parts.AsSpan());
+
+        void Add(string name, double? value)
+        {
+            if (value is { } number)
+            {
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{name} {number}"));
+            }
+        }
     }
 
-    /// <summary>Sorts by the tag and keeps the last value of each one, so that two lists that mean the same are equal.</summary>
-    private static T[]? Normalize<T>(ReadOnlySpan<T> values, Func<T, OpenTypeTag> getTag)
+    private static void ThrowIfNotBetween(double value, double minimum, double maximum)
+    {
+        if (!(value >= minimum && value <= maximum))
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), value, string.Create(CultureInfo.InvariantCulture, $"The value must be between {minimum} and {maximum}."));
+        }
+    }
+
+    private static double? CheckMetric(double? value)
+    {
+        if (value is { } number)
+        {
+            ThrowIfNotBetween(number, 0, double.MaxValue);
+            return Math.Abs(number); // Not -0.0
+        }
+        return null;
+    }
+
+    /// <summary>Sorts by the tag or the place and keeps the last value of each one, so that two lists that mean the same are equal.</summary>
+    private static T[]? Normalize<T>(ReadOnlySpan<T> values, Func<T, uint> getKey)
     {
         if (values.IsEmpty)
         {
@@ -109,14 +263,14 @@ public readonly struct FontOptions : IEquatable<FontOptions>
         var sorted = new UnsafeList<T>(values.Length);
         foreach (var value in values)
         {
-            var tag = getTag(value).Value;
+            var key = getKey(value);
             var place = sorted.Count;
-            while (place > 0 && getTag(sorted[place - 1]).Value > tag)
+            while (place > 0 && getKey(sorted[place - 1]) > key)
             {
                 place--;
             }
 
-            if (place > 0 && getTag(sorted[place - 1]).Value == tag)
+            if (place > 0 && getKey(sorted[place - 1]) == key)
             {
                 sorted[place - 1] = value;
             }
@@ -126,5 +280,14 @@ public readonly struct FontOptions : IEquatable<FontOptions>
             }
         }
         return sorted.ToArray();
+    }
+
+    /// <summary>What changes a font, and is not a choice from its face.</summary>
+    private sealed record Changes(double Bold, double Slant, double? Ascent, double? Descent, double? LineGap)
+    {
+        public static readonly Changes None = new(0, 0, null, null, null);
+
+        /// <summary>Gets <see langword="null"/> for no changes, so that options that mean the same are equal.</summary>
+        public static Changes? Create(Changes changes) => changes == None ? null : changes;
     }
 }

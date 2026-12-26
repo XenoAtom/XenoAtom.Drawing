@@ -51,7 +51,7 @@ public sealed class Font : IEquatable<Font>
         Face = face;
         Size = Math.Abs(size); // Not -0.0
         _options = options;
-        Instance = face.GetInstance(options.Variations, size, options.Palette);
+        Instance = face.GetInstance(options, size);
     }
 
     /// <summary>Gets the face.</summary>
@@ -63,12 +63,28 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Gets what the font chooses from its face.</summary>
     public FontOptions Options => _options;
 
-    /// <summary>Gets the measures for a line of text, in the unit of <see cref="Size"/>.</summary>
-    public FontMetrics Metrics => Instance.UnitMetrics.Scale(Size);
+    /// <summary>Gets the measures for a line of text, in the unit of <see cref="Size"/>. The <see cref="Options"/> can change some of them.</summary>
+    public FontMetrics Metrics => _options.Change(Instance.UnitMetrics).Scale(Size);
+
+    /// <summary>Gets those of the <see cref="Metrics"/> that a layout needs for each piece of a line. It would scale the others for nothing.</summary>
+    internal (double Ascent, double Descent, double LineGap) LineMetrics
+    {
+        get
+        {
+            ref readonly var metrics = ref Instance.UnitMetrics;
+            return _options.HasMetrics
+                ? ((_options.AscentOverride ?? metrics.Ascent) * Size, (_options.DescentOverride ?? metrics.Descent) * Size, (_options.LineGapOverride ?? metrics.LineGap) * Size)
+                : (metrics.Ascent * Size, metrics.Descent * Size, metrics.LineGap * Size);
+        }
+    }
+
+    /// <summary>Gets the measures for a line of text that goes down, in the unit of <see cref="Size"/>.</summary>
+    public FontVerticalMetrics VerticalMetrics => Instance.VerticalMetrics.Scale(Size);
 
     /// <summary>
     /// Gets the weight, the slant and the width that the glyphs have. In a variable font they come from the places on the axes, so they can be others
-    /// than those of the <see cref="Face"/>.
+    /// than those of the <see cref="Face"/>. A font with <see cref="FontOptions.SyntheticBold"/> is bold, and one with
+    /// <see cref="FontOptions.SyntheticSlant"/> is oblique.
     /// </summary>
     public FontStyle Style => Instance.Style;
 
@@ -83,6 +99,24 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Gets the features. Nobody changes the array.</summary>
     internal FontFeature[] FeatureArray => _options.FeatureArray;
+
+    /// <summary>
+    /// Gets where a baseline is, to line up texts of different fonts or scripts. If the font does not say it, the place is found as in CSS, such as from the
+    /// glyph of the minus.
+    /// </summary>
+    /// <param name="baseline">The baseline.</param>
+    /// <param name="script">The script of the text, because a font can have another place for each one. <see cref="UnicodeScript.Common"/> asks for the usual one.</param>
+    /// <returns>
+    /// How far the line is above the one on which Latin letters stand, in the unit of <see cref="Size"/>. It is negative for a line below. For a text in one
+    /// line with others, move it down by the number here minus the one of the others.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="baseline"/> is not a valid value.</exception>
+    /// <remarks>The font is asked in each call. Keep the number if you need it often.</remarks>
+    public double GetBaseline(FontBaseline baseline, UnicodeScript script)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)baseline, (uint)FontBaseline.IdeographicInkTop, nameof(baseline));
+        return Instance.GetBaseline(baseline, script) * Size;
+    }
 
     /// <summary>Returns this font with another size.</summary>
     /// <param name="size">The size, usually in logical pixels.</param>
