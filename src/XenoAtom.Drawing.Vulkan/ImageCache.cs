@@ -139,6 +139,9 @@ internal struct CachedImage
 
     /// <summary>The last frame that drew it.</summary>
     public long LastFrame;
+
+    /// <summary>Gets what a paint needs to know of it.</summary>
+    public readonly ImagePlace GetPlace() => new(Place, Size, Levels, HasExtendedRange);
 }
 
 /// <summary>

@@ -195,6 +195,9 @@ public static class RectCallers
     public static void RectF64Deflate(ref RectF64 rect, ref InsetsF64 insets) => rect = rect.Deflate(insets);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void RectF64DeflateAll(ref RectF64 rect, double amount) => rect = rect.Deflate(amount);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void InsetsF64Add(ref InsetsF64 left, ref InsetsF64 right) => left = left + right * 2;
 
     [MethodImpl(MethodImplOptions.NoInlining)]

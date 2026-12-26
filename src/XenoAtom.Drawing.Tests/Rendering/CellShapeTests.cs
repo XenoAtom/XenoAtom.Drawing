@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
@@ -90,11 +91,89 @@ public sealed class CellShapeTests
         }
     }
 
+    [TestMethod]
+    public void SinglePixels_AreTheOnesOfTheCell()
+    {
+        // The code for one pixel follows the shader line by line, and knows its samples too.
+        var random = new RandomNumbers(3);
+        var coverage = new float[CellSize * CellSize];
+        int shapeCount = GetCount(2000), partCount = 0;
+        for (var i = 0; i < shapeCount; i++)
+        {
+            var formula = CreateShape(random, i);
+            var shape = new CellShape(formula.Shape);
+            var (left, top) = GetCell(random, CellShape.GetPixels(formula));
+            shape.Compute(left, top, TileBox.All, coverage);
+            for (var j = 0; j < 50; j++)
+            {
+                int column = random.NextInt(CellSize), row = random.NextInt(CellSize);
+                var pixel = new PixelBox(column, row, 1, 1);
+                var expected = coverage[column * CellSize + row];
+                Assert.AreEqual(expected, shape.GetCoverage(left, top, pixel), 0.001f, $"Shape {i}, cell {left}, {top}, pixel {column}, {row}");
+
+                // The samples are compared with the shape itself, and not with its coverage, which is only near enough where a corner is smaller than a pixel.
+                var mask = shape.GetMask(left, top, pixel);
+                for (var sample = 0; sample < TileCoverage.SampleCount; sample++)
+                {
+                    if (IsInside(formula.Shape, new(left + column + 0.5, top + row + 0.5), new(left + column + PixelBox.SampleColumns[sample], top + row + (sample + 0.5) / 16)) is { } isInside)
+                    {
+                        Assert.AreEqual(isInside, (mask >> sample & 1) != 0, $"Shape {i}, cell {left}, {top}, pixel {column}, {row}, sample {sample}");
+                    }
+                }
+                partCount += mask is > 0 and < PixelCoverage.AllSamples ? 1 : 0;
+            }
+        }
+        Assert.IsGreaterThan(shapeCount / 2, partCount);
+    }
+
     // A cell that the shape can touch.
     private static (int Left, int Top) GetCell(RandomNumbers random, Rect32 pixels)
     {
         int columns = pixels.Width / CellSize + 2, rows = pixels.Height / CellSize + 2;
         return (((pixels.Left >> 4) + random.NextInt(columns)) * CellSize, ((pixels.Top >> 4) + random.NextInt(rows)) * CellSize);
+    }
+
+    // Whether a point of a pixel is in a shape, or null if it is too near to an edge to say. The middle of the pixel decides which corner counts.
+    private static bool? IsInside(GpuShape shape, PointF64 middle, PointF64 point)
+    {
+        var (x, y, errorX, errorY) = ToShape(shape, point);
+        var (middleX, middleY, _, _) = ToShape(shape, middle);
+        bool isRight = middleX >= shape.Split.X, isBottom = middleY >= shape.Split.Y;
+        if (x >= shape.Split.X != isRight || y >= shape.Split.Y != isBottom)
+        {
+            return null;
+        }
+        var corner = (isRight, isBottom) switch { (false, false) => 0, (true, false) => 1, (true, true) => 2, _ => 3 };
+        double radiusX = shape.RadiusX[corner], radiusY = shape.RadiusY[corner];
+        (x, y) = (isRight ? x : -x, isBottom ? y : -y);
+        double innerX = shape.HalfSize.X - (double)shape.Inset.X, innerY = shape.HalfSize.Y - (double)shape.Inset.Y;
+        var hasInner = shape.HalfSize.X - shape.Inset.X > 0 && shape.HalfSize.Y - shape.Inset.Y > 0;
+        var (isCertain, isPossible) = (Contains(1) && !ContainsInner(-1), Contains(-1) && !ContainsInner(1));
+        return isCertain == isPossible ? isCertain : null;
+
+        bool Contains(int error) => IsInRoundedRect(x + error * errorX, y + error * errorY, shape.HalfSize.X, shape.HalfSize.Y, radiusX, radiusY);
+
+        bool ContainsInner(int error) => hasInner
+            && IsInRoundedRect(x + error * errorX, y + error * errorY, innerX, innerY, Math.Max(radiusX - shape.Inset.X, 0), Math.Max(radiusY - shape.Inset.Y, 0));
+
+        static bool IsInRoundedRect(double x, double y, double width, double height, double radiusX, double radiusY)
+        {
+            if (x > width || y > height)
+            {
+                return false;
+            }
+            double cornerX = x - (width - radiusX), cornerY = y - (height - radiusY);
+            return cornerX <= 0 || cornerY <= 0 || cornerX * cornerX / (radiusX * radiusX) + cornerY * cornerY / (radiusY * radiusY) <= 1;
+        }
+
+        // The position from the middle of the shape, and how far a float can be away from it.
+        static (double X, double Y, double ErrorX, double ErrorY) ToShape(in GpuShape shape, PointF64 point)
+        {
+            double column = point.X - shape.X, row = point.Y - shape.Y;
+            double x1 = shape.Matrix.X * column, x2 = shape.Matrix.Z * row, y1 = shape.Matrix.Y * column, y2 = shape.Matrix.W * row;
+            return (x1 + x2 + shape.Offset.X, y1 + y2 + shape.Offset.Y,
+                1e-6 * (Math.Abs(x1) + Math.Abs(x2) + Math.Abs(shape.Offset.X) + shape.HalfSize.X), 1e-6 * (Math.Abs(y1) + Math.Abs(y2) + Math.Abs(shape.Offset.Y) + shape.HalfSize.Y));
+        }
     }
 
     private static ShapeFormula CreateShape(RandomNumbers random, int index)

@@ -143,7 +143,12 @@ internal sealed partial class FrameBuilder
     // Draws a step from the one before it.
     private void AddStep(in FilterStep step, in FilterStep before, int group)
     {
-        var (first, count) = step.Kind == FilterStepKind.Copy ? default : Paints.AddTaps(step.Kind, step.Variance);
+        var (first, count) = step.Kind switch
+        {
+            FilterStepKind.Copy => default,
+            FilterStepKind.Halve => Paints.AddTapsToHalve(),
+            _ => Paints.AddTaps(step.Variance),
+        };
         var filter = CreateFilter(before, before.HalvingsX - step.HalvingsX, before.HalvingsY - step.HalvingsY, step.Way);
         filter.Step = step.Kind switch
         {

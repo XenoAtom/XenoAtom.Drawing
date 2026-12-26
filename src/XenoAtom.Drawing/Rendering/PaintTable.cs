@@ -6,7 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>The paints of a frame that are not one color, as the shaders read them. It knows no object of the GPU.</summary>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>

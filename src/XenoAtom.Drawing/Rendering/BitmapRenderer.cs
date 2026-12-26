@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -14,11 +15,13 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// A picture is drawn over what is in the target. Pixels that it does not touch are neither read nor written, and what an opaque shape hides is
-/// not read. So if the first thing in a picture fills all of it, do not clear the target before.
+/// not read. With a <see cref="RenderOptions.Background"/>, all pixels are written and none is read. So do not clear the target before if there is a
+/// background, or if the first thing in a picture fills all of it.
 /// </para>
 /// <para>
-/// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. Only where the contours of a path overlap, single pixels can differ
-/// by up to three of the 16 samples that decide there. The colors are computed with floats, and are rounded once, at the end.
+/// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. Only where the contours of a path overlap, or where the edge of a shape
+/// meets the one of a clip, single pixels can differ by up to three of the 16 samples that decide there. The colors are computed with floats, and are
+/// rounded once, at the end.
 /// </para>
 /// <para>
 /// A picture that is too large for the memory of a frame, about 1 GB, is drawn in parts, one after the other. This takes longer, but every
@@ -27,12 +30,15 @@ namespace XenoAtom.Drawing;
 /// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
 /// </para>
 /// <para>
+/// What is in more than 64 clips is not drawn. Straight rectangles do not count, and neither do rounded ones that hide nothing.
+/// </para>
+/// <para>
 /// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills and strokes with one color, and pictures of them. With a clip, a gradient, an image, text, a
-/// layer, a shadow or a <see cref="RenderOptions.Background"/>, it throws a <see cref="NotImplementedException"/>.
+/// This renderer is not finished. So far it draws fills and strokes with colors and gradients, and pictures of them, with and without clips. With an
+/// image, text, a layer, a backdrop or a shadow, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -53,7 +59,7 @@ public sealed class BitmapRenderer
     internal BitmapRenderer(CellLimits limits)
     {
         _limits = limits;
-        _frame = new(new TileBatch(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), limits);
+        _frame = new(limits);
         _painter = new(limits.Entries);
     }
 
@@ -67,8 +73,8 @@ public sealed class BitmapRenderer
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
     /// <remarks>
-    /// The change of the bitmap is the rectangle around what is drawn. Nobody sees a half of the picture. If it draws nothing, the bitmap does not
-    /// change.
+    /// The change of the bitmap is the rectangle around what is drawn, or everything with a <see cref="RenderOptions.Background"/>. Nobody sees a half
+    /// of the picture. If it draws nothing and has no background, the bitmap does not change.
     /// </remarks>
     /// <param name="picture">What to draw.</param>
     /// <param name="target">Where to draw.</param>
@@ -121,7 +127,6 @@ public sealed class BitmapRenderer
     private void Render(in PictureContent content, WritableBitmap target, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(target);
-        CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
         try
         {
@@ -129,9 +134,10 @@ public sealed class BitmapRenderer
             var all = new Rect32(Point32.Zero, target.Size);
             if (CellFrame.CanSee(all) && TryBuild(content, all, all, target.Format, options))
             {
-                if (!_frame.Bounds.IsEmpty)
+                var changes = options.Background is null ? _frame.Bounds : all;
+                if (!changes.IsEmpty)
                 {
-                    using var writer = target.Write(_frame.Bounds);
+                    using var writer = target.Write(changes);
                     DrawRows(writer.Target, options);
                 }
                 return;
@@ -159,7 +165,6 @@ public sealed class BitmapRenderer
         {
             throw new ArgumentException("The target has no pixels.", nameof(target));
         }
-        CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
         try
         {
@@ -168,15 +173,6 @@ public sealed class BitmapRenderer
         finally
         {
             _frame.Clear();
-        }
-    }
-
-    // Says what is missing before any pixel changes.
-    private static void CheckOptions(in RenderOptions options)
-    {
-        if (options.Background is not null)
-        {
-            throw new NotImplementedException("This renderer has no background yet. Fill the target before.");
         }
     }
 
@@ -232,12 +228,14 @@ public sealed class BitmapRenderer
     private bool TryBuild(in PictureContent content, Rect32 view, Rect32 visible, BitmapFormat format, in RenderOptions options)
     {
         var isLimited = _divisionsLeft == 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, isLimited);
+        var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
+        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, isLimited);
     }
 
     private void DrawRows(BitmapSpan target, in RenderOptions options)
     {
-        var cells = new CellTarget(target, IsEncoded(options));
+        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: !target.Format.IsLinear) : null;
+        var cells = new CellTarget(target, IsEncoded(options), background);
         for (var row = 0; row < _frame.RowCount; row++)
         {
             _painter.DrawRow(_frame, row, cells);

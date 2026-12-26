@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;

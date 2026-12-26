@@ -107,7 +107,7 @@ public sealed class ImageCacheTests
         cache.BeginFrame();
         var bitmap = CreateBitmap(new(width, height));
         var size = cache[cache.GetImage(bitmap, false, false)].Size;
-        var packed = GpuImageJob.Pack(size.Width, size.Height);
+        var packed = GpuImage.Pack(size.Width, size.Height);
         Assert.AreEqual(size, new Size32((int)(packed & 0xFFFF), (int)(packed >> 16)));
     }
 

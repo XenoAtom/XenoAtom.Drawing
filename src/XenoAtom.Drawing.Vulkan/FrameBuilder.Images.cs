@@ -12,9 +12,6 @@ namespace XenoAtom.Drawing.Vulkan;
 // The images of a frame. Each one is among the paints, and has a place in the array of textures.
 internal sealed partial class FrameBuilder
 {
-    // A matrix that cannot be inverted belongs to a shape without an inside. Whatever is in it, it gets one color.
-    private static readonly Matrix3x2F64 s_noMatrix = new(double.NaN, 0, 0, double.NaN, 0, 0);
-
     private readonly GraphicsDevice? _device = device;
 
     /// <summary>The images of the draws. The renderer completes them when the textures are there.</summary>
@@ -67,56 +64,25 @@ internal sealed partial class FrameBuilder
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
         ref readonly var image = ref GetImage(pattern.Image);
-        var matrix = (pattern.Transform * transform).TryInvert(out var toImage) ? toImage : s_noMatrix;
-        return Add(image, [AsPaint(GpuImage.Create(image, pattern.Image, new(PointF64.Zero, pattern.Image.Size), matrix, pattern.Filter, pattern.TileX, pattern.TileY, Paints.Target))], 0);
+        return Add(image, [ImagePaints.Create(pattern, transform, image.GetPlace(), Paints.Target)]);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        var source = content.GetImage(command);
-        ref readonly var image = ref GetImage(source);
-        var filter = command.Filter;
-        var matrix = transform.TryInvert(out var toShape) ? toShape : s_noMatrix;
+        ref readonly var image = ref GetImage(content.GetImage(command));
         if (command.Kind == PictureCommandKind.Image)
         {
-            var (pixels, destination) = content.GetImageRects(command.Shape);
-            return Add(image, [Create(image, pixels, destination)], 0);
+            return Add(image, [ImagePaints.Create(content, command, transform, image.GetPlace(), Paints.Target)]);
         }
-
-        // The first paint says where the parts are, and the shader takes the one of the pixel. So they have no edges that could be seen.
-        var parts = content.GetImageParts(command.Shape);
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        var first = paints[1..];
-        for (var i = 0; i < 9; i++)
-        {
-            var (pixels, destination) = parts.GetPart(i % 3, i / 3);
-            first[i] = pixels.IsEmpty ? default : Create(image, pixels, destination);
-        }
-        var (outside, middle) = (content.GetRect(command.Shape), parts.Middle);
-        var (left, right) = GetEdges(middle.Left - outside.Left, middle.Right - outside.Left, !parts.GetPart(0, 1).Source.IsEmpty, !parts.GetPart(2, 1).Source.IsEmpty);
-        var (top, bottom) = GetEdges(middle.Top - outside.Top, middle.Bottom - outside.Top, !parts.GetPart(1, 0).Source.IsEmpty, !parts.GetPart(1, 2).Source.IsEmpty);
-        paints[0] = GpuImage.CreateParts(matrix * Matrix3x2F64.CreateTranslation(-outside.Left, -outside.Top), Paints.Paints.Count + 1, new(left, top, right, bottom));
-        return Add(image, paints, 1);
-
-        // The middle of a pixel at the border can be outside of the destination. It must not get a part that is not there.
-        static (double First, double Second) GetEdges(double first, double second, bool hasFirst, bool hasLast)
-        {
-            var hasMiddle = first < second;
-            return (!hasFirst ? double.NegativeInfinity : hasMiddle || hasLast ? first : double.PositiveInfinity,
-                !hasLast ? double.PositiveInfinity : hasMiddle || hasFirst ? second : double.NegativeInfinity);
-        }
-
-        GpuPaint Create(in CachedImage image, RectF64 pixels, RectF64 destination)
-        {
-            var (x, y) = (pixels.Width / destination.Width, pixels.Height / destination.Height);
-            var toImage = matrix * new Matrix3x2F64(x, 0, 0, y, pixels.Left - destination.Left * x, pixels.Top - destination.Top * y);
-            return AsPaint(GpuImage.Create(image, source, pixels, toImage, filter, ImageTile.Clamp, ImageTile.Clamp, Paints.Target));
-        }
+        ImagePaints.CreateParts(content, command, transform, image.GetPlace(), Paints.Target, Paints.Paints.Count, paints);
+        return Add(image, paints);
     }
 
     // Adds an image to the draw that comes next.
-    private int Add(in CachedImage image, ReadOnlySpan<GpuPaint> paints, int firstImage)
+    private int Add(in CachedImage image, ReadOnlySpan<GpuPaint> paints)
     {
+        var firstImage = paints.Length == PaintTable.PaintsOfParts ? 1 : 0; // The one before the parts has no texture
         var index = Paints.Paints.Count;
         foreach (ref readonly var paint in paints)
         {
@@ -128,8 +94,8 @@ internal sealed partial class FrameBuilder
 
     private ref CachedImage GetImage(ImageSource source) => ref _images[GetDrawable(source) switch
     {
-        Bitmap bitmap => _images.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: false),
-        WritableBitmap bitmap => _images.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: true),
+        Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
+        WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     }];
@@ -145,8 +111,6 @@ internal sealed partial class FrameBuilder
         }
         return source;
     }
-
-    private static GpuPaint AsPaint(in GpuImage image) => Unsafe.BitCast<GpuImage, GpuPaint>(image);
 
     private static ref GpuImage AsImage(ref GpuPaint paint) => ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
 }

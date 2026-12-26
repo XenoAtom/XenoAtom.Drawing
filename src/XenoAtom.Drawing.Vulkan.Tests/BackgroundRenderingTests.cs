@@ -99,6 +99,23 @@ public sealed class BackgroundRenderingTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void WithoutAGpu_ItIsTheSame(BlendSpace blendSpace)
+    {
+        using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+        foreach (var alpha in (float[])[0, 0.5f, 1])
+        {
+            var options = new RenderOptions { BlendSpace = blendSpace, Background = Color.FromSrgb(40, 90, 200).WithAlpha(alpha) };
+            AreNear(gpu.Draw(_ => { }, options), cpu.Draw(_ => { }, options), $"Nothing, alpha {alpha}");
+            AreNear(gpu.Draw(Draw, options), cpu.Draw(Draw, options), $"Shapes, alpha {alpha}");
+        }
+
+        static void Draw(PictureRecorder recorder) => AddShapes(recorder, hasLayer: false);
+    }
+
+    [TestMethod]
     public void BlendModes_DoNotSeeIt()
     {
         // Over nothing, each of these modes gives the color itself. Over the white background, the difference would be black.
@@ -164,11 +181,15 @@ public sealed class BackgroundRenderingTests
         }
     }
 
-    private static void AddShapes(PictureRecorder recorder)
+    private static void AddShapes(PictureRecorder recorder, bool hasLayer = true)
     {
         recorder.FillRect(new(10, 10, 30.5, 30), Color.FromSrgb(250, 200, 20));
         recorder.FillEllipse(new(25, 5, 70, 50), Color.FromSrgb(10, 20, 30).WithAlpha(0.6f));
         recorder.Fill(new PathBuilder().AddPolygon(new(40, 60), new(90, 12), new(80, 55)).Build(), Color.FromSrgb(250, 250, 250));
+        if (!hasLayer)
+        {
+            return;
+        }
         using (recorder.Layer(0.5f))
         {
             recorder.FillRect(new(60, 5, 80, 25), Colors.Red);

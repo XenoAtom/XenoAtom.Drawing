@@ -4,7 +4,7 @@
 
 ```csharp
 var card = RectF64.FromSize(left: 20, top: 10, width: 300, height: 200);
-var content = card.Deflate(new InsetsF64(16));
+var content = card.Deflate(16);
 var shape = new RoundedRectF64(card, radius: 12);
 
 var zoom = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(100, 0); // first the scale, then the move
@@ -23,7 +23,7 @@ ColorRgba8 stored = (ColorRgba8)hover;
 | `SizeF64`, `SizeF32`, `Size32` | A width and a height, and also the way from one point to another |
 | `RectF64`, `RectF32`, `Rect32` | A rectangle, stored as its four edges |
 | `RoundedRectF64` | A rectangle with four elliptic corners, as CSS has them |
-| `InsetsF64` | A distance for each side of a rectangle: a margin or a padding |
+| `InsetsF64` | A distance for each side of a rectangle: a margin or a padding. `Inflate` and `Deflate` take it, or one number for all sides |
 | `Matrix3x2F64`, `Matrix3x2F32` | Scale, rotation, skew and translation |
 | `Color` | Linear light with an alpha, in four `float`. The type to compute with |
 | `ColorRgba8` | sRGB with 8 bits. The type to store: `#rrggbbaa`, or a pixel of an image |

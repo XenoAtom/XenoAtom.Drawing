@@ -5,7 +5,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>What makes the colors of a paint. The shaders have the same numbers.</summary>
 internal enum GpuPaintKind
@@ -42,7 +42,7 @@ internal enum GpuPaintKind
     ImageInParts = 129,
 
     /// <summary>
-    /// A finished layer, as a <see cref="GpuImage"/>: <see cref="GpuImage.Offset"/> moves a pixel of the target to the one of its page. The numbers
+    /// A finished layer, as a <see cref="GpuImage"/>: its <see cref="GpuImage.Offset"/> moves a pixel of the target to the one of its page. The numbers
     /// there are already the ones of the target.
     /// </summary>
     Layer = 130,

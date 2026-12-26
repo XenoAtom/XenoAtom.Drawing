@@ -6,7 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 // The filters of layers. Their taps, matrices and colors are among the stops.
 internal sealed partial class PaintTable
@@ -57,34 +57,38 @@ internal sealed partial class PaintTable
         void AddRow(Vector4 row) => Stops.Add(new(Vector4.Clamp(row, new(-MaxFactor), new(MaxFactor)), 0));
     }
 
-    /// <summary>Adds the taps of a step, or finds the same ones.</summary>
-    /// <param name="kind">What the step does.</param>
-    /// <param name="variance">The variance of a blur.</param>
+    /// <summary>Adds the taps of a blur, or finds the same ones.</summary>
+    /// <param name="variance">The variance of the blur, in pixels that are read.</param>
     /// <returns>The first stop, and the number of taps.</returns>
-    public (int First, int Count) AddTaps(FilterStepKind kind, double variance)
+    public (int First, int Count) AddTaps(double variance)
     {
-        // No blur has a negative variance.
-        var key = kind == FilterStepKind.Halve ? -1 : variance;
+        if (_firstTaps.TryGetValue(variance, out var result))
+        {
+            return result;
+        }
+        Span<(float Offset, float Weight)> taps = stackalloc (float, float)[BlurFormula.MaxTaps];
+        result = (Stops.Count, BlurFormula.GetTaps(variance, taps));
+        foreach (var (offset, weight) in taps[..result.Count])
+        {
+            Stops.Add(new(new(offset, offset, weight, 0), 0));
+        }
+        _firstTaps.Add(variance, result);
+        return result;
+    }
+
+    /// <summary>Adds the taps that halve the size of a picture, or finds them.</summary>
+    /// <returns>The first stop, and the number of taps.</returns>
+    public (int First, int Count) AddTapsToHalve()
+    {
+        const double key = -1; // No blur has a negative variance
         if (_firstTaps.TryGetValue(key, out var result))
         {
             return result;
         }
         result = (Stops.Count, 2);
-        if (kind == FilterStepKind.Halve)
-        {
-            // Between two pixels, so that they get 1 and 3 eighths.
-            Stops.Add(new(new(0.75f, 0.75f, 0.25f, 0), 0));
-            Stops.Add(new(new(0.75f, -0.75f, 0.25f, 0), 0));
-        }
-        else
-        {
-            Span<(float Offset, float Weight)> taps = stackalloc (float, float)[BlurFormula.MaxTaps];
-            result.Count = BlurFormula.GetTaps(variance, taps);
-            foreach (var (offset, weight) in taps[..result.Count])
-            {
-                Stops.Add(new(new(offset, offset, weight, 0), 0));
-            }
-        }
+        // Between two pixels, so that they get 1 and 3 eighths.
+        Stops.Add(new(new(0.75f, 0.75f, 0.25f, 0), 0));
+        Stops.Add(new(new(0.75f, -0.75f, 0.25f, 0), 0));
         _firstTaps.Add(key, result);
         return result;
     }

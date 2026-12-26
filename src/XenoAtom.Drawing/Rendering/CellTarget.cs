@@ -9,12 +9,14 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Brings finished cells into the pixels of a target, over what is there.</summary>
+/// <summary>Brings finished cells into the pixels of a target, over what is there or instead of it.</summary>
 /// <param name="target">The pixels.</param>
 /// <param name="isEncoded">Whether the colors of the cells have the numbers of sRGB, and not linear light. Then these numbers are mixed here too.</param>
-internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
+/// <param name="background">The color that replaces what is there, as the cells have it, or null to draw over it.</param>
+internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vector4? background)
 {
     private const int TileSize = TileBuilder.TileSize;
+    private const int BlockSize = 4;
     private const int MaxBytesPerPixel = 8;
 
     // A pixel with less alpha counts as not touched: the areas of slanted edges beside a pixel add up to almost 0, but not exactly. With 10 bits,
@@ -29,22 +31,29 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
     private readonly int _bytesPerPixel = target.Format.BytesPerPixel;
     private readonly bool _isEncoded = isEncoded;
 
-    /// <summary>Gets the pixels of the target.</summary>
+    /// <summary>Gets the size of the target.</summary>
     public Size32 Size => _size;
 
-    /// <summary>Gives cells beside each other one opaque color.</summary>
+    /// <summary>
+    /// Gets the color with which each cell begins, multiplied by its alpha, or null if what is in the target stays below. Then the target needs all
+    /// its cells. If it has no alpha, a transparent color is over black.
+    /// </summary>
+    public Vector4? Background { get; } = background is { } color && target.Alpha == BitmapAlpha.Opaque ? color with { W = 1 } : background;
+
+    /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
     /// <param name="row">The row of cells.</param>
     /// <param name="count">The number of cells.</param>
-    /// <param name="color">The color.</param>
+    /// <param name="color">The color, multiplied by its alpha. This is 1, or the color has the <see cref="Background"/> in it.</param>
     [SkipLocalsInit]
     public void Fill(int column, int row, int count, Vector4 color)
     {
         // One pixel is converted, as it would be in a cell, and then copied.
-        Span<Vector4> colors = [color];
+        var isOpaque = color.W >= 1;
+        Span<Vector4> colors = [isOpaque ? color : Divide(color)];
         Span<byte> bytes = stackalloc byte[MaxBytesPerPixel];
         bytes = bytes[.._bytesPerPixel];
-        Convert(colors, BitmapAlpha.Opaque, bytes);
+        Convert(colors, isOpaque ? BitmapAlpha.Opaque : _alpha, bytes);
 
         int left = column * TileSize, top = row * TileSize;
         int width = Math.Min(count * TileSize, _size.Width - left), bottom = Math.Min(top + TileSize, _size.Height);
@@ -66,38 +75,97 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
         }
     }
 
-    /// <summary>Writes a cell.</summary>
+    /// <summary>Writes a cell whose pixels are all opaque.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">Its pixels, as <see cref="TileBlendKernels"/> has them. Their alpha is not read.</param>
+    [SkipLocalsInit]
+    public void Write(int column, int row, ReadOnlySpan<float> cell)
+    {
+        // Most cells have parts with one color, and a conversion takes longer than to look for them.
+        Span<Vector4> colors = stackalloc Vector4[TileSize * TileSize];
+        Span<byte> bytes = stackalloc byte[TileSize * TileSize * MaxBytesPerPixel];
+        colors = colors[..TileBlendKernels.ReadBlocks(cell, colors, out var flatBlocks)];
+        bytes = bytes[..(colors.Length * _bytesPerPixel)];
+        Convert(colors, BitmapAlpha.Opaque, bytes);
+        switch (_bytesPerPixel)
+        {
+            case 1:
+                WriteBlocks<byte>(column, row, bytes, flatBlocks);
+                break;
+            case 4:
+                WriteBlocks<uint>(column, row, bytes, flatBlocks);
+                break;
+            default:
+                WriteBlocks<ulong>(column, row, bytes, flatBlocks);
+                break;
+        }
+    }
+
+    // The blocks are in the order of TileBlendKernels.ReadBlocks.
+    [SkipLocalsInit]
+    private void WriteBlocks<T>(int column, int row, ReadOnlySpan<byte> bytes, uint flatBlocks) where T : unmanaged
+    {
+        var source = MemoryMarshal.Cast<byte, T>(bytes);
+        Span<T> rows = stackalloc T[TileSize * BlockSize];
+        int left = column * TileSize, top = row * TileSize;
+        int width = Math.Min(TileSize, _size.Width - left), height = Math.Min(TileSize, _size.Height - top);
+        for (var y = 0; y < TileSize; y += BlockSize)
+        {
+            for (var x = 0; x < TileSize; x += BlockSize)
+            {
+                var isFlat = (flatBlocks & 1) != 0;
+                flatBlocks >>= 1;
+                for (var i = 0; i < BlockSize; i++)
+                {
+                    var pixels = rows.Slice(i * TileSize + x, BlockSize);
+                    if (isFlat)
+                    {
+                        pixels.Fill(source[0]);
+                    }
+                    else
+                    {
+                        source.Slice(i * BlockSize, BlockSize).CopyTo(pixels);
+                    }
+                }
+                source = source[(isFlat ? 1 : BlockSize * BlockSize)..];
+            }
+            for (var i = y; i < Math.Min(y + BlockSize, height); i++)
+            {
+                rows.Slice((i - y) * TileSize, width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(left, top + i, width)));
+            }
+        }
+    }
+
+    /// <summary>Draws a cell over the pixels that are there, or replaces them if there is a <see cref="Background"/>.</summary>
     /// <param name="column">The cell in its row.</param>
     /// <param name="row">The row of cells.</param>
     /// <param name="cell">Its pixels, as <see cref="TileBlendKernels"/> has them.</param>
-    /// <param name="isOpaque">Whether all of them are opaque. Otherwise the pixels below are read.</param>
     [SkipLocalsInit]
-    public void Write(int column, int row, ReadOnlySpan<float> cell, bool isOpaque)
+    public void Blend(int column, int row, ReadOnlySpan<float> cell)
     {
         const int rowsAtOnce = 4;
         Span<Vector4> colors = stackalloc Vector4[TileSize * rowsAtOnce];
-        Span<byte> bytes = stackalloc byte[TileSize * rowsAtOnce * MaxBytesPerPixel];
+        Span<byte> bytes = stackalloc byte[TileSize * MaxBytesPerPixel];
         int left = column * TileSize, top = row * TileSize;
         int width = Math.Min(TileSize, _size.Width - left), height = Math.Min(TileSize, _size.Height - top);
-        var rowLength = TileSize * _bytesPerPixel;
         for (var y = 0; y < height; y += rowsAtOnce)
         {
             TileBlendKernels.ReadRows(cell, y, colors);
-            var rowCount = Math.Min(rowsAtOnce, height - y);
-            if (!isOpaque)
+            for (var i = 0; i < Math.Min(rowsAtOnce, height - y); i++)
             {
-                for (var i = 0; i < rowCount; i++)
+                var pixels = GetPixels(left, top + y + i, width);
+                var colorsOfRow = colors.Slice(i * TileSize, width);
+                if (Background is null)
                 {
-                    BlendRow(GetPixels(left, top + y + i, width), colors.Slice(i * TileSize, width), bytes);
+                    BlendRow(pixels, colorsOfRow, bytes);
+                    continue;
                 }
-                continue;
-            }
-
-            // The full alpha is the same with each kind of it, and this one needs no multiplication.
-            Convert(colors, BitmapAlpha.Opaque, bytes[..(rowsAtOnce * rowLength)]);
-            for (var i = 0; i < rowCount; i++)
-            {
-                bytes.Slice(i * rowLength, width * _bytesPerPixel).CopyTo(GetPixels(left, top + y + i, width));
+                foreach (ref var color in colorsOfRow)
+                {
+                    color = Divide(color);
+                }
+                Convert(colorsOfRow, _alpha, pixels);
             }
         }
     }
@@ -151,6 +219,9 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded)
             bytes.Slice(i, _bytesPerPixel).CopyTo(pixels[i..]);
         }
     }
+
+    // The color without its alpha in the other numbers.
+    private static Vector4 Divide(Vector4 color) => color.W > MinAlpha ? Color.FromPremultiplied(color).ToLinear() : default;
 
     private void Convert(Span<Vector4> colors, BitmapAlpha alpha, Span<byte> bytes)
     {

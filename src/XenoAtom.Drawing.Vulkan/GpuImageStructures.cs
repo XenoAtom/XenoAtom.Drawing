@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace XenoAtom.Drawing.Vulkan;
 
 /// <summary>An area of a level of an image that a compute shader writes. The shaders have the same structure.</summary>
-/// <remarks>All pairs have x in the lower 16 bits, and y in the upper ones.</remarks>
+/// <remarks>All pairs are those of <see cref="GpuImage.Pack"/>.</remarks>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuImageJob
 {
@@ -34,9 +34,6 @@ internal struct GpuImageJob
 
     /// <summary>The <see cref="BitmapFormat"/> of the pixels, and their <see cref="BitmapAlpha"/> in the upper 16 bits.</summary>
     public uint Kind;
-
-    /// <summary>Puts two numbers together.</summary>
-    public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
 }
 
 /// <summary>A block of 16 × 16 pixels of a <see cref="GpuImageJob"/>.</summary>

@@ -15,8 +15,8 @@ namespace XenoAtom.Drawing;
 /// covers a whole cell closes it: nobody sees what is below. So a list has only what can be seen, and in the order in which it is drawn.
 /// </para>
 /// <para>
-/// Then it finishes one cell after the other. As long as items cover the whole cell, it is one color. Its pixels are needed only from the first
-/// item on that does not.
+/// Then it finishes one cell after the other. It begins with the background, if there is one. As long as items with one color cover the whole cell, it
+/// is one color. Its pixels are needed only from the first other item on.
 /// </para>
 /// </remarks>
 /// <param name="maxEntries">How many items the cells of a row can have together. A row with more is drawn in parts.</param>
@@ -26,11 +26,14 @@ internal sealed class CellPainter(int maxEntries)
     private const int TileShift = 4;
 
     // An item that covers a cell completely has no tile.
-    private const int WholeCell = -1;
+    private const int WholeCell = CellClipper.WholeCell;
 
-    // The pixels of a cell, and how much of them an item covers.
+    private readonly CellClipper _clipper = new();
+
+    // The pixels of a cell, how much of them an item covers, and their colors if it has a paint.
     private readonly float[] _cell = new float[TileBlendKernels.CellLength];
     private readonly float[] _coverage = new float[TileSize * TileSize];
+    private readonly float[] _colors = new float[TileBlendKernels.CellLength];
 
     // For each cell of the row, the first entry of its list, or -1, and whether it is closed.
     private UnsafeList<int> _first = new();
@@ -49,7 +52,7 @@ internal sealed class CellPainter(int maxEntries)
     public void DrawRow(CellFrame frame, int row, in CellTarget target)
     {
         var top = frame.GetTopItem(row);
-        if (top >= 0)
+        if (top >= 0 || target.Background is not null)
         {
             DrawCells(frame, top, row + frame.FirstRow, frame.FirstColumn, frame.ColumnCount, target);
         }
@@ -64,6 +67,7 @@ internal sealed class CellPainter(int maxEntries)
         _isClosed.UnsafeSetCount(columnCount);
         _isClosed.AsSpan().Clear();
         _openCount = columnCount;
+        _clipper.Begin(frame, row, firstColumn, columnCount);
         for (var i = top; i >= 0 && _openCount > 0;)
         {
             if (_entries.Count > maxEntries - columnCount && columnCount > 1)
@@ -75,16 +79,17 @@ internal sealed class CellPainter(int maxEntries)
             }
             ref readonly var rowItem = ref frame.RowItems.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(rowItem.Item);
+            var clip = item.Clip == 0 ? default : _clipper.GetCells(item.Clip);
             switch (item.Kind)
             {
                 case CellItemKind.Tiles:
-                    AddTiles(frame, rowItem, item);
+                    AddTiles(frame, rowItem, item, clip);
                     break;
                 case CellItemKind.Rect:
-                    AddRect(frame, rowItem.Item, item, row);
+                    AddRect(frame, rowItem.Item, item, row, clip);
                     break;
                 default:
-                    AddShape(frame, rowItem.Item, item, row);
+                    AddShape(frame, rowItem.Item, item, row, clip);
                     break;
             }
             i = rowItem.Next;
@@ -115,17 +120,26 @@ internal sealed class CellPainter(int maxEntries)
         }
     }
 
-    // The columns count from the first one that is drawn, here and in all lists.
+    // The columns count from the first one that is drawn, here and in all lists. What the clip shows of the cells is empty if it hides nothing.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Add(int column, int item, int tile, bool closes)
+    private void Add(int column, int item, int tile, bool closes, ReadOnlySpan<CellPart> clip)
     {
         ref var isClosed = ref _isClosed.UnsafeGetRefAt(column);
         if (isClosed)
         {
             return;
         }
+        var isCut = false;
+        if (!clip.IsEmpty && clip[column] != CellPart.All)
+        {
+            if (clip[column] == CellPart.None)
+            {
+                return;
+            }
+            (isCut, closes) = (true, false);
+        }
         ref var first = ref _first.UnsafeGetRefAt(column);
-        _entries.Add(new() { Next = first, Item = item, Tile = tile });
+        _entries.Add(new(first, item, tile, isCut));
         first = _entries.Count - 1;
         if (closes)
         {
@@ -134,7 +148,7 @@ internal sealed class CellPainter(int maxEntries)
         }
     }
 
-    private void AddTiles(CellFrame frame, in CellRowItem rowItem, in CellItem item)
+    private void AddTiles(CellFrame frame, in CellRowItem rowItem, in CellItem item, ReadOnlySpan<CellPart> clip)
     {
         var result = frame.Batch.GetResult(item.Index);
         var origin = (result.Origin.X >> TileShift) - _firstColumn;
@@ -143,7 +157,7 @@ internal sealed class CellPainter(int maxEntries)
             int first = origin + span.Column, end = Math.Min(first + span.Width, _columnCount);
             for (var column = Math.Max(first, 0); column < end; column++)
             {
-                Add(column, rowItem.Item, WholeCell, item.IsOpaque);
+                Add(column, rowItem.Item, WholeCell, item.IsOpaque, clip);
             }
         }
         for (var i = rowItem.FirstTile; i < rowItem.FirstTile + rowItem.TileCount; i++)
@@ -151,12 +165,12 @@ internal sealed class CellPainter(int maxEntries)
             var column = origin + result.Tiles[i].Column;
             if ((uint)column < (uint)_columnCount)
             {
-                Add(column, rowItem.Item, i, closes: false);
+                Add(column, rowItem.Item, i, closes: false, clip);
             }
         }
     }
 
-    private void AddRect(CellFrame frame, int index, in CellItem item, int row)
+    private void AddRect(CellFrame frame, int index, in CellItem item, int row, ReadOnlySpan<CellPart> clip)
     {
         // Along the sides, a cell is covered partly.
         var rect = frame.Rects[item.Index];
@@ -166,24 +180,24 @@ internal sealed class CellPainter(int maxEntries)
         {
             var left = (_firstColumn + column) * (double)TileSize;
             var isWhole = isWholeRow && rect.Left <= left && rect.Right >= left + TileSize;
-            Add(column, index, isWhole ? WholeCell : 0, isWhole && item.IsOpaque);
+            Add(column, index, isWhole ? WholeCell : 0, isWhole && item.IsOpaque, clip);
         }
     }
 
-    private void AddShape(CellFrame frame, int index, in CellItem item, int row)
+    private void AddShape(CellFrame frame, int index, in CellItem item, int row, ReadOnlySpan<CellPart> clip)
     {
         ref readonly var shape = ref frame.Shapes.UnsafeGetRefAt(item.Index);
         var (first, end) = GetColumns(item.Pixels);
         for (var column = first; column < end; column++)
         {
-            if (_isClosed[column])
+            if (_isClosed[column] || (!clip.IsEmpty && clip[column] == CellPart.None))
             {
                 continue;
             }
             var part = shape.GetPart((_firstColumn + column) * TileSize, row * TileSize);
             if (part != CellPart.None)
             {
-                Add(column, index, part == CellPart.All ? WholeCell : 0, part == CellPart.All && item.IsOpaque);
+                Add(column, index, part == CellPart.All ? WholeCell : 0, part == CellPart.All && item.IsOpaque, clip);
             }
         }
     }
@@ -192,12 +206,14 @@ internal sealed class CellPainter(int maxEntries)
     private (int First, int End) GetColumns(Rect32 pixels)
         => (Math.Max((pixels.Left >> TileShift) - _firstColumn, 0), Math.Min(((pixels.Right + TileSize - 1) >> TileShift) - _firstColumn, _columnCount));
 
-    // Writes a cell, or returns true if it has one opaque color, which the caller writes. Then it can write several at once.
+    // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once.
     private bool DrawCell(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
     {
-        color = default;
+        color = target.Background.GetValueOrDefault();
+        var hasBackground = target.Background is not null;
+        var isOpaque = _isClosed[column] || color.W >= 1;
         var i = _first[column];
-        if (i < 0)
+        if (i < 0 && !hasBackground)
         {
             return false;
         }
@@ -205,36 +221,75 @@ internal sealed class CellPainter(int maxEntries)
         for (; i >= 0; i = _entries[i].Next)
         {
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
-            if (entry.Tile != WholeCell)
+            if (!entry.IsWhole)
             {
                 break;
             }
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
+            if (item.Paint != 0)
+            {
+                break;
+            }
             color = item.IsOpaque ? item.Color : color * (1 - item.Color.W) + item.Color;
         }
-        var isOpaque = _isClosed[column];
-        if (i < 0 && isOpaque)
+        if (i < 0 && (isOpaque || hasBackground))
         {
+            color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
 
+        int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var cell = _cell.AsSpan();
         TileBlendKernels.Fill(cell, color);
         for (; i >= 0; i = _entries[i].Next)
         {
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
-            if (entry.Tile == WholeCell)
+            if (entry.IsWhole)
             {
-                TileBlendKernels.Blend(cell, item.Color);
+                if (item.Paint == 0)
+                {
+                    TileBlendKernels.Blend(cell, item.Color, isOpaque);
+                }
+                else if (item.IsOpaque)
+                {
+                    ComputeColors(frame, item, left, top, TileBox.All, cell);
+                }
+                else
+                {
+                    ComputeColors(frame, item, left, top, TileBox.All, _colors);
+                    TileBlendKernels.Blend(cell, _colors, isOpaque);
+                }
                 continue;
             }
-            var box = GetCoverage(frame, item, entry.Tile, (_firstColumn + column) * TileSize, row * TileSize);
-            TileBlendKernels.Blend(cell, _coverage, item.Color, box);
+            var box = entry.Tile == WholeCell ? TileBox.All : GetCoverage(frame, item, entry.Tile, left, top);
+            if (entry.IsCut && !_clipper.TryCut(item, entry.Tile, column, _coverage, ref box))
+            {
+                continue;
+            }
+            if (item.Paint == 0)
+            {
+                TileBlendKernels.Blend(cell, _coverage, item.Color, box, isOpaque);
+            }
+            else
+            {
+                ComputeColors(frame, item, left, top, box, _colors);
+                TileBlendKernels.Blend(cell, _coverage, _colors, box, isOpaque);
+            }
         }
-        target.Write(_firstColumn + column, row, cell, isOpaque);
+        if (isOpaque)
+        {
+            target.Write(_firstColumn + column, row, cell);
+        }
+        else
+        {
+            target.Blend(_firstColumn + column, row, cell);
+        }
         return false;
     }
+
+    private static void ComputeColors(CellFrame frame, in CellItem item, int left, int top, TileBox box, Span<float> colors)
+        => GradientKernels.Compute(frame.Paints.Paints.UnsafeGetRefAt(item.Paint - 1), frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
 
     // How much of each pixel of a cell an item covers, and the pixels that it can touch.
     private TileBox GetCoverage(CellFrame frame, in CellItem item, int tileIndex, int left, int top)
@@ -261,12 +316,22 @@ internal sealed class CellPainter(int maxEntries)
     }
 
     // What an item does in a cell. The next one is drawn over it.
-    private struct Entry
+    private readonly struct Entry(int next, int item, int tile, bool isCut)
     {
-        public int Next;
-        public int Item;
+        // The lowest bit says whether it is cut.
+        private readonly uint _item = (uint)item << 1 | (isCut ? 1u : 0);
+
+        public readonly int Next = next;
 
         /// <summary>The index of the tile in the result of the item, 0 if it has no tiles, or <see cref="WholeCell"/>.</summary>
-        public int Tile;
+        public readonly int Tile = tile;
+
+        public int Item => (int)(_item >> 1);
+
+        /// <summary>Whether the clip of the item shows only some of the cell.</summary>
+        public bool IsCut => (_item & 1) != 0;
+
+        /// <summary>Whether the whole cell gets the color of the item.</summary>
+        public bool IsWhole => Tile == WholeCell && !IsCut;
     }
 }

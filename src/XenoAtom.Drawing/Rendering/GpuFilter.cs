@@ -5,7 +5,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>What a filter does with the colors of a layer. The shaders have the same flags.</summary>
 [Flags]
@@ -33,10 +33,7 @@ internal struct GpuFilter
     /// <summary>What this adds.</summary>
     public Vector2 Offset;
 
-    /// <summary>
-    /// For a step, what the offsets of its taps are multiplied by. For the last one, 1 in the directions in which the layer has fewer pixels than the
-    /// target, and 0 in the others.
-    /// </summary>
+    /// <summary>1 in a direction in which pixels are mixed, and 0 in one in which each pixel is read as it is.</summary>
     public Vector2 Step;
 
     /// <summary>As <see cref="GpuPaint.Flags"/>.</summary>

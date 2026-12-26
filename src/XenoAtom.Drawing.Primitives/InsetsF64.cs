@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Four distances from the edges of a rectangle, such as a margin, a padding or the width of a border.</summary>
 /// <remarks>
-/// <see cref="RectF64.Deflate"/> takes them away from a rectangle, <see cref="RectF64.Inflate(InsetsF64)"/> adds them. In memory, they are
+/// <see cref="RectF64.Deflate(InsetsF64)"/> takes them away from a rectangle, <see cref="RectF64.Inflate(InsetsF64)"/> adds them. In memory, they are
 /// in the order left, top, right, bottom, without a gap.
 /// </remarks>
 [DebuggerDisplay("Left = {Left}, Top = {Top}, Right = {Right}, Bottom = {Bottom}")]
