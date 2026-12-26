@@ -37,9 +37,6 @@ public static class PathFlattener
     /// <summary>The largest number of lines that a curve becomes.</summary>
     public const int MaxLinesPerCurve = 1 << 16;
 
-    // With more lines than this, a curve that is only partly in the view is divided, to find the pieces that are not.
-    private const int MaxLinesAcrossView = 16;
-
     // Enough for the lines of most contours, so that a sink gets them in one call.
     private const int BufferLength = CurveFlattener.MaxLineCount * 2;
 
@@ -67,7 +64,7 @@ public static class PathFlattener
     /// </param>
     /// <param name="view">
     /// The part that somebody sees, after the matrix. A piece of a curve that is completely above, below, at the left or at the right of it
-    /// can become one line. A long curve that is partly in the view can get other lines there, within the same tolerance.
+    /// can become one line. The view moves no point, unless a curve needs more lines than <see cref="MaxLinesPerCurve"/>.
     /// </param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
@@ -230,7 +227,11 @@ public static class PathFlattener
             var isBackward = IsBackward(_last, control, control, end);
             var curve = isBackward ? new CurveFlattener(end, control, _last) : new CurveFlattener(_last, control, end);
             var steps = curve.GetStepCount(_tolerance);
-            if (steps <= 1 || (steps <= CurveFlattener.MaxLineCount && IsInside(_last, control, control, end)))
+            if (steps > 1 && IsOutside(_last, control, control, end))
+            {
+                steps = 1;
+            }
+            if (steps <= CurveFlattener.MaxLineCount)
             {
                 AddCurve(ref sink, curve, steps, _tolerance, end, isBackward);
             }
@@ -250,7 +251,11 @@ public static class PathFlattener
             var isBackward = IsBackward(_last, control1, control2, end);
             var curve = isBackward ? new CurveFlattener(end, control2, control1, _last) : new CurveFlattener(_last, control1, control2, end);
             var steps = curve.GetStepCount(_tolerance);
-            if (steps <= 1 || (steps <= CurveFlattener.MaxLineCount && IsInside(_last, control1, control2, end)))
+            if (steps > 1 && IsOutside(_last, control1, control2, end))
+            {
+                steps = 1;
+            }
+            if (steps <= CurveFlattener.MaxLineCount)
             {
                 AddCurve(ref sink, curve, steps, _tolerance, end, isBackward);
             }
@@ -288,7 +293,8 @@ public static class PathFlattener
             _last = end;
         }
 
-        // A curve that is not completely in the view, or one with too many lines for one step.
+        // A curve with too many lines for one step. Its middle divides it, whatever the view is, which only decides what becomes one line. So
+        // the same curve has the same points in each view.
         private void AddLongCubic<TSink>(ref TSink sink, PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, double tolerance, int budget, int depth) where TSink : ILineSink, allows ref struct
         {
             // After 64 halves, there is nothing left but rounding: the middle of two neighboring numbers is one of them.
@@ -306,7 +312,7 @@ public static class PathFlattener
             var isBackward = IsBackward(p0, p1, p2, p3);
             var curve = isBackward ? new CurveFlattener(p3, p2, p1, p0) : new CurveFlattener(p0, p1, p2, p3);
             var steps = curve.GetStepCount(tolerance);
-            if (steps <= budget && (steps <= MaxLinesAcrossView || (steps <= CurveFlattener.MaxLineCount && IsInside(p0, p1, p2, p3))))
+            if (steps <= budget && steps <= CurveFlattener.MaxLineCount)
             {
                 AddCurve(ref sink, curve, steps, tolerance, p3, isBackward);
                 return;
@@ -359,12 +365,6 @@ public static class PathFlattener
         {
             GetBounds(p0, p1, p2, p3, out var min, out var max);
             return Vector128.LessThanOrEqualAny(max, _viewTopLeft) || Vector128.GreaterThanOrEqualAny(min, _viewBottomRight);
-        }
-
-        private readonly bool IsInside(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)
-        {
-            GetBounds(p0, p1, p2, p3, out var min, out var max);
-            return Vector128.GreaterThanOrEqualAll(min, _viewTopLeft) && Vector128.LessThanOrEqualAll(max, _viewBottomRight);
         }
 
         private readonly bool IsLargerThanView(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3)

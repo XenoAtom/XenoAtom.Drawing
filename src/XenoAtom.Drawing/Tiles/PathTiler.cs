@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing;
 /// <summary>Makes the tiles of paths and strokes. One thread at a time can use it.</summary>
 /// <remarks>
 /// The tiles only depend on the shape and on where it is within a pixel: moved by whole pixels, the same shape gives the same tiles with
-/// another origin, as long as the view does not cut it. This is not so if all shapes have one grid. But a curve gets the same lines then.
+/// another origin, as long as the view does not cut it. This is not so if all shapes have one grid, but the lines of a curve are the same.
 /// </remarks>
 /// <param name="maxEdgesPerTile">A tile with more edges gets the coverage of its pixels in place of them.</param>
 /// <param name="hasSharedGrid">
@@ -174,50 +174,9 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         var isClipped = isOutsidePossible || !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
         const double scale = TileBuilder.UnitsPerPixel;
         toUnits = new(scale, 0, 0, scale, -scale * origin.X, -scale * origin.Y);
-        unitView = _originMask != -1 ? GetUnitView(bounds, view, origin, isOutsidePossible) : isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : s_everything;
+        unitView = isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : s_everything;
         _builder.Begin((int)columns, (int)rows, isClipped);
         return true;
-    }
-
-    // What the flattener sees with a shared grid: the tiles that a grid of its own would have, for all pixels for which it is worth to make tiles.
-    // The lines of a curve depend on this, so they are the same with both grids.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static RectF64 GetUnitView(RectF64 bounds, Rect32 view, Point32 origin, bool isOutsidePossible)
-    {
-        const double size = TileBuilder.TileSize, scale = TileBuilder.UnitsPerPixel;
-        var pixels = bounds.RoundOut();
-        var region = GetRegion(pixels, Rect32.Intersect(pixels, view));
-        double left = region.Left, top = region.Top;
-        var grid = new RectF64(left, top, left + Math.Ceiling((region.Right - left) / size) * size, top + Math.Ceiling((region.Bottom - top) / size) * size);
-        return !isOutsidePossible && bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom
-            ? s_everything
-            : new((grid.Left - origin.X) * scale, (grid.Top - origin.Y) * scale, (grid.Right - origin.X) * scale, (grid.Bottom - origin.Y) * scale);
-    }
-
-    /// <summary>Gets the pixels of a shape for which it is worth to make tiles, if they can be drawn again at another place.</summary>
-    /// <remarks>The lines of a curve depend on it, so all renderers take this one.</remarks>
-    /// <param name="bounds">All pixels of the shape.</param>
-    /// <param name="visible">The ones that somebody can see.</param>
-    public static Rect32 GetRegion(Rect32 bounds, Rect32 visible)
-    {
-        const int smallSize = 256, largeSize = 1 << 15, maxSize = 1 << 24;
-        long width = (long)bounds.Right - bounds.Left, height = (long)bounds.Bottom - bounds.Top;
-        if (width > maxSize || height > maxSize)
-        {
-            return visible;
-        }
-        if (width <= smallSize && height <= smallSize)
-        {
-            return bounds;
-        }
-        if (width * height <= 2 * ((long)visible.Width * visible.Height) && width <= largeSize && height <= largeSize)
-        {
-            return bounds;
-        }
-
-        // With a margin, so that a small move finds its tiles.
-        int marginX = visible.Width / 4, marginY = visible.Height / 4;
-        return Rect32.Intersect(bounds, new(visible.Left - marginX, visible.Top - marginY, visible.Right + marginX, visible.Bottom + marginY));
     }
 
     private readonly struct Sink(TileBuilder builder) : ILineSink
