@@ -12,7 +12,7 @@ struct Filter
 {
     vec2 Scale;     // From pixels to the ones that it reads
     vec2 Offset;    // What this adds
-    vec2 Step;      // For a step, what the offsets of its taps are multiplied by. For the last one, 1 where the layer has fewer pixels than the target
+    vec2 Step;      // 1 in a direction in which pixels are mixed, and 0 in one in which each pixel is read as it is
     uint Flags;
     uint Texture;   // The place in the array
     vec4 Limits;    // The middle of the first and of the last pixel to read. What is beyond them has their color
@@ -25,13 +25,20 @@ struct Filter
 // The filters are among the paints: this is the same buffer.
 layout(set = 0, binding = 6, std430) readonly buffer FilterBuffer { Filter Filters[]; };
 
-// The GPU rounds a place between two pixels to 1/256 of one, up or down. All places here are multiples of it, and a little is added, so that a small
-// error does not change the result. So a layer has the same colors wherever it is in its page.
+// A layer must have the same colors wherever it is in its page. But a place is divided by the size of the page here, and multiplied by it again by the
+// device, which can change its last bit. This needs two things, and none of them is enough alone:
+// - A GPU rounds the place to 1/256 of a pixel, and Vulkan does not ask it for an exact division. So all places between pixels are multiples of 1/256,
+//   and 1/1024 is added: an error of the division is too small to reach another multiple, whether the GPU rounds to the nearest one or down.
+// - A driver on the CPU, such as Lavapipe, mixes with all bits of the place, but its division is rounded exactly. LayerTargets.GetExactLength gives the
+//   sizes for which nothing is lost then.
+// With all bits, the 1/1024 is a little of the next pixel. So it is only added in a direction in which pixels are mixed: in the other one, the step has not
+// asked for the next pixel, and a part of a frame does not have it. It also must not go beyond the limits, where this pixel is transparent.
 const float PlacesPerPixel = 256;
 
 vec4 ReadLayer(Filter layer, vec2 place)
 {
-    return textureLod(TEXTURE(layer.Texture), (clamp(place, layer.Limits.xy, layer.Limits.zw) + 0.25 / PlacesPerPixel) / textureSize(TEXTURE(layer.Texture), 0), 0);
+    place = clamp(place + layer.Step * (0.25 / PlacesPerPixel), layer.Limits.xy, layer.Limits.zw);
+    return textureLod(TEXTURE(layer.Texture), place / textureSize(TEXTURE(layer.Texture), 0), 0);
 }
 
 vec2 RoundPlace(vec2 place) { return floor(place * PlacesPerPixel + 0.5) / PlacesPerPixel; }

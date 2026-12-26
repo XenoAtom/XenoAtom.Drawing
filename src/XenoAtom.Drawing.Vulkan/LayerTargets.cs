@@ -78,7 +78,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         {
             if (passes[i].Page is { } page && page.FirstPass == i && (!page.HasSamples || hasSamples))
             {
-                page.Target = TryTake(page.Size, maxSize, TextureSampleCount.Count1);
+                page.Target = TryTake(page.Size, maxSize, TextureSampleCount.Count1, isExact: page.HasFilter);
                 hasAll &= page.Target is not null;
             }
             for (var last = passes[i].LastPages; last is not null; last = last.NextLastPage)
@@ -91,6 +91,21 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             }
         }
         return hasAll;
+    }
+
+    /// <summary>Gets a length for a texture that is read between its pixels: the next one that is the sum of two powers of two, or is one itself.</summary>
+    /// <remarks>
+    /// A shader divides a place by the length of the texture, and the device multiplies it by the length again. With such a length, this gives exactly the
+    /// same place, if the place has no more than 23 bits: <c>n / (2^i + 2^j) * (2^i + 2^j)</c> is <c>n</c> in floating point. With another length, the last
+    /// bit can change, and this depends on where a layer is in its page. This only holds for a division that is rounded exactly, as on a CPU. Vulkan lets a
+    /// GPU be off by 2.5 units in the last place. There, what Filter.glsl adds to the place protects the result, so both are needed.
+    /// </remarks>
+    /// <param name="length">The least length.</param>
+    internal static uint GetExactLength(uint length)
+    {
+        var first = 1u << BitOperations.Log2(length);
+        var rest = length - first;
+        return first + (rest == 0 ? 0 : BitOperations.RoundUpToPowerOf2(rest));
     }
 
     /// <inheritdoc />
@@ -155,11 +170,11 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     }
 
     // Null if there is no memory.
-    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth = true)
+    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth = true, bool isExact = false)
     {
         try
         {
-            return Take(size, maxSize, sampleCount, hasDepth && sampleCount == TextureSampleCount.Count1);
+            return Take(size, maxSize, sampleCount, hasDepth && sampleCount == TextureSampleCount.Count1, isExact);
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
@@ -167,14 +182,15 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
     }
 
-    private WorkingTarget Take(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth)
+    private WorkingTarget Take(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth, bool isExact)
     {
         var (best, bestArea) = (-1, (long)size.Width * size.Height * MaxTimesTooLarge + 1);
         for (var i = 0; i < _free.Count; i++)
         {
             var texture = _free[i].Texture;
             var area = (long)texture.Width * texture.Height;
-            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.SampleCount == sampleCount && _free[i].HasDepth == hasDepth && area < bestArea)
+            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.SampleCount == sampleCount && _free[i].HasDepth == hasDepth && area < bestArea
+                && (!isExact || (GetExactLength(texture.Width) == texture.Width && GetExactLength(texture.Height) == texture.Height)))
             {
                 (best, bestArea) = (i, area);
             }
@@ -191,7 +207,9 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             {
                 RemoveOlderThan(MaxAgeWhileGrowing);
             }
-            result = new(_device, GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height), Format, sampleCount, hasDepth);
+            var (width, height) = (GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height));
+            (width, height) = isExact ? (Math.Min(GetExactLength(width), (uint)_maxLength), Math.Min(GetExactLength(height), (uint)_maxLength)) : (width, height);
+            result = new(_device, width, height, Format, sampleCount, hasDepth);
         }
         result.LastFrame = _frame;
         _taken.Add(result);

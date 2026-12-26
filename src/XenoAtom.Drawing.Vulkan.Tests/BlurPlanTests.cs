@@ -11,6 +11,9 @@ public sealed class BlurPlanTests
     // One step of a target with 8 bits.
     private const double Step = 1 / 255.0;
 
+    // Filter.glsl adds this to each place between two pixels. A GPU rounds it away, but a driver on the CPU can mix with all bits.
+    private const double AddedPlace = 1 / 1024.0;
+
     private static readonly FilterLimits s_limits = new(new(1920, 1080), 2 * 1920 * 1080, 4096);
 
     [TestMethod]
@@ -68,9 +71,11 @@ public sealed class BlurPlanTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void EachPixel_HasAllThatItNeeds(bool isColumn)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void EachPixel_HasAllThatItNeeds(bool isColumn, bool hasAllBits)
     {
         // Parts of a blur are the same as the whole one: no step leaves out something that a later one reads.
         var random = new RandomNumbers(3);
@@ -80,10 +85,10 @@ public sealed class BlurPlanTests
             var first = random.NextInt(1500) - 200;
             var end = first + 1 + random.NextInt(300);
             var light = Enumerable.Range(0, end - first).Select(_ => random.NextInt(2) * 1.0).ToArray();
-            var all = Blur(place => light[place - first], first, end, first - 400, end + 400, deviation, isColumn);
+            var all = Blur(place => light[place - first], first, end, first - 400, end + 400, deviation, isColumn, hasAllBits: hasAllBits);
             var firstVisible = Math.Clamp(first - 100 + random.NextInt(end - first + 200), 0, 1800);
             var endVisible = firstVisible + 1 + random.NextInt(100);
-            var part = Blur(place => light[place - first], first, end, firstVisible, endVisible, deviation, isColumn);
+            var part = Blur(place => light[place - first], first, end, firstVisible, endVisible, deviation, isColumn, hasAllBits: hasAllBits);
             for (var j = 0; j < part.Length; j++)
             {
                 Assert.AreEqual(firstVisible + j < first - 400 || firstVisible + j >= end + 400 ? 0 : all[firstVisible + j - first + 400], part[j], 1e-12, $"Blur {deviation}, pixel {j}");
@@ -114,6 +119,14 @@ public sealed class BlurPlanTests
             for (var j = 0; j < actual.Length; j++)
             {
                 Assert.AreEqual(expected[j], actual[j], 1e-9, $"Blur {deviation}, pixel {firstVisible + j} of {first} to {end}");
+            }
+
+            // With all bits, a place is not the exact one, but a part is still the same as the whole one.
+            var all = Blur(place => light[place - first], first, end, first, end, deviation, isColumn, isBackdrop: true, hasAllBits: true);
+            var part = Blur(place => light[place - first], first, end, firstVisible, endVisible, deviation, isColumn, isBackdrop: true, hasAllBits: true);
+            for (var j = 0; j < part.Length; j++)
+            {
+                Assert.AreEqual(all[firstVisible + j - first], part[j], 1e-12, $"With all bits: blur {deviation}, pixel {firstVisible + j} of {first} to {end}");
             }
         }
     }
@@ -229,9 +242,9 @@ public sealed class BlurPlanTests
                 farthest = Math.Max(farthest, isColumn ? Math.Max(x - pixels.Top, pixels.Bottom - 1 - x) : Math.Max(x - pixels.Left, pixels.Right - 1 - x));
             }
 
-            // It holds for each way to draw the content, so it can be one pixel of the smallest copy larger. A large blur has more places than this looks at.
+            // It holds for each way to draw the content, so it can be two pixels of the smallest copy larger. A large blur has more places than this looks at.
             Assert.IsLessThanOrEqualTo(reach, farthest);
-            var most = farthest + (1 << BlurFormula.GetHalvings(deviation * deviation)) + (deviation < 700 ? 0 : reach * 0.01);
+            var most = farthest + (2 << BlurFormula.GetHalvings(deviation * deviation)) + (deviation < 700 ? 0 : reach * 0.01);
             Assert.IsLessThanOrEqualTo(most, reach, string.Create(CultureInfo.InvariantCulture, $"Deviation {deviation}"));
 
             // Also if the content is drawn smaller.
@@ -255,7 +268,7 @@ public sealed class BlurPlanTests
         Assert.AreEqual(default, new PictureLayerFilter(0, 1, Colors.Red).GetReach(Matrix3x2F64.CreateScale(double.NaN)));
     }
 
-    private static double[] Blur(Func<int, double> light, int first, int end, int firstVisible, int endVisible, double deviation, bool isColumn, bool isBackdrop = false)
+    private static double[] Blur(Func<int, double> light, int first, int end, int firstVisible, int endVisible, double deviation, bool isColumn, bool isBackdrop = false, bool hasAllBits = false)
         => Blur((from, to) =>
         {
             var sum = 0.0;
@@ -264,10 +277,10 @@ public sealed class BlurPlanTests
                 sum += i >= first && i < end ? light(i) : 0;
             }
             return sum / (to - from);
-        }, first, end, firstVisible, endVisible, deviation, isColumn, isBackdrop);
+        }, first, end, firstVisible, endVisible, deviation, isColumn, isBackdrop, hasAllBits);
 
     // Does what the shader does. The light of a pixel of the content is the average of a part of the picture.
-    private static double[] Blur(Func<double, double, double> light, int first, int end, int firstVisible, int endVisible, double deviation, bool isColumn, bool isBackdrop = false)
+    private static double[] Blur(Func<double, double, double> light, int first, int end, int firstVisible, int endVisible, double deviation, bool isColumn, bool isBackdrop = false, bool hasAllBits = false)
     {
         var steps = new UnsafeList<FilterStep>();
         var result = new double[endVisible - firstVisible];
@@ -297,7 +310,7 @@ public sealed class BlurPlanTests
                 next[x - from] = step.Kind switch
                 {
                     FilterStepKind.Content => light(Math.ScaleB(x, nextHalvings), Math.ScaleB(x + 1, nextHalvings)),
-                    FilterStepKind.Copy => Read(x + 0.5),
+                    FilterStepKind.Copy => ReadPixel(x),
                     FilterStepKind.Halve => (Read(2 * x + 0.25) + Read(2 * x + 1.75)) / 2,
                     _ => Sum(x + 0.5, step.Variance),
                 };
@@ -309,13 +322,14 @@ public sealed class BlurPlanTests
             var place = Math.ScaleB(x + 0.5, -halvings);
             if (halvings == 0)
             {
-                result[x - firstVisible] = Read(place);
+                result[x - firstVisible] = ReadPixel(x);
                 continue;
             }
             var pixel = Math.Floor(place - 0.5);
             var share = place - 0.5 - pixel;
-            result[x - firstVisible] = (Cube(1 - share) * Read(pixel - 0.5) + (4 - 6 * share * share + 3 * Cube(share)) * Read(pixel + 0.5)
-                + (4 - 6 * (1 - share) * (1 - share) + 3 * Cube(1 - share)) * Read(pixel + 1.5) + Cube(share) * Read(pixel + 2.5)) / 6;
+            var (firstWeight, lastWeight) = (Cube(1 - share) / 6, Cube(share) / 6);
+            var high = (4 - 6 * (1 - share) * (1 - share) + 3 * Cube(1 - share)) / 6 + lastWeight;
+            result[x - firstVisible] = (1 - high) * Read(pixel + 0.5 - RoundPlace(firstWeight / (1 - high))) + high * Read(pixel + 1.5 + RoundPlace(lastWeight / high));
         }
         return result;
 
@@ -333,12 +347,17 @@ public sealed class BlurPlanTests
         double Read(double place)
         {
             var border = isBackdrop ? 0.5 : -0.5;
-            place = Math.Clamp(place - firstPixel, border, pixels.Length - border) - 0.5;
+            place = Math.Clamp(place - firstPixel + AddedPlace, border, pixels.Length - border);
+            place = (hasAllBits ? place : RoundPlace(place)) - 0.5;
             var pixel = (int)Math.Floor(place);
             return Get(pixel) * (1 - (place - pixel)) + Get(pixel + 1) * (place - pixel);
         }
 
+        double ReadPixel(int pixel) => Get(isBackdrop ? Math.Clamp(pixel - firstPixel, 0, pixels.Length - 1) : pixel - firstPixel);
+
         double Get(int pixel) => (uint)pixel < (uint)pixels.Length ? pixels[pixel] : 0;
+
+        static double RoundPlace(double place) => Math.Floor(place * 256 + 0.5) / 256;
     }
 
     private static double Cube(double value) => value * value * value;

@@ -379,12 +379,14 @@ public sealed class LayerFilterRenderingTests
 
         // Without a working target: the content, one copy, two blurs and the frame. A page has no place for all of them.
         Assert.IsLessThan(30, renderer.TargetChanges);
+        var pages = PartOfAFilterTests.GetPagesWithFilter(renderer);
         var actual = target.Draw(commands => small.Render(commands, target.Framebuffer, recorder, default));
         Assert.IsGreaterThan(renderer.TargetChanges, small.TargetChanges);
 
-        // The layers have other places in their pages, which can change the last bit of a float where the GPU does not round the places that it reads.
-        var worst = expected.Zip(actual, static (first, second) => Vector4D.GetError(first, second)).Max();
-        Assert.IsLessThanOrEqualTo(1e-6, worst, "One page for each depth");
+        // The layers have other places in their pages, which change no bit.
+        var errors = expected.Zip(actual, static (first, second) => Vector4D.GetError(first, second)).ToArray();
+        var worst = Array.IndexOf(errors, errors.Max());
+        Assert.AreEqual(0, errors[worst], $"Pixel {worst % Width}, {worst / Width}: {actual[worst]} instead of {expected[worst]}, with pages of {PartOfAFilterTests.GetPagesWithFilter(small)} instead of {pages}");
     }
 
     [TestMethod]

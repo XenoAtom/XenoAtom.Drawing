@@ -43,6 +43,7 @@ public sealed class PartOfAFilterTests
             // From the second frame on, a path can come from the atlas.
             Draw(picture, null);
             var expected = Draw(picture, null);
+            var pages = GetPagesWithFilter(renderer);
             for (var j = 0; j < 4; j++)
             {
                 var (left, top) = (random.NextInt(Width - 1), random.NextInt(Height - 1));
@@ -62,7 +63,7 @@ public sealed class PartOfAFilterTests
                         count++;
                         if (Vector4D.GetError(expected[k], actual[k]) is var error && error > worst)
                         {
-                            (worst, text) = (error, string.Create(CultureInfo.InvariantCulture, $"picture {i}, part {part}, pixel {k % Width}, {k / Width}: {actual[k]} instead of {expected[k]}"));
+                            (worst, text) = (error, string.Create(CultureInfo.InvariantCulture, $"picture {i}, part {part}, pixel {k % Width}, {k / Width}: {actual[k]} instead of {expected[k]}, with pages of {GetPagesWithFilter(renderer)} instead of {pages}"));
                         }
                     }
                 }
@@ -129,6 +130,20 @@ public sealed class PartOfAFilterTests
             }
             return target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
         }
+    }
+
+    /// <summary>Gets the sizes of the pages that a filter has read in the last frame. A place between two pixels is divided by them.</summary>
+    internal static string GetPagesWithFilter(VulkanRenderer renderer)
+    {
+        var sizes = new List<string>();
+        foreach (ref readonly var pass in renderer.Layers.Passes)
+        {
+            if (pass is { Page: { HasFilter: true, Target.Texture: { } texture } })
+            {
+                sizes.Add(string.Create(CultureInfo.InvariantCulture, $"{texture.Width} x {texture.Height}"));
+            }
+        }
+        return string.Join(", ", sizes.Distinct());
     }
 
     // One rectangle around all that has to be drawn: the clip of these tests has only one.

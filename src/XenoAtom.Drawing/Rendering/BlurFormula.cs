@@ -46,7 +46,7 @@ internal static class BlurFormula
         => new(deviation * Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M21 * matrix.M21), deviation * Math.Sqrt(matrix.M12 * matrix.M12 + matrix.M22 * matrix.M22));
 
     /// <summary>
-    /// Gets how many pixels beside a pixel a blur can read on each side, with all its steps. This is more than can be seen of it: up to 6 deviations.
+    /// Gets how many pixels beside a pixel a blur can read on each side, with all its steps. This is more than can be seen of it: up to 7 deviations.
     /// </summary>
     /// <param name="deviation">The standard deviation in pixels. More than <see cref="MaxDeviation"/> counts as this one.</param>
     public static int GetReach(double deviation)
@@ -79,9 +79,15 @@ internal static class BlurFormula
     public static double GetRest(double variance, int halvings, int first)
         => Math.ScaleB(variance - GetVarianceOfCopies(halvings, first), -2 * halvings) - (halvings > 0 ? VarianceOfSpline : 0);
 
-    /// <summary>Gets how many pixels on each side the taps of a blur read. With 0, there is nothing to do.</summary>
+    /// <summary>
+    /// Gets how many pixels on each side the taps of a blur read: with an odd number, each tap has two pixels. With 0, there is nothing to do.
+    /// </summary>
+    /// <remarks>
+    /// A tap with one pixel would read a little of the next one too, because the shader adds a small part of a pixel to each place. A part of a frame
+    /// does not have the next one.
+    /// </remarks>
     /// <param name="variance">Its variance in pixels.</param>
-    public static int GetReachOfTaps(double variance) => variance > MinVariance ? (int)Math.Ceiling(Math.Sqrt(variance) * PictureLayerFilter.ReachOfBlur) : 0;
+    public static int GetReachOfTaps(double variance) => variance > MinVariance ? (int)Math.Ceiling(Math.Sqrt(variance) * PictureLayerFilter.ReachOfBlur) | 1 : 0;
 
     /// <summary>Gets where a blur reads the picture, and how much of it. Each tap is for two places: at an offset, and as far to the other side.</summary>
     /// <param name="variance">The variance in pixels.</param>
@@ -111,7 +117,7 @@ internal static class BlurFormula
         }
 
         // The GPU mixes two pixels that are side by side with one read.
-        var count = reach / 2 + 1;
+        var count = (reach + 1) / 2;
         for (var i = 0; i < count; i++)
         {
             var (near, far) = (weights[2 * i], weights[2 * i + 1]);

@@ -153,7 +153,7 @@ internal sealed partial class FrameBuilder
         };
         (filter.FirstStop, filter.Count) = ((uint)first, (uint)count);
         var (draw, index, pixels) = (Draws.Count, Paints.Add(filter), step.Pixels.Offset(step.Way));
-        Images.Add(draw, before.Page, index, 1);
+        AddPage(draw, before, index);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, AddDraw(new(index, 0, 0, -1), pixels.TopLeft, step.Clip), isOpaque: false, step.Clip);
         Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Filter, FirstDraw = draw, EndDraw = Draws.Count, Pixels = pixels, Group = group });
     }
@@ -174,8 +174,15 @@ internal sealed partial class FrameBuilder
         {
             _commandsLeft = 0; // This was the last one that has a place
         }
-        Images.Add(Draws.Count, before.Page, index, 1);
+        AddPage(Draws.Count, before, index);
         AddFinishedLayer(use, use.Pixels, new(index, 0, 0, -use.Opacity), isEffect: true, clip);
+    }
+
+    // Says which page a draw reads.
+    private void AddPage(int draw, in FilterStep before, int filter)
+    {
+        Images.Add(draw, before.Page, filter, 1);
+        before.Page.HasFilter = true;
     }
 
     // How a draw reads a step. Its place is moved in its own page, and 2^n of its pixels are one of the step, or 2^-n if they are larger.
