@@ -133,7 +133,7 @@ One thread at a time can use a renderer. Afterwards, the command buffer still ha
 
 ## A faster start
 
-The first frame of a program has to create pipelines. On an Apple M4 Pro, this takes about 90 of 270 ms, and 5 ms with the pipelines of an earlier run. So save them at the end, and give them to the device at the next start:
+The first frame of a program has to create pipelines. On an Apple M4 Pro, this takes about 90 of the 270 ms until the frame is there, and more if it has an image. With the pipelines of an earlier run, it takes 5 ms. So save them at the end, and give them to the device at the next start:
 
 ```csharp
 var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyProgram", "pipelines.bin");

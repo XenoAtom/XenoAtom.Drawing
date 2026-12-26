@@ -8,7 +8,7 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 4. **Draw no frame if [nothing has changed](redraw.md),** or only the part that has.
 5. **Use layers only where shapes overlap,** and put a clip around a large one.
 6. **Set a `Background` in the options** instead of a rectangle as the first shape.
-7. **Give the framebuffer a depth.** The swapchain of the [example](vulkan.md) has one with `PixelFormat.R32_Float`. With it, the GPU skips everything that lies below an opaque shape, which can halve its time. The renderer clears it, and nobody else needs its content.
+7. **Give the framebuffer a depth.** The swapchain of the [example](vulkan.md#into-a-window) has one with `PixelFormat.R32_Float`. With it, the GPU skips everything that lies below an opaque shape, which can halve its time. The renderer clears it, and nobody else needs its content.
 8. **Take a format with sRGB** for the target, or `BlendSpace.EncodedSrgb` for one without. [Otherwise](vulkan.md#formats), the picture is drawn into another target first.
 
 ## What stays on the GPU
@@ -23,7 +23,7 @@ What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
 
 ## Pipelines
 
-The first frame for a new format of the target creates the pipelines that it needs. In a new process, this takes about 60 ms on an Apple M4 Pro, and about 115 ms with an image. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of it. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
+The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
 
 ## What layers cost
 
