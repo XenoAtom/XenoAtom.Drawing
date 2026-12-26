@@ -7,15 +7,23 @@ internal sealed class SvgStyle(SvgStyle? parent, IReadOnlyDictionary<string, str
 {
     private static readonly HashSet<string> s_inherited =
     [
-        "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "fill", "fill-opacity", "fill-rule", "font-size", "image-rendering", "paint-order", "shape-rendering", "stroke",
-        "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "visibility",
+        "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "direction", "fill", "fill-opacity", "fill-rule", "font-family", "font-kerning", "font-size", "font-stretch",
+        "font-style", "font-variant", "font-weight", "image-rendering", "kerning", "letter-spacing", "paint-order", "shape-rendering", "stroke",
+        "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor",
+        "text-rendering", "visibility", "word-spacing", "writing-mode",
     ];
 
     /// <summary>Properties that are not inherited, and can be attributes.</summary>
     private static readonly HashSet<string> s_other =
     [
-        "clip-path", "display", "filter", "flood-color", "flood-opacity", "mask", "mask-type", "opacity", "overflow", "stop-color", "stop-opacity", "transform", "transform-origin", "vector-effect",
+        "alignment-baseline", "baseline-shift", "clip-path", "display", "dominant-baseline", "filter", "flood-color", "flood-opacity", "mask", "mask-type", "opacity", "overflow", "stop-color",
+        "stop-opacity", "text-decoration", "transform", "transform-origin", "unicode-bidi", "vector-effect",
     ];
+
+    /// <summary>The size of a text without one. CSS leaves it and the steps between the names to the program, so they are those of resvg.</summary>
+    private const double MediumSize = 12;
+
+    private static readonly string[] s_sizes = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 
     /// <summary>Properties that only a style sheet can set.</summary>
     private static readonly HashSet<string> s_onlyStyle = ["background-color", "isolation", "mix-blend-mode"];
@@ -25,10 +33,17 @@ internal sealed class SvgStyle(SvgStyle? parent, IReadOnlyDictionary<string, str
     /// <summary>Gets the color that <c>currentColor</c> means. In the property <c>color</c> itself, it means the one of the parent.</summary>
     public Color CurrentColor => Get("color", Colors.Black, (string text, SvgStyle style, out Color color) => SvgText.TryParseColor(text, style.Parent ?? s_initial, out color));
 
-    public double FontSize => _fontSize ??= Get("font-size", 16.0, (string text, SvgStyle style, out double size) =>
+    public double FontSize => _fontSize ??= Get("font-size", MediumSize, (string text, SvgStyle style, out double size) =>
     {
-        var parentSize = style.Parent?.FontSize ?? 16;
-        return SvgText.TryParseLength(text, parentSize, parentSize, out size) && size >= 0;
+        var parentSize = style.Parent?.FontSize ?? MediumSize;
+        size = text switch
+        {
+            "smaller" => parentSize / 1.2,
+            "larger" => parentSize * 1.2,
+            _ when Array.IndexOf(s_sizes, text) is >= 0 and var index => MediumSize * Math.Pow(1.2, index - 3),
+            _ => 0,
+        };
+        return size > 0 || SvgText.TryParseLength(text, parentSize, parentSize, out size) && size >= 0;
     });
 
     private static readonly SvgStyle s_initial = new(null, new Dictionary<string, string>());

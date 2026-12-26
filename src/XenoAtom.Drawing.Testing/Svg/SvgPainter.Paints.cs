@@ -21,7 +21,7 @@ internal sealed partial class SvgPainter
                 case "linearGradient" or "radialGradient":
                     paint = CreateGradient(element, node, paint);
                     break;
-                case "pattern" when node.Path!.Bounds is { Width: > 0, Height: > 0 } || !IsRelative(reader.GetChain(element, "pattern"), "patternUnits", true):
+                case "pattern" when node.PaintBounds is { Width: > 0, Height: > 0 } || !IsRelative(reader.GetChain(element, "pattern"), "patternUnits", true):
                     pattern = element;
                     return null;
             }
@@ -63,7 +63,7 @@ internal sealed partial class SvgPainter
         var chain = reader.GetChain(element, "linearGradient", "radialGradient");
         var style = reader.GetStyle(element);
         var isRelative = GetFirst(chain, "gradientUnits", text => text is "objectBoundingBox" or "userSpaceOnUse" ? text : null) != "userSpaceOnUse";
-        var bounds = node.Path!.Bounds;
+        var bounds = node.PaintBounds;
         if (isRelative && (bounds.Width == 0 || bounds.Height == 0))
         {
             return fallback;

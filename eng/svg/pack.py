@@ -14,7 +14,6 @@ LOGOS = {"e74138c5", "ca6816a5"}
 
 # Why a file is left out: the first that applies
 REASONS = [
-    ("text", r"<(\w+:)?(text|tspan|textPath|tref)\b"),
     ("DTD or entities", r"<!DOCTYPE"),
     ("markers", r"<marker\b|\bmarker(-\w+)?\s*[=:]"),
     ("`context-fill`, `context-stroke`", r"context-(fill|stroke)"),
@@ -26,10 +25,18 @@ REASONS = [
     ("the logo of SVG", r"href\s*=\s*[\"'][^\"'#:]*resources/"),
 ]
 
+# What a text needs that is a layout of its own, and not only a font
+LAYOUT = (r"<(textPath|tref)\b|<(text|tspan)[^>]*\s(rotate|textLength|lengthAdjust)=|<(text|tspan)[^>]*\s(x|y|dx|dy)=\"[^\"]*[ ,][^\"]*\"|baseline|writing-mode|glyph-orientation"
+    r"|word-spacing|text-decoration|font-(weight|style|stretch|variant|feature|variation|kerning|optical|size-adjust)|\sfont=|font:\s|direction|unicode-bidi|[\u0590-\uffff\U00010000-\U0010ffff]")
+
 def find_reason(name, text):
-    if name.startswith("text/"):
-        return "text"
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = re.sub(r"<!--.*?-->|<title>.*?</title>|<desc>.*?</desc>", "", text, flags=re.S)
+    if name.startswith("text/") or re.search(r"<(\w+:)?(text|tspan|textPath|tref)\b", text):
+        families = {family.strip(" '\"") for family in re.findall(r"font-family\s*[=:]\s*[\"']?([^\";>]*)", text)}
+        if families != {"Noto Sans"}:
+            return "text in another font than Noto Sans"
+        if re.search(LAYOUT, text):
+            return "text on a path, in columns, with decorations, with other baselines or with places for its letters"
     for reason, pattern in REASONS:
         if re.search(pattern, text):
             return reason

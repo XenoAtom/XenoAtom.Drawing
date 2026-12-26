@@ -35,7 +35,7 @@ internal sealed partial class SvgPainter
         {
             if (shapes is [{ Path: { } path, Style: { } own } shape] && IsVisible(own) && own.GetText("clip-path") == "none")
             {
-                using var clip = recorder.Clip(path, GetRule(own, "clip-rule"), shape.Transform * space);
+                using var clip = recorder.Clip(path, GetRule(shape, own, "clip-rule"), shape.Transform * space);
                 With(outside, draw);
                 return;
             }
@@ -54,11 +54,11 @@ internal sealed partial class SvgPainter
     private void DrawClipShape(SvgNode node, Matrix3x2F64 matrix)
     {
         var space = node.Transform * matrix;
-        DrawClipped(node, node.Style?.GetText("clip-path") ?? "none", space, () =>
+        DrawClipped(node, node.IsPiece ? "none" : node.Style?.GetText("clip-path") ?? "none", space, () =>
         {
             if (node is { Path: { } path, Style: { } style } && IsVisible(style))
             {
-                recorder.Fill(path, GetRule(style, "clip-rule"), Colors.Black, space);
+                recorder.Fill(path, GetRule(node, style, "clip-rule"), Colors.Black, space);
             }
             foreach (var child in node.Children)
             {
@@ -197,7 +197,8 @@ internal sealed partial class SvgPainter
 
     private static bool IsRelative(List<XElement> chain, string name, bool initial) => GetFirst<bool?>(chain, name, text => text == "objectBoundingBox" ? true : text == "userSpaceOnUse" ? false : null) ?? initial;
 
-    private static FillRule GetRule(SvgStyle style, string name) => style.GetWord(name, "nonzero", "evenodd") == "evenodd" ? FillRule.EvenOdd : FillRule.NonZero;
+    /// <summary>Gets the rule of a shape. The outlines of glyphs always have the one of their font.</summary>
+    private static FillRule GetRule(SvgNode node, SvgStyle style, string name) => !node.IsPiece && style.GetWord(name, "nonzero", "evenodd") == "evenodd" ? FillRule.EvenOdd : FillRule.NonZero;
 
     private static bool IsVisible(SvgStyle style) => style.GetWord("visibility", "visible", "hidden", "collapse") == "visible";
 }
