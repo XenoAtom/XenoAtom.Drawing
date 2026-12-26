@@ -77,6 +77,80 @@ public sealed class PathRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void PathsThatTouchTheRightAndLowerSide_AreAsInALargerTarget(PainterKind kind, bool hasClip)
+    {
+        // The target or a clip decides for which part of a large path there are tiles. They end at the target, or a quarter of its size behind it.
+        var small = new Rect32(0, 0, 256, 192);
+        var clip = hasClip ? new Rect32(0, 0, 128, 96) : small;
+        double[] sidesX = [0, 128, 160, 256, 320], sidesY = [0, 96, 128, 192, 240];
+        double[] offsets = [-1, -0.7, -0.5, -0.4, -0.1, 0, 0.1, 0.4, 0.5, 0.7, 1];
+        using var painter = new TestPainter(kind, small.Width, small.Height, CreateRenderer);
+        using var largePainter = new TestPainter(kind, 2 * small.Width, 2 * small.Height, CreateRenderer);
+        var random = new RandomNumbers(5);
+        for (var i = 0; i < 60; i++)
+        {
+            var (recorder, largeRecorder) = (new PictureRecorder(), new PictureRecorder());
+            if (hasClip)
+            {
+                recorder.Clip(clip);
+            }
+            for (var j = 0; j < 8; j++)
+            {
+                // It begins at a multiple of the size of a tile, so the sides above are borders of tiles.
+                var builder = new PathBuilder().AddRect(new(-400, -400, -399, -399)).MoveTo(Next());
+                for (var segment = 2 + random.NextInt(5); segment > 0; segment--)
+                {
+                    _ = random.NextInt(3) == 0 ? builder.CubicTo(Next(), Next(), Next()) : builder.LineTo(Next());
+                }
+                var path = builder.Close().Build();
+                var color = Color.FromLinear(random.NextInt(2), random.NextInt(2), 1, 0.5f);
+                var rule = (FillRule)random.NextInt(2);
+                Stroke? stroke = random.NextInt(3) == 0 ? new Stroke(random.Next(1, 20)) : null;
+                foreach (var target in (PictureRecorder[])[recorder, largeRecorder])
+                {
+                    if (stroke is { } value)
+                    {
+                        target.Stroke(path, value, color);
+                    }
+                    else
+                    {
+                        target.Fill(path, rule, color);
+                    }
+                }
+            }
+
+            // In the second frame, all tiles come from the atlas.
+            painter.Draw(recorder);
+            largePainter.Draw(largeRecorder);
+            var (actual, expected) = (painter.Draw(recorder), largePainter.Draw(largeRecorder));
+            for (var y = clip.Top; y < clip.Bottom; y++)
+            {
+                for (var x = clip.Left; x < clip.Right; x++)
+                {
+                    Assert.AreEqual(expected[y * 2 * small.Width + x], actual[y * small.Width + x], $"Picture {i}, pixel {x}, {y}");
+                }
+            }
+        }
+        Assert.IsFalse(painter.Renderer?.IsAtlasFull ?? false);
+        Assert.IsFalse(largePainter.Renderer?.IsAtlasFull ?? false);
+
+        PointF64 Next() => new(NextNumber(sidesX, 400), NextNumber(sidesY, 300));
+
+        // Often at a side, and up to a unit of the tiles beside it.
+        double NextNumber(double[] sides, double end) => random.NextInt(3) == 0
+            ? random.Next(-100, end)
+            : sides[random.NextInt(sides.Length)] + offsets[random.NextInt(offsets.Length)] / TileBuilder.UnitsPerPixel;
+
+        static VulkanRenderer CreateRenderer() => new(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Gpu, 64)]
     [DataRow(PainterKind.Gpu, 128)]
     [DataRow(PainterKind.Cpu, 64)]

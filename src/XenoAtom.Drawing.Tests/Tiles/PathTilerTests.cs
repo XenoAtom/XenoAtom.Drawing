@@ -346,6 +346,166 @@ public sealed class PathTilerTests
     }
 
     [TestMethod]
+    public void PartOfAnOutline_HasTheTilesOfTheWhole()
+    {
+        // A line that the view cuts goes through the same tiles as all of it. Near a border, its rounded points can be in another tile than the line.
+        // And the outline can begin at any of its points, as the one of a stroke does in a part.
+        const int columns = 8, rows = 7;
+        var random = new RandomNumbers(23);
+        var builder = new TileBuilder();
+        TileList all = new(), part = new();
+        var tileCount = 0;
+        for (var i = 0; i < 20_000; i++)
+        {
+            var points = new PointF64[3 + random.NextInt(6)];
+            var last = default(PointF64);
+            foreach (ref var point in points.AsSpan())
+            {
+                double x = NextNearBorder(random, columns), y = NextNearBorder(random, rows);
+                last = random.NextInt(6) switch
+                {
+                    0 => new(x, last.Y + random.Next(-3, 3)),
+                    1 => new(last.X + random.Next(-3, 3), y),
+                    2 => new(random.Next(0, columns) * TileBuilder.TileUnits, random.Next(0, rows) * TileBuilder.TileUnits),
+                    _ => new(x, y),
+                };
+                point = last;
+            }
+
+            // The whole view has a tile more on each side, so that no line leaves it.
+            GetTiles(points, new(-1, -1, columns + 1, rows + 1), all);
+            int left = random.NextInt(columns), top = random.NextInt(rows);
+            var view = new Rect32(left, top, left + 1 + random.NextInt(columns - left), top + 1 + random.NextInt(rows - top));
+            var first = random.NextInt(2) * random.NextInt(points.Length);
+            GetTiles([.. points[first..], .. points[..first]], view, part);
+            tileCount += CheckPart(all, new(-1, -1), part, view, canBeginElsewhere: first > 0, $"Polygon {i} from {first} in {view}: {string.Join(' ', points)}");
+        }
+        Assert.IsGreaterThan(40_000, tileCount);
+
+        void GetTiles(PointF64[] points, Rect32 view, TileList tiles)
+        {
+            tiles.Clear();
+            builder.Begin(view.Width, view.Height, isClipped: true);
+            var moved = Array.ConvertAll(points, point => new PointF64(point.X - view.Left * (double)TileBuilder.TileUnits, point.Y - view.Top * (double)TileBuilder.TileUnits));
+            builder.BeginContour(moved[0]);
+            builder.AddLines(moved.AsSpan(1));
+            builder.EndContour();
+            Assert.IsTrue(builder.End(FillRule.NonZero, false, tiles));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PartOfAPath_HasTheTilesOfTheWhole(bool isStroke)
+    {
+        const int columns = 8, rows = 7;
+        var tiler = new PathTiler(hasSharedGrid: true);
+        var random = new RandomNumbers(24);
+        TileList all = new(), part = new();
+        var tileCount = 0;
+        for (var i = 0; i < 5000; i++)
+        {
+            var builder = new PathBuilder().MoveTo(Next());
+            for (var segment = random.NextInt(5); segment >= 0; segment--)
+            {
+                _ = random.NextInt(3) switch
+                {
+                    0 => builder.LineTo(Next()),
+                    1 => builder.QuadraticTo(Next(), Next()),
+                    _ => builder.CubicTo(Next(), Next(), Next()),
+                };
+            }
+            var path = (random.NextInt(2) == 0 ? builder.Close() : builder).Build();
+            var stroke = new Stroke(random.NextInt(2) == 0 ? 2 : random.Next(0.5, 30)) { Join = (LineJoin)random.NextInt(3), Cap = (LineCap)random.NextInt(3) };
+            var rule = (FillRule)random.NextInt(2);
+
+            var allOrigin = Draw(new(-1000, -1000, 1000, 1000), all);
+            int left = random.NextInt(columns), top = random.NextInt(rows);
+            var view = new Rect32(left, top, left + 1 + random.NextInt(columns - left), top + 1 + random.NextInt(rows - top));
+            var partOrigin = Draw(new(view.Left * 16, view.Top * 16, view.Right * 16, view.Bottom * 16), part);
+
+            // The grid of the part begins with the first tile of the path.
+            var name = $"Path {i} in {view}: {string.Join(' ', path.Points.ToArray())}, {stroke.Width}, {stroke.Join}, {stroke.Cap}";
+            if (part.Tiles.Count + part.Spans.Count > 0)
+            {
+                view = new(partOrigin.X / 16, partOrigin.Y / 16, view.Right, view.Bottom);
+            }
+            tileCount += CheckPart(all, new(allOrigin.X >> 4, allOrigin.Y >> 4), part, view, canBeginElsewhere: isStroke, name);
+
+            Point32 Draw(Rect32 pixels, TileList tiles)
+            {
+                tiles.Clear();
+                Assert.IsTrue(isStroke
+                    ? tiler.TryAdd(path, stroke, Matrix3x2F64.Identity, pixels, tiles, out var origin)
+                    : tiler.TryAdd(path, rule, Matrix3x2F64.Identity, pixels, tiles, out origin));
+                return origin;
+            }
+        }
+        Assert.IsGreaterThan(10_000, tileCount);
+
+        PointF64 Next() => new PointF64(NextNearBorder(random, columns), NextNearBorder(random, rows)) / TileBuilder.UnitsPerPixel;
+    }
+
+    // Often at the border of a tile, and up to a unit and a half beside it, else anywhere.
+    private static double NextNearBorder(RandomNumbers random, int tiles)
+    {
+        ReadOnlySpan<double> offsets = [-1.5, -1, -0.7, -0.5, -0.4, -0.1, 0, 0.1, 0.4, 0.5, 0.7, 1, 1.5];
+        return random.NextInt(3) == 0
+            ? random.Next(0, tiles) * TileBuilder.TileUnits
+            : random.NextInt(tiles + 1) * TileBuilder.TileUnits + offsets[random.NextInt(offsets.Length)];
+    }
+
+    // Compares all tiles in a view, which is given in tiles, with the ones of a larger view. Returns how many have edges.
+    private static int CheckPart(TileList all, Point32 allOrigin, TileList part, Rect32 view, bool canBeginElsewhere, string name)
+    {
+        var (expected, actual) = (GetTiles(all, allOrigin, view), GetTiles(part, view.TopLeft, view));
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.AreEqual(expected[i], actual[i], $"Tile {i % view.Width}, {i / view.Width}. {name}");
+        }
+        return part.Tiles.Count;
+
+        string[] GetTiles(TileList tiles, Point32 origin, Rect32 view)
+        {
+            var result = new string[view.Width * view.Height];
+            foreach (var span in tiles.Spans.AsSpan())
+            {
+                for (var i = 0; i < span.Width; i++)
+                {
+                    Set(span.Column + i, span.Row, "covered");
+                }
+            }
+            foreach (var tile in tiles.Tiles.AsSpan())
+            {
+                var edges = tiles.Edges.AsSpan().Slice(tile.FirstEdge, tile.EdgeCount).ToArray();
+                Set(tile.Column, tile.Row, $"winding {tile.Winding}, {tile.Flags}, box {tile.Box.Value:X4}, edges {(canBeginElsewhere ? GetSortedEdges(edges) : string.Join(' ', edges.Select(GetEdge)))}");
+            }
+            return result;
+
+            static string GetEdge(TileEdge edge) => $"{edge.X0},{edge.Y0}-{edge.X1},{edge.Y1}";
+
+            // The edges of an outline that begins elsewhere have another order, and those along the left side have the same starts and ends in other pairs.
+            static string GetSortedEdges(TileEdge[] edges)
+            {
+                var atLeft = edges.Where(edge => edge.X0 == 0 && edge.X1 == 0).ToArray();
+                var heights = atLeft.Select(edge => (Y: edge.Y0, Change: 1)).Concat(atLeft.Select(edge => (Y: edge.Y1, Change: -1)))
+                    .GroupBy(end => end.Y, end => end.Change).Where(ends => ends.Sum() != 0).OrderBy(ends => ends.Key).Select(ends => $"{ends.Key}:{ends.Sum()}");
+                return string.Join(' ', edges.Where(edge => edge.X0 != 0 || edge.X1 != 0).Select(GetEdge).Order(StringComparer.Ordinal).Concat(heights));
+            }
+
+            void Set(int column, int row, string tile)
+            {
+                (column, row) = (column + origin.X - view.Left, row + origin.Y - view.Top);
+                if (column >= 0 && row >= 0 && column < view.Width && row < view.Height)
+                {
+                    result[row * view.Width + column] = tile;
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(1e6)]
     [DataRow(1e9)]
     [DataRow(1e12)]
