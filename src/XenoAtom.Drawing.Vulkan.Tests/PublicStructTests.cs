@@ -36,6 +36,7 @@ public sealed class PublicStructTests
         [
             typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
             typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
+            typeof(VisibleImage),
         ];
         var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
         CollectionAssert.AreEquivalent(expected, s_values.Select(static value => value.GetType()).Where(type => (bool)method.MakeGenericMethod(type).Invoke(null, null)!).ToArray());
@@ -273,6 +274,7 @@ public sealed class PublicStructTests
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
+            new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
 
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),

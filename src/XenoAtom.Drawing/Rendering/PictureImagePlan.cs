@@ -108,7 +108,7 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
 
     private void Search(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible)
     {
-        if (VisibleImageFinder.TryFind(content, matrix, visible, this, ref _visitsLeft))
+        if (VisibleImageFinder.TryFind(content, matrix, visible, this, findsAll: false, ref _visitsLeft))
         {
             return;
         }

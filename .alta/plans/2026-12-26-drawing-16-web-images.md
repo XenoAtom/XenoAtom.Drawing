@@ -68,7 +68,7 @@ public sealed class ImageSlot : ImageSource
 ## Steps
 
 - [x] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
-- [ ] **Which images a frame used**, and how large, if an option asks for it. An engine decodes only those.
+- [x] **Which images a frame used**, and how large. An engine decodes only those. `VisibleImages` says it before the frame.
 - [x] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
 - [x] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
 - [x] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
@@ -86,7 +86,7 @@ public sealed class ImageSlot : ImageSource
 
 ## Images larger than a texture
 
-Today such an image is halved until it fits: 30,000 × 20,000 pixels become 15,000 × 10,000, which take 800 MB with their levels and are not sharp at their own size. Instead, the renderer for the GPU keeps **windows**. A window is a texture with a part of the image, halved as often as the draw needs it.
+Today such an image is halved until it fits: 23,000 × 23,000 pixels become 11,500 × 11,500, which take 705 MB with their levels and are not sharp at their own size. This is nearly the largest image: a bitmap is one array, so it has 2.1 GB at most. Instead, the renderer for the GPU keeps **windows**. A window is a texture with a part of the image, halved as often as the draw needs it.
 
 - **Which images:** those that are larger than the limit of the device in one direction, or that need more memory with all levels than the budget of the images, which is 256 MB. So 16,000 × 16,000 pixels, which take more than 1 GB today, get windows too. The rule only depends on the image and the settings.
 - **Which draws:** `DrawImage`. A pattern and an image in nine parts read all of the image. If it is larger than a texture, they get [the small copy](#the-small-copy).
@@ -96,7 +96,7 @@ Today such an image is halved until it fits: 30,000 × 20,000 pixels become 15,0
   - Let $m$ be the scale at which the window reaches the limit, from 2 to 2.83. The level is then $\log_2(\text{scale} / m) + 1$, so the 0.5 above becomes smaller, down to 0. The levels fade as before, and no view is less sharp than today.
   - With 4 bytes for a pixel, a view of up to 3.7 million pixels never comes to the limit. For 3840 × 2160 pixels and more, $m$ is 2. The window has up to 220 MB for this view, and up to 392 MB for 5120 × 2880 pixels. That is more than the budget, as today for a frame that needs more at once.
   - The docs name the limit in one sentence, and also that a frame can need more than the budget.
-- **When the device has no memory for a window**, the draw takes the next smaller copy, which needs a quarter. The frame reports `ReducedBy` with `Memory`, and the next one tries again, also with a `RedrawHistory`.
+- **When the device has no memory for a window**, the draw takes the next smaller copy, which needs a quarter. The frame reports `ReducedBy` with `Memory`, and the next one tries again. A `RedrawHistory` does not ask for this frame, because an idle window would then draw all the time while the memory is missing. The next change draws everything again, so that no part of an image looks different from the rest.
 - **Which part:** what is visible in the target and the clip, taken through the inverse matrix and cut at the `Source`, with two pixels of the level $L + 2$ around it for the filter. `RenderOptions.Area` does not count, so a frame that draws only a part finds the window of the last one.
 - **What the window has:** a texture with room for this part and a quarter more on each side, and for at least 1,024 × 1,024 pixels. Its edges are at multiples of $2^{L+2}$ pixels of the image. It gets the part that the draw reads, and some of the margin. The rest is written when a draw comes to it. Recordings that are on their way never read these places, as in a texture that images share.
 
@@ -112,7 +112,7 @@ It does not matter which windows an earlier frame has left, or where they begin.
 
 ### The small copy
 
-The image, halved until it fits into a texture and takes at most a quarter of the budget with all its levels. 30,000 × 20,000 pixels become 3,750 × 2,500, which take 50 MB. It is made when a draw needs it for the first time, and is a page like others.
+The image, halved until it fits into a texture and takes at most a quarter of the budget with all its levels. 23,000 × 23,000 pixels become 2,875 × 2,875, which take 44 MB. It is made when a draw needs it for the first time, and is a page like others.
 
 - **A small scale:** if $L$ is the level of the copy or a smaller one, the draw always uses the copy. So a view of the whole image reads its pixels once, and never again while the copy is there.
 - **More than 16 windows** of an image in a frame: the other draws use the copy.
@@ -122,13 +122,13 @@ An enlarged copy gives `ReducedBy` with `ImageSize`, as today. An image that fit
 
 ### The cases
 
-- **A smooth zoom, from the whole image to one pixel.** The filter mixes the two levels around the scale. Where $L$ becomes smaller by one, the new level has a share of 0 and grows from there, so the sharpness never jumps. When zooming in, each halving of the scale needs one new window. For 30,000 pixels in a view of 1,920, these are three after the small copy, and none after each pixel has its own size. When zooming out, a window also ends where the view leaves its texture, so there are at most two for each doubling, and six for a view that comes to the limit of a window. A zoom that goes slowly over the border of two levels, or a little back and forth, stays in one window: it has the levels of both sides. This matters for a view whose window is larger than the budget, because the cache then keeps no other. The windows of other levels stay as long as there is memory.
-- **The cost of a small level.** The small copy above has the level 3, which begins at a scale of 11.3. Just below it, a view of 1920 × 1080 pixels shows 265 million pixels of the image, and a margin of a quarter would make 600 million of them, which is all.
+- **A smooth zoom, from the whole image to one pixel.** The filter mixes the two levels around the scale. Where $L$ becomes smaller by one, the new level has a share of 0 and grows from there, so the sharpness never jumps. When zooming in, each halving of the scale needs one new window. For 23,000 pixels in a view of 1,080, these are three after the small copy, and none after each pixel has its own size. When zooming out, a window also ends where the view leaves its texture, so there are at most two for each doubling, and six for a view that comes to the limit of a window. A zoom that goes slowly over the border of two levels, or a little back and forth, stays in one window: it has the levels of both sides. This matters for a view whose window is larger than the budget, because the cache then keeps no other. The windows of other levels stay as long as there is memory.
+- **The cost of a small level.** The small copy above has the level 3, which begins at a scale of 11.3. Just below it, a view of 1920 × 1080 pixels shows 265 million pixels of the image, which is half of them. With a margin of a quarter on each side, it would be 420 million.
   - The margin that is written reads at most 16 million pixels of the image. The step measures whether this is the right number: it should take about 5 ms.
   - The halving is divided among the threads that already help with new paths.
   - Zooming out reads only what comes into the view, because the new window takes the rest from the old one.
   - Zooming in has to read all that is visible, once for each level. The longest frame is the one that leaves the small copy.
-  - A zoom of 200 frames into 30,000 × 20,000 pixels and back tells how long that is, and the number comes into this plan. If it is too long, a window can be prepared before it is needed, since no pixel depends on when it is made. That is decided with the number.
+  - A zoom of 200 frames into 23,000 × 23,000 pixels and back tells how long that is, with the upload, and the number comes into this plan. No window is prepared before it is needed: images of this size are rare, and one long frame at the border of a level is better than work for a zoom that never comes.
 - **A fast scroll beyond the margin.** No frame is drawn without its window: it is made before the frame, like the texture of each other image. A new window takes what the old one has, and only reads the rest from the bitmap. For a view of 1920 × 1080 at the size of the pixels, a window has 2880 × 1620 pixels, or 19 MB. A less sharp picture first and a sharp one later is not an option: a program that only draws when something changes would keep the first one. An engine that wants it shows a smaller decode in an `ImageSlot`, and replaces it.
 - **The same image several times in one frame.** Each draw takes a window that has its level and its part, or gets a new one. A map and its overview have one window and the small copy. Many small parts that are near each other, such as the icons of one large image, share the smallest window of 1,024 × 1,024 pixels.
 - **The edge of a window.** It is never in the view, because the window has everything that the filter reads for a visible pixel, also in the smaller level. The multiples of $2^{L+2}$ keep a pixel of a smaller level from being half outside. Where the image itself ends, its last pixels go on, as for each image. A blur reads pixels outside of the view. So "visible" are the bounds by which the renderer leaves out shapes, which have the reach of the blur in them.
@@ -149,7 +149,7 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 - **The right picture:** random images, matrices, sources, clips and filters beside the picture that the whole texture gives, with a tolerance of one step of 255 and of one step in the share of the texture unit. The size of the image is a multiple of $2^{L+2}$. For other sizes, the levels of a whole image are stretched by less than one of their pixels, and the windows are not.
 - **What a window does not have** is pink, and never seen.
 - **A slow zoom over the border of two levels**, back and forth, also for a view that comes to the limit of a window. A window is made when the zoom begins and when it leaves the margin, and all other frames read no pixel of the image.
-- **Without memory for a window**, with the failure that the tests can inject: the next smaller copy is drawn with `ReducedBy`, and the next frame has the sharp one.
+- **Without memory for a window**, with the failure that the tests can inject: the next smaller copy is drawn with `ReducedBy`, and the next frame has the sharp one. A `RedrawHistory` has no change until something else changes, and then all of the target is drawn again.
 - **A zoom of 200 frames** into one pixel and back, and a scroll in both directions: how many windows there are, how many pixels are read in each frame and in all, and that a frame without a new window allocates nothing.
 - **The five scenes:** the count of the instructions does not change by more than 0.1 %.
 
@@ -205,6 +205,9 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | Textures and smaller copies keep the numbers of Display P3. Both renderers convert a color after the filter, in the code for rare paints | The primaries only change by a matrix in linear light, so the order does not matter, and 8 bits are enough. The five scenes take the same number of instructions with a GPU, and at most 0.03 % more without |
 | A profile that differs from Display P3 only by its rounding counts as Display P3 | The numbers of the photos of phones stay as they are |
 | `Rgba8DisplayP3` can be a target without a GPU. A PNG names its primaries in `cICP`, and a JPEG is always written in sRGB | Each program reads such a JPEG with the right colors |
+| `VisibleImages` searches a picture before the frame. The renderers do not count what they draw | An engine wants to know it before its first frame, and also what is just outside of the view. With an `Area`, a renderer sees only a part |
+| It goes by bounds. So it can list an image of which nobody sees anything, but never lacks one | The exact answer costs as much as the frame |
+| It looks into a picture image, but gives a slot as it is, also an empty one | The program has to fill the slot. What it has put into it, it knows |
 
 ## Damaged files
 
@@ -290,3 +293,5 @@ vImage of macOS takes 0.32 ms for the first one, and we take 0.98 ms in the same
 - **At 0.3 of the size,** the GPU needs less than half of these times for 4K, although it makes the smaller copies.
 - **Without a new frame,** nothing is converted: 1080p takes 0.03 ms of the processor.
 - **Allocations:** none, except for 8K with 10 bits from memory. XenoAtom.Graphics keeps 64 MB of memory for uploads, and such a frame has 100 MB. So each one gets new memory, which is about 3 ms of the 6.26 ms, and 256 bytes for objects. A decoder for 8K gives textures.
+
+`VisibleImages.Update` takes 1.8 µs for the scene `Web shop`, with 38 images in the window and in one more window below it. For `Page` and `Dashboard`, which have no images, it takes 12 ns. It allocates nothing.

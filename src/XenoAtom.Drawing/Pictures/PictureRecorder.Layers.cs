@@ -241,7 +241,7 @@ public sealed partial class PictureRecorder
         _clips.UnsafeSetCount(firstClip);
     }
 
-    private DataCounts GetDataCounts() => new(_numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, _source, _layers.Layers.Count, _depth, _hasLiveImages);
+    private DataCounts GetDataCounts() => new(_numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, _source, _layers.Layers.Count, _depth, _hasImages, _hasLiveImages);
 
     // Forgets what only the commands of a layer needed that is not drawn. So it keeps no image alive, and no later picture is too deep because of it.
     private void RemoveData(in DataCounts counts)
@@ -252,7 +252,7 @@ public sealed partial class PictureRecorder
         _strokes.UnsafeSetCount(counts.Strokes);
         _objects.AsSpan()[counts.Objects..].Clear();
         _objects.UnsafeSetCount(counts.Objects);
-        (_source, _depth, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasLiveImages);
+        (_source, _depth, _hasImages, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasImages, counts.HasLiveImages);
         _layers.RemoveFrom(counts.Layers);
     }
 
@@ -308,7 +308,8 @@ public sealed partial class PictureRecorder
         PictureLayers.Append(ref _objects, other._objects.AsSpan());
         PictureLayers.Append(ref _openLayers, other._openLayers.AsSpan());
         _layers.Append(other._layers);
-        (_bounds, _glyphBounds, _effects, _depth, _hasLiveImages) = (other._bounds, other._glyphBounds, other._effects, other._depth, other._hasLiveImages);
+        (_bounds, _glyphBounds, _effects, _depth) = (other._bounds, other._glyphBounds, other._effects, other._depth);
+        (_hasImages, _hasLiveImages) = (other._hasImages, other._hasLiveImages);
         (_layer, _firstClip, _clip, _source) = (other._layer, other._firstClip, other._clip, other._source);
     }
 
@@ -327,7 +328,7 @@ public sealed partial class PictureRecorder
     }
 
     // How much of each kind there is in the recorder, and what this means for the picture.
-    private readonly record struct DataCounts(int Numbers, int Transforms, int Strokes, int Objects, int Source, int Layers, int Depth, bool HasLiveImages);
+    private readonly record struct DataCounts(int Numbers, int Transforms, int Strokes, int Objects, int Source, int Layers, int Depth, bool HasImages, bool HasLiveImages);
 
     private struct OpenLayer
     {

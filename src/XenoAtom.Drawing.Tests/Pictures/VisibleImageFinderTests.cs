@@ -75,7 +75,7 @@ public sealed class VisibleImageFinderTests
             var picture = recorder.Finish();
             var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(seed % 3 == 0 ? 0.5 : 1, 1) };
             var (visitor, visitsLeft) = (new Counter(), VisibleImageFinder.MaxVisits);
-            Assert.IsTrue(VisibleImageFinder.TryFind(picture.Content, options.Transform, new(0, 0, size.Width, size.Height), visitor, ref visitsLeft));
+            Assert.IsTrue(VisibleImageFinder.TryFind(picture.Content, options.Transform, new(0, 0, size.Width, size.Height), visitor, findsAll: false, ref visitsLeft));
             var history = new RedrawHistory();
             history.Update(picture, options);
             history.EndFrame();
@@ -157,7 +157,7 @@ public sealed class VisibleImageFinderTests
         }
         var visitor = new Visitor();
         var visitsLeft = VisibleImageFinder.MaxVisits;
-        Assert.IsTrue(VisibleImageFinder.TryFind(recorder.Finish().Content, Matrix3x2F64.CreateScale(0.5), s_view, visitor, ref visitsLeft));
+        Assert.IsTrue(VisibleImageFinder.TryFind(recorder.Finish().Content, Matrix3x2F64.CreateScale(0.5), s_view, visitor, findsAll: false, ref visitsLeft));
         CollectionAssert.AreEqual(new ImageSource[] { first, second }, visitor.Images);
         CollectionAssert.AreEqual(new[] { Matrix3x2F64.CreateScale(0.5), Matrix3x2F64.CreateTranslation(15, 3.5) }, visitor.Matrices);
         Assert.AreEqual(VisibleImageFinder.MaxVisits - 5, visitsLeft);
@@ -188,7 +188,7 @@ public sealed class VisibleImageFinderTests
         }
         var content = recorder.Content;
         var visitsLeft = VisibleImageFinder.MaxVisits;
-        Assert.IsFalse(VisibleImageFinder.TryFind(content, Matrix3x2F64.Identity, s_view, new Visitor(), ref visitsLeft));
+        Assert.IsFalse(VisibleImageFinder.TryFind(content, Matrix3x2F64.Identity, s_view, new Visitor(), findsAll: false, ref visitsLeft));
         Assert.IsGreaterThan(0, visitsLeft);
     }
 
@@ -209,12 +209,12 @@ public sealed class VisibleImageFinderTests
         void Count()
         {
             var visitsLeft = VisibleImageFinder.MaxVisits;
-            VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, ref visitsLeft);
+            VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, findsAll: false, ref visitsLeft);
         }
     }
 
     // Images and patterns with all that can hide them, also far outside of the target.
-    private static void DrawScene(PictureRecorder recorder, RandomNumbers random, WritableBitmap[] images, int depth)
+    internal static void DrawScene(PictureRecorder recorder, RandomNumbers random, ImageSource[] images, int depth)
     {
         var count = 3 + random.NextInt(4);
         for (var i = 0; i < count; i++)
@@ -265,7 +265,7 @@ public sealed class VisibleImageFinderTests
     private static HashSet<ImageSource> Find(Picture picture, out bool isComplete)
     {
         var (visitor, visitsLeft) = (new Visitor(), VisibleImageFinder.MaxVisits);
-        isComplete = VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, ref visitsLeft);
+        isComplete = VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, s_view, visitor, findsAll: false, ref visitsLeft);
         return [.. visitor.Images];
     }
 

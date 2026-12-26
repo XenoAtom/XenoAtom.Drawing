@@ -240,7 +240,10 @@ internal readonly ref struct PictureContent
     /// <summary>What is in it, and what it does with the pixels below it.</summary>
     public required PictureEffects Effects { get; init; }
 
-    /// <summary>Whether it can have an image whose pixels change, also in the pictures and the layers in it.</summary>
+    /// <summary>Whether it can have an image, also in a pattern, and in the pictures and the layers in it.</summary>
+    public required bool HasImages { get; init; }
+
+    /// <summary>The same for an image whose pixels change.</summary>
     public required bool HasLiveImages { get; init; }
 
     /// <summary>Gets the layer that a command draws.</summary>
