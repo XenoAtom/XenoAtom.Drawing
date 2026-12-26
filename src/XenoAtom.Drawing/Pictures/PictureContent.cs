@@ -48,6 +48,12 @@ internal enum PictureCommandKind
     /// standard deviation. If this is negative, what is outside of the rounded rectangle has the color.
     /// </summary>
     Shadow,
+
+    /// <summary>
+    /// A filter for what is below, which has neither a color nor a stroke: 6 numbers, a rectangle around what changes, the standard deviation of a blur,
+    /// and the index of a matrix as in <see cref="PictureLayerFilter"/>. A clip around it has its shape.
+    /// </summary>
+    Backdrop,
 }
 
 /// <summary>One call of a recorder.</summary>
@@ -114,7 +120,7 @@ internal readonly struct PictureCommand
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => Kind is not (PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Layer);
+    public bool CanHaveOpacityOfLayer => Kind is not (PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Layer or PictureCommandKind.Backdrop);
 
     public FillRule FillRule => (FillRule)(_kind >> 4);
 
@@ -225,7 +231,7 @@ internal readonly ref struct PictureContent
     /// <summary>The layers, or null for a finished picture without one.</summary>
     public required PictureLayers? Layers { get; init; }
 
-    /// <summary>What it does with the pixels below it.</summary>
+    /// <summary>What is in it, and what it does with the pixels below it.</summary>
     public required PictureEffects Effects { get; init; }
 
     /// <summary>Whether it can have an image whose pixels change, also in the pictures and the layers in it.</summary>
@@ -275,6 +281,18 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the rounded rectangle of a shadow, and the standard deviation of its blur. If this is negative, the outside has the color.</summary>
     public (RoundedRectF64 Source, double Deviation) GetShadow(int shape) => (GetRoundedRect(PictureCommandKind.RoundedRect, shape + 4), Numbers[shape + 16]);
 
+    /// <summary>Gets what a backdrop does.</summary>
+    public PictureLayerFilter GetBackdrop(int shape) => new(Numbers[shape + 4], (int)Numbers[shape + 5], null);
+
+    /// <summary>Gets the matrix of a filter that has one.</summary>
+    public ColorMatrix GetColorMatrix(in PictureLayerFilter filter)
+    {
+        var numbers = Numbers.Slice(filter.Matrix - 1, 16);
+        return new(GetRow(numbers), GetRow(numbers[4..]), GetRow(numbers[8..]), GetRow(numbers[12..]));
+
+        static Vector4 GetRow(ReadOnlySpan<double> row) => new((float)row[0], (float)row[1], (float)row[2], (float)row[3]);
+    }
+
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)
     {
@@ -314,10 +332,10 @@ internal readonly ref struct PictureContent
                 bounds = ((Picture)Objects[command.Shape]).OuterBounds;
                 break;
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                bounds = GetLayer(command).Bounds;
+                bounds = GetLayer(command).OuterBounds;
                 break;
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
-                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow:
+                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop:
                 bounds = GetRect(command.Shape);
                 break;
             default:
@@ -331,6 +349,13 @@ internal readonly ref struct PictureContent
         }
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
     }
+
+    /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    /// <param name="visible">The pixels that can be seen of the picture.</param>
+    public RectF64 GetVisible(in PictureCommand command, in Matrix3x2F64 matrix, RectF64 visible)
+        => command.Clip != 0 && GetClip(command.Clip).Bounds is { IsFinite: true } clip ? RectF64.Intersect(visible, matrix.TransformBounds(clip)) : visible;
 
     private SizeF64 GetSize(int index) => new(Numbers[index], Numbers[index + 1]);
 }

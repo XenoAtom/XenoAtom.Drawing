@@ -1,0 +1,47 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+public sealed partial class PictureRecorder
+{
+    /// <summary>Changes what was drawn until now in a rectangle with round corners, as if there was a glass over it.</summary>
+    /// <param name="area">The rectangle and its corners.</param>
+    /// <param name="backdrop">What changes.</param>
+    public void DrawBackdrop(in RoundedRectF64 area, in Backdrop backdrop) => DrawBackdrop(area, backdrop, Matrix3x2F64.Identity);
+
+    /// <summary>Changes what was drawn until now in a rectangle with round corners, as if there was a glass over it.</summary>
+    /// <remarks>
+    /// <para>
+    /// It only sees what this picture has drawn, or the layer around it, and not what was in the target before. A blur also sees the colors beside the
+    /// rectangle. At the edge of the target, or where a clip cuts the layer around it, it repeats the last pixels, because nothing is behind them.
+    /// </para>
+    /// <para>For another shape than a rectangle, put it in a clip.</para>
+    /// </remarks>
+    /// <param name="area">The rectangle and its corners. In an empty one, nothing changes. A circle is a square whose radius is half of its width.</param>
+    /// <param name="backdrop">What changes.</param>
+    /// <param name="transform">The matrix from the space of the rectangle to the one of the picture. It also changes the blur.</param>
+    public void DrawBackdrop(in RoundedRectF64 area, in Backdrop backdrop, in Matrix3x2F64 transform)
+    {
+        if (area.IsEmpty || !double.IsFinite(backdrop.Blur) || backdrop.ColorMatrix is { IsFinite: false })
+        {
+            return;
+        }
+        var (deviation, matrix) = (Math.Max(backdrop.Blur, 0) * 0.5, AddColorMatrix(backdrop.ColorMatrix));
+        if (deviation == 0 && matrix == 0)
+        {
+            return;
+        }
+        using (Clip(area, transform))
+        {
+            if (TryAddBounds(transform.TransformBounds(area.Rect)))
+            {
+                var index = AddNumbers(area.Rect);
+                AddNumbers([deviation, matrix]);
+                Add(PictureCommandKind.Backdrop, index, 0, default(Color), transform);
+                _effects |= PictureEffects.Blends | PictureEffects.HasBackdrop | (deviation > 0 ? PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop : PictureEffects.None);
+            }
+        }
+    }
+}

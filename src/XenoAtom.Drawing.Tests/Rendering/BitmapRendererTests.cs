@@ -690,7 +690,20 @@ public sealed class BitmapRendererTests
                 recorder.FillEllipse(rect, Colors.Black);
             }
         });
+        Check("Layer with a blur", recorder => FillInLayer(recorder, new() { Blur = 4 }));
+        Check("Layer with a color matrix", recorder => FillInLayer(recorder, new() { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
+        Check("Layer with a color", recorder => FillInLayer(recorder, new() { Color = Colors.Black }));
+        Check("Backdrop", recorder => recorder.DrawBackdrop(rect, new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
+        Check("Backdrop with a blur", recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 4 }));
         Check("Shadow", recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 4 }));
+
+        void FillInLayer(PictureRecorder recorder, LayerOptions options)
+        {
+            using (recorder.Layer(options))
+            {
+                recorder.FillRect(rect, Colors.White);
+            }
+        }
 
         void Check(string name, Action<PictureRecorder> draw)
         {

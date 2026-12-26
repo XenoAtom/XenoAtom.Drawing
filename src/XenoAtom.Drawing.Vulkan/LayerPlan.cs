@@ -51,6 +51,10 @@ internal struct LayerPass
 /// edges, each mode does so and has a segment of its own without samples: it mixes the colors of whole pixels.
 /// </para>
 /// <para>
+/// A backdrop ends it too. The first step of its filter is a layer that reads the page of the segment that has ended, so this one must be finished
+/// before it.
+/// </para>
+/// <para>
 /// A page is only for layers that are equally deep in each other. So no pass reads the page that it draws into. No place in it is used twice, and
 /// the first pass clears it.
 /// </para>
@@ -112,6 +116,12 @@ internal sealed class LayerPlan
     /// twice for a pass, so the copies need no limit of their own. Tests have less.
     /// </summary>
     public int MaxInterrupts { get; set; } = 256;
+
+    /// <summary>Gets the page of the target of the frame, for a backdrop that reads it. It is not in <see cref="LayerPass.Page"/>.</summary>
+    public LayerPage FramePage { get; } = new() { Index = -1 };
+
+    /// <summary>Gets the size of the target of the frame.</summary>
+    public Size32 TargetSize => _pageSize;
 
     /// <summary>Gets whether there is more than one segment: a layer, or a blend mode that ended the first one.</summary>
     public bool HasLayers => _segments.Count > 1;
@@ -213,6 +223,26 @@ internal sealed class LayerPlan
         }
         Interrupt(level, draw, hasSamples: false, endsPages: false);
         return true;
+    }
+
+    /// <summary>Gets where the pixels of a level are.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    public LayerPage GetPage(int level) => GetSegment(level).Page ?? FramePage;
+
+    /// <summary>Gets whether something was drawn at a level before its segment began.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    public bool HasDrawsBefore(int level) => GetSegment(level).HasDrawsBefore;
+
+    /// <summary>
+    /// Says that the last layer that has begun reads what was drawn at a level before its segment began. <see cref="HasDrawsBefore"/> is true for it.
+    /// </summary>
+    /// <param name="level">How many layers are around it: less than <see cref="Level"/>.</param>
+    public void ReadBelow(int level)
+    {
+        ref var segment = ref GetSegment(Level);
+        segment.Below = GetSegment(level).Previous;
+        segment.Chain = Math.Max(segment.Chain, _segments[segment.Below].Chain + 1);
+        _longestChain = Math.Max(_longestChain, segment.Chain + Level);
     }
 
     /// <summary>Draws into samples again, after a segment without them.</summary>
@@ -380,7 +410,7 @@ internal sealed class LayerPlan
     private void AddSegment(LayerPage? page, int draw, bool hasSamples, int chain, int level)
     {
         _longestChain = Math.Max(_longestChain, chain + level);
-        _segments.Add(new() { Page = page, HasSamples = hasSamples, Chain = chain, FirstRun = _runs.Count, Reader = -1, Pass = -1 });
+        _segments.Add(new() { Page = page, HasSamples = hasSamples, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, Below = -1, Pass = -1 });
         AddRun(draw, _segments.Count - 1);
     }
 
@@ -419,6 +449,7 @@ internal sealed class LayerPlan
         var last = _open[level];
         _open[level] = _segments.Count;
         AddSegment(segment.Page, draw, hasSamples, (endsPages ? _endedChain : segment.Chain) + 1, level);
+        GetSegment(level).Previous = last;
         GetSegment(level).HasDrawsBefore = _segments[last].HasDraws || _segments[last].HasDrawsBefore;
         if (level < Level)
         {
@@ -426,7 +457,7 @@ internal sealed class LayerPlan
         }
     }
 
-    // Each segment has one that needs it, which ended later. Its time is at least one more.
+    // Each segment has one that needs it, which ended later. Its time is at least one more. The first step of a backdrop needs it too.
     private void SetTimes()
     {
         var (max, min) = (0, 0);
@@ -437,8 +468,13 @@ internal sealed class LayerPlan
             {
                 min = max + 1; // Before the first pages of the layers that come after it
             }
-            segment.Time = segment.Reader < 0 ? 0 : Math.Max(_segments[segment.Reader].Time + 1, min);
+            segment.Time = segment.Reader < 0 ? 0 : Math.Max(_segments[segment.Reader].Time + 1, Math.Max(segment.Time, min));
             max = Math.Max(max, segment.Time);
+            if (segment.Below >= 0)
+            {
+                ref var below = ref _segments.UnsafeGetRefAt(segment.Below);
+                below.Time = Math.Max(below.Time, segment.Time + 1);
+            }
         }
     }
 
@@ -577,6 +613,12 @@ internal sealed class LayerPlan
 
         /// <summary>The segment that needs it, or -1 for the last one of the frame.</summary>
         public int Reader;
+
+        /// <summary>The segment of the same layer that ended when it began, or -1 for none.</summary>
+        public int Previous;
+
+        /// <summary>The segment whose page it reads as a backdrop, or -1 for none.</summary>
+        public int Below;
 
         /// <summary>Whether the pages of the layers that ended before it can have the memory of the ones that come after it.</summary>
         public bool EndsPages;

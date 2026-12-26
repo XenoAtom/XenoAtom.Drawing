@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. So far it draws shapes with colors, gradients and images, and throws a `NotImplementedException` for text, layers, backdrops and shadows.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
@@ -144,6 +144,14 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 - **The modes up to `Screen`, and `Exclusion`, are mixed by the GPU itself**, and cost as much as a layer without a mode. If the device cannot mix with two colors of a shader, `Clear`, `Source`, `SourceIn`, `SourceOut`, `DestinationIn`, `DestinationAtop` and `Multiply` belong to the others.
 - **The others read what is below them.** The GPU cannot do this while it draws, so the target is interrupted, and the pixels of the layer are copied. Layers beside each other share one interruption, and layers on top of each other need one each. If nothing was drawn below them yet, they need none.
 - In a seamless layer, each mode interrupts it.
+
+**[Blur and colors](effects.md#blur)** are more layers, one around the other:
+
+- **A matrix or a color alone** costs as much as a layer without them.
+- **A small blur is two layers more**, one for each direction. A large one works with copies of half the size, a quarter and so on, which are a layer each. All blurs of a frame that are as large as each other share the changes of the target, and each step counts as one of the 64 layers that can be in each other.
+- **What is outside of the target, or of a clip, also reaches in**, so it needs pixels. If a blur is so large that this would be more than twice the target, its content is drawn with fewer pixels.
+- **An animation of the blur has no jumps**, also where the number of copies changes.
+- **A [backdrop](effects.md#frosted-glass)** has the same steps, and reads what is below it as a blend mode does: the picture, or the layer around it, is drawn into a texture first and interrupted. Backdrops beside each other share the interruption and their steps. One that sees another one needs its own.
 
 ## Recordings
 

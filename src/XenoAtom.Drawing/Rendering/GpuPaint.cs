@@ -46,6 +46,9 @@ internal enum GpuPaintKind
     /// there are already the ones of the target.
     /// </summary>
     Layer = 130,
+
+    /// <summary>A <see cref="GpuFilter"/>: a finished layer whose colors change on their way to the target.</summary>
+    FilteredLayer = 131,
 }
 
 /// <summary>The space of the numbers of a paint. The shaders have the same numbers.</summary>

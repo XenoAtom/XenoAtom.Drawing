@@ -4,6 +4,7 @@
 const uint PaintImage = 128;
 const uint PaintImageInParts = 129;
 const uint PaintLayer = 130; // A finished layer: its offset moves a pixel to the one in the texture, and its colors are the ones of the target
+const uint PaintFilteredLayer = 131; // One that Filter.glsl reads
 
 // How an image is read: 4 bits of the flags, from bit 20 on.
 const uint FilterLinear = 0;

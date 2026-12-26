@@ -1,0 +1,115 @@
+// Reads a finished layer that has a filter. Paint.glsl includes this file after Image.glsl. The structure is the one of GpuFilter.cs.
+#include "Rounding.glsl"
+
+// What the last step does with the colors.
+const uint FilterMatrix = 1;
+const uint FilterOneColor = 2;
+
+// The largest number of a layer.
+const float MaxLight = 65504;
+
+struct Filter
+{
+    vec2 Scale;     // From pixels to the ones that it reads
+    vec2 Offset;    // What this adds
+    vec2 Step;      // 1 in a direction in which pixels are mixed, and 0 in one in which each pixel is read as it is
+    uint Flags;
+    uint Texture;   // The place in the array
+    vec4 Limits;    // The middle of the first and of the last pixel to read. What is beyond them has their color
+    uint FirstStop; // For a step, its taps: the offset, and the weight of each of the two places. For the last one, the matrix and the color
+    uint Count;     // The number of taps, or 0 for a copy. For the last one, what to do with the colors
+    uint Reserved0;
+    uint Reserved1;
+};
+
+// The filters are among the paints: this is the same buffer.
+layout(set = 0, binding = 6, std430) readonly buffer FilterBuffer { Filter Filters[]; };
+
+// A layer must have the same colors wherever it is in its page. But a place is divided by the size of the page here, and multiplied by it again by the
+// device, which can change its last bit. This needs two things, and none of them is enough alone:
+// - A GPU rounds the place to 1/256 of a pixel, and Vulkan does not ask it for an exact division. So all places between pixels are multiples of 1/256,
+//   and 1/1024 is added: an error of the division is too small to reach another multiple, whether the GPU rounds to the nearest one or down.
+// - A driver on the CPU, such as Lavapipe, mixes with all bits of the place, but its division is rounded exactly. LayerTargets.GetExactLength gives the
+//   sizes for which nothing is lost then.
+// With all bits, the 1/1024 is a little of the next pixel. So it is only added in a direction in which pixels are mixed: in the other one, the step has not
+// asked for the next pixel, and a part of a frame does not have it. It also must not go beyond the limits, where this pixel is transparent.
+const float PlacesPerPixel = 256;
+
+vec4 ReadLayer(Filter layer, vec2 place)
+{
+    place = clamp(place + layer.Step * (0.25 / PlacesPerPixel), layer.Limits.xy, layer.Limits.zw);
+    return textureLod(TEXTURE(layer.Texture), place / textureSize(TEXTURE(layer.Texture), 0), 0);
+}
+
+vec2 RoundPlace(vec2 place) { return floor(place * PlacesPerPixel + 0.5) / PlacesPerPixel; }
+
+// One pixel.
+vec4 ReadPixel(Filter layer, vec2 place)
+{
+    return texelFetch(TEXTURE(layer.Texture), ivec2(clamp(place, layer.Limits.xy, layer.Limits.zw)), 0);
+}
+
+// A step of a blur: the sum of some places.
+vec4 GetColorOfStep(Filter layer)
+{
+    vec2 place = gl_FragCoord.xy * layer.Scale + layer.Offset;
+    if (layer.Count == 0)
+    {
+        return ReadPixel(layer, place);
+    }
+    vec4 sum = vec4(0);
+    for (uint i = 0; i < layer.Count; i++)
+    {
+        vec4 tap = Stops[layer.FirstStop + i].Color;
+        vec2 offset = tap.xy * layer.Step;
+        sum += (ReadLayer(layer, place + offset) + ReadLayer(layer, place - offset)) * tap.z;
+    }
+    return sum;
+}
+
+// Two equal colors give exactly the same one, which mix does not promise.
+vec4 MixColors(vec4 first, vec4 second, float share) { return first + (second - first) * share; }
+
+// The finished blur has the size of the target again. A cubic B-spline gives a smooth picture without the small pixels. Two of its four pixels in a
+// direction are one read.
+vec4 GetBlurredColor(Filter layer)
+{
+    vec2 place = gl_FragCoord.xy * layer.Scale + layer.Offset;
+    if (layer.Step == vec2(0))
+    {
+        return ReadPixel(layer, place);
+    }
+    vec2 pixel = floor(place - 0.5), share = place - 0.5 - pixel, rest = 1 - share;
+    vec2 first = rest * rest * rest / 6, last = share * share * share / 6;
+    vec2 high = (1 + 3 * share * (1 + share * rest)) / 6 + last, low = 1 - high;
+    vec2 near = mix(place, pixel + 0.5 - RoundPlace(first / low), layer.Step), far = mix(place, pixel + 1.5 + RoundPlace(last / high), layer.Step);
+    return MixColors(
+        MixColors(ReadLayer(layer, near), ReadLayer(layer, vec2(far.x, near.y)), high.x),
+        MixColors(ReadLayer(layer, vec2(near.x, far.y)), ReadLayer(layer, far), high.x), high.y);
+}
+
+vec4 GetColorOfFilter(Filter layer)
+{
+    vec4 color = GetBlurredColor(layer);
+    uint stop = layer.FirstStop;
+    if ((layer.Count & FilterMatrix) != 0)
+    {
+        if (color.a < MinAlpha)
+        {
+            return vec4(0);
+        }
+        vec4 light = vec4(color.rgb / color.a, 1);
+        float alpha = min(color.a * max(dot(light, Stops[stop + 3].Color), 0), 1);
+        light.rgb = vec3(dot(light, Stops[stop].Color), dot(light, Stops[stop + 1].Color), dot(light, Stops[stop + 2].Color));
+        bool isClipped = ((layer.Flags >> 16) & TargetClipped) != 0;
+        color = vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);
+        stop += 4;
+    }
+    if ((layer.Count & FilterOneColor) != 0)
+    {
+        color = Stops[stop].Color * color.a;
+    }
+
+    // Another backdrop can read it again. In the last target, the pattern needs all bits.
+    return ((layer.Flags >> 16) & (TargetDithered8 | TargetDithered10)) == 0 ? RoundTo16Bits(color) : color;
+}

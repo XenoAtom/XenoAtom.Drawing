@@ -59,6 +59,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _averageShaders;
     private readonly Shader[] _blendedShaders = [];
     private readonly Shader[] _copyBlendedShaders;
+    private readonly Shader[] _filterShaders;
     private readonly Shader[] _limitShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
@@ -109,6 +110,7 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         HasSecondColor = true;
         _copyBlendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag : CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag)];
+        _filterShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterStepWithImages_frag : CompiledShaders.Shaders.FilterStepWithImage_frag)];
         _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
         _shadersWithSamples = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SampledShape_frag)];
         _shadersWithSamplesAndImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SampledShapeWithImages_frag : CompiledShaders.Shaders.SampledShapeWithImage_frag)];
@@ -264,7 +266,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _noAtlas.Dispose();
         _layout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), _shadersWithSamples[1], _shadersWithSamplesAndImages[1], .. _convertShaders, _averageShaders[1], .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _limitShaders[1]])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), _shadersWithSamples[1], _shadersWithSamplesAndImages[1], .. _convertShaders, _averageShaders[1], .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _filterShaders[1], _limitShaders[1]])
         {
             shader.Dispose();
         }
@@ -341,6 +343,7 @@ public sealed partial class VulkanRenderer : IDisposable
             // There is no memory for some, so the frame is drawn without them.
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
+        _frame.Layers.FramePage.Target = workingTarget;
         _frame.Layers.Complete(_frame.Draws.Count);
         if (!_layerTargets.TryTakeAll(_frame.Layers, new(view.Width, view.Height)))
         {
@@ -662,7 +665,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     {
                         commands.SetGraphicsResources(2, _layerTargets.Copy?.Texture ?? _noAtlas);
                     }
-                    if (use.Way != BlendWay.Factors)
+                    if (use.Way is BlendWay.SecondColor or BlendWay.Copy)
                     {
                         commands.PushConstant(ShaderStages.Fragment, new GpuBlendConstants((int)use.Mode, color is null ? 0 : 1), (uint)Unsafe.SizeOf<GpuConstants>());
                     }
@@ -779,7 +782,7 @@ public sealed partial class VulkanRenderer : IDisposable
         return WaitsForAreas ? areas.Get(content) : areas.TryGet(content);
     }
 
-    // The one for shadows. It can draw everything, so it is there after the first frames.
+    // The one for shadows and layers with a filter. It can draw everything, so it is there after the first frames.
     private Pipelines GetPipelineOfEffects(Framebuffer target, bool hasSubpixels) => GetPipelines(target, hasSubpixels).Shapes.Get((int)FrameContent.Effects);
 
     // What all shapes of the pass need. An effect has its own pipeline.

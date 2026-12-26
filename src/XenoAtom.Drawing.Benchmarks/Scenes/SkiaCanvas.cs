@@ -14,6 +14,7 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
     private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
     private readonly SKPaint _layer = new();
     private readonly Dictionary<double, SKPaint> _blurs = [];
+    private readonly Dictionary<(double Deviation, SKColor? Color), SKPaint> _filters = [];
     private SKMatrix _root = SKMatrix.Identity;
     private SceneFont? _font;
 
@@ -132,6 +133,13 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         Canvas.ClipRoundRect(roundRect, SKClipOperation.Intersect, true);
     }
 
+    public override void BeginClip(GeometryPath path, in Matrix3x2F64 matrix)
+    {
+        Canvas.Save();
+        SetMatrix(matrix);
+        Canvas.ClipPath(GetPath(path), SKClipOperation.Intersect, true);
+    }
+
     public override void EndClip() => Canvas.Restore();
 
     public override void BeginLayer(float opacity, BlendMode mode)
@@ -146,6 +154,35 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
             _ => throw new NotSupportedException($"No scene has used {mode} yet"),
         };
         Canvas.SaveLayer(_layer);
+    }
+
+    public override void BeginBlurredLayer(double deviation, SceneColor? color)
+    {
+        if (!_filters.TryGetValue((deviation, color?.Skia), out var filter))
+        {
+            var length = (float)deviation;
+            filter = new() { ImageFilter = color is { } value ? SKImageFilter.CreateDropShadowOnly(0, 0, length, length, value.Skia) : SKImageFilter.CreateBlur(length, length) };
+            _filters.Add((deviation, color?.Skia), filter);
+        }
+
+        // Skia scales the blur with the matrix of the canvas.
+        SetMatrix(Matrix3x2F64.Identity);
+        Canvas.SaveLayer(filter);
+    }
+
+    public override void DrawBackdrop(RectF64 rect, double radius, double deviation)
+    {
+        if (!_filters.TryGetValue((deviation, null), out var filter))
+        {
+            var length = (float)deviation;
+            _filters.Add((deviation, null), filter = new() { ImageFilter = SKImageFilter.CreateBlur(length, length) });
+        }
+
+        // Skia scales the blur with the matrix of the canvas.
+        BeginClip(rect, radius);
+        Canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = ToSkia(rect), Backdrop = filter.ImageFilter });
+        Canvas.Restore();
+        EndClip();
     }
 
     // There is no such layer. A target with samples has no seams at all, and another one has all of them.

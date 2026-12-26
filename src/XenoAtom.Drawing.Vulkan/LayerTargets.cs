@@ -20,13 +20,16 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     // Linear light needs more than 8 bits.
     private const PixelFormat Format = PixelFormat.R16_G16_B16_A16_Float;
 
-    // A layer that grows needs a new texture again and again. Then the ones that nobody has used for some frames leave at once.
+    // A layer that grows needs a new texture again and again. Then the ones that nobody has used for some frames leave at once, if together they have
+    // more pixels than the target and than this. An animation that starts again would miss the small ones.
     private const int MaxAgeWhileGrowing = 8;
+    private const long MaxFreePixels = 1 << 22;
 
     // To clear a much larger texture costs more time than to create one.
     private const int MaxTimesTooLarge = 4;
 
     private readonly GraphicsDevice _device = device;
+    private readonly int _maxLength = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, int.MaxValue);
     private readonly List<WorkingTarget> _free = [];
     private readonly List<WorkingTarget> _taken = [];
     private long _frame;
@@ -60,7 +63,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// over. The textures have old pixels.
     /// </summary>
     /// <param name="plan">The passes of the frame.</param>
-    /// <param name="maxSize">The size of its target. No page needs more.</param>
+    /// <param name="maxSize">The size of its target. Only a blur needs more, for what is beside the target.</param>
     /// <returns>
     /// Whether all pages have one. If there is no memory for one, its <see cref="LayerPage.Target"/> stays null. Without memory for a copy, the plan
     /// leaves out what needs it.
@@ -75,7 +78,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         {
             if (passes[i].Page is { } page && page.FirstPass == i && (!page.HasSamples || hasSamples))
             {
-                page.Target = TryTake(page.Size, maxSize, TextureSampleCount.Count1);
+                page.Target = TryTake(page.Size, maxSize, TextureSampleCount.Count1, isExact: page.HasFilter);
                 hasAll &= page.Target is not null;
             }
             for (var last = passes[i].LastPages; last is not null; last = last.NextLastPage)
@@ -88,6 +91,21 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             }
         }
         return hasAll;
+    }
+
+    /// <summary>Gets a length for a texture that is read between its pixels: the next one that is the sum of two powers of two, or is one itself.</summary>
+    /// <remarks>
+    /// A shader divides a place by the length of the texture, and the device multiplies it by the length again. With such a length, this gives exactly the
+    /// same place, if the place has no more than 23 bits: <c>n / (2^i + 2^j) * (2^i + 2^j)</c> is <c>n</c> in floating point. With another length, the last
+    /// bit can change, and this depends on where a layer is in its page. This only holds for a division that is rounded exactly, as on a CPU. Vulkan lets a
+    /// GPU be off by 2.5 units in the last place. There, what Filter.glsl adds to the place protects the result, so both are needed.
+    /// </remarks>
+    /// <param name="length">The least length.</param>
+    internal static uint GetExactLength(uint length)
+    {
+        var first = 1u << BitOperations.Log2(length);
+        var rest = length - first;
+        return first + (rest == 0 ? 0 : BitOperations.RoundUpToPowerOf2(rest));
     }
 
     /// <inheritdoc />
@@ -152,11 +170,11 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     }
 
     // Null if there is no memory.
-    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth = true)
+    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth = true, bool isExact = false)
     {
         try
         {
-            return Take(size, maxSize, sampleCount, hasDepth && sampleCount == TextureSampleCount.Count1);
+            return Take(size, maxSize, sampleCount, hasDepth && sampleCount == TextureSampleCount.Count1, isExact);
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
@@ -164,14 +182,15 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
     }
 
-    private WorkingTarget Take(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth)
+    private WorkingTarget Take(Size32 size, Size32 maxSize, TextureSampleCount sampleCount, bool hasDepth, bool isExact)
     {
         var (best, bestArea) = (-1, (long)size.Width * size.Height * MaxTimesTooLarge + 1);
         for (var i = 0; i < _free.Count; i++)
         {
             var texture = _free[i].Texture;
             var area = (long)texture.Width * texture.Height;
-            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.SampleCount == sampleCount && _free[i].HasDepth == hasDepth && area < bestArea)
+            if (texture.Width >= size.Width && texture.Height >= size.Height && texture.SampleCount == sampleCount && _free[i].HasDepth == hasDepth && area < bestArea
+                && (!isExact || (GetExactLength(texture.Width) == texture.Width && GetExactLength(texture.Height) == texture.Height)))
             {
                 (best, bestArea) = (i, area);
             }
@@ -184,19 +203,24 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
         else
         {
-            RemoveOlderThan(MaxAgeWhileGrowing);
-            result = new(_device, GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height), Format, sampleCount, hasDepth);
+            if (_free.Sum(static target => (long)target.Texture.Width * target.Texture.Height) > Math.Max((long)maxSize.Width * maxSize.Height, MaxFreePixels))
+            {
+                RemoveOlderThan(MaxAgeWhileGrowing);
+            }
+            var (width, height) = (GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height));
+            (width, height) = isExact ? (Math.Min(GetExactLength(width), (uint)_maxLength), Math.Min(GetExactLength(height), (uint)_maxLength)) : (width, height);
+            result = new(_device, width, height, Format, sampleCount, hasDepth);
         }
         result.LastFrame = _frame;
         _taken.Add(result);
         return result;
     }
 
-    // A little more than needed, so that a layer can grow in the same texture.
-    private static uint GetLength(int length, int maxLength)
+    // A little more than needed, so that a layer can grow in the same texture. But a layer as large as the target cannot grow.
+    private uint GetLength(int length, int maxLength)
     {
         var step = Math.Max((int)BitOperations.RoundUpToPowerOf2((uint)length) / 8, 16);
-        return (uint)Math.Min((length + (long)step - 1) / step * step, Math.Max(length, maxLength));
+        return (uint)Math.Min((length + (long)step - 1) / step * step, length <= maxLength ? maxLength : Math.Max(length, _maxLength));
     }
 
     private void RemoveOlderThan(int age)
