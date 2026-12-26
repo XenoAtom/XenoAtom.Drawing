@@ -2,8 +2,8 @@
 
 What the libraries keep for the next frame, how much of it there can be, and when it goes.
 
-- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only three things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, and the last [color profiles](image-files.md#colors) with tables.
-- **Every cache has a limit.** None of them can be changed.
+- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer`, a `TextLayoutBuilder` and a `TextShaper`. For all others, the garbage collector does it. Only four things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, the last [color profiles](image-files.md#colors) with tables, and the [words of languages without spaces](text.md#words-without-spaces).
+- **Every cache has a limit.** Only the one of a `TextShaper` can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call [`Trim`](#a-hidden-window).
 - **Later frames allocate nothing** if they need no more than the frames before, and if [your code creates nothing](performance.md) in them. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
 - **With a GPU, the process has much more than what is listed here.** On an Apple M4 Pro, a program that draws one card with text at 1280 × 720 pixels grows from 43 to 290 MB with its first frame. The managed heap has 1 MB of it, and the buffers and textures have 24 MB. When the device is disposed, 45 to 60 MB are left.
@@ -31,9 +31,11 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 
 | Object | What it keeps | Limit | When it goes |
 | :--- | :--- | :--- | :--- |
-| `TextLayoutBuilder` | Texts that were shaped, with what their fonts need for each size | 4 MB | The ones that were not used for the longest time, when there are more |
-| | Which font has a character or a word that the chosen one does not have | 4,096. One with more than 256 UTF-16 units is searched again each time | All, when there are more |
-| | Buffers for the text | The size for 65,536 characters | With `Clear` after a longer text |
+| `TextLayoutBuilder`, `TextShaper` | Texts that were shaped, with what their fonts need for each size | 4 MB. A constructor of `TextShaper` takes another number | The ones that were not used for the longest time, when there are more. With `Clear` of a `TextShaper` also all |
+| `TextLayoutBuilder` | Buffers for the text | The size for 65,536 characters | With `Clear` after a longer text |
+| `FontCollection` | In which order its fonts are tried for a character that the chosen font does not have, for each script and style | 272 lists | All, when there are more |
+| | The `Font` that was found, for each size and style | 256 | All, when there are more |
+| | The texts for which `TryGetFallback` looked into the fonts | 256 KB | The ones that were not used for the longest time, when there are more |
 | `FontFace` | What HarfBuzz prepares for each script, language and set of features | Some KB for each | With the face |
 | | The kinds and bounds of glyphs, for each place on the axes. For a font whose forms or spaces depend on the size, also for each size | 2 KB, and 5 KB for each 128 glyphs that are near each other in the font | When no `Font`, no `GlyphRun` and no text in a builder needs them |
 | `Bitmap` | Smaller copies for `ImageFilter.LinearMipmap`, if a `BitmapRenderer` needs them | A third of its size | With the bitmap |
