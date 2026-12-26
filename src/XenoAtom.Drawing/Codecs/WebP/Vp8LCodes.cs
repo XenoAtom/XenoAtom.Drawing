@@ -84,7 +84,7 @@ internal sealed class Vp8LCodes : IDisposable
     /// <param name="count">The number of groups.</param>
     /// <param name="usedGroups">Tells which groups are used. The others are only read, because a file can have many. Empty if all are used.</param>
     /// <param name="cacheSize">The number of colors in the cache.</param>
-    /// <param name="maxMemory">The number of bytes that the groups and their tables can have.</param>
+    /// <param name="maxMemory">The number of bytes that the groups and their tables can need, also while the tables grow.</param>
     /// <returns><c>false</c> if the data ends before.</returns>
     /// <exception cref="BitmapDecodeException">A code is damaged, or the tables need too much memory.</exception>
     public bool TryRead(ref Vp8LBitReader reader, ReadOnlySpan<byte> data, int count, ReadOnlySpan<bool> usedGroups, int cacheSize, long maxMemory)
@@ -142,17 +142,19 @@ internal sealed class Vp8LCodes : IDisposable
         lengths.Clear();
         if (reader.Read(data, 1) != 0)
         {
-            // One or two symbols
+            // One or two symbols. There are only 40 distances, but such a code can name more. As in browsers, these are left out.
             var hasTwo = reader.Read(data, 1) != 0;
             var first = reader.Read(data, reader.Read(data, 1) != 0 ? 8 : 1);
             var second = hasTwo ? reader.Read(data, 8) : first;
-            if (first >= symbolCount || second >= symbolCount)
+            foreach (var symbol in (ReadOnlySpan<int>)[first, second])
             {
-                return Fail(reader);
+                if (symbol < symbolCount)
+                {
+                    lengths[symbol] = 1;
+                }
             }
-            lengths[first] = lengths[second] = 1;
         }
-        else if (!TryReadLengths(ref reader, data, lengths))
+        else if (!TryReadLengths(ref reader, data, lengths, maxMemory))
         {
             return false;
         }
@@ -164,7 +166,7 @@ internal sealed class Vp8LCodes : IDisposable
     }
 
     // The lengths of the codes have a code themselves.
-    private bool TryReadLengths(ref Vp8LBitReader reader, ReadOnlySpan<byte> data, Span<byte> lengths)
+    private bool TryReadLengths(ref Vp8LBitReader reader, ReadOnlySpan<byte> data, Span<byte> lengths, long maxMemory)
     {
         Span<byte> lengthLengths = stackalloc byte[LengthOrder.Length];
         lengthLengths.Clear();
@@ -175,7 +177,7 @@ internal sealed class Vp8LCodes : IDisposable
         }
 
         var tableLength = _tableLength;
-        if (reader.IsExhausted || !CreateTables(lengthLengths, isUsed: true, long.MaxValue, out var code))
+        if (reader.IsExhausted || !CreateTables(lengthLengths, isUsed: true, maxMemory, out var code))
         {
             return Fail(reader);
         }
@@ -349,13 +351,17 @@ internal sealed class Vp8LCodes : IDisposable
         // number of bits. At most 6 of them mix numbers, and these have up to 128 entries. So the 5 codes of a group, with 3,136 symbols, have less than
         // 8,300 entries, and the 65,536 groups that an image can have less than 544 million.
         var end = _tableLength + length;
+
+        // While they are copied, the old tables and the new ones are there. So only half of the memory can be used. This does not depend on the length of
+        // the array, because the pool can give a longer one.
+        if (end * 2L * sizeof(int) > maxMemory)
+        {
+            throw TooMuchMemory();
+        }
         if (end > _tables.Length)
         {
-            if (end * (long)sizeof(int) > maxMemory)
-            {
-                throw TooMuchMemory();
-            }
-            var larger = ArrayPool<int>.Shared.Rent((int)Math.Min(Math.Max(1024, end * 2L), Array.MaxLength));
+            var maxLength = Math.Min(maxMemory / sizeof(int) - _tables.Length, Array.MaxLength);
+            var larger = ArrayPool<int>.Shared.Rent((int)Math.Max(end, Math.Min(Math.Max(1024, end * 2L), maxLength)));
             _tables.AsSpan(0, _tableLength).CopyTo(larger);
             Dispose();
             _tables = larger;

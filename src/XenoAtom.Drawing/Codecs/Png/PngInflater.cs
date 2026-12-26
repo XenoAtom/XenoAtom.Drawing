@@ -156,9 +156,22 @@ internal sealed class PngInflater(bool hasChecks) : IDisposable
 
         // Without place for more, the decoder can still have bytes from the last chunk.
         var hasMore = _status == OperationStatus.DestinationTooSmall;
-        if (!TryGetContent(file, out var content) && !hasMore)
+        ReadOnlySpan<byte> content;
+        try
         {
-            return false;
+            if (!TryGetContent(file, out content) && !hasMore)
+            {
+                return false;
+            }
+        }
+        catch (BitmapDecodeException) when (hasOutput || hasMore)
+        {
+            // The next chunk is damaged, which the next call finds again. The caller gets what came before it first.
+            content = default;
+            if (!hasMore)
+            {
+                return false;
+            }
         }
         _status = _decoder.Decompress(content, destination, out var consumed, out count);
         _position += consumed;

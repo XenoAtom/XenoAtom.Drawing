@@ -455,6 +455,22 @@ public sealed class WebPTests
     }
 
     [TestMethod]
+    public void DistancesThatDoNotExist_AreLeftOut()
+    {
+        // Four pixels of one color. Their code for distances has two symbols, of which there are only 40. dwebp 1.6.0 gives the same pixels.
+        foreach (var file in (string[])["524946461a000000574542505650384c0d0000002f014000102859659ad1ff410600", "524946461a000000574542505650384c0e0000002f014000102859659ad1ff230f00"])
+        {
+            var bitmap = Bitmap.Decode(Convert.FromHexString(file));
+            Assert.AreEqual(new Size32(2, 2), bitmap.Size);
+            Assert.IsTrue(bitmap.Pixels.SequenceEqual((byte[])[50, 100, 25, 255, 50, 100, 25, 255, 50, 100, 25, 255, 50, 100, 25, 255]));
+        }
+
+        // The only symbol does not exist.
+        var none = Convert.FromHexString("524946461a000000574542505650384c0d0000002f014000102859659ad1ff220300");
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(none)).Error);
+    }
+
+    [TestMethod]
     public void Limits_HoldBeforeMemoryIsAllocated()
     {
         // 16383 × 16383 pixels in some bytes. A small part of the first one can never have so many blocks.
@@ -475,6 +491,21 @@ public sealed class WebPTests
         allocated = GC.GetAllocatedBytesForCurrentThread();
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(groups, new() { MaxMemory = 2 << 20 })).Error);
         Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
+
+        // Their tables have 2.5 million bytes here, and need more while they grow.
+        var pixels = Vp8LBuilder.CreateTables(600);
+        var tables = new WebPBuilder().AddChunk("VP8L", pixels).ToArray();
+        Assert.IsFalse(Bitmap.Decode(tables).Pixels[..(2400 * 4)].ContainsAnyExcept((byte)0, (byte)255));
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(tables, new() { MaxMemory = 3 << 20 })).Error);
+        Assert.IsLessThan(4 << 20, GC.GetAllocatedBytesForCurrentThread() - allocated);
+
+        // The rest of the image counts too.
+        var large = new WebPBuilder(new(2400, 400), flags: 2).AddLoops(1).AddFrame(new(0, 0, 2400, 1), WebPBuilder.CreateChunk("VP8L", pixels)).ToArray();
+        Assert.IsTrue(WebPHeader.TryRead(large, out var header));
+        var memory = RowWriter.GetMemory(header.Size, BitmapFormat.Rgba8Srgb) + WebPSource.GetMemory(header);
+        Assert.AreEqual(new Size32(2400, 400), Bitmap.Decode(large, new() { MaxMemory = memory + (8 << 20) }).Size);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(large, new() { MaxMemory = memory + (3 << 20) })).Error);
     }
 
     [TestMethod]
