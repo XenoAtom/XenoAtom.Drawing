@@ -20,8 +20,9 @@ internal sealed partial class FrameBuilder
     private const int MaxKeptGlyphs = 1 << 21;
 
     // A program can make all runs anew for each frame. So a run is only kept when it comes back: here are the hash codes of the ones that were
-    // drawn once.
-    private readonly int[] _seenRuns = new int[1 << 12];
+    // drawn once, and the frame that drew them.
+    private readonly (int Hash, uint Frame)[] _seenRuns = new (int, uint)[1 << 12];
+    private uint _frame = 1;
     private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
     private int _keptGlyphs;
     private uint _textWeight;
@@ -205,11 +206,17 @@ internal sealed partial class FrameBuilder
         }
         var hash = RuntimeHelpers.GetHashCode(run);
         ref var seen = ref _seenRuns[hash & (_seenRuns.Length - 1)];
-        if (seen != hash)
+        if (seen.Hash != hash)
         {
-            seen = hash;
+            // Several runs can have the same place. A run has it until the next frame ends, and is kept there if it comes back. If each one took it from the one
+            // before it, none of them would ever be kept.
+            if (_frame - seen.Frame > 1)
+            {
+                seen = (hash, _frame);
+            }
             return null;
         }
+        seen = (0, _frame - 2); // Free for the next one
 
         _keptGlyphs += run.Count;
         if (_keptGlyphs > MaxKeptGlyphs)
