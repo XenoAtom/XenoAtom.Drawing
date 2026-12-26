@@ -45,7 +45,7 @@ internal sealed partial class FrameBuilder
     {
         _clock.Begin(extent);
         Paints.Pieces.BeginFrame(extent);
-        if (_lastUseOfLists != default && _clock.IsOld(_lastUseOfLists, WorkingTargets.MaxAge))
+        if (_lastUseOfLists.Frame > 0 && _clock.IsOld(_lastUseOfLists, WorkingTargets.MaxAge))
         {
             _lastUseOfLists = default;
             Lists.Free();
