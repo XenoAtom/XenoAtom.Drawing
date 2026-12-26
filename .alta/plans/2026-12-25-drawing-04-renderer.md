@@ -194,6 +194,8 @@ Time of the CPU for a frame where all changed, without the upload, in millisecon
 | Map | 4.11 | 2.43 | 1.59 | 1.34 | 1.22 | 1.13 | 1.14 | 0.42 |
 | Moving shapes | 0.89 | 0.75 | 0.67 | 0.67 | 0.68 | 0.69 | 0.70 | 0.46 |
 
+The scenes with text are not in this table. Until December 26, 2026, this benchmark drew them without an atlas, so it made the tiles of each small glyph. With the rule of the renderer (`TileCache.NeedsNewAtlas`), a frame of `Page` where all changed takes about a third of the time on one thread, and one where nothing changed almost none. So older results of `Editor` and `Page` cannot be compared with new ones.
+
 Of the 1.22 ms of `Map`, the walk takes 0.25, the threads 0.58, and to put their results together 0.27. The plan wanted to keep flattened lines for other scales. With the threads this is not worth its memory and its proof, so it is not done.
 
 ### The atlas
