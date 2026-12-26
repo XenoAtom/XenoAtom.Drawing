@@ -116,6 +116,7 @@ The [review of the API](2026-12-25-drawing-10-ready.md#the-review-of-the-api) le
 - `miter-clip` as a `LineJoin`
 - A fixed color space for a `ColorMatrix`, instead of the numbers that the frame mixes
 - Gradients that mix their colors without the alpha
+- Small text without a GPU that draws each glyph once, and not again for each cell of 16 × 16 pixels that it touches. `Page` takes 4.15 ms on one thread, and 2.07 ms with SkiaSharp.
 
 ## Rules for every plan
 

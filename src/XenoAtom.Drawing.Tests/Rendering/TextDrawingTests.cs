@@ -323,6 +323,7 @@ public sealed class TextDrawingTests
     [DataRow(SubpixelOrder.Bgr)]
     public void NextFrames_AllocateNothing(SubpixelOrder order)
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         // The text moves, but it has the same images.
         DrawRandomTexts(new(5), 60);
         var picture = _recorder.Finish();

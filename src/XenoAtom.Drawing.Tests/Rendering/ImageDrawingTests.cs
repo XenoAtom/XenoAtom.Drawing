@@ -431,6 +431,7 @@ public sealed class ImageDrawingTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         var live = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.Straight);
         Write(live, 1, new(0, 0, 90, 70));
         DrawRandomImages(new(8), _recorder, 200, live);

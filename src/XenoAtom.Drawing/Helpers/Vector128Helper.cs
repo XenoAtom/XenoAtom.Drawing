@@ -92,6 +92,22 @@ internal static class Vector128Helper
         return Vector128.Narrow(Vector128.WidenLower(a) * Vector128.WidenLower(b) >>> 16, Vector128.WidenUpper(a) * Vector128.WidenUpper(b) >>> 16);
     }
 
+    /// <summary>Exchanges the rows and the columns of a block of 4 × 4 numbers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Transpose(ref Vector128<float> r0, ref Vector128<float> r1, ref Vector128<float> r2, ref Vector128<float> r3)
+    {
+        // The rows 0 and 2, and 1 and 3 in turn, two times
+        var a0 = ZipLower(r0.AsUInt32(), r2.AsUInt32());
+        var a1 = ZipUpper(r0.AsUInt32(), r2.AsUInt32());
+        var a2 = ZipLower(r1.AsUInt32(), r3.AsUInt32());
+        var a3 = ZipUpper(r1.AsUInt32(), r3.AsUInt32());
+
+        r0 = ZipLower(a0, a2).AsSingle();
+        r1 = ZipUpper(a0, a2).AsSingle();
+        r2 = ZipLower(a1, a3).AsSingle();
+        r3 = ZipUpper(a1, a3).AsSingle();
+    }
+
     /// <summary>Exchanges the rows and the columns of a block of 8 × 8 numbers.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transpose(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,

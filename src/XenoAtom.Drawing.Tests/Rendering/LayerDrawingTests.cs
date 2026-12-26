@@ -99,6 +99,7 @@ public sealed class LayerDrawingTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         DrawRandomLayers(_recorder, new(5), 400);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
@@ -349,6 +350,11 @@ public sealed class LayerDrawingTests
     internal static void DrawRandomLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0)
     {
         recorder.Clear();
+        DrawMoreLayers(recorder, random, count, opaque, maxBlur);
+    }
+
+    internal static void DrawMoreLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0)
+    {
         var left = count;
         while (left > 0)
         {

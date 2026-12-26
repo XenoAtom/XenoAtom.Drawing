@@ -31,6 +31,56 @@ public sealed class ImageRenderingTests
     ];
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void NaNInAnImage_IsZero(PainterKind kind)
+    {
+        // As NaN, it would be in all pixels that a filter or a blur reads it for.
+        using var painter = new TestPainter(kind, Width, Height);
+        var size = new Size32(24, 18);
+        foreach (var alpha in new[] { BitmapAlpha.Straight, BitmapAlpha.PremultipliedLinear, BitmapAlpha.Opaque })
+        {
+            foreach (var isWritable in new[] { false, true })
+            {
+                ImageSource image = CreateHalves(Half.NaN), expectedImage = CreateHalves(Half.Zero);
+                foreach (var filter in Enum.GetValues<ImageFilter>())
+                {
+                    foreach (var blur in new[] { 0, 6 })
+                    {
+                        var (expected, actual) = (Draw(expectedImage), Draw(image));
+                        for (var i = 0; i < expected.Length; i++)
+                        {
+                            // A comparison with NaN is false.
+                            Assert.IsTrue(Vector4.Distance(expected[i], actual[i]) < 0.001f, $"{alpha}, {filter}, blur {blur}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+                        }
+
+                        Vector4[] Draw(ImageSource source) => painter.Draw(recorder =>
+                        {
+                            using var layer = recorder.Layer(new LayerOptions { Blur = blur });
+                            recorder.DrawImage(source, new RectF64(20, 15, 44, 33), new() { Filter = filter });
+                            recorder.DrawImage(source, new RectF64(60, 10, 140, 70), new() { Filter = filter });
+                            recorder.DrawImage(source, new RectF64(20, 60, 29, 67), new() { Filter = filter });
+                        });
+                    }
+                }
+
+                // One pixel is the number in all four, and in another one only its green.
+                ImageSource CreateHalves(Half number)
+                {
+                    var bitmap = Bitmap.Create(size, BitmapFormat.RgbaF16Linear, alpha, number, (pixels, number) =>
+                    {
+                        var halves = MemoryMarshal.Cast<byte, Half>(pixels);
+                        halves.Fill((Half)0.5);
+                        halves.Slice((9 * size.Width + 12) * 4, 4).Fill(number);
+                        halves[(4 * size.Width + 5) * 4 + 1] = number;
+                    });
+                    return isWritable ? new WritableBitmap(bitmap) : bitmap;
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.Linear)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]

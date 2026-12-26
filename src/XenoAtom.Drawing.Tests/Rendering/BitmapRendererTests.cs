@@ -760,6 +760,7 @@ public sealed class BitmapRendererTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         DrawRandomShapes(new(5), 500, hasClips: true);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);

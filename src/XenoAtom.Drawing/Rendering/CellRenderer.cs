@@ -18,7 +18,6 @@ internal sealed class CellRenderer
     private const int LargeLength = CellFrameOptions.MaxLengthOfView;
 
     private readonly CellShared _shared;
-    private readonly CellPainter _painter;
 
     // The parts of the target that are not drawn yet. The last one is the next.
     private UnsafeList<Rect32> _parts = new();
@@ -36,7 +35,6 @@ internal sealed class CellRenderer
     public CellRenderer(CellLimits limits, CellShared shared)
     {
         _shared = shared;
-        _painter = new(limits.Entries);
         Frame = new(limits, shared);
     }
 
@@ -134,8 +132,9 @@ internal sealed class CellRenderer
     // Draws what is below the blurred backdrops, and blurs it. The first one comes first, because the others can read it.
     private bool TryDrawBackdrops(bool isLimited)
     {
-        foreach (ref readonly var backdrop in Frame.Backdrops.AsSpan())
+        for (var i = 0; i < Frame.Backdrops.Count; i++)
         {
+            ref readonly var backdrop = ref Frame.Backdrops.UnsafeGetRefAt(i);
             if (backdrop.FirstRowBelow < 0)
             {
                 continue; // There was no place for its rows
@@ -145,7 +144,7 @@ internal sealed class CellRenderer
             var surface = _shared.Surfaces.TryRent(_steps[_steps.Count - 1].Pixels);
             if (surface is not null)
             {
-                _painter.DrawBelow(Frame, backdrop, new(surface, Frame.Way));
+                _shared.Rows.DrawBelow(Frame, i, new(surface, Frame.Way));
                 surface = _shared.TryBlur(_steps.AsSpan(), surface);
             }
             Frame.Blurs.UnsafeGetRefAt(backdrop.Blur).Surface = surface;
@@ -163,11 +162,5 @@ internal sealed class CellRenderer
 
     /// <summary>Draws the rows of cells of the frame that <see cref="TryBuild"/> has built.</summary>
     /// <param name="target">What gets them.</param>
-    public void DrawRows(in CellTarget target)
-    {
-        for (var row = Frame.Cells.Top; row < Frame.Cells.Bottom; row++)
-        {
-            _painter.DrawRow(Frame, row, target);
-        }
-    }
+    public void DrawRows(in CellTarget target) => _shared.Rows.Draw(Frame, target);
 }

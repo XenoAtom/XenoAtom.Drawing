@@ -2,11 +2,14 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Drawing.Helpers;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>What a <see cref="CellRenderer"/> shares with the ones that draw the blurred layers in it, in each other.</summary>
 /// <param name="limits">The limits of the first one.</param>
-internal sealed class CellShared(CellLimits limits)
+/// <param name="costPerHelper">How much work there must be for each thread that helps.</param>
+internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper)
 {
     // After so many frames whose glyphs had no place, each frame begins without the ones of the frames before it.
     private const int MaxGlyphRestarts = 64;
@@ -14,7 +17,20 @@ internal sealed class CellShared(CellLimits limits)
     // This is enough for a target with 65,536 pixels on each side.
     private const int MaxLargeDivisions = 1024;
 
-    private readonly BlurKernels _kernels = new();
+    private readonly BlurRows _blurRows = new(costPerHelper);
+
+    /// <summary>Gets how much work there must be for each thread that helps.</summary>
+    public int CostPerHelper { get; } = costPerHelper;
+
+    /// <summary>Gets or sets how many threads can help the one that draws. At first, there is none.</summary>
+    public int MaxHelpers
+    {
+        get => Rows.MaxHelpers;
+        set => Rows.MaxHelpers = _blurRows.MaxHelpers = value;
+    }
+
+    /// <summary>Gets what draws the cells.</summary>
+    public CellRows Rows { get; } = new(costPerHelper);
 
     /// <summary>Gets the images whose pixels can change.</summary>
     public LiveImages Images { get; } = new();
@@ -65,7 +81,7 @@ internal sealed class CellShared(CellLimits limits)
             var target = Surfaces.TryRent(step.Pixels);
             if (target is not null)
             {
-                _kernels.Draw(step, steps[i + 1], content, target, step.Pixels.Top, step.Pixels.Bottom);
+                _blurRows.Draw(step, steps[i + 1], content, target);
             }
             Surfaces.Return(content);
             if (target is null)

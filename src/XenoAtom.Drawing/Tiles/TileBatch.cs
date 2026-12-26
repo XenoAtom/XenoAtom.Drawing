@@ -3,8 +3,8 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -29,29 +29,20 @@ internal readonly ref struct TileBatchResult
 
 /// <summary>Makes the tiles of many shapes. If there is enough to do, the thread pool helps.</summary>
 /// <remarks>
-/// <para>
 /// Use it again and again: <c>Add</c> all shapes, <see cref="Run"/>, read the results, and <see cref="Clear"/>. One thread at a time can do
 /// that. It allocates nothing once its lists have their sizes, and the results do not depend on the threads.
-/// </para>
-/// <para>
-/// The thread that calls <see cref="Run"/> works too, so a busy thread pool makes it slower, but does not stop it.
-/// </para>
 /// </remarks>
-internal sealed class TileBatch
+internal sealed class TileBatch : SharedWork
 {
-    // The unit of the costs is about 10 ns.
+    // The unit is the one of SharedWork.
     private const int CostPerChunk = 1000;
 
-    /// <summary>The work for which it is worth to wake up a thread: about 50 µs.</summary>
-    public const int DefaultCostPerHelper = 5000;
+    /// <summary>More threads than these wait for the memory, and for each other.</summary>
+    public const int MostHelpers = 7;
 
-    // More threads wait for the memory, and for each other.
-    private const int MaxHelpers = 7;
-
-    private readonly Worker[] _workers;
     private readonly int _maxEdgesPerTile;
-    private readonly int _costPerHelper;
     private readonly bool _hasSharedGrid;
+    private Worker[] _workers = [];
     private UnsafeList<Job> _jobs = new();
     private UnsafeList<Shape> _shapes = new();
 
@@ -62,15 +53,10 @@ internal sealed class TileBatch
     private long _maxEdges;
     private long _edgeCount;
     private Rect32? _keptPixels;
-    private Exception? _exception;
-
-    // The chunks that nobody has taken yet. Below 0, there is nothing to do, and no other field is safe to read.
-    private int _waitingChunks;
-    private int _finishedChunks;
 
     /// <summary>Creates a batch.</summary>
     /// <param name="maxEdgesPerTile">A tile with more edges gets the coverage of its pixels in place of them.</param>
-    public TileBatch(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTile) : this(maxEdgesPerTile, Math.Min(Environment.ProcessorCount - 1, MaxHelpers), DefaultCostPerHelper)
+    public TileBatch(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTile) : this(maxEdgesPerTile, Math.Min(Environment.ProcessorCount - 1, MostHelpers), DefaultCostPerHelper)
     {
     }
 
@@ -79,21 +65,18 @@ internal sealed class TileBatch
     /// <param name="helperCount">How many threads can help the one that calls <see cref="Run"/>.</param>
     /// <param name="costPerHelper">How much work there must be for each of them.</param>
     /// <param name="hasSharedGrid">Whether the tiles of all shapes lie on one grid, as <see cref="PathTiler"/> says.</param>
-    public TileBatch(int maxEdgesPerTile, int helperCount, int costPerHelper, bool hasSharedGrid = false)
+    public TileBatch(int maxEdgesPerTile, int helperCount, int costPerHelper, bool hasSharedGrid = false) : base(helperCount, costPerHelper)
     {
-        _workers = new Worker[helperCount + 1];
-        for (var i = 0; i < _workers.Length; i++)
-        {
-            _workers[i] = new(this, i, maxEdgesPerTile, hasSharedGrid);
-        }
-        (_maxEdgesPerTile, _costPerHelper, _hasSharedGrid) = (maxEdgesPerTile, costPerHelper, hasSharedGrid);
+        _maxEdgesPerTile = maxEdgesPerTile;
+        _hasSharedGrid = hasSharedGrid;
+        AddWorkers(1);
     }
 
     /// <summary>
     /// Creates another batch that does the same, but has no memory yet. The lists of this one cannot become smaller: a thread that is late can still
     /// have them.
     /// </summary>
-    public TileBatch CreateAnother() => new(_maxEdgesPerTile, _workers.Length - 1, _costPerHelper, _hasSharedGrid);
+    public TileBatch CreateAnother() => new(_maxEdgesPerTile, MaxHelpers, CostPerHelper, _hasSharedGrid);
 
     /// <summary>Gets the number of shapes.</summary>
     public int Count => _jobs.Count;
@@ -168,29 +151,11 @@ internal sealed class TileBatch
         _maxEdges = maxEdges;
         _keptPixels = keptPixels;
         _edgeCount = 0;
-        _finishedChunks = 0;
-
-        // From here on, the fields and the lists belong to who takes a chunk, also to a thread that is late from the last time.
-        Volatile.Write(ref _waitingChunks, _chunks.Count);
-        var helperCount = (int)Math.Min(Math.Min(_cost / _costPerHelper, _chunks.Count - 1), _workers.Length - 1);
-        for (var i = 1; i <= helperCount; i++)
-        {
-            _workers[i].Start();
-        }
-        _workers[0].Work();
-
-        // The helpers finish their last chunks, which are short.
-        var wait = new SpinWait();
-        while (Volatile.Read(ref _finishedChunks) < _chunks.Count)
-        {
-            wait.SpinOnce(sleep1Threshold: -1);
-        }
+        var helperCount = GetHelperCount(_chunks.Count, _cost);
+        AddWorkers(helperCount + 1);
         try
         {
-            if (_exception is { } exception)
-            {
-                ExceptionDispatchInfo.Throw(exception);
-            }
+            DoAll(_chunks.Count, helperCount);
             if (_edgeCount >= maxEdges)
             {
                 _workers[0].ApplyLimit();
@@ -200,6 +165,28 @@ internal sealed class TileBatch
         {
             Clear();
             throw;
+        }
+    }
+
+    private void AddWorkers(int count)
+    {
+        var first = _workers.Length;
+        if (first < count)
+        {
+            Array.Resize(ref _workers, count);
+            for (var i = first; i < count; i++)
+            {
+                _workers[i] = new(this, i, _maxEdgesPerTile, _hasSharedGrid);
+            }
+        }
+    }
+
+    protected override void Work(int chunk, int worker)
+    {
+        var jobs = _jobs.AsSpan();
+        foreach (ref var job in jobs[_chunks[chunk]..(chunk + 1 < _chunks.Count ? _chunks[chunk + 1] : jobs.Length)])
+        {
+            _workers[worker].Run(ref job);
         }
     }
 
@@ -224,6 +211,17 @@ internal sealed class TileBatch
         };
     }
 
+    /// <summary>Gets how much of some pixels a shape covers, before <see cref="Run"/>. Its tiles are made for this alone.</summary>
+    /// <param name="index">What <c>Add</c> returned.</param>
+    /// <param name="pixels">The pixels, in place of the view of the shape.</param>
+    /// <returns>Whether the shape covers all cells of these pixels, or none. It is null for a part of them, and if there are too many tiles or edges.</returns>
+    public bool? GetCover(int index, Rect32 pixels)
+    {
+        var job = _jobs[index];
+        job.View = pixels;
+        return _workers[0].GetCover(job); // The one of the calling thread
+    }
+
     /// <summary>Forgets all shapes and their tiles.</summary>
     public void Clear()
     {
@@ -235,7 +233,6 @@ internal sealed class TileBatch
         _shapes.Clear();
         _chunks.Clear();
         _cost = 0;
-        _exception = null;
     }
 
     /// <summary>What to do, and where the result is.</summary>
@@ -278,52 +275,13 @@ internal sealed class TileBatch
     }
 
     /// <summary>What a thread needs for itself.</summary>
-    private sealed class Worker(TileBatch batch, int index, int maxEdgesPerTile, bool hasSharedGrid) : IThreadPoolWorkItem
+    private sealed class Worker(TileBatch batch, int index, int maxEdgesPerTile, bool hasSharedGrid)
     {
         private readonly PathTiler _tiler = new(maxEdgesPerTile, hasSharedGrid);
         private readonly PathBuilder _path = new();
         private readonly PathBuilder _fittedPath = new();
-        private int _isStarted;
 
         public readonly TileList Tiles = new();
-
-        /// <summary>Asks the thread pool to work, unless it is still going to do so from the last time.</summary>
-        public void Start()
-        {
-            if (Interlocked.Exchange(ref _isStarted, 1) == 0)
-            {
-                ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
-            }
-        }
-
-        void IThreadPoolWorkItem.Execute()
-        {
-            Work();
-            Volatile.Write(ref _isStarted, 0);
-        }
-
-        /// <summary>Takes chunks until none is left.</summary>
-        public void Work()
-        {
-            while (Interlocked.Decrement(ref batch._waitingChunks) is var waiting and >= 0)
-            {
-                try
-                {
-                    var chunk = batch._chunks.Count - 1 - waiting;
-                    var end = waiting == 0 ? batch._jobs.Count : batch._chunks[chunk + 1];
-                    foreach (ref var job in batch._jobs.AsSpan()[batch._chunks[chunk]..end])
-                    {
-                        Run(ref job);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    // The thread that waits throws it.
-                    batch._exception = exception;
-                }
-                Interlocked.Increment(ref batch._finishedChunks);
-            }
-        }
 
         // A later chunk may have used the last edges first. Now only the calling thread works.
         public void ApplyLimit()
@@ -346,7 +304,8 @@ internal sealed class TileBatch
             }
         }
 
-        private void Run(ref Job job)
+        /// <summary>Makes the tiles of a shape, if there may be more edges.</summary>
+        public void Run(ref Job job)
         {
             job.Worker = index;
             job.IsLeftOut = Volatile.Read(ref batch._edgeCount) >= batch._maxEdges;
@@ -408,6 +367,26 @@ internal sealed class TileBatch
             }
             spans[first..end].CopyTo(spans);
             Tiles.Spans.UnsafeSetCount(job.FirstSpan + end - first);
+        }
+
+        public bool? GetCover(in Job job)
+        {
+            var (tileCount, spanCount, edgeCount) = (Tiles.Tiles.Count, Tiles.Spans.Count, Tiles.Edges.Count);
+            bool? isCovered = null;
+            if (MakeTiles(job, out _) && Tiles.Tiles.Count == tileCount)
+            {
+                var covered = 0L;
+                foreach (var span in Tiles.Spans.AsSpan()[spanCount..])
+                {
+                    covered += span.Width;
+                }
+                var cells = CellFrame.GetCellIndices(job.View);
+                isCovered = covered == 0 ? false : covered == (long)cells.Width * cells.Height ? true : null;
+            }
+            Tiles.Tiles.UnsafeSetCount(tileCount);
+            Tiles.Spans.UnsafeSetCount(spanCount);
+            Tiles.Edges.UnsafeSetCount(edgeCount);
+            return isCovered;
         }
 
         private bool MakeTiles(in Job job, out Point32 origin)
