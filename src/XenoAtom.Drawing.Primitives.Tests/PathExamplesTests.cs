@@ -15,13 +15,13 @@ public sealed class PathExamplesTests
             .Build();
 
         var dashed = new Stroke(4) { Cap = LineCap.Round, Join = LineJoin.Round, Dashes = [12, 8] };
-        GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale(2), tolerance: 0.2);
+        GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale(2), tolerance: 0.1);
         Assert.AreEqual(new RectF64(0, 25, 100, 75), leaf.Bounds);
         Assert.IsTrue(outline.Verbs.Count(PathVerb.Move) > 5);
 
         var counter = new LineCounter();
         PathFlattener.Flatten(leaf, Matrix3x2F64.CreateScale(2), PathFlattener.DefaultTolerance, ref counter);
-        Assert.IsTrue(counter.Count is > 8 and < 40, $"{counter.Count}");
+        Assert.IsTrue(counter.Count is > 8 and < 60, $"{counter.Count}");
 
         bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
         bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);

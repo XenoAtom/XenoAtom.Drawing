@@ -164,7 +164,7 @@ Colors outside of sRGB, such as the ones of Display P3, stay as they are in a ta
 
 An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the area of the shape in it. For a path it is rounded to 8 bits, whether it comes from the edges or from the atlas, so a picture that does not change has the same pixels in every frame. These are the exceptions from the exact area:
 
-- Curves become short lines, a fifth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to about 0.2. The lines of glyphs are finer: a twentieth of a pixel for text up to 64 pixels, and from there it grows with the size to the fifth at 256 pixels.
+- Curves become short lines, a tenth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to about 0.1. The lines of glyphs are finer: a twentieth of a pixel for text up to 64 pixels, and from there it grows with the size to the tenth at 128 pixels.
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.
 - Formula shapes: circles with a radius of 5 pixels or more are within 0.01, and turned rectangles within 0.03. Circles with a radius of 1 pixel are within 0.08, and round ends of lines thinner than half a pixel within 0.14.
 - Where the edge of a shape and the edge of a clip meet in one pixel, 16 samples say how much of the one is in the other. Their mean error is 0.02, and the largest 0.13. A clip that is a straight rectangle is exact, and so is a shape in a clip with the same path and matrix.

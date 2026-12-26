@@ -21,7 +21,7 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// A contour without a length, such as a line from a point to itself, is a dot with <see cref="LineCap.Round"/>, a square with
 /// <see cref="LineCap.Square"/>, and nothing with <see cref="LineCap.Butt"/>. A contour that is only a move draws nothing. Where a curve
-/// turns back on the spot, the line turns there as with a round join. A line shorter than 1/1024 of the tolerance makes no corner, because
+/// turns back on the spot, the line turns there as with a round join. A line shorter than 1/512 of the tolerance makes no corner, because
 /// its direction can be a rounding error.
 /// </para>
 /// <para>

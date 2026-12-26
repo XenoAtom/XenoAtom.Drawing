@@ -84,11 +84,20 @@ public class StrokeBenchmarks
         return sink.Sum;
     }
 
+    /// <summary>As programs call it. Its tolerance is a quarter of a pixel then.</summary>
     [Benchmark]
     public bool Skia()
     {
         _skiaOutline.Reset();
         return _skiaPaint.GetFillPath(_skiaPath, _skiaOutline);
+    }
+
+    /// <summary>With a scale that gives it our tolerance.</summary>
+    [Benchmark]
+    public bool SkiaWithOurTolerance()
+    {
+        _skiaOutline.Reset();
+        return _skiaPaint.GetFillPath(_skiaPath, _skiaOutline, (float)(0.25 / PathFlattener.DefaultTolerance));
     }
 }
 
