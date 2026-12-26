@@ -43,6 +43,47 @@ public sealed class CellCoverageTests
     [TestMethod]
     [DataRow(FillRule.NonZero)]
     [DataRow(FillRule.EvenOdd)]
+    public void OrderOfTheEdges_ChangesNoBit(FillRule fillRule)
+    {
+        // A part of a view can have the edges of a stroke in another order.
+        var random = new RandomNumbers(4);
+        var other = new float[_coverage.Length];
+        var bytes = new byte[_expected.Length];
+        for (var i = 0; i < 1000; i++)
+        {
+            var edges = new TileEdge[3 + random.NextInt(i % 10 == 0 ? 252 : 30)];
+            var size = i % 2 == 0 ? 32769 : 5000;
+            var first = Next();
+            var last = first;
+            for (var edge = 0; edge < edges.Length; edge++)
+            {
+                var next = edge == edges.Length - 1 ? first : random.NextInt(3) == 0 ? (last.X, Next().Y) : Next();
+                (edges[edge], last) = (new(last.X, last.Y, next.X, next.Y), next);
+            }
+            (ushort X, ushort Y) Next() => ((ushort)random.NextInt(size), (ushort)random.NextInt(size));
+
+            var flags = i % 3 == 0 ? TileFlags.None : TileFlags.MayOverlap;
+            Compute(edges, _coverage, _expected);
+            for (var j = edges.Length - 1; j > 0; j--)
+            {
+                var k = random.NextInt(j + 1);
+                (edges[j], edges[k]) = (edges[k], edges[j]);
+            }
+            Compute(edges, other, bytes);
+            Assert.IsTrue(_coverage.AsSpan().SequenceEqual(other), $"Tile {i}");
+            Assert.IsTrue(_expected.AsSpan().SequenceEqual(bytes), $"Bytes of tile {i}");
+
+            void Compute(TileEdge[] edges, float[] coverage, byte[] bytes)
+            {
+                CellCoverage.Compute(new(0, 0, 1, flags, 0, edges.Length, TileBox.All), edges, 0, fillRule, coverage);
+                TileCoverage.Compute(edges, 1, fillRule, flags, bytes);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(FillRule.NonZero)]
+    [DataRow(FillRule.EvenOdd)]
     public void ManyWindings_DoNotOverflow(FillRule fillRule)
     {
         // More than fit into a byte, in both directions.

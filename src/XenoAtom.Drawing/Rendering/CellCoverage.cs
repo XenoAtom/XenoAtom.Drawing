@@ -167,8 +167,9 @@ internal static class CellCoverage
             for (; row <= lastRow; row++)
             {
                 var height = (Math.Min(bottom, (row + 1) << UnitShift) - Math.Max(top, row << UnitShift)) * sign;
-                Unsafe.Add(ref column, row) += height * share;
-                Unsafe.Add(ref column, row + TileSize) += height - height * share;
+                var area = TileCoverage.RoundArea(height * share);
+                Unsafe.Add(ref column, row) += area;
+                Unsafe.Add(ref column, row + TileSize) += height - area;
             }
             return;
         }
@@ -187,7 +188,7 @@ internal static class CellCoverage
             ref var pixel = ref Unsafe.Add(ref difference, (nint)first * TileSize + row);
             if (right <= first + 1)
             {
-                var area = height * (first + 1 - 0.5f * (left + right));
+                var area = TileCoverage.RoundArea(height * (first + 1 - 0.5f * (left + right)));
                 pixel += area;
                 Unsafe.Add(ref pixel, TileSize) += height - area;
             }
@@ -209,7 +210,7 @@ internal static class CellCoverage
         // Between its ends, the area grows by the same number from each pixel to the next one.
         var perPixel = height / (right - left);
         var last = 0f;
-        var area = 0.5f * (1 - left) * (1 - left) * perPixel;
+        var area = TileCoverage.RoundArea(0.5f * (1 - left) * (1 - left) * perPixel);
         for (var end = 1; ; end++)
         {
             pixel += area - last;
@@ -222,7 +223,7 @@ internal static class CellCoverage
             }
 
             // The pixel from here to the next side: what is at the right of the line in it.
-            area = end + 1 < right ? (end + 0.5f - left) * perPixel : height - 0.5f * (right - end) * (right - end) * perPixel;
+            area = TileCoverage.RoundArea(end + 1 < right ? (end + 0.5f - left) * perPixel : height - 0.5f * (right - end) * (right - end) * perPixel);
         }
     }
 
