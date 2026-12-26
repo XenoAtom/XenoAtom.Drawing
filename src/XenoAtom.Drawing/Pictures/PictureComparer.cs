@@ -598,16 +598,23 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var changes = Rect32.Empty;
         if (image.Picture.HasLiveImages)
         {
-            // In the pixels with which it is drawn, because one of them can cover several of the image
-            var (size, pixels) = (image.Size, image.PixelSize);
+            // In the pixels with which it is drawn, because one of them can cover several of the image. Nobody knows here how large a texture of the device can
+            // be, so each size counts with which a device can draw it.
             var content = image.Picture.Content;
-            var (matrix, area, way) = (image.GetMatrix(pixels), _area, _way);
-            var visible = new Rect32(Point32.Zero, pixels);
-            (_area, _way) = (PixelArea.Empty, 0);
-            changes = TryCompare(content, content, matrix, visible, 0) && TryAddBackdrops(content, matrix, visible, 0) ? GetBounds(_area.Intersect(visible)) : visible;
+            var (area, way) = (_area, _way);
+            for (var size = image.PixelSize; ; size = ImageLevels.GetNextSize(size))
+            {
+                var (matrix, visible) = (image.GetMatrix(size), new Rect32(Point32.Zero, size));
+                (_area, _way) = (PixelArea.Empty, 0);
+                var pixels = TryCompare(content, content, matrix, visible, 0) && TryAddBackdrops(content, matrix, visible, 0) ? GetBounds(_area.Intersect(visible)) : visible;
+                var (scaleX, scaleY) = (image.Size.Width / (double)size.Width, image.Size.Height / (double)size.Height);
+                changes = Rect32.Union(changes, Rect32.Intersect(all, new RectF64(pixels.Left * scaleX, pixels.Top * scaleY, pixels.Right * scaleX, pixels.Bottom * scaleY).RoundOut()));
+                if (Math.Max(size.Width, size.Height) <= MaxTextureSize)
+                {
+                    break;
+                }
+            }
             (_area, _way) = (area, way);
-            var (scaleX, scaleY) = (size.Width / (double)pixels.Width, size.Height / (double)pixels.Height);
-            changes = Rect32.Intersect(all, new RectF64(changes.Left * scaleX, changes.Top * scaleY, changes.Right * scaleX, changes.Bottom * scaleY).RoundOut());
         }
         changes = last.Revision > 0 ? changes : all;
         _images[image.Id] = new() { Revision = 1, Changes = changes, LargestScale = scale };

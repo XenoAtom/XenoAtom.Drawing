@@ -131,10 +131,12 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         Update(Slots.GetDrawn(image, needsAllPixels));
     }
 
+    Size32 IPictureImagePixels.GetSize(PictureImage image) => image.PixelSize;
+
     bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
     {
         var picture = GetPicture(image);
-        picture.State.Update(image, _options, Slots, canBeKept: true); // Of a texture, only its fallback can be drawn here
+        picture.State.Update(image, image.PixelSize, _options, Slots, canBeKept: true); // Of a texture, only its fallback can be drawn here
         return picture.State.HasPixels;
     }
 

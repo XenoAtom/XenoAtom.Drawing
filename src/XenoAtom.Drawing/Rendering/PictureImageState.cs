@@ -19,10 +19,11 @@ internal sealed class PictureImageState
 
     /// <summary>Compares the picture with the pixels, once in each frame that needs them.</summary>
     /// <param name="image">The image.</param>
+    /// <param name="size">The size with which it is drawn.</param>
     /// <param name="options">The options of the frame.</param>
     /// <param name="slots">The table of the frame.</param>
     /// <param name="canBeKept">Whether the pixels are the right ones as long as there is no change. If not, there are none in this frame yet.</param>
-    public void Update(PictureImage image, in RenderOptions options, FrameSlots slots, bool canBeKept)
+    public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, bool canBeKept)
     {
         var look = new Look(slots.GetInfo(image).FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted);
         var isSame = HasPixels && canBeKept && _look == look && !CanLackLess;
@@ -33,8 +34,8 @@ internal sealed class PictureImageState
             // Also without pixels: from now on, it knows what the ones have that are drawn next.
             var content = image.Picture.Content;
             _comparer ??= new();
-            var changes = _comparer.Compare(content, content, image.GetMatrix(image.PixelSize), slots);
-            isSame &= changes.Intersect(new Rect32(Point32.Zero, image.PixelSize)).IsEmpty;
+            var changes = _comparer.Compare(content, content, image.GetMatrix(size), slots);
+            isSame &= changes.Intersect(new Rect32(Point32.Zero, size)).IsEmpty;
         }
         HasPixels = isSame;
     }

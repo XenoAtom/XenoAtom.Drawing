@@ -17,6 +17,9 @@ internal readonly record struct PictureImageStep(PictureImage Image, bool HasTex
 /// <summary>The pixels of picture images that a renderer keeps.</summary>
 internal interface IPictureImagePixels
 {
+    /// <summary>Gets the size with which the renderer draws an image. What is visible in it depends on its pixels.</summary>
+    Size32 GetSize(PictureImage image);
+
     /// <summary>Says that the frame needs an image, once for each of them. Gets whether its pixels are there, and are still the right ones.</summary>
     bool HasPixels(PictureImage image, PictureImageInfo info);
 
@@ -134,9 +137,9 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
             return 0;
         }
 
-        var before = _highestLevel;
+        var (before, size) = (_highestLevel, _pixels.GetSize(image));
         _highestLevel = 0;
-        Search(image.Picture.Content, image.GetMatrix(image.PixelSize), new(0, 0, image.PixelSize.Width, image.PixelSize.Height));
+        Search(image.Picture.Content, image.GetMatrix(size), new(0, 0, size.Width, size.Height));
         var level = _highestLevel + 1;
         _highestLevel = before;
         _levels[image.Id] = level;

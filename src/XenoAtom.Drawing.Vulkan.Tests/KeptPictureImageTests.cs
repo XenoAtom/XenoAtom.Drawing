@@ -87,6 +87,49 @@ public sealed class KeptPictureImageTests
     [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    public void TwoClipsThatEndInOnePixelOfALargeImage_ShowTheImageInIt(PainterKind kind)
+    {
+        // The image is wider than a texture, so a GPU draws it with half of the pixels. The clips end in two pixels of the image, and these are one then.
+        var limits = GpuTarget.Device.Adapter.Limits;
+        var size = new Size32((int)Math.Min(limits.MaxTextureSize, limits.MaxRenderTargetSize) + 2, 4);
+        var area = new RectF64(0, 0, size.Width, size.Height);
+        var black = CreateBitmap(Colors.Black);
+        var slot = new ImageSlot(s_size);
+        var image = CreateLargeImage(slot);
+        var shown = Record(recorder => recorder.DrawImage(new PictureImage(Record(inner => inner.DrawImage(image, area)), s_all, s_size), s_all));
+        var history = new RedrawHistory();
+        using var painter = new TestPainter(kind, Length, Length);
+        var expected = painter.Draw(recorder => recorder.DrawImage(CreateLargeImage(black), area), s_options);
+        Assert.AreEqual(kind == PainterKind.Cpu, expected[8].X > 0.9f);
+        AssertSame(expected, painter.Draw(recorder => recorder.DrawImage(CreateLargeImage(CreateImage(black)), area), s_options));
+
+        // It is also there when it comes later, and where another image shows it.
+        painter.Draw(recorder => recorder.Draw(shown), s_options);
+        history.Update(shown, s_options);
+        history.EndFrame();
+        slot.SetContent(black);
+        history.Update(shown, s_options);
+        Assert.IsFalse(history.GetArea(s_size, 1).Intersect(new Rect32(8, 0, 10, 4)).IsEmpty);
+        AssertSame(expected, DrawAndCheck(painter, recorder => recorder.Draw(shown), s_options));
+        AssertSame(expected, DrawAndCheck(painter, recorder => recorder.DrawImage(image, area), s_options));
+
+        PictureImage CreateLargeImage(ImageSource source) => new(Record(recorder =>
+        {
+            using (recorder.Clip(new RectF64(0, 0, 8.9, 4)))
+            using (recorder.Layer(new LayerOptions { IsCutOnce = true }))
+            {
+                recorder.FillRect(s_all, Colors.White);
+                using (recorder.Clip(new RectF64(9.1, 0, Length, 4)))
+                {
+                    recorder.DrawImage(source, s_all);
+                }
+            }
+        }), area, size);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
     public void AnImageInOneWithABlendSpace_StillFollowsTheFrame(PainterKind kind)
     {
         var inner = new PictureImage(Record(recorder =>

@@ -69,7 +69,7 @@ public sealed class PictureImage : ImageSource
         (Picture, Area, Size, PixelSize) = (picture, area, size, size);
         while ((long)PixelSize.Width * PixelSize.Height > MaxPixels || Math.Max(PixelSize.Width, PixelSize.Height) > MaxLength)
         {
-            PixelSize = new(Math.Max(1, PixelSize.Width / 2), Math.Max(1, PixelSize.Height / 2));
+            PixelSize = ImageLevels.GetNextSize(PixelSize);
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class PictureImage : ImageSource
     /// </remarks>
     public BlendSpace? BlendSpace { get; init; }
 
-    /// <summary>Gets the size with which it is drawn: <see cref="Size"/>, or less if this has too many pixels.</summary>
+    /// <summary>Gets the size with which it is drawn: <see cref="Size"/>, or less if this has too many pixels. A GPU can need even less.</summary>
     internal Size32 PixelSize { get; }
 
     /// <inheritdoc />
