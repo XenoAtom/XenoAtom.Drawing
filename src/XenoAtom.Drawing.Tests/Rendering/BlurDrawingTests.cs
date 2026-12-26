@@ -260,6 +260,30 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
+    public void InfiniteSums_StayWhereTheyAre()
+    {
+        // Two of the largest numbers together are infinite, and an opaque shape over them leaves NaN in cells that it does not cover completely. Without the
+        // limit of a surface, this would be all that the blur can reach.
+        using (_recorder.Layer(new LayerOptions { Blur = 8 }))
+        {
+            _recorder.FillRect(new(20, 20, 280, 180), Colors.White);
+            for (var i = 0; i < 2; i++)
+            {
+                using var layer = _recorder.Layer(new LayerOptions { BlendMode = BlendMode.Plus });
+                _recorder.FillRect(new(100, 60, 160, 120), Color.FromLinear(float.MaxValue, 0, 0));
+            }
+            _recorder.FillEllipse(new(90, 50, 170, 130), Colors.Black);
+        }
+        var pixels = RenderFloats(default);
+        foreach (var pixel in pixels)
+        {
+            Assert.IsTrue(float.IsFinite(pixel.X + pixel.Y + pixel.Z + pixel.W), $"{pixel}");
+        }
+        Assert.AreEqual(new Vector4(0, 0, 0, 1), pixels[90 * s_size.Width + 130]);
+        Assert.AreEqual(Vector4.One, pixels[90 * s_size.Width + 220]);
+    }
+
+    [TestMethod]
     public void MoreThan64LayersInEachOther_AreNotDrawn()
     {
         // So small a blur changes nothing, but each one is a frame of its own.

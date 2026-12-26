@@ -4,13 +4,14 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace XenoAtom.Drawing;
 
 // A picture that something reads again instead of a bitmap. It gets the numbers of the cells as they are, and all of its pixels are replaced.
 internal readonly ref partial struct CellTarget
 {
-    // The largest number of a layer, as with the GPU. A sum of such colors is always a number.
+    // The largest number of a layer, as with the GPU. What a blur makes of such colors is always a number.
     private const float MaxLight = 65504;
 
     /// <summary>Creates a target that replaces all pixels of a surface.</summary>
@@ -59,6 +60,13 @@ internal readonly ref partial struct CellTarget
         }
     }
 
+    // Huge colors can add up to infinity, and an opaque shape over that leaves NaN. It becomes 0, as in the pixels of an image: a blur would take it to all
+    // pixels around it, and each processor limits it in another way.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector4 Limit(Vector4 color) => Vector4.ClampNative(color, new(-MaxLight), new(MaxLight));
+    private static Vector4 Limit(Vector4 color)
+    {
+        var values = color.AsVector128();
+        values &= Vector128.Equals(values, values);
+        return Vector128.ClampNative(values, Vector128.Create(-MaxLight), Vector128.Create(MaxLight)).AsVector4();
+    }
 }
