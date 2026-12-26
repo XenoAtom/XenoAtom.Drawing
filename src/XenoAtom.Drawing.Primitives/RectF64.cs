@@ -246,6 +246,11 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF64 Inflate(InsetsF64 insets) => new(_topLeft - insets.TopLeftVector, _bottomRight + insets.BottomRightVector);
 
+    /// <summary>Moves all edges to the inside. The rectangle is empty when nothing is left of it.</summary>
+    /// <param name="amount">The distance. A negative one makes the rectangle larger.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public RectF64 Deflate(double amount) => new(_topLeft + Vector128.Create(amount), _bottomRight - Vector128.Create(amount));
+
     /// <summary>Moves each edge to the inside by its own distance. The rectangle is empty when nothing is left of it.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public RectF64 Deflate(InsetsF64 insets) => new(_topLeft + insets.TopLeftVector, _bottomRight - insets.BottomRightVector);

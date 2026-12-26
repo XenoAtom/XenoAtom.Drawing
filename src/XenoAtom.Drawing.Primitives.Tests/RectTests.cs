@@ -33,6 +33,10 @@ public sealed class RectTests
         Assert.AreEqual(new RectF64(0, 0, 33, 44), rect.Inflate(new InsetsF64(1, 2, 3, 4)));
         Assert.AreEqual(new RectF64(2, 4, 27, 36), rect.Deflate(new InsetsF64(1, 2, 3, 4)));
         Assert.IsTrue(rect.Deflate(new InsetsF64(20)).IsEmpty);
+        Assert.AreEqual(new RectF64(2, 3, 29, 39), rect.Deflate(1));
+        Assert.AreEqual(rect.Inflate(1), rect.Deflate(-1));
+        Assert.IsTrue(rect.Deflate(20).IsEmpty);
+        Assert.IsTrue(rect.Deflate(double.NaN).IsEmpty);
         Assert.AreEqual(new RectF64(11, 0, 40, 38), rect.Offset(new SizeF64(10, -2)));
         Assert.AreEqual(new RectF64(2, 4, 60, 80), rect * 2);
         Assert.AreEqual(new RectF64(0.5, 1, 15, 20), rect / 2);
@@ -277,6 +281,41 @@ public sealed class RectTests
         Assert.AreEqual(shape, RoundedRectF64.Lerp(shape, outer, 0));
         Assert.AreEqual(outer, RoundedRectF64.Lerp(shape, outer, 1));
         Assert.IsTrue(shape == RoundedRectF64.Parse(shape.ToString()) && shape != outer && shape.GetHashCode() == RoundedRectF64.Lerp(shape, shape, 0.3).GetHashCode());
+    }
+
+    [TestMethod]
+    public void RoundedRect_OneDistanceForAllSides()
+    {
+        var shape = new RoundedRectF64(new RectF64(0, 0, 100, 50), 10, 20, 5, 0);
+        Assert.AreEqual(new RoundedRectF64(new RectF64(3, 3, 97, 47), 7, 17, 2, 0), shape.Deflate(3));
+        Assert.AreEqual(new RoundedRectF64(new RectF64(-3, -3, 103, 53), 13, 23, 8, 0), shape.Inflate(3));
+
+        // A corner is sharp from the distance on that is its radius
+        Assert.AreEqual(new RoundedRectF64(new RectF64(10, 10, 90, 40), 0, 10, 0, 0), shape.Deflate(10));
+        Assert.AreEqual(new RoundedRectF64(new RectF64(20, 20, 80, 30), 0), shape.Deflate(20));
+        Assert.IsTrue(shape.Deflate(24).IsRect && !shape.Deflate(24).IsEmpty);
+        Assert.IsTrue(shape.Deflate(25).IsEmpty);
+
+        // The edges are the ones of the rectangle, also when nothing is left of it, and no radius is negative or NaN
+        foreach (var amount in new[] { 0, 0.5, 5, 10, 24.5, 25, 26, 60, 1e9, double.MaxValue, double.PositiveInfinity, double.NaN })
+        {
+            foreach (var distance in new[] { amount, -amount })
+            {
+                Check(shape.Rect.Deflate(distance), shape.Deflate(new InsetsF64(distance)), shape.Deflate(distance), $"Deflate({distance})");
+                Check(shape.Rect.Inflate(distance), shape.Inflate(new InsetsF64(distance)), shape.Inflate(distance), $"Inflate({distance})");
+            }
+        }
+
+        static void Check(RectF64 rect, RoundedRectF64 expected, RoundedRectF64 actual, string message)
+        {
+            Assert.AreEqual(rect, actual.Rect, message);
+            Assert.AreEqual(expected, actual, message);
+            foreach (var radius in new[] { actual.TopLeftRadius, actual.TopRightRadius, actual.BottomRightRadius, actual.BottomLeftRadius })
+            {
+                Assert.IsTrue(radius.Width >= 0 && radius.Height >= 0, $"{message}: {radius}");
+                Assert.IsTrue(!rect.IsEmpty || radius == SizeF64.Zero, $"{message}: {radius}");
+            }
+        }
     }
 
     private static double NextEdge(RandomNumbers random) => s_edges[random.NextInt(s_edges.Length)];
