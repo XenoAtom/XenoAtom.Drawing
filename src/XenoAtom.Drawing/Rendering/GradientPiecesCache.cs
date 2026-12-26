@@ -30,7 +30,7 @@ internal sealed class GradientPiecesCache
     private UnsafeDictionary<Key, Entry> _otherEntries = new();
     private int _pieceCount;
     private FrameClock _clock;
-    private long _lastSweep;
+    private uint _lastSweep;
 
     /// <summary>Gets the number of entries.</summary>
     internal int Count => _entries.Count;
