@@ -20,6 +20,9 @@ internal sealed partial class FrameBuilder
     /// <summary>What the slots show in this frame. The renderer sets it.</summary>
     public FrameSlots Slots = new();
 
+    /// <summary>Gets whether an image of the frame is a video.</summary>
+    public bool HasVideos { get; private set; }
+
     /// <summary>Finds the batches of each pass, and puts the place of each texture into the paints. The passes must be there.</summary>
     public void CompleteImages()
     {
@@ -32,6 +35,23 @@ internal sealed partial class FrameBuilder
             for (var i = 0; i < use.PaintCount; i++)
             {
                 AsImage(ref Paints.Paints[use.Paint + i]).Texture = (uint)use.Slot;
+            }
+        }
+    }
+
+    // Says how many levels of each video the frame reads, because no others are made.
+    private void CompleteVideos()
+    {
+        foreach (ref readonly var use in Images.Uses)
+        {
+            if (use.Page is not ImagePage { IsVideo: true } page)
+            {
+                continue;
+            }
+            for (var i = 0; i < use.PaintCount; i++)
+            {
+                ref readonly var image = ref AsImage(ref Paints.Paints[use.Paint + i]);
+                page.NeedLevels((int)image.Level + (image.NextShare > 0 ? 2 : 1));
             }
         }
     }
@@ -77,7 +97,7 @@ internal sealed partial class FrameBuilder
             AddImageShape(innerContent, inner, transform, clip);
             return true;
         }
-        var place = GetImage(slot).GetPlace();
+        var place = GetPlace(GetImage(slot));
         var drawable = GetDrawable(slot);
         var size = drawable is PictureImage { PixelSize: var pixelSize } ? pixelSize : drawable.Size;
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, place.Size);
@@ -132,7 +152,12 @@ internal sealed partial class FrameBuilder
     // When rebuilding after an upload failure, only use images that were prepared in this frame.
     private bool LacksMemory(ImageSource source)
     {
-        if (!_images.HasFailedImages || _images.IsPrepared(GetDrawable(source)))
+        if (!_images.HasFailedImages)
+        {
+            return false;
+        }
+        var image = GetDrawable(source);
+        if (_images.IsPrepared(image is VideoFrame frame ? frame.Video : image))
         {
             return false;
         }
@@ -161,24 +186,24 @@ internal sealed partial class FrameBuilder
 
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
-        ref readonly var image = ref GetImage(pattern.Image);
-        return Add(image, [ImagePaints.Create(pattern, transform, image.GetPlace(), Paints.Target)]);
+        var image = GetImage(pattern.Image);
+        return Add(image, [ImagePaints.Create(pattern, transform, GetPlace(image), Paints.Target)]);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        ref readonly var image = ref GetImage(content.GetImage(command));
+        var image = GetImage(content.GetImage(command));
         if (command.Kind == PictureCommandKind.Image)
         {
-            return Add(image, [ImagePaints.Create(content, command, transform, image.GetPlace(), Paints.Target)]);
+            return Add(image, [ImagePaints.Create(content, command, transform, GetPlace(image), Paints.Target)]);
         }
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image.GetPlace(), Paints.Target, Paints.Paints.Length, paints);
+        ImagePaints.CreateParts(content, command, transform, GetPlace(image), Paints.Target, Paints.Paints.Length, paints);
         return Add(image, paints);
     }
 
     // Adds an image to the draw that comes next.
-    private int Add(in CachedImage image, ReadOnlySpan<GpuPaint> paints)
+    private int Add(int image, ReadOnlySpan<GpuPaint> paints)
     {
         var firstImage = paints.Length == PaintTable.PaintsOfParts ? 1 : 0; // The one before the parts has no texture
         var index = Paints.Paints.Length;
@@ -186,18 +211,37 @@ internal sealed partial class FrameBuilder
         {
             Paints.Add(paint);
         }
-        Images.Add(Draws.Count, image.Page!, index + firstImage, paints.Length - firstImage);
+        foreach (ref var paint in Paints.Paints[(index + firstImage)..])
+        {
+            if (AsImage(ref paint).HasNextLevels)
+            {
+                _images.UseLevels(image);
+                break;
+            }
+        }
+        Images.Add(Draws.Count, _images[image].Page!, index + firstImage, paints.Length - firstImage);
         return index;
     }
 
-    private ref CachedImage GetImage(ImageSource source) => ref _images[GetDrawable(source) switch
+    // If something has failed, the frame is built again after all levels are made.
+    private ImagePlace GetPlace(int image) => _images[image].GetPlace(canAddLevels: !_images.HasFailedImages && !_images.HasFailedLevels);
+
+    // The index of an image in the cache.
+    private int GetImage(ImageSource source) => GetDrawable(source) switch
     {
         Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
         WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
         PictureImage picture => _images.GetPicture(picture),
+        VideoFrame frame => GetVideo(frame.Video),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
-    }];
+    };
+
+    private int GetVideo(VideoImage video)
+    {
+        HasVideos = true;
+        return _images.GetVideo(video);
+    }
 
     // What a slot shows, and what stands for an image that this device cannot read.
     private ImageSource GetDrawable(ImageSource source)
@@ -210,13 +254,16 @@ internal sealed partial class FrameBuilder
         {
             source = Slots.Get(source).Image!;
         }
-        if (source is TextureImage texture && (texture.IsDisposed || texture.Texture.Device != _device))
+        return source switch
         {
-            return source.FallbackBitmap ?? throw (texture.IsDisposed
-                ? new ObjectDisposedException(nameof(TextureImage), $"The texture of an image is disposed, and there is no {nameof(TextureImage.Fallback)}.")
-                : new NotSupportedException($"The texture of an image belongs to another device, and there is no {nameof(TextureImage.Fallback)}."));
-        }
-        return source;
+            TextureImage image when image.IsDisposed || image.Texture.Device != _device => GetFallback(image, nameof(TextureImage), image.IsDisposed),
+            VideoFrame { Textures: { Y: { } plane } textures } when textures.IsDisposed || plane.Target.Device != _device => GetFallback(source, nameof(VideoImage), textures.IsDisposed),
+            _ => source,
+        };
+
+        static Bitmap GetFallback(ImageSource source, string name, bool isDisposed) => source.FallbackBitmap ?? throw (isDisposed
+            ? new ObjectDisposedException(name, $"The texture of an image is disposed, and there is no {nameof(TextureImage.Fallback)}.")
+            : new NotSupportedException($"The texture of an image belongs to another device, and there is no {nameof(TextureImage.Fallback)}."));
     }
 
     private static ref GpuImage AsImage(ref GpuPaint paint) => ref Unsafe.As<GpuPaint, GpuImage>(ref paint);

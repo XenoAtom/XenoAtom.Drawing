@@ -59,7 +59,8 @@ public sealed partial class PictureRecorder : ITextTarget
     // What this layer does with the pixels below it.
     private PictureEffects _effects;
 
-    // Whether there was an image whose pixels can change.
+    // Whether there was an image, and one whose pixels can change.
+    private bool _hasImages;
     private bool _hasLiveImages;
 
     // The innermost open clip, starting with 1, or 0 for none.
@@ -93,6 +94,7 @@ public sealed partial class PictureRecorder : ITextTarget
         Objects = _objects.AsSpan(),
         Layers = _layers,
         Effects = _effects,
+        HasImages = _hasImages,
         HasLiveImages = _hasLiveImages,
     };
 
@@ -426,6 +428,7 @@ public sealed partial class PictureRecorder : ITextTarget
             kind = PictureCommandKind.ImageInParts;
         }
         _depth = Math.Max(_depth, 1);
+        _hasImages = true;
         _hasLiveImages |= image.IsLive;
         _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), opacity));
 
@@ -469,6 +472,7 @@ public sealed partial class PictureRecorder : ITextTarget
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);
             _effects |= picture.Effects;
+            _hasImages |= picture.HasImages;
             _hasLiveImages |= picture.HasLiveImages;
         }
     }
@@ -533,6 +537,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _glyphBounds = default;
         _depth = 0;
         _effects = PictureEffects.None;
+        _hasImages = false;
         _hasLiveImages = false;
         _clip = 0;
         _source = -1;
@@ -671,7 +676,11 @@ public sealed partial class PictureRecorder : ITextTarget
         if (_source < 0 || !ReferenceEquals(_objects[_source], source))
         {
             _source = AddObject(source);
-            _hasLiveImages |= source is ImagePattern { Image.IsLive: true };
+            if (source is ImagePattern pattern)
+            {
+                _hasImages = true;
+                _hasLiveImages |= pattern.Image.IsLive;
+            }
         }
         return _source;
     }

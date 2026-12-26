@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.WebP;
 
@@ -19,13 +20,13 @@ internal sealed class Vp8LTransforms : IDisposable
     private readonly Transform[] _transforms = new Transform[MaxCount];
     private readonly uint[] _palette = new uint[PaletteLength];
     private int _count;
-    private uint[] _modes = [];
-    private uint[] _factors = [];
+    private PooledBuffer<uint> _modes;
+    private PooledBuffer<uint> _factors;
 
     // The row in work and one for its next version, with one pixel before it, and the row above after its prediction, with one pixel at each end
-    private uint[] _row = [];
-    private uint[] _next = [];
-    private uint[] _above = [];
+    private PooledBuffer<uint> _row;
+    private PooledBuffer<uint> _next;
+    private PooledBuffer<uint> _above;
 
     private enum Kind
     {
@@ -90,8 +91,8 @@ internal sealed class Vp8LTransforms : IDisposable
                         return false;
                     }
                     ref var squares = ref kind == Kind.Prediction ? ref _modes : ref _factors;
-                    Vp8LPixels.Rent(ref squares, length);
-                    images.Pixels[..length].CopyTo(squares);
+                    squares.Rent(length);
+                    images.Pixels[..length].CopyTo(squares.Span);
                     break;
 
                 case Kind.Palette:
@@ -118,9 +119,9 @@ internal sealed class Vp8LTransforms : IDisposable
             width = kind == Kind.Palette ? Vp8LPixels.GetSquareCount(width, bits) : width;
         }
 
-        Vp8LPixels.Rent(ref _row, size.Width + 1);
-        Vp8LPixels.Rent(ref _next, size.Width + 1);
-        Vp8LPixels.Rent(ref _above, size.Width + 2);
+        _row.Rent(size.Width + 1);
+        _next.Rent(size.Width + 1);
+        _above.Rent(size.Width + 2);
         return !reader.IsExhausted;
     }
 
@@ -136,7 +137,7 @@ internal sealed class Vp8LTransforms : IDisposable
         }
 
         // The last one was done directly before the pixels were coded.
-        var row = _row.AsSpan(1, pixels.Length);
+        var row = _row.Span.Slice(1, pixels.Length);
         pixels.CopyTo(row);
         for (var i = _count - 1; i >= 0; i--)
         {
@@ -148,13 +149,13 @@ internal sealed class Vp8LTransforms : IDisposable
                     break;
                 case Kind.Color:
                     var columnCount = Vp8LPixels.GetSquareCount(transform.Width, transform.Bits);
-                    AddColors(_factors.AsSpan((y >> transform.Bits) * columnCount, columnCount), transform.Bits, row);
+                    AddColors(_factors.Span.Slice((y >> transform.Bits) * columnCount, columnCount), transform.Bits, row);
                     break;
                 case Kind.Green:
                     AddGreen(row);
                     break;
                 case Kind.Palette:
-                    var next = _next.AsSpan(1, transform.Width);
+                    var next = _next.Span.Slice(1, transform.Width);
                     ReplaceIndices(row, _palette, transform.Bits, next);
                     row = next;
                     (_row, _next) = (_next, _row);
@@ -166,11 +167,11 @@ internal sealed class Vp8LTransforms : IDisposable
 
     public void Dispose()
     {
-        Vp8LPixels.Return(ref _modes);
-        Vp8LPixels.Return(ref _factors);
-        Vp8LPixels.Return(ref _row);
-        Vp8LPixels.Return(ref _next);
-        Vp8LPixels.Return(ref _above);
+        _modes.Dispose();
+        _factors.Dispose();
+        _row.Dispose();
+        _next.Dispose();
+        _above.Dispose();
     }
 
     /// <summary>Adds green to red and blue.</summary>
@@ -272,7 +273,8 @@ internal sealed class Vp8LTransforms : IDisposable
     private void AddPrediction(int y, int bits, Span<uint> row)
     {
         ref var pixels = ref MemoryMarshal.GetReference(row);
-        ref var above = ref _above[1];
+        var aboveRow = _above.Span;
+        ref var above = ref aboveRow[1];
         if (y == 0)
         {
             // The first pixel is a difference to black, and the others to the one before.
@@ -283,8 +285,8 @@ internal sealed class Vp8LTransforms : IDisposable
         {
             // The first pixel is a difference to the one above. The last one uses the first one as if it came after the row above.
             Vp8LPredictor.Add(2, ref pixels, ref above, 1);
-            _above[row.Length + 1] = pixels;
-            var modes = _modes.AsSpan((y >> bits) * Vp8LPixels.GetSquareCount(row.Length, bits));
+            aboveRow[row.Length + 1] = pixels;
+            var modes = _modes.Span[((y >> bits) * Vp8LPixels.GetSquareCount(row.Length, bits))..];
             for (var x = 1; x < row.Length;)
             {
                 var end = Math.Min(row.Length, (x | (1 << bits) - 1) + 1);
@@ -292,6 +294,6 @@ internal sealed class Vp8LTransforms : IDisposable
                 x = end;
             }
         }
-        row.CopyTo(_above.AsSpan(1));
+        row.CopyTo(aboveRow[1..]);
     }
 }

@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -34,7 +35,8 @@ public sealed class PublicStructTests
         Type[] expected =
         [
             typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
-            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat),
+            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
+            typeof(VisibleImage),
         ];
         var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
         CollectionAssert.AreEquivalent(expected, s_values.Select(static value => value.GetType()).Where(type => (bool)method.MakeGenericMethod(type).Invoke(null, null)!).ToArray());
@@ -228,6 +230,7 @@ public sealed class PublicStructTests
         using var shaper = new TextShaper();
         var breakOptions = new LineBreakOptions { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.KeepAll, Language = "ja", Segmenter = new NoWords() };
         var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
+        var view = (TextureView)RuntimeHelpers.GetUninitializedObject(typeof(TextureView)); // Without a device, because it is only compared
         return
         [
             // XenoAtom.Drawing.Primitives
@@ -272,6 +275,7 @@ public sealed class PublicStructTests
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
+            new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
 
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),
@@ -298,6 +302,9 @@ public sealed class PublicStructTests
             layout.Lines[0],
             new TextPosition(1) { IsAfterPrevious = true },
             layout.Runs[0],
+
+            // XenoAtom.Drawing.Vulkan
+            new VideoTextures(view, view, view) { Alpha = view },
         ];
     }
 

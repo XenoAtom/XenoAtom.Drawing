@@ -2,8 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Bmp;
 
@@ -14,7 +14,7 @@ internal sealed class BmpRunSource : RowSource
 {
     private readonly BmpHeader _header;
     private readonly bool _allowIncomplete;
-    private readonly uint[] _row;
+    private PooledBuffer<uint> _row;
     private int _position;
     private int _x;
     private int _y;
@@ -25,13 +25,11 @@ internal sealed class BmpRunSource : RowSource
         _header = header;
         _allowIncomplete = allowIncomplete;
         _position = header.DataStart;
-        _row = ArrayPool<uint>.Shared.Rent(header.Size.Width);
-        Row.Clear();
+        _row = new(header.Size.Width);
+        _row.Span.Clear();
     }
 
     public override bool CanRepeat => false;
-
-    private Span<uint> Row => _row.AsSpan(0, Size.Width);
 
     public override void Read(ReadOnlySpan<byte> file, bool isComplete, RowSink sink, CancellationToken cancellationToken)
     {
@@ -53,7 +51,7 @@ internal sealed class BmpRunSource : RowSource
         IsFinished = true;
     }
 
-    public override void Dispose() => ArrayPool<uint>.Shared.Return(_row);
+    public override void Dispose() => _row.Dispose();
 
     // Reads a run, or what stands between two of them. Returns false if it has not arrived completely.
     private bool TryReadNext(ReadOnlySpan<byte> file, RowSink sink)
@@ -145,14 +143,15 @@ internal sealed class BmpRunSource : RowSource
     {
         var start = _x;
         _x = Math.Min(start + count, Size.Width);
-        return Row[start.._x];
+        return _row.Span[start.._x];
     }
 
     private void EndRow(RowSink sink)
     {
-        MemoryMarshal.AsBytes(Row).CopyTo(sink.GetRow());
+        var row = _row.Span;
+        MemoryMarshal.AsBytes(row).CopyTo(sink.GetRow());
         sink.EndRow();
-        Row.Clear();
+        row.Clear();
         _x = 0;
         _y++;
     }

@@ -120,7 +120,7 @@ public sealed class PictureRecorderTests
         var commands = recorder.Content.Commands;
         for (var i = 0; i < all.Length; i++)
         {
-            foreach (var command in (PictureCommand[])[commands[i * 2], commands[i * 2 + 1], commands[i * 2].MultiplyOpacity(0.5f, 7), commands[i * 2].WithTransform(3)])
+            foreach (var command in (PictureCommand[])[commands[i * 2], commands[i * 2 + 1], commands[i * 2].MultiplyOpacity(0.5f), commands[i * 2].WithTransform(3)])
             {
                 Assert.AreEqual((PictureCommandKind.Glyphs, all[i]), (command.Kind, command.GlyphOptions));
             }

@@ -18,13 +18,13 @@ internal sealed class WebPAlpha : RowSink, IDisposable
     private const int FromAbove = 2;
 
     // One byte for each pixel, and a row of colors from the lossless format, whose green is the alpha
-    private byte[] _values = [];
-    private byte[] _row = [];
+    private PooledBuffer<byte> _values;
+    private PooledBuffer<byte> _row;
     private Size32 _size;
     private int _y;
 
     /// <summary>Gets the alpha of all pixels.</summary>
-    public ReadOnlySpan<byte> Values => _values.AsSpan(0, _size.Width * _size.Height);
+    public ReadOnlySpan<byte> Values => _values.Span;
 
     /// <summary>Decodes the alpha of all pixels.</summary>
     /// <param name="data">The content of the chunk.</param>
@@ -37,17 +37,17 @@ internal sealed class WebPAlpha : RowSink, IDisposable
     {
         _size = size;
         _y = 0;
-        Vp8LPixels.Rent(ref _values, size.Width * size.Height);
+        _values.Rent(size.Width * size.Height);
 
         // The compression with 2 bits, the prediction with 2 bits, and a hint about lost values, which nobody needs
-        var values = _values.AsSpan(0, size.Width * size.Height);
+        var values = _values.Span;
         switch (data.IsEmpty ? -1 : data[0] & 3)
         {
             case 0 when data.Length > values.Length:
                 data.Slice(1, values.Length).CopyTo(values);
                 break;
             case 1:
-                Vp8LPixels.Rent(ref _row, size.Width * 4);
+                _row.Rent(size.Width * 4);
                 decoder.Start(size, start: 1, hasAlpha: true, maxMemory);
                 decoder.Read(data, isComplete: true, this, cancellationToken);
                 break;
@@ -66,16 +66,16 @@ internal sealed class WebPAlpha : RowSink, IDisposable
     public void Fill(Size32 size)
     {
         _size = size;
-        Vp8LPixels.Rent(ref _values, size.Width * size.Height);
-        _values.AsSpan(0, size.Width * size.Height).Fill(255);
+        _values.Rent(size.Width * size.Height);
+        _values.Span.Fill(255);
     }
 
-    public override Span<byte> GetRow() => _row.AsSpan(0, _size.Width * 4);
+    public override Span<byte> GetRow() => _row.Span;
 
     public override void EndRow()
     {
         var pixels = MemoryMarshal.Cast<byte, uint>(GetRow());
-        var target = _values.AsSpan(_y++ * _size.Width, _size.Width);
+        var target = _values.Span.Slice(_y++ * _size.Width, _size.Width);
         ref var from = ref MemoryMarshal.GetReference(pixels);
         ref var to = ref MemoryMarshal.GetReference(target);
         var mask = Vector128.Create(0xFFu);
@@ -96,8 +96,8 @@ internal sealed class WebPAlpha : RowSink, IDisposable
 
     public void Dispose()
     {
-        Vp8LPixels.Return(ref _values);
-        Vp8LPixels.Return(ref _row);
+        _values.Dispose();
+        _row.Dispose();
     }
 
     // The first row has nothing above, and begins with its own value.

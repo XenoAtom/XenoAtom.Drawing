@@ -204,7 +204,7 @@ public sealed class BitmapConversionTests
     [TestMethod]
     public void LightAsNumbersOfSrgb_HasTheSameBytes()
     {
-        // The power is not exact, so beside the middle of two bytes it can give the other one. These are the floats around each middle, and some of all others.
+        // The lines are not exact, so beside the middle of two bytes they can give the other one. These are the floats around each middle, and some of all others.
         const int count = 6000;
         var random = new Random(5);
         var light = new Vector4[count];
@@ -220,7 +220,7 @@ public sealed class BitmapConversionTests
                 var number = value == 0 ? random.NextSingle() * (i % 2 == 0 ? 1 : 0.001f) : BitConverter.Int32BitsToSingle(middle + i - count / 2);
                 light[i] = new(number, number * 0.5f, 1 - number, (i % 3) switch { 0 => 1, 1 => MathF.BitDecrement(1), _ => MathF.BitIncrement(1) });
                 var alpha = light[i].W;
-                numbers[i] = Color.FromLinear((VectorMath.EncodeSrgb((light[i] / alpha).AsVector128()).AsVector4() * alpha) with { W = 1 });
+                numbers[i] = Color.FromLinear((SrgbLines.Encode((light[i] / alpha).AsVector128(), ref SrgbLines.Reference).AsVector4() * alpha) with { W = 1 });
             }
             var format = value % 2 == 0 ? BitmapFormat.Rgba8Srgb : BitmapFormat.Bgra8Srgb;
             ColorKernels.WriteLightAsEncoded(light, format, actual);

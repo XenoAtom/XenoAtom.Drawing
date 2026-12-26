@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -234,7 +233,7 @@ internal sealed class GradientPieces
     {
         private Span<GradientPiece> _pieces = memory;
         private int _count;
-        private GradientPiece[]? _pooled;
+        private PooledBuffer<GradientPiece> _pooled;
 
         // How many times the parts between two stops may still become two.
         private int _splits;
@@ -259,28 +258,17 @@ internal sealed class GradientPieces
         {
             if (_count == _pieces.Length)
             {
-                var pooled = ArrayPool<GradientPiece>.Shared.Rent(_count * 2);
-                _pieces.CopyTo(pooled);
-                Return();
-                _pieces = _pooled = pooled;
+                _pooled.Grow(_pieces, _count + 1);
+                _pieces = _pooled.Span;
             }
             _pieces[_count++] = piece;
-        }
-
-        private void Return()
-        {
-            if (_pooled is not null)
-            {
-                ArrayPool<GradientPiece>.Shared.Return(_pooled);
-                _pooled = null;
-            }
         }
 
         // The end of the builder
         public GradientPiece[] ToArray()
         {
             var result = _pieces[.._count].ToArray();
-            Return();
+            _pooled.Dispose();
             return result;
         }
 

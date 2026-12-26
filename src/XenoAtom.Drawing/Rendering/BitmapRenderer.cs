@@ -34,7 +34,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// A <see cref="WritableBitmap"/> in a picture is copied before anything is drawn, and later only what has changed in it. So a picture can also be
-/// drawn into a bitmap that it shows. The renderer keeps the copies, and the smaller levels of images that are drawn smaller: a third more memory for
+/// drawn into a bitmap that it shows. The renderer keeps the copies, and the smaller levels of images that are drawn below 0.71 of their size: a third more memory for
 /// most formats. The ones of a <see cref="Bitmap"/> live as long as the bitmap, and all renderers share them.
 /// </para>
 /// <para>

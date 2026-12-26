@@ -131,10 +131,12 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         Update(Slots.GetDrawn(image, needsAllPixels));
     }
 
-    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    Size32 IPictureImagePixels.GetSize(PictureImage image) => image.PixelSize;
+
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info, long turn)
     {
         var picture = GetPicture(image);
-        picture.State.Update(image, _options, Slots, canBeKept: true); // Of a texture, only its fallback can be drawn here
+        picture.State.Update(image, image.PixelSize, _options, Slots, turn, canBeKept: true); // Of a texture, only its fallback can be drawn here
         return picture.State.HasPixels;
     }
 
@@ -247,7 +249,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
         public ImagePyramid Levels { get; }
 
-        public PictureImageState State { get; } = new();
+        public PictureImageState State { get; } = new(drawsFallbacks: true);
 
         public FrameUse LastUse { get; set; }
     }

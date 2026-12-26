@@ -115,9 +115,9 @@ public sealed class ColorProfile
         };
         (string?, ToneCurve?) response = transfer switch
         {
-            1 or 6 or 14 or 15 => (", BT.1886", ToneCurve.CreateGamma(2.4)),
-            4 => (", gamma 2.2", ToneCurve.CreateGamma(2.2)),
-            5 => (", gamma 2.8", ToneCurve.CreateGamma(2.8)),
+            1 or 6 or 14 or 15 => (", BT.1886", ToneCurve.Bt1886),
+            4 => (", gamma 2.2", ToneCurve.Gamma22),
+            5 => (", gamma 2.8", ToneCurve.Gamma28),
             8 => (", linear", ToneCurve.Linear),
             13 => ("", ToneCurve.Srgb),
             16 => (", PQ", ToneCurve.PerceptualQuantizer),

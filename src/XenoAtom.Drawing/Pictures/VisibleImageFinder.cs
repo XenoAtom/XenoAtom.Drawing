@@ -6,10 +6,10 @@ using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Finds the images that a frame can show and whose pixels can change, or are not there yet: the ones with <see cref="ImageSource.IsLive"/>.</summary>
+/// <summary>Finds the images that a frame can show: all of them, or only those whose pixels can change or are not there yet, which have <see cref="ImageSource.IsLive"/>.</summary>
 /// <remarks>
 /// It uses the bounds of clips and shapes, so it can also find an image that lies just beside the pixels that are visible, but it never misses one. It has no
-/// state and allocates nothing, so a visitor can begin another search. <see cref="LiveImageFinder"/> finds the images that nobody can see too.
+/// state and allocates nothing, so a visitor can begin another search. <see cref="LiveImageFinder"/> finds the live images that nobody can see too.
 /// </remarks>
 internal static class VisibleImageFinder
 {
@@ -24,14 +24,15 @@ internal static class VisibleImageFinder
     /// <param name="matrix">Moves it to pixels.</param>
     /// <param name="visible">The pixels that can be seen.</param>
     /// <param name="visitor">What gets the images.</param>
+    /// <param name="findsAll">Whether to find all images, or only the live ones.</param>
     /// <param name="visitsLeft">How many commands it may still look at, which begins with <see cref="MaxVisits"/>.</param>
     /// <returns><c>false</c> if this takes too long, or if the thread has too little stack. Then the visitor did not get all of them.</returns>
-    public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, ref int visitsLeft)
-        => TryFind(content, matrix, visible, visitor, 0, ref visitsLeft);
+    public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft)
+        => TryFind(content, matrix, visible, visitor, findsAll, 0, ref visitsLeft);
 
-    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, int depth, ref int visitsLeft)
+    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
     {
-        if (!content.HasLiveImages || visible.IsEmpty)
+        if (!(findsAll ? content.HasImages : content.HasLiveImages) || visible.IsEmpty)
         {
             return true;
         }
@@ -50,14 +51,14 @@ internal static class VisibleImageFinder
                 var transform = content.GetTransform(command.Transform) * matrix;
                 var inner = content.GetVisible(command, matrix, visible);
                 var isComplete = command.Kind == PictureCommandKind.Picture
-                    ? TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, depth + 1, ref visitsLeft)
-                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content.GetLayer(command), transform, inner), visitor, depth + 1, ref visitsLeft);
+                    ? TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, findsAll, depth + 1, ref visitsLeft)
+                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content.GetLayer(command), transform, inner), visitor, findsAll, depth + 1, ref visitsLeft);
                 if (!isComplete)
                 {
                     return false;
                 }
             }
-            else if (LiveImageFinder.GetImage(content, command) is { } image
+            else if (command.HasSource && FrameSlots.GetImage(content, command) is { } image && (findsAll || image.IsLive)
                 && !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), content.GetVisible(command, matrix, visible)).IsEmpty)
             {
                 visitor.Visit(image, content, command, matrix);

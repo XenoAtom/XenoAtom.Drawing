@@ -70,19 +70,19 @@ public static class AllocatedBytes
     // CastCache in .NET: an array that begins with 128 entries of 24 bytes and doubles up to 4096. It has one entry more for itself, and a header of 24 bytes.
     private static bool IsTableOfCasts(long bytes) => bytes is 6_192 or 12_336 or 24_624 or 49_200 or 98_352;
 
-    /// <summary>Puts two arrays of each size into the shared pool.</summary>
+    /// <summary>Puts two arrays of each size into the shared pool of bytes.</summary>
     /// <remarks>
     /// With only one, the pool can allocate later: it keeps the first array for this thread, and when another one of this size comes back, it creates a list
     /// for each core. It does this once for each size.
     /// </remarks>
     /// <param name="maxLength">The length that the largest arrays have at most.</param>
-    public static void FillPool<T>(int maxLength)
+    public static void FillPool(int maxLength)
     {
         for (var length = 16; length <= maxLength; length *= 2)
         {
-            T[] first = ArrayPool<T>.Shared.Rent(length), second = ArrayPool<T>.Shared.Rent(length);
-            ArrayPool<T>.Shared.Return(first);
-            ArrayPool<T>.Shared.Return(second);
+            byte[] first = ArrayPool<byte>.Shared.Rent(length), second = ArrayPool<byte>.Shared.Rent(length);
+            ArrayPool<byte>.Shared.Return(first);
+            ArrayPool<byte>.Shared.Return(second);
         }
     }
 }

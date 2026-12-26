@@ -380,7 +380,7 @@ public sealed class RedrawHistoryTests
     public void AFrameThatLacksSomething_IsDrawnAgain(RenderLimitKinds limits)
     {
         var (history, hasMemory) = (new RedrawHistory(), (limits & RenderLimitKinds.Memory) == 0);
-        var (complete, incomplete) = (new RenderResult { ReducedBy = limits }, new RenderResult { OmittedBy = limits });
+        var (complete, incomplete) = (new RenderResult { ReducedBy = limits & ~RenderLimitKinds.Memory }, new RenderResult { OmittedBy = limits });
         Rect32 change = new(10, 10, 20, 20);
         DrawFrame(complete);
         DrawFrame(complete, change);
@@ -424,6 +424,24 @@ public sealed class RedrawHistoryTests
             Assert.IsTrue(history.HasChanges(s_size));
             history.EndFrame(result);
         }
+    }
+
+    [TestMethod]
+    public void AFrameWithLessQualityForLackOfMemory_IsDrawnAgainWithTheNextChange()
+    {
+        var history = new RedrawHistory();
+        Rect32 change = new(10, 10, 20, 20);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+        for (var i = 0; i < 2; i++)
+        {
+            history.EndFrame(new() { ReducedBy = RenderLimitKinds.Memory });
+            Assert.IsFalse(history.HasChanges(s_size), "A lower quality is no reason to draw it again.");
+            history.Add(change);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEverything, "The memory can be there now, and a part of an image would look different from the rest.");
+        }
+        history.EndFrame(default);
+        history.Add(change);
+        Assert.AreEqual(new PixelArea(change), history.GetArea(s_size, 1));
     }
 
     [TestMethod]

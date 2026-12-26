@@ -117,7 +117,7 @@ if (!result.IsComplete)
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
 | `ImageSize` | Pixels of an image in one direction, with a GPU. Pixels of a `PictureImage` | The image is less sharp |
-| `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again |
+| `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).
 - **A limit can also be there when nobody sees a difference**, because what is missing is outside of the view or below an opaque shape.

@@ -218,6 +218,37 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void ColorsLargerThanTheirAlpha_AreNotClippedAsNumbersOfSrgb(int size)
+    {
+        // Light that is added to what is below, such as a glow. Its neighbors have less than their alpha, or no alpha at all.
+        var random = new Random(9);
+        var bitmap = Bitmap.Create(new(size, size), Rgba, BitmapAlpha.PremultipliedLinear, random, static (pixels, random) => random.NextBytes(pixels));
+        var source = bitmap.Pixels.ToArray();
+        (source[0], source[1], source[2], source[3]) = (200, 20, 230, 100);
+        if (size > 1)
+        {
+            source[^1] = 0;
+        }
+        bitmap = new Bitmap(bitmap.Size, Rgba, BitmapAlpha.PremultipliedLinear, source);
+        var target = new byte[size * size * 16];
+        _recorder.DrawImage(bitmap, new(0, 0, size * 2, size * 2), new() { Filter = ImageFilter.Nearest });
+        _renderer.Render(new BitmapSpan(target, new(size * 2, size * 2), size * 8, Rgba, BitmapAlpha.Opaque), _recorder, new() { Background = Colors.Black, BlendSpace = BlendSpace.EncodedSrgb });
+        for (var i = 0; i < target.Length; i++)
+        {
+            if (i % 4 == 3)
+            {
+                continue;
+            }
+            var from = i / (size * 8) / 2 * size * 4 + i / 4 % (size * 2) / 2 * 4;
+            var (light, alpha) = (ColorReference.Decode(source[from + i % 4] / 255.0), source[from + 3] / 255.0);
+            var expected = alpha == 0 ? 0 : 255 * Math.Min(1, ColorReference.Encode(light / alpha) * alpha);
+            Assert.AreEqual(expected, target[i], 0.51, $"{i}");
+        }
+    }
+
+    [TestMethod]
     public void LightWithoutAnAlpha_IsAdded()
     {
         // Such a pixel hides nothing. It is no pixel that nothing has touched.
@@ -305,6 +336,54 @@ public sealed class ImageDrawingTests
                 {
                     Assert.IsTrue(expected.GetRow(y).SequenceEqual(pixels.GetRow(y)), $"{size}, level {level}, row {y}");
                 }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Halve_GivesTheMeanOfWhatAPixelCovers()
+    {
+        // A row is made in parts of 512 new pixels.
+        var random = new Random(3);
+        foreach (var width in new[] { 1, 2, 3, 100, 1023, 1024, 1025, 1026, 1027, 2047, 2049, 3000 })
+        {
+            foreach (var height in new[] { 1, 2, 3, 6 })
+            {
+                var size = new Size32(width, height);
+                var numbers = new Half[4 * width * height];
+                foreach (ref var number in numbers.AsSpan())
+                {
+                    number = (Half)random.NextDouble();
+                }
+                var result = ImageShrinker.Halve(MemoryMarshal.AsBytes(numbers.AsSpan()), size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+                Assert.AreEqual(new(Math.Max(1, width / 2), Math.Max(1, height / 2)), result.Size);
+                for (var y = 0; y < result.Size.Height; y++)
+                {
+                    var row = MemoryMarshal.Cast<byte, Half>(result.GetRow(y));
+                    for (var i = 0; i < row.Length; i++)
+                    {
+                        var expected = 0.0;
+                        foreach (var (oldY, shareOfRow) in GetShares(y, height, result.Size.Height))
+                        {
+                            foreach (var (oldX, share) in GetShares(i / 4, width, result.Size.Width))
+                            {
+                                expected += shareOfRow * share * (double)numbers[(oldY * width + oldX) * 4 + i % 4];
+                            }
+                        }
+                        Assert.AreEqual(expected, (double)row[i], 0.0005, $"{size}, pixel {i / 4}, {y}");
+                    }
+                }
+            }
+        }
+
+        // The old pixels that a new one covers, and how much of it each of them is.
+        static IEnumerable<(int Index, double Share)> GetShares(int index, int oldCount, int newCount)
+        {
+            var length = (double)oldCount / newCount;
+            var (start, end) = (index * length, (index + 1) * length);
+            for (var i = (int)start; i < Math.Min(oldCount, end); i++)
+            {
+                yield return (i, Math.Max(0, Math.Min(i + 1, end) - Math.Max(i, start)) / length);
             }
         }
     }
@@ -597,6 +676,49 @@ public sealed class ImageDrawingTests
         }
     }
 
+    [TestMethod]
+    public void PhotosThatComeBack_AllocateNothing()
+    {
+        // A list of photos at 0.4 of their size. Their smaller copies belong to the bitmaps, so they are only made when the list goes down for the first time.
+        _renderer.MaxThreads = 1;
+        var photos = Enumerable.Range(1, 12).Select(i => CreateImage(i, new(300, 200), Rgba, BitmapAlpha.Opaque)).ToArray();
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Opaque);
+        Assert.IsGreaterThan(photos.Length * 150 * 100 * 4, GetAllocatedBytes(() => Scroll(1)));
+        Assert.AreEqual(0, AllocatedBytes.Count(() => Scroll(-1), () => Scroll(1)));
+
+        void Scroll(int direction)
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                Draw((direction > 0 ? i : 99 - i) * 10);
+            }
+
+            // Then nobody sees them for longer than a renderer keeps what it does not need.
+            for (var i = 0; i < 2 * ListUse.FrameCount; i++)
+            {
+                Draw(5000);
+            }
+        }
+
+        void Draw(int top)
+        {
+            _recorder.Clear();
+            _recorder.FillRect(new(0, 0, 200, 150), Colors.White);
+            for (var i = 0; i < photos.Length; i++)
+            {
+                _recorder.DrawImage(photos[i], RectF64.FromSize(40, 10 + i * 90 - top, 120, 80));
+            }
+            _renderer.Render(target, _recorder, default);
+        }
+
+        static long GetAllocatedBytes(Action action)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
     // Images, patterns and images in nine parts, of all formats and with all filters, turned or not. Few of them touch the same cell.
     // Half of them have nine parts.
     private static void DrawRandomImages(RandomNumbers random, PictureRecorder recorder, int count, WritableBitmap live)
@@ -680,7 +802,8 @@ public sealed class ImageDrawingTests
         return isByte ? bitmap : bitmap.ConvertTo(format);
     }
 
-    private sealed class GpuOnlyImage(Size32 size, Bitmap? fallback) : ImageSource
+    /// <summary>An image that a renderer without a GPU cannot read. It says that its pixels change in each frame.</summary>
+    internal sealed class GpuOnlyImage(Size32 size, Bitmap? fallback) : ImageSource
     {
         public override Size32 Size => size;
 
@@ -689,5 +812,7 @@ public sealed class ImageDrawingTests
         internal override ImageColors Colors => ImageColors.Extended;
 
         internal override Bitmap? FallbackBitmap => fallback;
+
+        internal override bool CanBeKept => false;
     }
 }

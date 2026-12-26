@@ -16,8 +16,8 @@ namespace XenoAtom.Drawing.Vulkan;
 /// </para>
 /// <para>
 /// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light. If a texture without sRGB has encoded numbers, create it with
-/// <see cref="TextureUsage.MutableFormat"/>, and give a view with the format for sRGB. A texture with several levels is drawn with them when it
-/// gets smaller. Nobody else makes them: see <see cref="CommandBuffer.GenerateMipmaps(Texture)"/>.
+/// <see cref="TextureUsage.MutableFormat"/>, and give a view with the format for sRGB. A texture with several levels is drawn with them below
+/// 0.71 of its size. Nobody else makes them: see <see cref="CommandBuffer.GenerateMipmaps(Texture)"/>.
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> The texture belongs to the application, and this object needs no disposal. After the texture is disposed, a renderer cannot

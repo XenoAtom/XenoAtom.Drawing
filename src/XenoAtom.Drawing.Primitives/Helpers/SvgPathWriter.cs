@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Globalization;
 
 namespace XenoAtom.Drawing.Helpers;
@@ -21,16 +20,15 @@ internal static class SvgPathWriter
         }
 
         var points = path.Points;
-        var buffer = ArrayPool<char>.Shared.Rent(MaxVerbLength + (int)Math.Min(16L * points.Length, 1 << 20));
+        var memory = new PooledBuffer<char>(MaxVerbLength + (int)Math.Min(16L * points.Length, 1 << 20));
+        var buffer = memory.Span;
         var length = 0;
         foreach (var verb in path.Verbs)
         {
             if (buffer.Length - length < MaxVerbLength)
             {
-                var larger = ArrayPool<char>.Shared.Rent(buffer.Length * 2);
-                buffer.AsSpan(0, length).CopyTo(larger);
-                ArrayPool<char>.Shared.Return(buffer);
-                buffer = larger;
+                memory.Grow(buffer[..length], length + MaxVerbLength);
+                buffer = memory.Span;
             }
 
             buffer[length++] = verb switch
@@ -55,8 +53,8 @@ internal static class SvgPathWriter
             points = points[count..];
         }
 
-        var text = new string(buffer, 0, length);
-        ArrayPool<char>.Shared.Return(buffer);
+        var text = new string(buffer[..length]);
+        memory.Dispose();
         return text;
     }
 

@@ -38,7 +38,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | The texts for which `TryGetFallback` looked into the fonts | 256 KB | The ones that were not used for the longest time, when there are more |
 | `FontFace` | What HarfBuzz prepares for each script, language and set of features | Some KB for each | With the face |
 | | The kinds and bounds of glyphs, for each place on the axes. For a font whose forms or spaces depend on the size, also for each size | 2 KB, and 5 KB for each 128 glyphs that are near each other in the font | When no `Font`, no `GlyphRun` and no text in a builder needs them |
-| `Bitmap` | Smaller copies for `ImageFilter.LinearMipmap`, if a `BitmapRenderer` needs them | A third of its size | With the bitmap |
+| `Bitmap` | [Smaller copies](images.md#smaller-copies), if a `BitmapRenderer` draws it below 0.71 of its size | A third of its size | With the bitmap |
 | `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
 | `RedrawHistory` | The last picture, or a copy of the last recorder, and what each `ImageSlot` in it showed | The size of the largest copy | With the object |
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
@@ -50,13 +50,13 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
 | | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB, for each thread | The oldest ones, when there are more |
 | | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the lists of a frame, or with the renderer |
-| | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
-| | Pixels of each [`PictureImage`](images.md#a-picture-as-an-image), and smaller copies of it | 256 MB, or what one frame needs. The smaller copies come on top | After 120 frames without use, and the oldest ones when there are more |
+| | Copies of each `WritableBitmap`, and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | The size of the bitmap, and a third for the smaller ones | After 16 frames without use |
+| | Pixels of each [`PictureImage`](images.md#a-picture-as-an-image), and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | 256 MB, or what one frame needs. The smaller copies come on top | After 120 frames without use, and the oldest ones when there are more |
 | | Pictures of blurs | What the largest frame needs, up to 640 MB | After 60 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use, but only when their buffer is full or more than half of them are so old |
 | | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | All, when there is no more place. The next frames make what they need again |
 | | Lists of the images of a `GlyphRun` | 32 MB | When there are more, or with the run |
-| | Textures of images, also of each [`PictureImage`](images.md#a-picture-as-an-image) | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` or `PictureImage` is gone |
+| | Textures of images, also of each [`PictureImage`](images.md#a-picture-as-an-image). Images up to 256 × 256 pixels share some, which have room for the [smaller copies](images.md#smaller-copies) of all. The ones of a [`VideoImage`](images.md#video) have it too. Any other image gets this room when it is drawn below 0.71 of its size | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` or `PictureImage` is gone |
 | | Textures into which a `PictureImage` is drawn, before it is copied to its place | One for each size that differs much, and two if a picture has a blend mode or mixes sRGB numbers | After 120 frames without use |
 | | Textures of layers | What the layers of a frame need | After 120 frames without use |
 | | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | 32 MB on the GPU | After 120 frames without use |

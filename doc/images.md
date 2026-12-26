@@ -15,6 +15,7 @@ photo.Save("photo.png"); // the extension chooses the format
 | `ImageSlot` | [An image whose content is replaced](#images-that-are-replaced): one that is still loading, or an animation |
 | `PictureImage` | [A picture that is drawn once](#a-picture-as-an-image), and then used as pixels: a tile, or something large that turns |
 | `TextureImage` | [A texture on the GPU](vulkan.md#textures-of-the-application), such as a 3D view |
+| `VideoImage` | [A video](#video), whose frames the GPU converts |
 
 **Keep the `Bitmap` that you draw again.** A renderer copies its pixels to the GPU once, and finds them by the object. [Image files](image-files.md) has more about loading and saving: thumbnails, animations, limits, color profiles and other formats.
 
@@ -51,12 +52,20 @@ The image is stretched to the destination, so give both the same proportions.
 
 | `ImageFilter` | For | When the image gets smaller |
 | :--- | :--- | :--- |
-| `LinearMipmap` | Everything. The default | Smaller copies of the image are used, so nothing flickers. If only one direction gets smaller, the other one gets softer too |
+| `LinearMipmap` | Everything. The default | [Smaller copies](#smaller-copies) of the image are used, so nothing flickers. If only one direction gets smaller, the other one gets softer too |
 | `Linear` | An image that is a bit smaller and must stay sharp | Below half of the size, pixels are skipped, and fine lines get holes |
 | `Nearest` | Pixel art, and looking at pixels | Pixels are skipped |
 | `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
 
 An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. This is also the fastest way to draw one. Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
+
+### Smaller copies
+
+Down to 0.71 of its size, an image is read alone. Below that, `LinearMipmap` mixes two of the image, its copy at 1/2, the one at 1/4 and so on: the two around the size whose pixels are 1.4 times as fine as those of the target.
+
+- **They are made for the first draw that reads them,** and need a third more memory. An image that is never drawn below 0.71 of its size has none.
+- **Text and photos stay sharp.** Very fine and regular lines, such as a fabric or a fence in a photo, can show a weak pattern that is not in the image.
+- **At exactly 1/2, 1/4 and so on,** on whole pixels, only the copy of this size is read. Each pixel is then the mean of the ones that it covers. Without a GPU, this takes about half the time.
 
 ### Nine parts
 
@@ -144,6 +153,8 @@ A `Half` that is `NaN` is drawn as 0, and an infinite one as 65,504, the largest
 
 `ConvertTo` gives a bitmap in another format. It clips colors that the format does not have, and gray is the luminance. The same color has other numbers in `Rgba8DisplayP3` than in `Rgba8Srgb`, so convert such a bitmap, and never only its bytes. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
 
+**The largest bitmap** has 2,147,483,591 bytes, like each array of bytes in .NET. With 4 bytes for a pixel, this is enough for 23,170 × 23,170 pixels. A bitmap with more throws an `ArgumentException`, and a file with more gives a `BitmapDecodeException`.
+
 ### Pixels of other libraries
 
 Skia, WPF, Cairo and many others multiply the numbers that are already encoded. Half transparent white is 128 there, and 188 in a bitmap that is `PremultipliedLinear`. The bytes do not say which one they are, so a wrong value gives wrong colors, and no exception. Bring such pixels here as `Straight`:
@@ -197,14 +208,29 @@ A `Picture` never changes, but the pixels of a `WritableBitmap` in it can. They 
 
 ### Video
 
-The decoder of a video gives one plane with the brightness of all pixels, and one or two smaller ones with the differences of the colors (YUV). A `VideoConverter` turns such a frame into the pixels of a bitmap:
+The decoder of a video gives one plane with the brightness of all pixels, and one or two smaller ones with the differences of the colors (YUV). With a GPU, a `VideoImage` takes them as they are. The picture that draws it is recorded once:
+
+```csharp
+var video = new VideoImage(new Size32(1920, 1080), new VideoFormat());
+recorder.DrawImage(video, new RectF64(0, 0, 640, 360));
+
+// For each frame of the video: planes with a stride of 1920 bytes, as in NV12
+video.SetPlanes(new VideoPlanes(planeY, 1920, planeUV, 1920));
+```
+
+- **Any thread can call `SetPlanes`.** It copies the planes and never waits for the GPU. A frame of a renderer shows the last ones.
+- **Planes that are already on the GPU** are not copied: give them as `VideoTextures`. For these textures, the rules are those of a [`TextureImage`](vulkan.md#textures-of-the-application).
+- **A small view of a large video does not flicker.** The renderer makes the smaller copies that this view needs, and none for a video at its own size.
+- **`HasAlpha`** is for a video with an alpha. Without it, the video hides what is below it.
+
+**A program without a GPU** uses a `VideoConverter`, which turns a frame into the pixels of a bitmap with the same colors. A renderer without a GPU draws only the `Fallback` of a `VideoImage`.
 
 ```csharp
 var converter = new VideoConverter(new Size32(1920, 1080), new VideoFormat());
 var frame = new WritableBitmap(converter.Size, converter.Format.BitmapFormat, BitmapAlpha.Opaque);
 recorder.DrawImage(frame, new RectF64(0, 0, 640, 360));
 
-// For each frame of the video: planes with a stride of 1920 bytes, as in NV12
+// For each frame of the video
 converter.Convert(new VideoPlanes(planeY, 1920, planeUV, 1920), frame);
 ```
 
@@ -220,7 +246,7 @@ The `VideoFormat` says what the numbers mean. Its default is usual video with 8 
 | `UsesUpperBits` | The samples are in the upper bits of the two bytes, as in P010 | `false` |
 | `Profile` | The primaries and the curve, such as `ColorProfile.FromCicp(9, 16)` for HDR | sRGB, as players show usual video |
 
-`BitmapFormat` tells which bitmap keeps the colors. Usual video fits into 8 bits of sRGB, and video with 8 bits in Display P3 into `Rgba8DisplayP3`. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
+`BitmapFormat` tells which bitmap keeps the colors, and a `VideoImage` chooses in the same way. Usual video fits into 8 bits of sRGB, and video with 8 bits in Display P3 into `Rgba8DisplayP3`. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
 
 **The planes can be larger than the picture.** Many decoders give 1920 × 1088 pixels for a picture of 1920 × 1080, with anything in the last rows. Tell the converter which area is visible:
 
@@ -230,7 +256,7 @@ var cropped = new VideoConverter(new Size32(1920, 1088), Rect32.FromSize(0, 0, 1
 
 **A video can have an alpha**, as WebM on the web. Give its plane as `Alpha` and `StrideAlpha` of the `VideoPlanes`, and take a bitmap with `BitmapAlpha.Straight`. An opaque bitmap ignores it.
 
-Keep the converter for the whole video, so that a frame allocates nothing. If the size or the format changes in the middle of a stream, create another converter and another bitmap.
+Keep the `VideoImage` or the converter for the whole video, so that a frame allocates nothing. If the size or the format changes in the middle of a stream, create another `VideoImage`, or another converter and bitmap. In an [`ImageSlot`](#images-that-are-replaced), the picture stays the same.
 
 ### Reading the changes
 
@@ -262,7 +288,7 @@ slot.SetContent(photo); // later, when it is there
 ```
 
 - **Its size never changes.** The picture sees only this size, for example in `Source` and in a pattern. A content with another size is stretched to it.
-- **Every image can be the content:** a `Bitmap`, a `WritableBitmap`, a `PictureImage`, a texture, or another slot. `null` draws nothing, and so does a slot that contains itself. The [`RenderResult`](rendering.md#when-something-is-missing) then has `Nesting`.
+- **Every image can be the content:** a `Bitmap`, a `WritableBitmap`, a `PictureImage`, a texture, a video, or another slot. `null` draws nothing, and so does a slot that contains itself. The [`RenderResult`](rendering.md#when-something-is-missing) then has `Nesting`.
 - **Any thread can call `SetContent`.** A renderer reads each slot once for a frame, so a frame never shows two contents.
 - **A [`RedrawHistory`](redraw.md) finds the pixels that change.** If another thread sets the content, see [Images that another thread replaces](redraw.md#images-that-another-thread-replaces).
 
@@ -294,6 +320,35 @@ void ShowFrame(int frame)
 }
 ```
 
+## Loading only what is visible
+
+A page can have hundreds of images. `VisibleImages` says which of them can be seen, and how many pixels each one covers. So a program loads only these, and in the size that is needed:
+
+```csharp
+var images = new VisibleImages(); // keep it, then it allocates nothing
+
+// The window, and 500 pixels below it, which come into view soon
+images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
+foreach (VisibleImage visible in images.Items)
+{
+    if (visible.Image is ImageSlot { Content: null } slot)
+    {
+        LoadLater(slot, visible.Size);
+    }
+}
+
+void LoadLater(ImageSlot slot, SizeF64 pixels)
+{
+    // Decode the file of this slot, and give the slot the bitmap. A JPEG needs less time and memory with a MinSize.
+    var minSize = new Size32((int)Math.Ceiling(pixels.Width), (int)Math.Ceiling(pixels.Height));
+}
+```
+
+- **It needs no renderer.** So you can ask before the first frame, and for pixels outside of the window.
+- **It lists too much rather than too little.** It looks at the bounds of shapes, clips and layers, and also finds an image that lies behind another shape. One with an opacity of 0 is not listed.
+- **An image is listed once,** with the largest size that it has somewhere. For a slot, `Image` is the slot itself.
+- **`IsComplete` is `false`** for a picture with millions of commands or a very deep one. Then an image can be missing in the list.
+
 ## A picture as an image
 
 A `PictureImage` is a [`Picture`](drawing.md) that a renderer draws once, and then uses as an image. It works everywhere where a `Bitmap` does:
@@ -322,7 +377,7 @@ Something that is drawn once and does not move needs none: `recorder.Draw(pictur
 - **If something in it changes, it is drawn again:** a `WritableBitmap`, the content of an `ImageSlot`, or another `PictureImage`. One with a [texture of the application](vulkan.md#textures-of-the-application) in it is drawn in each frame, unless this is a renderer without a GPU, which draws the `Fallback`.
 - **If another thread writes a `WritableBitmap` in it while a frame begins,** the image can show the old pixels in this frame. The next frame has the new ones.
 - **It is kept by the object,** as a `Bitmap` is. So keep the `PictureImage`, and not only its picture.
-- **It takes 8 bytes for each pixel,** and a third more for its smaller copies. [Memory](memory.md#what-is-kept) says when they go.
+- **It takes 8 bytes for each pixel,** and a third more if it is drawn so small that it needs [smaller copies](#smaller-copies). [Memory](memory.md#what-is-kept) says when they go.
 - **With more than 16,777,216 pixels,** or more than the device can draw in one direction, it is drawn with fewer. The [`RenderResult`](rendering.md#when-something-is-missing) then has `ImageSize`.
 - **If one contains itself,** also through other images, it draws nothing, and the result has `Nesting`.
 

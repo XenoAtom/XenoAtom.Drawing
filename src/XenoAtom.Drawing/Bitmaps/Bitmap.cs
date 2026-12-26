@@ -187,16 +187,17 @@ public sealed partial class Bitmap : ImageSource
         var pixels = GC.AllocateUninitializedArray<byte>(length);
         if (!TryConvertDirectly(pixels, format, alpha))
         {
-            var stride = pixels.Length / Height;
-            var pool = ArrayPool<Color>.Shared;
-            var colors = pool.Rent(Width);
-            for (var y = 0; y < Height; y++)
+            // The rows follow each other without a gap, so a part does not have to end with one.
+            var (oldSize, newSize) = (Format.BytesPerPixel, format.BytesPerPixel);
+            var count = pixels.Length / newSize;
+            using var buffer = new PooledBuffer<Color>(Math.Min(count, 1024));
+            var colors = buffer.Span;
+            for (var i = 0; i < count; i += colors.Length)
             {
-                var row = colors.AsSpan(0, Width);
-                ColorKernels.Read(GetRow(y), Format, Alpha, row);
-                ColorKernels.Write(row, format, alpha, pixels.AsSpan(y * stride, stride));
+                var part = colors[..Math.Min(colors.Length, count - i)];
+                ColorKernels.Read(_pixels.AsSpan(i * oldSize, part.Length * oldSize), Format, Alpha, part);
+                ColorKernels.Write(part, format, alpha, pixels.AsSpan(i * newSize, part.Length * newSize));
             }
-            pool.Return(colors);
         }
         return new(pixels, _size, format, alpha);
     }

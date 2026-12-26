@@ -54,7 +54,7 @@ internal struct GpuImage
     // A matrix that turns or moves an image is not exact. So little does not make it smaller.
     private const double MaxScaleError = 1e-6;
 
-    // The same for an image with its own size: over 65,536 pixels, the middle of a pixel stays at the middle of one of the image.
+    // The same for an image whose pixels lie whole in those of the target: over 65,536 pixels, the middle of a pixel stays where it is.
     private const double MaxCopyScaleError = 1e-10;
     private const double MaxCopyMoveError = 1e-5;
 
@@ -116,6 +116,9 @@ internal struct GpuImage
     /// <summary>Gets what the target needs instead of colors in linear light.</summary>
     public readonly GpuPaintTarget Target => (GpuPaintTarget)(Flags >> 16 & 0xF);
 
+    /// <summary>Gets whether it reads more than the largest level.</summary>
+    public readonly bool HasNextLevels => Level > 0 || NextShare > 0;
+
     /// <summary>Finds out whether each pixel shows exactly one of the largest level, without a scale and on whole pixels.</summary>
     /// <param name="way">How far a pixel of the image is from the one of the target.</param>
     public readonly bool TryGetCopy(out Point32 way)
@@ -152,7 +155,7 @@ internal struct GpuImage
     /// <param name="part">The pixels of the largest level. It is not empty.</param>
     public void SetPart(in ImagePlace image, RectF64 part)
     {
-        var levels = new ImageLevels(image.Size, image.Levels, part, Math.Pow(2, Level + (double)NextShare)); // The scale that belongs to its levels
+        var levels = new ImageLevels(image.Size, part, Level + (double)NextShare);
         First = Pack(levels.Pixels.Left, levels.Pixels.Top);
         End = Pack(levels.Pixels.Right, levels.Pixels.Bottom);
         NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top);
@@ -187,9 +190,12 @@ internal struct GpuImage
             scale = double.PositiveInfinity;
         }
 
-        var isCopy = TryAlign(ref toPixels);
+        var step = scale is > 1.5 and < 1 << 17 ? 1 << Math.ILogB(scale * 1.25) : 1; // The nearest of 1, 2, 4 and so on
+        var isAligned = TryAlign(ref toPixels, step);
+        var isCopy = isAligned && step == 1;
         var isSmaller = scale > 1 + MaxScaleError;
-        var levels = new ImageLevels(image.Size, image.Levels, part, isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic ? scale : 1);
+        var level = isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic ? ImageLevels.GetLevel(image.Size, image.Levels, part, isAligned ? step : scale, isAligned) : 0;
+        var levels = new ImageLevels(image.Size, part, level);
         var gpuFilter = filter switch
         {
             ImageFilter.Nearest => GpuImageFilter.Nearest,
@@ -218,16 +224,16 @@ internal struct GpuImage
             NextShare = levels.NextShare,
         };
 
-        // Whether an image has its own size, is not turned and lies on whole pixels. The matrix then becomes exact.
-        static bool TryAlign(ref Matrix3x2F64 matrix)
+        // Whether an image has its own size or 1/2, 1/4 and so on of it, is not turned, and has whole pixels in each pixel. The matrix then becomes exact.
+        static bool TryAlign(ref Matrix3x2F64 matrix, int step)
         {
-            var (x, y) = (Math.Round(matrix.M31), Math.Round(matrix.M32));
-            if (!(Math.Abs(matrix.M11 - 1) <= MaxCopyScaleError && Math.Abs(matrix.M12) <= MaxCopyScaleError && Math.Abs(matrix.M21) <= MaxCopyScaleError
-                && Math.Abs(matrix.M22 - 1) <= MaxCopyScaleError && Math.Abs(matrix.M31 - x) <= MaxCopyMoveError && Math.Abs(matrix.M32 - y) <= MaxCopyMoveError))
+            var (x, y) = (Math.Round(matrix.M31 / step) * step, Math.Round(matrix.M32 / step) * step);
+            if (!(Math.Abs(matrix.M11 - step) <= MaxCopyScaleError && Math.Abs(matrix.M12) <= MaxCopyScaleError && Math.Abs(matrix.M21) <= MaxCopyScaleError
+                && Math.Abs(matrix.M22 - step) <= MaxCopyScaleError && Math.Abs(matrix.M31 - x) <= MaxCopyMoveError && Math.Abs(matrix.M32 - y) <= MaxCopyMoveError))
             {
                 return false;
             }
-            matrix = new(1, 0, 0, 1, x, y);
+            matrix = new(step, 0, 0, step, x, y);
             return true;
         }
 
