@@ -52,8 +52,8 @@ internal sealed partial class TileCache
 {
     // A source can keep the file of a font open, so the cache does not hold it. What is in the keys is an object that stands for it.
     private readonly ConditionalWeakTable<GlyphSource, object> _sources = [];
-    private UnsafeDictionary<GlyphKey, int> _glyphs = new();
-    private UnsafeDictionary<GlyphKey, int> _otherGlyphs = new();
+    private TileTable<GlyphKey> _glyphs = new();
+    private TileTable<GlyphKey> _otherGlyphs = new();
 
     // Each source with a matrix has a number, so the keys of its glyphs are short. The numbers of images are other ones: they go with the atlas, and tiles
     // stay when it starts again.
@@ -350,21 +350,13 @@ internal sealed partial class TileCache
     }
 
     /// <summary>What makes the tiles of a glyph.</summary>
-    private readonly struct GlyphKey(ulong strike, uint glyph, uint fraction) : IEquatable<GlyphKey>
+    internal readonly struct GlyphKey(ulong strike, uint glyph, uint fraction) : ITileKey<GlyphKey>
     {
         private readonly ulong _strike = strike;
         private readonly ulong _glyph = glyph | ((ulong)fraction << 32);
 
-        public bool Equals(GlyphKey other) => _strike == other._strike && _glyph == other._glyph;
+        public bool HasSameTiles(in GlyphKey other) => _strike == other._strike && _glyph == other._glyph;
 
-        public override bool Equals(object? obj) => obj is GlyphKey other && Equals(other);
-
-        public override int GetHashCode()
-        {
-            const ulong factor = 0x9E3779B97F4A7C15;
-            var hash = _strike * factor;
-            hash = (hash ^ (hash >> 32) ^ _glyph) * factor;
-            return (int)(hash >> 32);
-        }
+        public ulong GetHash(in TileHash hash) => TileHash.Finish(hash.Get(0, _strike) + hash.Get(1, _glyph));
     }
 }

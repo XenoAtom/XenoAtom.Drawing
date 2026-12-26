@@ -218,10 +218,10 @@ internal sealed partial class TileCache(TileBatch batch)
     private const int PixelsPerSlot = TileBuilder.TileSize * TileBuilder.TileSize;
 
     private TileBatch _batch = batch;
-    private UnsafeDictionary<PathKey, int> _paths = new();
-    private UnsafeDictionary<PathKey, int> _otherPaths = new();
-    private UnsafeDictionary<ShapeKey, int> _shapes = new();
-    private UnsafeDictionary<ShapeKey, int> _otherShapes = new();
+    private TileTable<PathKey> _paths = new();
+    private TileTable<PathKey> _otherPaths = new();
+    private TileTable<ShapeKey> _shapes = new();
+    private TileTable<ShapeKey> _otherShapes = new();
     private UnsafeList<CachedTiles> _entries = new();
     private UnsafeList<int> _newIndices = new();
     private UnsafeList<GpuInstance> _instances = new();
@@ -542,11 +542,11 @@ internal sealed partial class TileCache(TileBatch batch)
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Find<TKey>(scoped ref UnsafeDictionary<TKey, int> indices, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, IEquatable<TKey>
+    private int Find<TKey>(scoped ref TileTable<TKey> table, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, ITileKey<TKey>
     {
         if (placement.CanBeKept)
         {
-            ref var index = ref indices.GetValueRefOrAddDefault(key, out var exists);
+            ref var index = ref table.GetIndex(key, out var exists);
             if (exists)
             {
                 ref var tiles = ref this[index];
@@ -671,21 +671,15 @@ internal sealed partial class TileCache(TileBatch batch)
         return true;
     }
 
-    private void KeepIndices<TKey>(ref UnsafeDictionary<TKey, int> indices, ref UnsafeDictionary<TKey, int> other) where TKey : struct, IEquatable<TKey>
+    private void KeepIndices<TKey>(ref TileTable<TKey> table, ref TileTable<TKey> other) where TKey : struct, ITileKey<TKey>
     {
-        foreach (var (key, index) in indices)
-        {
-            if (_newIndices[index] is var newIndex and >= 0)
-            {
-                other.Add(key, newIndex);
-            }
-        }
-        indices.Clear();
-        (indices, other) = (other, indices);
+        table.CopyTo(_newIndices.AsSpan(), ref other);
+        table.Clear();
+        (table, other) = (other, table);
     }
 
     /// <summary>What makes the tiles of a path.</summary>
-    private readonly struct PathKey : IEquatable<PathKey>
+    internal readonly struct PathKey : ITileKey<PathKey>
     {
         private readonly object? _path;
         private readonly double _m11;
@@ -708,34 +702,32 @@ internal sealed partial class TileCache(TileBatch batch)
             _stroke = stroke;
         }
 
-        public bool Equals(PathKey other)
+        public bool HasSameTiles(in PathKey other)
             => ReferenceEquals(_path, other._path) && _m11 == other._m11 && _m12 == other._m12 && _m21 == other._m21 && _m22 == other._m22
                && _fraction == other._fraction && _kind == other._kind
                && _stroke.HasValue == other._stroke.HasValue && (!_stroke.HasValue || _stroke.GetValueOrDefault().Equals(other._stroke.GetValueOrDefault()));
 
-        public override bool Equals(object? obj) => obj is PathKey other && Equals(other);
+        public ulong GetHash(in TileHash hash) => TileHash.Finish(GetSum(hash));
 
-        public override int GetHashCode()
+        // The first 8 parts of a hash code.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public ulong GetSum(in TileHash hash)
         {
-            // The width of a stroke is what differs most often.
-            var hash = Mix((uint)RuntimeHelpers.GetHashCode(_path) | ((ulong)_fraction << 32), _m11);
-            hash = Mix(hash, _m12);
-            hash = Mix(hash, _m21);
-            hash = Mix(hash, _m22);
-            hash = Mix(hash, _stroke.GetValueOrDefault().Width);
-            return (int)hash;
-        }
-
-        private static ulong Mix(ulong hash, double value)
-        {
-            // The two are equal, but not their bits.
-            hash = (hash ^ BitConverter.DoubleToUInt64Bits(value == 0 ? 0 : value)) * 0x9E3779B97F4A7C15;
-            return hash ^ (hash >> 32);
+            // The fraction has 28 bits.
+            var sum = hash.Get(0, (uint)RuntimeHelpers.GetHashCode(_path) | ((ulong)(_fraction | ((uint)_kind << 28)) << 32))
+                + hash.Get(1, _m11) + hash.Get(2, _m12) + hash.Get(3, _m21) + hash.Get(4, _m22);
+            if (_stroke.HasValue)
+            {
+                ref readonly var stroke = ref Nullable.GetValueRefOrDefaultRef(in _stroke);
+                var isSolid = stroke.Dashes.IsEmpty && stroke.DashOffset == 0;
+                sum += hash.Get(5, stroke.Width) + hash.Get(6, stroke.MiterLimit) + hash.Get(7, isSolid ? (uint)stroke.Join | ((uint)stroke.Cap << 8) : (uint)stroke.GetHashCode());
+            }
+            return sum;
         }
     }
 
     /// <summary>What makes the tiles of a shape that is not a path.</summary>
-    private readonly struct ShapeKey : IEquatable<ShapeKey>
+    internal readonly struct ShapeKey : ITileKey<ShapeKey>
     {
         private readonly PictureCommandKind _kind;
         private readonly Numbers _numbers;
@@ -754,12 +746,18 @@ internal sealed partial class TileCache(TileBatch batch)
             _key = key;
         }
 
-        public bool Equals(ShapeKey other)
-            => _kind == other._kind && _key.Equals(other._key) && ((ReadOnlySpan<double>)_numbers).SequenceEqual(other._numbers);
+        public bool HasSameTiles(in ShapeKey other)
+            => _kind == other._kind && _key.HasSameTiles(other._key) && ((ReadOnlySpan<double>)_numbers).SequenceEqual(other._numbers);
 
-        public override bool Equals(object? obj) => obj is ShapeKey other && Equals(other);
-
-        public override int GetHashCode() => HashCode.Combine(_numbers[0], _numbers[1], _numbers[2], _numbers[3], _key);
+        public ulong GetHash(in TileHash hash)
+        {
+            var sum = _key.GetSum(hash);
+            for (var i = 0; i < 12; i++) // Also the radii, or all rectangles in one place would have the same hash code
+            {
+                sum += hash.Get(8 + i, _numbers[i]);
+            }
+            return TileHash.Finish(sum + (uint)_kind);
+        }
     }
 
     [InlineArray(12)]
