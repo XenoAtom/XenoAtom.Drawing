@@ -46,6 +46,9 @@ internal sealed class PngAnimation : Animation
         /// <summary>The position of the first chunk with pixels, or 0 if it has not arrived.</summary>
         public int Chunk;
 
+        /// <summary>Where its last chunk ends, or 0 if more can come. What follows does not count, such as chunks after one that is damaged.</summary>
+        public int End;
+
         /// <summary>The type of all chunks with pixels: the first frame can be the image of the file.</summary>
         public uint Type;
 
@@ -65,11 +68,12 @@ internal sealed class PngAnimation : Animation
         {
             // The frames before the damage can be shown.
             _isAtEnd = true;
+            EndFrame(_position);
         }
-        _isAtEnd |= isComplete;
-        if (_isAtEnd)
+        if (isComplete && !_isAtEnd)
         {
-            EndFrame();
+            _isAtEnd = true;
+            EndFrame(file.Length);
         }
         return _isAtEnd;
     }
@@ -92,7 +96,20 @@ internal sealed class PngAnimation : Animation
         var length = PngHeader.GetLength(file, _position);
         if (_isInFrame && _data[_data.Count - 1] is { Chunk: > 0 } last && type != last.Type)
         {
-            EndFrame();
+            EndFrame(_position);
+        }
+        if (type == PngHeader.fdAT)
+        {
+            // This comes before anybody reads the pixels after the number, or a decoder would show some that do not count.
+            if (!_isInFrame || length < 4)
+            {
+                throw PngHeader.Damaged("A chunk with pixels, fdAT, belongs to no frame.");
+            }
+            if (file.Length - _position < 12)
+            {
+                return false;
+            }
+            CheckNumber(file[(_position + 8)..]);
         }
         if (_isInFrame && type == _data[_data.Count - 1].Type)
         {
@@ -119,16 +136,13 @@ internal sealed class PngAnimation : Animation
                     throw PngHeader.Damaged("A frame has a wrong header, the chunk fcTL.");
                 }
                 CheckNumber(content);
-                EndFrame();
+                EndFrame(_position);
                 AddFrame(content[4..]);
+                _nextNumber++;
                 break;
 
             case PngHeader.fdAT:
-                if (!_isInFrame || length < 4)
-                {
-                    throw PngHeader.Damaged("A chunk with pixels, fdAT, belongs to no frame.");
-                }
-                CheckNumber(content);
+                _nextNumber++;
                 break;
         }
         _position += length + 12;
@@ -137,7 +151,7 @@ internal sealed class PngAnimation : Animation
 
     private void CheckNumber(ReadOnlySpan<byte> content)
     {
-        if (BinaryPrimitives.ReadUInt32BigEndian(content) != _nextNumber++)
+        if (BinaryPrimitives.ReadUInt32BigEndian(content) != _nextNumber)
         {
             throw PngHeader.Damaged("The parts of its frames are missing, or have a wrong order.");
         }
@@ -173,11 +187,12 @@ internal sealed class PngAnimation : Animation
         _isInFrame = true;
     }
 
-    private void EndFrame()
+    private void EndFrame(int end)
     {
         if (_isInFrame)
         {
             _isInFrame = false;
+            _data[_data.Count - 1].End = end;
             CompleteFrame();
         }
     }
@@ -192,7 +207,7 @@ internal sealed class PngAnimation : Animation
         var data = _data[index];
         if (data.Chunk == 0)
         {
-            if (!GetFrame(index).IsComplete)
+            if (!isComplete)
             {
                 return false;
             }
@@ -205,6 +220,6 @@ internal sealed class PngAnimation : Animation
             _source.Start(area.Size, data.Chunk, data.Type);
             _writer.Start(area, data.IsMixed && !IsFirst(index));
         }
-        return ReadRows(_source, _writer, file, isComplete, cancellationToken);
+        return ReadRows(_source, _writer, data.End > 0 ? file[..data.End] : file, isComplete, cancellationToken);
     }
 }

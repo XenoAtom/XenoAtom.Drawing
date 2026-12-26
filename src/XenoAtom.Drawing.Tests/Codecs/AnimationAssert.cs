@@ -108,6 +108,47 @@ internal static class AnimationAssert
     }
 
     /// <summary>
+    /// Gives a file to a decoder byte by byte. Its first frame ends before its last pixels, and is below all others. This is known as soon as the frame is
+    /// complete, and not only at the end of the file.
+    /// </summary>
+    public static void ShortFramesAreKnownInParts(IBitmapCodec codec, byte[] file, int frameCount, string name)
+    {
+        using var whole = codec.CreateDecoder(s_incomplete);
+        Assert.AreEqual(BitmapDecodeStatus.Complete, whole.Update(file, isComplete: true), name);
+        Assert.AreEqual(frameCount, whole.FrameCount, name);
+        var expected = new Bitmap[frameCount];
+        for (var index = 0; index < frameCount; index++)
+        {
+            var target = whole.CreateTarget(); // A frame without one row leaves the target as it is
+            Assert.IsTrue(whole.Decode(index, target).IsFinal, name);
+            expected[index] = target.ToBitmap();
+        }
+
+        using var strict = codec.CreateDecoder(BitmapDecodeOptions.Default);
+        using var decoder = codec.CreateDecoder(s_incomplete);
+        var completeCount = 0;
+        for (var length = 1; length <= file.Length; length++)
+        {
+            var message = $"{name}, {length} of {file.Length} bytes";
+            strict.Update(file.AsSpan(length - 1, 1), isComplete: false);
+            if (decoder.Update(file.AsSpan(length - 1, 1), isComplete: false) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
+            {
+                continue;
+            }
+
+            decoder.Decode(0, decoder.CreateTarget()); // What has arrived of the first frame
+            for (completeCount = 0; completeCount < decoder.FrameCount && decoder.GetFrame(completeCount).IsComplete; completeCount++)
+            {
+                var target = decoder.CreateTarget();
+                Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => strict.Decode(completeCount, target), message).Error, message);
+                Assert.IsTrue(decoder.Decode(completeCount, target).IsFinal, message);
+                AssertSame(expected[completeCount], target.ToBitmap(), message);
+            }
+        }
+        Assert.AreEqual(frameCount, completeCount, name);
+    }
+
+    /// <summary>
     /// Finds the largest image. The frames always have 4 bytes for a pixel, so the limit of the bitmap, which can have fewer, is not enough.
     /// </summary>
     /// <param name="codec">The codec.</param>
