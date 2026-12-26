@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Compiles the code of readme.md, of the pages in doc/ and of the XML docs, and follows the links between the pages. -->
+    <!-- Compiles the code of readme.md, of the pages in doc/ and of the XML docs, follows the links between the pages, and compares the pictures of
+         the Gallery with its pages. -->
     <RootNamespace>XenoAtom.Drawing.Docs.Tests</RootNamespace>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
@@ -13,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\samples\Gallery\Gallery.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Vulkan\XenoAtom.Drawing.Vulkan.csproj" />
   </ItemGroup>
