@@ -350,7 +350,7 @@ public sealed class LargeAreaTests
     }
 
     // How many draws have the shader for areas: all, or the ones in a page or not in one.
-    private static int CountAreas(VulkanRenderer renderer, bool? isInPage)
+    internal static int CountAreas(VulkanRenderer renderer, bool? isInPage)
     {
         var count = 0;
         foreach (ref readonly var pass in renderer.Layers.Passes)

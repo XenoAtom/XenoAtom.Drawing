@@ -29,11 +29,28 @@ public sealed class AreaRenderingTests
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Modes | RandomSceneParts.Clips, 12, true, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, 12, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, 12, false, PixelFormat.R8_G8_B8_A8_UNorm)]
-    public void Area_IsAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
+    public void Area_IsAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format) => CheckScenes(parts, count, hasDepth, format, null);
+
+    [TestMethod]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Layers, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Layers | RandomSceneParts.Clips, 16, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    public void LargeAreas_AreAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
+    {
+        // Each rectangle of whole pixels that is blended has the pipeline for large areas, whose draw call is another one.
+        Assert.IsGreaterThan(500, CheckScenes(parts, count, hasDepth, format, minAreaPixels: 1));
+    }
+
+    // Returns how many large areas the frames of a part had.
+    private static int CheckScenes(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long? minAreaPixels)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, format);
         using var complete = new VulkanRenderer(GpuTarget.Device);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var largeAreas = 0;
+        if (minAreaPixels is { } pixels)
+        {
+            (complete.MinAreaPixels, complete.WaitsForAreas, renderer.MinAreaPixels, renderer.WaitsForAreas) = (pixels, true, pixels, true);
+        }
         using var other = new VulkanRenderer(GpuTarget.Device);
         var (random, size, recorder, oldRecorder) = (new Random(1), new Size32(Width, Height), new PictureRecorder(), new PictureRecorder());
         new RandomScene(1000, size, 40, RandomSceneParts.Gradients).Record(oldRecorder);
@@ -59,8 +76,10 @@ public sealed class AreaRenderingTests
                     renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area });
                 });
                 Check(expected, old, actual, area, $"Scene {seed}, frame {frame}, area {area}");
+                largeAreas += LargeAreaTests.CountAreas(renderer, isInPage: null);
             }
         }
+        return largeAreas;
     }
 
     [TestMethod]
