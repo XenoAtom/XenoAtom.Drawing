@@ -125,15 +125,15 @@ public sealed class TileCacheTests
             var path = CreatePath(i);
             var matrix = Matrix3x2F64.CreateScale(random.Next(5, 12)) * Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateTranslation(random.Next(-500, 500), random.Next(-500, 500));
             var whole = new TilePlacement(path.Bounds, null, matrix, new(-10_000, -10_000, 10_000, 10_000));
-            Assert.AreEqual(whole.Bounds, whole.GetRegion());
+            Assert.AreEqual(whole.Bounds, whole.GetRegion(isKept: true));
             var expected = GetCoverage(whole, whole.Bounds);
             var bounds = whole.Bounds.Offset(new(whole.X, whole.Y));
             for (var j = 0; j < 10; j++)
             {
                 var (left, top) = (bounds.Left + random.NextInt(bounds.Width), bounds.Top + random.NextInt(bounds.Height));
                 var part = new TilePlacement(path.Bounds, null, matrix, Rect32.FromSize(left, top, 20 + random.NextInt(300), 20 + random.NextInt(300)));
-                Assert.IsTrue(part.GetRegion().Contains(part.Visible));
-                parts += part.GetRegion() == part.Bounds ? 0 : 1;
+                Assert.IsTrue(part.GetRegion(isKept: true).Contains(part.Visible));
+                parts += part.GetRegion(isKept: true) == part.Bounds ? 0 : 1;
                 var actual = GetCoverage(part, part.Visible);
                 for (var y = 0; y < part.Visible.Height; y++)
                 {
@@ -149,7 +149,7 @@ public sealed class TileCacheTests
             byte[] GetCoverage(in TilePlacement placement, Rect32 pixels)
             {
                 var tiles = new TileList();
-                Assert.IsTrue(new PathTiler(int.MaxValue).TryAdd(path, FillRule.NonZero, placement.Matrix, placement.GetRegion(), tiles, out var origin));
+                Assert.IsTrue(new PathTiler(int.MaxValue).TryAdd(path, FillRule.NonZero, placement.Matrix, placement.GetRegion(isKept: true), tiles, out var origin));
                 var result = new byte[pixels.Width * pixels.Height];
                 var coverage = new byte[TileBuilder.TileSize * TileBuilder.TileSize];
                 foreach (var tile in tiles.Tiles)

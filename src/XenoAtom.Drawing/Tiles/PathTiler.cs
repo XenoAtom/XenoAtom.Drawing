@@ -49,8 +49,9 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         return _builder.End(fillRule, path.IsConvex, result);
     }
 
-    /// <summary>Makes the tiles of the inside of a path that is still in its builder.</summary>
-    /// <param name="path">The path.</param>
+    /// <summary>Makes the tiles of the inside of a path that is not an object.</summary>
+    /// <param name="verbs">Its verbs.</param>
+    /// <param name="points">The points of all verbs.</param>
     /// <param name="bounds">A rectangle around it.</param>
     /// <param name="isConvex">Whether it is known to be one contour without a dent.</param>
     /// <param name="fillRule">What is inside.</param>
@@ -59,14 +60,15 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <param name="result">What gets the tiles.</param>
     /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
     /// <returns><c>false</c> if the path has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
-    public bool TryAdd(PathBuilder path, RectF64 bounds, bool isConvex, FillRule fillRule, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+    public bool TryAdd(
+        ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds, bool isConvex, FillRule fillRule, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
     {
         if (!TryBegin(matrix.TransformBounds(bounds), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
         {
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
-        PathFlattener.Flatten(path, matrix * toUnits, Tolerance, unitView, ref sink);
+        PathFlattener.Flatten(verbs, points, matrix * toUnits, Tolerance, unitView, ref sink);
         return _builder.End(fillRule, isConvex, result);
     }
 
@@ -112,8 +114,9 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     public bool TryAdd(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
         => TryAdd(path.Verbs, path.Points, path.Bounds, stroke, matrix, view, result, out origin);
 
-    /// <summary>Makes the tiles of the stroke of a path that is still in its builder.</summary>
-    /// <param name="path">The path.</param>
+    /// <summary>Makes the tiles of the stroke of a path that is not an object.</summary>
+    /// <param name="verbs">Its verbs.</param>
+    /// <param name="points">The points of all verbs.</param>
     /// <param name="bounds">A rectangle around the path, without the stroke.</param>
     /// <param name="stroke">How to draw its outline.</param>
     /// <param name="matrix">Moves the points of the path to pixels.</param>
@@ -121,10 +124,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <param name="result">What gets the tiles.</param>
     /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
     /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
-    public bool TryAdd(PathBuilder path, RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
-        => TryAdd(path.Verbs, path.Points, bounds, stroke, matrix, view, result, out origin);
-
-    private bool TryAdd(
+    public bool TryAdd(
         ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
     {
         HasTooManyDashes = false;

@@ -40,9 +40,12 @@ internal sealed partial class TileCache
     /// <param name="placement">Where it is.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
     [SkipLocalsInit]
-    public int GetClipTiles(GeometryPath path, FillRule fillRule, in TilePlacement placement)
+    public int GetClipTiles(in PicturePath path, FillRule fillRule, in TilePlacement placement)
     {
-        var index = Find(ref _paths, new(path, fillRule, null, placement, isClip: true), placement, out var isNew);
+        var isNew = true;
+        var index = path.Object is { } key
+            ? Find(ref _paths, new(key, fillRule, null, placement, isClip: true), placement, out isNew)
+            : AddEntry(placement.GetRegion(isKept: false));
         if (isNew)
         {
             ref var tiles = ref this[index];

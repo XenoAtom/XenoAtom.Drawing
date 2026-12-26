@@ -50,6 +50,26 @@ recorder.Stroke(heart, new Stroke(2) { Join = LineJoin.Round }, Colors.Black);
 - **A matrix changes everything of the call**: the shape, the width of its outline, and its paint. With a scale of 3, a stroke of 2 is 6 units wide. Angles are in radians.
 - **`Fill` takes a [`FillRule`](paths.md#what-is-inside)** for a path that crosses itself.
 
+**A path that is new in each frame** can stay in its `PathBuilder`. `Fill`, `Stroke`, `Clip` and `ClipOut` copy its points, so no `GeometryPath` has to be created, and the builder can be used again at once:
+
+```csharp
+var wave = new PathBuilder(); // keep it
+var phase = 0.0;
+
+// For each frame
+phase += 0.1;
+wave.Clear();
+wave.MoveTo(new(0, 100));
+for (var x = 0; x <= 300; x += 5)
+{
+    wave.LineTo(new(x, 50 + 20 * Math.Sin(x * 0.05 + phase)));
+}
+wave.LineTo(new(300, 100));
+recorder.Fill(wave, Colors.SteelBlue);
+```
+
+A path that stays the same belongs into a `GeometryPath`. A renderer with a GPU then prepares it only once.
+
 ## Clips
 
 Between `Clip` and the end of its `using`, only what is inside of a rectangle, a rounded rectangle or a path can be seen:
@@ -76,6 +96,7 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 - Clips can be in each other, and then all of them count.
 - The edges of a clip are smooth. A shape in a clip of the same shape stays as it is, and what `Clip` and `ClipOut` show of a shape is together the whole shape.
 - To clip by a text, take the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`.
+- A clip that changes in each frame can stay in its [`PathBuilder`](#shapes), like any other path.
 
 A [layer](layers.md) is a scope too. It draws what is in it as one picture, for example with an opacity.
 

@@ -29,6 +29,9 @@ internal enum PictureCommandKind
     /// <summary>A <see cref="GeometryPath"/>.</summary>
     Path,
 
+    /// <summary>One of the <see cref="PicturePaths"/>, which a recorder has copied. A finished picture has none.</summary>
+    PathCopy,
+
     /// <summary>Another <see cref="XenoAtom.Drawing.Picture"/>, which has neither a color nor a stroke.</summary>
     Picture,
 
@@ -57,6 +60,12 @@ internal enum PictureCommandKind
     Backdrop,
 }
 
+internal static class PictureCommandKinds
+{
+    /// <summary>Gets whether a shape is a path: an object, or a copy.</summary>
+    public static bool IsPath(this PictureCommandKind kind) => kind is PictureCommandKind.Path or PictureCommandKind.PathCopy;
+}
+
 /// <summary>One call of a recorder.</summary>
 internal readonly struct PictureCommand
 {
@@ -75,7 +84,7 @@ internal readonly struct PictureCommand
     /// <summary>Creates a command whose paint is a color.</summary>
     /// <param name="kind">What it draws.</param>
     /// <param name="fillRule">The rule for a path that is filled. One that does not exist counts as <see cref="FillRule.NonZero"/>.</param>
-    /// <param name="shape">The index of its first number, or of its object.</param>
+    /// <param name="shape">The index of its first number or of its object.</param>
     /// <param name="stroke">The index of its stroke, starting with 1, or 0 to fill the shape.</param>
     /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
     /// <param name="clip">The index of its clip, starting with 1, or 0 for none.</param>
@@ -119,6 +128,13 @@ internal readonly struct PictureCommand
         Clip = clip;
     }
 
+    private PictureCommand(in PictureCommand command, int path)
+    {
+        this = command;
+        _kind = command.ValuesOfKind;
+        Shape = path;
+    }
+
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
@@ -149,7 +165,14 @@ internal readonly struct PictureCommand
     /// compared.
     /// </summary>
     public bool HasSameValues(in PictureCommand other)
-        => _kind == other._kind && (HasSource ? other.HasSource && _color.W.Equals(other._color.W) : _color.Equals(other._color));
+        => ValuesOfKind == other.ValuesOfKind && (HasSource ? other.HasSource && _color.W.Equals(other._color.W) : _color.Equals(other._color));
+
+    // A path and a copy of it look the same.
+    private uint ValuesOfKind => Kind == PictureCommandKind.PathCopy ? _kind - (PictureCommandKind.PathCopy - PictureCommandKind.Path) : _kind;
+
+    /// <summary>Gets the same command with a path that is an object, instead of a copy.</summary>
+    /// <param name="path">The index of the object.</param>
+    public PictureCommand WithPath(int path) => new(this, path);
 
     /// <summary>Gets the same command with another clip.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
@@ -195,6 +218,10 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
     public readonly FillRule FillRule = fillRule == FillRule.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero;
     public readonly int Transform = transform;
     public readonly int Parent = parent;
+
+    /// <summary>Gets the same clip with a path that is an object, instead of a copy.</summary>
+    /// <param name="path">The index of the object.</param>
+    public PictureClip WithPath(int path) => new(Kind, PictureCommandKind.Path, path, FillRule, Transform, Parent, Bounds);
 
     /// <summary>Gets the same clip inside of another one.</summary>
     /// <param name="parent">The index of the clip around it, starting with 1, or 0 for none.</param>
@@ -246,6 +273,9 @@ internal readonly ref struct PictureContent
     /// <summary>The same for an image whose pixels change.</summary>
     public required bool HasLiveImages { get; init; }
 
+    /// <summary>Gets the paths that a recorder has copied, or null for a finished picture.</summary>
+    public PicturePaths? Paths => Layers?.Paths;
+
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
 
@@ -268,6 +298,9 @@ internal readonly ref struct PictureContent
     public ref readonly PictureClip GetClip(int index) => ref Clips[index - 1];
 
     public ref readonly Stroke GetStroke(int index) => ref Strokes[index - 1];
+
+    /// <summary>Gets the path of a command or of a clip.</summary>
+    public PicturePath GetPath(PictureCommandKind kind, int shape) => kind == PictureCommandKind.PathCopy ? new(Layers!.Paths!, shape) : new((GeometryPath)Objects[shape]);
 
     /// <summary>Gets what has the colors of a command, if its paint has a source.</summary>
     public PaintSource GetSource(in PictureCommand command) => (PaintSource)Objects[command.Source];
@@ -332,8 +365,8 @@ internal readonly ref struct PictureContent
                 var (from, to) = GetLine(command.Shape);
                 bounds = RectF64.FromPoints(from, to);
                 break;
-            case PictureCommandKind.Path:
-                bounds = ((GeometryPath)Objects[command.Shape]).Bounds;
+            case PictureCommandKind.Path or PictureCommandKind.PathCopy:
+                bounds = GetPath(command.Kind, command.Shape).Bounds;
                 break;
             case PictureCommandKind.Glyphs:
                 bounds = ((GlyphRun)Objects[command.Shape]).Bounds;
@@ -370,7 +403,7 @@ internal readonly ref struct PictureContent
         {
             // As the recorder does it: only a path can have corners that are farther from it than half of the width.
             ref readonly var stroke = ref GetStroke(command.Stroke);
-            bounds = bounds.Inflate(command.Kind is PictureCommandKind.Path or PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind == PictureCommandKind.Path) : stroke.Width * 0.5);
+            bounds = bounds.Inflate(command.Kind.IsPath() || command.Kind == PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind.IsPath()) : stroke.Width * 0.5);
         }
         if (command.Kind == PictureCommandKind.Shadow && IsSlanted(transform) && transform.TryInvert(out var inverse))
         {

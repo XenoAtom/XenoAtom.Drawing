@@ -128,7 +128,7 @@ public sealed class GeometryPath
         {
             if (_shape == 0)
             {
-                _shape = (int)PathShapeFinder.Find(this, out _) + 1;
+                _shape = (int)(IsFinite ? PathShapeFinder.Find(_verbs, _points, Bounds, out _) : PathShape.General) + 1;
             }
             return (PathShape)(_shape - 1);
         }
@@ -177,7 +177,7 @@ public sealed class GeometryPath
             roundedRect = default;
             return false;
         }
-        PathShapeFinder.Find(this, out roundedRect);
+        PathShapeFinder.Find(_verbs, _points, Bounds, out roundedRect);
         return true;
     }
 

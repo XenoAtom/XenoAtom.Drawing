@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing;
 /// <summary>A copy of what is in a recorder. Its memory is used again, so a copy in each frame allocates nothing.</summary>
 internal sealed class PictureCopy
 {
-    private readonly PictureLayers _layers = new();
+    private readonly PictureLayers _layers = new() { Paths = new() };
     private UnsafeList<PictureCommand> _commands = new();
     private UnsafeList<double> _numbers = new();
     private UnsafeList<Matrix3x2F64> _transforms = new();
@@ -61,6 +61,7 @@ internal sealed class PictureCopy
         _clips.Clear();
         _strokes.Clear();
         _objects.Clear();
+        _layers.Paths!.RemoveFrom(0);
         _layers.RemoveFrom(0);
         (_effects, _hasImages, _hasLiveImages) = (PictureEffects.None, false, false);
     }

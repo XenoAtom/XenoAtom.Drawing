@@ -14,7 +14,7 @@ recorder.Fill(leaf, Colors.SeaGreen);
 recorder.Stroke(leaf, new Stroke(4) { Join = LineJoin.Round }, Colors.DarkGreen);
 ```
 
-A `GeometryPath` never changes, and all threads can use it. **Keep the path that you draw again**: a renderer finds what it has prepared by the object. For the next path, `Clear` the `PathBuilder` and use it again.
+A `GeometryPath` never changes, and all threads can use it. **Keep the path that you draw again**: a renderer finds what it has prepared by the object. For the next path, `Clear` the `PathBuilder` and use it again. A path that changes in each frame [needs no `GeometryPath`](drawing.md#shapes).
 
 ## Building a path
 
@@ -56,7 +56,13 @@ var dashed = new Stroke(4) { Dashes = [12, 8] };                       // a dash
 var dotted = new Stroke(4) { Cap = LineCap.Round, Dashes = [0, 8] };  // dots, 8 from one middle to the next
 ```
 
-- **The width is in the space of the path.** A matrix that scales the path makes its line wider too. A width of 0 draws nothing. For a line of one pixel with any scale, divide 1 by the scale.
+- **The width is in the space of the path.** A matrix that scales the path makes its line wider too. A width of 0 draws nothing.
+- **For a line that does not scale with the path**, give `Stroke` a matrix for the path alone. The width, the dashes and the paint are then in the space after this matrix. This is `vector-effect: non-scaling-stroke` of SVG:
+
+  ```csharp
+  recorder.Stroke(leaf, Matrix3x2F64.CreateScale(3, 1), new Stroke(2), Colors.DarkGreen); // 2 wide everywhere
+  ```
+
 - **The line lies on both sides of the path**, a half of its width on each. To keep a border inside of a rectangle, deflate this one by a half of the width.
 - **`Dashes`** has the lengths of a dash, a gap, a dash, a gap... in the unit of the width, and not as multiples of it. An odd number of lengths is used twice. Each contour starts with `DashOffset`. The line is solid if a length is negative, if all are 0, or if a number is not finite. The stroke copies the lengths into a new array, so keep it in a field instead of creating it in each frame.
 - **Dashes start where the contour starts**: at the left end of the upper edge of a rectangle, and at the right end of an ellipse.
