@@ -151,7 +151,7 @@ A label of 20 units takes 0.59 µs. 23 kinds of hostile texts of 131,072 units t
 **Decisions**
 
 - A line does not end inside of what a reader takes for one character, although UAX #14 allows it between a space and a mark.
-- Scripts whose letters join get no letter spacing, as in CSS.
+- Letter spacing is as in CSS: a half on each side of a character, but none at both sides of a line, as one sees them, and none beside a tab. An added hyphen or ellipsis is one character more. Scripts whose letters join get none. At first, it came after each character, also after the last one: a file of resvg showed that a word on the right side then ended too early.
 - A soft hyphen is shown as U+2010 where a line ends at it.
 
 **Deviations**

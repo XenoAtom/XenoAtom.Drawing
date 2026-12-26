@@ -56,6 +56,9 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     /// </summary>
     public ReadOnlySpan<double> Advances => _advances.AsSpan(0, content.Text.Count);
 
+    /// <summary>Gets the largest <see cref="TextStyle.LetterSpacing"/> of the text, without its sign. It is 0 when no character has one.</summary>
+    public double LargestLetterSpacing { get; private set; }
+
     public int FallbackCacheCount => _fallbackCache.Count;
 
     /// <summary>Analyzes the text of the content.</summary>
@@ -64,6 +67,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     {
         Items.Clear();
         Paragraphs.Clear();
+        LargestLetterSpacing = 0;
         var text = Text;
         if (_properties.Length < text.Length + 1)
         {
@@ -212,6 +216,9 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
     private static bool IsCursive(UnicodeScript script) => script is UnicodeScript.Arabic or UnicodeScript.Syriac or UnicodeScript.Mongolian or UnicodeScript.Nko
         or UnicodeScript.HanifiRohingya or UnicodeScript.Mandaic or UnicodeScript.PhagsPa or UnicodeScript.Adlam or UnicodeScript.Manichaean
         or UnicodeScript.PsalterPahlavi or UnicodeScript.Sogdian or UnicodeScript.Chorasmian or UnicodeScript.OldUyghur;
+
+    /// <summary>Gets the space between the characters of a text with one script and one style.</summary>
+    public static double GetLetterSpacing(UnicodeScript script, TextStyle style) => IsCursive(script) ? 0 : style.LetterSpacing;
 
     private static int FindParagraphEnd(ReadOnlySpan<CharacterProperties> properties, int start)
     {
@@ -545,11 +552,12 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
         for (var i = FindStyle(start); i < styles.Length && styles[i].Start < end; i++)
         {
             var style = styles[i].Style.Style;
-            var letterSpacing = IsCursive(script) ? 0 : style.LetterSpacing;
+            var letterSpacing = GetLetterSpacing(script, style);
             if (letterSpacing == 0 && style.WordSpacing == 0)
             {
                 continue;
             }
+            LargestLetterSpacing = Math.Max(LargestLetterSpacing, Math.Abs(letterSpacing));
 
             var last = i + 1 < styles.Length ? Math.Min(styles[i + 1].Start, end) : end;
             for (var place = Math.Max(styles[i].Start, start); place < last;)
@@ -560,7 +568,7 @@ internal sealed class TextAnalysis(TextContent content, FontCollection fallback,
                     place++;
                     continue;
                 }
-                // The space comes after all glyphs of a character. What has no width, such as a joiner, stays without one.
+                // The last unit of a character has the space of both sides. What has no width, such as a joiner, stays without one.
                 var next = Math.Min(GetClusterEnd(place), end);
                 if (parts[(place - start)..(next - start)].ContainsAnyExcept(0))
                 {

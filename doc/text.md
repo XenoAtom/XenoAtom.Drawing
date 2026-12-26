@@ -160,6 +160,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 
 - A line ends where Unicode allows it (UAX #14), and has as much text as fits. A word that is longer than a line is cut, unless `Wrapping` is `WrapWholeWords`. Each line has at least one character, also when it is too wide.
 - Spaces at the end of a line hang over it. They do not count for `Width` and for the alignment, but a caret can stand between them.
+- `TextStyle.LetterSpacing` puts a half of the space on each side of a character, as in CSS. Two characters with different values have the mean of both between them. There is none at the left and at the right end of a line, so a word stands exactly at the side or in the middle, and none beside a tab. An inline box has no space of its own. A hyphen or an ellipsis that the layout adds counts as a character.
 - A soft hyphen is shown where a line ends at it.
 - An ellipsis takes the style of the last character shown, or the first character of the line if only the ellipsis fits.
 - `TextAlignment.Justify` makes the spaces between words wider, except in the last line of a paragraph. Chinese, Japanese and Thai have no such spaces and stay as they are.
