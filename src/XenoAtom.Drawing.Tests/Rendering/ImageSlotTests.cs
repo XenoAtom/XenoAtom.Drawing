@@ -866,6 +866,44 @@ public sealed class ImageSlotTests
     }
 
     [TestMethod]
+    public void ASlotThatCannotBeRead_LeavesNothingBehind()
+    {
+        // The third slot throws, after the first two were read. The next call has to read them again, and must not take half of an answer.
+        var broken = new CountedSlot(null);
+        var middle = new CountedSlot(broken);
+        var outer = new CountedSlot(middle);
+        var good = new ImageSlot(new(20, 10));
+        good.SetContent(CreateImage(new(1), new(20, 10)));
+        var inner = new PictureImage(Record(recorder =>
+        {
+            recorder.DrawImage(good, new(0, 0, 10, 10));
+            recorder.DrawImage(outer, new(0, 0, 10, 10));
+        }), new(0, 0, 10, 10), new(10, 10));
+        var image = new PictureImage(Record(recorder => recorder.DrawImage(inner, new(0, 0, 10, 10))), new(0, 0, 10, 10), new(10, 10));
+        var pictures = new[] { Record(recorder => recorder.DrawImage(outer, new(0, 0, 50, 50))), Record(recorder => recorder.DrawImage(image, new(0, 0, 50, 50))) };
+        var slots = new FrameSlots();
+        var history = new RedrawHistory();
+        for (var i = 0; i < 3; i++)
+        {
+            Check(() => slots.Get(outer));
+            Check(() => slots.GetInfo(image));
+            Assert.IsNotNull(slots.Get(good).Image);
+            foreach (var picture in pictures)
+            {
+                Check(() => Render(picture, out _));
+                Check(() => history.Update(picture, s_options));
+            }
+        }
+        Assert.IsTrue(Render(Record(recorder => recorder.DrawImage(good, new(0, 0, 50, 50))), out _).IsComplete);
+
+        void Check(Action read)
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(read);
+            Assert.AreEqual((0, 0), (broken.Readers, middle.Readers));
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void FramesThatTakeTurns_AreFreeWhenNobodyReadsThem(bool usesHistory)
@@ -1068,6 +1106,33 @@ public sealed class ImageSlotTests
         var second = MemoryMarshal.Cast<byte, uint>(actual);
         var length = first.CommonPrefixLength(second);
         Assert.IsTrue(length == first.Length && length == second.Length, $"{message}: pixel {length % s_size.Width}, {length / s_size.Width}{(length < first.Length ? $" is {second[length]:X8} instead of {first[length]:X8}" : "")}");
+    }
+
+    // A slot that counts who reads its content, which is another one. Without a content, it cannot be read.
+    private sealed class CountedSlot(CountedSlot? content) : ImageSource
+    {
+        public override Size32 Size => new(10, 10);
+
+        /// <summary>Gets how many tables of a frame have it as a content.</summary>
+        public int Readers { get; private set; }
+
+        internal override bool IsOpaque => false;
+
+        internal override ImageColors Colors => ImageColors.Srgb;
+
+        internal override bool IsSlot => true;
+
+        internal override SlotState ReadSlot()
+        {
+            if (content is null)
+            {
+                throw new InvalidOperationException("This slot cannot be read.");
+            }
+            content.Readers++;
+            return new(content, new(Point32.Zero, Size), 1);
+        }
+
+        internal override void EndRead() => Readers--;
     }
 
     // An image whose frames are written into buffers that take turns, as those of a video.

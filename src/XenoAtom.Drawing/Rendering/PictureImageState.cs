@@ -23,15 +23,17 @@ internal sealed class PictureImageState
     /// <param name="canBeKept">Whether the pixels are the right ones as long as there is no change. If not, there are none in this frame yet.</param>
     public void Update(PictureImage image, in RenderOptions options, FrameSlots slots, bool canBeKept)
     {
-        HasPixels &= canBeKept && _look == GetLook(image, options) && (Result.OmittedBy & RenderLimitKinds.Memory) == 0; // There can be more memory now
+        var isSame = HasPixels && canBeKept && _look == GetLook(image, options) && (Result.OmittedBy & RenderLimitKinds.Memory) == 0; // There can be more memory now
+        HasPixels = false; // If an exception ends the comparison, nobody knows what has changed
         if (canBeKept && image.Picture.HasLiveImages)
         {
             // Also without pixels: from now on, it knows what the ones have that are drawn next.
             var content = image.Picture.Content;
             _comparer ??= new();
             var changes = _comparer.Compare(content, content, image.GetMatrix(image.PixelSize), slots);
-            HasPixels &= changes.Intersect(new Rect32(Point32.Zero, image.PixelSize)).IsEmpty;
+            isSame &= changes.Intersect(new Rect32(Point32.Zero, image.PixelSize)).IsEmpty;
         }
+        HasPixels = isSame;
     }
 
     /// <summary>Says that the pixels are drawn.</summary>

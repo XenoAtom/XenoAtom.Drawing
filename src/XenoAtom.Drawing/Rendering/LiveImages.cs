@@ -33,6 +33,9 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     public LiveImages() => Slots = _ownSlots;
 
+    /// <summary>Gets the memory for the pixels of a picture image, which nobody has to clear. Only tests set it.</summary>
+    internal Func<int, byte[]> Allocate { get; init; } = static length => GC.AllocateUninitializedArray<byte>(length);
+
     /// <summary>Gets the number of copies.</summary>
     public int Count => _images.Count;
 
@@ -139,13 +142,13 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private KeptPicture GetPicture(PictureImage image)
     {
-        ref var picture = ref _pictures.GetValueRefOrAddDefault(image.Id, out var exists);
-        if (!exists)
+        if (!_pictures.TryGetValue(image.Id, out var picture))
         {
-            picture = new(image);
+            picture = new(image, Allocate); // Without memory for it, the table stays as it is
+            _pictures.Add(image.Id, picture);
             _bytesOfPictures += picture.Pixels.Bytes.Length;
         }
-        picture!.LastUse = _clock.Use(picture.LastUse);
+        picture.LastUse = _clock.Use(picture.LastUse);
         return picture;
     }
 
@@ -232,11 +235,11 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private sealed class KeptPicture
     {
-        public KeptPicture(PictureImage image)
+        public KeptPicture(PictureImage image, Func<int, byte[]> allocate)
         {
             const BitmapFormat format = BitmapFormat.RgbaF16Linear;
             var size = image.PixelSize;
-            Pixels = new(GC.AllocateUninitializedArray<byte>(size.Width * size.Height * format.BytesPerPixel), size, format, BitmapAlpha.PremultipliedLinear);
+            Pixels = new(allocate(size.Width * size.Height * format.BytesPerPixel), size, format, BitmapAlpha.PremultipliedLinear);
             Levels = new(Pixels, image.Picture.HasLiveImages);
         }
 

@@ -143,6 +143,72 @@ public sealed class PictureImageTests
     }
 
     [TestMethod]
+    public void WithoutMemory_TheNextFrameTriesAgain()
+    {
+        // The first frame has memory only for the small image.
+        var hasMemory = false;
+        var small = new PictureImage(CreatePicture(new(1)), new(0, 0, 90, 90), new(10, 10));
+        var large = new PictureImage(CreatePicture(new(2)), new(0, 0, 90, 90), new(50, 50));
+        var both = Record(recorder =>
+        {
+            recorder.DrawImage(small, new(0, 0, 30, 30));
+            recorder.DrawImage(large, new(40, 0, 90, 50));
+        });
+        var images = new LiveImages { Allocate = length => hasMemory || length <= 1000 ? new byte[length] : throw new OutOfMemoryException() };
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.ThrowsExactly<OutOfMemoryException>(() => Update(both));
+            CollectionAssert.AreEqual(i == 0 ? new[] { small } : [], Update(Record(recorder => recorder.DrawImage(small, new(0, 0, 30, 30)))));
+        }
+        hasMemory = true;
+        CollectionAssert.AreEqual(new[] { large }, Update(both));
+        CollectionAssert.AreEqual(Array.Empty<PictureImage>(), Update(both));
+
+        PictureImage[] Update(Picture picture)
+        {
+            try
+            {
+                images.Update(picture.Content, new Rect32(Point32.Zero, s_size), s_options);
+                var steps = images.Steps.ToArray();
+                foreach (var step in steps)
+                {
+                    images.SetDrawn(step.Image, default);
+                }
+                return [.. steps.Select(static step => step.Image)];
+            }
+            finally
+            {
+                images.EndFrame();
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AChangeBeforeAnException_IsNotLost()
+    {
+        // The frame that fails has seen the change of the first bitmap, but cannot read the second one, because this thread does so already.
+        var (first, second) = (new WritableBitmap(CreateImage(new(1), new(20, 20))), new WritableBitmap(CreateImage(new(2), new(20, 20))));
+        var content = Record(recorder =>
+        {
+            recorder.DrawImage(first, new(0, 0, 20, 20));
+            recorder.DrawImage(second, new(20, 0, 40, 20));
+        });
+        var image = new PictureImage(content, new(0, 0, 40, 20), new(40, 20));
+        var picture = Record(recorder => recorder.DrawImage(image, new(10, 10, 50, 30)));
+        Render(picture, out var before);
+        Write(first, new(3, 3, 15, 15));
+        Write(second, new(3, 3, 15, 15));
+        using (second.LockRead())
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => Render(picture, out _));
+        }
+        Assert.IsTrue(Render(picture, out var after).IsComplete);
+        Render(picture, out var expected, new BitmapRenderer());
+        AssertSame(expected, after);
+        CollectionAssert.AreNotEqual(before, after);
+    }
+
+    [TestMethod]
     public void ImagesInImages_AreTheSameAsBitmaps()
     {
         // Each one shows some of those before it.
