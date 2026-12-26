@@ -15,6 +15,9 @@
     <!-- What the shader does, in C#. -->
     <Compile Include="..\XenoAtom.Drawing.Tests\Tiles\TileShader.cs" Link="TileShader.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\TestImages.cs" Link="TestImages.cs" />
+
+    <!-- The scenes of the benchmarks, without what draws them with Skia. -->
+    <Compile Include="..\XenoAtom.Drawing.Benchmarks\Scenes\*.cs" Exclude="..\XenoAtom.Drawing.Benchmarks\Scenes\SkiaCanvas.cs" LinkBase="Scenes" />
   </ItemGroup>
 
   <ItemGroup>

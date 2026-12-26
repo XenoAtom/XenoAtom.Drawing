@@ -1,8 +1,20 @@
 using System.Runtime.CompilerServices;
 using SkiaSharp;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Benchmarks.Scenes;
+
+internal readonly partial struct SceneColor
+{
+    /// <summary>Gets the same four bytes in the order of Skia, which takes nothing next to a call of Skia.</summary>
+    public SKColor Skia => new(Srgb.R, Srgb.G, Srgb.B, Srgb.A);
+}
+
+internal sealed partial class SceneFont
+{
+    public readonly SKTypeface Skia = SKTypeface.FromFile(TestFonts.GetPath(name));
+}
 
 /// <summary>Draws a scene with Skia. The paths are converted once, and then belong to Skia too.</summary>
 internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
