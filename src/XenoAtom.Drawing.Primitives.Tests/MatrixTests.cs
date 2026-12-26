@@ -283,6 +283,8 @@ public sealed class MatrixTests
             Assert.AreEqual((n.M11, n.M12, n.M21, n.M22, n.M31, n.M32), ((float)m.M11, (float)m.M12, (float)m.M21, (float)m.M22, (float)m.M31, (float)m.M32));
             Assert.AreEqual(n, (Matrix3x2F32)(Matrix3x2F64)n);
             Assert.AreEqual(n, (Matrix3x2F32)(Matrix3x2)n);
+            Assert.AreEqual((Matrix3x2)n, (Matrix3x2)m);
+            Assert.AreEqual((Matrix3x2F64)n, (Matrix3x2F64)(Matrix3x2)n);
             var p = new PointF32(random.NextInt(100), random.NextInt(100));
             Assert.AreEqual(new PointF32(p.X * n.M11 + p.Y * n.M21 + n.M31, p.X * n.M12 + p.Y * n.M22 + n.M32), n.Transform(p));
             var other = (Matrix3x2F32)NextMatrix(random);
