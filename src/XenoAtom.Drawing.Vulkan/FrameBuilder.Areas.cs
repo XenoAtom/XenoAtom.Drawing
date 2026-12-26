@@ -23,7 +23,8 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsLarge(Rect32 pixels) => (long)pixels.Width * pixels.Height >= MinAreaPixels;
 
-    // Whether the pixels are blended, and either complete or not visible.
+    // Whether the pixels are blended, and either complete or not visible. A part of a frame decides as the complete one, with all pixels of the clip: another
+    // shader could round the last bit of a color in another way. But where nothing is drawn, there is no draw call.
     private bool CanBeLargeArea(Rect32 pixels, bool isOpaque, int clip)
     {
         if ((_hasDepth && isOpaque) || _isSeamless || _isBlended || HasTiles(clip))
@@ -31,8 +32,8 @@ internal sealed partial class FrameBuilder
             return false;
         }
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
-        var visible = Rect32.Intersect(pixels, state.Drawn);
-        return IsLarge(visible) && state.Solid.Contains(visible);
+        var visible = Rect32.Intersect(pixels, state.Pixels);
+        return IsLarge(visible) && state.Solid.Contains(visible) && visible.IntersectsWith(state.Drawn);
     }
 
     // Gives the last draw, which only has this rectangle, the pipeline for whole pixels.

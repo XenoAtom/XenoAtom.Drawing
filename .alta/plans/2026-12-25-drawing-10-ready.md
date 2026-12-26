@@ -15,11 +15,15 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix.
 - [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks/readme.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. The first run on Windows says that this translation is not why gradients and images are slower than with Skia: [what it has shown, and what the next run must confirm](#the-gpu-on-windows).
 - [x] **Speed without a profile.** NativeAOT has no profile of the JIT, so small methods stayed calls in hot loops: with `DOTNET_TieredPGO=0`, text took 1.8 times as long to flatten and dashes 1.2 to 1.6 times. Paths, tiles and colors now take about as long without a profile and with NativeAOT as before with one: 0.94 and 0.92 times on ARM64 in the geometric mean. A test reads the machine code and finds calls of small methods that come back. Bitmaps, the rows of colors and the codecs were measured too and need nothing. The numbers for ARM64 and x64, what is still slower, and the way to measure are in [plan 2](2026-12-25-drawing-02-paths.md).
-- [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them. The reason is the first run [on Windows](#the-gpu-on-windows): transparent gradients and images take up to 5 times as long as with Skia Ganesh on an RTX 4070, and up to 10.6 times on an RX 7600 XT, without any translation to Metal. A pipeline without the code for shapes does not make them faster ([plan 8](2026-12-25-drawing-08-paints.md#the-time-per-pixel)), so the code of the paints comes first.
+- [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them. Gradients and images come first, because transparent ones took 3 to 9 times as long as with Skia Ganesh on the Mac, and up to 10.6 times on an RX 7600 XT. [The study](#the-paints-in-the-shader) says why, and what is built in which order.
+  - [x] Large areas push the color of their draw. [What it gives](#the-pushed-color-in-the-renderer): 7 to 22 % less time for a layer with a gradient, and 31 to 48 % less for one with an image.
+  - [x] Gradients as pieces, as code of `XenoAtom.Drawing` with its tests. The CPU renderer takes them later.
+  - [ ] After plan 8: the shaders with the pieces, the shorter pattern against bands, and the sampler for images. The new seamless layers call the paint once for each shape near a pixel, so they are measured too.
+  - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
 - [ ] **Many small paths.** `Icons` draws 5,000 small paths that can all be seen. An unchanged frame takes 10 to 16 % longer than before the clips with a profile, and 11 to 12 % without one, with only 3 % more instructions (plan 7). But one program with the same code took 229 µs in one process and 271 µs in the next. So one run says little: compare at least ten processes for each build, and look first at what differs between two processes, such as where the buffers lie in memory. When plan 8 no longer changes the loop, find where the cycles go, on ARM64 and x64. Fix it if the cause is in the source. Since the tolerance is 0.1 pixels, a frame where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
 - [ ] **Memory and start.** Time and memory of a small program until its first frame. Budgets of all caches are documented in one place.
 - [ ] **Long run.** Ten minutes of a changing scene: no growth of memory, no validation message, and no allocation in any thread for frames that are drawn without a snapshot. A lost device is reported as one error and can be recovered from.
-- [x] **Samples.** `samples/HelloDrawing` is the quick start in one file. `samples/Gallery` shows each feature on a page of its own and draws PNG files without a window. The CI publishes it with NativeAOT on Linux and draws all pages. It has a window on Windows only, because the library for it, `NWindows` 0.1.0, supports no other system. On Linux, the CI runs the same frame loop with a surface that nothing shows, and checks that its frames allocate nothing, once a page has drawn its largest one. Nobody has tried the window itself yet.
+- [x] **Samples.** `samples/HelloDrawing` is the quick start in one file. `samples/Gallery` shows each feature on a page of its own and draws PNG files without a window. The CI publishes it with NativeAOT on Linux and draws all pages. It has a window on Windows only, because the library for it, `NWindows` 0.1.0, supports no other system. Its frame loop only draws what has changed. On Linux, the CI runs the same loop with a surface that nothing shows, and checks that its frames allocate nothing, once a page has drawn its largest one. Nobody has tried the window itself yet.
 - [x] **The SVG test.** A small SVG reader in the test helpers draws 1,311 files of resvg and compares the pictures. 983 agree, 72 differ and have [a line with the reason](../../src/XenoAtom.Drawing.Testing/Svg/Suite/differences.txt), and 256 need something that the reader or the library does not have, mostly other filters. It is not a product. What it changed in the library: an ellipse starts on the right, the lines of a curve are the same from both ends and for each view, their default tolerance is 0.1 pixels, and letter spacing is as in CSS.
 - [ ] **The API as a whole.** Read every public name once, across all four packages: same words for same things, no type that only one internal caller needs, no optional parameter that will hurt later. List of changes, then make them before the first release. [What to decide](#questions-for-the-api).
 - [ ] **Documentation.** The readme has a picture and a quick start, which is the code of `samples/HelloDrawing`. `XenoAtom.Drawing.Docs.Tests` compiles all code in the readme, in `doc/` and in the examples of the XML docs, and checks the links. A push that changes only the docs runs it in a workflow of its own. Still open: one page for each topic, when all plans are done.
@@ -97,6 +101,90 @@ The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with
 | The column *XenoAtom, sRGB numbers* | On the RTX 4070, the least for such a target takes about as long as one color of Skia. Then ours, times this least, says what our shader costs |
 | The small GPU in the processor, with `--adapter 1` | Nothing is known yet. It shows best what our shaders cost on weak hardware |
 | What other programs used of the GPU | The file names them. The CI has shown that the counters of Windows are there, but it has no GPU, so no numbers were seen yet |
+
+## The paints in the shader
+
+About 250 variants of the fragment shader drew transparent layers over 3072 × 2048 pixels on an Apple M4 Pro, all in turns, with the steady clock of `gpu Layers`. The blocks of a variant differ by at most 0.0001 ns. The numbers are ns for each pixel of a further layer.
+
+**Two colors in Oklab, taken apart:**
+
+| Step | ns | Saves |
+| :--- | --: | --: |
+| The renderer before the study | 0.0430 | |
+| All pixels of the draw call have the same paint | 0.0317 | 0.0113 |
+| The kind of the paint and its flags are known in the pipeline | 0.0218 | 0.0099 |
+| A polynomial in place of Oklab and the division by the alpha | 0.0170 | 0.0048 |
+| The size of a step of the pattern is a polynomial too (this one also has an opacity) | 0.0155 | 0.0015 |
+| The least that is possible | 0.0075 | |
+
+So the largest part was no formula. For each pixel, the shader read its paint again and decided again what kind of paint it is.
+
+**What the new shader gives.** Ganesh has its own pattern against bands here, because ours has one too. It adds 0.0035 ns to each gradient. The goal is 1.5 times Ganesh:
+
+| Large area | Before | New, all known | New, two pipelines | Ganesh |
+| :--- | --: | --: | --: | --: |
+| Two colors | 0.0430 | 0.0155 | 0.0180 | 0.0108 |
+| 8 stops | 0.0555 | 0.0228 | 0.0255 | 0.0145 |
+| Radial, 8 stops | 0.0713 | 0.0236 | 0.0271 | 0.0172 |
+| Sweep, 8 stops | 0.0718 | 0.0258 | 0.0297 | 0.0224 |
+| Image with its own size | 0.0450 | 0.0123 | 0.0128 | 0.0094 |
+| Image enlarged 3 times | 0.0555 | 0.0110 | 0.0127 | 0.0095 |
+| Image reduced to 2/3 | 0.0767 | 0.0096 to 0.0131 | 0.0163 | 0.0083 |
+
+*Two pipelines* means that a pipeline only knows whether a gradient has one piece or several, and the paint says the rest. For images it is one pipeline. Small shapes take 0.031 to 0.036 with the pieces, and images 0.022 to 0.049 with the sampler.
+
+### The pushed color in the renderer
+
+The first step is in the renderer: a large area pushes the color of its draw. Same Mac, ns for each pixel of a further transparent layer, both versions in one turn:
+
+| Layer | Before | Pushed color | Less |
+| :--- | --: | --: | --: |
+| One color | 0.0082 | 0.0073 | 11 % |
+| Two colors, linear light | 0.0411 | 0.0322 | 22 % |
+| Two colors, Oklab | 0.0444 | 0.0358 | 19 % |
+| Two colors, sRGB | 0.0474 | 0.0388 | 18 % |
+| 8 stops | 0.0566 | 0.0511 | 10 % |
+| 256 stops | 0.0766 | 0.0712 | 7 % |
+| Radial, 8 stops | 0.0724 | 0.0657 | 9 % |
+| Sweep, 8 stops | 0.0729 | 0.0667 | 9 % |
+| Image with its own size | 0.0439 | 0.0303 | 31 % |
+| Image enlarged 3 times | 0.0559 | 0.0325 | 42 % |
+| Image reduced to 2/3 | 0.0784 | 0.0405 | 48 % |
+
+The pipelines that can draw everything, also shapes, are still slower: with the ones for large areas, one color takes 32 % less time, a gradient 6 to 20 % less, and an image 35 to 50 % less.
+
+A frame with 100 large areas takes 21 to 23 % less time of the GPU and 0.5 % more instructions, about 200 for each area. `Nested layers` takes 15 to 17 % less. `Dashboard`, `List`, `Icons`, `Map` and `Moving shapes` have no large area and do not change. If only a caret or a button is drawn again on a dimmed window, the time of the GPU stays the same. The processor needs 2 % more instructions for the button, because the dimmed part has its own draw call.
+
+**The study had promised more for images**, 0.0240 in place of 0.0405 for the reduced one. Its shader had only what one image needs. The one of the renderer can also draw gradients and the nine parts of an image, and this code costs time even when it does not run. The nine parts even cost the whole gain at first: the index of a part was in the same variable as the index of any image, so the compiler of the GPU no longer knew that all pixels read the same record. With a variable of its own, it knows. Since then, the study measures the shader files of the renderer. In the renderer, their gradients and images still take 0.002 to 0.005 ns more than in the study, and the reason is not known.
+
+### The design
+
+- **A large area has a draw call of its own**, so it pushes the color of its draw (16 bytes): a color, or the index and the opacity of a paint. This is as fast as a push of the whole paint, or as a uniform buffer.
+- **A gradient becomes pieces**, in which each number of the target is a polynomial of degree 3 of the place. The processor computes them once, for both renderers, and the gradient keeps them. Most gradients need one piece between two stops, the others 2 to 7 on average, and at most 64. The error is at most an eighth of a step of 10 bits, as the number that the target stores.
+- **The search:** none for one piece, 8 comparisons for up to 8 pieces, and above that a table with 256 cells and a search inside of one cell.
+- **The pattern against bands** keeps its numbers, with a shorter formula. The size of a step is a polynomial of degree 2 in each piece.
+- **Images** are read with the sampler. Their place is rounded to 1/256 of a pixel first, so that it does not matter where they lie in a texture. An image in a shared texture needs two reads if it is reduced, because each level has edges of its own.
+- **The place always comes from the pixel**, never from the corners of the area. So a part of a frame has the same pixels as the whole one.
+
+### What we did not take
+
+- **The whole paint as push constants:** it does not fit into the 128 bytes that Vulkan guarantees, and is not faster than its index.
+- **A place that the GPU interpolates between the corners:** it depends on the area that is drawn, and saves little.
+- **A ramp of colors in a texture:** 0.0156 with the pattern, so it is not faster, and it needs a cache and is not exact at hard changes.
+- **A square root in place of the power in the pattern:** 0.0005 ns. The expensive part is the size of the step and its part in the alpha.
+- **Numbers with 16 bits, optimized SPIR-V, textures that no shader writes:** no difference.
+- **A linear function for the size of the step:** in Oklab, 18 % of the places would have a pattern that is more than 25 % wrong.
+- **A pipeline for each kind of gradient:** 0.002 to 0.004 ns. This can come later, if it matters on another GPU.
+
+### Decisions
+
+- Gradients are compared with Ganesh and its pattern. The report shows both columns, and says which one a factor uses.
+- The pushed color goes to `main` first, as a change of its own. The rest of the shaders follows after plan 8.
+- Large areas with a gradient have two pipelines, for one piece and for several, and no more.
+- The gradient keeps its pieces. They are made when they are first needed, also by several threads, and separately for linear light and for the numbers of sRGB. Their memory is limited.
+- A program that makes its gradients again in each frame mostly uses the same colors again. So a new gradient first looks for its stops in a small cache of the renderer. For 1,000 new gradients of two stops, the pieces then add 0.015 ms to a frame. With other colors in every frame, they add 0.138 ms in linear light, and 1.83 ms with the numbers of sRGB. This slow case needs three things at once: a target with the numbers of sRGB, a gradient that mixes in Oklab or linear light, and new colors in every frame.
+- A part of a frame chooses the same pipeline as the whole frame, also when the part cuts an area below the limit. Two shaders can round differently on another GPU.
+- NVIDIA and AMD are measured by the user, with the pushed color and a uniform buffer as two rows of the study.
 
 ## Not in this plan
 

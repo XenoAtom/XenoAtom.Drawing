@@ -51,6 +51,8 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _solidShaders;
     private readonly Shader[] _shapeShadersWithImages;
     private readonly Shader[] _solidShadersWithImages;
+    private readonly Shader[] _areaShaders;
+    private readonly Shader[] _areaShadersWithImages;
     private readonly Shader[] _subpixelShaders = [];
     private readonly Shader[] _subpixelShadersWithImages = [];
     private readonly Shader[] _convertShaders;
@@ -102,6 +104,8 @@ public sealed partial class VulkanRenderer : IDisposable
         _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
         _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
         _solidShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SolidWithImages_frag : CompiledShaders.Shaders.SolidWithImage_frag)];
+        _areaShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Area_frag)];
+        _areaShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.AreaWithImages_frag : CompiledShaders.Shaders.AreaWithImage_frag)];
         if ((device.Features & GraphicsFeatures.DualSourceBlend) != 0)
         {
             _subpixelShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SubpixelShape_frag)];
@@ -299,7 +303,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _layout.Dispose();
         _seamlessLayout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), .. _convertShaders, .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _filterShaders[1], _limitShaders[1], .. _seamlessShaders])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], _areaShaders[1], _areaShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), .. _convertShaders, .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _filterShaders[1], _limitShaders[1], .. _seamlessShaders])
         {
             shader.Dispose();
         }
@@ -743,7 +747,13 @@ public sealed partial class VulkanRenderer : IDisposable
                     {
                         areas ??= GetPipelineOfAreas(pass, target, hasSubpixels) ?? pipelines;
                         SetPipeline(areas.Others, areas.HasImages, batch);
-                        DrawRange(first, end);
+                        if (ReferenceEquals(areas, pipelines))
+                        {
+                            DrawRange(first, end);
+                            return;
+                        }
+                        commands.PushConstant(ShaderStages.Vertex | ShaderStages.Fragment, new GpuAreaConstants(GetConstants(first, end), _frame.Draws[use.FirstDraw].Color));
+                        DrawRectangles(first, end, areaOfPass);
                         return;
                     }
                     if (use.Way == BlendWay.Effect)
@@ -795,10 +805,15 @@ public sealed partial class VulkanRenderer : IDisposable
 
                 void DrawRange(int first, int end) => DrawPart(first, end, areaOfPass);
 
-                // All instances once for each rectangle. The scissor cuts them there.
                 void DrawPart(int first, int end, in PixelArea pixels)
                 {
-                    commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / target.Width, 2f / target.Height, depthScale, first + end - 1));
+                    commands.PushConstant(ShaderStages.Vertex, GetConstants(first, end));
+                    DrawRectangles(first, end, pixels);
+                }
+
+                // All instances once for each rectangle. The scissor cuts them there.
+                void DrawRectangles(int first, int end, in PixelArea pixels)
+                {
                     for (var i = 0; i < pixels.Count; i++)
                     {
                         if (pixels[i] != scissor)
@@ -809,6 +824,8 @@ public sealed partial class VulkanRenderer : IDisposable
                         commands.Draw(4, (uint)(end - first), 0, (uint)first);
                     }
                 }
+
+                GpuConstants GetConstants(int first, int end) => new(2f / target.Width, 2f / target.Height, depthScale, first + end - 1);
             }
         }
 
@@ -966,15 +983,15 @@ public sealed partial class VulkanRenderer : IDisposable
         Pipelines CreateArea(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            return new(null, CreatePipeline(blend, test, GetSolidShaders(hasImages), GetConstants(content), hasImages), hasImages);
+            return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, GetConstants(content), hasImages, isArea: true), hasImages);
         }
 
         Shader[] GetSolidShaders(bool hasImages) => hasImages ? _solidShadersWithImages : _solidShaders;
 
-        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+        Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages, bool isArea = false) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             blend, depth, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
         {
-            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
+            PushConstantRanges = isArea ? [new(ShaderStages.Vertex | ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuAreaConstants>())] : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
     }
 

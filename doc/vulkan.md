@@ -131,7 +131,7 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 - The textures have up to 256 MB. Beyond that, the images that nobody has drawn for the longest time leave, but never those of the frame.
 - The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
 
-**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window: a rectangle of whole pixels, at least as large as 512 × 512, takes about a fifth less time with them. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
+**Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window. With them, a rectangle of whole pixels that is at least as large as 512 × 512 takes about a third less time with one color, 6 to 20 % less with a gradient, and 35 to 50 % less with an image. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
 
 ## Drawing only what has changed
 
@@ -139,38 +139,69 @@ With `RenderOptions.Area`, a frame only draws some rectangles of its target: a c
 
 ```csharp
 var history = new RedrawHistory();
+var needsResize = false; // Set it when the window gets another size
+
+// When the window needs its pixels again, as WM_PAINT of Windows says
+void OnPaint() => history.Invalidate();
 
 // For each frame
-recorder.Clear();
-DrawFrame(recorder);
-var options = new RenderOptions { Background = Colors.White };
-history.Update(recorder, options);
-var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
-if (history.GetArea(size, age: 1).IsEmpty)
+void ShowFrame(uint width, uint height)
 {
-    return; // The window already shows this
-}
-if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
-{
-    commands.Begin();
-    renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = history.GetArea(size, swapchain.ImageAge) });
-    commands.End();
-    device.Submit(commands, swapchain);
-    if (swapchain.Present() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    if (needsResize)
     {
-        history.EndFrame();
+        swapchain.Resize(width, height);
+        history.Invalidate();
     }
+
+    recorder.Clear();
+    DrawFrame(recorder);
+    var options = new RenderOptions { Background = Colors.White };
+    history.Update(recorder, options);
+    var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
+    if (history.GetArea(size, age: 1).IsEmpty) // What the window lacks: it shows the last frame
+    {
+        return;
+    }
+
+    var status = swapchain.Acquire();
+    if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    {
+        var area = history.GetArea(size, swapchain.ImageAge); // What this image lacks: it can have an older frame
+        commands.Begin();
+        renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = area });
+        commands.End();
+        device.Submit(commands, swapchain);
+        status = swapchain.Present();
+        if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+        {
+            history.EndFrame();
+        }
+    }
+    needsResize = status != SwapchainStatus.Success;
 }
 ```
 
 - **The picture is the one of the whole window,** in every frame. The renderer leaves out what does not touch the area.
-- **The target must still have an earlier frame.** Do not clear it, and give the age of its image to `GetArea`. For an image whose content is undefined, the age is 0, and the area is everything.
+- **The history does not see that a window has lost its pixels.** Call `Invalidate` after a `Resize`, for a new swapchain, and when the system wants the pixels again. Otherwise the frame is left out, and the window stays wrong until something in the picture changes. The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also replaces a swapchain whose surface is lost.
+- **A frame that is left out does not wait for the display,** as `Acquire` and `Present` do. If nothing moves, sleep until the next message of the window or the next tick of a timer.
+- **The target must still have an earlier frame.** Do not clear it. If the content of an image is undefined, its `ImageAge` is 0, and the area is everything. A texture of the application always has the last frame, so its age is 1.
 - **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent.
 - An empty area records nothing. What is outside of the target does not count.
-- With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
 - A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
-- If the box around the area has at most a quarter of the pixels, the GPU only loads and stores this box, and not the whole target.
-- The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
+- An area needs no additional memory, and a complete frame after it is as fast as one after another complete frame.
+
+**What it saves,** in time of the GPU for a window of 3072 × 2048 pixels on an Apple M4 Pro:
+
+| What has changed | Complete frame | Only the area |
+| :--- | ---: | ---: |
+| A caret in an editor | 0.24 ms | 0.12 ms |
+| A row of a list | 0.33 ms | 0.13 ms |
+| A card of a dashboard | 0.36 ms | 0.13 ms |
+| Half of the window | 0.24 ms | 0.22 ms |
+
+It saves the most if a box around all rectangles has at most a quarter of the pixels. With more, it depends on the picture. For half of the window, a page of controls took 0.30 ms instead of 0.47 ms. A page of text took about as long as a complete frame, and so did a page with [frosted glass](effects.md#frosted-glass), whose blur is drawn again.
+
+So a program can pass the area in every frame, however large it is. Compared with a complete frame, the most that we measured was 0.02 ms more for the GPU, with 90 % of the page of text, and 0.04 ms more for the CPU. The comparison of two pictures takes less than 0.01 ms.
 
 ## Layers
 

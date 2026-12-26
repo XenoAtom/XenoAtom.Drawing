@@ -29,11 +29,80 @@ public sealed class AreaRenderingTests
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Modes | RandomSceneParts.Clips, 12, true, PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, 12, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, 12, false, PixelFormat.R8_G8_B8_A8_UNorm)]
-    public void Area_IsAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
+    public void Area_IsAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format) => CheckScenes(parts, count, hasDepth, format, null);
+
+    [TestMethod]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Layers, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Layers | RandomSceneParts.Clips, 16, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    public void LargeAreas_AreAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
+    {
+        // Each rectangle of whole pixels that is blended has the pipeline for large areas, whose draw call is another one.
+        Assert.IsGreaterThan(200, CheckScenes(parts, count, hasDepth, format, minAreaPixels: 1));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void LargeAreaThatIsCutBelowTheLimit_KeepsItsPipeline(bool hasDepth)
+    {
+        // The pixels alone do not show it, because two shaders can give the same colors on one GPU and not on another one.
+        using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = 100 * 100, WaitsForAreas = true };
+        var gradient = new LinearGradient(new(0, 0), new(Width, Height), Colors.Red.WithAlpha(0.5f), Colors.Blue.WithAlpha(0.3f));
+        var image = Bitmap.Create(new(20, 15), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => new Random(1).NextBytes(pixels));
+        PixelArea small = new Rect32(60, 50, 80, 58);
+
+        Check(1, small, recorder => recorder.FillRect(new(10, 10, 200, 150), gradient));
+        Check(1, small, recorder => recorder.FillRect(new(10, 10, 200, 150), Colors.Teal.WithAlpha(0.5f)));
+        Check(1, small, recorder => recorder.DrawImage(image, new(20, 5, 220, 170), new() { Opacity = 0.5f }));
+        Check(1, small, recorder => recorder.FillRoundedRect(new(new RectF64(10.5, 10.5, 200.5, 150.5), 12), gradient));
+        Check(3, small, recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Opacity = 0.7f });
+            recorder.FillRect(new(10, 10, 200, 150), gradient);
+            recorder.FillRect(new(30, 20, 190, 160), Colors.Gold.WithAlpha(0.4f));
+        });
+        Check(1, small, recorder =>
+        {
+            // The clip leaves enough pixels of the first one, and too few of the second one.
+            using var clip = recorder.Clip(new RectF64(0, 0, 150, 120));
+            recorder.FillRect(new(-50, -50, 500, 500), gradient);
+            recorder.FillRect(new(55, 45, 500, 500), gradient);
+        });
+
+        // In the corner, only the edge can be seen.
+        Check(1, new Rect32(10, 10, 12, 12), recorder => recorder.FillRoundedRect(new(new RectF64(10.5, 10.5, 200.5, 150.5), 12), gradient), expectedInPart: 0);
+
+        void Check(int expected, PixelArea area, Action<PictureRecorder> draw, int? expectedInPart = null)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            var options = new RenderOptions { Background = Colors.White };
+            var complete = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            Assert.AreEqual(expected, LargeAreaTests.CountAreas(renderer, isInPage: null));
+            var part = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area }));
+            Assert.AreEqual(expectedInPart ?? expected, LargeAreaTests.CountAreas(renderer, isInPage: null));
+            for (var i = 0; i < part.Length; i++)
+            {
+                if (RedrawRenderingTests.Contains(area, i % Width, i / Width))
+                {
+                    Assert.AreEqual(complete[i], part[i], $"Pixel {i % Width}, {i / Width}");
+                }
+            }
+        }
+    }
+
+    // Returns how many large areas the frames of a part had.
+    private static int CheckScenes(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long? minAreaPixels)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, format);
         using var complete = new VulkanRenderer(GpuTarget.Device);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var largeAreas = 0;
+        if (minAreaPixels is { } pixels)
+        {
+            (complete.MinAreaPixels, complete.WaitsForAreas, renderer.MinAreaPixels, renderer.WaitsForAreas) = (pixels, true, pixels, true);
+        }
         using var other = new VulkanRenderer(GpuTarget.Device);
         var (random, size, recorder, oldRecorder) = (new Random(1), new Size32(Width, Height), new PictureRecorder(), new PictureRecorder());
         new RandomScene(1000, size, 40, RandomSceneParts.Gradients).Record(oldRecorder);
@@ -59,8 +128,10 @@ public sealed class AreaRenderingTests
                     renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area });
                 });
                 Check(expected, old, actual, area, $"Scene {seed}, frame {frame}, area {area}");
+                largeAreas += LargeAreaTests.CountAreas(renderer, isInPage: null);
             }
         }
+        return largeAreas;
     }
 
     [TestMethod]

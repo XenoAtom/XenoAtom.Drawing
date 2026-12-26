@@ -206,9 +206,9 @@ internal sealed partial class FrameBuilder
             {
                 AddEffect(visible, use.Group, firstDraw);
             }
-            else if (IsLarge(visible))
+            else if (IsLarge(pixels))
             {
-                AddLargeArea(visible, isOpaque: false, clip);
+                AddLargeArea(pixels, isOpaque: false, clip); // All of its pixels, not only the visible ones
             }
         }
         else

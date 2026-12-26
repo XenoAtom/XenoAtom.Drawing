@@ -34,8 +34,9 @@ public sealed partial class VulkanRenderer
     /// </para>
     /// <para>
     /// As with <see cref="Picture.ToBitmap(int, int, in RenderOptions)"/>, which needs no GPU, the format is <see cref="BitmapFormat.Rgba8Srgb"/>. Without a
-    /// <see cref="RenderOptions.Background"/>, the bitmap is transparent where the picture draws nothing. Its alpha is <see cref="BitmapAlpha.Straight"/>,
-    /// as a PNG has it, or <see cref="BitmapAlpha.Opaque"/> if all pixels are opaque.
+    /// <see cref="RenderOptions.Background"/>, the bitmap is transparent where the picture draws nothing. With a <see cref="RenderOptions.Area"/>, it is
+    /// transparent outside of it. Its alpha is <see cref="BitmapAlpha.Straight"/>, as a PNG has it, or <see cref="BitmapAlpha.Opaque"/> if all pixels are
+    /// opaque.
     /// </para>
     /// <para>
     /// The GPU multiplies the colors by their alpha and rounds them to 8 bits. So a color is less exact the more transparent it is, which nobody sees
@@ -118,7 +119,7 @@ public sealed partial class VulkanRenderer
         using var staging = _device.CreateTexture(description with { Usage = TextureUsage.Staging });
         using var commands = _device.CreateCommandBuffer();
         commands.Begin();
-        Render(commands, framebuffer, content, options with { Background = options.Background ?? default(Color) }); // A new texture has any pixels
+        Render(commands, framebuffer, content, options with { Background = options.Background ?? default(Color) }); // A new target is transparent too
         commands.CopyTexture(texture, staging);
         commands.End();
         _device.Submit(commands).Wait();

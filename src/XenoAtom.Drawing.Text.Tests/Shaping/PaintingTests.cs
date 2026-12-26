@@ -688,6 +688,26 @@ public sealed class PaintingTests
     }
 
     [TestMethod]
+    public void ABitmapOfApple_KeepsItsAlpha()
+    {
+        // 64 x 64 half transparent pixels in one color. A file does not multiply them.
+        var color = new ColorRgba8(255, 128, 64, 128);
+        byte[] pixels = [.. Enumerable.Range(0, 64 * 64).SelectMany(_ => (byte[])[color.R, color.G, color.B, color.A])];
+        var file = new Bitmap(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels).Encode(new PngEncodeOptions());
+        var bitmaps = ColorTables.CreateBitmaps(ShapingCase.GetFace(TestFonts.NotoSans).GlyphCount, (int)Painted, (64, 0, 0, file));
+        var source = new Font(FontFace.Load(FontBuilder.WithTable(s_letters, "sbix", bitmaps)), 10).Instance;
+
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(new GlyphRun(source, 40, [Painted], [new(5, 45)]), Colors.Black);
+        var picture = recorder.Finish().ToBitmap(50, 50).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var actual = picture.GetRow(25).Slice(25 * 4, 4);
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.AreEqual(pixels[i], actual[i], 1, $"Number {i} of {string.Join(", ", actual.ToArray())}");
+        }
+    }
+
+    [TestMethod]
     public void AnExceptionOfThePainter_ComesBack()
     {
         foreach (var name in (string[])[TestFonts.EmojiLayers, TestFonts.EmojiBitmaps])

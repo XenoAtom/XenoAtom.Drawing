@@ -35,10 +35,12 @@ public sealed class ShaderStructureTests
         Check<GpuClip>(solid[2]);
         Check<GpuPaint>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[6]);
         Check<GpuGradientStop>(ReadBuffers(CompiledShaders.Shaders.Solid_frag)[7]);
+        Check<GpuPaint>(ReadBuffers(CompiledShaders.Shaders.Area_frag)[6]);
         foreach (var paints in new[]
                  {
                      ReadBuffers(CompiledShaders.Shaders.ShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.ShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SolidWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SolidWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.AreaWithImage_frag), ReadBuffers(CompiledShaders.Shaders.AreaWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImages_frag),

@@ -115,7 +115,7 @@ void DrawFrame(PictureRecorder recorder)
 - Of a `WritableBitmap`, only the pixels that were written count. A texture of the application always counts as changed.
 - A change in a [layer with a blur](effects.md) counts as far as the blur can bring it, and one below or beside a `Backdrop` also changes this one. If a blurred layer gets another size, all of it counts.
 - Other `RenderOptions` change everything, and so does a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip. If a frame has more than 1,024 changes in one picture, all of this picture counts.
-- For changes that a program knows better, `Add` takes an area. `Add(PixelArea.Everything)` draws everything again.
+- For changes that a program knows better, `Add` takes an area. `Invalidate` draws everything again, as a window needs it that [has lost its pixels](vulkan.md#drawing-only-what-has-changed).
 - Call `EndFrame` only for a frame that was shown. The changes of a dropped one come again with the next.
 
 The comparison allocates nothing in later frames, and the recorder can be cleared directly after `Update`.

@@ -127,6 +127,58 @@ public sealed class LargeAreaTests
     }
 
     [TestMethod]
+    public void AreasWithImages_LookTheSameWithTheOtherShader()
+    {
+        // Each area is a draw call whose pixels have the same paint. But they are in one batch with other textures, and an image in nine parts has a
+        // paint for each part.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        Bitmap[] images = [CreateImage(new(4, 4), BitmapFormat.Rgba8Srgb), CreateImage(new(40, 30), BitmapFormat.Rgba8Srgb), CreateImage(new(300, 200), BitmapFormat.Rgba8Srgb), CreateImage(new(30, 40), BitmapFormat.RgbaF16Linear)];
+        var recorder = new PictureRecorder();
+        var count = 0;
+        foreach (var filter in Enum.GetValues<ImageFilter>())
+        {
+            foreach (var image in images)
+            {
+                var (offset, size) = (count++, image.Size);
+                var destination = RectF64.FromSize(offset, 0, Width - 20, Height - 5);
+                recorder.DrawImage(image, destination, new() { Opacity = 0.5f, Filter = filter });
+                recorder.DrawImage(image, destination, new() { Opacity = 0.4f, Filter = filter, Center = new(size.Width * 0.25, size.Height * 0.25, size.Width * 0.5, size.Height * 0.75) });
+                var pattern = new ImagePattern(image) { Filter = filter, TileX = ImageTile.Repeat, TileY = (ImageTile)(offset % 4), Transform = Matrix3x2F64.CreateRotation(offset) * Matrix3x2F64.CreateScale(0.7) };
+                recorder.FillRect(destination, new Paint(pattern).MultiplyOpacity(0.3f));
+                using (recorder.Layer(new LayerOptions { Opacity = 0.9f }))
+                {
+                    recorder.FillRect(destination, new Paint(pattern).MultiplyOpacity(0.2f));
+                    recorder.FillRect(destination, new SweepGradient(new(60, 40), [new(0, Colors.Teal.WithAlpha(0.1f)), new(1, Colors.Gold.WithAlpha(0.2f))]));
+                }
+            }
+        }
+
+        renderer.MinAreaPixels = long.MaxValue;
+        var expected = Draw();
+        Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
+        renderer.MinAreaPixels = 1;
+        var actual = Draw();
+        Assert.AreEqual(count * 6, CountAreas(renderer, isInPage: null)); // Three images, the layer, and what is in it
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var error = Vector4.Abs(expected[i] - actual[i]);
+            Assert.IsLessThanOrEqualTo(1e-3f, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+        }
+
+        Vector4[] Draw() => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), RgbaFloat.White);
+
+        static Bitmap CreateImage(Size32 size, BitmapFormat format) => Bitmap.Create(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
+        {
+            var random = new RandomNumbers(pixels.Length);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)random.NextInt(256);
+            }
+        }).ConvertTo(format);
+    }
+
+    [TestMethod]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
@@ -298,7 +350,7 @@ public sealed class LargeAreaTests
     }
 
     // How many draws have the shader for areas: all, or the ones in a page or not in one.
-    private static int CountAreas(VulkanRenderer renderer, bool? isInPage)
+    internal static int CountAreas(VulkanRenderer renderer, bool? isInPage)
     {
         var count = 0;
         foreach (ref readonly var pass in renderer.Layers.Passes)

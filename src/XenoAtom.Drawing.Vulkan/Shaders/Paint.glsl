@@ -251,7 +251,13 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
         Paint parts = Paints[index];
         vec2 position = mat2(parts.Matrix.xy, parts.Matrix.zw) * pixel + parts.Offset;
         uvec2 part = uvec2(greaterThanEqual(position, parts.Start.xy)) + uvec2(greaterThanEqual(position, parts.Start.zw));
+#ifdef IS_AREA
+        // Not the variable of all other images: with it, the compiler thinks that each pixel of an area can have another image, and reads it for each one.
+        uint indexOfPart = parts.FirstStop + part.x + part.y * 3;
+        return ToTarget(ReadImage(Images[indexOfPart], pixel), Images[indexOfPart].Flags);
+#else
         index = parts.FirstStop + part.x + part.y * 3;
+#endif
     }
     return ToTarget(ReadImage(Images[index], pixel), Images[index].Flags);
 }
