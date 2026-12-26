@@ -40,8 +40,9 @@ public sealed partial class PictureRecorder : ITextTarget
 {
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
-    // What covers everything without a clip has these bounds. They are finite, so that a renderer can turn them, and no window shows their end.
-    private static readonly RectF64 s_farthest = new(-1e15, -1e15, 1e15, 1e15);
+    // What covers everything without a clip has these bounds. They are finite, so that a renderer can turn them. A window only shows their end if the
+    // picture is drawn with a scale far below 1e-15.
+    private static readonly RectF64 s_farthest = new(-1e20, -1e20, 1e20, 1e20);
 
     private UnsafeList<PictureCommand> _commands = new();
     private UnsafeList<double> _numbers = new();

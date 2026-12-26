@@ -405,6 +405,32 @@ public sealed class LayerFilterRenderingTests
             DrawIn(picture, null, default);
             recorder.Draw(picture.Finish(), Matrix3x2F64.CreateScale(0.01, 3) * Matrix3x2F64.CreateRotation(0.7) * Matrix3x2F64.CreateTranslation(500, -70));
         });
+        foreach (var blur in new[] { 3e6, 1e300 })
+        {
+            // Hardly anything of the content can be seen after such a blur, but the matrix comes after it.
+            Check($"With a blur of {blur:0} pixels", inside, filled, recorder => DrawIn(recorder, clip, new() { Blur = blur }));
+        }
+        foreach (var distance in new[] { 2e15, -2e15 })
+        {
+            Check("In a clip far away", inside, filled, recorder =>
+            {
+                var picture = new PictureRecorder();
+                DrawIn(picture, clip.Offset(new(distance, 0)), default);
+                recorder.Draw(picture.Finish(), Matrix3x2F64.CreateTranslation(-distance, 0));
+            });
+        }
+        foreach (var scale in new[] { 1e-16, 1e6, 1e12 })
+        {
+            foreach (var angle in new[] { 0, 0.7 })
+            {
+                Check($"In a picture with the scale {scale} and the angle {angle}", everything, filled, recorder =>
+                {
+                    var picture = new PictureRecorder();
+                    DrawIn(picture, null, default);
+                    recorder.Draw(picture.Finish(), Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateRotation(angle) * Matrix3x2F64.CreateTranslation(50, 20));
+                });
+            }
+        }
         Check("Over something", inside, below * 0.5f + filled, recorder =>
         {
             recorder.FillRect(clip, Colors.White);

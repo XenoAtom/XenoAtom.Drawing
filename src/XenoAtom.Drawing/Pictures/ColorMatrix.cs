@@ -12,16 +12,17 @@ namespace XenoAtom.Drawing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The numbers go from 0 to 1. They are the ones that the frame mixes, and are not multiplied by their alpha: linear light, or the numbers of sRGB if
-/// the renderer is told to mix these. The new alpha is limited to 0 to 1, and the new colors only if the target has no numbers outside of them.
+/// The numbers of a color go from 0 to 1. They are the ones that the frame mixes, and are not multiplied by their alpha: linear light, or the numbers of
+/// sRGB if the renderer is told to mix these. The new alpha is limited to 0 to 1, and the new colors only if the target has no numbers outside of them.
+/// The factors and the constants can be negative or larger than 1.
 /// </para>
 /// <para>
 /// A pixel without a color has four zeros, so it gets the constants. If the one of the alpha is above 0, the matrix fills what is empty: such a layer
 /// goes to the end of the clip around it, and without a clip, it covers everything. So put a clip around it.
 /// </para>
 /// <para>
-/// If the new alpha comes from the color, a pixel with an alpha below 1/255 counts only in proportion to it. So what nobody could see before, such as the
-/// end of a blur, does not become opaque.
+/// The color of a pixel with an alpha below 1/255 counts only in proportion to it, where the new alpha comes from the color, and also for the new colors if
+/// the matrix fills what is empty. So what nobody could see before, such as the end of a blur, does not become opaque or get an edge.
 /// </para>
 /// <para>The default value has only zeros, and makes everything transparent.</para>
 /// </remarks>
