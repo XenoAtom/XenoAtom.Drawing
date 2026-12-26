@@ -50,6 +50,12 @@ var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform
 renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 ```
 
+[`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) has a page for each feature, from gradients to emoji, and draws them into PNG files:
+
+```sh
+dotnet run --project samples/Gallery -c Release -- png --output pages
+```
+
 ## 📖 Documentation
 
 See the [documentation](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md).

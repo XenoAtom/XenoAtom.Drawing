@@ -28,6 +28,7 @@ public partial class LinkTests
         Assert.IsTrue(Exists("doc/images.md", "https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/text.md"));
         Assert.IsFalse(Exists("doc/images.md", "#pictures"));
         Assert.IsFalse(Exists("doc/images.md", "Paints.md"));
+        Assert.IsFalse(Exists("doc/images.md", "text.md#no:heading"));
         Assert.IsFalse(Exists("doc/images.md", "https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/img/none.png"));
     }
 
@@ -39,7 +40,7 @@ public partial class LinkTests
         {
             (page, target) = ("readme.md", OwnAddress.Replace(target, ""));
         }
-        else if (target.Contains(':'))
+        else if (Scheme.IsMatch(target))
         {
             return true; // Another site
         }
@@ -52,7 +53,8 @@ public partial class LinkTests
 
     private static IEnumerable<(int Line, string Target)> GetLinks(string page)
         => from line in GetTextLines(page)
-           from match in Link.Matches(InlineCode.Replace(line.Text, "")).Concat(HtmlLink.Matches(line.Text))
+           let text = InlineCode.Replace(line.Text, "")
+           from match in Link.Matches(text).Concat(HtmlLink.Matches(text)).Concat(LinkDefinition.Matches(text))
            select (line.Number, match.Groups["target"].Value);
 
     /// <summary>Gets the name of each heading in an address, as GitHub makes them: lower case, hyphens for spaces, and no other punctuation.</summary>
@@ -93,11 +95,17 @@ public partial class LinkTests
         return Repository.Read(page).Split('\n').Index().Select(static line => (line.Index + 1, line.Item)).Where(line => !code.Contains(line.Item1));
     }
 
-    [GeneratedRegex(@"\[(?<text>(?:[^\[\]]|\[[^\]]*\])*)\]\((?<target>[^()\s]+)(?:\s+""[^""]*"")?\)")]
+    [GeneratedRegex(@"\[(?<text>(?:[^\[\]]|\[[^\]]*\])*)\]\((?<target>(?:[^()\s]|\([^()\s]*\))+)(?:\s+""[^""]*"")?\)")]
     private static partial Regex Link { get; }
 
     [GeneratedRegex(@"\b(?:src|href)=""(?<target>[^""]+)""")]
     private static partial Regex HtmlLink { get; }
+
+    [GeneratedRegex(@"^\s{0,3}\[[^\]]+\]:\s*(?<target>\S+)")]
+    private static partial Regex LinkDefinition { get; }
+
+    [GeneratedRegex("^[a-zA-Z][a-zA-Z0-9+.-]*:")]
+    private static partial Regex Scheme { get; }
 
     [GeneratedRegex("`[^`]*`")]
     private static partial Regex InlineCode { get; }

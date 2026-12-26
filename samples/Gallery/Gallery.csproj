@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <StripSymbols>true</StripSymbols>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only for the window, on Windows -->
+    <PackageReference Include="NWindows" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing.Vulkan\XenoAtom.Drawing.Vulkan.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Free fonts, with their license. eng/fonts/readme.md says where they come from -->
+    <None Include="..\..\src\XenoAtom.Drawing.Testing\Fonts\*" LinkBase="Fonts" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -19,6 +19,7 @@
   <Project Path="XenoAtom.Drawing.Benchmarks.Native/XenoAtom.Drawing.Benchmarks.Native.csproj" />
   <Project Path="XenoAtom.Drawing.Benchmarks/XenoAtom.Drawing.Benchmarks.csproj" />
   <Folder Name="/samples/">
+    <Project Path="../samples/Gallery/Gallery.csproj" />
     <Project Path="../samples/HelloDrawing/HelloDrawing.csproj" />
   </Folder>
   <Project Path="XenoAtom.Drawing.Docs.Tests/XenoAtom.Drawing.Docs.Tests.csproj" />
