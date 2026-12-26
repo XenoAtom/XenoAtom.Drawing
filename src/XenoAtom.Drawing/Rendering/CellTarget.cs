@@ -213,30 +213,21 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// <param name="pixels">Gets the pixels.</param>
     public void ConvertOpaque(Span<Vector4> colors, Span<byte> pixels) => Convert(colors, BitmapAlpha.Opaque, pixels);
 
-    /// <summary>Draws a small glyph over a cell with one color, by looking up its pixels.</summary>
-    /// <param name="column">The cell in its row.</param>
-    /// <param name="row">The row of cells.</param>
-    /// <param name="box">The pixels of the cell that the image of the glyph has.</param>
+    /// <summary>Draws a small glyph over cells with one color, by looking up its pixels.</summary>
+    /// <param name="area">The pixels of the glyph in these cells. At least one, and all of them are in <see cref="GetArea"/>.</param>
+    /// <param name="top">The first row of these pixels, from the first one of the cells.</param>
     /// <param name="image">The image.</param>
-    /// <param name="coverage">Its bytes from the upper left pixel of the box on, as <see cref="CellGlyphs.GetBytes"/> gives them.</param>
-    /// <param name="colors">The pixel for each value of a byte. The first one is the color of the cell.</param>
-    /// <param name="coveredRows">For each column of the cell, a bit for each row that another glyph has covered. This one adds its own.</param>
-    /// <returns><c>false</c> if one of these is covered again. Then the cell is not right, and all of it has to be drawn in another way.</returns>
-    public bool TryDrawGlyph(int column, int row, TileBox box, in CellGlyph image, ReadOnlySpan<byte> coverage, ReadOnlySpan<uint> colors, Span<ushort> coveredRows)
+    /// <param name="coverage">Its bytes from the upper left pixel of the area on, as <see cref="CellGlyphs.GetBytes"/> gives them.</param>
+    /// <param name="colors">The pixel for each value of a byte. The first one is the color of the cells.</param>
+    /// <param name="coveredRows">For each column of the area, a bit for each row of the cells that another glyph has covered. This one adds its own.</param>
+    /// <returns><c>false</c> if one of these is covered again. Then the cells are not right, and all of them have to be drawn in another way.</returns>
+    public bool TryDrawGlyph(Rect32 area, int top, in CellGlyph image, ReadOnlySpan<byte> coverage, ReadOnlySpan<uint> colors, Span<ushort> coveredRows)
     {
-        var area = GetArea(column, row);
-        int cellLeft = column * TileSize, cellTop = row * TileSize;
-        int left = Math.Max(box.Left, area.Left - cellLeft), width = Math.Min(box.LastColumn + 1, area.Right - cellLeft) - left;
-        int top = Math.Max(box.Top, area.Top - cellTop), height = Math.Min(box.LastRow + 1, area.Bottom - cellTop) - top;
-        if (width <= 0 || height <= 0)
-        {
-            return true;
-        }
-
         // These end with the last pixel that is read or written.
-        coverage = coverage.Slice((left - box.Left) * image.Stride + top - box.Top, (image.PartCount - 1) * image.SizeOfPart + (width - 1) * image.Stride + TileSize);
-        var pixels = _pixels.Slice((int)((long)(cellTop + top) * _stride) + (cellLeft + left) * sizeof(uint), (height - 1) * _stride + width * sizeof(uint));
-        coveredRows = coveredRows.Slice(left, width);
+        int width = area.Width, height = area.Height;
+        coverage = coverage[..((image.PartCount - 1) * image.SizeOfPart + (width - 1) * image.Stride + TileSize)];
+        var pixels = _pixels.Slice((int)((long)area.Top * _stride) + area.Left * sizeof(uint), (height - 1) * _stride + width * sizeof(uint));
+        coveredRows = coveredRows[..width];
         return image.PartCount > 1
             ? TryDrawGlyph(pixels, coverage, image.Stride, new SubpixelColors(colors, image.SizeOfPart, _format), coveredRows, top, height)
             : TryDrawGlyph(pixels, coverage, image.Stride, new GlyphColors(colors), coveredRows, top, height);
@@ -540,9 +531,12 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
     }
 
-    // The pixels of cells beside each other that can be read and written. All cells have at least one. The last ones can end after the largest int.
+    /// <summary>Gets the pixels of cells beside each other that can be read and written. All cells have at least one.</summary>
+    /// <param name="column">The first cell.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="count">The number of cells. The last ones can end after the largest <see cref="int"/>.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Rect32 GetArea(int column, int row, int count = 1)
+    public Rect32 GetArea(int column, int row, int count = 1)
     {
         int left = column * TileSize, top = row * TileSize;
         return new(Math.Max(left, _area.Left), Math.Max(top, _area.Top), left + Math.Min(count * TileSize, _area.Right - left), top + Math.Min(TileSize, _area.Bottom - top));
