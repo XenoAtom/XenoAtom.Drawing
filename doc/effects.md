@@ -51,7 +51,7 @@ A large blur hardly takes longer than a small one: the renderer blurs a smaller 
 `DrawBackdrop` changes what was drawn until now in a rectangle, with or without round corners, as `backdrop-filter` of CSS does. The color of the glass is drawn after it:
 
 ```csharp
-recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) });
+recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8) });
 recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 ```
 
@@ -83,7 +83,7 @@ For a rectangle, with or without round corners, take `DrawShadow`: it gives the 
 A `ColorMatrix` gives each pixel new numbers: each one is a sum of the old red, green and blue, with a factor for each, and a constant. This draws a picture that is disabled, in weak colors:
 
 ```csharp
-using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.2f), Opacity = 0.6f }))
+using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.2), Opacity = 0.6 }))
 {
     recorder.Draw(picture);
 }

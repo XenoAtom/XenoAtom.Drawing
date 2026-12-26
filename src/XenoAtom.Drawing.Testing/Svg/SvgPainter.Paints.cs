@@ -26,7 +26,7 @@ internal sealed partial class SvgPainter
                     return null;
             }
         }
-        return paint?.MultiplyOpacity((float)GetOpacity(style, name));
+        return paint?.MultiplyOpacity(GetOpacity(style, name));
 
         // The color after a link is for a link that leads to nothing
         static bool TryParse(string text, SvgStyle style, out (string? Link, Color? Color) value)

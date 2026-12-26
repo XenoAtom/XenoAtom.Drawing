@@ -92,7 +92,7 @@ recorder.DrawImage(photo, new RectF64(0, 0, 320, 240));
 recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
 
 // Half transparent, and turned
-recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5f }, Matrix3x2F64.CreateRotation(0.1));
+recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5 }, Matrix3x2F64.CreateRotation(0.1));
 ```
 
 The image is stretched to the destination, so give both the same proportions. The edges of a destination between two pixels, or of a turned one, are smooth.

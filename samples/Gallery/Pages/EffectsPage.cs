@@ -76,7 +76,7 @@ internal sealed class EffectsPage : Page
         recorder.Fill(_heart, Colors.HotPink, heart);
 
         _icons.Draw(recorder, new PointF64(480, 404 - _icons.Height / 2));
-        using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.1f), Opacity = 0.45f }))
+        using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.1), Opacity = 0.45 }))
         {
             _icons.Draw(recorder, new PointF64(768 - _icons.Width, 404 - _icons.Height / 2));
         }

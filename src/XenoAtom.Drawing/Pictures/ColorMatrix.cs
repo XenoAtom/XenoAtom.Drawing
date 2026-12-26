@@ -28,7 +28,7 @@ namespace XenoAtom.Drawing;
 /// {
 ///     recorder.Draw(picture);
 /// }
-/// using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateBrightness(0.5f) }))
+/// using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateBrightness(0.5) }))
 /// {
 ///     recorder.Draw(list);
 /// }
@@ -65,15 +65,20 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
 
     /// <summary>Creates a matrix that makes colors stronger or weaker.</summary>
     /// <param name="amount">0 leaves only grays, 1 changes nothing, and more than 1 makes the colors stronger.</param>
-    public static ColorMatrix CreateSaturation(float amount)
+    public static ColorMatrix CreateSaturation(double amount)
     {
-        var gray = s_luminance * (1 - amount);
-        return new(new(gray + amount * Vector3.UnitX, 0), new(gray + amount * Vector3.UnitY, 0), new(gray + amount * Vector3.UnitZ, 0), Vector4.UnitW);
+        var share = (float)amount;
+        var gray = s_luminance * (1 - share);
+        return new(new(gray + share * Vector3.UnitX, 0), new(gray + share * Vector3.UnitY, 0), new(gray + share * Vector3.UnitZ, 0), Vector4.UnitW);
     }
 
     /// <summary>Creates a matrix that multiplies red, green and blue by a number.</summary>
     /// <param name="factor">0 gives black, 1 changes nothing, and more than 1 makes the colors brighter.</param>
-    public static ColorMatrix CreateBrightness(float factor) => new(factor * Vector4.UnitX, factor * Vector4.UnitY, factor * Vector4.UnitZ, Vector4.UnitW);
+    public static ColorMatrix CreateBrightness(double factor)
+    {
+        var scale = (float)factor;
+        return new(scale * Vector4.UnitX, scale * Vector4.UnitY, scale * Vector4.UnitZ, Vector4.UnitW);
+    }
 
     /// <inheritdoc />
     public bool Equals(ColorMatrix other) => Red.Equals(other.Red) && Green.Equals(other.Green) && Blue.Equals(other.Blue) && Alpha.Equals(other.Alpha);

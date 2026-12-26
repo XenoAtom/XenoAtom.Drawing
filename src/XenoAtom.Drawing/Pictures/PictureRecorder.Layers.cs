@@ -27,14 +27,14 @@ public sealed partial class PictureRecorder
     /// <example>
     /// Two shapes fade out as one. Without the layer, the circle would shine through the rectangle:
     /// <code>
-    /// using (recorder.Layer(0.5f))
+    /// using (recorder.Layer(0.5))
     /// {
     ///     recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
     ///     recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);
     /// }
     /// </code>
     /// </example>
-    public RecordingScope Layer(float opacity) => Layer(new LayerOptions { Opacity = opacity });
+    public RecordingScope Layer(double opacity) => Layer(new LayerOptions { Opacity = opacity });
 
     /// <summary>Starts a layer: what is drawn next becomes one picture, which is then drawn as a whole.</summary>
     /// <remarks>
@@ -53,7 +53,7 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the layer when it is disposed.</returns>
     public RecordingScope Layer(in LayerOptions options)
     {
-        var (mode, opacity) = GetModeToDraw(options.BlendMode, Math.Min(options.Opacity, 1));
+        var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
         if (!TryAddFilter(options, out var filter))
         {
             opacity = 0;

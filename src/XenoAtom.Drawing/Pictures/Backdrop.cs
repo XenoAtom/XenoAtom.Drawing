@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 /// <example>
 /// <code>
 /// // Frosted glass
-/// recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) });
+/// recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8) });
 /// recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 /// </code>
 /// </example>

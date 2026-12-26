@@ -22,7 +22,7 @@ internal sealed class LcdTextPage : Page
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(24, 296, 776, 472), 12), Color.Parse("#1f2937"));
 
         // What is below a layer is not known in it, so its text is gray
-        using (recorder.Layer(new LayerOptions { Opacity = 0.999f }))
+        using (recorder.Layer(new LayerOptions { Opacity = 0.999 }))
         {
             DrawTexts(recorder, 44);
         }

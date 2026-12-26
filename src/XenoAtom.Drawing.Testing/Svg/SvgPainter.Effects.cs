@@ -164,7 +164,7 @@ internal sealed partial class SvgPainter
             throw new SvgNotSupportedException("a pattern with very many tiles");
         }
         using var shape = recorder.Clip(area, rule, matrix);
-        using var layer = recorder.Layer((float)opacity);
+        using var layer = recorder.Layer(opacity);
         for (var y = top; y < bottom; y++)
         {
             for (var x = left; x < right; x++)

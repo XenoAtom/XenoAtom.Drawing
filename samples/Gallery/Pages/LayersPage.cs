@@ -22,8 +22,8 @@ internal sealed class LayersPage : Page
         recorder.Draw(_captions);
 
         // Each shape is transparent for itself, or all of them together
-        DrawCircles(recorder, 110, 0.5f);
-        using (recorder.Layer(0.5f))
+        DrawCircles(recorder, 110, 0.5);
+        using (recorder.Layer(0.5))
         {
             DrawCircles(recorder, 300, 1);
         }
@@ -52,7 +52,7 @@ internal sealed class LayersPage : Page
         }
     }
 
-    private static void DrawCircles(PictureRecorder recorder, double center, float opacity)
+    private static void DrawCircles(PictureRecorder recorder, double center, double opacity)
     {
         recorder.FillEllipse(RectF64.FromSize(center - 40, 76, 80, 80), Colors.Tomato.WithAlpha(opacity));
         recorder.FillEllipse(RectF64.FromSize(center - 62, 116, 80, 80), Colors.Gold.WithAlpha(opacity));
@@ -83,7 +83,7 @@ internal sealed class LayersPage : Page
     {
         var captions = new List<(string, double, double)>
         {
-            ("Each circle with 0.5", 110, 212), ("Layer(0.5f)", 300, 212), ("Seams between neighbors", 500, 212), ("LayerOptions.IsSeamless", 690, 212),
+            ("Each circle with 0.5", 110, 212), ("Layer(0.5)", 300, 212), ("Seams between neighbors", 500, 212), ("LayerOptions.IsSeamless", 690, 212),
         };
         for (var i = 0; i < s_modes.Length; i++)
         {

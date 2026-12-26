@@ -353,8 +353,9 @@ public sealed partial class PictureRecorder : ITextTarget
         var source = options.Source ?? new RectF64(PointF64.Zero, image.Size);
         var center = options.Center ?? source;
         var scale = options.Scale;
+        var opacity = (float)options.Opacity;
         if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(scale > 0 && double.IsFinite(scale))
-            || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, options.Opacity), transform))
+            || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
         {
             return;
         }
@@ -370,7 +371,7 @@ public sealed partial class PictureRecorder : ITextTarget
         }
         _depth = Math.Max(_depth, 1);
         _hasLiveImages |= image.IsLive;
-        _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), options.Opacity));
+        _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), opacity));
 
         // The size of a rectangle with finite edges can be infinite.
         static bool IsUsable(RectF64 rect) => !rect.IsEmpty && rect.IsFinite && rect.Size.IsFinite;

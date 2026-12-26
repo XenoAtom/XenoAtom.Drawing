@@ -12,7 +12,7 @@ A paint is a small value. A source is an object that never changes, and all thre
 `MultiplyOpacity` makes any paint more transparent. It multiplies, so two calls with 0.5 give 0.25:
 
 ```csharp
-recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5f));
+recorder.FillEllipse(circle, new Paint(gradient).MultiplyOpacity(0.5));
 ```
 
 ## Gradients

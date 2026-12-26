@@ -17,7 +17,7 @@ namespace XenoAtom.Drawing;
 /// </example>
 public readonly struct ImageOptions
 {
-    private readonly float? _opacity;
+    private readonly double? _opacity;
     private readonly double? _scale;
 
     /// <summary>
@@ -53,7 +53,7 @@ public readonly struct ImageOptions
     public ImageFilter Filter { get; init; }
 
     /// <summary>Gets what the alpha of the image is multiplied with, from 0 to 1. The default is 1, and more counts as 1.</summary>
-    public float Opacity
+    public double Opacity
     {
         get => _opacity ?? 1;
         init => _opacity = value;

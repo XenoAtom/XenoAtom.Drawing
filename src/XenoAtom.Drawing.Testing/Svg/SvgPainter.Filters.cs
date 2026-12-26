@@ -237,7 +237,7 @@ internal sealed partial class SvgPainter
         switch ((string?)step.Attribute("type"))
         {
             case "saturate":
-                return ColorMatrix.CreateSaturation(values is [var amount] ? (float)amount : 1);
+                return ColorMatrix.CreateSaturation(values is [var amount] ? amount : 1);
             case "hueRotate":
                 return CreateHueRotation(values is [var angle] ? angle : 0);
             case "luminanceToAlpha":
