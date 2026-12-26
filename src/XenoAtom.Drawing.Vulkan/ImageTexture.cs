@@ -18,6 +18,9 @@ internal sealed class ImageTexture : IDisposable
     /// <summary>The <see cref="WritableBitmap.Revision"/> or the <see cref="VideoFrame.Revision"/> of its pixels, or 0 if they are not known.</summary>
     public long Revision;
 
+    /// <summary>For a part of a large image, the pixels of the image that it has. For a small copy, these are none or all.</summary>
+    public Rect32 WrittenArea;
+
     /// <summary>For a video, how many levels have its frame.</summary>
     public int WrittenLevels;
 

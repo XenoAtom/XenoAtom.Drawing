@@ -353,6 +353,24 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    public void ALongGrayLine_KeepsOneBytePerPixelUntilItFits()
+    {
+        // At the array limit, even half a line would not fit in four bytes per pixel.
+        foreach (var size in new[] { new Size32(1, 131072), new Size32(131072, 1) })
+        {
+            var pixels = new byte[size.Width * size.Height];
+            pixels.AsSpan().Fill(255);
+            var first = ImageShrinker.Halve(pixels, size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+            Assert.AreEqual(BitmapFormat.Gray8Srgb, first.Format);
+            Assert.AreEqual(pixels.Length / 2, first.Bytes.Length);
+            Assert.IsFalse(first.Bytes.AsSpan().ContainsAnyExcept((byte)255));
+            var levels = new ImagePyramid(new(pixels, size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), isLive: false);
+            Assert.AreEqual(Rgba, levels.GetLevel(0).Format);
+            Assert.IsFalse(levels.GetLevel(0).Bytes.AsSpan().ContainsAnyExcept((byte)255));
+        }
+    }
+
+    [TestMethod]
     public void Levels_AreHalvesOfEachOther()
     {
         foreach (var (size, isLive) in new[] { (new Size32(100, 37), false), (new(100, 37), true), (new(300, 1), false), (new(1, 1), false), (new(3, 2), false), (new(3, 2), true) })
@@ -365,12 +383,13 @@ public sealed class ImageDrawingTests
             // The ones that share a texture on a GPU end earlier.
             Assert.AreEqual(isLive || size.Width > 256 ? last + 1 : Math.Max(1, last - 1), levels.LevelCount, $"{size}, {isLive}");
             levels.Prepare(levels.LevelCount - 1);
+            var expected = new ImagePixels(bitmap.Pixels.ToArray(), size, Rgba, BitmapAlpha.Straight);
             for (var level = 1; level < levels.LevelCount; level++)
             {
                 var newSize = new Size32(Math.Max(1, size.Width >> level), Math.Max(1, size.Height >> level));
                 ref readonly var pixels = ref levels.GetLevel(level);
                 Assert.AreEqual(newSize, pixels.Size);
-                var expected = ImageShrinker.Shrink(bitmap.Pixels, size, Rgba, BitmapAlpha.Straight, newSize);
+                expected = ImageShrinker.Halve(expected.Bytes, expected.Size, expected.Format, expected.Alpha);
                 for (var y = 0; y < newSize.Height; y++)
                 {
                     Assert.IsTrue(expected.GetRow(y).SequenceEqual(pixels.GetRow(y)), $"{size}, level {level}, row {y}");

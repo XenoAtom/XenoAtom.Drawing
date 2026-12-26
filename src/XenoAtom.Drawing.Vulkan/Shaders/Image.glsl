@@ -25,6 +25,10 @@ const float MaxPlaceError = 1.0 / 64;
 const uint FlagExtendedRange = 1u << 28;
 const uint FlagDisplayP3 = 2u << 28;
 
+// A part of a large image, as in GpuImage.WindowFlag: the matrix leads to the pixels of the larger of the two levels, counted from one that is near the corner of
+// the target. The place and the size are the way from there to the pixels of the same level in the texture. So the same draw gives the same bits with each part.
+const uint FlagWindow = 1u << 30;
+
 // From the linear light of Display P3 to the one of sRGB, column by column.
 const mat3 DisplayP3ToSrgb = mat3(
     1.2249401762805598, -0.0420569547096881, -0.0196375545903344,
@@ -84,9 +88,19 @@ ivec2 UnpackPair(uint pair)
     return ivec2(pair & 0xFFFFu, pair >> 16);
 }
 
+bool IsWindow(Image image)
+{
+    return HasRarePaints && (image.Flags & FlagWindow) != 0;
+}
+
 ImageLevel GetImageLevel(Image image, bool isNext)
 {
     int number = int(image.Level) + (isNext ? 1 : 0);
+    if (IsWindow(image))
+    {
+        ivec2 way = ivec2(image.Place, image.Size) >> (isNext ? 1 : 0); // The numbers are even, and can be negative
+        return ImageLevel(number, way, ivec2(0), UnpackPair(isNext ? image.NextFirst : image.First) - way, UnpackPair(isNext ? image.NextEnd : image.End) - way);
+    }
     return ImageLevel(number, UnpackPair(image.Place) >> number, max(UnpackPair(image.Size) >> number, 1),
         UnpackPair(isNext ? image.NextFirst : image.First), UnpackPair(isNext ? image.NextEnd : image.End));
 }
@@ -132,7 +146,7 @@ vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
 vec4 ReadLinear(Image image, bool isNext, vec2 place)
 {
     ImageLevel level = GetImageLevel(image, isNext);
-    place *= vec2(level.Size) / vec2(UnpackPair(image.Size));
+    place *= IsWindow(image) ? vec2(isNext ? 0.5 : 1) : vec2(level.Size) / vec2(UnpackPair(image.Size));
 
     // The texture unit rounds a place to 1/256 of a pixel, or to larger steps on some devices. In these steps, the sum and the division below are exact
     // in a shared texture, where the size is a power of two. So the unit rounds in the same way wherever the image is in its texture. The way without
@@ -140,8 +154,9 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     place = floor(place * 256 + 0.5) / 256;
 
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
-    // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote.
-    if (!HasTiles(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
+    // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote. For a part of a large image, it would get
+    // other numbers in each texture, and could round them to another step.
+    if (!HasTiles(image) && !IsWindow(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
     {
         return textureLod(SAMPLED_TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
     }
