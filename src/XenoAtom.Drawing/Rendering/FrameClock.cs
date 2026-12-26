@@ -58,6 +58,9 @@ internal struct FrameClock
     /// <summary>Gets how much of its target the current frame draws.</summary>
     public FrameExtent Extent { get; private set; }
 
+    /// <summary>Gets whether a frame before this one drew at least a quarter of its target.</summary>
+    public readonly bool HasPreviousLargeFrame => _largeBefore != 0;
+
     /// <summary>Begins a frame.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void Begin(FrameExtent extent)
