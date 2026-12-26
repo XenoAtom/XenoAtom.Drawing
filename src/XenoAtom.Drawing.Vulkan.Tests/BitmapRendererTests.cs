@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests.Colors;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -159,7 +160,7 @@ public sealed class BitmapRendererTests
         using var target = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(8);
-        var (count, largeCount, wideCount, largeWideCount, largestWide) = (0, 0, 0, 0, 0);
+        var (count, largeCount) = (0, 0);
         const int pictureCount = 96;
         for (var i = 0; i < pictureCount; i++)
         {
@@ -179,25 +180,20 @@ public sealed class BitmapRendererTests
                 // Its middle is in the target, and its shorter side is longer than the diagonal of the target.
                 recorder.DrawImage(bitmap, RectF64.FromSize(Width / 2 - 450, Height / 2 - 450, 900, 900), new() { Filter = filter }, Matrix3x2F64.CreateRotation(random.Next(0, 6), new(Width / 2, Height / 2)));
             }
-            var differences = Compare(target, renderer, recorder.Finish(), new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear, hasEdges: false);
-            if (bitmap.Format == BitmapFormat.Rgba8DisplayP3)
-            {
-                wideCount += differences.Count - differences.LargeCount;
-                largeWideCount += differences.LargeCount;
-                largestWide = Math.Max(largestWide, differences.Largest);
-            }
-            else
-            {
-                count += differences.Count - differences.LargeCount;
-                largeCount += differences.LargeCount;
-            }
+
+            // An image in Display P3 is compared in its own numbers. Red can be nearly black in sRGB beside a bright green. The error with which a device
+            // reads the green is then many steps of the red, although it is nothing in the light.
+            var numbers = bitmap.Format == BitmapFormat.Rgba8DisplayP3 ? BitmapFormat.Rgba8DisplayP3 : BitmapFormat.Rgba8Srgb;
+            var differences = Compare(target, renderer, recorder.Finish(), new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear, hasEdges: false, numbers);
+            count += differences.Count - differences.LargeCount;
+            largeCount += differences.LargeCount;
             if (differences.Count > 0)
             {
                 TestContext.WriteLine($"Image {i}, {bitmap}, {filter}, {(i % 2 == 0 ? $"pattern {paint.TileX} {paint.TileY}" : "image")}: {differences.Count} pixels differ by more than 1, "
                     + $"{differences.LargeCount} of them by more than {LargeDifference}, and {differences.Largest} at most: {differences.Message}");
             }
         }
-        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels differ by 2 to {LargeDifference}, and {largeCount} by more. In Display P3: {wideCount}, and {largeWideCount} by more, {largestWide} at most");
+        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels differ by 2 to {LargeDifference}, and {largeCount} by more");
 
         // Large differences: neighbors in these images have nothing in common. A place that is nearly between two pixels, or between two of the 256 steps
         // of a pixel, can be rounded to the other one on the GPU, because it multiplies and adds in another order. That happens to very few pixels.
@@ -205,14 +201,8 @@ public sealed class BitmapRendererTests
 
         // Small ones: a cubic curve makes an error of its pixels larger, most of all in a dark color. The GPU keeps an image with a straight alpha
         // multiplied by it and rounded to 8 bits. And a driver can convert sRGB with a formula that is not exact: the one of Lavapipe is wrong by up to a
-        // third of a step. With it, these are about 1,250 pixels, and with an exact conversion 310.
-        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 5000, count);
-
-        // The way from Display P3 to sRGB adds the errors with which a device reads three numbers (SrgbTexture). In a dark color, this makes a step. Where red is
-        // nearly black in sRGB beside a bright green, it makes up to 11 steps with Lavapipe, in 43 pixels. DisplayP3_BecomesSrgb checks the colors exactly.
-        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 1000, wideCount);
-        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 100_000, largeWideCount);
-        Assert.IsLessThanOrEqualTo(16, largestWide);
+        // third of a step. With it, these are about 1,420 pixels, and with the GPU of an Apple M4 490.
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 4000, count);
     }
 
     [TestMethod]
@@ -404,11 +394,23 @@ public sealed class BitmapRendererTests
     }
 
     /// <summary>Draws a picture that covers all of a target with both renderers.</summary>
-    /// <remarks>If there are edges, a step of the coverage does not count: in linear light, it is several steps of a dark color.</remarks>
-    internal static Differences Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb, bool hasEdges = true)
+    /// <remarks>
+    /// If there are edges, a step of the coverage does not count: in linear light, it is several steps of a dark color. The steps are those of
+    /// <paramref name="numbers"/>, which has 8 bits.
+    /// </remarks>
+    internal static Differences Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb, bool hasEdges = true,
+        BitmapFormat numbers = BitmapFormat.Rgba8Srgb)
     {
         // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
         var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+        if (numbers == BitmapFormat.Rgba8DisplayP3)
+        {
+            foreach (ref var color in colors.AsSpan())
+            {
+                var (red, green, blue) = ColorReference.ToDisplayP3(color.X, color.Y, color.Z);
+                color = new((float)red, (float)green, (float)blue, color.W);
+            }
+        }
         var expected = Round(0);
         var (lowest, highest) = hasEdges && options.BlendSpace == BlendSpace.Linear ? (Round(-MaxCoverageError), Round(MaxCoverageError)) : (expected, expected);
 
@@ -419,7 +421,11 @@ public sealed class BitmapRendererTests
         {
             var drawn = new WritableBitmap(size, format, BitmapAlpha.Opaque);
             new BitmapRenderer().Render(drawn, picture, options);
-            bitmap = drawn.ToBitmap().ConvertTo(bitmap.Format);
+            bitmap = drawn.ToBitmap();
+        }
+        if (numbers != bitmap.Format)
+        {
+            bitmap = bitmap.ConvertTo(numbers);
         }
         var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);
         var (count, largeCount, largest, place) = (0, 0, 0, 0);

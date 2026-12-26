@@ -1,0 +1,5 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define TARGET_FORMAT rgba8
+#define IS_ENCODED
+#include "Video.glsl"

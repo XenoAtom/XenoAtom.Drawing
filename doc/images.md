@@ -15,6 +15,7 @@ photo.Save("photo.png"); // the extension chooses the format
 | `ImageSlot` | [An image whose content is replaced](#images-that-are-replaced): one that is still loading, or an animation |
 | `PictureImage` | [A picture that is drawn once](#a-picture-as-an-image), and then used as pixels: a tile, or something large that turns |
 | `TextureImage` | [A texture on the GPU](vulkan.md#textures-of-the-application), such as a 3D view |
+| `VideoImage` | [A video](#video), whose frames the GPU converts |
 
 **Keep the `Bitmap` that you draw again.** A renderer copies its pixels to the GPU once, and finds them by the object. [Image files](image-files.md) has more about loading and saving: thumbnails, animations, limits, color profiles and other formats.
 
@@ -197,14 +198,29 @@ A `Picture` never changes, but the pixels of a `WritableBitmap` in it can. They 
 
 ### Video
 
-The decoder of a video gives one plane with the brightness of all pixels, and one or two smaller ones with the differences of the colors (YUV). A `VideoConverter` turns such a frame into the pixels of a bitmap:
+The decoder of a video gives one plane with the brightness of all pixels, and one or two smaller ones with the differences of the colors (YUV). With a GPU, a `VideoImage` takes them as they are. The picture that draws it is recorded once:
+
+```csharp
+var video = new VideoImage(new Size32(1920, 1080), new VideoFormat());
+recorder.DrawImage(video, new RectF64(0, 0, 640, 360));
+
+// For each frame of the video: planes with a stride of 1920 bytes, as in NV12
+video.SetPlanes(new VideoPlanes(planeY, 1920, planeUV, 1920));
+```
+
+- **Any thread can call `SetPlanes`.** It copies the planes and never waits for the GPU. A frame of a renderer shows the last ones.
+- **Planes that are already on the GPU** are not copied: give them as `VideoTextures`. For these textures, the rules are those of a [`TextureImage`](vulkan.md#textures-of-the-application).
+- **A small view of a large video does not flicker.** The renderer makes the smaller copies that this view needs, and none for a video at its own size.
+- **`HasAlpha`** is for a video with an alpha. Without it, the video hides what is below it.
+
+**A program without a GPU** uses a `VideoConverter`, which turns a frame into the pixels of a bitmap with the same colors. A renderer without a GPU draws only the `Fallback` of a `VideoImage`.
 
 ```csharp
 var converter = new VideoConverter(new Size32(1920, 1080), new VideoFormat());
 var frame = new WritableBitmap(converter.Size, converter.Format.BitmapFormat, BitmapAlpha.Opaque);
 recorder.DrawImage(frame, new RectF64(0, 0, 640, 360));
 
-// For each frame of the video: planes with a stride of 1920 bytes, as in NV12
+// For each frame of the video
 converter.Convert(new VideoPlanes(planeY, 1920, planeUV, 1920), frame);
 ```
 
@@ -220,7 +236,7 @@ The `VideoFormat` says what the numbers mean. Its default is usual video with 8 
 | `UsesUpperBits` | The samples are in the upper bits of the two bytes, as in P010 | `false` |
 | `Profile` | The primaries and the curve, such as `ColorProfile.FromCicp(9, 16)` for HDR | sRGB, as players show usual video |
 
-`BitmapFormat` tells which bitmap keeps the colors. Usual video fits into 8 bits of sRGB, and video with 8 bits in Display P3 into `Rgba8DisplayP3`. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
+`BitmapFormat` tells which bitmap keeps the colors, and a `VideoImage` chooses in the same way. Usual video fits into 8 bits of sRGB, and video with 8 bits in Display P3 into `Rgba8DisplayP3`. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
 
 **The planes can be larger than the picture.** Many decoders give 1920 × 1088 pixels for a picture of 1920 × 1080, with anything in the last rows. Tell the converter which area is visible:
 
@@ -230,7 +246,7 @@ var cropped = new VideoConverter(new Size32(1920, 1088), Rect32.FromSize(0, 0, 1
 
 **A video can have an alpha**, as WebM on the web. Give its plane as `Alpha` and `StrideAlpha` of the `VideoPlanes`, and take a bitmap with `BitmapAlpha.Straight`. An opaque bitmap ignores it.
 
-Keep the converter for the whole video, so that a frame allocates nothing. If the size or the format changes in the middle of a stream, create another converter and another bitmap.
+Keep the `VideoImage` or the converter for the whole video, so that a frame allocates nothing. If the size or the format changes in the middle of a stream, create another `VideoImage`, or another converter and bitmap. In an [`ImageSlot`](#images-that-are-replaced), the picture stays the same.
 
 ### Reading the changes
 
@@ -262,7 +278,7 @@ slot.SetContent(photo); // later, when it is there
 ```
 
 - **Its size never changes.** The picture sees only this size, for example in `Source` and in a pattern. A content with another size is stretched to it.
-- **Every image can be the content:** a `Bitmap`, a `WritableBitmap`, a `PictureImage`, a texture, or another slot. `null` draws nothing, and so does a slot that contains itself. The [`RenderResult`](rendering.md#when-something-is-missing) then has `Nesting`.
+- **Every image can be the content:** a `Bitmap`, a `WritableBitmap`, a `PictureImage`, a texture, a video, or another slot. `null` draws nothing, and so does a slot that contains itself. The [`RenderResult`](rendering.md#when-something-is-missing) then has `Nesting`.
 - **Any thread can call `SetContent`.** A renderer reads each slot once for a frame, so a frame never shows two contents.
 - **A [`RedrawHistory`](redraw.md) finds the pixels that change.** If another thread sets the content, see [Images that another thread replaces](redraw.md#images-that-another-thread-replaces).
 

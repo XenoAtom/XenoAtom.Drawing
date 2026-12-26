@@ -114,13 +114,13 @@ public sealed partial class VulkanRenderer : IDisposable
     {
     }
 
-    /// <summary>Creates a renderer for a test, with little place for edges and for tiles, or few textures in a draw call.</summary>
-    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0)
+    /// <summary>Creates a renderer for a test, with little place for edges and for tiles, few textures in a draw call, or small buffers.</summary>
+    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0, uint maxBufferSize = uint.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
         _frameSlots = _slots;
-        _maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
+        _maxBufferSize = Math.Min(device.Adapter.Limits.MaxStructuredBufferRange, maxBufferSize);
         _maxEdges = (int)(_maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
         _minAtlasCapacity = minAtlasCapacity;
         try
@@ -520,9 +520,18 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _images.EndFrame();
         _imageStore.Upload(_images);
-        if (_images.HasFailedImages)
+        for (var failedImages = 0; ; failedImages = _images.FailedImages)
         {
-            // There is no memory for some, so the frame is drawn without them.
+            if (_frame.HasVideos)
+            {
+                _imageStore.PrepareVideos(_images, _frameSlots, commands.CurrentRecording);
+            }
+            if (_images.FailedImages == failedImages)
+            {
+                break;
+            }
+
+            // There is no memory for some, so the frame is drawn without them. This can leave room for another draw of a video, which needs more levels of it.
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _frame.Layers.FramePage.Target = workingTarget;
@@ -539,6 +548,10 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             _edges.AddReader(commands.CurrentRecording);
             _atlas?.AddReader(commands.CurrentRecording);
+            if (_frame.HasVideos)
+            {
+                _imageStore.RecordVideos(_images, _frameSlots, commands);
+            }
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {

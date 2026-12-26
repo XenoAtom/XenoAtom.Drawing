@@ -149,20 +149,24 @@ internal sealed class ImageWriter : IDisposable
     /// <param name="area">The pixels that have changed. The others of the smaller levels stay.</param>
     /// <param name="place">Where the first pixel of the image is in the texture. It can be divided by 2 for each level.</param>
     /// <param name="levels">The number of levels of the image, with the largest one.</param>
-    public void AddLevels(Size32 size, Rect32 area, Point32 place, int levels)
+    /// <param name="writtenLevels">How many of them are there already.</param>
+    public void AddLevels(Size32 size, Rect32 area, Point32 place, int levels, int writtenLevels)
     {
         for (var level = 1; level < levels; level++)
         {
             var next = GetNextSize(size);
             area = GetNextArea(area, size, next);
-            GetPass(level).Add(new()
+            if (level >= writtenLevels)
             {
-                Area = GpuImage.Pack(area.Left, area.Top),
-                AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
-                Place = GpuImage.Pack(place.X >> level, place.Y >> level),
-                SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
-                SourceSize = GpuImage.Pack(size.Width, size.Height),
-            }, area.Size);
+                GetPass(level).Add(new()
+                {
+                    Area = GpuImage.Pack(area.Left, area.Top),
+                    AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
+                    Place = GpuImage.Pack(place.X >> level, place.Y >> level),
+                    SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
+                    SourceSize = GpuImage.Pack(size.Width, size.Height),
+                }, area.Size);
+            }
             size = next;
         }
     }
@@ -309,7 +313,7 @@ internal sealed class ImageWriter : IDisposable
         }
 
         /// <inheritdoc cref="ImageWriter.AddLevels" />
-        public readonly void AddLevels(Size32 size, Rect32 area, Point32 place, int levels) => _writer.AddLevels(size, area, place, levels);
+        public readonly void AddLevels(Size32 size, Rect32 area, Point32 place, int levels) => _writer.AddLevels(size, area, place, levels, writtenLevels: 1);
 
         /// <summary>Lets the GPU do the work, before all commands that are submitted later.</summary>
         public void Submit()

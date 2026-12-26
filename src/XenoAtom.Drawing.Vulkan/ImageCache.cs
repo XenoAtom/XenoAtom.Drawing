@@ -28,6 +28,8 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     private readonly TextureView? _applicationView = source?.View;
     private int _bottom;
 
+    private long _levelsFrame;
+
     public long Order { get; } = order;
 
     public Size32 Size { get; } = size;
@@ -49,6 +51,12 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// enough: each recording writes it before it reads it.
     /// </summary>
     public bool IsDrawnByFrames { get; init; }
+
+    /// <summary>Gets whether it has a video.</summary>
+    public bool IsVideo { get; init; }
+
+    /// <summary>Gets how many levels of a video this frame reads until now. Most frames need only the largest one.</summary>
+    public int NeededLevels { get; private set; }
 
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
@@ -126,6 +134,19 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
         place = new(0, top);
         return true;
     }
+
+    /// <summary>Starts to count the levels of a video, unless this frame has done it.</summary>
+    /// <param name="frame">The <see cref="ImageCache.FrameNumber"/>.</param>
+    public void BeginLevels(long frame)
+    {
+        if (_levelsFrame != frame)
+        {
+            (_levelsFrame, NeededLevels) = (frame, 1);
+        }
+    }
+
+    /// <summary>Says that this frame reads so many levels of a video.</summary>
+    public void NeedLevels(int count) => NeededLevels = Math.Max(NeededLevels, count);
 
     private static int Align(int value, int alignment) => (value + alignment - 1) & -alignment;
 
@@ -272,7 +293,13 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <summary>Gets the images of this frame whose pixels can change.</summary>
     public ReadOnlySpan<int> LiveImages => _liveImages.AsSpan();
 
-    /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
+    /// <summary>Gets the number of the frame, which all of its parts have.</summary>
+    public long FrameNumber => _firstFrame;
+
+    /// <summary>Gets how many images of this frame have no page, because there was no memory for them.</summary>
+    public int FailedImages => _failedImages.Count;
+
+    /// <summary>Gets whether there is such an image.</summary>
     public bool HasFailedImages => _failedImages.Count > 0;
 
     /// <summary>Gets whether a page has <see cref="ImagePage.IsReduced"/>. Most programs never have one.</summary>
@@ -347,6 +374,15 @@ internal sealed class ImageCache : IPictureImagePixels
                 _liveImages.Add(index);
             }
         }
+        return index;
+    }
+
+    /// <summary>Gets the place of a video, whatever frame it shows, and gives it one if it has none.</summary>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetVideo(VideoImage source)
+    {
+        var index = GetImage(source, source.IsFloat, isLive: true);
+        this[index].Page!.BeginLevels(_firstFrame);
         return index;
     }
 
@@ -556,6 +592,7 @@ internal sealed class ImageCache : IPictureImagePixels
             {
                 ReducedFrom = size == source.Size || source is PictureImage ? default : source.Size,
                 IsDrawnByFrames = isDrawnByFrames,
+                IsVideo = source is VideoImage,
             };
             _reducedPages += image.Page.IsReduced ? 1 : 0;
             _pages.Add(image.Page);

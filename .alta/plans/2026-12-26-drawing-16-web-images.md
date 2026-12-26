@@ -75,7 +75,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
 - [x] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
 - [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
-- [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU, is done: `VideoConverter`.
+- [x] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. `VideoConverter` is the same conversion for bitmaps, without a GPU.
 - [x] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 took 1.20 ms on one thread, and 0.32 ms with vImage of macOS. [Where the factor of four comes from](#times): vImage does less, and whole numbers are faster than floats.
 - [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
 - [x] Limits for the frames of an animation together, and [a check with damaged files](#damaged-files) for each decoder, on ARM64 and x64.
@@ -195,6 +195,12 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | Samples with 8 bits are converted with whole numbers of 32 bits, those with more bits with floats | The factors are rounded, which moves a color by 0.001 of a step at most, and by up to 0.02 with 12 bits. Whole numbers with 16 bits save 7 % more, but change 0.16 % of the numbers |
 | For a profile that only has another curve than sRGB, a table has the result for each number with 16 bits. The code for all profiles fills it | The pixels are the same, and no color goes through floats |
 | The picture is a part of the planes. The filter of the color differences never reads a sample that belongs to no visible pixel | Decoders give 1920 × 1088 pixels for 1920 × 1080, with anything in the last rows |
+| A `VideoImage` is a slot whose content is the frame that it shows. `SetPlanes` never waits, and a recording keeps the frame that it has read | So it follows the contract of `ImageSlot` for threads, `RedrawHistory` and pictures, with the same table. The five scenes, which have no video, take the same number of instructions as before |
+| Planes in memory are copied into one of a few buffers that come back. Planes that are textures are converted in each frame that draws them, because only the moment of the GPU counts for them | From frame to frame nothing is allocated. Nobody knows when the application writes to a texture, also not between two frames of the same recording |
+| Each renderer converts a video for itself | Two windows with the same video are rare, and sharing would need an order between their commands |
+| The smaller copies of a video are made only for the levels that a frame reads. `ImageLevels` gives them, as for each image. A later draw that needs more adds them to the same texture | A video at its own size costs one pass, and a small one does not flicker. No planes are converted twice |
+| A video in another size or format is another `VideoImage`. An `ImageSlot` shows one after the other | The textures of a video never change their size |
+| A video that is larger than a texture is not drawn, with `OmittedBy` and `Memory`, and the same goes for a plane in memory with more bytes than a shader can read. A profile with tables is refused | Decoders end at 8192 × 4320 pixels. Only with 10 bits and 4:4:4 does such a plane have more than the 128 MB that each device can read. No video has such a profile |
 | The primaries belong to `BitmapFormat`, as `Rgba8DisplayP3`, and not to a property beside it | Code that compares two formats before it copies pixels is right without knowing of them |
 | Textures and smaller copies keep the numbers of Display P3. Both renderers convert a color after the filter, in the code for rare paints | The primaries only change by a matrix in linear light, so the order does not matter, and 8 bits are enough. The five scenes take the same number of instructions with a GPU, and at most 0.03 % more without |
 | A profile that differs from Display P3 only by its rounding counts as Display P3 | The numbers of the photos of phones stay as they are |
@@ -270,3 +276,17 @@ vImage of macOS takes 0.32 ms for the first one, and we take 0.98 ms in the same
 
 - **vImage does less.** It gives each block of 2 × 2 pixels one color difference, so most of a color is the same for four pixels. We interpolate, which needs 0.31 ms alone for loading, mixing and enlarging, and then calculate each pixel.
 - **We calculate with more bits.** Whole numbers with 32 bits have replaced floats, which took 1.19 ms instead of 0.94 ms in an experiment. With 16 bits it would be 0.87 ms, but 0.16 % of the numbers would not be the nearest ones.
+
+`VideoImage` on this GPU, with a new frame of the video in each frame. The planes come from memory or are textures already. The first two numbers are the time of the processor, and the third one is the time of the GPU:
+
+| Video, at its own size | `SetPlanes` | `Render` and submit | GPU | The same with textures: processor, GPU |
+| :--- | ---: | ---: | ---: | ---: |
+| 1920 × 1080, NV12 | 0.07 | 0.11 | 0.10 | 0.03, 0.09 |
+| 1920 × 1080, P010 with PQ | 0.16 | 0.25 | 0.17 | 0.03, 0.13 |
+| 3840 × 2160, NV12 | 0.30 | 0.56 | 0.37 | 0.04, 0.32 |
+| 3840 × 2160, P010 with PQ | 0.88 | 0.73 | 0.54 | 0.07, 0.45 |
+| 7680 × 4320, P010 with PQ | 2.42 | 6.26 | 2.14 | 0.07, 1.51 |
+
+- **At 0.3 of the size,** the GPU needs less than half of these times for 4K, although it makes the smaller copies.
+- **Without a new frame,** nothing is converted: 1080p takes 0.03 ms of the processor.
+- **Allocations:** none, except for 8K with 10 bits from memory. XenoAtom.Graphics keeps 64 MB of memory for uploads, and such a frame has 100 MB. So each one gets new memory, which is about 3 ms of the 6.26 ms, and 256 bytes for objects. A decoder for 8K gives textures.

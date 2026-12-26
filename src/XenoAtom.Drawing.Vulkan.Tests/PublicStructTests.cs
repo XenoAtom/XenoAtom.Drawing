@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -34,7 +35,7 @@ public sealed class PublicStructTests
         Type[] expected =
         [
             typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
-            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat),
+            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
         ];
         var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
         CollectionAssert.AreEquivalent(expected, s_values.Select(static value => value.GetType()).Where(type => (bool)method.MakeGenericMethod(type).Invoke(null, null)!).ToArray());
@@ -228,6 +229,7 @@ public sealed class PublicStructTests
         using var shaper = new TextShaper();
         var breakOptions = new LineBreakOptions { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.KeepAll, Language = "ja", Segmenter = new NoWords() };
         var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
+        var view = (TextureView)RuntimeHelpers.GetUninitializedObject(typeof(TextureView)); // Without a device, because it is only compared
         return
         [
             // XenoAtom.Drawing.Primitives
@@ -291,6 +293,9 @@ public sealed class PublicStructTests
             layout.Lines[0],
             new TextPosition(1) { IsAfterPrevious = true },
             layout.Runs[0],
+
+            // XenoAtom.Drawing.Vulkan
+            new VideoTextures(view, view, view) { Alpha = view },
         ];
     }
 
