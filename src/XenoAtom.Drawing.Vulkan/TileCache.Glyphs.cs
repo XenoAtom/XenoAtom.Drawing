@@ -55,6 +55,12 @@ internal sealed partial class TileCache
     private UnsafeDictionary<GlyphKey, int> _glyphs = new();
     private UnsafeDictionary<GlyphKey, int> _otherGlyphs = new();
 
+    // Each source with a matrix has a number, so the keys of its glyphs are short. The numbers of images are other ones: they go with the atlas, and tiles
+    // stay when it starts again.
+    private UnsafeDictionary<GlyphStrike, TileStrike> _tileStrikes = new();
+    private UnsafeDictionary<GlyphStrike, TileStrike> _otherTileStrikes = new();
+    private ulong _lastTileStrike;
+
     // Each source with a size on the screen has a number, and the images of a run only differ in what comes after it.
     private UnsafeDictionary<GlyphStrike, uint> _strikes = new();
     private UnsafeDictionary<GlyphImageKey, int> _imageIndices = new();
@@ -140,25 +146,72 @@ internal sealed partial class TileCache
         return ref image;
     }
 
-    /// <summary>Gets the object that stands for a source in <see cref="GetTiles(GlyphSource, object, uint, in TilePlacement, bool)"/>.</summary>
-    public object GetIdentity(GlyphSource source) => _sources.GetValue(source, static _ => new());
+    // Gets the object that stands for a source in the keys.
+    private object GetIdentity(GlyphSource source) => _sources.GetValue(source, static _ => new());
+
+    /// <summary>Gets how many numbers <see cref="GetTileStrike"/> still knows.</summary>
+    public int TileStrikeCount => _tileStrikes.Count;
+
+    /// <summary>Gets the number for the tiles of the glyphs of a source with a matrix.</summary>
+    /// <param name="source">What gives their outlines.</param>
+    /// <param name="matrix">Moves these outlines to pixels. Its translation does not matter.</param>
+    /// <param name="isFitted">Whether <see cref="GlyphFit"/> changes them.</param>
+    /// <returns>The number, which is never 0. It is valid in the current frame, until <see cref="Clear"/>.</returns>
+    /// <remarks>
+    /// <para>
+    /// Ask again for each run in each frame. A run has no number of its own: another run with the same font and size gets the same one, also when the
+    /// first is gone. Another font, size or direction gets another one.
+    /// </para>
+    /// <para>
+    /// <see cref="Compact"/> forgets a number together with its last tiles, and no number comes twice. So a text that comes back finds its tiles as long as
+    /// they are there, and never those of something else. After <see cref="VulkanRenderer.Trim"/> and with another device, there is another cache.
+    /// </para>
+    /// </remarks>
+    public ulong GetTileStrike(GlyphSource source, in Matrix3x2F64 matrix, bool isFitted = false)
+    {
+        ref var strike = ref _tileStrikes.GetValueRefOrAddDefault(new(GetIdentity(source), matrix, new(SubpixelOrder.None, isFitted)), out var exists);
+        if (!exists)
+        {
+            strike.Number = ++_lastTileStrike;
+        }
+        if (strike.LastUse.Frame != _clock.Frame)
+        {
+            strike.IsReused = exists;
+            strike.LastUse = _clock.Use(strike.LastUse);
+        }
+        return strike.Number;
+    }
 
     /// <summary>Gets the tiles of the outline of a glyph.</summary>
+    /// <param name="strike">What <see cref="GetTileStrike"/> gave for the source and the matrix.</param>
     /// <param name="source">What gives the outline.</param>
-    /// <param name="identity">What <see cref="GetIdentity"/> gave for it.</param>
     /// <param name="glyph">The number of the glyph.</param>
     /// <param name="placement">Where it is.</param>
     /// <param name="isFitted">Whether <see cref="GlyphFit"/> changes the outline.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
-    public int GetTiles(GlyphSource source, object identity, uint glyph, in TilePlacement placement, bool isFitted = false)
+    public int GetTiles(ulong strike, GlyphSource source, uint glyph, in TilePlacement placement, bool isFitted = false)
     {
-        var index = Find(ref _glyphs, new(identity, glyph, placement, isFitted), placement, out var isNew);
+        var index = Find(ref _glyphs, new(strike, glyph, placement.Fraction), placement, out var isNew);
         if (isNew)
         {
             ref var tiles = ref this[index];
             tiles.Job = _batch.Add(source, glyph, placement.Matrix, tiles.Region, isFitted);
         }
         return index;
+    }
+
+    // The rule is the one of the tiles, and a strike is used whenever one of its tiles is. So it stays at least as long as they do.
+    private void KeepTileStrikes(int maxAge)
+    {
+        foreach (var (key, strike) in _tileStrikes)
+        {
+            if (IsKept(strike.LastUse, strike.IsReused, maxAge))
+            {
+                _otherTileStrikes.Add(key, strike);
+            }
+        }
+        _tileStrikes.Clear();
+        (_tileStrikes, _otherTileStrikes) = (_otherTileStrikes, _tileStrikes);
     }
 
     /// <summary>Gets whether a glyph is in <see cref="Paintings"/>. A painting that cannot be recorded is drawn as an outline.</summary>
@@ -289,17 +342,29 @@ internal sealed partial class TileCache
         Generation++;
     }
 
-    /// <summary>What makes the tiles of a glyph.</summary>
-    private readonly struct GlyphKey(object identity, uint glyph, in TilePlacement placement, bool isFitted) : IEquatable<GlyphKey>
+    private struct TileStrike
     {
-        private readonly GlyphStrike _strike = new(identity, placement.Matrix, new(SubpixelOrder.None, isFitted));
-        private readonly uint _glyph = glyph;
-        private readonly uint _fraction = placement.Fraction;
+        public ulong Number;
+        public FrameUse LastUse;
+        public bool IsReused;
+    }
 
-        public bool Equals(GlyphKey other) => _glyph == other._glyph && _fraction == other._fraction && _strike.Equals(other._strike);
+    /// <summary>What makes the tiles of a glyph.</summary>
+    private readonly struct GlyphKey(ulong strike, uint glyph, uint fraction) : IEquatable<GlyphKey>
+    {
+        private readonly ulong _strike = strike;
+        private readonly ulong _glyph = glyph | ((ulong)fraction << 32);
+
+        public bool Equals(GlyphKey other) => _strike == other._strike && _glyph == other._glyph;
 
         public override bool Equals(object? obj) => obj is GlyphKey other && Equals(other);
 
-        public override int GetHashCode() => HashCode.Combine(_strike, _glyph, _fraction);
+        public override int GetHashCode()
+        {
+            const ulong factor = 0x9E3779B97F4A7C15;
+            var hash = _strike * factor;
+            hash = (hash ^ (hash >> 32) ^ _glyph) * factor;
+            return (int)(hash >> 32);
+        }
     }
 }

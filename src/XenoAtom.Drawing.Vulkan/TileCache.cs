@@ -361,6 +361,7 @@ internal sealed partial class TileCache(TileBatch batch)
         _paths.Clear();
         _shapes.Clear();
         _glyphs.Clear();
+        _tileStrikes.Clear();
         _entries.Clear();
         _instances.Clear();
         _cells.Clear();
@@ -436,6 +437,7 @@ internal sealed partial class TileCache(TileBatch batch)
         KeepIndices(ref _paths, ref _otherPaths);
         KeepIndices(ref _shapes, ref _otherShapes);
         KeepIndices(ref _glyphs, ref _otherGlyphs);
+        KeepTileStrikes(maxAge);
         if (_hasUnusedLists)
         {
             ShrinkLists();
@@ -455,12 +457,15 @@ internal sealed partial class TileCache(TileBatch batch)
         _paths.TrimExcess();
         _shapes.TrimExcess();
         _glyphs.TrimExcess();
-        (_otherPaths, _otherShapes, _otherGlyphs) = (new(), new(), new());
+        _tileStrikes.TrimExcess();
+        (_otherPaths, _otherShapes, _otherGlyphs, _otherTileStrikes) = (new(), new(), new(), new());
         (_newIndices, _newEdges, _newAtlasTiles) = (new(), new(), new());
     }
 
     // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.
-    private bool IsKept(in CachedTiles entry, int maxAge) => _clock.Frame - 1 - entry.LastUse.Frame <= (entry.IsReused ? (uint)maxAge : 0) || _clock.IsKept(entry.LastUse);
+    private bool IsKept(in CachedTiles entry, int maxAge) => IsKept(entry.LastUse, entry.IsReused, maxAge);
+
+    private bool IsKept(FrameUse lastUse, bool isReused, int maxAge) => _clock.Frame - 1 - lastUse.Frame <= (isReused ? (uint)maxAge : 0) || _clock.IsKept(lastUse);
 
     /// <summary>Gets the tiles of a path.</summary>
     /// <param name="path">The path.</param>
