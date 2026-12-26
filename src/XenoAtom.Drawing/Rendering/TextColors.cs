@@ -85,6 +85,10 @@ internal sealed class TextColors
             _pairs[index] = new() { Ground = ground, Text = text, HasSubpixels = hasSubpixels };
         }
 
+        if (_pixels.Length == 0)
+        {
+            _pixels = new uint[TableCount * CoverageCount]; // Not later: the first table can be made after many frames
+        }
         ref var pair = ref _pairs[index];
         pair.LastUse = ++_time;
         var isNew = pair.UseCount <= UsesWithoutTable;
@@ -92,10 +96,6 @@ internal sealed class TextColors
         {
             pixels = default;
             return false;
-        }
-        if (_pixels.Length == 0)
-        {
-            _pixels = new uint[TableCount * CoverageCount];
         }
         var table = _pixels.AsSpan(index * CoverageCount, CoverageCount);
         if (isNew)

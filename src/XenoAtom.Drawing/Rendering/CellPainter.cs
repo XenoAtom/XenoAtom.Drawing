@@ -104,6 +104,7 @@ internal sealed partial class CellPainter
         _hiddenFrom.UnsafeSetCount(columnCount);
         _hiddenFrom.AsSpan().Fill(Open);
         (_openCount, _level) = (columnCount, 0);
+        _textCells.UnsafeSetCount(columnCount); // Room for all of them: some colors of a text get their tables in a later frame
         _textCells.Clear();
         _firstOfRows = -1;
         var hasLayers = frame.LayerDepth > 0 || frame.HasBackdrops;
