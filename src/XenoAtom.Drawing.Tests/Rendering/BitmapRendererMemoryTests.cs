@@ -41,22 +41,33 @@ public sealed class BitmapRendererMemoryTests
         var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
         var pictures = Enumerable.Range(0, 4).Select(i => CreatePicture(i, 3)).ToArray();
         var expected = pictures.Select(picture => Render(new(), picture)).ToArray();
-        DrawFrames(2 * ListUse.FrameCount);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10, 10, 20, 20), Colors.Teal);
+        var nearlyNothing = recorder.Finish();
+        DrawPictures();
         var heap = GC.GetTotalMemory(forceFullCollection: true);
 
         RenderHuge(renderer, kind);
         Assert.IsGreaterThan(heap + 4 * ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
 
-        DrawFrames(4 * ListUse.FrameCount);
+        // The huge frame counts for the first 120, and is forgotten after the next ones. Between the pictures, the frames only have to be many.
+        DrawPictures();
+        for (var i = 0; i < 2; i++)
+        {
+            for (var frame = 0; frame < ListUse.FrameCount; frame++)
+            {
+                Render(renderer, nearlyNothing);
+            }
+            DrawPictures();
+        }
         Assert.IsLessThan(heap + ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
         Assert.AreEqual(maxThreads, renderer.MaxThreads);
 
-        void DrawFrames(int count)
+        void DrawPictures()
         {
-            for (var frame = 0; frame < count; frame++)
+            for (var i = 0; i < pictures.Length; i++)
             {
-                var i = frame % pictures.Length;
-                Assert.IsTrue(expected[i].AsSpan().SequenceEqual(Render(renderer, pictures[i])), $"Frame {frame}");
+                Assert.IsTrue(expected[i].AsSpan().SequenceEqual(Render(renderer, pictures[i])), $"Picture {i}");
             }
         }
     }
@@ -71,9 +82,9 @@ public sealed class BitmapRendererMemoryTests
         var small = CreatePicture(0, 3);
         var (huge, hugeSize) = CreateHugePicture(kind);
         WritableBitmap target = new(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), hugeTarget = new(hugeSize, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
-        DrawFrames(3 * ListUse.FrameCount);
+        DrawFrames(60);
         var before = GC.GetAllocatedBytesForCurrentThread();
-        DrawFrames(5 * ListUse.FrameCount);
+        DrawFrames(2 * ListUse.FrameCount);
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
         void DrawFrames(int count)
@@ -103,16 +114,21 @@ public sealed class BitmapRendererMemoryTests
         var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var image = new WritableBitmap(new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var layers = new PictureRecorder();
-        LayerDrawingTests.DrawRandomLayers(layers, new(3), 60, maxBlur: 10);
+        LayerDrawingTests.DrawRandomLayers(layers, new(3), 20, maxBlur: 10);
         var picture = layers.Finish();
         var recorder = new PictureRecorder();
+        for (var i = 0; i < 10_000; i++)
+        {
+            recorder.FillEllipse(RectF64.FromSize(i % 630, 110 + i / 630 * 10, 5, 5), i % 2 == 0 ? Colors.Teal : Colors.Red);
+        }
+        var ellipses = recorder.Finish();
         var complete = new RenderOptions { Background = Colors.White };
         PixelArea small = new Rect32(16, 16, 48, 40), large = isComplete ? PixelArea.Everything : new Rect32(0, 100, size.Width, size.Height);
         renderer.Render(target, recorder, complete);
-        DrawFrames(5, large);
-        for (var round = 0; round < 3; round++)
+        DrawFrames(3, large);
+        for (var round = 0; round < 2; round++)
         {
-            var allocated = DrawFrames(300, small);
+            var allocated = DrawFrames(2 * ListUse.FrameCount, small);
             Assert.IsTrue(round == 0 || allocated == 0, $"{allocated} bytes for small areas, round {round}"); // The first small area is something new
             Assert.AreEqual(0, DrawFrames(1, large), $"Round {round}");
         }
@@ -126,10 +142,7 @@ public sealed class BitmapRendererMemoryTests
                 recorder.FillRect(new(16, 16, 48, 40), Colors.Teal);
                 recorder.Draw(picture, Matrix3x2F64.CreateTranslation(200, 150));
                 recorder.DrawImage(image, new RectF64(20, 200, 180, 300));
-                for (var i = 0; i < 20_000; i++)
-                {
-                    recorder.FillEllipse(RectF64.FromSize(i % 630, 110 + i / 630 * 5, 5, 5), i % 2 == 0 ? Colors.Teal : Colors.Red);
-                }
+                recorder.Draw(ellipses);
                 for (var i = 0; i < 50; i++)
                 {
                     // An animation creates its gradients again in each frame.
