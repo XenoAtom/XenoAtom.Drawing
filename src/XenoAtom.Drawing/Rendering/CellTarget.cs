@@ -252,20 +252,15 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool TryCopy(int column, int row, in ImagePixels image, Rect32 part, Point32 way)
     {
         var isSwapped = image.Format != _format;
-        if (!IsBitmap || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)))
-        {
-            return false;
-        }
         var area = GetArea(column, row);
-        long left = (long)area.Left + way.X, top = (long)area.Top + way.Y;
-        if (left < part.Left || top < part.Top || left + area.Width > part.Right || top + area.Height > part.Bottom)
+        if (!IsBitmap || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)) || !HasAllPixels(area, part, way))
         {
             return false;
         }
-        for (var y = 0; y < area.Height; y++)
+        for (var y = area.Top; y < area.Bottom; y++)
         {
-            var from = image.GetRow((int)top + y).Slice((int)left * _bytesPerPixel, area.Width * _bytesPerPixel);
-            var to = GetPixels(area.Left, area.Top + y, area.Width);
+            var from = image.GetRow(y + way.Y).Slice((area.Left + way.X) * _bytesPerPixel, area.Width * _bytesPerPixel);
+            var to = GetPixels(area.Left, y, area.Width);
             if (isSwapped)
             {
                 PixelKernels.SwapRedBlue(from, to);
@@ -277,8 +272,45 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
             PixelKernels.FillAlpha(to, _format);
         }
         return true;
+    }
 
-        static bool Has8BitColors(BitmapFormat format) => format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
+    /// <summary>Replaces a cell with one color and the pixels of an image with an opacity over it, if they can be looked up.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="image">The image.</param>
+    /// <param name="part">Its pixels that can be read.</param>
+    /// <param name="way">How far they are from the pixels of the target.</param>
+    /// <param name="faded">Has the table.</param>
+    /// <param name="paintTarget">What the target gets instead of colors in linear light.</param>
+    /// <param name="opacity">The opacity.</param>
+    /// <param name="color">The color, which is opaque.</param>
+    /// <returns>
+    /// <c>false</c> if the image is not opaque, one of both formats does not have three numbers with 8 bits for sRGB, or the image does not have all pixels of
+    /// the cell. Then nothing is written.
+    /// </returns>
+    public bool TryCopyFaded(int column, int row, in ImagePixels image, Rect32 part, Point32 way, FadedImage faded, GpuPaintTarget paintTarget, float opacity, Vector4 color)
+    {
+        var area = GetArea(column, row);
+        if (!IsBitmap || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
+        {
+            return false;
+        }
+        var table = faded.GetTable(this, paintTarget, opacity, color);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            var from = image.GetRow(y + way.Y).Slice((area.Left + way.X) * _bytesPerPixel, area.Width * _bytesPerPixel);
+            FadedImage.Write(table, from, GetPixels(area.Left, y, area.Width), image.Format != _format);
+        }
+        return true;
+    }
+
+    private static bool Has8BitColors(BitmapFormat format) => format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
+
+    // Whether a part of an image has all pixels of an area. Then none of them is outside of an int.
+    private static bool HasAllPixels(Rect32 area, Rect32 part, Point32 way)
+    {
+        long left = (long)area.Left + way.X, top = (long)area.Top + way.Y;
+        return left >= part.Left && top >= part.Top && left + area.Width <= part.Right && top + area.Height <= part.Bottom;
     }
 
     /// <summary>Converts opaque colors to pixels, as <see cref="Write"/> does.</summary>

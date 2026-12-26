@@ -58,15 +58,17 @@ public sealed class ImageDrawingTests
     [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
-    public void OpaqueImageOnWholePixels_HasTheSameBytesAlone(BlendSpace blendSpace)
+    public void ImageOnWholePixels_HasTheSameBytesAlone(BlendSpace blendSpace)
     {
-        // Where such an image is alone in a cell, its bytes are copied. Below a shape, all pixels are converted, also below one that changes nothing.
+        // Where an opaque image is alone in a cell, its bytes are copied, or looked up if it has an opacity. Below a shape, all pixels are converted, also
+        // below one that changes nothing.
         var formats = Enum.GetValues<BitmapFormat>();
         var random = new RandomNumbers(5);
         foreach (var format in formats)
         {
             // The fourth byte of an opaque image can be anything.
             var image = CreateImage(3, new(170, 131), format, BitmapAlpha.Opaque);
+            var imageWithAlpha = CreateImage(3, new(170, 131), format, format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque);
             var slot = new ImageSlot(image.Size);
             slot.SetContent(image, new Rect32(10, 5, 163, 125));
             for (var i = 0; i < 12; i++)
@@ -74,8 +76,8 @@ public sealed class ImageDrawingTests
                 // Some parts of the image are drawn, so its other pixels are beside them and may not be read. The last ones are not on whole pixels.
                 int left = random.NextInt(60), top = random.NextInt(50), width = 60 + random.NextInt(50), height = 40 + random.NextInt(40);
                 var (x, y) = (random.NextInt(90) - 20 + (i >= 10 ? 0.25 : 0), random.NextInt(80) - 20);
-                var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 4) };
-                ImageSource shown = i % 4 == 1 ? slot : image; // Only a part of the slot is valid
+                var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 4), Opacity = i % 2 == 0 ? 1 : 0.05f + i * 0.07f };
+                ImageSource shown = (i % 4) switch { 1 => slot, 2 => imageWithAlpha, _ => image }; // Only a part of the slot is valid
                 _recorder.Clear();
                 _recorder.DrawImage(shown, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
                 _recorder.FillRoundedRect(new(new RectF64(150, 20, 190, 60), 12), new ImagePattern(image) { Transform = Matrix3x2F64.CreateTranslation(100, i), TileX = ImageTile.Repeat });
@@ -95,11 +97,39 @@ public sealed class ImageDrawingTests
                     byte[] Render(Picture picture)
                     {
                         var pixels = new byte[stride * s_size.Height];
-                        _renderer.Render(new BitmapSpan(pixels, s_size, stride, target, alpha), picture, new() { BlendSpace = blendSpace, Background = Colors.White, Area = area });
+                        _renderer.Render(new BitmapSpan(pixels, s_size, stride, target, alpha), picture, new() { BlendSpace = blendSpace, Background = i % 3 == 0 ? Colors.White : Colors.CornflowerBlue, Area = area });
                         return pixels;
                     }
                 }
             }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void ImagesThatFadeBesideEachOther_HaveTheirOwnPixels(BlendSpace blendSpace)
+    {
+        // What was looked up for one image is wrong for the next one with another opacity, and for the same opacity over another color.
+        var image = CreateImage(3, new(48, 100), Rgba, BitmapAlpha.Opaque);
+        _recorder.Clear();
+        _recorder.FillRect(new(0, 0, 96, 128), Colors.CornflowerBlue);
+        _recorder.FillRect(new(96, 0, 200, 128), Colors.Orange);
+        foreach (var (left, opacity) in ((double, float)[])[(0, 0.3f), (48, 0.6f), (96, 0.6f)])
+        {
+            _recorder.DrawImage(image, RectF64.FromSize(left, 3, 48, 100), new() { Opacity = opacity });
+        }
+        var picture = _recorder.Finish();
+        _recorder.Draw(picture);
+        _recorder.FillRect(new(-10, -10, 400, 400), Colors.Black.WithAlpha(1e-30f));
+        byte[] actual = Render(picture), expected = Render(_recorder.Finish());
+        Assert.AreEqual(expected.Length, actual.AsSpan().CommonPrefixLength(expected));
+
+        byte[] Render(Picture picture)
+        {
+            var pixels = new byte[s_size.Width * s_size.Height * 4];
+            _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), picture, new() { BlendSpace = blendSpace, Background = Colors.White });
+            return pixels;
         }
     }
 
@@ -169,11 +199,20 @@ public sealed class ImageDrawingTests
                     var matrix = new Matrix3x2F64(i % 5 == 4 ? -scaleX : scaleX, turn, turn, i % 5 == 3 ? -scaleY : scaleY, x, y);
                     var pattern = new ImagePattern(image) { Transform = matrix, Filter = (ImageFilter)(i % 4), TileX = (ImageTile)(i % 3), TileY = (ImageTile)(i / 3 % 3) };
                     _recorder.Clear();
-                    _recorder.FillRect(rect, pattern);
+                    Fill();
                     pictures.Add(_recorder.Finish());
-                    _recorder.FillRect(rect, pattern);
+                    Fill();
                     _recorder.FillRect(new(-10, -10, 400, 400), Colors.Black.WithAlpha(1e-30f));
                     pictures.Add(_recorder.Finish());
+
+                    // A layer with one shape gives it its opacity.
+                    void Fill()
+                    {
+                        using (_recorder.Layer(new() { Opacity = i % 2 == 0 ? 1 : 0.05 + i * 0.06 }))
+                        {
+                            _recorder.FillRect(rect, pattern);
+                        }
+                    }
                 }
                 foreach (var target in Enum.GetValues<BitmapFormat>())
                 {
@@ -189,7 +228,7 @@ public sealed class ImageDrawingTests
                     {
                         var pixels = new byte[s_size.Width * s_size.Height * target.BytesPerPixel];
                         var alphaOfTarget = target.HasAlpha ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.Opaque;
-                        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * target.BytesPerPixel, target, alphaOfTarget), picture, new() { BlendSpace = blendSpace, Background = Colors.White });
+                        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * target.BytesPerPixel, target, alphaOfTarget), picture, new() { BlendSpace = blendSpace, Background = i % 3 == 0 ? Colors.White : Colors.CornflowerBlue });
                         return pixels;
                     }
                 }
