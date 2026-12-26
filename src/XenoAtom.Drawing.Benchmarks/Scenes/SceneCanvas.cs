@@ -44,6 +44,7 @@ internal abstract class SceneCanvas
     public abstract void Draw(object picture, in Matrix3x2F64 matrix);
 
     public abstract void BeginClip(RectF64 rect, double radius);
+    public abstract void BeginClip(GeometryPath path, in Matrix3x2F64 matrix);
     public abstract void EndClip();
 
     public abstract void BeginLayer(float opacity, BlendMode mode = BlendMode.SourceOver);

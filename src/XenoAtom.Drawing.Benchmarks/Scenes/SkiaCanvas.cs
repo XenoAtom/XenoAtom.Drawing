@@ -133,6 +133,13 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         Canvas.ClipRoundRect(roundRect, SKClipOperation.Intersect, true);
     }
 
+    public override void BeginClip(GeometryPath path, in Matrix3x2F64 matrix)
+    {
+        Canvas.Save();
+        SetMatrix(matrix);
+        Canvas.ClipPath(GetPath(path), SKClipOperation.Intersect, true);
+    }
+
     public override void EndClip() => Canvas.Restore();
 
     public override void BeginLayer(float opacity, BlendMode mode)

@@ -228,7 +228,7 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [ ] Filters that the SVG files of resvg need: decide whether any more are worth it. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. What is left is light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7), and displacement (2). `doc/skia.md` refuses these, but for the tiles.
 - [ ] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? Three checks: the time of the GPU from the command buffers beside the time until the end, the same scene at half the size, and many frames in a row without waiting for each one. If it is a wait, all columns compare the time of the GPU, also in the older tables here.
 - [ ] The blur against Graphite with 4 samples: at most 1.2 times its time on this Mac, with no loss of quality. First check that both do the same: the same deviation, the same area, and a comparable error against an exact normal distribution. Then find where our time goes: the time of each pass, the size and the format of the pages, whole pages that are loaded and stored where a part is enough, and how often the blur halves. What stands against the goal gets a reason with numbers.
-- [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
+- [x] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
@@ -328,6 +328,16 @@ So the vertex shader decides. The version for each pixel was measured in more sc
 | Without a depth | 0.371 → 0.435 → 0.373 | 0.623 → 0.681 → 0.643 | 0.317 → 0.320 → 0.319 | 0.743 → 0.790 → 0.754 | 0.483 → 0.495 → 0.488 | 0.202 → 0.205 → 0.202 | 0.301 → 0.303 → 0.302 |
 
 What remains, most in `List`, comes from the better formula for two edges in one pixel. Clips without a grid have it too, and `List` has a rounded one.
+
+**The scene with many clips.** `Cut pictures` has 120 small pictures, each in a clip by a path, and every third one has a second clip in it. The GPU needs one pass and 0.74 ms when nothing changes, 0.85 when all changed, and 0.85 without a depth. The whole frame in ms until the GPU is done, as the median and the range of its rounds:
+
+| | First | Same | Scroll | Changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 0.94 (0.93-0.95) | 0.81 (0.80-0.82) | 0.84 (0.83-0.85) | 0.97 (0.95-0.98) |
+| XenoAtom, no depth | 1.07 (1.06-1.09) | 0.92 (0.92-1.03) | 0.95 (0.94-0.96) | 1.07 (1.06-1.09) |
+| Skia Ganesh | 2.43 (2.37-2.58) | 2.25 (2.23-2.40) | 2.44 (2.40-2.52) | 2.44 (2.36-2.59) |
+| Skia Graphite, 4 samples | 1.10 (1.09-1.11) | 1.04 (1.03-1.07) | 1.17 (1.16-1.20) | 1.27 (1.21-1.31) |
+| Skia Graphite, exact edges | 2.47 (2.41-2.77) | 2.38 (2.28-2.76) | 2.70 (2.53-2.81) | 3.66 (3.58-3.77) |
 
 ### Layers
 
