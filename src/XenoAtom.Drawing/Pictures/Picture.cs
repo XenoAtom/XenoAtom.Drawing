@@ -62,7 +62,8 @@ public sealed class Picture
     /// <summary>
     /// Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke. Small text can go
     /// beyond it by about a pixel, because a renderer moves it to whole pixels. A layer can also hide what is below the picture and outside of this
-    /// rectangle: see <see cref="LayerOptions.BlendMode"/>.
+    /// rectangle: see <see cref="LayerOptions.BlendMode"/>. A <see cref="ColorMatrix"/> that fills what is empty reaches to the end of its clip, and
+    /// without a clip, the rectangle is huge.
     /// </summary>
     public RectF64 Bounds { get; }
 

@@ -72,6 +72,16 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     public ColorMatrix? ColorMatrix { get; init; }
 
     /// <summary>
+    /// Gets whether the alpha of each pixel is multiplied by the brightness of its color, after <see cref="ColorMatrix"/>. The default is <c>false</c>.
+    /// </summary>
+    /// <remarks>
+    /// With <see cref="BlendMode.DestinationIn"/>, the layer is then a mask that shows what is below its bright parts, as <c>mask-type: luminance</c> of
+    /// CSS and as a mask of SVG. White shows it, black hides it, and what is empty hides it too. The brightness is a sum of the numbers that the frame
+    /// mixes, with 0.2126 for red, 0.7152 for green and 0.0722 for blue.
+    /// </remarks>
+    public bool IsLuminanceMask { get; init; }
+
+    /// <summary>
     /// Gets the one color that all pixels of the finished layer get, after <see cref="ColorMatrix"/>. Only their alpha stays, and multiplies the one of
     /// the color. An alpha above 1 counts as 1. The default is <c>null</c>: they keep their colors.
     /// </summary>
@@ -81,13 +91,13 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
         => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && Blur.Equals(other.Blur)
-           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && Nullable.Equals(TintColor, other.TintColor);
+           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is LayerOptions other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, Blur, ColorMatrix, TintColor);
+    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, Blur, ColorMatrix, IsLuminanceMask, TintColor);
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

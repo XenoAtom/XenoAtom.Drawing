@@ -82,9 +82,9 @@ internal sealed partial class SvgPainter
 
         var style = reader.GetStyle(element);
         var isLuminance = style.GetWord("mask-type", "luminance", "alpha") == "luminance";
-        if (isLuminance && style.GetWord("color-interpolation", "sRGB", "auto", "linearRGB") == "linearRGB")
+        if (isLuminance)
         {
-            throw new SvgNotSupportedException("a mask by luminance in linear light"); // A color matrix takes the numbers that the frame mixes
+            CheckSpace(style.GetWord("color-interpolation", "sRGB", "auto", "linearRGB"), "a mask by luminance");
         }
         var isRelative = (string?)element.Attribute("maskUnits") != "userSpaceOnUse";
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
@@ -99,15 +99,15 @@ internal sealed partial class SvgPainter
             {
                 Draw(child, space);
             }
-        })), isLuminance ? ColorMatrix.LuminanceToAlpha : null);
+        })), isLuminance);
     }
 
     /// <summary>Draws something, and keeps it where a mask is.</summary>
-    private void DrawMasked(Action draw, Action drawMask, ColorMatrix? matrix = null)
+    private void DrawMasked(Action draw, Action drawMask, bool isLuminance = false)
     {
         using var group = recorder.Layer(1);
         draw();
-        using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = matrix });
+        using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, IsLuminanceMask = isLuminance });
         drawMask();
     }
 
@@ -146,7 +146,7 @@ internal sealed partial class SvgPainter
             content = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation((SizeF64)tile.TopLeft);
         }
         var tileRecorder = new PictureRecorder();
-        var painter = new SvgPainter(reader, tileRecorder) { _open = _open.Add(element) };
+        var painter = new SvgPainter(reader, tileRecorder, frameSpace) { _open = _open.Add(element) };
         using (style.GetWord("overflow", "hidden", "scroll", "visible", "auto") is "hidden" or "scroll" ? tileRecorder.Clip(tile) : default)
         {
             foreach (var child in reader.ReadChildren(source, reader.GetStyle(source), viewBox?.Size ?? node.Viewport))

@@ -23,7 +23,7 @@ internal sealed partial class SvgPainter
             return;
         }
 
-        var source = Record(own => new SvgPainter(reader, own) { _open = _open }.DrawContent(node, style, Matrix3x2F64.Identity));
+        var source = Record(own => new SvgPainter(reader, own, frameSpace) { _open = _open }.DrawContent(node, style, Matrix3x2F64.Identity));
         recorder.Draw(steps.Aggregate(source, (picture, step) => step(picture)), matrix);
     }
 
@@ -101,12 +101,12 @@ internal sealed partial class SvgPainter
                         "contrast" => CreateLine(amount, 0.5f - 0.5f * amount),
                         "invert" => CreateLine(1 - 2 * share, share),
                         "sepia" => new(Vector4.Lerp(Vector4.UnitX, new(0.393f, 0.769f, 0.189f, 0), share), Vector4.Lerp(Vector4.UnitY, new(0.349f, 0.686f, 0.168f, 0), share),
-                            Vector4.Lerp(Vector4.UnitZ, new(0.272f, 0.534f, 0.131f, 0), share), Vector4.UnitW),
+                            Vector4.Lerp(Vector4.UnitZ, new(0.272f, 0.534f, 0.131f, 0), share), Vector4.UnitW, Vector4.Zero),
                         var other => ColorMatrix.CreateSaturation(other == "saturate" ? amount : 1 - share),
                     },
                 });
 
-                static ColorMatrix CreateLine(float slope, float start) => new(new(slope, 0, 0, start), new(0, slope, 0, start), new(0, 0, slope, start), Vector4.UnitW);
+                static ColorMatrix CreateLine(float slope, float start) => new(slope * Vector4.UnitX, slope * Vector4.UnitY, slope * Vector4.UnitZ, Vector4.UnitW, new(start, start, start, 0));
             case "hue-rotate":
                 var unit = value.TrimStart("+-.0123456789".ToCharArray());
                 var scale = unit switch { "deg" => 1, "grad" => 0.9, "rad" => 180 / Math.PI, "turn" => 360, _ => double.NaN };
@@ -199,10 +199,7 @@ internal sealed partial class SvgPainter
                 "feOffset" => Record(target => target.Draw(inputs[0].Picture, Matrix3x2F64.CreateTranslation(GetOffset(0)))),
                 "feGaussianBlur" => Record(inputs[0].Picture, new LayerOptions { Blur = 2 * GetDeviation(step, units, 0) }),
                 "feDropShadow" => DrawShadow(inputs[0].Picture, GetOffset(2), GetDeviation(step, units, 2), color),
-                "feColorMatrix" when ReadMatrix(step) is var matrix => matrix == ColorMatrix.Identity ? inputs[0].Picture
-                    // A color matrix takes the numbers that the frame mixes
-                    : own.GetWord("color-interpolation-filters", "linearRGB", "sRGB", "auto") == "linearRGB" ? throw new SvgNotSupportedException("a color matrix in linear light")
-                    : Record(inputs[0].Picture, new LayerOptions { ColorMatrix = matrix }),
+                "feColorMatrix" => ChangeColors(inputs[0].Picture, ReadMatrix(step), own),
                 _ => throw new SvgNotSupportedException($"the filter '{name}'"),
             };
             last = (Clip(picture, area), area);
@@ -212,6 +209,25 @@ internal sealed partial class SvgPainter
             }
         }
         return isEmpty ? Record(_ => { }) : last.Picture;
+    }
+
+    private Picture ChangeColors(Picture picture, ColorMatrix matrix, SvgStyle style)
+    {
+        if (matrix == ColorMatrix.Identity)
+        {
+            return picture;
+        }
+        CheckSpace(style.GetWord("color-interpolation-filters", "linearRGB", "sRGB", "auto"), "a color matrix");
+        return Record(picture, new LayerOptions { ColorMatrix = matrix });
+    }
+
+    /// <summary>Checks that something takes the numbers that the frame mixes.</summary>
+    private void CheckSpace(string word, string name)
+    {
+        if (word == "linearRGB" != (frameSpace == BlendSpace.Linear))
+        {
+            throw new SvgNotSupportedException($"{name} in other numbers than the ones that the frame mixes");
+        }
     }
 
     private static Picture Clip(Picture picture, RectF64 area) => Record(target =>
@@ -243,11 +259,7 @@ internal sealed partial class SvgPainter
             case "luminanceToAlpha":
                 return ColorMatrix.LuminanceToAlpha;
             default:
-                Vector4 GetRow(int start) => new((float)values[start], (float)values[start + 1], (float)values[start + 2], (float)values[start + 4]);
-                return values.Length != 20 ? ColorMatrix.Identity
-                    : values[3] != 0 || values[8] != 0 || values[13] != 0 || values[19] != 0 ? throw new SvgNotSupportedException("a color matrix that reads or adds alpha")
-                    // Our last row multiplies the alpha, so its constant is the factor of the old one
-                    : new(GetRow(0), GetRow(5), GetRow(10), new((float)values[15], (float)values[16], (float)values[17], (float)values[18]));
+                return values.Length == 20 ? new(values) : ColorMatrix.Identity;
         }
     }
 
@@ -255,6 +267,6 @@ internal sealed partial class SvgPainter
     {
         var (sin, cos) = ((float, float))Math.SinCos(double.DegreesToRadians(degrees));
         Vector4 GetRow(Vector3 unit, Vector3 turn) => new(new Vector3(0.213f, 0.715f, 0.072f) * (1 - cos) + unit * cos + turn * sin, 0);
-        return new(GetRow(Vector3.UnitX, new(-0.213f, -0.715f, 0.928f)), GetRow(Vector3.UnitY, new(0.143f, 0.140f, -0.283f)), GetRow(Vector3.UnitZ, new(-0.787f, 0.715f, 0.072f)), Vector4.UnitW);
+        return new(GetRow(Vector3.UnitX, new(-0.213f, -0.715f, 0.928f)), GetRow(Vector3.UnitY, new(0.143f, 0.140f, -0.283f)), GetRow(Vector3.UnitZ, new(-0.787f, 0.715f, 0.072f)), Vector4.UnitW, Vector4.Zero);
     }
 }

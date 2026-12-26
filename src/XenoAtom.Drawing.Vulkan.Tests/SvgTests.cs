@@ -21,23 +21,21 @@ public sealed class SvgTests
         GpuTarget? target = null;
         using var renderer = kind == PainterKind.Cpu ? null : new VulkanRenderer(GpuTarget.Device);
         var bitmapRenderer = new BitmapRenderer();
-        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
         // XENOATOM_DRAWING_SVG_OUTPUT is a folder for all results and for pictures of what differs, in a folder for each renderer
         var folder = Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SVG_OUTPUT");
         folder = folder is null ? null : Directory.CreateDirectory(Path.Combine(folder, $"{kind}")).FullName;
-        var results = SvgSuite.Run((picture, size) =>
+        var results = SvgSuite.Run((picture, size, space) =>
         {
+            var options = new RenderOptions { BlendSpace = space };
             if (renderer is null)
             {
                 var pixels = new ColorRgba8[size.Width * size.Height];
                 bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), picture, options);
-
-                // As in the target of the GPU: the numbers of sRGB are multiplied
-                foreach (ref var pixel in pixels.AsSpan())
-                {
-                    pixel = new(Multiply(pixel.R, pixel.A), Multiply(pixel.G, pixel.A), Multiply(pixel.B, pixel.A), pixel.A);
-                }
-                return pixels;
+                return ToPremultiplied(pixels);
+            }
+            if (space == BlendSpace.Linear)
+            {
+                return ToPremultiplied(MemoryMarshal.Cast<byte, ColorRgba8>(renderer.RenderToBitmap(picture, size.Width, size.Height, options).Pixels).ToArray());
             }
             target ??= new(size.Width, size.Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm);
             return target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, picture, options));
@@ -56,7 +54,17 @@ public sealed class SvgTests
 
         // Without the counts, nobody would see that the reader gives up a file
         int Count(SvgOutcome outcome) => results.Count(result => result.Outcome == outcome);
-        Assert.AreEqual((983, 72, 256), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+        Assert.AreEqual((986, 79, 246), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+
+        // As in the target of the GPU: the numbers of sRGB are multiplied
+        static ColorRgba8[] ToPremultiplied(ColorRgba8[] pixels)
+        {
+            foreach (ref var pixel in pixels.AsSpan())
+            {
+                pixel = new(Multiply(pixel.R, pixel.A), Multiply(pixel.G, pixel.A), Multiply(pixel.B, pixel.A), pixel.A);
+            }
+            return pixels;
+        }
 
         static byte Multiply(byte number, byte alpha) => (byte)((number * alpha * 2 + 255) / 510);
     }

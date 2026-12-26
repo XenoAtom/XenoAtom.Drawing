@@ -73,7 +73,7 @@ recorder.Draw(picture);
 
 ## Other colors
 
-A `ColorMatrix` gives each pixel new numbers: each one is a sum of the old red, green and blue, with a factor for each, and a constant. This draws a picture that is disabled, in weak colors:
+A `ColorMatrix` gives each pixel new numbers: each one is a sum of the old red, green, blue and alpha, with a factor for each, and a constant. This draws a picture that is disabled, in weak colors:
 
 ```csharp
 using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.2), Opacity = 0.6 }))
@@ -82,8 +82,9 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 }
 ```
 
-- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, and `LuminanceToAlpha` for a [mask](layers.md#masks). Any other one is created from its four rows.
-- **The last row, `AlphaFactor`, multiplies the alpha**, and does not replace it as in CSS, SVG and Skia. So a pixel without a color stays empty.
+- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateOpacity`, and `LuminanceToAlpha`, which replaces the alpha by the brightness. A [mask by brightness](layers.md#masks) needs no matrix.
+- **Any other one is created from 20 numbers**, in the order of SVG, CSS and Skia: a row for each of red, green, blue and alpha, with its constant at the end. The constants go from 0 to 1.
+- **A constant for the alpha fills what is empty:** a pixel without a color has four zeros, and gets the constants. So put a clip around such a layer. Without one, it covers everything.
 - **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix from CSS is made for the numbers of sRGB, and one from a filter of SVG for linear light, unless the file says otherwise.
 
 ## What draws nothing

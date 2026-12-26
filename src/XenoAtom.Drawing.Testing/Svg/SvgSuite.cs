@@ -2,11 +2,12 @@ using System.IO.Compression;
 
 namespace XenoAtom.Drawing.Testing.Svg;
 
-/// <summary>Draws a picture into transparent pixels, and mixes the numbers of sRGB.</summary>
+/// <summary>Draws a picture into transparent pixels.</summary>
 /// <param name="picture">The picture.</param>
 /// <param name="size">The number of pixels.</param>
-/// <returns>The pixels, multiplied by their alpha.</returns>
-public delegate ColorRgba8[] SvgRenderer(Picture picture, Size32 size);
+/// <param name="space">Which numbers it mixes.</param>
+/// <returns>The pixels: the numbers of sRGB, which are multiplied by their alpha.</returns>
+public delegate ColorRgba8[] SvgRenderer(Picture picture, Size32 size, BlendSpace space);
 
 /// <summary>What became of a file.</summary>
 public enum SvgOutcome
@@ -39,6 +40,10 @@ public static class SvgSuite
 {
     private const int TargetLength = 2048;
 
+    // SVG mixes the numbers of sRGB, but a filter or a mask can ask for linear light, and the library changes colors in the numbers that the frame mixes. In
+    // these files nothing else is mixed, so all of the frame can be in linear light.
+    private static bool IsInLinearLight(string name) => name.StartsWith("filters/feColorMatrix/", StringComparison.Ordinal) || name == "masking/mask/color-interpolation=linearRGB";
+
     /// <summary>Draws all files, many of them into each picture, and compares them.</summary>
     /// <param name="render">The renderer.</param>
     /// <param name="output">A folder for all results and for pictures of what differs, or <c>null</c>.</param>
@@ -51,16 +56,22 @@ public static class SvgSuite
         var batch = new List<(string Name, Bitmap Expected, Point32 Place)>();
         var recorder = new PictureRecorder();
         var (x, y, rowHeight) = (0, 0, 0);
+        var space = BlendSpace.EncodedSrgb;
         foreach (var entry in archive.Entries.Where(entry => entry.Name.EndsWith(".svg")).OrderBy(entry => entry.FullName, StringComparer.Ordinal))
         {
             var name = entry.FullName[..^4];
             var expected = Bitmap.Decode(Read(archive.GetEntry(name + ".png")!)).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+            if (IsInLinearLight(name) != (space == BlendSpace.Linear))
+            {
+                Finish();
+                space = space == BlendSpace.Linear ? BlendSpace.EncodedSrgb : BlendSpace.Linear;
+            }
             Picture picture;
             try
             {
                 var reader = new SvgReader(Read(entry));
                 var own = new PictureRecorder();
-                new SvgPainter(reader, own).Draw(reader.Read(expected.Size), Matrix3x2F64.Identity);
+                new SvgPainter(reader, own, space).Draw(reader.Read(expected.Size), Matrix3x2F64.Identity);
                 picture = own.Finish();
             }
             catch (SvgNotSupportedException ex)
@@ -99,7 +110,7 @@ public static class SvgSuite
 
         void Finish()
         {
-            var pixels = render(recorder.Finish(), new(TargetLength, TargetLength));
+            var pixels = render(recorder.Finish(), new(TargetLength, TargetLength), space);
             foreach (var (name, expected, place) in batch)
             {
                 var comparison = new SvgComparison(expected, pixels.AsSpan(place.Y * TargetLength + place.X), TargetLength);

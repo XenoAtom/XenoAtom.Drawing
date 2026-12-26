@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace XenoAtom.Drawing.Tests.Rendering;
 
 using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with this name
@@ -144,6 +146,30 @@ public sealed class RedrawFilterTests
                 recorder.FillRect(new(200, 100, 300, 200), Colors.Gold);
             }
             recorder.DrawBackdrop(new RectF64(300, 100, 600, 200), new Backdrop { ColorMatrix = matrix });
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void AMatrixThatFillsWhatIsEmpty_ChangesItsWholeClip()
+    {
+        var fill = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f));
+        var recorder = new PictureRecorder();
+        Assert.IsTrue(GetArea(Record(100, fill), Record(100, fill)).IsEmpty);
+
+        // What moves in the layer changes only itself, and another matrix changes all that it fills.
+        CheckArea([new(100, 100, 120, 110), new(300, 100, 320, 110)], GetArea(Record(100, fill), Record(300, fill)));
+        CheckArea([new(50, 60, 800, 500)], GetArea(Record(100, fill), Record(100, s_gray)));
+        Assert.IsTrue(GetArea(Record(100, fill, hasClip: false), Record(100, s_gray)).IsEverything);
+
+        Picture Record(double left, ColorMatrix matrix, bool hasClip = true)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            using (hasClip ? recorder.Clip(new RectF64(50, 60, 800, 500)) : default)
+            using (recorder.Layer(new LayerOptions { ColorMatrix = matrix }))
+            {
+                recorder.FillRect(new(left, 100, left + 20, 110), Colors.Red);
+            }
             return recorder.Finish();
         }
     }

@@ -11,8 +11,8 @@ namespace XenoAtom.Drawing;
 // The filters of layers. Their taps, matrices and colors are among the stops.
 internal sealed partial class PaintTable
 {
-    // Two taps to halve a picture, those of two blurs, and four rows of a matrix with a color.
-    private const int MaxStopsPerFilter = 2 + 2 * BlurFormula.MaxTaps + 5;
+    // Two taps to halve a picture, those of two blurs, and five rows of a matrix with a color.
+    private const int MaxStopsPerFilter = 2 + 2 * BlurFormula.MaxTaps + 6;
 
     // A product with the numbers of a layer stays finite in the shader.
     private const float MaxFactor = 1e20f;
@@ -30,9 +30,10 @@ internal sealed partial class PaintTable
     /// <summary>Adds the last step of a filter, which has the colors of the target.</summary>
     /// <param name="filter">The filter without its stops.</param>
     /// <param name="matrix">What changes the colors, or null.</param>
+    /// <param name="isLuminanceMask">Whether the alpha is multiplied by the brightness after that.</param>
     /// <param name="color">What the target gets where the layer is opaque, or null for the colors of the layer.</param>
     /// <returns>Its index.</returns>
-    public int AddLastStep(GpuFilter filter, ColorMatrix? matrix, Vector4? color)
+    public int AddLastStep(GpuFilter filter, ColorMatrix? matrix, bool isLuminanceMask, Vector4? color)
     {
         filter.FirstStop = (uint)Stops.Count;
         if (matrix is { } rows)
@@ -41,8 +42,10 @@ internal sealed partial class PaintTable
             AddRow(rows.Red);
             AddRow(rows.Green);
             AddRow(rows.Blue);
-            AddRow(rows.AlphaFactor);
+            AddRow(rows.Alpha);
+            AddRow(rows.Constants);
         }
+        filter.Count |= (uint)(isLuminanceMask ? GpuFilterColors.LuminanceMask : GpuFilterColors.None);
         if (color is { } value)
         {
             filter.Count |= (uint)GpuFilterColors.OneColor;

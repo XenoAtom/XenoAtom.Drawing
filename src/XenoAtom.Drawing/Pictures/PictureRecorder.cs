@@ -40,6 +40,9 @@ public sealed partial class PictureRecorder : ITextTarget
 {
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
+    // What covers everything without a clip has these bounds. They are finite, so that a renderer can turn them, and no window shows their end.
+    private static readonly RectF64 s_farthest = new(-1e15, -1e15, 1e15, 1e15);
+
     private UnsafeList<PictureCommand> _commands = new();
     private UnsafeList<double> _numbers = new();
     private UnsafeList<Matrix3x2F64> _transforms = new();
@@ -507,6 +510,17 @@ public sealed partial class PictureRecorder : ITextTarget
         }
         _bounds = RectF64.Union(_bounds, bounds);
         return true;
+    }
+
+    // Draws something transparent in an area, for a matrix that also gives a color to pixels that have none. So the bounds of the picture, the comparison of
+    // two frames and the renderers need no rule for it: the matrix only changes what is drawn.
+    private void AddTransparent(RectF64 area)
+    {
+        area = RectF64.Intersect(area, s_farthest);
+        if (TryAddBounds(area))
+        {
+            Add(PictureCommandKind.Rect, AddNumbers(area), 0, default(Color), Matrix3x2F64.Identity);
+        }
     }
 
     // The same for something with glyphs, which can also be seen a little outside of its bounds.

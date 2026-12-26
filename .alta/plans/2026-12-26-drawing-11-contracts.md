@@ -1,6 +1,6 @@
 ---
 title: "Drawing 11: what must be right before the first packages"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: The few changes of the API and of pixels that a web engine needs and that would break callers after 0.1.0 - a complete color matrix, a result of Render, glyphs with a rotation and their text, options of a font, shadows and gradient stops as in CSS.
 ---
@@ -35,7 +35,11 @@ Nobody uses the packages yet, so a change costs nothing today. This plan has onl
 
 ## Steps
 
-- [ ] `ColorMatrix` with 20 numbers, in both renderers, with `CreateOpacity`. The files of resvg that need the alpha column agree, such as `feColorMatrix/without-a-type`.
+- [x] `ColorMatrix` with 20 numbers, in both renderers, with `CreateOpacity`. The files of resvg that need the alpha column agree, such as `feColorMatrix/without-a-type`.
+  - The names: `ColorMatrix.LuminanceToAlpha` replaces the alpha, and `LayerOptions.IsLuminanceMask` multiplies it. The layer can have both, first the matrix.
+  - A matrix that fills what is empty adds one transparent rectangle to its layer. So the bounds, the comparison of redraws and both renderers need no rule for it.
+  - The color of a pixel with an alpha below 1/255 counts in proportion for the new alpha. Otherwise the invisible end of a blur would become opaque.
+  - The files of `feColorMatrix` ask for linear light, so the test draws them in a frame that mixes linear light. Six of them differ from resvg, which rounds to 8 bits between its steps: an exact calculation gives our pictures.
 - [ ] `RenderResult` of `VulkanRenderer.Render`, `BitmapRenderer.Render` and what calls them. A test for each limit in the docs: what is reported, and that a frame below it reports nothing.
 - [ ] The spread of an outer shadow. The cases of the formula are in `box-shadow-radius-generated.html` of [web-platform-tests](https://github.com/web-platform-tests/wpt).
 - [ ] Offsets of stops outside of 0 to 1, for all gradients and ways to repeat, with the code that color fonts use. The start of a radial gradient has no negative radius, so its color there is computed.

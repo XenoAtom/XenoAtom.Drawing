@@ -6,21 +6,30 @@ using System.Numerics;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Changes the colors of a layer: each new number is a sum of the old red, green and blue, with a factor for each, and a constant.</summary>
+/// <summary>
+/// Changes the colors of a layer: each new number is a sum of the old red, green, blue and alpha, with a factor for each, and a constant. It is the
+/// matrix of <c>feColorMatrix</c> in SVG and of the color filters of Skia.
+/// </summary>
 /// <remarks>
 /// <para>
-/// The numbers are the ones that the frame mixes, and are not multiplied by their alpha: linear light, or the numbers of sRGB if the renderer is told
-/// to mix these. If the target has no numbers outside of 0 to 1, the result is limited to them.
+/// The numbers go from 0 to 1. They are the ones that the frame mixes, and are not multiplied by their alpha: linear light, or the numbers of sRGB if
+/// the renderer is told to mix these. The new alpha is limited to 0 to 1, and the new colors only if the target has no numbers outside of them.
 /// </para>
 /// <para>
-/// The sum of <see cref="AlphaFactor"/> does not replace the alpha of a pixel, but multiplies it. So a pixel without a color stays empty, whatever the
-/// matrix does. The default value has only zeros, and makes everything transparent.
+/// A pixel without a color has four zeros, so it gets the constants. If the one of the alpha is above 0, the matrix fills what is empty: such a layer
+/// goes to the end of the clip around it, and without a clip, it covers everything. So put a clip around it.
 /// </para>
+/// <para>
+/// If the new alpha comes from the color, a pixel with an alpha below 1/255 counts only in proportion to it. So what nobody could see before, such as the
+/// end of a blur, does not become opaque.
+/// </para>
+/// <para>The default value has only zeros, and makes everything transparent.</para>
 /// </remarks>
-/// <param name="red">The factors of red, green and blue and the constant that give the new red.</param>
+/// <param name="red">The factors of red, green, blue and alpha that give the new red.</param>
 /// <param name="green">The same for green.</param>
 /// <param name="blue">The same for blue.</param>
-/// <param name="alphaFactor">The same for what the alpha is multiplied by.</param>
+/// <param name="alpha">The same for the alpha.</param>
+/// <param name="constants">What is added to the new red, green, blue and alpha.</param>
 /// <example>
 /// A picture without its colors, and a list that is half as bright:
 /// <code>
@@ -34,34 +43,57 @@ namespace XenoAtom.Drawing;
 /// }
 /// </code>
 /// </example>
-public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vector4 alphaFactor) : IEquatable<ColorMatrix>
+public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vector4 alpha, Vector4 constants) : IEquatable<ColorMatrix>
 {
+    /// <summary>How many numbers it has.</summary>
+    internal const int Length = 20;
+
     // The light that the eye sees of red, green and blue.
-    private static readonly Vector3 s_luminance = new(0.2126f, 0.7152f, 0.0722f);
+    private static readonly Vector4 s_luminance = new(0.2126f, 0.7152f, 0.0722f, 0);
+
+    /// <summary>Creates a matrix from 20 numbers in the order that SVG, CSS and Skia have.</summary>
+    /// <param name="values">
+    /// Four rows, for the new red, green, blue and alpha. Each one has the factors of red, green, blue and alpha, and then its constant.
+    /// </param>
+    /// <exception cref="ArgumentException">There are not 20 numbers.</exception>
+    public ColorMatrix(ReadOnlySpan<double> values)
+        : this(GetRow(values, 0), GetRow(values, 5), GetRow(values, 10), GetRow(values, 15), new((float)values[4], (float)values[9], (float)values[14], (float)values[19]))
+    {
+    }
 
     /// <summary>Gets the matrix that changes nothing.</summary>
-    public static ColorMatrix Identity => new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW);
+    public static ColorMatrix Identity => new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, Vector4.Zero);
 
     /// <summary>
-    /// Gets the matrix that multiplies the alpha of each pixel by its brightness, and makes it black. With it, a layer with
-    /// <see cref="BlendMode.DestinationIn"/> is a mask that shows what is below its bright parts.
+    /// Gets the matrix that replaces the alpha of each pixel by the brightness of its color, and makes it black, as <c>luminanceToAlpha</c> of SVG.
     /// </summary>
-    public static ColorMatrix LuminanceToAlpha => new(Vector4.Zero, Vector4.Zero, Vector4.Zero, new(s_luminance, 0));
+    /// <remarks>
+    /// The old alpha is lost: the edge of a white shape is as opaque as its inside. For a mask, which multiplies the alpha by the brightness, use
+    /// <see cref="LayerOptions.IsLuminanceMask"/>.
+    /// </remarks>
+    public static ColorMatrix LuminanceToAlpha => new(Vector4.Zero, Vector4.Zero, Vector4.Zero, s_luminance, Vector4.Zero);
 
-    /// <summary>Gets the factors of red, green and blue and the constant that give the new red.</summary>
+    /// <summary>Gets the factors of red, green, blue and alpha that give the new red.</summary>
     public Vector4 Red { get; } = red;
 
-    /// <summary>Gets the factors of red, green and blue and the constant that give the new green.</summary>
+    /// <summary>Gets the factors of red, green, blue and alpha that give the new green.</summary>
     public Vector4 Green { get; } = green;
 
-    /// <summary>Gets the factors of red, green and blue and the constant that give the new blue.</summary>
+    /// <summary>Gets the factors of red, green, blue and alpha that give the new blue.</summary>
     public Vector4 Blue { get; } = blue;
 
-    /// <summary>Gets the factors of red, green and blue and the constant that give what the alpha is multiplied by. Less than 0 counts as 0.</summary>
-    public Vector4 AlphaFactor { get; } = alphaFactor;
+    /// <summary>Gets the factors of red, green, blue and alpha that give the new alpha.</summary>
+    public Vector4 Alpha { get; } = alpha;
+
+    /// <summary>Gets what is added to the new red, green, blue and alpha.</summary>
+    public Vector4 Constants { get; } = constants;
 
     /// <summary>Gets whether no number is infinite or <c>NaN</c>.</summary>
-    internal bool IsFinite => Vector4.AllWhereAllBitsSet(Vector4.IsFinite(Red) & Vector4.IsFinite(Green) & Vector4.IsFinite(Blue) & Vector4.IsFinite(AlphaFactor));
+    internal bool IsFinite => Vector4.AllWhereAllBitsSet(
+        Vector4.IsFinite(Red) & Vector4.IsFinite(Green) & Vector4.IsFinite(Blue) & Vector4.IsFinite(Alpha) & Vector4.IsFinite(Constants));
+
+    /// <summary>Gets whether a pixel without a color gets one.</summary>
+    internal bool FillsEmpty => Constants.W >= Paint.MinAlpha;
 
     /// <summary>Creates a matrix that makes colors stronger or weaker.</summary>
     /// <param name="amount">0 leaves only grays, 1 changes nothing, and more than 1 makes the colors stronger.</param>
@@ -69,7 +101,7 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     {
         var share = (float)amount;
         var gray = s_luminance * (1 - share);
-        return new(new(gray + share * Vector3.UnitX, 0), new(gray + share * Vector3.UnitY, 0), new(gray + share * Vector3.UnitZ, 0), Vector4.UnitW);
+        return new(gray + share * Vector4.UnitX, gray + share * Vector4.UnitY, gray + share * Vector4.UnitZ, Vector4.UnitW, Vector4.Zero);
     }
 
     /// <summary>Creates a matrix that multiplies red, green and blue by a number.</summary>
@@ -77,21 +109,42 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     public static ColorMatrix CreateBrightness(double factor)
     {
         var scale = (float)factor;
-        return new(scale * Vector4.UnitX, scale * Vector4.UnitY, scale * Vector4.UnitZ, Vector4.UnitW);
+        return new(scale * Vector4.UnitX, scale * Vector4.UnitY, scale * Vector4.UnitZ, Vector4.UnitW, Vector4.Zero);
     }
 
+    /// <summary>Creates a matrix that multiplies the alpha by a number, and keeps the colors.</summary>
+    /// <param name="factor">0 gives nothing, and 1 changes nothing. With more than 1, soft edges get harder.</param>
+    /// <remarks>For a layer that only fades, <see cref="LayerOptions.Opacity"/> is faster.</remarks>
+    public static ColorMatrix CreateOpacity(double factor) => new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, (float)factor * Vector4.UnitW, Vector4.Zero);
+
     /// <inheritdoc />
-    public bool Equals(ColorMatrix other) => Red.Equals(other.Red) && Green.Equals(other.Green) && Blue.Equals(other.Blue) && AlphaFactor.Equals(other.AlphaFactor);
+    public bool Equals(ColorMatrix other)
+        => Red.Equals(other.Red) && Green.Equals(other.Green) && Blue.Equals(other.Blue) && Alpha.Equals(other.Alpha) && Constants.Equals(other.Constants);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ColorMatrix other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Red, Green, Blue, AlphaFactor);
+    public override int GetHashCode() => HashCode.Combine(Red, Green, Blue, Alpha, Constants);
 
     /// <summary>Compares two matrices.</summary>
     public static bool operator ==(ColorMatrix left, ColorMatrix right) => left.Equals(right);
 
     /// <summary>Compares two matrices.</summary>
     public static bool operator !=(ColorMatrix left, ColorMatrix right) => !left.Equals(right);
+
+    /// <summary>Writes the numbers in the order of the constructor that takes 20 of them.</summary>
+    internal void CopyTo(Span<double> values)
+    {
+        ReadOnlySpan<Vector4> rows = [Red, Green, Blue, Alpha];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var row = values.Slice(5 * i, 5);
+            (row[0], row[1], row[2], row[3], row[4]) = (rows[i].X, rows[i].Y, rows[i].Z, rows[i].W, Constants[i]);
+        }
+    }
+
+    private static Vector4 GetRow(ReadOnlySpan<double> values, int start) => values.Length == Length
+        ? new((float)values[start], (float)values[start + 1], (float)values[start + 2], (float)values[start + 3])
+        : throw new ArgumentException($"A color matrix has {Length} numbers, but there are {values.Length}.", nameof(values));
 }

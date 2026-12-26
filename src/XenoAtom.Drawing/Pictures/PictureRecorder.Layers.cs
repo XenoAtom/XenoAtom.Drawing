@@ -64,9 +64,15 @@ public sealed partial class PictureRecorder
             opacity = 0;
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
+        var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
+        var area = fillsEmpty ? GetClipBounds() : default; // Of the clips around the layer
         _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, Data = data });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
+        if (fillsEmpty)
+        {
+            AddTransparent(area);
+        }
         return new(this, _recording, _layer, 0);
     }
 
@@ -90,16 +96,21 @@ public sealed partial class PictureRecorder
             return false;
         }
         var color = options.TintColor is { A: > 1 } tint ? tint.WithAlpha(1) : options.TintColor;
-        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), color);
+        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), color) { IsLuminanceMask = options.IsLuminanceMask };
         return true;
     }
 
     // Returns the index of its first number and 1, or 0 if it changes nothing.
-    private int AddColorMatrix(ColorMatrix? matrix) => matrix is { } value && value != ColorMatrix.Identity
-        ? AddNumbers([
-            value.Red.X, value.Red.Y, value.Red.Z, value.Red.W, value.Green.X, value.Green.Y, value.Green.Z, value.Green.W,
-            value.Blue.X, value.Blue.Y, value.Blue.Z, value.Blue.W, value.AlphaFactor.X, value.AlphaFactor.Y, value.AlphaFactor.Z, value.AlphaFactor.W]) + 1
-        : 0;
+    private int AddColorMatrix(ColorMatrix? matrix)
+    {
+        if (matrix is not { } value || value == ColorMatrix.Identity)
+        {
+            return 0;
+        }
+        Span<double> numbers = stackalloc double[ColorMatrix.Length];
+        value.CopyTo(numbers);
+        return AddNumbers(numbers) + 1;
+    }
 
     // With Destination, only what is below the layer stays. A mode that does not exist counts as SourceOver.
     private static (BlendMode Mode, float Opacity) GetModeToDraw(BlendMode mode, float opacity) => mode switch

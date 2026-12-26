@@ -329,7 +329,7 @@ public sealed class LayerDrawingTests
 
         Color CreateColor() => Color.FromLinear(NextFloat(), NextFloat(), NextFloat(), (float)random.Next(0, 1.2));
 
-        ColorMatrix CreateMatrix() => new(CreateRow(), CreateRow(), CreateRow(), CreateRow());
+        ColorMatrix CreateMatrix() => new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow());
 
         Vector4 CreateRow() => new(NextFloat(), NextFloat(), NextFloat(), NextFloat());
 
@@ -338,6 +338,7 @@ public sealed class LayerDrawingTests
             BlendMode = (BlendMode)random.NextInt(s_modes.Length + 1),
             Opacity = NextFloat(),
             ColorMatrix = random.NextInt(3) == 0 ? CreateMatrix() : null,
+            IsLuminanceMask = random.NextInt(3) == 0,
             TintColor = random.NextInt(3) == 0 ? CreateColor() : null,
             IsSeamless = random.NextInt(3) == 0,
             Blur = NextBlur(),

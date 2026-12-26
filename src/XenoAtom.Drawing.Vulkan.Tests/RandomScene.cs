@@ -1,3 +1,4 @@
+using System.Numerics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Drawing.Text;
@@ -237,7 +238,12 @@ internal sealed class RandomScene
 
     private double NextBlur() => _random.Next(3) == 0 ? 0 : Math.Exp(Next(0, 4));
 
-    private ColorMatrix? NextColorMatrix() => _random.Next(2) == 0 ? ColorMatrix.CreateSaturation((float)Next(0, 2)) : null;
+    private ColorMatrix? NextColorMatrix() => _random.Next(8) switch
+    {
+        < 3 => ColorMatrix.CreateSaturation(Next(0, 2)),
+        3 => new(new(0, 1, 0, 0.2f), Vector4.UnitY, Vector4.UnitZ, new(0.3f, 0, 0, 0.8f), new(0.1f, 0, 0, (float)Next(-0.2, 0.3))), // It reads the alpha, and can fill what is empty
+        _ => null,
+    };
 
     private Action<PictureRecorder> CreateShape()
     {

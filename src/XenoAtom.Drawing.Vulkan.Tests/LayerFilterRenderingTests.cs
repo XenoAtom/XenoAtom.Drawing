@@ -222,6 +222,7 @@ public sealed class LayerFilterRenderingTests
         using var painter = new TestPainter(kind, Width, Height);
         using var target = new GpuTarget(Width, Height, format: format);
         var random = new RandomNumbers(4);
+        var countOfEmpty = 0;
         var (isEncoded, isClipped, has8Bits) = (space == BlendSpace.EncodedSrgb, format != PixelFormat.R32_G32_B32_A32_Float, format == PixelFormat.R8_G8_B8_A8_UNorm);
         for (var i = 0; i < 40; i++)
         {
@@ -233,8 +234,10 @@ public sealed class LayerFilterRenderingTests
                 2 => ColorMatrix.CreateBrightness(3),
                 3 => ColorMatrix.Identity,
                 4 => default,
-                _ => new(CreateRow(), CreateRow(), CreateRow(), CreateRow()),
+                5 => new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), Vector4.Abs(CreateRow())), // It fills what is empty
+                _ => new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow() with { W = 0 }),
             };
+            var isMask = i % 5 == 4;
             Color? color = i % 3 == 0 ? Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0.2, 1)) : null;
             var opacity = i % 4 == 0 ? 0.5f : 1;
             var before = DrawPixels(recorder =>
@@ -244,24 +247,41 @@ public sealed class LayerFilterRenderingTests
             });
             var actual = DrawPixels(recorder =>
             {
-                using var layer = recorder.Layer(new LayerOptions { ColorMatrix = matrix, TintColor = color, Opacity = opacity });
+                using var layer = recorder.Layer(new LayerOptions { ColorMatrix = matrix, IsLuminanceMask = isMask, TintColor = color, Opacity = opacity });
                 recorder.Draw(content);
             });
             var values = color is { } value ? (Vector4D)(isEncoded ? ToEncoded(value) : value.ToPremultiplied()) : default;
             for (var j = 0; j < actual.Length; j++)
             {
-                if (before[j].W is < 0.02f and > 0)
+                if (before[j].W is < 0.02f and > 0 || (has8Bits && before[j].W == 0 && IsBesideColor(before, j)))
                 {
-                    continue; // The numbers of a pixel with 8 bits are not exact enough
+                    continue; // The numbers of a pixel with 8 bits are not exact enough, and a very small alpha is 0 there
                 }
-                var expected = before[j].W == 0 ? default : Apply(matrix, before[j]);
+                countOfEmpty += before[j].W == 0 ? 1 : 0;
+                var expected = Apply(matrix, before[j], isMask);
                 expected = (color is null ? expected : values * expected.W) * opacity;
                 var error = has8Bits ? 3 * Step / Math.Max(before[j].W, 0.1f) * 3 : 0.0015 * (1 + Vector4D.GetError(default, expected)) / Math.Max(before[j].W, 0.05f);
                 CheckPixel((Vector4)expected, actual[j], error, $"Picture {i}, {before[j]}, pixel {j % Width}, {j / Width}");
             }
         }
+        Assert.IsGreaterThan(10_000, countOfEmpty);
 
-        Vector4 CreateRow() => new((float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-0.3, 0.3));
+        static bool IsBesideColor(Vector4[] pixels, int index)
+        {
+            for (var y = Math.Max(index / Width - 1, 0); y <= Math.Min(index / Width + 1, Height - 1); y++)
+            {
+                for (var x = Math.Max(index % Width - 1, 0); x <= Math.Min(index % Width + 1, Width - 1); x++)
+                {
+                    if (pixels[y * Width + x].W > 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        Vector4 CreateRow() => new((float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-0.5, 0.8));
 
         Vector4[] DrawPixels(Action<PictureRecorder> draw)
         {
@@ -278,13 +298,15 @@ public sealed class LayerFilterRenderingTests
             void Render(CommandBuffer commands) => painter.Renderer!.Render(commands, target.Framebuffer, recorder, options);
         }
 
-        Vector4D Apply(ColorMatrix matrix, Vector4D pixel)
+        Vector4D Apply(ColorMatrix matrix, Vector4D pixel, bool isMask)
         {
-            var light = new Vector4D(pixel.X / pixel.W, pixel.Y / pixel.W, pixel.Z / pixel.W, 1);
-            var alpha = Math.Min(pixel.W * Math.Max(Dot(matrix.AlphaFactor), 0), 1);
-            return new(Limit(Dot(matrix.Red)) * alpha, Limit(Dot(matrix.Green)) * alpha, Limit(Dot(matrix.Blue)) * alpha, alpha);
+            // No pixel here has an alpha between 0 and one step of 8 bits, where the color counts in proportion
+            var light = pixel.W == 0 ? default : new Vector4D(pixel.X / pixel.W, pixel.Y / pixel.W, pixel.Z / pixel.W, pixel.W);
+            Vector4D color = new(Limit(Dot(matrix.Red, matrix.Constants.X)), Limit(Dot(matrix.Green, matrix.Constants.Y)), Limit(Dot(matrix.Blue, matrix.Constants.Z)), 1);
+            var alpha = Math.Clamp(Dot(matrix.Alpha, matrix.Constants.W), 0, 1);
+            return color * (isMask ? alpha * Math.Clamp(color.X * 0.2126 + color.Y * 0.7152 + color.Z * 0.0722, 0, 1) : alpha);
 
-            double Dot(Vector4 row) => light.X * row.X + light.Y * row.Y + light.Z * row.Z + row.W;
+            double Dot(Vector4 row, float constant) => light.X * row.X + light.Y * row.Y + light.Z * row.Z + light.W * row.W + constant;
         }
 
         double Limit(double light) => isClipped ? Math.Clamp(light, 0, 1) : light;
@@ -293,6 +315,34 @@ public sealed class LayerFilterRenderingTests
         {
             var (red, green, blue) = color.ToSrgbF32();
             return new Vector4(red, green, blue, 1) * color.A;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void APixelThatIsNearlyTransparent_GetsALittleOfAnAlphaMadeOfItsColor(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        ReadOnlySpan<double> steps = [0.01, 0.25, 0.5, 1, 2, 100];
+        foreach (var constant in (ReadOnlySpan<float>)[0, 0.25f])
+        {
+            var matrix = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, new(0.5f, 0, 0, 0), new(0, 0, 0, constant));
+            foreach (var step in steps)
+            {
+                var pixels = painter.Draw(recorder =>
+                {
+                    using var clip = recorder.Clip(new RectF64(0, 0, 100, Height));
+                    using var layer = recorder.Layer(new LayerOptions { ColorMatrix = matrix });
+                    recorder.FillRect(new(0, 0, 50, Height), Colors.White.WithAlpha(step / 255));
+                });
+
+                // Below one step of 8 bits, there is no jump from a pixel that nobody sees to one that everybody sees
+                var share = (float)Math.Min(step, 1);
+                var (alpha, light) = (0.5f * share + constant, constant > 0 ? share : 1);
+                CheckPixel(new Vector4(light, light, light, 1) * alpha, pixels[20 * Width + 20], 0.002, $"{step} steps, {constant}");
+                CheckPixel(new(0, 0, 0, constant), pixels[20 * Width + 70], 0.001, $"Beside {step} steps, {constant}");
+            }
         }
     }
 
@@ -308,16 +358,121 @@ public sealed class LayerFilterRenderingTests
         {
             using var group = recorder.Layer(new LayerOptions { IsSeamless = true });
             recorder.FillRect(new(0, 0, Width, Height), below);
-            using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.LuminanceToAlpha });
-            recorder.FillRect(new(0, 0, 40, Height), Colors.White);
+            using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, IsLuminanceMask = true });
+            recorder.FillRect(new(0, 0, 40, Height / 2), Colors.White);
+            recorder.FillRect(new(0, Height / 2, 40, Height), Colors.White.WithAlpha(0.25));
             recorder.FillRect(new(40, 0, 80, Height), Color.FromLinear(0, 1, 0));
             recorder.FillRect(new(80, 0, 120, Height), Colors.Black);
         });
         var numbers = below.ToPremultiplied();
-        CheckPixel(numbers, pixels[60 * Width + 20], 0.001, "White");
+        CheckPixel(numbers, pixels[20 * Width + 20], 0.001, "White");
+        CheckPixel(numbers * 0.25f, pixels[100 * Width + 20], 0.001, "White with an alpha");
         CheckPixel(numbers * 0.7152f, pixels[60 * Width + 60], 0.001, "Green");
         CheckPixel(default, pixels[60 * Width + 100], 0.001, "Black");
         CheckPixel(default, pixels[60 * Width + 140], 0.001, "Nothing");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AMatrixThatGivesAnAlphaToNothing_FillsItsClip(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        Vector4 filled = new(0.25f, 0, 0.5f, 0.5f), below = new(1, 1, 1, 1); // The first one is multiplied by its alpha
+        var matrix = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, 0.5f * Vector4.UnitW, new(0.5f, 0, 1, 0.5f));
+        RectF64 clip = new(20, 10, 100, 90);
+        Rect32 inside = new(20, 10, 100, 90), everything = new(0, 0, Width, Height);
+
+        Check("In a clip", inside, filled, recorder => DrawIn(recorder, clip, default));
+        Check("Without a clip", everything, filled, recorder => DrawIn(recorder, null, default));
+        Check("With an opacity", inside, filled * 0.5f, recorder => DrawIn(recorder, clip, new() { Opacity = 0.5 }));
+        Check("With a color", inside, new Vector4(0, 0.25f, 0, 0.25f), recorder => DrawIn(recorder, clip, new() { TintColor = Color.FromLinear(0, 1, 0, 0.5) }));
+        Check("Seamless", inside, filled, recorder => DrawIn(recorder, clip, new() { IsSeamless = true }));
+        Check("In a layer", inside, filled * 0.5f, recorder =>
+        {
+            using var layer = recorder.Layer(0.5);
+            DrawIn(recorder, clip, default);
+        });
+        Check("In a layer with a blur, far from its end", new(50, 40, 70, 60), filled, recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Blur = 10 });
+            DrawIn(recorder, clip, default);
+        }, isOnlyInside: true);
+        Check("In a picture that is turned", everything, filled, recorder =>
+        {
+            var picture = new PictureRecorder();
+            DrawIn(picture, null, default);
+            recorder.Draw(picture.Finish(), Matrix3x2F64.CreateScale(0.01, 3) * Matrix3x2F64.CreateRotation(0.7) * Matrix3x2F64.CreateTranslation(500, -70));
+        });
+        Check("Over something", inside, below * 0.5f + filled, recorder =>
+        {
+            recorder.FillRect(clip, Colors.White);
+            DrawIn(recorder, clip, default);
+        });
+        Check("A backdrop over nothing", inside, filled, recorder => recorder.DrawBackdrop(clip, new Backdrop { ColorMatrix = matrix }));
+        Check("A backdrop with a blur over nothing", inside, filled, recorder => recorder.DrawBackdrop(clip, new Backdrop { ColorMatrix = matrix, Blur = 8 }));
+
+        // A shape in the layer: its alpha counts for a half, so the rest is filled, and its color gets the constants.
+        var pixels = painter.Draw(recorder =>
+        {
+            using var outer = recorder.Clip(clip);
+            using var layer = recorder.Layer(new LayerOptions { ColorMatrix = matrix });
+            recorder.FillRect(new(40, 30, 60, 50), Color.FromLinear(0.25, 0.5, 0));
+        });
+        CheckPixel(new Vector4(0.75f, 0.5f, 1, 1), pixels[40 * Width + 50], 0.001, "The shape");
+        CheckPixel(filled, pixels[70 * Width + 50], 0.001, "Beside the shape");
+        CheckPixel(default, pixels[100 * Width + 50], 0, "Outside of the clip");
+
+        void DrawIn(PictureRecorder recorder, RectF64? area, LayerOptions options)
+        {
+            using var outer = area is { } rect ? recorder.Clip(rect) : default;
+            using var layer = recorder.Layer(options with { ColorMatrix = matrix });
+        }
+
+        void Check(string name, Rect32 area, Vector4 expected, Action<PictureRecorder> draw, bool isOnlyInside = false)
+        {
+            var pixels = painter.Draw(draw);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var isInside = area.Contains(new Point32(i % Width, i / Width));
+                if (isInside || !isOnlyInside)
+                {
+                    CheckPixel(isInside ? expected : default, pixels[i], 0.001, $"{name}, pixel {i % Width}, {i / Width}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AMaskByLuminance_KeepsTheEdgeOfItsShapes(PainterKind kind)
+    {
+        // A mask by luminance multiplies, so the edge of a white circle is the one of a mask by alpha. LuminanceToAlpha has lost it: white is opaque, however little of it there is.
+        using var painter = new TestPainter(kind, Width, Height);
+        var expected = Draw(new() { BlendMode = BlendMode.DestinationIn });
+        Compare(expected, Draw(new() { BlendMode = BlendMode.DestinationIn, IsLuminanceMask = true }), 0.001, "A mask by luminance");
+        Compare(expected, Draw(new() { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.Identity, IsLuminanceMask = true, TintColor = Colors.Red }), 0.001, "With a color");
+        var replaced = Draw(new() { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.LuminanceToAlpha });
+        var count = 0;
+        for (var i = 0; i < expected.Length; i++)
+        {
+            if (expected[i].W is > 0.05f and < 0.95f)
+            {
+                count++;
+                CheckPixel(Colors.Teal.ToPremultiplied(), replaced[i], 0.01, "LuminanceToAlpha");
+            }
+        }
+        Assert.IsGreaterThan(100, count);
+
+        Vector4[] Draw(LayerOptions options) => painter.Draw(recorder =>
+        {
+            using var group = recorder.Layer(1);
+            recorder.FillRect(new(0, 0, Width, Height), Colors.Teal);
+            using var mask = recorder.Layer(options);
+            recorder.FillEllipse(new(20.3, 10.2, 130.6, 110.9), Colors.White);
+        });
     }
 
     [TestMethod]
@@ -529,7 +684,7 @@ public sealed class LayerFilterRenderingTests
         for (var i = 0; i < 300; i++)
         {
             var recorder = new PictureRecorder();
-            using (recorder.Layer(new LayerOptions { Blur = random.NextAny(), ColorMatrix = i % 2 == 0 ? new(CreateRow(), CreateRow(), CreateRow(), CreateRow()) : null, TintColor = i % 3 == 0 ? Color.FromLinear(CreateNumber(), CreateNumber(), CreateNumber(), CreateNumber()) : null, Opacity = CreateNumber(), BlendMode = (BlendMode)random.NextInt(30) }))
+            using (recorder.Layer(new LayerOptions { Blur = random.NextAny(), ColorMatrix = i % 2 == 0 ? new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow()) : null, IsLuminanceMask = i % 5 == 0, TintColor = i % 3 == 0 ? Color.FromLinear(CreateNumber(), CreateNumber(), CreateNumber(), CreateNumber()) : null, Opacity = CreateNumber(), BlendMode = (BlendMode)random.NextInt(30) }))
             {
                 recorder.FillRect(new(random.NextFinite(), random.NextFinite(), 50, 60), Color.FromLinear(CreateNumber(), CreateNumber(), CreateNumber()));
                 recorder.FillEllipse(new(20, 10, random.NextFinite(), 90), Colors.Red.WithAlpha(0.5f));

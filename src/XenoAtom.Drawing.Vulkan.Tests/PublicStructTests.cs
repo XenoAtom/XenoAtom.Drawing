@@ -210,7 +210,7 @@ public sealed class PublicStructTests
         var (color, rect, matrix) = (Colors.Teal, new RectF64(1, 2, 3, 5), new Matrix3x2F64(1, 2, 3, 4, 5, 6));
         var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 12);
         var layout = TextLayout.Create("ab", new TextStyle(font));
-        var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16));
+        var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
         return
         [
             // XenoAtom.Drawing.Primitives
@@ -238,7 +238,7 @@ public sealed class PublicStructTests
             colors,
             new GradientStop(0.5, color),
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
-            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, TintColor = color },
+            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),

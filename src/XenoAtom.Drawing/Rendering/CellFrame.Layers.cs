@@ -72,7 +72,7 @@ internal sealed partial class CellFrame
     }
 
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
-        => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null);
+        => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null) { IsLuminanceMask = filter.IsLuminanceMask };
 
     // Adds what is in a layer, and how the finished layer is drawn.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
