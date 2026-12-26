@@ -332,7 +332,7 @@ public sealed class ReuseTests
         DrawFrames(2 * ListUse.FrameCount);
         var (heap, edgeCapacity) = (GC.GetTotalMemory(forceFullCollection: true), renderer.EdgeCapacity);
 
-        var huge = CreateHugePicture(100_000, 2000);
+        var huge = CreateHugePicture(100_000, 20_000);
         target.Draw(commands => renderer.Render(commands, target.Framebuffer, huge, default));
         huge = null;
         var (hugeHeap, hugeEdges, hugeMemory) = (GC.GetTotalMemory(forceFullCollection: true), renderer.EdgeCapacity, GetGpuMemory());
@@ -354,6 +354,29 @@ public sealed class ReuseTests
         }
 
         static long GetGpuMemory() => (long)GpuTarget.Device.GetMemoryStatistics().UsedBytes;
+    }
+
+    [TestMethod]
+    public void MuchLargerPagesFromBefore_Go()
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
+        foreach (var (factor, isTooLarge) in ((int, bool)[])[(4, false), (8, true)])
+        {
+            edges.Replace(factor * MinCapacity, []);
+            atlas.Replace(factor * MinAtlasCapacity);
+            var (largeBuffer, largeTexture) = (edges.Buffer, atlas.Texture);
+            edges.Replace(MinCapacity, []);
+            atlas.Replace(MinAtlasCapacity);
+            for (var frame = 1; frame <= 2 * ListUse.FrameCount; frame++)
+            {
+                edges.BeginFrame();
+                atlas.BeginFrame();
+                Assert.AreEqual(isTooLarge && frame >= ListUse.FrameCount, largeBuffer.IsDisposed, $"{factor} times, frame {frame}");
+                Assert.AreEqual(isTooLarge && frame >= ListUse.FrameCount, largeTexture.IsDisposed, $"{factor} times, frame {frame}");
+            }
+            Assert.IsFalse(edges.Buffer.IsDisposed || atlas.Texture.IsDisposed);
+        }
     }
 
     [TestMethod]
