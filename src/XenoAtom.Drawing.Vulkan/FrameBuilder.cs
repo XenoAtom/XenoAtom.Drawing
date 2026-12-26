@@ -83,6 +83,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         PixelArea area = default, Vector4? background = null)
     {
         KeepLastFrame();
+        _frame++;
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
@@ -141,7 +142,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             return;
         }
 
-        var hasFailedImages = _images.HasFailedImages;
+        var checksImages = content.HasLiveImages || _images.HasFailedImages;
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
@@ -170,9 +171,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 AddLimit(RenderLimitKinds.Shapes);
                 break;
             }
-            if (hasFailedImages && command.HasSource && HasFailed(content, command))
+            if (checksImages && command.HasSource && TryAddSlot(content, command, matrix, clip))
             {
-                AddLimit(RenderLimitKinds.Memory);
                 continue;
             }
 

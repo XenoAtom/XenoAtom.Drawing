@@ -259,14 +259,14 @@ public sealed class PublicStructTests
             colors,
             new GradientStop(0.5, color),
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
-            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color },
+            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, IsCutOnce = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
             new RenderOptions
             {
                 Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
-                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true,
+                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(),
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },

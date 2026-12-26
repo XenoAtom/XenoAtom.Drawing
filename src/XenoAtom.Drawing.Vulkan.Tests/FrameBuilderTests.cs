@@ -494,6 +494,31 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    public void ManyRunsThatComeBack_AreAllKept()
+    {
+        // With so many, about half of them share the place in which the frame builder remembers that a run was drawn once.
+        const int count = 3000;
+        var cache = new TileCache(new());
+        cache.ResetAtlas(1 << 14);
+        var builder = new FrameBuilder(cache);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < count; i++)
+        {
+            recorder.DrawGlyphs(new GlyphRun(s_font, 12, [0, 0, 0], [new(20, 40), new(5000, 40), new(6000, 40)]), Colors.Red);
+        }
+        for (var frame = 0; frame < 20; frame++)
+        {
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            if (frame == 0)
+            {
+                Assert.AreEqual(count, builder.Instances.Count);
+            }
+        }
+        Assert.AreEqual(3 * count, builder.Instances.Count); // A run that is kept has all its glyphs, also those outside of the view
+    }
+
+    [TestMethod]
     public void RunsThatComeBack_HaveTheImagesOfTheirGlyphs()
     {
         var random = new RandomNumbers(7);
@@ -853,35 +878,17 @@ public sealed class FrameBuilderTests
             picture = recorder.Finish();
         }
 
-        var all = CountDraws(16 << 20);
+        var all = CountDraws(NewThread.LargeStack);
         var some = CountDraws(200 << 10);
         Assert.IsGreaterThan(0, some);
         Assert.IsLessThanOrEqualTo(all, some);
 
-        int CountDraws(int stackSize)
+        int CountDraws(int stackSize) => NewThread.Run(stackSize, () =>
         {
-            var count = 0;
-            Exception? exception = null;
-            var thread = new Thread(Run, stackSize);
-            thread.Start();
-            thread.Join();
-            Assert.IsNull(exception, $"{exception}");
-            return count;
-
-            void Run()
-            {
-                try
-                {
-                    var builder = new FrameBuilder(new TileCache(new()));
-                    builder.Build(picture.Content, Matrix3x2F64.Identity, s_view, hasDepth: true);
-                    count = builder.Draws.Count;
-                }
-                catch (Exception ex)
-                {
-                    exception = ex;
-                }
-            }
-        }
+            var builder = new FrameBuilder(new TileCache(new()));
+            builder.Build(picture.Content, Matrix3x2F64.Identity, s_view, hasDepth: true);
+            return builder.Draws.Count;
+        });
 
         static Picture Record(PictureRecorder recorder)
         {

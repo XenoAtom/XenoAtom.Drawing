@@ -23,10 +23,12 @@ public sealed class PartOfAFilterTests
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Gradients", true)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Images", true)]
     [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Images", false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "SlantedRects", true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "SlantedRects", false)]
     public void APartOfAFrame_HasTheSamePixels(PixelFormat format, string kind, bool hasSmallParts)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, format: format);
-        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(kind.Length);
         var (count, parts, worst, text) = (0, 0, 0.0, "");
 
@@ -37,9 +39,7 @@ public sealed class PartOfAFilterTests
             AddObjects(recorder, random, kind, 0);
             var picture = recorder.Finish();
 
-            // From the second frame on, all paths come from the atlas, if it has a place for them. A GPU can give the last bit of a float
-            // another value there than from the edges, as Lavapipe does. So the frames to compare must not have some paths from the one and some from the other.
-            Draw(picture, null);
+            // Here, the paths come from their edges, and in the parts from the atlas.
             var expected = Draw(picture, null);
             var pages = GetPagesWithFilter(renderer);
             for (var j = 0; j < 4; j++)
@@ -52,9 +52,7 @@ public sealed class PartOfAFilterTests
                 }
                 var drawn = BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, needed, new(0, 0, Width, Height));
                 parts += drawn[0] == new Rect32(0, 0, Width, Height) ? 0 : 1;
-                Draw(picture, needed);
                 var actual = Draw(picture, needed);
-                Assert.IsFalse(renderer.IsAtlasFull);
                 for (var k = 0; k < actual.Length; k++)
                 {
                     if (actual[k] != expected[k] && needed.Contains(new Point32(k % Width, k / Width)))
@@ -154,10 +152,11 @@ public sealed class PartOfAFilterTests
             {
                 case 1:
                     var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : random.NextInt(4) == 0 ? s_fill : null };
-                    recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop);
+                    recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop, CreateMatrix(random, kind));
                     break;
                 case 2:
-                    using (recorder.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 }))
+                    var options = new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 };
+                    using (recorder.Layer(options, CreateMatrix(random, kind)))
                     {
                         AddObjects(recorder, random, kind, depth + 1);
                     }
@@ -180,7 +179,7 @@ public sealed class PartOfAFilterTests
             var color = Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0.3, 1));
             switch (kind)
             {
-                case "WholePixels" or "Rects":
+                case "WholePixels" or "Rects" or "SlantedRects":
                     recorder.FillRoundedRect(new(rect, random.NextInt(2) * 9), color);
                     break;
                 case "Paths":
@@ -203,6 +202,9 @@ public sealed class PartOfAFilterTests
             number = (byte)(random.NextInt(2) * 255);
         }
     });
+
+    private static Matrix3x2F64 CreateMatrix(RandomNumbers random, string kind)
+        => kind == "SlantedRects" ? new(random.Next(0.6, 1.2), random.Next(-0.6, 0.6), random.Next(-0.6, 0.6), random.Next(0.6, 1.2), random.Next(-20, 20), random.Next(-20, 20)) : Matrix3x2F64.Identity;
 
     private static RectF64 CreateRect(RandomNumbers random, string kind)
     {

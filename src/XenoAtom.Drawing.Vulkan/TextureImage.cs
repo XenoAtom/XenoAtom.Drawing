@@ -10,7 +10,9 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <remarks>
 /// <para>
 /// <b>Pixels.</b> They are the ones that the texture has when the GPU executes the commands of <see cref="VulkanRenderer"/>. So the application
-/// can write to the texture for each frame, with commands that come before these, and draw the same <see cref="Picture"/> again.
+/// can write to the texture for each frame, with commands that come before these, and draw the same <see cref="Picture"/> again. If it changes
+/// less often, set <see cref="HasExplicitChanges"/>, and call <see cref="Invalidate()"/> after each change. A <see cref="RedrawHistory"/> then
+/// does not draw it again in between.
 /// </para>
 /// <para>
 /// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light. If a texture without sRGB has encoded numbers, create it with
@@ -40,6 +42,12 @@ public sealed class TextureImage : ImageSource
 {
     private readonly TextureView? _view;
     private readonly PixelFormat _format;
+    private readonly Lock _lock = new();
+
+    // The changes since somebody has asked for them the last time, the only ones that are known.
+    private long _revision = 1;
+    private Rect32 _changes;
+    private bool _isSeen;
 
     /// <summary>Creates an image with all levels of a texture.</summary>
     /// <param name="texture">
@@ -112,6 +120,63 @@ public sealed class TextureImage : ImageSource
     /// stretched to <see cref="Size"/>. The default is null: then such a renderer throws an exception.
     /// </summary>
     public Bitmap? Fallback { get; init; }
+
+    /// <summary>
+    /// Gets whether the pixels only change with <see cref="Invalidate()"/>. By default, it is <c>false</c>, and a <see cref="RedrawHistory"/> draws the image
+    /// again in each frame. With <c>true</c>, it does so only after a call.
+    /// </summary>
+    public bool HasExplicitChanges { get; init; }
+
+    /// <summary>Says that all pixels have changed, or will have with the commands of the next frame. See <see cref="Invalidate(Rect32)"/>.</summary>
+    public void Invalidate() => Invalidate(new Rect32(Point32.Zero, Size));
+
+    /// <summary>Says that some pixels have changed, or will have with the commands of the next frame.</summary>
+    /// <remarks>
+    /// Any thread can call this. The change counts from the next <see cref="RedrawHistory.Update(Picture, in RenderOptions)"/> on. Without
+    /// <see cref="HasExplicitChanges"/>, it has no effect, because all pixels count as changed in each frame.
+    /// </remarks>
+    /// <param name="area">The pixels, where 0, 0 is the first one of the image. If it is empty, nothing has changed.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The area is not completely in the image.</exception>
+    public void Invalidate(Rect32 area)
+    {
+        if (area.IsEmpty)
+        {
+            return;
+        }
+        if (!new Rect32(Point32.Zero, Size).Contains(area))
+        {
+            throw new ArgumentOutOfRangeException(nameof(area), area, $"The area has to be in the image of {Size.Width} × {Size.Height} pixels.");
+        }
+        lock (_lock)
+        {
+            _changes = _isSeen ? area : Rect32.Union(_changes, area);
+            _revision += _isSeen ? 1 : 0;
+            _isSeen = false;
+        }
+    }
+
+    /// <inheritdoc />
+    internal override Rect32 GetChangesSince(ref long revision)
+    {
+        var all = new Rect32(Point32.Zero, Size);
+        if (IsDisposed)
+        {
+            // From now on, everybody sees the fallback, which never changes.
+            var isKnown = revision == long.MaxValue;
+            revision = long.MaxValue;
+            return isKnown ? Rect32.Empty : all;
+        }
+        if (!HasExplicitChanges)
+        {
+            return all;
+        }
+        lock (_lock)
+        {
+            var changes = revision == _revision ? Rect32.Empty : revision > 0 && revision == _revision - 1 ? _changes : all;
+            (revision, _isSeen) = (_revision, true);
+            return changes;
+        }
+    }
 
     /// <inheritdoc />
     internal override Bitmap? FallbackBitmap => Fallback;

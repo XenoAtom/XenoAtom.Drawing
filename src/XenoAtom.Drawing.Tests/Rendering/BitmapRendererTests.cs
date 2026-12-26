@@ -903,7 +903,7 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    public void NextFrames_AllocateNothing()
+    public void NextFrames_AllocateNothing() => NewThread.Run(() =>
     {
         _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         DrawRandomShapes(new(5), 500, hasClips: true);
@@ -919,7 +919,7 @@ public sealed class BitmapRendererTests
             _renderer.Render(target, picture, options);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
-    }
+    });
 
     [TestMethod]
     [DataRow(BlendSpace.Linear)]

@@ -58,11 +58,22 @@ The command shows its progress, and at the end the place of the file, such as `a
 
 ## How to read the file
 
-- **Other programs:** the lines at the top say how many cores and how much of each GPU all other programs used, and which ones. More than 2 cores or 5 % of the GPU in a part give a warning, because its numbers cannot be trusted. On Linux, the file does not know what they used of the GPU.
+- **Other programs:** the lines at the top say how many cores and how much of each GPU all other programs used, and which ones. More than 2 cores or 5 % of the GPU in a part give a warning, because its numbers cannot be trusted. On Linux, the file does not know what they used of the GPU. The process `System` of Windows has numbers of its own and gives no warning: it works for the scene that is measured, such as on the textures of many layers.
 - **The clock of the GPU** says whether the numbers can be trusted. A GPU lowers its clock when it has little to do. So it works for 5 ms right before each measured frame, or for 20 ms if 5 are not enough. If four times as much work still changes the result by more than 3 %, there is a warning, and only the numbers of heavy frames can be compared.
+- **Between two renderers,** the clock can fall too, because Skia often keeps the processor busy while the GPU waits. So before the turn of each renderer, the GPU repeats a fixed piece of work until it is as fast as before. If it is not after 3 seconds, a sentence under *What did not run* says so.
+- **Very slow frames:** if a renderer needs more than a second for a frame, each of its numbers is the time of one frame. There is a sentence about this too.
 - **What our large shader costs:** one shader draws all shapes, and it is compared with one that only writes a color to the same kind of target.
 - **The time of a pixel** compares paints and images. The first layer also pays for what a GPU does once in a frame, and the further ones show the shader.
-- **The scenes** have four kinds of frames. *Nothing* changed: the same picture again. *The place*: the scene scrolls. *All*: everything is recorded anew. *First frame*: the renderer sees the picture for the first time.
+- **The scenes** have these kinds of frames:
+  - *Nothing* changed: the same picture again.
+  - *The place*: the scene scrolls by 7 pixels in each frame.
+  - *The place, by parts of a pixel*: it scrolls by about 7.3 pixels, so every edge and every glyph has another place in its pixels.
+  - *What moves*: the next frame of a scene that moves by itself.
+  - *All*: the same picture with another scale.
+  - *First frame*: the renderer sees the picture for the first time.
+- **95 %:** when a scene scrolls, 95 % of the frames take at most this time. One slow frame of many is seen, and a median does not show it.
+- **The pages of the web,** from `Web article` to `Web game`, are drawn as an engine for web pages does it. Each part that changes together is a picture, and each frame records a small tree of clips, layers and matrices around these pictures. Skia has all images on its GPU before the first frame, and ours brings them there in this frame.
+- **What a rare thing costs the others:** `Mixed shapes` has 10,000 common shapes, images and gradients that move. The scenes from `Mixed, repeated ground` to `Mixed, often a rare thing` are the same with something that pages rarely have: an image that repeats below everything, a clip by a path around a fifth of the shapes, or a small rare thing after every ten shapes. The closer their times are to the ones of `Mixed shapes`, the better.
 - **The scenes: the GPU** begins when the whole frame is submitted, so no time of the processor is in it. In a program that only shows a light scene, the clock of the GPU can be lower, and a frame takes longer than here. `Nothing` is an empty frame: every number contains about this much. *XenoAtom, no depth* has no depth target, so nothing hidden is left out.
 - **XenoAtom, sRGB numbers** mixes the numbers of sRGB, in a target without a conversion, as Skia does. Our other columns mix linear light, and the GPU converts each pixel for it, which can take twice as long. So compare this column with Skia to see what our shader costs, and with *XenoAtom* to see what linear light costs.
 - **The scenes: the processor** is the time until a frame is submitted. The slower one of the two processors decides how many frames a program can show.

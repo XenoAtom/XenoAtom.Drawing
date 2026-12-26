@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
@@ -132,6 +133,41 @@ internal static class Vector128Helper
         return Vector128.Narrow(Vector128.WidenLower(value) * factor >> 16, Vector128.WidenUpper(value) * factor >> 16);
     }
 
+    /// <summary>Computes <c>value * factor / 256</c>, rounded down, for numbers up to 255.</summary>
+    /// <param name="value">The numbers.</param>
+    /// <param name="factor">What they are multiplied by. Give a constant.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> MultiplyByte(Vector128<ushort> value, ushort factor)
+    {
+        if (AdvSimd.IsSupported)
+        {
+            // The instruction doubles the product, and has no unsigned form. So the upper bit of the factor, 128 times the number, is added.
+            var shifted = (value << 7).AsInt16();
+            var product = AdvSimd.MultiplyDoublingSaturateHigh(shifted, Vector128.Create((short)(factor & 0x7FFF)));
+            return (factor > 0x7FFF ? product + shifted : product).AsUInt16();
+        }
+        return MultiplyHigh(value << 8, Vector128.Create(factor));
+    }
+
+    /// <summary>Computes <c>a * factorA + b * factorB</c> of the lower 8 numbers, with 16 bits.</summary>
+    /// <param name="a">The first numbers.</param>
+    /// <param name="b">The second numbers.</param>
+    /// <param name="factorA">What the first numbers are multiplied by. Give a constant.</param>
+    /// <param name="factorB">What the second numbers are multiplied by. Give a constant. The sum of both is 128 at most.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> MultiplyAddLower(Vector128<byte> a, Vector128<byte> b, byte factorA, byte factorB)
+    {
+        if (AdvSimd.IsSupported)
+        {
+            return AdvSimd.MultiplyWideningLowerAndAdd(AdvSimd.MultiplyWideningLower(a.GetLower(), Vector64.Create(factorA)), b.GetLower(), Vector64.Create(factorB));
+        }
+        if (Ssse3.IsSupported)
+        {
+            return Ssse3.MultiplyAddAdjacent(Sse2.UnpackLow(a, b), Vector128.Create((ushort)(factorA | factorB << 8)).AsSByte()).AsUInt16();
+        }
+        return Vector128.WidenLower(a) * factorA + Vector128.WidenLower(b) * factorB;
+    }
+
     /// <summary>
     /// Puts the numbers of two vectors into one, as <see cref="Vector128.Narrow(Vector128{ushort}, Vector128{ushort})"/> does, if all of them fit.
     /// That method drops the upper bits of larger numbers, which x64 has no single instruction for.
@@ -156,6 +192,36 @@ internal static class Vector128Helper
         => AdvSimd.IsSupported ? AdvSimd.ExtractNarrowingSaturateUnsignedUpper(AdvSimd.ExtractNarrowingSaturateUnsignedLower(lower), upper)
             : Sse2.IsSupported ? Sse2.PackUnsignedSaturate(lower, upper)
             : Vector128.NarrowWithSaturation(Vector128.Max(lower, Vector128<short>.Zero).AsUInt16(), Vector128.Max(upper, Vector128<short>.Zero).AsUInt16());
+
+    /// <summary>Divides by a power of 2, and puts the numbers of two vectors into one. Those below 0 become 0, and those above 255 become 255.</summary>
+    /// <param name="lower">The first numbers.</param>
+    /// <param name="upper">The numbers after them.</param>
+    /// <param name="shift">How many bits the numbers are shifted to the right, 1 to 8.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> NarrowToBytes(Vector128<short> lower, Vector128<short> upper, [ConstantExpected(Min = 1, Max = 8)] byte shift)
+        => AdvSimd.IsSupported
+            ? AdvSimd.ShiftRightArithmeticNarrowingSaturateUnsignedUpper(AdvSimd.ShiftRightArithmeticNarrowingSaturateUnsignedLower(lower, shift), upper, shift)
+            : NarrowToBytes(lower >> shift, upper >> shift);
+
+    /// <inheritdoc cref="NarrowToBytes(Vector128{short}, Vector128{short}, byte)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> NarrowToBytes(Vector128<ushort> lower, Vector128<ushort> upper, [ConstantExpected(Min = 1, Max = 8)] byte shift)
+        => AdvSimd.IsSupported
+            ? AdvSimd.ShiftRightLogicalNarrowingSaturateUpper(AdvSimd.ShiftRightLogicalNarrowingSaturateLower(lower, shift), upper, shift)
+            : NarrowToBytes((lower >>> shift).AsInt16(), (upper >>> shift).AsInt16());
+
+    /// <summary>Reads 8 bytes into the lower half of a vector. The upper half can have anything.</summary>
+    /// <remarks>
+    /// They are read as a number with a floating point, which goes straight into the vector register. ARM64 takes a whole number through another register, and
+    /// then puts it into a part of the vector register. This has to wait for what was in it before, so the rounds of a loop cannot overlap.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> Load8Bytes(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<double>(ref source)).AsByte();
+
+    /// <summary>Reads 4 bytes into the first quarter of a vector. The rest can have anything.</summary>
+    /// <inheritdoc cref="Load8Bytes"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> Load4Bytes(ref byte source) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<float>(ref source)).AsByte();
 
     /// <summary>Writes the lower half of a vector. On x64, <see cref="Vector128.GetLower{T}"/> would go over the stack.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

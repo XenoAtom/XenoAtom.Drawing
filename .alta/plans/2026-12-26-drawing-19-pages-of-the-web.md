@@ -1,6 +1,6 @@
 ---
 title: "Drawing 19: whole pages of the web"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read, sent to another process and printed as PDF, and a guide.
 ---
@@ -13,10 +13,10 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules fo
 
 Our 17 scenes look like user interfaces, maps and pictures. A page of the web is longer, has more text in more fonts, clips in clips, many images of all sizes, and parts that scroll and move.
 
-- [ ] **Six scenes, made by hand** after typical pages, without content of others: an article, a shop with many images, a dashboard with tables, a social feed with a blurred bar over it, a page with animations, and a canvas with a game.
+- [x] **Six scenes, made by hand** after typical pages, without content of others: an article, a shop with many images, a dashboard with tables, a social feed with a blurred bar over it, a page with animations, and a canvas with a game. They are `Web article` to `Web game` in the benchmarks. A test finds each allocation in their frames, with both renderers.
 - [ ] Each one is measured for the first frame, a still frame, a frame that scrolls by whole pixels and by parts of a pixel, and a frame that moves, with a GPU and without, next to Skia. The time, the instructions, the memory and the allocated bytes.
 - [ ] **Scrolling in two ways:** all visible pictures drawn again, and pixels that an engine keeps in tiles (first with `ToBitmap` or a texture, later with the surfaces of plan 17). This says when an engine needs such tiles at all, for the guide.
-- [ ] **One rare thing among 10,000 common shapes:** a clip by a path, a tiled image, a cubic filter. The common ones do not get slower.
+- [x] **One rare thing among 10,000 common shapes:** a clip by a path, a tiled image, a cubic filter. The common ones do not get slower. The scenes are `Mixed shapes`, without a rare thing, and three more with some: `Mixed, repeated ground`, `Mixed, clip by a path` and `Mixed, often a rare thing`.
 - [ ] What is slow in them becomes work of the plan that it belongs to. Known today: small text without a GPU is drawn again for each cell of 16 × 16 pixels that it touches, and takes 4.5 ms for a page on one thread, and 2.2 ms with SkiaSharp.
 
 A tool takes the painted boxes, texts and images of a page in a browser and writes them as calls of our API. Compared with a picture of the browser, it finds what we draw differently on pages that nobody chose. It runs only on test pages of our own.

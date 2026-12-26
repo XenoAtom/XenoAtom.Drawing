@@ -25,11 +25,11 @@ internal static class GpuStudy
     /// <summary>Gets the names of all parts, in the order in which they run.</summary>
     public static string[] GetParts() => [ClockPart, .. OtherRenderers, LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name), SeamlessPart, PipelinesPart];
 
-    /// <summary>Measures a part. It frees nothing, because the process ends after this, also if the device is lost.</summary>
+    /// <summary>Measures a part.</summary>
     public static void Measure(PartRequest request, PartResult result)
     {
         var part = request.Name;
-        var manager = GraphicsManager.Create(new GraphicsManagerOptions(request.IsDebug));
+        using var manager = GraphicsManager.Create(new GraphicsManagerOptions(request.IsDebug));
         var adapter = GpuChoice.GetAdapter(manager);
         result.Gpu = GpuReport.Describe(adapter);
         if (part == PipelinesPart)
@@ -43,7 +43,7 @@ internal static class GpuStudy
             return;
         }
 
-        var device = adapter.CreateDevice();
+        using var device = adapter.CreateDevice();
         GpuLoad.Layers = request.Load;
         if (part == ClockPart)
         {
@@ -51,8 +51,8 @@ internal static class GpuStudy
         }
         else if (part == LayersPart)
         {
-            var renderers = SceneRenderer.CreateAll(device, [.. request.Without, .. PaintStudy.LeftOut], result.Notes.Add);
-            PaintStudy.MeasureTime(device, renderers, request.IsQuick, times => result.Layers.AddRange(times), result.Pictures.AddRange);
+            Draw([.. request.Without, .. PaintStudy.LeftOut], result.Notes.Add,
+                renderers => PaintStudy.MeasureTime(device, renderers, request.IsQuick, times => result.Layers.AddRange(times), result.Pictures.AddRange));
         }
         else if (part == SeamlessPart)
         {
@@ -62,49 +62,84 @@ internal static class GpuStudy
         }
         else if (OtherRenderers.Contains(part))
         {
-            var renderers = SceneRenderer.CreateAll(device, [.. OtherRenderers.Except([part])], reason => throw new InvalidOperationException(reason));
-            MeasureScene(renderers, Scene.CreateAll()[0].Name, request with { IsQuick = true, Images = null }, new());
+            Draw([.. OtherRenderers.Except([part])], reason => throw new InvalidOperationException(reason),
+                renderers => MeasureScene(device, renderers, Scene.CreateAll()[0].Name, request with { IsQuick = true, Images = null }, new()));
         }
         else
         {
-            MeasureScene(SceneRenderer.CreateAll(device, request.Without, result.Notes.Add), part, request, result);
+            Draw(request.Without, result.Notes.Add, renderers => MeasureScene(device, renderers, part, request, result));
+        }
+
+        // Skia ends the process if the garbage collector frees its objects after their context, so each renderer frees what it has. The ones of Skia are
+        // the last and go first: ours throws if the device is lost.
+        void Draw(IReadOnlyCollection<string> without, Action<string> reportMissing, Action<SceneRenderer[]> measure)
+        {
+            var renderers = SceneRenderer.CreateAll(device, without, reportMissing);
+            try
+            {
+                measure(renderers);
+            }
+            finally
+            {
+                for (var i = renderers.Length - 1; i >= 0; i--)
+                {
+                    renderers[i].Dispose();
+                }
+            }
         }
     }
 
     // The renderers take turns, so that the other work of the computer and the clock of the GPU are the same for all.
-    private static void MeasureScene(SceneRenderer[] renderers, string name, PartRequest request, PartResult result)
+    private static void MeasureScene(GraphicsDevice device, SceneRenderer[] renderers, string name, PartRequest request, PartResult result)
     {
-        const double warmUpTime = 0.25, minTime = 0.04;
+        const double warmUpTime = 0.25, minTime = 0.04, maxClockTime = 3;
         var blocks = request.IsQuick ? 1 : 5;
         var items = renderers.Select(renderer =>
         {
             var scene = name == NothingPart ? new NothingScene() : Scene.CreateAll().First(scene => scene.Name == name);
-            return (Renderer: renderer, Scene: scene, Picture: Load(renderer, scene));
+            var picture = Load(renderer, scene);
+            var isSlow = !request.IsQuick && IsSlow(renderer, picture);
+            if (isSlow)
+            {
+                result.Notes.Add($"{renderer.Name} needs more than a second for a frame, so each of its numbers is the time of one frame.");
+            }
+            return (Renderer: renderer, Scene: scene, Picture: picture, IsSlow: isSlow, Times: scene.Kinds.Select(kind => (Kind: kind, Cpu: new FrameTimes(), Gpu: new FrameTimes())).ToArray());
         }).ToArray();
-        var times = items.SelectMany(_ => Enum.GetValues<FrameKind>(), (item, kind) => (Item: item, Kind: kind, Cpu: new List<double>(), Gpu: new List<double>())).ToArray();
-        var index = 0;
+        using var clock = new SteadyClock(device, request.IsQuick ? 0 : maxClockTime);
         for (var block = request.IsQuick ? 1 : 0; block <= blocks; block++)
         {
-            foreach (var ((renderer, scene, picture), kind, cpu, gpu) in times)
+            foreach (var (renderer, scene, picture, isSlow, times) in items)
             {
-                var newPicture = picture;
-                Action prepare = kind == FrameKind.First ? () => newPicture = Load(renderer, scene) : () => { };
-                Action submit = kind switch
+                if (isSlow && block != 1)
                 {
-                    FrameKind.First => () => renderer.Submit(newPicture, Matrix3x2F64.Identity),
-                    FrameKind.Same => () => renderer.Submit(picture, Matrix3x2F64.Identity),
-                    FrameKind.Scroll => () => renderer.Submit(scene, new(0, index++ % 250 * 7)),
-                    _ => () => SceneStudy.SubmitChanged(renderer, scene, picture, index++),
-                };
-                var (cpuTime, gpuTime) = request.IsQuick ? MeasureBlock(renderer, prepare, submit, 1, 0) : MeasureBlock(renderer, prepare, submit, 5, block == 0 ? warmUpTime : minTime);
-                if (block > 0) // The first one gives all methods their final code
+                    continue;
+                }
+                clock.Wait();
+                foreach (var (kind, cpu, gpu) in times)
                 {
-                    cpu.Add(cpuTime);
-                    gpu.Add(gpuTime);
+                    var (newPicture, index) = (picture, block * 100); // All renderers begin with the same frame
+                    Action prepare = kind == FrameKind.First ? LoadAgain : () => { };
+                    Action submit = () => renderer.Submit(scene, newPicture, kind, index++);
+                    var (cpuTimes, gpuTimes) = request.IsQuick || isSlow ? MeasureBlock(renderer, prepare, submit, 1, 0) : MeasureBlock(renderer, prepare, submit, 5, block == 0 ? warmUpTime : minTime);
+                    if (block > 0) // The first one gives all methods their final code
+                    {
+                        cpu.Add(cpuTimes);
+                        gpu.Add(gpuTimes);
+                    }
+
+                    void LoadAgain()
+                    {
+                        renderer.Canvas.FreeLastLoad();
+                        newPicture = Load(renderer, scene);
+                    }
                 }
             }
         }
-        result.Scenes.AddRange(times.Select(time => new SceneTime(name, time.Item.Renderer.Name, time.Kind, Spread.Of(time.Cpu), Spread.Of(time.Gpu))));
+        result.Scenes.AddRange(items.SelectMany(item => item.Times, (item, time) => new SceneTime(name, item.Renderer.Name, time.Kind, time.Cpu.Blocks, time.Gpu.Blocks, time.Cpu.High, time.Gpu.High)));
+        if (!request.IsQuick && clock.GetProblem() is { } problem)
+        {
+            result.Notes.Add(problem);
+        }
         if (name != NothingPart)
         {
             result.Pictures.AddRange(PictureStudy.Compare(name, [.. items.Select(item => (item.Renderer, item.Picture))], request.Images));
@@ -115,10 +150,25 @@ internal static class GpuStudy
             scene.Load(renderer.Canvas);
             return renderer.Canvas.CreatePicture(canvas => scene.Draw(canvas, default));
         }
+
+        // The first frame can be slow only because the shaders are compiled for it, so the next one decides.
+        static bool IsSlow(SceneRenderer renderer, object picture)
+        {
+            const double maxSeconds = 1;
+            return Draw() && Draw();
+
+            bool Draw()
+            {
+                var start = Stopwatch.GetTimestamp();
+                renderer.Submit(picture, Matrix3x2F64.Identity);
+                renderer.Wait();
+                return Stopwatch.GetElapsedTime(start).TotalSeconds > maxSeconds;
+            }
+        }
     }
 
     // First frames without a pause, for the time of the processor. They also raise the clock of the GPU. Then the ones for the time of the GPU.
-    private static (double Cpu, double Gpu) MeasureBlock(SceneRenderer renderer, Action prepare, Action submit, int minFrames, double minTime)
+    private static (List<double> Cpu, List<double> Gpu) MeasureBlock(SceneRenderer renderer, Action prepare, Action submit, int minFrames, double minTime)
     {
         var (cpu, gpu) = (new List<double>(), new List<double>());
         var start = Stopwatch.GetTimestamp();
@@ -142,7 +192,24 @@ internal static class GpuStudy
             gpu.Add(renderer.MeasureGpuTime(submit));
         }
         while (gpu.Count < minFrames || Stopwatch.GetElapsedTime(start).TotalSeconds < minTime);
-        return (Spread.Of(cpu).Median, Spread.Of(gpu).Median);
+        return (cpu, gpu);
+    }
+
+    /// <summary>The times of the frames of one kind: the median of each block, and all of them.</summary>
+    private sealed class FrameTimes
+    {
+        private readonly List<double> _medians = [];
+        private readonly List<double> _frames = [];
+
+        public Spread Blocks => Spread.Of(_medians);
+
+        public double High => Spread.GetHigh(_frames);
+
+        public void Add(List<double> block)
+        {
+            _medians.Add(Spread.Of(block).Median);
+            _frames.AddRange(block);
+        }
     }
 
     /// <summary>What a frame costs that shows nothing.</summary>
@@ -166,4 +233,6 @@ internal static class GpuStudy
 /// <param name="Kind">What changed since the frame before.</param>
 /// <param name="Cpu">The time of the processor until the frame is submitted.</param>
 /// <param name="Gpu">The time of the GPU.</param>
-internal sealed record SceneTime(string Scene, string Renderer, FrameKind Kind, Spread Cpu, Spread Gpu);
+/// <param name="CpuHigh">The time of the processor that 95 % of the frames do not exceed.</param>
+/// <param name="GpuHigh">The time of the GPU that 95 % of the frames do not exceed.</param>
+internal sealed record SceneTime(string Scene, string Renderer, FrameKind Kind, Spread Cpu, Spread Gpu, double CpuHigh, double GpuHigh);

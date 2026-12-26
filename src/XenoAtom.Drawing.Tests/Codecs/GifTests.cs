@@ -217,6 +217,9 @@ public sealed class GifTests
             Assert.IsTrue(target.ToBitmap().Pixels.SequenceEqual(ToColors(pixels, s_blackAndWhite)));
         }
 
+        var shortFirst = new GifBuilder(4, 4, s_blackAndWhite).AddFrame(area, pixels.AsSpan(0, 9), 1).AddFrame(new(1, 1, 3, 3), [0, 1, 1, 0], 1).AddFrame(new(0, 3, 2, 4), [1, 1], 1).ToArray();
+        AnimationAssert.ShortFramesAreKnownInParts(BitmapCodecs.Gif, shortFirst, 3, "GIF");
+
         static void AssertDamaged(byte[] file, BitmapDecodeError error = BitmapDecodeError.Damaged)
             => Assert.AreEqual(error, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file)).Error);
     }

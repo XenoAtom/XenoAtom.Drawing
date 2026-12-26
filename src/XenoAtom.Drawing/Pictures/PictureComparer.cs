@@ -14,7 +14,7 @@ namespace XenoAtom.Drawing;
 /// pixels below it. So a pixel can only change where one of the others is, before or after, or where a blur can bring its colors. This gives too many
 /// pixels in some cases, such as for a new path with the same points, but never too few.
 /// </remarks>
-internal sealed class PictureComparer
+internal sealed class PictureComparer : ILiveImageVisitor
 {
     // A list of commands with more changes counts as a whole.
     private const int MaxChanges = 1 << 10;
@@ -32,6 +32,9 @@ internal sealed class PictureComparer
     // Every device with Vulkan can have a texture of this size. Of a larger image, it can have a smaller copy.
     private const double MaxTextureSize = 4096;
 
+    // How far a pixel of an image can be seen in it, in pixels of the target or of the image, whichever are larger
+    private const double Reach = 12;
+
     // An area has no pixels left of 0 or above it, but a blur can bring their colors into the target. So what is in such a layer is moved by this much.
     private const int Way = 1 << 28;
 
@@ -43,6 +46,13 @@ internal sealed class PictureComparer
     // The images whose pixels can change, by their Id: of this comparison, and of the one before.
     private UnsafeDictionary<long, LiveImage> _images = new();
     private UnsafeDictionary<long, LiveImage> _lastImages = new();
+    private readonly LiveImageFinder _finder = new();
+
+    // Whether there is a picture or a layer with such images in it that was not compared.
+    private bool _hasUnreadImages;
+
+    /// <summary>Gets what the slots showed when they were compared the last time.</summary>
+    public FrameSlots Slots { get; } = new();
 
     /// <summary>Compares two pictures.</summary>
     /// <param name="before">What was drawn.</param>
@@ -51,14 +61,38 @@ internal sealed class PictureComparer
     /// <returns>An area with all pixels that can differ.</returns>
     public PixelArea Compare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix)
     {
-        (_lastImages, _images) = (_images, _lastImages);
-        _images.Clear();
-        (_area, _way, _visitsLeft) = (PixelArea.Empty, 0, MaxVisits);
+        BeginImages();
+        (_area, _way, _visitsLeft, _hasUnreadImages) = (PixelArea.Empty, 0, MaxVisits, false);
         var visible = new Rect32(0, 0, 1 << 30, 1 << 30);
         var isKnown = TryCompare(before, after, matrix, visible, 0) && TryAddBackdrops(after, matrix, visible, 0);
-        _lastImages.EnsureCapacity(_images.Count); // Both grow in the same frame
+        if (!isKnown || _hasUnreadImages)
+        {
+            _finder.Find(after, this);
+        }
+        EndImages();
         return isKnown ? _area : PixelArea.Everything;
     }
+
+    /// <summary>Reads the live images of a picture without a comparison. The next one then finds what has changed since now.</summary>
+    /// <param name="content">What will be drawn.</param>
+    public void Read(in PictureContent content)
+    {
+        BeginImages();
+        _finder.Find(content, this);
+        EndImages();
+    }
+
+    void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => GetChanges(image);
+
+    private void BeginImages()
+    {
+        (_lastImages, _images) = (_images, _lastImages);
+        _images.Clear();
+        Slots.Clear();
+    }
+
+    // Both tables grow in the same frame.
+    private void EndImages() => _lastImages.EnsureCapacity(_images.Count);
 
     // Returns false if all of both contents can differ, or if this takes too long.
     private bool TryCompare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix, RectF64 visible, int depth)
@@ -170,10 +204,11 @@ internal sealed class PictureComparer
             {
                 ref readonly var command = ref pair.After.Commands[second++];
                 AddBounds(pair, pair.After, command);
-                if (GetLiveImage(pair.After, command) is { } image)
+                if (LiveImageFinder.GetImage(pair.After, command) is { } image)
                 {
                     GetChanges(image); // From now on, its pixels are known
                 }
+                _hasUnreadImages |= HasLiveImagesInside(pair.After, command);
             }
         }
         return true;
@@ -200,7 +235,7 @@ internal sealed class PictureComparer
         {
             return !((Picture)pair.After.Objects[after.Shape]).HasLiveImages || TryCompareContent(ref pair, before, after);
         }
-        if (GetLiveImage(pair.After, after) is { } image)
+        if (LiveImageFinder.GetImage(pair.After, after) is { } image)
         {
             var changes = GetChanges(image);
             if (!changes.IsEmpty)
@@ -224,35 +259,48 @@ internal sealed class PictureComparer
         var visible = GetVisible(pair, pair.After, after);
         if (!visible.IsEmpty)
         {
+            var matrix = pair.After.GetTransform(after.Transform) * pair.Matrix;
             var isSame = before.Kind == PictureCommandKind.Layer
-                ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), visible)
-                : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, pair.After.GetTransform(after.Transform) * pair.Matrix, visible, pair.Depth + 1);
+                ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), matrix, visible)
+                : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, matrix, visible, pair.Depth + 1);
             if (!isSame)
             {
                 AddBounds(pair, pair.Before, before);
                 AddBounds(pair, pair.After, after);
+                _hasUnreadImages |= HasLiveImagesInside(pair.After, after);
             }
+        }
+        else
+        {
+            _hasUnreadImages |= HasLiveImagesInside(pair.After, after);
         }
         return _visitsLeft > 0;
     }
 
+    private static bool HasLiveImagesInside(in PictureContent content, in PictureCommand command) => command.Kind switch
+    {
+        PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).HasLiveImages,
+        PictureCommandKind.Layer => content.HasLiveImages,
+        _ => false,
+    };
+
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
-    private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
+    private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
     {
         // A layer cuts a slanted shadow at its bounds. A change at another place can move that cut.
-        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(pair.Matrix) || pair.After.GetContent(after).HasSlantedShadow(pair.Matrix)))
+        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(matrix) || pair.After.GetContent(after).HasSlantedShadow(matrix)))
         {
             return false;
         }
         var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
         return interrupts || after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
-            ? TryCompareInLayer(pair, before, after, visible, interrupts)
-            : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), pair.Matrix, visible, pair.Depth + 1);
+            ? TryCompareInLayer(pair, before, after, matrix, visible, interrupts)
+            : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), matrix, visible, pair.Depth + 1);
     }
 
     // Not inlined, so that simple layers do not need its place on the stack.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryCompareInLayer(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible, bool interrupts)
+    private bool TryCompareInLayer(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 transform, RectF64 visible, bool interrupts)
     {
         var first = pair.Before.GetContent(before);
         var second = pair.After.GetContent(after);
@@ -263,17 +311,18 @@ internal sealed class PictureComparer
             {
                 return false; // The size of a layer decides how it is blurred
             }
-            visible = RectF64.Intersect(visible, pair.Matrix.TransformBounds(after.OuterBounds).Inflate(1));
+            visible = RectF64.Intersect(visible, transform.TransformBounds(after.OuterBounds).Inflate(1));
         }
 
-        var (area, way, move, reach) = (_area, _way, Way - _way, GetReach(filter, pair.Matrix));
+        var (area, way, move, reach) = (_area, _way, Way - _way, GetReach(filter, transform));
         var inner = visible.Offset(new(move, move)).Inflate(reach);
         if (inner.Left < 0 || inner.Top < 0)
         {
             return false;
         }
         (_area, _way) = (PixelArea.Empty, Way);
-        var matrix = pair.Matrix * Matrix3x2F64.CreateTranslation(move, move);
+        var matrix = transform * Matrix3x2F64.CreateTranslation(move, move);
+        _hasUnreadImages |= visible.IsEmpty && second.HasLiveImages;
         var isKnown = visible.IsEmpty || (TryCompare(first, second, matrix, inner, depth) && TryAddBackdrops(second, matrix, inner, depth));
         var changes = _area;
         (_area, _way) = (area, way);
@@ -453,16 +502,6 @@ internal sealed class PictureComparer
 
     private static RectF64 GetVisible(in Pair pair, in PictureContent content, in PictureCommand command) => content.GetVisible(command, pair.Matrix, pair.Visible);
 
-    private static ImageSource? GetLiveImage(in PictureContent content, in PictureCommand command)
-    {
-        if (!command.HasSource)
-        {
-            return null;
-        }
-        var image = command.IsImage ? content.GetImage(command) : (content.GetSource(command) as ImagePattern)?.Image;
-        return image is { IsLive: true } ? image : null;
-    }
-
     // The pixels of an image that changed since the last comparison.
     private Rect32 GetChanges(ImageSource image)
     {
@@ -470,9 +509,122 @@ internal sealed class PictureComparer
         if (!exists)
         {
             _lastImages.TryGetValue(image.Id, out live);
+            if (image is ImageSlot slot)
+            {
+                return GetChanges(slot, live); // Its content comes into the table too, and then the reference is not valid any more
+            }
             live.Changes = image.GetChangesSince(ref live.Revision);
         }
         return live.Changes;
+    }
+
+    // The pixels of a slot that changed: another content, another valid area, or other pixels in its content.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Rect32 GetChanges(ImageSlot slot, LiveImage last)
+    {
+        var all = new Rect32(Point32.Zero, slot.Size);
+        var shown = Slots.Get(slot);
+        var state = shown.State;
+        if (shown.IsCyclic)
+        {
+            // It draws nothing. Any slot of the cycle can have closed it, and this one looks unchanged then. Such a picture has an error, so nobody looks for it.
+            _images[slot.Id] = new() { Revision = state.Revision, Changes = all, ContentId = state.Content!.Id, ValidArea = state.ValidArea };
+            return all;
+        }
+
+        var changes = Rect32.Empty;
+        var hasStack = RuntimeHelpers.TryEnsureSufficientExecutionStack();
+        if (hasStack && state.Content is { IsLive: true } content)
+        {
+            // From now on, its pixels are known, also if all of the slot has changed.
+            changes = Rect32.Intersect(GetChanges(content), state.ValidArea);
+        }
+
+        // Revisions between the two were seen by somebody else, and can be in the target.
+        var isKnown = hasStack && last.Revision > 0 && state.Revision - last.Revision is 0 or 1;
+        if (isKnown && (state.Content?.Id ?? 0) == last.ContentId)
+        {
+            changes = Rect32.Union(changes, GetDifference(last.ValidArea, state.ValidArea));
+            changes = GetPixels(slot, shown, changes);
+        }
+        else
+        {
+            changes = isKnown ? Rect32.Union(last.Visible, GetPixels(slot, shown, state.ValidArea)) : all;
+        }
+        var scale = GetScale(slot.Size, shown.Image);
+        _images[slot.Id] = new()
+        {
+            Revision = state.Revision,
+            Changes = changes,
+            ContentId = state.Content?.Id ?? 0,
+            ValidArea = state.ValidArea,
+            Visible = GetPixels(slot, shown, state.ValidArea),
+            Scale = scale,
+            LargestScale = (Math.Max(scale.X, last.Scale.X), Math.Max(scale.Y, last.Scale.Y)),
+        };
+        return changes;
+    }
+
+    // The pixels of a slot that show some of its content. A slot can have more pixels than an area of the target, so nothing is rounded with its limits.
+    private static Rect32 GetPixels(ImageSlot slot, in SlotContent shown, Rect32 area)
+    {
+        if (shown.State.Content is not { } content || area.IsEmpty)
+        {
+            return Rect32.Empty;
+        }
+        var (from, to) = (content.Size, slot.Size);
+        return new(Floor(area.Left, from.Width, to.Width), Floor(area.Top, from.Height, to.Height), Ceiling(area.Right, from.Width, to.Width), Ceiling(area.Bottom, from.Height, to.Height));
+
+        static int Floor(int value, int from, int to) => (int)((long)value * to / from);
+
+        static int Ceiling(int value, int from, int to) => (int)(((long)value * to + from - 1) / from);
+    }
+
+    // How much larger the pixels that a renderer mixes can be in the slot than those of an image with its size. What is drawn is the image in the slot, or
+    // its fallback. Both can have fewer pixels. And a smaller copy of an image is smaller in both directions, also if only one of them needs it: an image
+    // that is as wide as the slot and 64 times as high is read from pixels that are 64 times as wide.
+    private static (double X, double Y) GetScale(Size32 slot, ImageSource? image)
+    {
+        var result = (X: 1.0, Y: 1.0);
+        if (image is not null)
+        {
+            Add(image.Size);
+            Add(image.FallbackBitmap?.Size ?? image.Size);
+        }
+        return result;
+
+        void Add(Size32 size)
+        {
+            var (x, y) = ((double)size.Width / slot.Width, (double)size.Height / slot.Height);
+            var largest = Math.Max(Math.Max(x, y), Math.Max(1, Math.Max(size.Width, size.Height) / MaxTextureSize));
+            result = (Math.Max(result.X, largest / x), Math.Max(result.Y, largest / y));
+        }
+    }
+
+    // A rectangle around the pixels that are only in one of two. An area that grows on one side only gets what is new.
+    private static Rect32 GetDifference(Rect32 first, Rect32 second)
+    {
+        if (first == second)
+        {
+            return Rect32.Empty;
+        }
+        if (first.IsEmpty || second.IsEmpty)
+        {
+            return Rect32.Union(first, second);
+        }
+        if (first.Left == second.Left && first.Right == second.Right && (first.Top == second.Top || first.Bottom == second.Bottom))
+        {
+            return first.Top == second.Top
+                ? new(first.Left, Math.Min(first.Bottom, second.Bottom), first.Right, Math.Max(first.Bottom, second.Bottom))
+                : new(first.Left, Math.Min(first.Top, second.Top), first.Right, Math.Max(first.Top, second.Top));
+        }
+        if (first.Top == second.Top && first.Bottom == second.Bottom && (first.Left == second.Left || first.Right == second.Right))
+        {
+            return first.Left == second.Left
+                ? new(Math.Min(first.Right, second.Right), first.Top, Math.Max(first.Right, second.Right), first.Bottom)
+                : new(Math.Min(first.Left, second.Left), first.Top, Math.Max(first.Left, second.Left), first.Bottom);
+        }
+        return Rect32.Union(first, second);
     }
 
     // The place where some pixels of an image are drawn, with all that a filter mixes with them.
@@ -489,10 +641,15 @@ internal sealed class PictureComparer
         }
 
         // How many pixels of the image are in one of the target, at most. A smaller copy of the image can have pixels twice as large, and four times for
-        // a size that is not a power of two. A filter mixes two of them on each side of a place, and rounds to whole ones.
+        // a size that is not a power of two. A filter mixes two of them on each side of a place, and rounds to whole ones: see Reach.
         var scale = Math.Max(1, Math.Sqrt(inverse.M11 * inverse.M11 + inverse.M12 * inverse.M12 + inverse.M21 * inverse.M21 + inverse.M22 * inverse.M22));
-        scale = Math.Max(scale, Math.Max(image.Size.Width, image.Size.Height) / MaxTextureSize);
-        var area = RectF64.Intersect(((RectF64)changes).Inflate(12 * scale), source);
+        scale = Reach * Math.Max(scale, Math.Max(image.Size.Width, image.Size.Height) / MaxTextureSize);
+        var (reachX, reachY) = image is ImageSlot ? (scale * _images[image.Id].LargestScale.X, scale * _images[image.Id].LargestScale.Y) : (scale, scale);
+
+        // The border of an image goes on outside of it.
+        var (left, top, right, bottom) = (changes.Left - reachX, changes.Top - reachY, changes.Right + reachX, changes.Bottom + reachY);
+        var area = RectF64.Intersect(new(left <= 0 ? Math.Min(left, source.Left) : left, top <= 0 ? Math.Min(top, source.Top) : top,
+            right >= image.Size.Width ? Math.Max(right, source.Right) : right, bottom >= image.Size.Height ? Math.Max(bottom, source.Bottom) : bottom), source);
         var visible = GetVisible(pair, pair.After, command);
         if (!area.IsEmpty && !visible.IsEmpty)
         {
@@ -523,5 +680,14 @@ internal sealed class PictureComparer
     {
         public long Revision;
         public Rect32 Changes;
+
+        // Of a slot: its content, the valid pixels of it, and the pixels of the slot that show them
+        public long ContentId;
+        public Rect32 ValidArea;
+        public Rect32 Visible;
+
+        // Of a slot, see GetScale: now, and the larger one of now and before
+        public (double X, double Y) Scale;
+        public (double X, double Y) LargestScale;
     }
 }

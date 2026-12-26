@@ -8,6 +8,9 @@ namespace XenoAtom.Drawing.Codecs.WebP;
 internal sealed class WebPSource : RowSource
 {
     private readonly BitmapDecodeOptions _options;
+
+    // The number of bytes that are left for prefix codes, whose number only the pixels tell
+    private readonly long _maxCodeMemory;
     private WebPImage _image;
     private Vp8Decoder? _lossy;
     private Vp8LDecoder? _lossless;
@@ -22,11 +25,12 @@ internal sealed class WebPSource : RowSource
         : base(header.Size, header.HasAlpha ? RowLayout.Rgba8 : RowLayout.Rgbx8, options.GetProfile(header.Profile, ColorModel.Rgb))
     {
         _options = options;
+        _maxCodeMemory = options.MaxMemory - RowWriter.GetMemory(header.Size, options.Format) - GetMemory(header);
     }
 
     public override bool CanRepeat => false;
 
-    /// <summary>Gets the number of bytes that decoding needs, beside the bitmap and the rows in work.</summary>
+    /// <summary>Gets the number of bytes that decoding needs, beside the bitmap, the rows in work and the prefix codes.</summary>
     public static long GetMemory(WebPHeader header)
     {
         var size = header.Size;
@@ -50,7 +54,7 @@ internal sealed class WebPSource : RowSource
         if (image.IsLossless)
         {
             _lossless ??= new();
-            _lossless.Start(image.Size, Vp8LDecoder.HeaderLength, image.HasAlpha, _options.MaxMemory);
+            _lossless.Start(image.Size, Vp8LDecoder.HeaderLength, image.HasAlpha, _maxCodeMemory);
         }
         else
         {
@@ -95,7 +99,7 @@ internal sealed class WebPSource : RowSource
         _lossless ??= new();
         try
         {
-            _alpha.Decode(data, _image.Size, _lossless, _options.MaxMemory, cancellationToken);
+            _alpha.Decode(data, _image.Size, _lossless, _maxCodeMemory, cancellationToken);
         }
         catch (BitmapDecodeException e) when (_options.AllowIncomplete && e.Error == BitmapDecodeError.Damaged)
         {

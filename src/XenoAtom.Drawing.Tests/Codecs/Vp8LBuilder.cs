@@ -84,6 +84,64 @@ internal sealed class Vp8LBuilder
         return [.. builder._bytes];
     }
 
+    /// <summary>Creates a row of black pixels, of which every four have a group of prefix codes with 1025 entries in its tables.</summary>
+    public static byte[] CreateTables(int groupCount)
+    {
+        var builder = new Vp8LBuilder(new());
+        builder.Write(0x2F, 8);
+        builder.Write(groupCount * 4 - 1, 14);
+        builder.Write(0, 14);
+        builder.Write(0, 4); // No alpha
+        builder.Write(0, 2); // No transform and no cache
+        builder.Write(1, 4); // An image with the numbers of the groups, with one pixel for four
+        builder.Write(0, 1); // No cache
+        builder.WriteUniformCode(256 + 24);
+        builder.WriteUniformCode(256);
+        for (var i = 0; i < 3; i++)
+        {
+            builder.Write(0b0001, 4); // One symbol with 1 bit: 0
+        }
+        for (var i = 0; i < groupCount; i++)
+        {
+            builder.Write(ReverseBits((byte)i), 8);
+            builder.Write(ReverseBits((byte)(i >> 8)), 8);
+        }
+        for (var i = 0; i < groupCount; i++)
+        {
+            builder.WriteUniformCode(256 + 24);
+            for (var j = 0; j < 3; j++)
+            {
+                builder.WriteUniformCode(256);
+            }
+            builder.Write(0b0001, 4);
+        }
+        builder._bytes.AddRange(new byte[groupCount * 4 * 4 + 1]); // The highest bit of a code comes first, so all of these symbols are 0
+        return [.. builder._bytes];
+
+        static int ReverseBits(byte value) => (int)((value * 0x0202020202UL & 0x010884422010UL) % 1023);
+    }
+
+    // A code whose first 256 symbols have 8 bits each
+    private void WriteUniformCode(int symbolCount)
+    {
+        Write(0, 1); // Not one of the short forms
+        Write(12 - 4, 4);
+        for (var i = 0; i < 12; i++)
+        {
+            Write(i is 1 or 11 ? 1 : 0, 3); // The length 8 has the code 0, and many zeros have the code 1
+        }
+        Write(0, 1); // The lengths of all symbols follow
+        for (var i = 0; i < 256; i++)
+        {
+            Write(0, 1);
+        }
+        if (symbolCount > 256)
+        {
+            Write(1, 1);
+            Write(symbolCount - 256 - 11, 7);
+        }
+    }
+
     /// <summary>Creates random pixels that a transform, a copy or the cache can make small.</summary>
     public static uint[] CreatePixels(Random random, Size32 size)
     {

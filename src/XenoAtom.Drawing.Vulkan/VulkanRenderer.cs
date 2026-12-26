@@ -31,9 +31,6 @@ public sealed partial class VulkanRenderer : IDisposable
     // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
     private const int MaxKeptEdges = 1 << 23;
 
-    // To fill an atlas again costs time, so it does not happen in each frame, unless there is little to fill in.
-    private const int MinFramesOfAtlas = 60;
-
     // The second color of a pixel says how much of each color of the target it hides.
     private static readonly BlendStateDescription s_subpixelBlend = new(RgbaFloat.Black, new BlendAttachmentDescription(
         true, BlendFactor.One, BlendFactor.InverseSource1Color, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSource1Alpha, BlendFunction.Add));
@@ -76,6 +73,8 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly AtlasStore? _atlas;
     private readonly Texture _noAtlas;
     private readonly ImageCache _images;
+    private readonly FrameSlots _slots = new(); // If no history has read the slots
+    private FrameSlots _frameSlots;
     private readonly ImageStore _imageStore;
     private readonly ImageArray _imageArray;
     private readonly Shader[] _shapeShaders;
@@ -104,7 +103,6 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly int _maxEdges;
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
-    private int _framesOfAtlas = -1; // The first frame has a new atlas too
     private FrameExtent _lastExtent = FrameExtent.Complete;
     private bool _hasFailed;
     private volatile bool _isDisposed;
@@ -121,6 +119,7 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
+        _frameSlots = _slots;
         _maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
         _maxEdges = (int)(_maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
         _minAtlasCapacity = minAtlasCapacity;
@@ -277,7 +276,7 @@ public sealed partial class VulkanRenderer : IDisposable
     public RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return Render(commands, framebuffer, picture.Content, options);
+        return Render(commands, framebuffer, picture.Content, options, options.GetSlots(picture));
     }
 
     /// <summary>Records the commands that draw what is in a recorder into a framebuffer.</summary>
@@ -301,7 +300,7 @@ public sealed partial class VulkanRenderer : IDisposable
     public RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        return Render(commands, framebuffer, recorder.Content, options);
+        return Render(commands, framebuffer, recorder.Content, options, options.GetSlots(recorder));
     }
 
     /// <summary>Frees the memory that the next frame can get again: tiles, images, layers and lists. The pipelines stay.</summary>
@@ -330,7 +329,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
-        (_listUse, _lastNewEdges, _framesOfAtlas, _lastExtent) = (default, 0, -1, FrameExtent.Complete);
+        (_listUse, _lastNewEdges, _lastExtent) = (default, 0, FrameExtent.Complete);
         _edges.Trim();
         _atlas?.Trim(_minAtlasCapacity);
         _hasFailed = false;
@@ -380,6 +379,21 @@ public sealed partial class VulkanRenderer : IDisposable
         _objects.Dispose();
     }
 
+    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    {
+        _frameSlots = slots ?? _slots;
+        try
+        {
+            return Render(commands, framebuffer, content, options);
+        }
+        finally
+        {
+            // The GPU has its own copies of the images.
+            _slots.Clear();
+            _frameSlots = _frame.Slots = _slots;
+        }
+    }
+
     private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(commands);
@@ -427,6 +441,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             _frame = CreateFrame();
         }
+        _frame.Slots = _frameSlots;
         _frame.BeginFrame(extent);
 
         // The working target always has a depth, because it makes a frame faster.
@@ -567,26 +582,18 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    // Starts again with a free atlas when there were too few slots, if a larger one is possible, or if many of them belong to tiles that nobody
-    // draws any more. After a frame that only drew an area, nobody knows how many slots the others need.
     private void MakeRoomInAtlas()
     {
-        _framesOfAtlas++;
-        if (!_cache.IsAtlasCounted)
+        if (_atlas is not null)
         {
-            return;
+            if (_cache.NeedsNewAtlas(_minAtlasCapacity, out var capacity))
+            {
+                ReplaceAtlas(capacity);
+            }
         }
-        if (_atlas is null)
+        else if (_cache.IsAtlasCounted)
         {
             _cache.ResetAtlas(0);
-            return;
-        }
-        var wasComplete = _lastExtent == FrameExtent.Complete;
-        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, wasComplete ? _minAtlasCapacity : _cache.AtlasCapacity, AtlasStore.MaxCapacity);
-        var isOld = _framesOfAtlas >= MinFramesOfAtlas ? _cache.IsAtlasOld(_lastExtent == FrameExtent.Small ? 1 : 0.25) : wasComplete && _cache.IsAtlasOld(0.75);
-        if (capacity > _cache.AtlasCapacity || isOld)
-        {
-            ReplaceAtlas(capacity);
         }
     }
 
@@ -594,11 +601,11 @@ public sealed partial class VulkanRenderer : IDisposable
     private bool TryMakeRoomForSubpixels()
     {
         // Even the largest atlas can be full of glyphs from other areas. Try it empty once, but not again in this frame.
-        if (_atlas is null || (_framesOfAtlas == 0 && _cache.AtlasCapacity == AtlasStore.MaxCapacity))
+        if (_atlas is null || (_cache.IsAtlasNew && _cache.AtlasCapacity == AtlasStore.MaxCapacity))
         {
             return false;
         }
-        var capacity = _framesOfAtlas >= MinFramesOfAtlas ? _cache.AtlasCapacity : Math.Min(_cache.AtlasCapacity * 2, AtlasStore.MaxCapacity);
+        var capacity = _cache.CanAtlasStartAgain ? _cache.AtlasCapacity : Math.Min(_cache.AtlasCapacity * 2, AtlasStore.MaxCapacity);
         ReplaceAtlas(capacity);
         return true;
     }
@@ -607,7 +614,6 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         _atlas!.Replace(capacity);
         _cache.ResetAtlas(capacity);
-        _framesOfAtlas = 0;
     }
 
     /// <summary>Draws the next frame from the edges of its paths, as the first one.</summary>

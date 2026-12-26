@@ -23,6 +23,9 @@ public enum RandomSceneParts
     Filters = 1024,
     Backdrops = 2048,
     All = 4095,
+
+    /// <summary>Images whose content changes, besides those of <see cref="Images"/>. They are not in <see cref="All"/>, so that its scenes stay the same.</summary>
+    Slots = 4096,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -41,6 +44,7 @@ internal sealed class RandomScene
     private readonly RandomSceneParts _parts;
     private readonly WritableBitmap _live;
     private readonly ImageSource[] _images;
+    private readonly ImageSlot[] _slots = [];
     private readonly Group _root = new() { Kind = GroupKind.Root };
 
     /// <summary>Creates a scene.</summary>
@@ -57,6 +61,11 @@ internal sealed class RandomScene
             _live, TestImages.CreateSmooth(_random, new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque),
             TestImages.CreateRandom(_random, new(7, 5), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
         ];
+        if (Has(RandomSceneParts.Slots))
+        {
+            _slots = [new(new(40, 30)), new(new(150, 100)), new(new(7, 9))];
+            _images = [.. _images, .. _slots, .. _slots];
+        }
         for (var i = 0; i < count; i++)
         {
             _root.Items.Add(CreateItem(0));
@@ -94,6 +103,14 @@ internal sealed class RandomScene
             case 3 when group.Kind != GroupKind.Root:
                 SetValues(group);
                 return $"changed {group.Kind}";
+            case 4 or 5 when Has(RandomSceneParts.Slots) && _random.Next(3) != 0:
+                // Another image or none, another part of the same one, or a slot, sometimes itself
+                var slot = _slots[_random.Next(_slots.Length)];
+                var content = _random.Next(6) == 0 ? null : _random.Next(3) == 0 ? slot.Content : _images[_random.Next(_images.Length)];
+                var size = content?.Size ?? default;
+                var valid = _random.Next(2) == 0 ? new(Point32.Zero, size) : new Rect32(0, 0, size.Width, _random.Next(size.Height + 1));
+                slot.SetContent(content, valid);
+                return $"slot of {slot.Size} has {valid} of {content}";
             case 4 or 5 when Has(RandomSceneParts.Images):
                 var part = TestImages.CreateRandom(_random, new(_random.Next(1, 9), _random.Next(1, 9)), _live.Format, _live.Alpha);
                 _live.Write(Rect32.FromSize(_random.Next(_live.Width - part.Width), _random.Next(_live.Height - part.Height), part.Width, part.Height), part.Pixels, part.Stride);
@@ -190,10 +207,11 @@ internal sealed class RandomScene
     }
 
     // Around a point, so that the object stays near its place.
-    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(5) switch
+    private Matrix3x2F64 NextMatrix(PointF64 center) => _random.Next(6) switch
     {
         0 => Matrix3x2F64.CreateTranslation(_random.Next(-20, 20), _random.Next(-20, 20)),
         1 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateRotation(Next(-0.5, 0.5)) * Matrix3x2F64.CreateScale(Next(0.5, 1.5)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
+        2 => Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateScale(Next(0.5, 1.5), Next(0.5, 1.5)) * Matrix3x2F64.CreateRotation(Next(-3, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
         _ => Matrix3x2F64.Identity,
     };
 
@@ -224,7 +242,7 @@ internal sealed class RandomScene
         group.Rect = NextRect(center, 100);
         group.Path = NextPath(center, 150);
         group.Matrix = NextMatrix(center);
-        if (Has(RandomSceneParts.LongPaths) && _random.Next(4) == 0)
+        if (Has(RandomSceneParts.LongPaths) && group.Kind != GroupKind.Layer && _random.Next(4) == 0)
         {
             (group.Path, group.Matrix, _) = NextLongPath(center);
         }
@@ -233,6 +251,7 @@ internal sealed class RandomScene
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
             BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
             IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
+            IsCutOnce = _random.Next(2) == 0,
             Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
             ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };
@@ -357,7 +376,7 @@ internal sealed class RandomScene
                 GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
                 GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
-                GroupKind.Layer => recorder.Layer(Options),
+                GroupKind.Layer => recorder.Layer(Options, Matrix),
                 _ => default,
             };
             DrawItems(recorder);

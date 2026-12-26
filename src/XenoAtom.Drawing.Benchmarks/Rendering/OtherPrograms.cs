@@ -11,7 +11,9 @@ namespace XenoAtom.Drawing.Benchmarks.Rendering;
 /// <param name="Gpu">The time of the GPU that was measured, or null if this is not known, or if there was none.</param>
 /// <param name="CoresByName">The time of the processor for each program.</param>
 /// <param name="GpuByName">The time of the GPU for each program.</param>
-internal sealed record OtherUse(double Seconds, double Cores, double? Gpu, Dictionary<string, double> CoresByName, Dictionary<string, double> GpuByName)
+/// <param name="WindowsCores">The time of the processor for the process System of Windows, which is not in <paramref name="Cores"/>.</param>
+/// <param name="WindowsGpu">The time of the GPU for this process, which is not in <paramref name="Gpu"/>.</param>
+internal sealed record OtherUse(double Seconds, double Cores, double? Gpu, Dictionary<string, double> CoresByName, Dictionary<string, double> GpuByName, double WindowsCores, double WindowsGpu)
 {
     // A window or two of other programs use less than this. Work on the GPU delays a frame directly, so little of it is too much.
     private const double MaxCores = 2;
@@ -22,7 +24,8 @@ internal sealed record OtherUse(double Seconds, double Cores, double? Gpu, Dicti
 
     public static OtherUse Sum(IReadOnlyCollection<OtherUse> uses)
     {
-        return new(uses.Sum(use => use.Seconds), uses.Sum(use => use.Cores), uses.Any(use => use.Gpu is null) ? null : uses.Sum(use => use.Gpu), Add(use => use.CoresByName), Add(use => use.GpuByName));
+        return new(uses.Sum(use => use.Seconds), uses.Sum(use => use.Cores), uses.Any(use => use.Gpu is null) ? null : uses.Sum(use => use.Gpu), Add(use => use.CoresByName), Add(use => use.GpuByName),
+            uses.Sum(use => use.WindowsCores), uses.Sum(use => use.WindowsGpu));
 
         Dictionary<string, double> Add(Func<OtherUse, Dictionary<string, double>> get)
             => uses.SelectMany(get).GroupBy(program => program.Key).ToDictionary(programs => programs.Key, programs => programs.Sum(program => program.Value));
@@ -33,7 +36,7 @@ internal sealed record OtherUse(double Seconds, double Cores, double? Gpu, Dicti
     public string ToString(bool hasGpu)
     {
         var gpu = Gpu is { } time ? string.Create(CultureInfo.InvariantCulture, $"{time / Seconds * 100:F1} % of this GPU{FormatNames(GpuByName, 100, " %")}") : "an unknown part of this GPU";
-        return string.Create(CultureInfo.InvariantCulture, $"{Cores / Seconds:F1} cores of the processor{FormatNames(CoresByName, 1, "")}{(hasGpu ? $" and {gpu}" : "")}");
+        return string.Create(CultureInfo.InvariantCulture, $"{Cores / Seconds:F1} cores of the processor{FormatNames(CoresByName, 1, "")}{(hasGpu ? $" and {gpu}" : "")}{(OperatingSystem.IsWindows() ? $". The process System of Windows used {WindowsCores / Seconds:F1} cores{(hasGpu ? $" and {WindowsGpu / Seconds * 100:F1} %" : "")}" : "")}");
     }
 
     // The three that used the most
@@ -54,6 +57,9 @@ internal sealed partial class OtherPrograms
         Get-CimInstance Win32_PerfRawData_PerfProc_Process | ForEach-Object { 'P {0} {1} {2}' -f $_.IDProcess, $_.PercentProcessorTime, $_.Name }
         Get-CimInstance Win32_PerfRawData_GPUPerformanceCounters_GPUEngine | ForEach-Object { 'G {0} {1}' -f $_.RunningTime, $_.Name }
         """;
+
+    // The number of the process System of Windows is always the same. It works for the program that is measured, such as on the textures of layers.
+    private const int WindowsSystem = 4;
 
     private readonly Dictionary<int, (string Name, double Seconds)> _programs = [];
     private readonly Dictionary<(string Gpu, int Id), double> _gpu = [];
@@ -129,11 +135,11 @@ internal sealed partial class OtherPrograms
     {
         var own = Environment.ProcessId;
         var seconds = _time - start._time;
-        var cores = new Dictionary<string, double>();
+        var (cores, windowsCores, windowsGpu) = (new Dictionary<string, double>(), 0.0, 0.0);
         foreach (var (id, (name, time)) in _programs)
         {
             // A number can come back for another program.
-            Add(cores, id, name, time - (start._programs.TryGetValue(id, out var before) && before.Name == name ? before.Seconds : 0));
+            Add(cores, ref windowsCores, id, name, time - (start._programs.TryGetValue(id, out var before) && before.Name == name ? before.Seconds : 0));
         }
 
         // The GPU that this program used the most is the one that it measured. It used none if the driver is software.
@@ -141,16 +147,24 @@ internal sealed partial class OtherPrograms
         var used = _gpu.Where(use => use.Key.Id == own).Select(use => (use.Key.Gpu, Seconds: use.Value - start._gpu.GetValueOrDefault(use.Key))).OrderByDescending(use => use.Seconds).FirstOrDefault();
         foreach (var ((name, id), time) in _gpu.Where(use => use.Key.Gpu == used.Gpu))
         {
-            Add(gpu, id, _programs.TryGetValue(id, out var program) ? program.Name : "?", time - start._gpu.GetValueOrDefault((name, id)));
+            Add(gpu, ref windowsGpu, id, _programs.TryGetValue(id, out var program) ? program.Name : "?", time - start._gpu.GetValueOrDefault((name, id)));
         }
 
         var ownCores = _programs.TryGetValue(own, out var now) ? now.Seconds - start._programs.GetValueOrDefault(own).Seconds : 0;
-        var all = hadChildren || double.IsNaN(_idle) ? cores.Values.Sum() : Math.Max(0, seconds * Environment.ProcessorCount - (_idle - start._idle) - ownCores);
-        return new(seconds, all, used.Gpu is null ? null : gpu.Values.Sum(), cores, gpu);
+        var all = hadChildren || double.IsNaN(_idle) ? cores.Values.Sum() : Math.Max(0, seconds * Environment.ProcessorCount - (_idle - start._idle) - ownCores - windowsCores);
+        return new(seconds, all, used.Gpu is null ? null : gpu.Values.Sum(), cores, gpu, windowsCores, windowsGpu);
 
-        void Add(Dictionary<string, double> programs, int id, string name, double time)
+        void Add(Dictionary<string, double> programs, ref double windows, int id, string name, double time)
         {
-            if (id != own && time > 0)
+            if (id == own || time <= 0)
+            {
+                return;
+            }
+            if (OperatingSystem.IsWindows() && id == WindowsSystem)
+            {
+                windows += time;
+            }
+            else
             {
                 CollectionsMarshal.GetValueRefOrAddDefault(programs, name, out _) += time;
             }

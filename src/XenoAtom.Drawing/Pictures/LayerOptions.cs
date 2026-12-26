@@ -61,6 +61,18 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     public bool IsSeamless { get; init; }
 
     /// <summary>
+    /// Gets whether a clip around the layer cuts the finished picture once, also if nothing else needs the layer. The default is <c>false</c>: then a layer
+    /// that changes nothing is none, and the clip cuts each of its shapes.
+    /// </summary>
+    /// <remarks>
+    /// Where a clip covers a half of a pixel, one shape leaves a half of the ground below it. Two shapes on top of each other, each cut for itself, leave a
+    /// quarter, so the edge of the clip becomes harder and has the color of both. Cut once, they leave a half, as the group of an element with round
+    /// corners and <c>overflow: hidden</c> in a browser. This costs the pixels of a layer, and its text has no colors for LCDs. A single shape or image
+    /// without a clip in the layer gives the same without it.
+    /// </remarks>
+    public bool IsCutOnce { get; init; }
+
+    /// <summary>
     /// Gets how soft the finished layer becomes: a sharp edge fades from about this length inside of it to this length outside. This is twice the
     /// standard deviation, as in <see cref="Shadow.Blur"/>, so <c>blur(8px)</c> of CSS is 16. With 0 or less, nothing changes. If it is infinite,
     /// <c>NaN</c> or so large that the layer has no finite bounds, nothing of it is drawn.
@@ -96,14 +108,14 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
-        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && Blur.Equals(other.Blur)
+        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce && Blur.Equals(other.Blur)
            && Nullable.Equals(ColorMatrix, other.ColorMatrix) && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is LayerOptions other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, Blur, ColorMatrix, IsLuminanceMask, TintColor);
+    public override int GetHashCode() => HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce, Blur, ColorMatrix, IsLuminanceMask, TintColor);
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

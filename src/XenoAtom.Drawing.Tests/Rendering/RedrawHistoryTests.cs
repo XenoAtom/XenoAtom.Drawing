@@ -544,6 +544,13 @@ public sealed class RedrawHistoryTests
         Check("layer", new(498, 298, 602, 402), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.5f, Colors.Blue));
         Check("opacity of a layer", new(448, 248, 652, 452), r => Layer(r, 0.5f, Colors.Red), r => Layer(r, 0.6f, Colors.Red));
 
+        // The matrix of a layer moves what is in it. Only a change in it is searched, and at its place.
+        foreach (var opacity in (float[])[1, 0.5f])
+        {
+            Check("layer that moves", new(448, 248, 662, 452), r => Layer(r, opacity, Colors.Red, 0), r => Layer(r, opacity, Colors.Red, 10));
+            Check("change in a layer with a matrix", new(518, 298, 622, 402), r => Layer(r, opacity, Colors.Red, 20), r => Layer(r, opacity, Colors.Blue, 20));
+        }
+
         // A renderer can mix a shape without a layer if it is alone. So a second one changes its pixels too, but a third one does not.
         Check("second shape with a mode", new(498, 298, 722, 402), r => Blended(r, 1), r => Blended(r, 2));
         Check("third shape with a mode", new(748, 298, 772, 322), r => Blended(r, 2), r => Blended(r, 3));
@@ -577,9 +584,9 @@ public sealed class RedrawHistoryTests
             return recorder.Finish();
         }
 
-        void Layer(PictureRecorder recorder, float opacity, Color color)
+        void Layer(PictureRecorder recorder, float opacity, Color color, double x = 0)
         {
-            using (recorder.Layer(opacity))
+            using (recorder.Layer(new LayerOptions { Opacity = opacity }, Move(x, 0)))
             {
                 recorder.FillRect(new(450, 250, 650, 450), Colors.White);
                 recorder.FillRect(rect, color);
@@ -609,6 +616,32 @@ public sealed class RedrawHistoryTests
                 }
                 return recorder.Finish();
             }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(0.5)]
+    public void ALayerThatMoves_CostsOnlyItsOwnPixels(double opacity)
+    {
+        // Each of its shapes has another place, and there are too many to compare. But they are in one command, whose matrix is all that changes.
+        var recorder = new PictureRecorder();
+        var area = GetArea(Record(100), Record(1500), default);
+        Assert.AreEqual(2, area.Count, $"{area}");
+        Assert.IsTrue(new Rect32(98, 98, 402, 402).Contains(area[0]) && area[0].Contains(new Rect32(100, 100, 400, 400)), $"{area}");
+        Assert.IsTrue(new Rect32(1498, 98, 1802, 402).Contains(area[1]) && area[1].Contains(new Rect32(1500, 100, 1800, 400)), $"{area}");
+
+        Picture Record(double x)
+        {
+            recorder.FillRect(new(0, 0, 2000, 1000), Colors.White);
+            using (recorder.Layer(new LayerOptions { Opacity = opacity }, Move(x, 100)))
+            {
+                for (var i = 0; i < 900; i++)
+                {
+                    recorder.FillRect(RectF64.FromSize(i % 30 * 10, i / 30 * 10, 10, 10), i % 7 < 3 ? Colors.Teal : Colors.Gold);
+                }
+            }
+            return recorder.Finish();
         }
     }
 
@@ -791,6 +824,32 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void MatricesThatAreNotFinite_DrawEverything()
+    {
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { Blur = 3 }))
+        {
+            recorder.DrawImage(bitmap, new(0, 0, 10, 10));
+        }
+        recorder.FillRect(new(20, 0, 40, 10), new ImagePattern(bitmap));
+        var picture = recorder.Finish();
+        foreach (var value in (double[])[double.NaN, double.PositiveInfinity, double.MaxValue, 0])
+        {
+            var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(value) };
+            var history = new RedrawHistory();
+            history.Update(picture, options);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+            history.EndFrame();
+            using (bitmap.LockWrite())
+            {
+            }
+            history.Update(picture, options);
+            Assert.IsTrue(double.IsFinite(value) || history.GetArea(s_size, 1).IsEverything);
+        }
+    }
+
+    [TestMethod]
     public void OnlyTheWrittenPixels_OfABitmapChange()
     {
         var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
@@ -807,15 +866,16 @@ public sealed class RedrawHistoryTests
         recorder.FillEllipse(new(1500, 500, 1600, 600), new ImagePattern(bitmap));
         var picture = recorder.Finish();
 
+        // The first frame draws everything, also with another matrix. After it, the pixels of the bitmap are known.
         var history = new RedrawHistory();
-        for (var i = 0; i < 2; i++)
+        foreach (var options in (RenderOptions[])[new() { Transform = Move(1, 0) }, default])
         {
-            history.Update(picture, default);
-            history.GetArea(s_size, 1);
+            history.Update(picture, options);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
             history.EndFrame();
+            history.Update(picture, options);
+            Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
         }
-        history.Update(picture, default);
-        Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
 
         using (bitmap.LockWrite(new(50, 50, 60, 52)))
         {

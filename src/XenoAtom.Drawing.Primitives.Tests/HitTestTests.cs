@@ -415,26 +415,26 @@ public sealed class HitTestTests
     }
 
     [TestMethod]
-    public void HitTests_AllocateNothing()
+    public void HitTests_AllocateNothing() => NewThread.Run(() =>
     {
         var path = new PathBuilder().AddEllipse(new(0, 0, 100, 100)).AddRect(new(5, 5, 50, 50)).Build();
         Stroke solid = new(3), dashed = new(3) { Dashes = [5, 3], Cap = LineCap.Round };
-        for (var i = 0; i < 10; i++)
-        {
-            path.Contains(new(3, 40), FillRule.NonZero);
-            path.StrokeContains(new(3, 40), solid);
-            path.StrokeContains(new(3, 40), dashed);
-        }
+        TestPoints(); // The lists of this thread get their size
         var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 1000; i++)
-        {
-            var point = new PointF64(i * 0.1, i * 0.05);
-            path.Contains(point, FillRule.NonZero);
-            path.StrokeContains(point, solid);
-            path.StrokeContains(point, dashed);
-        }
+        TestPoints();
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
-    }
+
+        void TestPoints()
+        {
+            for (var i = 0; i < 1000; i++)
+            {
+                var point = new PointF64(i * 0.1, i * 0.05);
+                path.Contains(point, FillRule.NonZero);
+                path.StrokeContains(point, solid);
+                path.StrokeContains(point, dashed);
+            }
+        }
+    });
 
     private static void CheckWinding(GeometryPath path, PointF64 point, int winding, string message)
     {

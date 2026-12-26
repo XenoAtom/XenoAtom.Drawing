@@ -440,7 +440,7 @@ public sealed class TileCacheTests
         Assert.AreNotEqual(GlyphImage.NoPlace, _cache.GetImage(strike, font, 1, 0, s_small).Place);
         var image = _cache.GetImage(strike, font, 2, 0, s_small);
         Assert.AreEqual((GlyphImage.NoPlace, false), (image.Place, image.IsLarge));
-        var tiles = _cache.GetTiles(font, _cache.GetIdentity(font), 2, new TilePlacement(font.GetBounds(2), null, s_small, s_view));
+        var tiles = _cache.GetTiles(_cache.GetTileStrike(font, s_small), font, 2, new TilePlacement(font.GetBounds(2), null, s_small, s_view));
         Assert.AreEqual(RenderLimitKinds.None, _cache.MakeTiles(maxEdges));
         Assert.AreNotEqual(0, _cache[tiles].TileCount);
 
@@ -452,6 +452,52 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void NewAtlas_HasTheSlotsThatFramesNeed()
+    {
+        const int minCapacity = 64;
+        var paths = Enumerable.Range(0, 20).Select(CreatePath).ToArray();
+        _cache.ResetAtlas(minCapacity);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            Assert.IsFalse(DrawFrame(paths, out _));
+        }
+
+        // It was full for a whole frame, so the cache knows how many slots this frame needs.
+        Assert.IsTrue(DrawFrame(paths, out var capacity));
+        Assert.IsGreaterThan(minCapacity, capacity);
+        for (var frame = 0; frame < 5; frame++)
+        {
+            Assert.IsFalse(DrawFrame(paths, out _));
+        }
+        Assert.IsFalse(_cache.IsAtlasFull);
+
+        // One new path after the other fills it with slots that nobody needs any more. Then a smaller one is enough.
+        var (last, count, path) = (capacity, 0, CreatePath(100));
+        while (!DrawFrame([path], out capacity))
+        {
+            Assert.IsLessThan(1000, ++count);
+            path = count % 2 == 0 ? CreatePath(100 + count) : path; // Only what comes back gets slots
+        }
+        Assert.IsLessThan(last, capacity);
+
+        bool DrawFrame(GeometryPath[] shapes, out int newCapacity)
+        {
+            _cache.BeginFrame();
+            var isNew = _cache.NeedsNewAtlas(minCapacity, out newCapacity);
+            if (isNew)
+            {
+                _cache.ResetAtlas(newCapacity);
+            }
+            foreach (var shape in shapes)
+            {
+                DrawWithAtlas(shape, isNewFrame: false);
+            }
+            _cache.OnAtlasWritten();
+            return isNew;
+        }
+    }
+
+    [TestMethod]
     public void MissingGlyphs_CannotGrowTheCacheForever()
     {
         // A run can have any glyph numbers between its visible ones. Each frame has the same strike and no more pixels.
@@ -460,7 +506,7 @@ public sealed class TileCacheTests
         for (var frame = 0; frame < 100; frame++)
         {
             _cache.BeginFrame();
-            if (_cache.IsAtlasCounted && _cache.IsAtlasOld(0.75))
+            if (_cache.NeedsNewAtlas(AtlasStore.DefaultMinCapacity, out _))
             {
                 return;
             }
@@ -500,6 +546,88 @@ public sealed class TileCacheTests
             Assert.IsInRange(0, capacity, _cache.AtlasTaken);
         }
         Assert.IsInRange(2, 500, resets);
+    }
+
+    [TestMethod]
+    public void TilesOfGlyphs_AreFoundAgain()
+    {
+        var (font, otherFont) = (CreateFont(), CreateFont());
+        var large = Matrix3x2F64.CreateScale(200);
+        DrawText(font, large);
+        Assert.AreEqual((2, 1), (_cache.Count, _cache.TileStrikeCount));
+        DrawText(font, large * Matrix3x2F64.CreateTranslation(30, 40)); // Another run, in the next frame
+        Assert.AreEqual((2, 1), (_cache.Count, _cache.TileStrikeCount));
+
+        // Everything else has tiles of its own.
+        DrawText(otherFont, large);
+        DrawText(font, Matrix3x2F64.CreateScale(201));
+        DrawText(font, Matrix3x2F64.CreateRotation(0.1) * large);
+        DrawText(font, large, isFitted: true);
+        Assert.AreEqual((10, 5), (_cache.Count, _cache.TileStrikeCount));
+        DrawText(font, large);
+        Assert.AreEqual((10, 5), (_cache.Count, _cache.TileStrikeCount));
+
+        // The others were only drawn once. Their numbers go with their tiles, and the first text still finds its own.
+        _cache.BeginFrame();
+        _cache.Compact(int.MaxValue);
+        Assert.AreEqual((2, 1), (_cache.Count, _cache.TileStrikeCount));
+        DrawText(font, large, isNewFrame: false);
+        Assert.AreEqual((2, 1), (_cache.Count, _cache.TileStrikeCount));
+        DrawText(otherFont, large);
+        Assert.AreEqual((4, 2), (_cache.Count, _cache.TileStrikeCount));
+
+        _cache.Clear();
+        Assert.AreEqual((0, 0), (_cache.Count, _cache.TileStrikeCount));
+        DrawText(font, large);
+        Assert.AreEqual((2, 1), (_cache.Count, _cache.TileStrikeCount));
+    }
+
+    [TestMethod]
+    public void RandomText_DoesNotGrowForEver()
+    {
+        // A text that stays, beside four others that have another size and direction in each frame. The cache looks for old tiles every 120 frames.
+        var random = new RandomNumbers(1);
+        var fonts = Enumerable.Range(0, 3).Select(_ => CreateFont()).ToArray();
+        var most = 0;
+        for (var frame = 0; frame < 4000; frame++)
+        {
+            if (_cache.BeginFrame(frame % 7 == 0 ? FrameExtent.Complete : frame % 3 == 0 ? FrameExtent.Large : FrameExtent.Small))
+            {
+                _cache.Compact(int.MaxValue);
+            }
+            var count = _cache.Count;
+            DrawText(fonts[0], Matrix3x2F64.CreateScale(200), isNewFrame: false);
+            Assert.AreEqual(frame == 0 ? 2 : count, _cache.Count);
+            for (var i = 0; i < 4; i++)
+            {
+                var matrix = Matrix3x2F64.CreateScale(random.Next(65, 300)) * Matrix3x2F64.CreateRotation(random.Next(0, 6));
+                DrawText(fonts[(int)random.Next(0, 3)], matrix, isNewFrame: false);
+            }
+            Assert.IsLessThanOrEqualTo(_cache.Count, _cache.TileStrikeCount);
+            most = Math.Max(most, _cache.TileStrikeCount);
+        }
+        Assert.IsLessThanOrEqualTo(500, most);
+    }
+
+    private static InventedFont CreateFont() => new InventedFont().Add(1, CreatePath(1)).Add(2, CreatePath(2));
+
+    // Draws two glyphs as tiles, in the middle of the view.
+    private void DrawText(InventedFont font, Matrix3x2F64 matrix, bool isFitted = false, bool isNewFrame = true)
+    {
+        if (isNewFrame)
+        {
+            _cache.BeginFrame();
+        }
+        matrix *= Matrix3x2F64.CreateTranslation(500, 400);
+        var strike = _cache.GetTileStrike(font, matrix, isFitted);
+        for (var glyph = 1u; glyph <= 2; glyph++)
+        {
+            var placement = new TilePlacement(font.GetBounds(glyph), null, matrix, s_view);
+            Assert.IsFalse(placement.Visible.IsEmpty);
+            _cache.GetTiles(strike, font, glyph, placement, isFitted);
+        }
+        _cache.MakeTiles(int.MaxValue);
+        _cache.OnUploaded();
     }
 
     // Draws a path, and gets the slots of its tiles.

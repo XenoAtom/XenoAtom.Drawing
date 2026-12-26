@@ -41,9 +41,7 @@ public sealed class LargeAreaTests
             AddNodes(0);
             var picture = recorder.Finish();
 
-            // The second drawing takes the shapes from the atlas, whose 8 bits are not the numbers of the first one.
             renderer.MinAreaPixels = long.MaxValue;
-            Draw();
             var expected = Draw();
             Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
             renderer.MinAreaPixels = i % 2 == 0 ? 2000 : 1;

@@ -67,20 +67,83 @@ public sealed class ImageSlot : ImageSource
 
 ## Steps
 
-- [ ] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
+- [x] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
 - [ ] **Which images a frame used**, and how large, if an option asks for it. An engine decodes only those.
 - [x] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
 - [x] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
 - [x] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
 - [x] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
 - [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
-- [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed: only the parts that are visible are uploaded, with the pixels around them, so no seam shows.
+- [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
+- [ ] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 takes 1.20 ms on one thread, and 0.32 ms with vImage of macOS. The step finds out where the factor of four comes from, and takes the part that does not change the pixels.
+- [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
 - [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
 
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
 
 **Zero allocations:** an animation in a slot, a video, and a decoder that goes from frame to frame.
+
+## Images larger than a texture
+
+Today such an image is halved until it fits: 30,000 × 20,000 pixels become 15,000 × 10,000, which take 800 MB with their levels and are not sharp at their own size. Instead, the renderer for the GPU keeps **windows**. A window is a texture with a part of the image, halved as often as the draw needs it.
+
+- **Which images:** those that are larger than the limit of the device in one direction, or that need more memory with all levels than the budget of the images, which is 256 MB. So 16,000 × 16,000 pixels, which take more than 1 GB today, get windows too. The rule only depends on the image and the settings.
+- **Which draws:** `DrawImage`. A pattern and an image in nine parts read all of the image. If it is larger than a texture, they get [the small copy](#the-small-copy).
+- **Which level:** the scale is how many pixels of the image are in one of the target. With $L = \lfloor \log_2(\text{scale}) \rfloor$, and 0 for an enlarged image, a window has the level $L$. It also has the level $L + 1$, as soon as `LinearMipmap` or `Cubic` mixes it with $L$. $L$ never depends on the windows that are there.
+- **Which part:** what is visible in the target and the clip, taken through the inverse matrix and cut at the `Source`, with two pixels of the level $L + 1$ around it for the filter. `RenderOptions.Area` does not count, so a frame that draws only a part finds the window of the last one.
+- **What the window has:** a texture with room for this part and a quarter more on each side, and for at least 1,024 × 1,024 pixels. Its edges are at multiples of $2^{L+1}$ pixels of the image. It gets the part that the draw reads, and some of the margin. The rest is written when a draw comes to it. Recordings that are on their way never read these places, as in a texture that images share.
+
+### The same draw gives the same bits
+
+It does not matter which windows an earlier frame has left, or where they begin. The promise of `RenderOptions.Area` depends on it.
+
+- **The place in the image does not know the window.** Its float counts from a whole pixel of the level that the draw alone gives: the one at the corner (0, 0) of the target. The shader computes the place from there and rounds it to 1/256 of a pixel, as today. Only then it adds whole pixels, which lead into the window.
+- **The shader mixes the four pixels itself**, as for a tiled image. The texture unit would get another float for each window, and can round it to the other side.
+- **The paint does not grow.** The whole pixels go into `Place` and `Size`, which a window does not need. It is one of the rare paints, so the shader of the usual images stays as it is.
+- **A pixel of a level is the mean of the same pixels of the image in each window**, because of the multiples of $2^{L+1}$. The processor makes both levels, in the same steps. So the level $L + 1$ of one window is bit for bit the level $L$ of the next, and one window can take it from another by a copy on the GPU. The GPU would round the means in another way.
+- **The limits do not look at old windows either.** Whether a frame needs more than 16 windows of an image is counted as if there were none. As with each limit, a frame that draws only a part can stay below it.
+
+### The small copy
+
+The image, halved until it fits into a texture and takes at most a quarter of the budget with all its levels. 30,000 × 20,000 pixels become 3,750 × 2,500, which take 50 MB. It is made when a draw needs it for the first time, and is a page like others.
+
+- **A small scale:** if $L$ is the level of the copy or a smaller one, the draw always uses the copy. So a view of the whole image reads its pixels once, and never again while the copy is there.
+- **More than 16 windows** of an image in a frame: the other draws use the copy.
+- **Patterns and nine parts** of an image that is larger than a texture.
+
+An enlarged copy gives `ReducedBy` with `ImageSize`, as today. An image that fits into a texture stays whole for patterns and nine parts, also above the budget: these pictures are sharp today, and nothing would be gained but memory.
+
+### The cases
+
+- **A smooth zoom, from the whole image to one pixel.** The filter mixes the two levels around the scale. Where $L$ becomes smaller by one, the new level has a share of 0 and grows from there, so the sharpness never jumps. When zooming in, each halving of the scale needs one new window. For 30,000 pixels in a view of 1,920, these are three after the small copy, and none after each pixel has its own size. When zooming out, a window also ends where the view leaves its texture, so there are at most two for each doubling. The windows of other levels stay as long as there is memory.
+- **The cost of a small level.** Just below a scale of 8, a view of 1920 × 1080 pixels shows 133 million pixels of the image, and a margin of a quarter would make 300 million of them.
+  - The margin that is written reads at most 16 million pixels of the image. The step measures whether this is the right number: it should take about 5 ms.
+  - The halving is divided among the threads that already help with new paths.
+  - Zooming out reads only what comes into the view, because the new window takes the rest from the old one.
+  - Zooming in has to read all that is visible, once for each level. The longest frame is the one that leaves the small copy.
+  - A zoom of 200 frames into 30,000 × 20,000 pixels and back tells how long that is, and the number comes into this plan. If it is too long, a window can be prepared before it is needed, since no pixel depends on when it is made. That is decided with the number.
+- **A fast scroll beyond the margin.** No frame is drawn without its window: it is made before the frame, like the texture of each other image. A new window takes what the old one has, and only reads the rest from the bitmap. For a view of 1920 × 1080 at the size of the pixels, a window has 2880 × 1620 pixels, or 19 MB. A less sharp picture first and a sharp one later is not an option: a program that only draws when something changes would keep the first one. An engine that wants it shows a smaller decode in an `ImageSlot`, and replaces it.
+- **The same image several times in one frame.** Each draw takes a window that has its level and its part, or gets a new one. A map and its overview have one window and the small copy. Many small parts that are near each other, such as the icons of one large image, share the smallest window of 1,024 × 1,024 pixels.
+- **The edge of a window.** It is never in the view, because the window has everything that the filter reads for a visible pixel, also in the smaller level. The multiples of $2^{L+1}$ keep a pixel of a smaller level from being half outside. Where the image itself ends, its last pixels go on, as for each image. A blur reads pixels outside of the view. So "visible" are the bounds by which the renderer leaves out shapes, which have the reach of the blur in them.
+- **A turned or skewed matrix.** The part is the rectangle around the four corners of the view in the image. For 16:9 and 45 degrees, this is 2.2 times the view. The scale is the larger one of the two directions, as for each image, so a side of the part has at most twice the width and the height of the view together. A target of 4,000 × 4,000 pixels always fits into a texture of 16,384. What does not fit gets the next level, and `ReducedBy`. `Linear` and `Nearest` read no smaller level, so they come to this when the whole image is shown small.
+- **The budget.** Windows are pages like the other images. They count with both levels, the ones that were not drawn for the longest time leave first, and the ones of the frame stay. The view above needs 23 MB at the size of the pixels. The room for the margin gets smaller before a window takes more than a quarter of the budget. Without memory, the image is missing with `OmittedBy` and `Memory`, as today.
+- **The renderer without a GPU** needs no windows. It reads the pixels of the bitmap where they are, so such an image is sharp today. Its limit is 65,535 pixels in one direction, because a paint has 16 bits for a place. Above it, the image is halved, and nobody is told: this step adds `ReducedBy`.
+
+### Pixels that change
+
+- **`WritableBitmap`:** a window reads the changes that touch it, rounded to its multiples. It has two or three textures that take turns, as each image that changes. The small copy does the same.
+- **`ImageSlot`:** its content gets the windows. The valid area is cut at the window.
+
+### How it is tested
+
+The renderer gets a limit of 256 pixels and a small budget in the tests.
+
+- **The same bits:** random draws with a renderer that has the windows of a scroll or a zoom, and with a new one. All bits are equal, in a target with 8 bits and in one with 32-bit floats. The same for a part of a frame beside the complete one.
+- **The right picture:** random images, matrices, sources, clips and filters beside the picture that the whole texture gives, with a tolerance of one step of 255 and of one step in the share of the texture unit. The size of the image is a multiple of $2^{L+1}$. For other sizes, the levels of a whole image are stretched by less than one of their pixels, and the windows are not.
+- **What a window does not have** is pink, and never seen.
+- **A zoom of 200 frames** into one pixel and back, and a scroll in both directions: how many windows there are, how many pixels are read in each frame and in all, and that a frame without a new window allocates nothing.
+- **The five scenes:** the count of the instructions does not change by more than 0.1 %.
 
 ## Postponed
 
@@ -111,6 +174,12 @@ public sealed class ImageSlot : ImageSource
 | The tables of a profile become one grid from its channels to sRGB: 33 to 65 points a side for RGB, 17 to 23 for CMYK. The last four grids are kept | A color takes 16 to 22 ns, whatever the profile has. A grid takes 12 to 21 ms, once |
 | If a profile has tables and a matrix, the tables count. The black point is not moved | The tables are the more exact ones. Skia, which Chrome uses, does not move it either |
 | Between the points, the grid is not exact where a color is nearly 0 in sRGB, because the curve is the steepest there. Beside lcms2 with its exact way, a CMYK profile of macOS differs by 0.19 of 255 in the mean, and 0.2 % of the colors by more than 2 | The grids of lcms2 itself, its default, differ by 0.21, and 0.8 % |
+| A frame reads each slot once, into a table that the renderer and `RedrawHistory` share. With `RenderOptions.History`, `Render` takes the table of the last `Update` | A frame never shows two contents, also when another thread replaces one between the two calls |
+| The number of a slot only grows after somebody has read it, and each reader keeps the numbers that it has seen. The slot keeps no list of its changes | It need not know its readers. One that has missed a change draws the whole slot again |
+| The content is asked when the lock of the slot is free again | Two threads that begin at two slots with each other inside would wait for ever |
+| A slot that contains itself draws nothing and counts as changed in each frame | Any other slot of the cycle can have ended it |
+| A changed pixel at the border of an image also changes what a `Source` outside of the image shows, and one in a smaller copy changes all pixels that this copy gives. `RedrawHistory` missed both, also for a `WritableBitmap` | The review found it with random scenes |
+| A usual image gets its paint as before. Only a slot with a part of its content changes the finished one | The other way cost the scene with the most images 0.26 % more instructions, this one 0.09 % |
 
 ## Times
 
@@ -132,16 +201,18 @@ GIF and APNG did not change these times. An animation of 640 × 360 pixels, whos
 | A view that moves over a photo | 2.56 to 2.66 | 2.78 to 2.80 | 10.98 to 11.06 |
 | A window of which a small part changes | 0.36 | 0.23 | 0.46 |
 
+The APNG of the photo has 2.1 MB for what the GIF has in 0.3 MB. Inflating it takes 9.3 of the 11 ms, and the filters take most of the rest.
+
 A decoder of a GIF allocates 35 KB, and one of an APNG 3 KB.
 
 WebP beside Skia, which has libwebp, with the images of the first table. In parts, a file allocates 5 KB.
 
-| Task | Now | In parts | Skia |
-| :--- | ---: | ---: | ---: |
-| Decode a WebP | 10.94 | 11.23 | 5.17 |
-| Decode a WebP without loss, photo | 35.12 | | 29.67 |
-| Decode a WebP without loss, window | 2.55 | | 2.74 |
+| Task | First version | Now | In parts | Skia |
+| :--- | ---: | ---: | ---: | ---: |
+| Decode a WebP | 10.94 | 6.68 | 6.55 | 5.17 to 5.23 |
+| Decode a WebP without loss, photo | 35.12 | 35.28 | | 29.67 to 29.85 |
+| Decode a WebP without loss, window | 2.55 | 2.59 | | 2.74 to 2.77 |
 
-With loss, we take twice the time of libwebp. The rest of its loops can follow: the filter over columns, and the average predictors.
+With loss, we take 1.28 times the time of libwebp. Most of the first version was waiting: on ARM64, a load through `Vector128.CreateScalarUnsafe` of an integer only sets a part of a register, so each load waited for what was in it before. `Vector128Helper.Load4Bytes` and `Load8Bytes` set all of it.
 
 A JPEG with four inks and a CMYK profile, 2048 × 2048 pixels, takes 92 ms, and 131 ms with Skia. No pixel differs by more than 2 of 255. Without its profile, it takes 18 ms.

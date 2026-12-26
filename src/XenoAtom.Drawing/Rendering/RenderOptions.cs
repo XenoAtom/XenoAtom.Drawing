@@ -14,12 +14,6 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     private readonly double? _textWeightCorrection;
     private readonly bool _isSmallTextExact;
 
-    // Always null: a later version can have options that are objects. The field is here today because of the callers. Without a reference in it,
-    // this type could be used with stackalloc and as an unmanaged type argument, and the first option that is an object would break such code.
-#pragma warning disable CS0169 // Nobody uses it, on purpose
-    private readonly object? _reference;
-#pragma warning restore CS0169
-
     /// <summary>
     /// Gets the matrix from the space of the picture to the pixels of the target, such as the scale of the screen. By default, a unit is a
     /// pixel, and the origin is in the upper left corner. A matrix with an infinite number or <c>NaN</c> draws nothing.
@@ -68,15 +62,22 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// creates one.
     /// </para>
     /// <para>
-    /// On a GPU, another shader computes the edges of a path when it is drawn for the first time. So single pixels on them can differ by one step of
-    /// 8 bits between two frames, whether these are complete or not.
-    /// </para>
-    /// <para>
     /// The picture must be the one of the whole target, not only what is new. <see cref="RedrawHistory"/> finds the area, also for a window with
     /// several images. If something is missing in it, the old pixels stay there.
     /// </para>
     /// </remarks>
     public PixelArea Area { get; init; }
+
+    /// <summary>
+    /// Gets the history whose contents an <see cref="ImageSlot"/> shows: the ones that its last <c>Update</c> has read. By default, it is <c>null</c>, and the
+    /// renderer reads the slots itself. It does not set the <see cref="Area"/>.
+    /// </summary>
+    /// <remarks>
+    /// Set it if another thread can call <see cref="ImageSlot.SetContent(ImageSource?)"/> between <c>Update</c> and the renderer. Without it, the area then shows
+    /// the new content, and what is around the area still the old one, until the next frame. If the last <c>Update</c> had another picture or recorder, this
+    /// has no effect. The renderer must not use it at the same time as another thread.
+    /// </remarks>
+    public RedrawHistory? History { get; init; }
 
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
@@ -139,7 +140,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     public bool IsPrecise { get; init; }
 
     /// <inheritdoc />
-    public bool Equals(RenderOptions other) => Transform.Equals(other.Transform) && Area == other.Area && HasSameColors(other);
+    public bool Equals(RenderOptions other) => Transform.Equals(other.Transform) && Area == other.Area && History == other.History && HasSameColors(other);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is RenderOptions other && Equals(other);
@@ -151,6 +152,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(Transform);
         hash.Add(Background);
         hash.Add(Area);
+        hash.Add(History);
         hash.Add((int)BlendSpace);
         hash.Add(TextWeightCorrection);
         hash.Add(_isSmallTextExact);
@@ -172,12 +174,16 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     public static bool operator !=(in RenderOptions left, in RenderOptions right) => !left.Equals(right);
 
     /// <summary>
-    /// Gets whether a picture looks the same with other options. The area does not count: what is in it looks as without it. A matrix with <c>NaN</c>
-    /// never looks the same, not even as itself.
+    /// Gets whether a picture looks the same with other options. The area and the history do not count: a pixel looks the same with them. A matrix with
+    /// <c>NaN</c> never looks the same, not even as itself.
     /// </summary>
     internal bool HasSameLook(in RenderOptions other) => Transform == other.Transform && HasSameColors(other);
 
-    // Compares all but the transform and the area.
+    /// <summary>Gets what the slots of a picture show if the <see cref="History"/> has read them, or null.</summary>
+    /// <param name="source">The picture or the recorder that is drawn.</param>
+    internal FrameSlots? GetSlots(object source) => History?.GetSlots(source);
+
+    // Compares all but the transform, the area and the history.
     private bool HasSameColors(in RenderOptions other)
         => Nullable.Equals(Background, other.Background) && BlendSpace == other.BlendSpace && TextWeightCorrection.Equals(other.TextWeightCorrection)
            && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;

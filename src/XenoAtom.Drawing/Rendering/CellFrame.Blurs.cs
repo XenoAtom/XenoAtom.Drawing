@@ -18,7 +18,7 @@ internal struct CellBackdrop
     public Rect32 Cut;
 
     /// <summary>How far it blurs them from left to right and from top to bottom, in pixels.</summary>
-    public SizeF64 Deviations;
+    public BlurEllipse Ellipse;
 
     /// <summary>The pixels that it reads.</summary>
     public Rect32 Source;
@@ -43,7 +43,7 @@ internal struct CellBackdrop
     public readonly void AddSteps(Size32 way, ref UnsafeList<FilterStep> steps)
     {
         var back = new Size32(-way.Width, -way.Height);
-        BlurPlan.AddStepsOfBackdrop(Pixels.Offset(back), Deviations, Cut.Offset(back), ref steps);
+        BlurPlan.AddStepsOfBackdrop(Pixels.Offset(back), Ellipse, Cut.Offset(back), ref steps);
     }
 }
 
@@ -198,9 +198,9 @@ internal sealed partial class CellFrame
         var way = _options.Way;
         var back = new Size32(-way.Width, -way.Height);
         var matrix = transform * Matrix3x2F64.CreateTranslation(back.Width, back.Height);
-        var (bounds, hasMargin, deviations) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content), BlurFormula.GetDeviations(layer.Deviation, matrix));
+        var (bounds, hasMargin, ellipse) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content), BlurEllipse.Create(layer.Deviation, matrix));
         _steps.Clear();
-        if (layer.Opacity < Paint.MinAlpha || !BlurPlan.TryAddSteps(bounds, hasMargin, pixels.Offset(back), deviations, _options.Blurs, ref _steps))
+        if (layer.Opacity < Paint.MinAlpha || !BlurPlan.TryAddSteps(bounds, hasMargin, pixels.Offset(back), ellipse, _options.Blurs, ref _steps))
         {
             hasBlur = false;
             return true;
@@ -218,7 +218,7 @@ internal sealed partial class CellFrame
         if (!isLeftOut && HasPlace())
         {
             _steps.Clear();
-            if (BlurPlan.TryAddSteps(bounds, hasMargin, Rect32.Intersect(pixels, _view).Offset(back), deviations, _options.Blurs, ref _steps))
+            if (BlurPlan.TryAddSteps(bounds, hasMargin, Rect32.Intersect(pixels, _view).Offset(back), ellipse, _options.Blurs, ref _steps))
             {
                 surface = _shared.Surfaces.TryRent(_steps[_steps.Count - 1].Pixels);
                 hasRoom = surface is not null;
@@ -263,9 +263,8 @@ internal sealed partial class CellFrame
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
-        SizeF64 deviations = BlurFormula.GetDeviations(layer.Deviation, transform);
-        var view = _options.Blurs.View;
-        view = new(Halve(view.Width + 2 * BlurFormula.GetReach(deviations.Width), step.HalvingsX), Halve(view.Height + 2 * BlurFormula.GetReach(deviations.Height), step.HalvingsY));
+        var (view, reach) = (_options.Blurs.View, BlurFormula.GetReach(BlurEllipse.Create(layer.Deviation, transform)));
+        view = new(Halve(view.Width + 2 * reach.Width, step.HalvingsX), Halve(view.Height + 2 * reach.Height, step.HalvingsY));
         return _options with
         {
             Matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height),

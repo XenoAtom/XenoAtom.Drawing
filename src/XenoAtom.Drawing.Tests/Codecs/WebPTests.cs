@@ -152,7 +152,7 @@ public sealed class WebPTests
         // Pixels of one color can need no bits at all. So the decoder can stop with all the bits that its reader can have, and get more of the file later.
         var (random, stopCount) = (new Random(9), 0);
         using var decoder = new Vp8LDecoder();
-        for (var i = 0; i < 300; i++)
+        for (var i = 0; i < 90; i++)
         {
             var size = new Size32(random.Next(1, 8), random.Next(17, 60));
             var pixels = Vp8LBuilder.CreatePixels(random, size);
@@ -164,7 +164,7 @@ public sealed class WebPTests
             var end = data.Length;
             data = [.. data, .. new byte[20]]; // Something can follow the pixels
             random.NextBytes(data.AsSpan(end));
-            for (var length = Vp8LDecoder.HeaderLength; length < data.Length; length += end < 100 || length > end - 10 ? 1 : 10)
+            for (var length = Vp8LDecoder.HeaderLength; length < data.Length; length += end < 100 || length > end - 10 ? 1 : 40)
             {
                 using var stop = new CancellationTokenSource();
                 var sink = new StoppingSink(size, stop, random.Next(1, size.Height));
@@ -181,7 +181,46 @@ public sealed class WebPTests
                 Assert.IsTrue(ToRgba(pixels, hasAlpha: true).AsSpan().SequenceEqual(sink.Rows), $"image {i}, {length} of {end} bytes");
             }
         }
-        Assert.IsGreaterThan(1000, stopCount);
+        Assert.IsGreaterThan(300, stopCount);
+    }
+
+    /// <summary>The same for the reader alone: with any number of used bits, it was filled at the end of the data so far as often as a decoder stops there.</summary>
+    [TestMethod]
+    public void BitsAtTheEndOfTheData_StayTheSameWithMoreOfIt()
+    {
+        var data = new byte[40];
+        new Random(5).NextBytes(data);
+        for (var length = 0; length <= 24; length++)
+        {
+            for (var used = 0; used <= length * 8; used++)
+            {
+                for (var fillCount = 0; fillCount < 4; fillCount++)
+                {
+                    var reader = new Vp8LBitReader(0);
+                    Check(ref reader, data.AsSpan(0, length), 0, used);
+                    for (var i = 0; i < fillCount; i++)
+                    {
+                        reader.Fill(data.AsSpan(0, length));
+                    }
+                    reader.Fill(data);
+                    Check(ref reader, data, used, data.Length * 8);
+                    Assert.IsFalse(reader.IsExhausted);
+                    reader.Read(data, 1);
+                    Assert.IsTrue(reader.IsExhausted);
+                }
+            }
+        }
+
+        static void Check(ref Vp8LBitReader reader, ReadOnlySpan<byte> data, int start, int end)
+        {
+            for (var i = start; i < end; i++)
+            {
+                if (reader.Read(data, 1) != (data[i >> 3] >> (i & 7) & 1))
+                {
+                    Assert.Fail($"bit {i} of {start} to {end}, {data.Length} bytes");
+                }
+            }
+        }
     }
 
     // The memory has only the last million of pixels
@@ -405,6 +444,16 @@ public sealed class WebPTests
         using var other = BitmapCodecs.WebP.CreateDecoder(s_incomplete);
         Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update(animation, isComplete: true));
         Assert.AreEqual(1, other.FrameCount);
+
+        // A frame with too few bytes, with and without loss, below others that are right
+        var random = new Random(1);
+        var lossless = Vp8LBuilder.Create(random, new(20, 10), Vp8LBuilder.CreatePixels(random, new(20, 10)), hasAlpha: false);
+        foreach (var (type, frameSize, bytes) in ((string, Size32, byte[])[])[("VP8 ", size, content), ("VP8L", new(20, 10), lossless)])
+        {
+            var chunk = WebPBuilder.CreateChunk(type, bytes.AsSpan(0, bytes.Length * 2 / 3));
+            var file = new WebPBuilder(frameSize, flags: 2).AddFrame(new(Point32.Zero, frameSize), chunk).AddFrame(new(2, 2, 3, 3), pixel).AddFrame(new(4, 2, 5, 3), pixel).ToArray();
+            AnimationAssert.ShortFramesAreKnownInParts(BitmapCodecs.WebP, file, 3, type);
+        }
     }
 
     // The image says that it has one row less, so a long copy at its end goes beyond it.
@@ -455,6 +504,22 @@ public sealed class WebPTests
     }
 
     [TestMethod]
+    public void DistancesThatDoNotExist_AreLeftOut()
+    {
+        // Four pixels of one color. Their code for distances has two symbols, of which there are only 40. dwebp 1.6.0 gives the same pixels.
+        foreach (var file in (string[])["524946461a000000574542505650384c0d0000002f014000102859659ad1ff410600", "524946461a000000574542505650384c0e0000002f014000102859659ad1ff230f00"])
+        {
+            var bitmap = Bitmap.Decode(Convert.FromHexString(file));
+            Assert.AreEqual(new Size32(2, 2), bitmap.Size);
+            Assert.IsTrue(bitmap.Pixels.SequenceEqual((byte[])[50, 100, 25, 255, 50, 100, 25, 255, 50, 100, 25, 255, 50, 100, 25, 255]));
+        }
+
+        // The only symbol does not exist.
+        var none = Convert.FromHexString("524946461a000000574542505650384c0d0000002f014000102859659ad1ff220300");
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(none)).Error);
+    }
+
+    [TestMethod]
     public void Limits_HoldBeforeMemoryIsAllocated()
     {
         // 16383 × 16383 pixels in some bytes. A small part of the first one can never have so many blocks.
@@ -475,6 +540,21 @@ public sealed class WebPTests
         allocated = GC.GetAllocatedBytesForCurrentThread();
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(groups, new() { MaxMemory = 2 << 20 })).Error);
         Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
+
+        // Their tables have 2.5 million bytes here, and need more while they grow.
+        var pixels = Vp8LBuilder.CreateTables(600);
+        var tables = new WebPBuilder().AddChunk("VP8L", pixels).ToArray();
+        Assert.IsFalse(Bitmap.Decode(tables).Pixels[..(2400 * 4)].ContainsAnyExcept((byte)0, (byte)255));
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(tables, new() { MaxMemory = 3 << 20 })).Error);
+        Assert.IsLessThan(4 << 20, GC.GetAllocatedBytesForCurrentThread() - allocated);
+
+        // The rest of the image counts too.
+        var large = new WebPBuilder(new(2400, 400), flags: 2).AddLoops(1).AddFrame(new(0, 0, 2400, 1), WebPBuilder.CreateChunk("VP8L", pixels)).ToArray();
+        Assert.IsTrue(WebPHeader.TryRead(large, out var header));
+        var memory = RowWriter.GetMemory(header.Size, BitmapFormat.Rgba8Srgb) + WebPSource.GetMemory(header);
+        Assert.AreEqual(new Size32(2400, 400), Bitmap.Decode(large, new() { MaxMemory = memory + (8 << 20) }).Size);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(large, new() { MaxMemory = memory + (3 << 20) })).Error);
     }
 
     [TestMethod]

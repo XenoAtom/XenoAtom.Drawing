@@ -77,8 +77,11 @@ internal struct CellItem
     /// <summary>Whether it is left out in cells that its clip does not cut. There, another item draws the same.</summary>
     public bool IsOnlyCut;
 
-    /// <summary>For the start and the end of a layer, whether its pixels have samples.</summary>
+    /// <summary>For the start of a layer, whether its pixels have samples.</summary>
     public bool IsSeamless;
+
+    /// <summary>For the end of a layer, whether a cell that it covers can draw what is in it as if it was not in a layer.</summary>
+    public bool ChangesNothing;
 
     /// <summary>For a layer, whether it gets the pattern against bands.</summary>
     public bool HasPattern;
@@ -147,6 +150,9 @@ internal sealed partial class CellFrame
     private readonly CellLimits _limits;
     private readonly CellShared _shared;
     private readonly PaintTable _paints;
+
+    // Counts how often the items were cleared, also within a frame
+    private int _clearCount;
 
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch;
@@ -358,6 +364,7 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
+        _clearCount++;
         (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         Items.Clear();
         Shapes.Clear();
@@ -417,6 +424,7 @@ internal sealed partial class CellFrame
             AddLimit(RenderLimitKinds.Shapes);
             return;
         }
+        var canHaveSlots = content.HasLiveImages;
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
@@ -428,6 +436,10 @@ internal sealed partial class CellFrame
             _commandsLeft--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
             if (clip == Nothing)
+            {
+                continue;
+            }
+            if (canHaveSlots && command.HasSource && TryAddSlot(content, command, matrix, clip))
             {
                 continue;
             }

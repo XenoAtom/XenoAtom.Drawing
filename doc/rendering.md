@@ -28,6 +28,7 @@ The size is the one of the target in pixels. A new bitmap is transparent where n
 | `TextWeightCorrection` | How much the [weight of text](#the-weight-of-text) is corrected, from 0 to 1 | 1 |
 | `IsPrecise` | Whether colors are mixed with [more than 8 bits](#many-transparent-layers) | `false` |
 | `Area` | [The part of the target](redraw.md) that is drawn | Everything |
+| `History` | The `RedrawHistory` whose contents [an `ImageSlot`](redraw.md#images-that-another-thread-replaces) shows | None: the ones of this moment |
 
 ## Colors
 
@@ -45,7 +46,7 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 
 ### Many transparent layers
 
-On the GPU, a target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white change nothing at all, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
+On the GPU, a target with 8 bits rounds after each draw. This cannot be seen with some layers, but it can with many that are almost transparent: 32 black layers with an opacity of 1/255 over white leave 255 or 254, where 241 is right. `IsPrecise = true` mixes in 16-bit floats and rounds once at the end. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
 
 ## Text
 
@@ -90,7 +91,6 @@ The renderer does not know what is below a text, and assumes the opposite of its
 - **Two shapes that share an edge** have a thin line of the background between them. Draw one a little below the other, put both into one path, or into a [seamless layer](layers.md#shapes-that-share-an-edge).
 - A blur and a shadow differ from the real one by about one step of 255. Only a shadow of a rectangle whose corners are ellipses of clearly different sizes is less exact: by up to about 3 steps, and by up to about 9 in a long thin bar.
 - The place in an image is rounded to 1/256 of a pixel.
-- When a path is drawn for the first time, single pixels on its edges can differ by one step of 255 from the next frames.
 - **A new version can change pixels a little**, for example because an edge is more exact. So compare pictures in a test with a tolerance.
 
 ## When something is missing
@@ -110,7 +110,7 @@ if (!result.IsComplete)
 | Kind | Too many of these | What happens |
 | :--- | :--- | :--- |
 | `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
-| `Nesting` | Clips, layers or pictures in each other | What is in the innermost ones is missing |
+| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` that contains itself | What is in the innermost ones is missing |
 | `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |

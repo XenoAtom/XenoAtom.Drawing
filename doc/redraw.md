@@ -119,10 +119,26 @@ The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also
 
 **Is it worth it?** A program can pass the area in every frame: it never costs more than a few hundredths of a millisecond. On an Apple M4 Pro, a caret in a window of 3072 × 2048 pixels takes 0.12 ms of the GPU instead of 0.24 ms, and a card of a dashboard 0.13 ms instead of 0.36 ms. If more than a quarter of the window changes, little is saved.
 
+### Images that another thread replaces
+
+Between `Update` and `Render`, another thread can give an [`ImageSlot`](images.md#images-that-are-replaced) a new content. The area does not have its pixels yet, so a part of the new image would stand beside the old one. With the history in the options, the frame shows what `Update` has read, and the next frame shows the new content:
+
+```csharp
+history.Update(recorder, options);
+PixelArea area = history.GetArea(size, swapchain.ImageAge);
+RenderResult result = renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = area, History = history });
+history.EndFrame(result);
+```
+
+`History` does not set the `Area`. Without another thread, it changes nothing.
+
 ## What counts as a change
 
 - **The same path, `GlyphRun`, gradient or image must be the same object.** For another object with the same content, its pixels count as changed. So keep a `TextLayout` and a `GeometryPath`. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
 - **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
-- Of a `WritableBitmap`, only the pixels that were written count. A [texture of the application](vulkan.md#textures-of-the-application) always counts as changed.
+- **Content that moves belongs into a picture or a [layer with a matrix](layers.md#a-layer-with-a-matrix).** Then only its matrix changes. If each of its shapes gets a new place, each one is a change of its own.
+- Of a `WritableBitmap`, only the pixels that were written count.
+- Of an `ImageSlot`, the pixels of its old and of its new content count. If only the area that it shows gets larger or smaller, the difference does.
+- A [texture of the application](vulkan.md#textures-of-the-application) always counts as changed. With `HasExplicitChanges`, it does so only after `Invalidate`.
 - A change in a [layer with a blur](effects.md#blur) counts as far as the blur can bring it, and one near a [backdrop](effects.md#frosted-glass) also changes this one.
 - These change everything: other `RenderOptions` except `Area`, more than 1,024 changes in one picture, and a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip.

@@ -21,7 +21,7 @@ internal sealed partial class FrameBuilder
         }
         var (filter, firstStep) = (content.GetBackdrop(command.Shape), _steps.Count);
         var back = new Size32(-_way.Width, -_way.Height);
-        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurFormula.GetDeviations(filter.Deviation, transform), _cut.Offset(back), ref _steps);
+        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps);
         AddPlaces();
         if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
         {

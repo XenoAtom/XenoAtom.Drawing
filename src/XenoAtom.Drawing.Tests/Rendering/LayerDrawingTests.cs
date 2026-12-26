@@ -50,9 +50,10 @@ public sealed class LayerDrawingTests
             {
                 1 => limits with { Items = Math.Max(frame.Items.Count / divisor, most) },
                 2 => limits with { Edges = edgeCount / divisor },
-                3 => limits with { RowItems = (frame.RowItems.Count - 1) / divisor },
+                3 => limits with { RowItems = frame.RowItems.Count * 9 / 10 / divisor }, // The end of a layer gets its items also without room for them
                 _ => limits with { Entries = 2000 / divisor },
             };
+            Assert.IsTrue(limits.AreReached(_recorder.Content, Matrix3x2F64.Identity, s_size), $"{limits}");
             CollectionAssert.AreEqual(expected, Render(new BitmapRenderer(limits), options), $"{limits}");
         }
     }
@@ -120,6 +121,50 @@ public sealed class LayerDrawingTests
         for (var row = 0; row < 200; row++)
         {
             Assert.AreEqual(new(1, 0, 0, 1), pixels[row * 300 + 4], $"Row {row}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    public void SeamlessLayer_CanBeInLayersThatChangeNothing(int count)
+    {
+        // Where such a layer covers a whole cell, what is in it is drawn there as if it was not in a layer. At its edge, it is in one.
+        DrawInLayers(count);
+        var pixels = RenderFloats(default);
+        for (var row = 0; row < 150; row++)
+        {
+            Assert.AreEqual(new(1, 0, 0, 1), pixels[row * 300 + 40], $"Row {row}");
+        }
+
+        void DrawInLayers(int count)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { IsCutOnce = count > 0, IsSeamless = count == 0 });
+            if (count > 0)
+            {
+                DrawInLayers(count - 1);
+                return;
+            }
+            _recorder.FillRect(new(0, 0, 40.5, 150), Colors.Red);
+            _recorder.FillRect(new(40.5, 0, 250, 150), Colors.Red);
+        }
+    }
+
+    [TestMethod]
+    public void LayerInASeamlessOne_HasNoSamples()
+    {
+        // Two shapes share an edge in the middle of a pixel. The inner layer is not seamless, so a quarter of what is below shines through, as with a GPU.
+        // This is also so where the layer covers a whole cell, and what is in it could be drawn directly.
+        using (_recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            using var layer = _recorder.Layer(new LayerOptions { IsCutOnce = true });
+            _recorder.FillRect(new(0, 0, 40.5, 150), Colors.Red);
+            _recorder.FillRect(new(40.5, 0, 250, 150), Colors.Red);
+        }
+        var pixels = RenderFloats(default);
+        for (var row = 0; row < 150; row++)
+        {
+            Assert.AreEqual(new(0.75f, 0, 0, 0.75f), pixels[row * 300 + 40], $"Row {row}");
         }
     }
 
@@ -330,6 +375,7 @@ public sealed class LayerDrawingTests
             IsLuminanceMask = random.NextInt(3) == 0,
             TintColor = random.NextInt(3) == 0 ? CreateColor() : null,
             IsSeamless = random.NextInt(3) == 0,
+            IsCutOnce = random.NextInt(3) == 0,
             Blur = NextBlur(),
         };
 
@@ -426,6 +472,7 @@ public sealed class LayerDrawingTests
                             ColorMatrix = random.NextInt(6) == 0 ? ColorMatrix.CreateSaturation((float)random.Next(0, 2)) : null,
                             TintColor = random.NextInt(12) == 0 ? color : null,
                             IsSeamless = random.NextInt(4) == 0,
+                            IsCutOnce = itemCount % 2 == 0, // Some layers change nothing, and stay
                             Blur = NextBlur(3),
                         };
                         using (recorder.Layer(options))

@@ -282,8 +282,27 @@ internal sealed class ImageSampler
         }
     }
 
+    [SkipLocalsInit]
     private static void SampleNearest(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
     {
+        if (level.IsUpright)
+        {
+            // Each row of the cell shows pixels of one row of the image, and the same for the columns.
+            Span<int> rows = stackalloc int[TileSize];
+            for (var row = box.Top; row <= box.LastRow; row++)
+            {
+                rows[row] = (level.GetPixel(box.Left, row, out _)[1] - first[1]) * width;
+            }
+            for (var column = box.Left; column <= box.LastColumn; column++)
+            {
+                var pixels = source[(level.GetPixel(column, box.Top, out _)[0] - first[0])..];
+                for (var row = box.Top; row <= box.LastRow; row++)
+                {
+                    colors[column * TileSize + row] = pixels[rows[row]];
+                }
+            }
+            return;
+        }
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
             for (var row = box.Top; row <= box.LastRow; row++)
@@ -375,11 +394,14 @@ internal sealed class ImageSampler
         public readonly ImageTile TileY;
         public readonly bool HasExtendedRange;
 
+        /// <summary>Whether the image is not turned, so that a column of the cell decides about x alone, and a row about y.</summary>
+        public bool IsUpright => _perColumn[1] == 0 && _perRow[0] == 0;
+
         public Level(in GpuImage image, ImagePyramid pyramid, bool isNext, int left, int top)
         {
             Pixels = pyramid.GetLevel((int)image.Level + (isNext ? 1 : 0));
             var (first, end) = isNext ? (image.NextFirst, image.NextEnd) : (image.First, image.End);
-            Part = new((int)(first & 0xFFFF), (int)(first >> 16), (int)(end & 0xFFFF), (int)(end >> 16));
+            Part = GpuImage.UnpackRect(first, end);
             Filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
             (TileX, TileY) = ((ImageTile)(image.Flags >> 8 & 0xF), (ImageTile)(image.Flags >> 24 & 0xF));
             HasExtendedRange = (image.Flags & 1u << 28) != 0;

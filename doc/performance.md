@@ -21,6 +21,8 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 
 What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
 
+**One renderer can draw several windows,** and they share all of this. But it counts the frames of all of them. If one window plays a video, what a quiet one needs is gone after two seconds, and its next frame has to prepare it again. On an Apple M4 Pro, this took up to 2.5 ms more, once, for a map or a dashboard of 3072 × 2048 pixels. It takes nothing more if the window with the video only draws [what has changed](redraw.md).
+
 ## Pipelines
 
 The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
@@ -45,5 +47,5 @@ A [layer](layers.md) is drawn into a texture, and this one is then drawn like an
 - **A layer needs memory** for the pixels that a clip around it shows: 8 bytes for each, and 4 bytes for a depth.
 - **Blend modes up to `Screen`, and `Exclusion`,** cost as much as a layer without a mode. **The others** read what is below them, so the GPU has to stop and copy these pixels. Layers beside each other share one stop, and layers on top of each other need one each.
 - **A picture with a blend mode outside of any layer** is drawn into a texture of the size of the target first, and has no LCD text. Put a layer with an opacity of 1 around the part that needs the mode.
-- **A matrix or a color** costs as much as a layer without them. **A blur** costs a few layers more, and a large one not much more than a small one.
+- **A matrix or a color** costs as much as a layer without them. **A blur** costs a few layers more, and a large one not much more than a small one. One that a matrix stretches and turns can take four times as long.
 - **A [backdrop](effects.md#frosted-glass)** costs a stop and a blur. Backdrops beside each other share them.

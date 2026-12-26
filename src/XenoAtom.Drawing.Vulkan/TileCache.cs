@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
@@ -215,13 +216,16 @@ internal sealed partial class TileCache(TileBatch batch)
     // Tiles that no frame has drawn for so long are old. With 60 frames in a second, these are 2 seconds.
     private const int MaxAge = 120;
 
+    // To fill an atlas again costs time, so it does not happen in each frame, unless there is little to fill in.
+    private const int MinFramesOfAtlas = 60;
+
     private const int PixelsPerSlot = TileBuilder.TileSize * TileBuilder.TileSize;
 
     private TileBatch _batch = batch;
-    private UnsafeDictionary<PathKey, int> _paths = new();
-    private UnsafeDictionary<PathKey, int> _otherPaths = new();
-    private UnsafeDictionary<ShapeKey, int> _shapes = new();
-    private UnsafeDictionary<ShapeKey, int> _otherShapes = new();
+    private TileTable<PathKey> _paths = new();
+    private TileTable<PathKey> _otherPaths = new();
+    private TileTable<ShapeKey> _shapes = new();
+    private TileTable<ShapeKey> _otherShapes = new();
     private UnsafeList<CachedTiles> _entries = new();
     private UnsafeList<int> _newIndices = new();
     private UnsafeList<GpuInstance> _instances = new();
@@ -232,6 +236,7 @@ internal sealed partial class TileCache(TileBatch batch)
     private bool _hasUnusedLists;
     private int _lastNewEdges;
     private FrameClock _clock;
+    private FrameExtent _lastExtent;
 
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
@@ -239,6 +244,7 @@ internal sealed partial class TileCache(TileBatch batch)
     private bool _hasTooManyDashes;
     private int _atlasDemand;
     private int _atlasInUse;
+    private int _framesOfAtlas;
 
     /// <summary>Gets how many edges the buffer on the GPU has.</summary>
     public int EdgeCount { get; private set; }
@@ -290,6 +296,12 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets whether the atlas was full during the whole last frame. Only then, each glyph is counted.</summary>
     public bool IsAtlasCounted { get; private set; }
 
+    /// <summary>Gets whether the current frame has begun with an atlas in which all slots were free.</summary>
+    public bool IsAtlasNew => _framesOfAtlas == 0;
+
+    /// <summary>Gets whether the atlas is so old that it can start again, although much of it is still of use.</summary>
+    public bool CanAtlasStartAgain => _framesOfAtlas >= MinFramesOfAtlas;
+
     /// <summary>Gets the tiles that the GPU must still write into their slots, with the places of their edges.</summary>
     public ReadOnlySpan<GpuAtlasTile> NewAtlasTiles => _newAtlasTiles.AsSpan();
 
@@ -299,6 +311,7 @@ internal sealed partial class TileCache(TileBatch batch)
     {
         AtlasCapacity = capacity;
         AtlasCount = 0;
+        _framesOfAtlas = 0;
         IsAtlasFull = false;
         _newAtlasTiles.Clear();
         ClearImages();
@@ -309,6 +322,24 @@ internal sealed partial class TileCache(TileBatch batch)
         (_atlasDemand, _atlasInUse) = (0, 0);
     }
 
+    /// <summary>
+    /// Gets whether the atlas should start again before the shapes of a frame that has just begun: there were too few slots and a larger one is possible,
+    /// or many of them belong to tiles that nobody draws any more. After a frame that only drew an area, nobody knows how many slots the others need.
+    /// </summary>
+    /// <param name="minCapacity">The number of slots that an atlas has at least.</param>
+    /// <param name="capacity">The number of slots for <see cref="ResetAtlas"/>.</param>
+    public bool NeedsNewAtlas(int minCapacity, out int capacity)
+    {
+        capacity = AtlasCapacity;
+        if (!IsAtlasCounted)
+        {
+            return false;
+        }
+        var wasComplete = _lastExtent == FrameExtent.Complete;
+        capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)AtlasDemand) * 2L, wasComplete ? minCapacity : AtlasCapacity, AtlasStore.MaxCapacity);
+        return capacity > AtlasCapacity || (CanAtlasStartAgain ? IsAtlasOld(_lastExtent == FrameExtent.Small ? 1 : 0.25) : wasComplete && IsAtlasOld(0.75));
+    }
+
     /// <summary>Says that the new tiles are in the atlas.</summary>
     public void OnAtlasWritten() => _newAtlasTiles.Clear();
 
@@ -317,8 +348,9 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <returns>Whether so much is old that <see cref="Compact"/> is worth it.</returns>
     public bool BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        var lastExtent = _clock.Extent;
+        _lastExtent = _clock.Extent;
         _clock.Begin(extent);
+        _framesOfAtlas = _clock.Frame == 1 ? 0 : _framesOfAtlas + 1; // The first frame has a new atlas too
         LacksSubpixels = false;
         Paintings.BeginFrame();
 
@@ -330,7 +362,7 @@ internal sealed partial class TileCache(TileBatch batch)
         (IsAtlasCounted, _wasAtlasFull) = (_wasAtlasFull && IsAtlasFull, IsAtlasFull);
         _hasUnusedLists = _listUse.EndFrame(
             (long)Unsafe.SizeOf<CachedTiles>() * _entries.Count + (long)Unsafe.SizeOf<GpuInstance>() * _instances.Count + _cells.Count + (long)Unsafe.SizeOf<TileEdge>() * _lastNewEdges
-            + _batch.TakeListSize(), lastExtent);
+            + _batch.TakeListSize(), _lastExtent);
         if (_clock.Frame % MaxAge != 0 || _hasUnusedLists)
         {
             return _hasUnusedLists;
@@ -361,6 +393,7 @@ internal sealed partial class TileCache(TileBatch batch)
         _paths.Clear();
         _shapes.Clear();
         _glyphs.Clear();
+        _tileStrikes.Clear();
         _entries.Clear();
         _instances.Clear();
         _cells.Clear();
@@ -436,6 +469,7 @@ internal sealed partial class TileCache(TileBatch batch)
         KeepIndices(ref _paths, ref _otherPaths);
         KeepIndices(ref _shapes, ref _otherShapes);
         KeepIndices(ref _glyphs, ref _otherGlyphs);
+        KeepTileStrikes(maxAge);
         if (_hasUnusedLists)
         {
             ShrinkLists();
@@ -455,12 +489,15 @@ internal sealed partial class TileCache(TileBatch batch)
         _paths.TrimExcess();
         _shapes.TrimExcess();
         _glyphs.TrimExcess();
-        (_otherPaths, _otherShapes, _otherGlyphs) = (new(), new(), new());
+        _tileStrikes.TrimExcess();
+        (_otherPaths, _otherShapes, _otherGlyphs, _otherTileStrikes) = (new(), new(), new(), new());
         (_newIndices, _newEdges, _newAtlasTiles) = (new(), new(), new());
     }
 
     // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.
-    private bool IsKept(in CachedTiles entry, int maxAge) => _clock.Frame - 1 - entry.LastUse.Frame <= (entry.IsReused ? (uint)maxAge : 0) || _clock.IsKept(entry.LastUse);
+    private bool IsKept(in CachedTiles entry, int maxAge) => IsKept(entry.LastUse, entry.IsReused, maxAge);
+
+    private bool IsKept(FrameUse lastUse, bool isReused, int maxAge) => _clock.Frame - 1 - lastUse.Frame <= (isReused ? (uint)maxAge : 0) || _clock.IsKept(lastUse);
 
     /// <summary>Gets the tiles of a path.</summary>
     /// <param name="path">The path.</param>
@@ -537,11 +574,11 @@ internal sealed partial class TileCache(TileBatch batch)
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Find<TKey>(scoped ref UnsafeDictionary<TKey, int> indices, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, IEquatable<TKey>
+    private int Find<TKey>(scoped ref TileTable<TKey> table, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, ITileKey<TKey>
     {
         if (placement.CanBeKept)
         {
-            ref var index = ref indices.GetValueRefOrAddDefault(key, out var exists);
+            ref var index = ref table.GetIndex(key, out var exists);
             if (exists)
             {
                 ref var tiles = ref this[index];
@@ -666,21 +703,15 @@ internal sealed partial class TileCache(TileBatch batch)
         return true;
     }
 
-    private void KeepIndices<TKey>(ref UnsafeDictionary<TKey, int> indices, ref UnsafeDictionary<TKey, int> other) where TKey : struct, IEquatable<TKey>
+    private void KeepIndices<TKey>(ref TileTable<TKey> table, ref TileTable<TKey> other) where TKey : struct, ITileKey<TKey>
     {
-        foreach (var (key, index) in indices)
-        {
-            if (_newIndices[index] is var newIndex and >= 0)
-            {
-                other.Add(key, newIndex);
-            }
-        }
-        indices.Clear();
-        (indices, other) = (other, indices);
+        table.CopyTo(_newIndices.AsSpan(), ref other);
+        table.Clear();
+        (table, other) = (other, table);
     }
 
     /// <summary>What makes the tiles of a path.</summary>
-    private readonly struct PathKey : IEquatable<PathKey>
+    internal readonly struct PathKey : ITileKey<PathKey>
     {
         private readonly object? _path;
         private readonly double _m11;
@@ -703,34 +734,32 @@ internal sealed partial class TileCache(TileBatch batch)
             _stroke = stroke;
         }
 
-        public bool Equals(PathKey other)
+        public bool HasSameTiles(in PathKey other)
             => ReferenceEquals(_path, other._path) && _m11 == other._m11 && _m12 == other._m12 && _m21 == other._m21 && _m22 == other._m22
                && _fraction == other._fraction && _kind == other._kind
                && _stroke.HasValue == other._stroke.HasValue && (!_stroke.HasValue || _stroke.GetValueOrDefault().Equals(other._stroke.GetValueOrDefault()));
 
-        public override bool Equals(object? obj) => obj is PathKey other && Equals(other);
+        public ulong GetHash(in TileHash hash) => TileHash.Finish(GetSum(hash));
 
-        public override int GetHashCode()
+        // The first 8 parts of a hash code.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public ulong GetSum(in TileHash hash)
         {
-            // The width of a stroke is what differs most often.
-            var hash = Mix((uint)RuntimeHelpers.GetHashCode(_path) | ((ulong)_fraction << 32), _m11);
-            hash = Mix(hash, _m12);
-            hash = Mix(hash, _m21);
-            hash = Mix(hash, _m22);
-            hash = Mix(hash, _stroke.GetValueOrDefault().Width);
-            return (int)hash;
-        }
-
-        private static ulong Mix(ulong hash, double value)
-        {
-            // The two are equal, but not their bits.
-            hash = (hash ^ BitConverter.DoubleToUInt64Bits(value == 0 ? 0 : value)) * 0x9E3779B97F4A7C15;
-            return hash ^ (hash >> 32);
+            // The fraction has 28 bits.
+            var sum = hash.Get(0, (uint)RuntimeHelpers.GetHashCode(_path) | ((ulong)(_fraction | ((uint)_kind << 28)) << 32))
+                + hash.Get(1, _m11) + hash.Get(2, _m12) + hash.Get(3, _m21) + hash.Get(4, _m22);
+            if (_stroke.HasValue)
+            {
+                ref readonly var stroke = ref Nullable.GetValueRefOrDefaultRef(in _stroke);
+                var isSolid = stroke.Dashes.IsEmpty && stroke.DashOffset == 0;
+                sum += hash.Get(5, stroke.Width) + hash.Get(6, stroke.MiterLimit) + hash.Get(7, isSolid ? (uint)stroke.Join | ((uint)stroke.Cap << 8) : (uint)stroke.GetHashCode());
+            }
+            return sum;
         }
     }
 
     /// <summary>What makes the tiles of a shape that is not a path.</summary>
-    private readonly struct ShapeKey : IEquatable<ShapeKey>
+    internal readonly struct ShapeKey : ITileKey<ShapeKey>
     {
         private readonly PictureCommandKind _kind;
         private readonly Numbers _numbers;
@@ -749,12 +778,18 @@ internal sealed partial class TileCache(TileBatch batch)
             _key = key;
         }
 
-        public bool Equals(ShapeKey other)
-            => _kind == other._kind && _key.Equals(other._key) && ((ReadOnlySpan<double>)_numbers).SequenceEqual(other._numbers);
+        public bool HasSameTiles(in ShapeKey other)
+            => _kind == other._kind && _key.HasSameTiles(other._key) && ((ReadOnlySpan<double>)_numbers).SequenceEqual(other._numbers);
 
-        public override bool Equals(object? obj) => obj is ShapeKey other && Equals(other);
-
-        public override int GetHashCode() => HashCode.Combine(_numbers[0], _numbers[1], _numbers[2], _numbers[3], _key);
+        public ulong GetHash(in TileHash hash)
+        {
+            var sum = _key.GetSum(hash);
+            for (var i = 0; i < 12; i++) // Also the radii, or all rectangles in one place would have the same hash code
+            {
+                sum += hash.Get(8 + i, _numbers[i]);
+            }
+            return TileHash.Finish(sum + (uint)_kind);
+        }
     }
 
     [InlineArray(12)]

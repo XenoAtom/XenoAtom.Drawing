@@ -12,13 +12,13 @@ namespace XenoAtom.Drawing;
 internal sealed partial class PaintTable
 {
     // Two taps to halve a picture, those of two blurs, and five rows of a matrix with a color.
-    private const int MaxStopsPerFilter = 2 + 2 * BlurFormula.MaxTaps + 6;
+    private const int MaxStopsPerFilter = 2 + BlurFormula.MaxTaps + BlurFormula.MaxSlantedTaps + 6;
 
     // A product with the numbers of a layer stays finite in the shader.
     private const float MaxFactor = 1e20f;
 
     // The first stop and the number of taps for the variance of a blur. Many layers can have the same one.
-    private UnsafeDictionary<double, (int First, int Count)> _firstTaps = new();
+    private UnsafeDictionary<(BlurPass Blur, bool IsSlantedRow), (int First, int Count)> _firstTaps = new();
 
     /// <summary>Gets whether there is a place for a filter with some steps.</summary>
     public bool HasPlaceForFilter(int steps) => !_hasNoPlace && _paints.Count <= _maxCount - steps && Stops.Count <= _maxStops - MaxStopsPerFilter;
@@ -57,29 +57,48 @@ internal sealed partial class PaintTable
     }
 
     /// <summary>Adds the taps of a blur, or finds the same ones.</summary>
-    /// <param name="variance">The variance of the blur, in pixels that are read.</param>
+    /// <param name="step">The blur of the rows or of the columns.</param>
     /// <returns>The first stop, and the number of taps.</returns>
-    public (int First, int Count) AddTaps(double variance)
+    public (int First, int Count) AddTaps(in FilterStep step)
     {
-        if (_firstTaps.TryGetValue(variance, out var result))
+        // Without a slope, the rows and the columns have the same taps.
+        var isSlantedRow = step.Blur.Slope != 0 && step.Kind == FilterStepKind.BlurRows;
+        if (_firstTaps.TryGetValue((step.Blur, isSlantedRow), out var result))
         {
             return result;
         }
+        result = (Stops.Count, step.Blur.Slope == 0 ? AddStraightTaps(step.Blur.Variance) : AddSlantedTaps(step.Blur, isSlantedRow));
+        _firstTaps.Add((step.Blur, isSlantedRow), result);
+        return result;
+    }
+
+    private int AddStraightTaps(double variance)
+    {
         Span<(float Offset, float Weight)> taps = stackalloc (float, float)[BlurFormula.MaxTaps];
-        result = (Stops.Count, BlurFormula.GetTaps(variance, taps));
-        foreach (var (offset, weight) in taps[..result.Count])
+        var count = BlurFormula.GetTaps(variance, taps);
+        foreach (var (offset, weight) in taps[..count])
         {
             Stops.Add(new(new(offset, offset, weight, 0), 0));
         }
-        _firstTaps.Add(variance, result);
-        return result;
+        return count;
+    }
+
+    private int AddSlantedTaps(BlurPass blur, bool isRow)
+    {
+        Span<(float Along, float Across, float Weight)> taps = stackalloc (float, float, float)[BlurFormula.MaxSlantedTaps];
+        var count = BlurFormula.GetSlantedTaps(blur, taps);
+        foreach (var (along, across, weight) in taps[..count])
+        {
+            Stops.Add(new(isRow ? new(along, across, weight, 0) : new(across, along, weight, 0), 0));
+        }
+        return count;
     }
 
     /// <summary>Adds the taps that halve the size of a picture, or finds them.</summary>
     /// <returns>The first stop, and the number of taps.</returns>
     public (int First, int Count) AddTapsToHalve()
     {
-        const double key = -1; // No blur has a negative variance
+        var key = (new BlurPass(-1, 0), false); // No blur has a negative variance
         if (_firstTaps.TryGetValue(key, out var result))
         {
             return result;

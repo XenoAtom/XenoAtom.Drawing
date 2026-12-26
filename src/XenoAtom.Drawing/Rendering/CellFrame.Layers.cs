@@ -49,7 +49,10 @@ internal sealed partial class CellFrame
     /// <summary>Gets how many layers are in each other.</summary>
     public int LayerDepth { get; private set; }
 
-    /// <summary>Gets a bit for each depth in which a layer has samples, from the lowest one on for the layers in no other.</summary>
+    /// <summary>
+    /// Gets a bit for each depth in which a layer can have samples, from the lowest one on for the layers in no other. A cell leaves out a layer that
+    /// changes nothing there, so what is in it can also be less deep.
+    /// </summary>
     public ulong SeamlessLevels { get; private set; }
 
     /// <summary>Gets whether something changes what is below it without a layer.</summary>
@@ -63,6 +66,14 @@ internal sealed partial class CellFrame
     {
         ref readonly var layer = ref content.GetLayer(command);
         var (style, filter) = (layer.Style, layer.Style.Filter);
+        if (content.IsOnlyMoved(command))
+        {
+            if (!RectF64.Intersect(transform.TransformBounds(layer.OuterBounds), Clips[clip].Rect).IsEmpty)
+            {
+                Add(content.GetContent(layer), transform, clip);
+            }
+            return;
+        }
         var options = new CellLayer
         {
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
@@ -113,7 +124,7 @@ internal sealed partial class CellFrame
 
             // Also if it is empty: its mode can still change what is below it.
             LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
-            SeamlessLevels |= isSeamless ? 1UL << _layerCount : 0;
+            SeamlessLevels |= isSeamless ? (2UL << _layerCount) - 1 : 0;
         }
         var hasSlowChanges = (content.Effects & PictureEffects.HasSlowChanges) != 0;
         if (!pixels.IsEmpty)
@@ -146,15 +157,18 @@ internal sealed partial class CellFrame
             return;
         }
 
+        // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
+        var isOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0);
+        var hasPattern = hasSlowChanges && HasPattern(mode);
         AddWholePixels(new()
         {
             Kind = CellItemKind.LayerEnd,
             Color = new(0, 0, 0, layer.Opacity),
             BlendMode = mode,
-            // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
-            IsOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0),
-            IsSeamless = isSeamless,
-            HasPattern = hasSlowChanges && HasPattern(mode),
+            IsOpaque = isOpaque,
+            HasPattern = hasPattern,
+            // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture of a blur has no edges.
+            ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || isBlurred),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
     }
 
@@ -193,7 +207,7 @@ internal sealed partial class CellFrame
             return;
         }
         var isBlurred = filter.Deviation > 0;
-        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Deviations = BlurFormula.GetDeviations(filter.Deviation, transform) };
+        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Ellipse = BlurEllipse.Create(filter.Deviation, transform) };
         if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;

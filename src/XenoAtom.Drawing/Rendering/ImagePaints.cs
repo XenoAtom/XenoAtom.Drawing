@@ -35,6 +35,35 @@ internal static class ImagePaints
         return Create(content.GetImage(command), pixels, destination, command.Filter, transform.TryInvert(out var toShape) ? toShape : s_noMatrix, image, target);
     }
 
+    /// <summary>Lets the finished paints of a command that draws an image as a whole read only some of its pixels. The border of these then goes on.</summary>
+    /// <param name="paints">What was added to the paints for the command.</param>
+    /// <param name="content">The picture.</param>
+    /// <param name="command">The command.</param>
+    /// <param name="image">What the renderer has of the image.</param>
+    /// <param name="valid">The pixels of <see cref="ImagePlace.Size"/> that can be read. There is at least one.</param>
+    public static void Cut(Span<GpuPaint> paints, in PictureContent content, in PictureCommand command, in ImagePlace image, Rect32 valid)
+    {
+        var (pixels, _) = content.GetImageRects(command.Shape);
+        var size = content.GetImage(command).Size;
+        var (left, right) = GetPixels(pixels.Left, pixels.Right, size.Width, image.Size.Width, valid.Left, valid.Right);
+        var (top, bottom) = GetPixels(pixels.Top, pixels.Bottom, size.Height, image.Size.Height, valid.Top, valid.Bottom);
+        var part = new RectF64(left, top, right, bottom);
+        foreach (ref var paint in paints)
+        {
+            if ((GpuPaintKind)(paint.Flags & 0xFF) == GpuPaintKind.Image)
+            {
+                Unsafe.As<GpuPaint, GpuImage>(ref paint).SetPart(image, part);
+            }
+        }
+
+        // The pixels that a part of the image touches, and always at least one of the valid ones, however narrow the part is
+        static (int Start, int End) GetPixels(double start, double end, int from, int to, int first, int last)
+        {
+            var newStart = (int)Math.Clamp(Math.Floor(start * to / from), first, last - 1);
+            return (newStart, (int)Math.Clamp(Math.Ceiling(end * to / from), newStart + 1, last));
+        }
+    }
+
     /// <summary>
     /// Creates the paints of a command that draws an image in nine parts. The first one says where the parts are, and the renderer takes the one of the
     /// pixel. So they have no edges that could be seen.

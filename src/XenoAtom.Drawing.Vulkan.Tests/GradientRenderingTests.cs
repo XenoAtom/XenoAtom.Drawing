@@ -347,12 +347,14 @@ public sealed class GradientRenderingTests
                      ("opaque with an opacity on white", false, Color.FromSrgb(60, 61, 62), Color.FromSrgb(40, 30, 90), Colors.White, 0.1f),
                  })
         {
+            // A step of 10 bits is a quarter of one of 8 bits. So a gradient is as slow there if it changes a quarter as much.
+            var end = isSlow && max == 1023 ? Color.Lerp(from, to, 0.25, ColorInterpolation.EncodedSrgb) : to;
             foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
                 var (worst, worstPlain) = ((Pixel: 0f, Block: 0f), (Pixel: 0f, Block: 0f));
                 foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
                 {
-                    var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, to) { Interpolation = interpolation };
+                    var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, end) { Interpolation = interpolation };
                     var reference = GetReference(gradient, Matrix3x2F64.Identity);
                     var (recorder, plain) = (new PictureRecorder(), new PictureRecorder());
                     recorder.FillRect(s_all, background);
@@ -408,6 +410,7 @@ public sealed class GradientRenderingTests
             wrong += isRight ? 0 : 1;
             return string.Create(CultureInfo.InvariantCulture, $"{(isRight ? "     " : "WRONG")} {result.Name}, {result.BlendSpace}: pixel {result.Pixel:0.000}, block {result.Block:0.000}; plain colors: pixel {result.PlainPixel:0.000}, block {result.PlainBlock:0.000}");
         }).ToArray();
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The error of the target itself, in steps of {max}: {ownErrors[BlendSpace.Linear]:0.000}, and {ownErrors[BlendSpace.EncodedSrgb]:0.000} with the numbers of sRGB. The blocks of slow gradients are at least {results.Where(result => result.IsSlow).Min(result => result.PlainBlock - result.Block):0.000} better than plain colors, and must be 0.25"));
         Assert.AreEqual(0, wrong, string.Create(CultureInfo.InvariantCulture, $"Limits: pixel {pixelLimit}, block {blockLimit}, and the error of the target itself. Steps of {max}:\n{string.Join('\n', lines)}"));
 
         static float GetLargest(Vector3 value) => Math.Max(Math.Abs(value.X), Math.Max(Math.Abs(value.Y), Math.Abs(value.Z)));

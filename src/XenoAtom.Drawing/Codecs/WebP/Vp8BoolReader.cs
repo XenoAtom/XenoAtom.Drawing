@@ -127,6 +127,8 @@ internal struct Vp8BoolReader(int position, int end)
     /// <param name="acFactor">What all others are multiplied by.</param>
     /// <param name="block">The coefficients in the order of rows, all 0.</param>
     /// <returns>The position after the last one that was read. It is <paramref name="first"/> if there is none.</returns>
+    /// <remarks>This is a call of its own, so that all registers are free for its loop.</remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public int ReadBlock(ReadOnlySpan<byte> data, ref byte probabilities, int first, int context, int dcFactor, int acFactor, ref short block)
     {
         ref var order = ref MemoryMarshal.GetReference(Vp8Tables.Order);

@@ -300,7 +300,7 @@ public sealed class IccTableTests
             good.Add((RandomTable.Create(random, channelCount, isLab: true, bits, isVersion4, 2, isSmooth: false).ToProfileBytes(), channelCount == 3 ? RowLayout.Rgb8 : RowLayout.Cmyk8));
         }
 
-        var supportedCount = 0;
+        var (supportedCount, convertedCount) = (0, 0);
         var samples = new byte[12 * 5];
         var colors = new Color[samples.Length / 3];
         foreach (var (profile, layout) in good)
@@ -310,18 +310,44 @@ public sealed class IccTableTests
             {
                 Check(profile[..length], layout);
             }
-            for (var i = 0; i < 400; i++)
+
+            // Each byte that decides something, with the numbers at its limits. They are where the profile says that the table is, and in the table all but the
+            // values of long curves.
+            var entry = profile.AsSpan().IndexOf("A2B0"u8);
+            var (start, tagLength) = (ReadNumber(entry + 4), ReadNumber(entry + 8));
+            foreach (var i in Enumerable.Range(entry, 12).Concat(Enumerable.Range(start, Math.Min(tagLength, 400))))
             {
-                // Most numbers that decide something are at the start of the table.
+                foreach (var value in new[] { 0, 1, 3, 4, 128, 255, profile[i] - 1, profile[i] + 1 })
+                {
+                    var data = profile.ToArray();
+                    data[i] = (byte)value;
+                    Check(data, layout);
+                }
+            }
+
+            // The table ends too early, also where the profile goes on.
+            for (var length = 0; length < tagLength; length += length < 100 ? 1 : 37)
+            {
                 var data = profile.ToArray();
-                for (var j = random.Next(1, 4); j > 0; j--)
+                BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(entry + 8), length);
+                Check(data, layout);
+            }
+
+            // Several numbers at once
+            for (var i = 0; i < 100; i++)
+            {
+                var data = profile.ToArray();
+                for (var j = random.Next(2, 5); j > 0; j--)
                 {
                     data[random.Next(random.Next(4) == 0 ? data.Length : Math.Min(data.Length, 300))] = random.Next(4) switch { 0 => 0, 1 => 255, _ => (byte)random.Next(256) };
                 }
                 Check(data, layout);
             }
+
+            int ReadNumber(int index) => BinaryPrimitives.ReadInt32BigEndian(profile.AsSpan(index));
         }
         Assert.IsGreaterThan(500, supportedCount);
+        Assert.IsGreaterThan(50, convertedCount);
 
         void Check(byte[] data, RowLayout layout)
         {
@@ -330,7 +356,20 @@ public sealed class IccTableTests
             {
                 return;
             }
-            supportedCount++;
+
+            // The smallest grid reads all points and curves.
+            if (profile.Tables is { } tables)
+            {
+                foreach (var point in tables.CreateColors(layout.Channels == 3 ? [2, 2, 2] : [2, 2, 2, 2]))
+                {
+                    Assert.IsTrue(Vector128.LessThanAll(Vector128.Abs(point), Vector128.Create(1e6f)));
+                }
+            }
+            if (supportedCount++ % 50 != 0)
+            {
+                return; // The first color computes those of a large grid, which takes much longer
+            }
+            convertedCount++;
             random.NextBytes(samples);
             var pixels = colors.AsSpan(0, samples.Length / layout.Channels);
             new SampleConverter(layout, profile).Convert(samples, pixels);

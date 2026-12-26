@@ -36,13 +36,61 @@ public sealed class LayerRenderingTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AGroupThatIsCutOnce_LeavesTheGroundOnce(PainterKind kind)
+    {
+        // The clip covers a half of the pixels in column 10. There, two shapes that are cut for themselves leave a quarter of the ground.
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var options in (LayerOptions[])[default, new() { IsCutOnce = true }])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_everything, Color.FromLinear(0, 1, 0));
+                using var clip = recorder.Clip(new RectF64(10.5, 10, 100, 100));
+                using var layer = recorder.Layer(options);
+                recorder.FillRect(new(0, 0, 60, 110), Color.FromLinear(1, 0, 0));
+                recorder.FillRect(new(0, 0, 60, 50), Color.FromLinear(0, 0, 1));
+            });
+            CheckPixel(options.IsCutOnce ? new(0, 0.5f, 0.5f, 1) : new(0.25f, 0.25f, 0.5f, 1), pixels[30 * Width + 10], 0.002, "Two shapes at the edge");
+            CheckPixel(new(0.5f, 0.5f, 0, 1), pixels[80 * Width + 10], 0.002, "One shape at the edge");
+            CheckPixel(new(0, 0, 1, 1), pixels[30 * Width + 11], 0.002, "Inside");
+            CheckPixel(new(0, 1, 0, 1), pixels[30 * Width + 9], 0.002, "Outside");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AGroupThatIsCutOnce_IsALayerWithoutAnotherEffect(PainterKind kind)
+    {
+        // An opacity of almost 1 needs the layer too, and changes nothing that can be seen.
+        using var painter = new TestPainter(kind, Width, Height);
+        var expected = Draw(new() { Opacity = MathF.BitDecrement(1) });
+        Compare(expected, Draw(new() { IsCutOnce = true }), 0.001);
+        Assert.IsGreaterThan(0.02f, Enumerable.Zip(expected, Draw(default)).Max(pair => Vector4.Abs(pair.First - pair.Second).Y));
+
+        Vector4[] Draw(LayerOptions options) => painter.Draw(recorder =>
+        {
+            recorder.FillRect(s_everything, Colors.White);
+            using var clip = recorder.Clip(new RoundedRectF64(new RectF64(10.3, 10.6, 150.2, 110.4), 30));
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(s_everything, Colors.Black);
+            recorder.FillRect(new(0, 0, 80, 120), Colors.Red);
+            recorder.FillEllipse(new(5, 40, 100, 130), Colors.Blue);
+        });
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
     public void AnOpenLayer_GivesThePixelsOfAFinishedOne(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height);
         LayerOptions[] options =
         [
-            default, new() { Opacity = 0.5 }, new() { Opacity = 0 }, new() { IsSeamless = true }, new() { BlendMode = BlendMode.Multiply },
+            default, new() { Opacity = 0.5 }, new() { Opacity = 0 }, new() { IsSeamless = true }, new() { IsCutOnce = true }, new() { BlendMode = BlendMode.Multiply },
             new() { BlendMode = BlendMode.Clear }, new() { TintColor = Colors.Teal.WithAlpha(0.5) },
         ];
         foreach (var (outer, inner) in from a in options from b in options select (a, b))
@@ -62,6 +110,78 @@ public sealed class LayerRenderingTests
             var open = painter.Draw(recorder);
             scope.Dispose(); // This also ends the layer in it
             CollectionAssert.AreEqual(painter.Draw(recorder), open, $"{outer.Opacity}, {outer.BlendMode} around {inner.Opacity}, {inner.BlendMode}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ALayerWithAMatrix_IsAPictureWithThisLayer(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        LayerOptions[] options =
+        [
+            default, new() { Opacity = 0.5 }, new() { IsSeamless = true }, new() { IsCutOnce = true }, new() { BlendMode = BlendMode.Multiply }, new() { BlendMode = BlendMode.SourceIn },
+            new() { Blur = 7 }, new() { TintColor = Colors.Teal }, new() { ColorMatrix = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0.1f, 0.2f, 0, 0.2f)) },
+        ];
+        Matrix3x2F64[] matrices =
+        [
+            Matrix3x2F64.CreateTranslation(13, -7), Matrix3x2F64.CreateTranslation(-20.3, 5.6), Matrix3x2F64.CreateScale(1.3, 0.6), Matrix3x2F64.CreateRotation(0.4, new(80, 60)),
+            new(0.8, 0.3, -0.5, 1.1, 20, -10), Matrix3x2F64.CreateScale(0, 1), new(double.NaN, 0, 0, 1, 0, 0),
+        ];
+        var content = CreateContent();
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), s_stops);
+        Action<PictureRecorder>[] contents =
+        [
+            recorder => recorder.Draw(content),
+            recorder => recorder.FillEllipse(new(20, 20, 130, 90), gradient),
+            recorder =>
+            {
+                using (recorder.Clip(new RoundedRectF64(new RectF64(30.2, 20, 120, 90.7), 9)))
+                {
+                    recorder.FillRect(new(0, 0, 100, 100), gradient);
+                    recorder.DrawShadow(new RectF64(40, 30, 90, 70), new Shadow { Color = Colors.Black, Blur = 9 });
+                }
+                recorder.DrawGlyphs(CreateGlyphs(), Colors.Navy);
+            },
+        ];
+        foreach (var (option, matrix, draw) in from a in options from b in matrices from c in contents select (a, b, c))
+        {
+            var expected = Draw(recorder =>
+            {
+                var inner = new PictureRecorder();
+                using (inner.Layer(option))
+                {
+                    draw(inner);
+                }
+                recorder.Draw(inner.Finish(), matrix);
+            });
+            var actual = Draw(recorder =>
+            {
+                using var layer = recorder.Layer(option, matrix);
+                draw(recorder);
+            });
+            for (var i = 0; i < actual.Length; i++)
+            {
+                CheckPixel(expected[i], actual[i], 0.001, $"Options {Array.IndexOf(options, option)}, {matrix}, content {Array.IndexOf(contents, draw)}, pixel {i % Width}, {i / Width}");
+            }
+        }
+
+        Vector4[] Draw(Action<PictureRecorder> draw)
+        {
+            // From the third frame on, all paths come from the atlas.
+            Vector4[] pixels = [];
+            for (var i = 0; i < 3; i++)
+            {
+                pixels = painter.Draw(recorder =>
+                {
+                    recorder.FillRect(s_view, Colors.Gold);
+                    using var clip = recorder.Clip(new RoundedRectF64(new RectF64(10.5, 10.5, 150.2, 110.4), 20));
+                    draw(recorder);
+                });
+            }
+            return pixels;
         }
     }
 
@@ -351,13 +471,14 @@ public sealed class LayerRenderingTests
         var glyphs = CreateGlyphs();
         var options = new RenderOptions { SubpixelOrder = SubpixelOrder.Rgb };
         Assert.AreEqual(kind == PainterKind.Cpu || (GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) != 0, HasColors(1), "Without a layer");
+        Assert.AreEqual(HasColors(1), HasColors(1, 3), "In a layer that only moves it");
         Assert.IsFalse(HasColors(MathF.BitDecrement(1)), "In a layer");
 
-        bool HasColors(float opacity)
+        bool HasColors(float opacity, double x = 0)
         {
             var recorder = new PictureRecorder();
             recorder.FillRect(s_view, Colors.White);
-            using (recorder.Layer(opacity))
+            using (recorder.Layer(new LayerOptions { Opacity = opacity }, Matrix3x2F64.CreateTranslation(x, 0)))
             {
                 recorder.FillRect(s_view, Colors.White);
                 recorder.DrawGlyphs(glyphs, Colors.Black);

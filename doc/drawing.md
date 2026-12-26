@@ -92,7 +92,7 @@ recorder.Draw(picture, Matrix3x2F64.CreateScale(0.5) * Matrix3x2F64.CreateTransl
 
 ![A swarm of fish from one picture of a fish, a tree whose branches are smaller trees, and a kaleidoscope](img/gallery/pictures.png)
 
-So a part that stays the same, such as the content of a list that scrolls, is recorded only once. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture](vulkan.md#textures-of-the-application) in a picture can still change.
+So a part that stays the same, such as the content of a list that scrolls, is recorded only once. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture](vulkan.md#textures-of-the-application) in a picture can still change, and what an [`ImageSlot`](images.md#images-that-are-replaced) shows.
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn, and the [result of each frame](rendering.md#when-something-is-missing) with this picture says so.
 
