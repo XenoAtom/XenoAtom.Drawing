@@ -66,8 +66,11 @@ public sealed partial class PictureRecorder : ITextTarget
     // Scopes of an earlier picture end nothing.
     private long _recording;
 
-    /// <summary>Gets whether nothing was recorded that can be seen.</summary>
-    public bool IsEmpty => _commands.Count == _openLayers.Count;
+    /// <summary>
+    /// Gets whether nothing was recorded that can be seen. A layer that is still open counts if something is in it, and if its
+    /// <see cref="LayerOptions.BlendMode"/> also changes pixels where it is empty, as <see cref="BlendMode.Clear"/> does.
+    /// </summary>
+    public bool IsEmpty => _commands.Count == _openLayers.Count && !HasOpenLayerThatReachesOut();
 
     /// <summary>Gets a rectangle that contains everything recorded until now. It can be larger than needed, for example for a stroke.</summary>
     public RectF64 Bounds => _openLayers.Count == 0 ? _bounds : GetBoundsWithOpenLayers();

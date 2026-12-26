@@ -210,6 +210,18 @@ public sealed partial class PictureRecorder
     // Whether something without bounds can change a pixel.
     private bool CanReachOut(PictureEffects effects, in Matrix3x2F64 transform) => (effects & PictureEffects.ReachesOut) != 0 && transform.IsFinite && !GetClipBounds().IsEmpty;
 
+    private bool HasOpenLayerThatReachesOut()
+    {
+        foreach (ref readonly var layer in _openLayers.AsSpan())
+        {
+            if (layer.Style.BlendMode.ReachesOut())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // What was recorded if all layers ended here. They stay open: their commands are copied, until the next layer ends.
     private PictureContent GetContentWithOpenLayers()
     {
