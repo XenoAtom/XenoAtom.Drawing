@@ -333,9 +333,13 @@ public sealed class TileBatchTests
         Assert.AreEqual(0, batch.Count);
     }
 
-    // Without helpers, this thread does all of the work, so its count is exact. SharedWorkTests has what the helpers do besides it.
+    // Without helpers, one thread does all of the work, so its count is exact. It is a new one, because a large stroke of another test can have left its lists
+    // in a thread, which drops them after 10 seconds and makes others. SharedWorkTests has what the helpers do besides the work.
     [TestMethod]
     public void Runs_AllocateNothing()
+        => Assert.AreEqual(0, Task.Factory.StartNew(GetAllocatedBytesOfRuns, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult());
+
+    private static long GetAllocatedBytesOfRuns()
     {
         var random = new RandomNumbers(1);
         var paths = Enumerable.Range(0, 200).Select(_ => CreatePath(random)).ToArray();
@@ -347,7 +351,7 @@ public sealed class TileBatchTests
         {
             Run();
         }
-        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
 
         void Run()
         {
