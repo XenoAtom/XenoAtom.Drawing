@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
@@ -51,6 +52,33 @@ public sealed class CellShapeTests
             }
         }
         Assert.IsGreaterThan(shapeCount * 20, edgeCount);
+    }
+
+    [TestMethod]
+    public void Coverage_DoesNotDependOnTheStack()
+    {
+        // Compute does not clear its memory on the stack. What another method has left there must not matter.
+        var random = new RandomNumbers(5);
+        float[] expected = new float[CellSize * CellSize], actual = new float[CellSize * CellSize];
+        var shapeCount = GetCount(4000);
+        for (var i = 0; i < shapeCount; i++)
+        {
+            var formula = CreateShape(random, i);
+            var shape = new CellShape(formula.Shape);
+            var (left, top) = GetCell(random, CellShape.GetPixels(formula));
+            FillStack(0);
+            shape.Compute(left, top, TileBox.All, expected);
+            FillStack(0xCC);
+            shape.Compute(left, top, TileBox.All, actual);
+            Assert.IsTrue(expected.AsSpan().SequenceEqual(actual), $"Shape {i}, cell {left}, {top}");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void FillStack(byte value)
+        {
+            Span<byte> memory = stackalloc byte[16384];
+            memory.Fill(value);
+        }
     }
 
     [TestMethod]

@@ -63,6 +63,33 @@ public sealed class GradientKernelsTests
         Assert.IsGreaterThan(100, cellsOfSeveral, $"{cellsOfOnePiece} others");
     }
 
+    [TestMethod]
+    [DataRow(false, 8)]
+    [DataRow(false, 10)]
+    [DataRow(true, 8)]
+    [DataRow(true, 10)]
+    public void ThePattern_GivesColorsBetween0And1(bool isEncoded, int bits)
+    {
+        // Later, the colors choose places in tables. What NaN gives is different on each processor, but it must be a color.
+        float[] numbers = [float.NaN, float.PositiveInfinity, float.NegativeInfinity, float.MaxValue, float.MinValue, -1, -1e-8f, -0f, 0, 1e-40f, 0.5f, 1, 2];
+        var random = new RandomNumbers(6);
+        float[] cell = new float[TileBlendKernels.CellLength], masks = new float[TileSize * TileSize];
+        masks.AsSpan().Fill(BitConverter.UInt32BitsToSingle(~0u));
+        var target = (bits == 8 ? GpuPaintTarget.Dithered8 : GpuPaintTarget.Dithered10) | (isEncoded ? GpuPaintTarget.Encoded : 0);
+        for (var i = 0; i < 100; i++)
+        {
+            foreach (ref var number in cell.AsSpan())
+            {
+                number = numbers[random.NextInt(numbers.Length)];
+            }
+            GradientKernels.AddPattern(cell, TileBox.All, 0, 0, target, masks);
+            foreach (var number in cell)
+            {
+                Assert.IsTrue(number is >= 0 and <= 1, $"{number}");
+            }
+        }
+    }
+
     // The formulas of the shader for one pixel. The place between two circles is not here: other tests compare it with an exact one.
     private static Vector4 GetColor(in GpuPaint paint, GradientPieces pieces, float opacity, int x, int y, out int index)
     {

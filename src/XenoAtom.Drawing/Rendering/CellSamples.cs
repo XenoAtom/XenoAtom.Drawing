@@ -41,63 +41,106 @@ internal static class CellSamples
     [SkipLocalsInit]
     public static void GetMasks(in PathTile tile, ReadOnlySpan<TileEdge> edges, FillRule fillRule, bool isSmaller, Span<ushort> masks)
     {
-        // The winding numbers if all edges are moved to the left, and to the right. What is inside of one of the two is inside of the larger shape, and
-        // what is inside of both is inside of the smaller one. As in CellCoverage, an edge changes the samples at its right.
-        const int length = (TileSize + 1) * SampleCount;
-        Span<short> left = stackalloc short[length], right = stackalloc short[length];
-        ref short firstLeft = ref MemoryMarshal.GetReference(left), firstRight = ref MemoryMarshal.GetReference(right);
+        // How much an edge that is moved to the left changes the winding number of each sample: as in CellCoverage, the ones at its right. An edge that is
+        // moved to the right nearly always changes the same ones. Where it does not, the second list has the difference.
+        Span<short> sums = stackalloc short[TileSize * RowLength], differences = stackalloc short[TileSize * RowLength];
+        ref var firstSum = ref MemoryMarshal.GetReference(sums);
+        ref var firstDifference = ref MemoryMarshal.GetReference(differences);
+        var box = tile.Box;
+        sums[(box.Top * RowLength)..((box.LastRow + 1) * RowLength)].Clear();
+        var differentRows = 0u;
+        foreach (ref readonly var edge in edges)
+        {
+            differentRows = AddEdge(edge, box, ref firstSum, ref firstDifference, differentRows);
+        }
+
+        // What is inside of one of the two is inside of the larger shape, and what is inside of both is inside of the smaller one.
         var bits = Vector128.Create(fillRule == FillRule.EvenOdd ? (short)1 : (short)-1);
         masks = masks[..PixelCount];
         masks.Clear();
-        var box = tile.Box;
+        ref var firstMask = ref MemoryMarshal.GetReference(masks);
         for (var row = box.Top; row <= box.LastRow; row++)
         {
-            left.Clear();
-            right.Clear();
-            foreach (ref readonly var edge in edges)
+            // 16 bits are enough: a sum that is too large is never 0, and odd or even as before.
+            Vector128<short> left0 = Vector128.Create(tile.Winding), left1 = left0;
+            ref var sum = ref Unsafe.Add(ref firstSum, row * RowLength);
+            if ((differentRows >> row & 1) == 0)
             {
-                AddEdge(edge, row, ref firstLeft, ref firstRight);
+                for (var column = 0; column <= box.LastColumn; column++)
+                {
+                    var i = (nuint)(column * SampleCount);
+                    left0 += Vector128.LoadUnsafe(ref sum, i);
+                    left1 += Vector128.LoadUnsafe(ref sum, i + 8);
+                    if (column >= box.Left)
+                    {
+                        Unsafe.Add(ref firstMask, column * TileSize + row) = (ushort)GetMask(left0 & bits, left1 & bits);
+                    }
+                }
+                continue;
             }
 
-            // 16 bits are enough: a sum that is too large is never 0, and odd or even as before.
-            Vector128<short> left0 = Vector128.Create(tile.Winding), left1 = left0, right0 = left0, right1 = left0;
+            Vector128<short> right0 = left0, right1 = left0;
+            ref var difference = ref Unsafe.Add(ref firstDifference, row * RowLength);
             for (var column = 0; column <= box.LastColumn; column++)
             {
                 var i = (nuint)(column * SampleCount);
-                left0 += Vector128.LoadUnsafe(ref firstLeft, i);
-                left1 += Vector128.LoadUnsafe(ref firstLeft, i + 8);
-                right0 += Vector128.LoadUnsafe(ref firstRight, i);
-                right1 += Vector128.LoadUnsafe(ref firstRight, i + 8);
+                Vector128<short> change0 = Vector128.LoadUnsafe(ref sum, i), change1 = Vector128.LoadUnsafe(ref sum, i + 8);
+                left0 += change0;
+                left1 += change1;
+                right0 += change0 + Vector128.LoadUnsafe(ref difference, i);
+                right1 += change1 + Vector128.LoadUnsafe(ref difference, i + 8);
                 if (column >= box.Left)
                 {
                     uint ofLeft = GetMask(left0 & bits, left1 & bits), ofRight = GetMask(right0 & bits, right1 & bits);
-                    masks[column * TileSize + row] = (ushort)(isSmaller ? ofLeft & ofRight : ofLeft | ofRight);
+                    Unsafe.Add(ref firstMask, column * TileSize + row) = (ushort)(isSmaller ? ofLeft & ofRight : ofLeft | ofRight);
                 }
             }
         }
     }
 
+    private const int RowLength = SampledEdge.RowLength;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint GetMask(Vector128<short> first, Vector128<short> second)
-        => ~(Vector128.Equals(first, Vector128<short>.Zero).ExtractMostSignificantBits() | (Vector128.Equals(second, Vector128<short>.Zero).ExtractMostSignificantBits() << 8));
+        => ~Vector128.NarrowWithSaturation(Vector128.Equals(first, Vector128<short>.Zero), Vector128.Equals(second, Vector128<short>.Zero)).ExtractMostSignificantBits();
 
+    // Returns the rows in which the second list has something.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void AddEdge(in TileEdge edge, int row, ref short left, ref short right)
+    private static uint AddEdge(in TileEdge edge, TileBox box, ref short sums, ref short differences, uint differentRows)
     {
-        if (!CellCoverage.TryGetSamples(edge, row, row + 1, out var line, out var first, out var end, out var sign))
+        if (!SampledEdge.TryCreate(edge, box.Top, box.LastRow + 1, out var sampled, out var first, out var end, out var sign))
         {
-            return;
+            return differentRows;
         }
-        var margin = Margin * (1 + Math.Abs(line.Slope));
-        for (var i = first; i < end; i++)
+        var margin = Vector128.Create(Margin * (1 + Math.Abs(sampled.Slope)));
+        for (var i = first & ~3; i < end; i += 4)
         {
-            var sample = i & (SampleCount - 1);
-            var distance = CellCoverage.GetDistanceOfSample(line, i);
-            Unsafe.Add(ref left, GetColumn(distance - margin) * SampleCount + sample) += (short)sign;
-            Unsafe.Add(ref right, GetColumn(distance + margin) * SampleCount + sample) += (short)sign;
+            var distances = sampled.GetDistances(i);
+            Vector128<int> left = SampledEdge.GetFirstPixels(distances - margin), right = SampledEdge.GetFirstPixels(distances + margin);
+            var row = i / SampleCount;
+            var place = row * RowLength + (i & (SampleCount - 1));
+            if (i >= first && i + 4 <= end)
+            {
+                SampledEdge.AddFour(ref Unsafe.Add(ref sums, place), left, (short)sign);
+            }
+            else
+            {
+                SampledEdge.AddSome(ref Unsafe.Add(ref sums, place), left, (short)sign, first - i, end - i);
+            }
+            if (left == right)
+            {
+                continue;
+            }
+            if ((differentRows >> row & 1) == 0)
+            {
+                MemoryMarshal.CreateSpan(ref Unsafe.Add(ref differences, row * RowLength), RowLength).Clear();
+                differentRows |= 1u << row;
+            }
+            ref var difference = ref Unsafe.Add(ref differences, place);
+            SampledEdge.AddSome(ref difference, left, (short)-sign, first - i, end - i);
+            SampledEdge.AddSome(ref difference, right, (short)sign, first - i, end - i);
         }
-
-        static int GetColumn(float distance) => (int)MathF.Ceiling(Math.Clamp(distance, 0, TileSize));
+        return differentRows;
     }
 
     /// <summary>Finds the samples that are inside of a rectangle whose sides are horizontal and vertical, which gets larger.</summary>

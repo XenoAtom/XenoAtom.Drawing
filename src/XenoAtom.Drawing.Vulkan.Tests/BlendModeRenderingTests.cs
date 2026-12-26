@@ -366,6 +366,48 @@ public sealed class BlendModeRenderingTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void OneShapeWithAMode_HasItsExactEdgesInASeamlessLayer(PainterKind kind)
+    {
+        // The mode ends the samples that the shapes of the outer layer share. So the shape needs none, also if its own layer is seamless.
+        using var painter = new TestPainter(kind, Width, Height);
+        var path = new PathBuilder().AddPolygon(new(5, 60), new(48, 3), new(90, 50)).Build();
+        foreach (var mode in s_modes.Where(mode => !mode.ReachesOut() && mode is not (BlendMode.SourceOver or BlendMode.Destination)))
+        {
+            foreach (var (hasClip, isCutOnce) in ((bool, bool)[])[(false, false), (true, false), (true, true)])
+            {
+                foreach (var isPath in (bool[])[false, true])
+                {
+                    Vector4[] expected = Draw(isSeamless: false, isInnerSeamless: false), one = Draw(isSeamless: true, isInnerSeamless: false), both = Draw(isSeamless: true, isInnerSeamless: true);
+                    for (var i = 0; i < expected.Length; i++)
+                    {
+                        var name = $"{mode}, path: {isPath}, clip: {hasClip}, cut once: {isCutOnce}, pixel {i % Width}, {i / Width}";
+                        Check(expected[i], one[i], 1.0 / 255, name);
+                        Check(expected[i], both[i], 1.0 / 255, name + ", both layers are seamless");
+                    }
+
+                    Vector4[] Draw(bool isSeamless, bool isInnerSeamless) => painter.Draw(recorder =>
+                    {
+                        using var outer = recorder.Layer(new LayerOptions { IsSeamless = isSeamless, Opacity = 0.9f });
+                        recorder.FillRect(new(4, 4, 90, 56), s_below);
+                        using var clip = hasClip ? recorder.Clip(new RectF64(9.3, 6.6, 70, 40)) : default;
+                        using var inner = recorder.Layer(new LayerOptions { IsSeamless = isInnerSeamless, IsCutOnce = isCutOnce, BlendMode = mode });
+                        if (isPath)
+                        {
+                            recorder.Fill(path, Colors.Orange);
+                        }
+                        else
+                        {
+                            recorder.FillRoundedRect(new RoundedRectF64(new RectF64(6.4, 2.7, 80, 50.5), new SizeF64(9, 13.7)), Colors.Orange);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     // A color of Display P3 can have such numbers. Multiplied by white, it stays what it is.
     [TestMethod]
     public void ColorsBeyondSrgb_GiveTheSameInEachWay() => CheckPairs(s_modes, s_wideColors);

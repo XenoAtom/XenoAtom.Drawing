@@ -214,9 +214,10 @@ internal sealed class GradientPieces
     /// for it was up to 3.5 times too large where a color is cut off.
     /// </para>
     /// </remarks>
-    /// <param name="light">The light, at least 0.</param>
+    /// <param name="light">The light, at least 0, and not <c>NaN</c>.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Vector128<float> GetStep(Vector128<float> light)
-        => Vector128.Max(Vector128.Sqrt(light) * 1.7308f + light * 0.6061f - Vector128.Create(0.0214f), Vector128.Create(1 / 12.92f));
+        => Vector128.MaxNative(Vector128.Sqrt(light) * 1.7308f + light * 0.6061f - Vector128.Create(0.0214f), Vector128.Create(1 / 12.92f));
 
     /// <inheritdoc cref="GradientRecords.Find"/>
     public int Find(float place) => new GradientRecords(_table, _pieces).Find(place);
