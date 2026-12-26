@@ -15,6 +15,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
 // dotnet run -c Release -- scenes --redraw  a caret or a row that changes, and only this is drawn again. Names of scenes can follow
 // dotnet run -c Release -- scenes --scroll  long pages that scroll: all of a page is drawn again, or its pixels are kept and move. Names of scenes can follow
+// dotnet run -c Release -- scenes --zoom    pages that grow with each frame, with new images of their glyphs and with tiles. Names of scenes can follow
 // dotnet run -c Release -- scenes --glyphs  the first frame of the scenes with text, when the renderer has seen no glyph of their fonts.
 //                                           --images <folder> writes the pictures of the docs instead
 // dotnet run -c Release -- pictures         draws each scene once with each renderer, and compares the pictures with ours. Names of scenes can follow,

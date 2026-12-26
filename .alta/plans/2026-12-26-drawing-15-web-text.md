@@ -86,7 +86,15 @@ How it is proven:
   - **The shaper turns what has no glyph for vertical text**, such as `ー` with a font without `vert`. An engine that had to ask for this would forget it, and see it only with some fonts. The glyph takes its horizontal advance and lies across the middle of the line, as sideways text beside it does. Its run is drawn with tiles, which is rare enough.
   - `RightToLeft` goes up, so pieces with an odd level keep their order without a rule of their own. `Auto` goes down.
 - [x] **One paint for a whole `TextLayout`, and the outline of all its glyphs:** `PictureRecorder.CreateTextTarget(paint)`, because the library for text does not know `Paint`, and `TextLayout.AddOutline`. `PathBuilder.AddGlyphs` now makes the outer contours clockwise for each font. Before, a line through a text with a TrueType font cut holes into its letters.
-- [ ] **Text that zooms:** first a benchmark of a page that grows in each frame, with new images of the glyphs and with tiles. Only if neither is fast enough, a design.
+- [x] **Text that zooms:** new images of the glyphs in each frame are fast enough, so there is no other design. `scenes --zoom` measures a page that grows by 0.3 % or 2 % with each frame. These are the milliseconds of a frame at 3072 × 2048 on an Apple M4 Pro, in the middle and for the longest one, with the slower of the two speeds:
+
+    | | The processor | The GPU | The same page without zoom | With tiles in place of images |
+    | :--- | ---: | ---: | ---: | ---: |
+    | Page | 1.2, at most 3.6 | 0.5, at most 4.9 | 0.3 + 0.4 | 3.8 + 5.1 |
+    | Editor | 0.5, at most 3.3 | 0.8, at most 1.8 | 0.4 + 0.6 | 0.7 + 0.9 |
+    | Web article | 0.4, at most 3.8 | 1.0, at most 2.3 | 0.1 + 0.2 | 0.3 + 0.9 |
+
+    A screen with 120 Hz has 8.3 ms. Without a GPU and with 8 threads, `Page` takes 2.1 ms, at most 5.3 ms.
 
 **Languages without spaces**
 

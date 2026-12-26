@@ -39,6 +39,12 @@ internal static class SceneStudy
             return;
         }
 
+        if (arguments is ["--zoom", .. var zoomedScenes])
+        {
+            ZoomStudy.Run(zoomedScenes);
+            return;
+        }
+
         if (arguments is ["--glyphs", .. var glyphArguments])
         {
             GlyphStudy.Run(glyphArguments);

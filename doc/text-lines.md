@@ -300,6 +300,7 @@ How wide the gaps are, and which scripts have none, is up to the engine. Do this
 **How a run is drawn**
 
 - `DrawGlyphs` takes `GlyphOptions`, for what one text does not take from the frame. `IsGray` is for a text over something that is not opaque, and it is all that `-webkit-font-smoothing: antialiased` means here. `IsExact` is for a text that moves or zooms slowly.
+- **A page that zooms below two fingers** needs no other way: draw the same runs with the matrix of each frame. Each glyph gets an image of its new size then, which takes a few milliseconds for a full page at 3072 × 2048.
 - **For `-webkit-text-stroke` or `background-clip: text`,** add the outlines to a path with `PathBuilder.AddGlyphs`. A stroke of it or a clip is then as any other.
 
 **A text that is new in each frame**
