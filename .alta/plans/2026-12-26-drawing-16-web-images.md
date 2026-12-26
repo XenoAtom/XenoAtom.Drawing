@@ -74,7 +74,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
 - [x] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
 - [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
-- [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed: only the parts that are visible are uploaded, with the pixels around them, so no seam shows.
+- [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
 - [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
 - [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
@@ -82,6 +82,38 @@ public sealed class ImageSlot : ImageSource
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
 
 **Zero allocations:** an animation in a slot, a video, and a decoder that goes from frame to frame.
+
+## Images larger than a texture
+
+Today such an image is halved until it fits: 30,000 × 20,000 pixels become 15,000 × 10,000, which take 800 MB with their levels and are not sharp at their own size. Instead, the renderer for the GPU keeps **windows**. A window is a texture with a part of the image, halved as often as the draw needs it.
+
+- **Which draws:** `DrawImage` with an image that is larger than the limit of the device in one direction. A pattern and an image in nine parts keep the smaller copy of today, with `ReducedBy` and `ImageSize`.
+- **Which level:** the scale is how many pixels of the image are in one of the target. With $L = \lfloor \log_2(\text{scale}) \rfloor$, and 0 for an enlarged image, a window has the level $L$, and the level $L + 1$ that `LinearMipmap` and `Cubic` mix with it. $L$ never depends on the windows that are there. So the same draw gives the same pixels, whatever was drawn before.
+- **Which part:** what is visible in the target and the clip, taken through the inverse matrix and cut at the `Source`, with two pixels of the level $L + 1$ around it for the filter. `RenderOptions.Area` does not count, so a frame that draws only a part finds the window of the last one.
+- **What the window has:** this part and a quarter more on each side, and at least 1,024 × 1,024 pixels. Its edges are at multiples of $2^{L+1}$ pixels of the image. So a pixel of a level is the mean of the same pixels in each window, and nobody sees that one window follows another.
+- **What it is for the rest of the renderer:** an image of its own. The command gets a `Source` that is moved by the origin of the window. Neither the shader nor the paints change, and all other images pay one comparison.
+
+### The cases
+
+- **A smooth zoom, from the whole image to one pixel.** The filter mixes the two levels around the scale. Where $L$ becomes smaller by one, the new level has a share of 0 and grows from there, so the sharpness never jumps. A new window is needed for each halving of the scale when zooming in, and at most two for each doubling when zooming out, because the visible part then leaves the margin. For 30,000 pixels in a view of 1,920, these are four windows until each pixel has its own size, and none after that. The windows of other levels stay as long as there is memory, so zooming back and forth makes no new ones.
+- **A fast scroll beyond the margin.** No frame is drawn without its window: it is made before the frame, like the texture of each other image. The new window takes what the old one of its level has, by a copy on the GPU, and only reads the rest from the bitmap. Such a frame takes longer, and this step measures how much. For a view of 1920 × 1080 at the size of the pixels, the whole window is 2880 × 1620 pixels, or 19 MB. A less sharp picture first and a sharp one later is not an option: a program that only draws when something changes would keep the first one. An engine that wants it shows a smaller decode in an `ImageSlot`, and replaces it.
+- **The same image several times in one frame.** Each draw takes a window that has its level and its part, or gets a new one. A map and its overview have two. Many small parts that are near each other, such as the icons of one large image, share the smallest window of 1,024 × 1,024 pixels. A frame makes at most 16 windows of an image. The other draws use the smaller copy, and the frame says `ReducedBy`.
+- **The edge of a window.** It is never in the view, because the window has everything that the filter reads for a visible pixel, also in the smaller level. The multiples of $2^{L+1}$ keep a pixel of a smaller level from being half outside. Where the image itself ends, its last pixels go on, as for each image. A blur reads pixels outside of the view. So "visible" are the bounds by which the renderer leaves out shapes, which have the reach of the blur in them.
+- **A turned or skewed matrix.** The part is the rectangle around the four corners of the view in the image. For 16:9 and 45 degrees, this is 2.2 times the view. The scale is the larger one of the two directions, as for each image, so a side of the window has at most twice the width and the height of the view together. A target of 4,000 × 4,000 pixels always fits into a texture of 16,384. What does not fit gets the next level, and `ReducedBy`. `Linear` and `Nearest` read no smaller level, so they come to this when the whole image is shown small.
+- **The budget.** Windows are pages like the other images. They count with both levels, the ones that were not drawn for the longest time leave first, and the ones of the frame stay. The view above needs 23 MB at the size of the pixels, and up to 93 MB just below the scale of 2. The margin gets smaller before a window takes more than a quarter of the budget of 256 MB. Without memory, the image is missing with `OmittedBy` and `Memory`, as today.
+- **The renderer without a GPU** needs no windows. It reads the pixels of the bitmap where they are, so such an image is sharp today. Its limit is 65,535 pixels in one direction, because a paint has 16 bits for a place. Above it, the image is halved, and nobody is told: this step adds `ReducedBy`.
+
+### Pixels that change
+
+- **`WritableBitmap`:** a window reads the changes that touch it, rounded to its multiples. It has two or three textures that take turns, as each image that changes.
+- **`ImageSlot`:** its content gets the windows. The valid area is cut at the window.
+
+### How it is tested
+
+- The renderer gets a limit of 256 pixels in the tests. Random images, matrices, sources, clips and filters are compared with the picture that the usual limit gives. The pixels are equal at level 0, and differ by one step of 255 at most in the others, if the size of the image is a multiple of $2^{L+1}$. For other sizes, the levels of a whole image are stretched by less than one of their pixels, and the windows are not.
+- What a window does not fill is pink, and never seen.
+- A zoom of 200 frames into one pixel and back, and a scroll in both directions: how many windows there are, how many pixels are read, and that a frame without a new window allocates nothing.
+- The five scenes: the count of the instructions does not change by more than 0.1 %.
 
 ## Postponed
 
