@@ -23,30 +23,27 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             DrawChildren(node, space);
             return;
         }
-        if (style.GetText("filter") != "none")
-        {
-            throw new SvgNotSupportedException("filter", isWaiting: true);
-        }
-
         var opacity = style.Get("opacity", 1.0, SvgText.TryParseShare);
         var mode = GetBlendMode(style);
         var (clip, mask) = (style.GetText("clip-path"), style.GetText("mask"));
 
         // The modes in a group with an effect do not see what is below the group
-        var isGroup = style.GetWord("isolation", "auto", "isolate") == "isolate" || ((clip != "none" || mask != "none") && HasBlendMode(node));
+        var isGroup = style.GetWord("isolation", "auto", "isolate") == "isolate" || ((clip != "none" || mask != "none" || style.GetText("filter") != "none") && HasBlendMode(node));
         using var layer = opacity < 1 || mode != BlendMode.SourceOver || isGroup ? recorder.Layer(new LayerOptions { Opacity = (float)opacity, BlendMode = mode }) : default;
-        DrawClipped(node, clip, space, () => DrawMasked(node, mask, space, () =>
+        DrawClipped(node, clip, space, () => DrawMasked(node, mask, space, () => DrawFiltered(node, style, space)));
+    }
+
+    private void DrawContent(SvgNode node, SvgStyle style, in Matrix3x2F64 matrix)
+    {
+        if (IsVisible(style))
         {
-            if (IsVisible(style))
+            DrawImage(node, style, matrix);
+            if (node.Path is { } path)
             {
-                DrawImage(node, style, space);
-                if (node.Path is { } path)
-                {
-                    DrawShape(node, style, path, space);
-                }
+                DrawShape(node, style, path, matrix);
             }
-            DrawChildren(node, space);
-        }));
+        }
+        DrawChildren(node, matrix);
     }
 
     private static BlendMode GetBlendMode(SvgStyle style) => s_blendModes[style.GetWord("mix-blend-mode", ["normal", .. s_blendModes.Keys])];

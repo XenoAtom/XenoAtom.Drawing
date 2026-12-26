@@ -1,5 +1,33 @@
 # The files whose pictures are not the ones of resvg, and why. One line per file: name, how much differs (one pixel, mean square, mean: see SvgComparison), what differs,
 # and which side the specification supports.
+filters/feColorMatrix/type=hueRotate-without-an-angle: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-with-empty-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-with-not-enough-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-with-too-many-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-without-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=saturate-without-a-coefficient: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/without-attributes: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feDropShadow/with-offset-clipped: 1.00 0.045 0.011: resvg's shadow ends too early: it has nothing where an exact blur still has 3 of 255. Filter Effects 1 supports us: we have the 3.
+filters/feFlood/complex-transform: 0.93 0.365 0.132: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/feMerge/color-interpolation-filters=linearRGB: 0.45 0.248 0.076: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/feMerge/color-interpolation-filters=sRGB: 0.45 0.186 0.041: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/feMerge/complex-transform: 0.59 0.211 0.060: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes, and does not spread along a slanted direction of its own. Filter Effects 1 supports resvg.
+filters/feOffset/fractional-offset: 0.40 0.129 0.048: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/filter-functions/drop-shadow-function-only-offset: 0.56 0.143 0.036: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/filter-functions/one-invalid-url-in-list: 1.00 0.946 0.952: resvg ignores only the wrong link. Filter Effects 1 supports us: one wrong link, and the whole list is ignored.
+filters/filter-functions/two-exact-urls: 0.33 0.123 0.051: resvg is up to 5 of 255 away from two exact blurs, we are up to 1.5. Filter Effects 1 supports us.
+filters/filter/complex-order-and-xlink-href: 1.00 0.991 0.982: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
+filters/filter/default-color-interpolation-filters: 0.90 0.639 0.261: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/filter/everything-via-xlink-href: 1.00 0.989 0.979: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
+filters/filter/invalid-FuncIRI: 1.00 0.992 0.984: resvg does not draw the element. Filter Effects 1 supports us: with a link to nothing, there is no filter.
+filters/filter/on-a-thin-rect: 0.58 0.298 0.103: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/path-bbox: 0.49 0.160 0.029: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/some-attributes-via-xlink-href: 1.00 0.961 0.264: resvg takes the place of the filter in the link. Filter Effects 1 supports us: a filter has no link.
+filters/filter/subregion-and-primitiveUnits=objectBoundingBox-3: 0.74 0.291 0.113: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/transform-on-shape: 0.38 0.158 0.019: our blur does not spread along a slanted direction of its own (see doc/effects.md): it is up to 11 of 255 away from an exact one, resvg up to 3. Filter Effects 1 supports resvg.
+filters/filter/transform-on-shape-with-filter-region: 0.46 0.200 0.014: our blur does not spread along a slanted direction of its own (see doc/effects.md): it is up to 11 of 255 away from an exact one, resvg up to 3. Filter Effects 1 supports resvg.
+filters/filter/with-region-and-subregion: 0.59 0.345 0.133: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/with-subregion-1: 0.49 0.165 0.044: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
 masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
