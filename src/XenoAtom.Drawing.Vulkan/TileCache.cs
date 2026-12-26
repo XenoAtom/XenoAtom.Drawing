@@ -125,10 +125,10 @@ internal readonly struct TilePlacement
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TilePlacement(RectF64 local, in Matrix3x2F64 transform, Rect32 view)
     {
-        this = default;
         double x = transform.M31, y = transform.M32;
         if (!local.IsFinite || !double.IsFinite(x) || !double.IsFinite(y))
         {
+            this = default;
             return;
         }
 
@@ -140,6 +140,7 @@ internal readonly struct TilePlacement
         CanBeKept = local.Width <= MaxSize && local.Height <= MaxSize && Math.Abs(placeX) <= MaxDistance && Math.Abs(placeY) <= MaxDistance;
         if (!CanBeKept)
         {
+            (X, Y, Fraction) = (0, 0, 0);
             Matrix = transform;
             Bounds = local.Offset(new(transform.M31, transform.M32)).RoundOut();
             Visible = Rect32.Intersect(Bounds, view);
@@ -505,6 +506,7 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <param name="stroke">How to draw its outline, or null to fill it.</param>
     /// <param name="placement">Where it is.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int GetTiles(GeometryPath path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
     {
@@ -524,6 +526,7 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <param name="stroke">Its stroke, or null to fill it.</param>
     /// <param name="placement">Where it is.</param>
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [SkipLocalsInit]
     public int GetTiles(in PictureContent content, in PictureCommand command, in Stroke? stroke, in TilePlacement placement)
     {
         var index = Find(ref _shapes, new(content, command, new(null, FillRule.NonZero, stroke, placement)), placement, out var isNew);
@@ -573,6 +576,7 @@ internal sealed partial class TileCache(TileBatch batch)
         return isDrawn;
     }
 
+    [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find<TKey>(scoped ref TileTable<TKey> table, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, ITileKey<TKey>
     {
