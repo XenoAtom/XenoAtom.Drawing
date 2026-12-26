@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace XenoAtom.Drawing.Tests.Bitmaps;
 
@@ -70,6 +71,46 @@ public sealed class BitmapDecoderTests
     }
 
     [TestMethod]
+    public void TheCodec_GetsAllOptions()
+    {
+        // Each option has a value that is not the default. A new option cannot be forgotten.
+        var options = new BitmapDecodeOptions();
+        var properties = typeof(BitmapDecodeOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var property in properties)
+        {
+            var standard = property.GetValue(options);
+            object value = standard switch
+            {
+                bool isSet => !isSet,
+                int number => number - 1,
+                long number => number - 1,
+                Size32 size => new Size32(size.Width + 1, size.Height + 2),
+                BitmapFormat => BitmapFormat.Bgra8Srgb,
+                _ => throw new AssertFailedException($"The test needs another value for {property.Name}."),
+            };
+            Assert.AreNotEqual(standard, value, property.Name);
+            property.SetValue(options, value);
+        }
+
+        var codec = new TestCodec();
+        using var decoder = ((IBitmapCodec)codec).CreateDecoder(options);
+        decoder.Update(s_file, isComplete: true);
+        decoder.Decode(0, new WritableBitmap(new(3, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight));
+        Assert.IsNotNull(codec.Options);
+        foreach (var property in properties)
+        {
+            // The target chooses the format, and it has all pixels
+            var expected = property.Name switch
+            {
+                nameof(BitmapDecodeOptions.Format) => BitmapFormat.RgbaF16Linear,
+                nameof(BitmapDecodeOptions.MinSize) => default(Size32),
+                _ => property.GetValue(options),
+            };
+            Assert.AreEqual(expected, property.GetValue(codec.Options), property.Name);
+        }
+    }
+
+    [TestMethod]
     public void WrongTargets_AreRefused()
     {
         using var decoder = Create(BitmapDecodeOptions.Default);
@@ -119,6 +160,9 @@ public sealed class BitmapDecoderTests
     {
         public string Name => "Test";
 
+        /// <summary>Gets the options of the last call.</summary>
+        public BitmapDecodeOptions? Options { get; private set; }
+
         public IReadOnlyList<string> FileExtensions => [".test"];
 
         public bool CanDecode(ReadOnlySpan<byte> header) => header.StartsWith("TEST"u8);
@@ -132,6 +176,7 @@ public sealed class BitmapDecoderTests
         public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
         {
             Assert.AreEqual(default, options.MinSize);
+            Options = options;
             Assert.IsTrue(TryReadInfo(data, out var info));
             return options.CreateBitmap(info, info.StoredSize, data[6..], data[4] * 4);
         }

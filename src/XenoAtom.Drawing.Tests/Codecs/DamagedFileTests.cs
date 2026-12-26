@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Globalization;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
@@ -11,6 +12,9 @@ namespace XenoAtom.Drawing.Tests.Codecs;
 [TestClass]
 public sealed class DamagedFileTests
 {
+    // The tests are always the same. Another number in this variable gives other files and other changes, to look for faults for a longer time.
+    private static readonly int s_seed = int.TryParse(Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SEED"), CultureInfo.InvariantCulture, out var seed) ? seed * 100 : 0;
+
     // A changed size must not ask for much memory. Everything else is as usual.
     private static readonly BitmapDecodeOptions s_options = new() { MaxMemory = 4 << 20 };
     private static readonly BitmapDecodeOptions s_incomplete = new() { MaxMemory = 4 << 20, AllowIncomplete = true };
@@ -45,13 +49,13 @@ public sealed class DamagedFileTests
 
     private static (string Name, byte[] File)[] CreateFiles(int count, Func<Random, int, byte[]> create)
     {
-        var random = new Random(12);
+        var random = new Random(s_seed + 12);
         return [.. Enumerable.Range(0, count).Select(i => ($"file {i}", create(random, i)))];
     }
 
     private static void Check((string Name, byte[] File)[] files, int count, Func<byte[], byte[]> complete)
     {
-        var random = new Random(11);
+        var random = new Random(s_seed + 11);
         var (decodedCount, refusedCount, partialCount) = (0, 0, 0);
         foreach (var (name, file) in files)
         {
@@ -96,7 +100,7 @@ public sealed class DamagedFileTests
     // All frames of an animation are the same, whether the file came at once or in parts, and in any order.
     private static void CheckFrames((string Name, byte[] File)[] files, int count, Func<byte[], byte[]> complete)
     {
-        var random = new Random(13);
+        var random = new Random(s_seed + 13);
         var (frameCount, damagedFrameCount, refusedCount) = (0, 0, 0);
         foreach (var (name, file) in files)
         {
@@ -109,7 +113,7 @@ public sealed class DamagedFileTests
                     foreach (var options in (BitmapDecodeOptions[])[s_options, s_incomplete])
                     {
                         var frames = DecodeFrames(random, data, options, isInParts: false);
-                        CollectionAssert.AreEqual(frames, DecodeFrames(random, data, options, isInParts: true));
+                        Assert.AreEqual(Describe(frames), Describe(DecodeFrames(random, data, options, isInParts: true)));
                         frameCount += frames?.Length ?? 0;
                         damagedFrameCount += frames?.Count(static frame => frame == nameof(BitmapDecodeError.Damaged)) ?? 0;
                         refusedCount += frames is null ? 1 : 0;
@@ -125,6 +129,8 @@ public sealed class DamagedFileTests
         Assert.IsGreaterThan(1000, frameCount);
         Assert.IsGreaterThan(100, damagedFrameCount);
         Assert.IsGreaterThan(100, refusedCount);
+
+        static string Describe(string[]? frames) => frames is null ? "The file is refused." : $"{frames.Length} frames: {string.Join(", ", frames)}";
     }
 
     // The hash of each frame, or its error. It is null if the whole file is refused.
