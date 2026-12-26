@@ -49,6 +49,7 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 
 - `first * second` does `first` first, as in `System.Numerics`.
 - `default(Matrix3x2F64)` is not the identity. It moves every point to the origin. Start with `Matrix3x2F64.Identity`.
+- `CreateFromRects` moves and scales one rectangle onto another one.
 - A rotation takes radians. With y pointing down, a positive angle turns clockwise.
 - `TryInvert` returns `false` when a matrix makes a line or a point of the plane, or when a number is not finite. A tiny scale has an inverse.
 

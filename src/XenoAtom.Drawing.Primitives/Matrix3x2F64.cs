@@ -185,6 +185,16 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Matrix3x2F64 CreateScale(double x, double y, PointF64 center) => new(x, 0, 0, y, center.X - center.X * x, center.Y - center.Y * y);
 
+    /// <summary>Creates a matrix that moves and scales one rectangle onto another one, such as an image into a box.</summary>
+    /// <param name="source">The rectangle before.</param>
+    /// <param name="destination">The rectangle after. With other proportions than <paramref name="source"/>, both directions have another scale.</param>
+    /// <returns>The matrix. If the source has no width or no height, it has numbers that are not finite, and what it transforms is not drawn.</returns>
+    public static Matrix3x2F64 CreateFromRects(RectF64 source, RectF64 destination)
+    {
+        var (x, y) = (destination.Width / source.Width, destination.Height / source.Height);
+        return new(x, 0, 0, y, destination.Left - source.Left * x, destination.Top - source.Top * y);
+    }
+
     /// <summary>Creates a matrix that rotates around the origin.</summary>
     /// <param name="radians">The angle. A positive one turns to the right on a screen, where y grows to the bottom.</param>
     /// <returns>The matrix. For quarters of a turn, such as <c>Math.PI / 2</c>, its numbers are exactly 0, 1 and -1.</returns>
