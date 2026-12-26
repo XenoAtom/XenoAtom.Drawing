@@ -2,136 +2,57 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
-
 namespace XenoAtom.Drawing.Codecs.Png;
 
 /// <summary>Decodes the pixels of a PNG file.</summary>
 internal static class PngDecoder
 {
-    // How many bytes of rows are decompressed at a time. They stay in the cache of a core.
-    private const int BatchLength = 64 * 1024;
-
     // The best that Deflate can do: 258 bytes of the image from 2 bits of the file.
     private const int MaxCompression = 1032;
-
-    /// <summary>The seven passes of an interlaced image: the first pixel, and the distance to the next one.</summary>
-    private static ReadOnlySpan<(byte X, byte Y, byte StepX, byte StepY)> Passes => new (byte, byte, byte, byte)[]
-    {
-        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
-    };
 
     public static Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
     {
         var header = PngHeader.Read(data);
-        var size = header.Size;
-        var layout = PngSamples.GetLayout(header);
-        var interlacedLength = header.IsInterlaced ? (long)size.Width * size.Height * layout.BytesPerPixel : 0;
-        options.ThrowIfTooLarge(size, RowWriter.GetMemory(size, options.Format) + interlacedLength);
+        CheckLimits(header, options, isAnimated: false);
 
         // Refuse a file that promises more pixels than its bytes can give, before memory is allocated for them.
-        var (end, compressedLength) = header.CheckData(data);
-        if (compressedLength * MaxCompression < GetRawLength(header))
+        if (!options.AllowIncomplete)
         {
-            throw PngHeader.Damaged("Some of its pixels are missing.");
+            var position = header.DataStart;
+            var compressedLength = 0L;
+            PngHeader.SkipPixels(data, ref position, ref compressedLength);
+            if (compressedLength * MaxCompression < GetRawLength(header))
+            {
+                throw PngHeader.Damaged("Some of its pixels are missing.");
+            }
         }
 
-        var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : header.Orientation;
-        var profile = options.GetProfile(header.Profile, layout.IsGray);
-        using var writer = new RowWriter(size, layout, orientation, options.Format, profile);
-        DecodeRows(data[..end], header, writer, cancellationToken);
-        return writer.ToBitmap();
+        using var source = CreateSource(header, options);
+        return source.ReadBitmap(data, options.IgnoreOrientation ? BitmapOrientation.Normal : header.Exif.Orientation, options.Format, cancellationToken);
     }
 
-    /// <summary>Decodes the samples as they are in the file, in the layout of <see cref="PngSamples.GetLayout"/>.</summary>
-    /// <param name="data">The file up to the end that <see cref="PngHeader.CheckData"/> gives. Only chunks with pixels follow the header.</param>
+    /// <summary>Refuses an image that is too large for the options.</summary>
     /// <param name="header">The header of the file.</param>
-    /// <param name="sink">Where the rows go.</param>
-    /// <param name="cancellationToken">Stops the work.</param>
-    internal static void DecodeRows(ReadOnlySpan<byte> data, PngHeader header, RowSink sink, CancellationToken cancellationToken)
+    /// <param name="options">The limits.</param>
+    /// <param name="isAnimated">Whether its frames are decoded, which needs more memory.</param>
+    /// <exception cref="BitmapDecodeException">The image is over a limit.</exception>
+    public static void CheckLimits(PngHeader header, BitmapDecodeOptions options, bool isAnimated)
     {
-        var reader = new RowReader(data, header, cancellationToken);
-        try
-        {
-            if (header.IsInterlaced)
-            {
-                DecodeInterlaced(header, ref reader, sink);
-            }
-            else
-            {
-                reader.StartPass(header.Size);
-                while (reader.MoveNext())
-                {
-                    PngSamples.Expand(header, reader.Current, sink.GetRow());
-                    sink.EndRow();
-                }
-            }
-            reader.CheckEnd();
-        }
-        finally
-        {
-            reader.Dispose();
-        }
-    }
-
-    private static void DecodeInterlaced(PngHeader header, ref RowReader reader, RowSink sink)
-    {
-        var (width, height) = header.Size;
-        var bytesPerPixel = PngSamples.GetLayout(header).BytesPerPixel;
-        var stride = width * bytesPerPixel;
-        var length = (long)stride * height;
-        if (length > Array.MaxLength)
+        var interlacedLength = header.IsInterlaced ? PngInterlacedSource.GetMemory(header) : 0;
+        options.CheckImage(header.Size, header.Size, interlacedLength + (isAnimated ? Animation.GetMemory(header.Size) : 0));
+        if (interlacedLength > Array.MaxLength)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, "An interlaced PNG file cannot be so large.");
         }
-
-        var image = ArrayPool<byte>.Shared.Rent((int)length);
-        var passRow = ArrayPool<byte>.Shared.Rent(stride);
-        try
-        {
-            foreach (var (startX, startY, stepX, stepY) in Passes)
-            {
-                var passSize = GetPassSize(header.Size, startX, startY, stepX, stepY);
-                if (passSize.IsEmpty)
-                {
-                    continue;
-                }
-
-                var y = startY * stride;
-                reader.StartPass(passSize);
-                while (reader.MoveNext())
-                {
-                    var pixels = passRow.AsSpan(0, passSize.Width * bytesPerPixel);
-                    PngSamples.Expand(header, reader.Current, pixels);
-                    Scatter(pixels, image.AsSpan(y, stride), startX * bytesPerPixel, stepX * bytesPerPixel, bytesPerPixel);
-                    y += stepY * stride;
-                }
-            }
-
-            for (var y = 0; y < height; y++)
-            {
-                image.AsSpan(y * stride, stride).CopyTo(sink.GetRow());
-                sink.EndRow();
-            }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(passRow);
-            ArrayPool<byte>.Shared.Return(image);
-        }
     }
 
-    private static void Scatter(ReadOnlySpan<byte> pixels, Span<byte> row, int start, int step, int bytesPerPixel)
+    /// <summary>Creates the source of the rows, which begins at the first one.</summary>
+    /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
+    public static PngSource CreateSource(PngHeader header, BitmapDecodeOptions options)
     {
-        for (var from = 0; from < pixels.Length; from += bytesPerPixel)
-        {
-            pixels.Slice(from, bytesPerPixel).CopyTo(row[start..]);
-            start += step;
-        }
+        var profile = options.GetProfile(header.Profile, PngSamples.GetLayout(header).IsGray);
+        return PngSource.Create(header, profile, options.AllowIncomplete);
     }
-
-    private static Size32 GetPassSize(Size32 size, int startX, int startY, int stepX, int stepY)
-        => new((size.Width - startX + stepX - 1) / stepX, (size.Height - startY + stepY - 1) / stepY);
 
     // The number of bytes of all rows with the names of their filters.
     private static long GetRawLength(PngHeader header)
@@ -142,91 +63,14 @@ internal static class PngDecoder
         }
 
         var length = 0L;
-        foreach (var (startX, startY, stepX, stepY) in Passes)
+        foreach (var pass in PngPass.All)
         {
-            var size = GetPassSize(header.Size, startX, startY, stepX, stepY);
+            var size = pass.GetSize(header.Size);
             if (!size.IsEmpty)
             {
                 length += (header.GetRowLength(size.Width) + 1L) * size.Height;
             }
         }
         return length;
-    }
-
-    /// <summary>Decompresses the rows of an image, or of its passes one after the other, and removes their filters.</summary>
-    private ref struct RowReader : IDisposable
-    {
-        private readonly PngHeader _header;
-        private readonly CancellationToken _cancellationToken;
-        private readonly int _bytesPerPixel;
-        private PngInflater _inflater;
-
-        // The row above the first one, and then the rows of a batch.
-        private readonly byte[] _buffer;
-
-        // The filter and the bytes of a row.
-        private int _rowLength;
-        private int _remainingRows;
-        private int _rowsInBatch;
-        private int _row;
-
-        public RowReader(ReadOnlySpan<byte> data, PngHeader header, CancellationToken cancellationToken)
-        {
-            _header = header;
-            _cancellationToken = cancellationToken;
-            _bytesPerPixel = Math.Max(1, header.Channels * header.BitDepth / 8);
-            _inflater = new(data, header.DataStart);
-
-            // No pass has longer rows than the image.
-            var rowLength = header.GetRowLength(header.Size.Width) + 1;
-            _buffer = ArrayPool<byte>.Shared.Rent(rowLength + Math.Max(rowLength, BatchLength));
-        }
-
-        public readonly ReadOnlySpan<byte> Current => _buffer.AsSpan(_row * _rowLength + 1, _rowLength - 1);
-
-        public void StartPass(Size32 size)
-        {
-            _rowLength = _header.GetRowLength(size.Width) + 1;
-            _remainingRows = size.Height;
-            (_rowsInBatch, _row) = (0, 0);
-            _buffer.AsSpan(0, _rowLength).Clear();
-        }
-
-        /// <summary>Checks the end of the compressed bytes, after all rows were read.</summary>
-        public void CheckEnd() => _inflater.CheckEnd();
-
-        public bool MoveNext()
-        {
-            if (_row == _rowsInBatch)
-            {
-                if (_remainingRows == 0)
-                {
-                    return false;
-                }
-                _cancellationToken.ThrowIfCancellationRequested();
-
-                // The last row of a batch is above the first one of the next.
-                _buffer.AsSpan(_row * _rowLength, _rowLength).CopyTo(_buffer);
-                _row = 0;
-                _rowsInBatch = Math.Min(Math.Max(1, BatchLength / _rowLength), _remainingRows);
-                _remainingRows -= _rowsInBatch;
-                _inflater.Read(_buffer.AsSpan(_rowLength, _rowsInBatch * _rowLength));
-            }
-
-            _row++;
-            var row = _buffer.AsSpan(_row * _rowLength, _rowLength);
-            var above = _buffer.AsSpan((_row - 1) * _rowLength + 1, _rowLength - 1);
-            if (!PngFilters.TryRemove(row[0], row[1..], above, _bytesPerPixel))
-            {
-                throw PngHeader.Damaged($"A row has the filter {row[0]}, which does not exist.");
-            }
-            return true;
-        }
-
-        public readonly void Dispose()
-        {
-            _inflater.Dispose();
-            ArrayPool<byte>.Shared.Return(_buffer);
-        }
     }
 }

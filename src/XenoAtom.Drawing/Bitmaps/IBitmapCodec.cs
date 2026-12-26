@@ -4,13 +4,14 @@
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using XenoAtom.Drawing.Codecs;
 
 namespace XenoAtom.Drawing;
 
 /// <summary>Reads the files of one image format, and can also write them.</summary>
 /// <remarks>
 /// <para>
-/// PNG and JPEG are always there. To add a format such as WebP, implement this interface and pass it to <see cref="BitmapCodecs.Register"/>.
+/// Those of <see cref="BitmapCodecs"/> are always there. To add a format such as TIFF, implement this interface and pass it to <see cref="BitmapCodecs.Register"/>.
 /// Then all methods of <see cref="Bitmap"/> that load, decode or save know it.
 /// </para>
 /// <para>
@@ -50,6 +51,14 @@ public interface IBitmapCodec
     /// <exception cref="BitmapDecodeException">The file is damaged, has something that the codec does not support, or is over a limit.</exception>
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>
     Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken);
+
+    /// <summary>Creates a decoder for a file that can arrive in parts, and that can have several frames.</summary>
+    /// <param name="options">What the caller wants, and its limits.</param>
+    /// <returns>
+    /// A decoder without data. If a codec does not implement this method, its decoder has one frame, which appears when the whole file is there.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    BitmapDecoder CreateDecoder(BitmapDecodeOptions options) => new WholeFileDecoder(this, options);
 
     /// <summary>Gets whether <see cref="Encode"/> works.</summary>
     /// <value>The default is <c>false</c>.</value>

@@ -39,9 +39,10 @@ internal sealed class JpegCoefficients
     /// <summary>Gets a block of 64 coefficients, in the order of rows.</summary>
     public Span<short> GetBlock(int componentIndex, int x, int y) => _blocks[componentIndex].AsSpan((y * _components[componentIndex].AllBlocks.Width + x) * 64, 64);
 
-    /// <summary>Turns all coefficients into pixels.</summary>
-    public void Transform(JpegOutput output, CancellationToken cancellationToken)
+    /// <summary>Turns all coefficients into pixels. They stay as they are. Each component needs the factors of its first scan.</summary>
+    public void Transform(JpegOutput output, RowSink sink, CancellationToken cancellationToken)
     {
+        output.Restart();
         for (var unitRow = 0; unitRow < output.UnitRowCount; unitRow++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -61,7 +62,7 @@ internal sealed class JpegCoefficients
                     }
                 }
             }
-            output.EndUnitRow();
+            output.EndUnitRow(sink);
         }
     }
 

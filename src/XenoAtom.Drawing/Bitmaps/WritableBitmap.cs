@@ -87,6 +87,9 @@ public sealed class WritableBitmap : ImageSource
     /// <summary>Gets what the alpha of the pixels means.</summary>
     public BitmapAlpha Alpha { get; }
 
+    /// <summary>Gets the bytes of all pixels, for a decoder that keeps them between two changes. Use them only while the bitmap is locked.</summary>
+    internal byte[] LockedPixels => _pixels;
+
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     /// <inheritdoc />
@@ -206,7 +209,7 @@ public sealed class WritableBitmap : ImageSource
         _lock.Enter();
     }
 
-    // The writer still has the lock, and all pixels are written.
+    // The writer still has the lock, and all pixels are written. It exits afterwards.
     private void EndWrite(Rect32 area)
     {
         var state = Interlocked.Read(ref _state);
@@ -223,7 +226,6 @@ public sealed class WritableBitmap : ImageSource
             ref var last = ref _history[revision % HistoryLength];
             last = Rect32.Union(last, area);
         }
-        Exit();
     }
 
     private void Exit()
@@ -304,7 +306,25 @@ public sealed class WritableBitmap : ImageSource
             if (bitmap is not null && bitmap._accessId == _accessId)
             {
                 bitmap.EndWrite(_area);
+                bitmap.Exit();
             }
+        }
+
+        /// <summary>Ends the change for one that only knows afterwards what it has changed.</summary>
+        /// <param name="changes">The pixels that have changed, or an empty rectangle.</param>
+        /// <returns>The revision of the pixels. No other change gets the same one.</returns>
+        internal long End(Rect32 changes)
+        {
+            var bitmap = _bitmap;
+            _bitmap = null;
+            ObjectDisposedException.ThrowIf(bitmap is null || bitmap._accessId != _accessId, typeof(Writer));
+            if (!changes.IsEmpty)
+            {
+                bitmap.EndWrite(changes);
+            }
+            var revision = bitmap.Revision;
+            bitmap.Exit();
+            return revision;
         }
     }
 

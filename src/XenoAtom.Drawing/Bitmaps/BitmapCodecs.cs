@@ -3,6 +3,9 @@
 // See license.txt file in the project root for full license information.
 
 using System.Collections.Immutable;
+using XenoAtom.Drawing.Codecs.Bmp;
+using XenoAtom.Drawing.Codecs.Gif;
+using XenoAtom.Drawing.Codecs.Ico;
 using XenoAtom.Drawing.Codecs.Jpeg;
 using XenoAtom.Drawing.Codecs.Png;
 
@@ -14,7 +17,7 @@ public static class BitmapCodecs
     /// <summary>The number of bytes from which a codec has to know its files.</summary>
     internal const int HeaderLength = 64;
 
-    private static ImmutableArray<IBitmapCodec> s_all = [PngCodec.Instance, JpegCodec.Instance];
+    private static ImmutableArray<IBitmapCodec> s_all = [PngCodec.Instance, JpegCodec.Instance, GifCodec.Instance, BmpCodec.Instance, IcoCodec.Instance];
 
     /// <summary>Gets the codec for PNG.</summary>
     public static IBitmapCodec Png => PngCodec.Instance;
@@ -22,12 +25,24 @@ public static class BitmapCodecs
     /// <summary>Gets the codec for JPEG.</summary>
     public static IBitmapCodec Jpeg => JpegCodec.Instance;
 
+    /// <summary>Gets the codec for GIF, which only reads.</summary>
+    public static IBitmapCodec Gif => GifCodec.Instance;
+
+    /// <summary>Gets the codec for BMP, which only reads.</summary>
+    public static IBitmapCodec Bmp => BmpCodec.Instance;
+
+    /// <summary>
+    /// Gets the codec for ICO and CUR, the files of icons and mouse cursors, which only reads. Such a file has the same image in several sizes.
+    /// <see cref="BitmapDecodeOptions.MinSize"/> chooses the smallest one that is enough, and without it, the largest one is taken.
+    /// </summary>
+    public static IBitmapCodec Ico => IcoCodec.Instance;
+
     /// <summary>Gets all codecs, in the order in which they are asked: the ones registered last come first.</summary>
     public static ImmutableArray<IBitmapCodec> All => s_all;
 
     /// <summary>Adds a codec for the whole process.</summary>
     /// <param name="codec">
-    /// The codec. It is asked before all that are already there, so it can also replace the one for PNG or JPEG. Nothing happens if it is
+    /// The codec. It is asked before all that are already there, so it can also replace one of them. Nothing happens if it is
     /// already registered.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="codec"/> is null.</exception>

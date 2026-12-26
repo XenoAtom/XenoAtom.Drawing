@@ -18,6 +18,9 @@
     <!-- Makes a font with layers, which the test fonts do not have -->
     <Compile Include="..\XenoAtom.Drawing.Text.Tests\ColorTables.cs;..\XenoAtom.Drawing.Text.Tests\FontBuilder.cs" LinkBase="Fonts" />
     <Compile Include="..\XenoAtom.Drawing.Vulkan.Tests\GradientReference.cs;..\XenoAtom.Drawing.Vulkan.Tests\GpuChoice.cs" LinkBase="Rendering" />
+
+    <!-- Write animations, which the library only reads -->
+    <Compile Include="..\XenoAtom.Drawing.Tests\Codecs\GifBuilder.cs;..\XenoAtom.Drawing.Tests\Codecs\ApngBuilder.cs" LinkBase="Codecs" />
   </ItemGroup>
 
   <ItemGroup>

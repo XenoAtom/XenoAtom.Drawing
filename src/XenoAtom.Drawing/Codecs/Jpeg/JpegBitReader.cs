@@ -42,11 +42,36 @@ internal ref struct JpegBitReader
         _position = position;
     }
 
+    /// <summary>Goes on where another reader was, with the same data or with more.</summary>
+    public JpegBitReader(ReadOnlySpan<byte> data, State state)
+    {
+        _data = data;
+        _position = state.Position;
+        _bits = state.Bits;
+        _count = state.Count;
+    }
+
+    /// <summary>Where a reader is between two blocks of a file that is not progressive.</summary>
+    /// <param name="Position">The position of the next byte.</param>
+    /// <param name="Bits">The next bits, of which the first is the highest one.</param>
+    /// <param name="Count">How many bits there are.</param>
+    public readonly record struct State(int Position, ulong Bits, int Count);
+
     /// <summary>Gets a position from which to look for the next mark.</summary>
     public readonly int Position => _position;
 
     /// <summary>Gets whether more bits were used than there are.</summary>
     public readonly bool IsExhausted => _addedCount > _count;
+
+    /// <summary>Gets whether the data ends before the next mark, so that more data can bring more bits, or the mark that was not found.</summary>
+    public readonly bool IsAtEndOfData => _position + 1 >= _data.Length;
+
+    /// <summary>Gets where the reader is, without the zeros that were added. Not more bits were used than there are.</summary>
+    public readonly State Save()
+    {
+        Debug.Assert(!IsExhausted && _emptyBlocks == 0);
+        return new(_position, _bits, _count - _addedCount);
+    }
 
     /// <summary>Goes to the mark of a new start, and forgets the bits before it.</summary>
     /// <param name="index">The number of the mark, from 0 to 7.</param>
@@ -58,26 +83,29 @@ internal ref struct JpegBitReader
             return false;
         }
 
-        var rest = _data[_position..];
         while (true)
         {
-            var start = rest.IndexOf((byte)0xFF);
-            if (start < 0 || start + 1 >= rest.Length)
+            var start = _data[_position..].IndexOf((byte)0xFF);
+            _position = start < 0 ? _data.Length : _position + start;
+            if (IsAtEndOfData)
             {
                 return false;
             }
-            rest = rest[(start + 1)..];
-            if (rest[0] == 0xD0 + index)
+
+            // Bytes of bits that nobody needs can come before the mark.
+            var mark = _data[_position + 1];
+            if (mark == 0xD0 + index)
             {
                 break;
             }
-            if (rest[0] is not (0x00 or 0xFF))
+            if (mark is not (0x00 or 0xFF))
             {
                 return false;
             }
+            _position++;
         }
 
-        _position = _data.Length - rest.Length + 1;
+        _position += 2;
         _bits = 0;
         _count = 0;
         _addedCount = 0;

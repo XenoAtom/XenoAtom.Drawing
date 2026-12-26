@@ -501,7 +501,7 @@ public sealed class JpegTests
     }
 
     // The part before the first scan, and then each scan with its tables.
-    private static byte[][] GetScans(byte[] data)
+    internal static byte[][] GetScans(byte[] data)
     {
         var parts = new List<byte[]>();
         var start = 0;
@@ -516,7 +516,8 @@ public sealed class JpegTests
             var next = position + 2 + BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position + 2));
             if (marker == 0xDA)
             {
-                while (data[next] != 0xFF || data[next + 1] == 0)
+                // A mark of a new start belongs to the scan.
+                while (data[next] != 0xFF || data[next + 1] is 0 or >= 0xD0 and <= 0xD7)
                 {
                     next++;
                 }
@@ -539,7 +540,7 @@ public sealed class JpegTests
         {
             var data = TestFiles.Read("Jpeg", name);
             var frame = data.AsSpan().IndexOf((byte[])(name[0] == 'p' ? [0xFF, 0xC2] : [0xFF, 0xC0]));
-            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(frame + 5), 0xFFFF_FFFF);
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(frame + 5), 0x4000_4000);
             AssertError(BitmapDecodeError.LimitExceeded, data);
             var allocated = GC.GetAllocatedBytesForCurrentThread();
             var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data, new BitmapDecodeOptions { MaxWidth = 100_000, MaxHeight = 100_000, MaxMemory = long.MaxValue }));
@@ -574,7 +575,7 @@ public sealed class JpegTests
         Assert.AreEqual(error, exception.Error, exception.Message);
     }
 
-    private static byte[] InsertExif(byte[] data, BitmapOrientation orientation)
+    internal static byte[] InsertExif(byte[] data, BitmapOrientation orientation)
     {
         var exif = PngTests.CreateExif((ushort)orientation, isLittleEndian: false);
         var length = (ushort)(8 + exif.Length);

@@ -8,7 +8,6 @@ namespace XenoAtom.Drawing.Codecs.Jpeg;
 internal sealed class JpegOutput : IDisposable
 {
     private readonly JpegColors _colors;
-    private readonly RowSink _sink;
     private readonly Size32 _size;
     private readonly int _unitHeight;
     private readonly bool _needsNextRow;
@@ -18,11 +17,9 @@ internal sealed class JpegOutput : IDisposable
     /// <param name="reader">The file, after the frame was read.</param>
     /// <param name="size">The size of the result.</param>
     /// <param name="scale">The size of a block in the result, where 8 is the whole size.</param>
-    /// <param name="sink">Where the rows go: <see cref="RowLayout.Gray8"/> for a single component, otherwise <see cref="RowLayout.Rgbx8"/>.</param>
-    public JpegOutput(JpegReader reader, Size32 size, int scale, RowSink sink)
+    public JpegOutput(JpegReader reader, Size32 size, int scale)
     {
         _colors = reader.Colors;
-        _sink = sink;
         _size = size;
         _unitHeight = reader.MaxVertical * scale;
         Planes = Array.ConvertAll(reader.Components, component => new JpegPlane(component, reader.Size, reader.MaxHorizontal, reader.MaxVertical, scale));
@@ -41,6 +38,9 @@ internal sealed class JpegOutput : IDisposable
     /// <summary>Gets the number of rows of units.</summary>
     public int UnitRowCount { get; }
 
+    /// <summary>Gets how the rows are written.</summary>
+    public static RowLayout GetLayout(JpegReader reader) => reader.Colors == JpegColors.Gray ? RowLayout.Gray8 : RowLayout.Rgbx8;
+
     public void Dispose()
     {
         foreach (var plane in Planes)
@@ -49,8 +49,12 @@ internal sealed class JpegOutput : IDisposable
         }
     }
 
+    /// <summary>Begins at the first row of units again.</summary>
+    public void Restart() => _unitRow = 0;
+
     /// <summary>Writes the rows of pixels that are complete.</summary>
-    public void EndUnitRow()
+    /// <param name="sink">Where the rows go. It takes the layout of <see cref="GetLayout"/>.</param>
+    public void EndUnitRow(RowSink sink)
     {
         foreach (var plane in Planes)
         {
@@ -63,8 +67,8 @@ internal sealed class JpegOutput : IDisposable
         var end = _unitRow == UnitRowCount - 1 ? _size.Height - _unitRow * _unitHeight : _unitHeight - delay;
         for (var y = start; y < end; y++)
         {
-            WriteRow(y, _sink.GetRow());
-            _sink.EndRow();
+            WriteRow(y, sink.GetRow());
+            sink.EndRow();
         }
 
         if (_needsNextRow)

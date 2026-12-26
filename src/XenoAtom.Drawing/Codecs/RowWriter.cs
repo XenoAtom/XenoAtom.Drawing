@@ -24,7 +24,13 @@ internal sealed class RowWriter : RowSink, IDisposable
     private readonly int _width;
     private readonly RowLayout _layout;
     private readonly BitmapFormat _format;
+    private readonly BitmapAlpha _alpha;
     private readonly UprightBitmapBuilder _builder;
+
+    // Rows that were written once stay valid when all of them are written again.
+    private int _validRowCount;
+    private int _firstChangedRow;
+    private bool _isRestClear;
 
     // Where the decoder writes, if its bytes are not those of the bitmap.
     private readonly byte[]? _source;
@@ -35,7 +41,7 @@ internal sealed class RowWriter : RowSink, IDisposable
     // Only if the colors are not those of sRGB, or if the bitmap has linear light or the luminance of colors.
     private readonly SampleConverter? _converter;
     private readonly Color[]? _colors;
-    private bool _isOpaque = true;
+    private bool _isOpaque;
 
     /// <summary>Allocates the bitmap.</summary>
     /// <param name="storedSize">The size of the image in the file, before it is turned.</param>
@@ -45,12 +51,31 @@ internal sealed class RowWriter : RowSink, IDisposable
     /// <param name="profile">What the samples mean. It has to be supported.</param>
     /// <exception cref="BitmapDecodeException">One bitmap cannot have so many pixels.</exception>
     public RowWriter(Size32 storedSize, RowLayout layout, BitmapOrientation orientation, BitmapFormat format, ColorProfile profile)
+        : this(storedSize, layout, format, format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque, profile, new(storedSize, orientation, format))
+    {
+        _isOpaque = true;
+    }
+
+    /// <summary>Writes into a bitmap that exists.</summary>
+    /// <param name="storedSize">The size of the image in the file, before it is turned.</param>
+    /// <param name="layout">How the decoder writes a row.</param>
+    /// <param name="orientation">How to turn the image.</param>
+    /// <param name="target">The bitmap, which has the size of the turned image. The caller has locked it whenever a row is written.</param>
+    /// <param name="profile">What the samples mean. It has to be supported.</param>
+    public RowWriter(Size32 storedSize, RowLayout layout, BitmapOrientation orientation, WritableBitmap target, ColorProfile profile)
+        : this(storedSize, layout, target.Format, target.Alpha, profile, new(storedSize, orientation, target.Format, target.LockedPixels))
+    {
+    }
+
+    private RowWriter(Size32 storedSize, RowLayout layout, BitmapFormat format, BitmapAlpha alpha, ColorProfile profile, UprightBitmapBuilder builder)
     {
         _width = storedSize.Width;
         _layout = layout;
         _format = format;
-        _builder = new(storedSize, orientation, format);
-        if (!profile.IsSrgb || !CanConvertDirectly(layout, format))
+        _alpha = alpha;
+        _builder = builder;
+        Height = storedSize.Height;
+        if (!profile.IsSrgb || !CanConvertDirectly(layout, format) || alpha == BitmapAlpha.PremultipliedLinear && layout.HasAlpha)
         {
             _converter = new(layout, profile);
             _colors = ArrayPool<Color>.Shared.Rent(_width);
@@ -64,6 +89,12 @@ internal sealed class RowWriter : RowSink, IDisposable
             _narrow = ArrayPool<byte>.Shared.Rent(_width * layout.Channels);
         }
     }
+
+    /// <summary>Gets the number of rows of the image in the file.</summary>
+    public int Height { get; }
+
+    /// <summary>Gets the pixels of the upright image that were written until now.</summary>
+    public Rect32 ValidArea => _builder.GetArea(0, _validRowCount);
 
     /// <summary>Gets the number of bytes that an image needs: its bitmap, and the rows that a decoder and the conversion have in work.</summary>
     /// <param name="size">The size of the image that is decoded.</param>
@@ -98,7 +129,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         {
             var colors = _colors.AsSpan(0, _width);
             _converter.Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), colors);
-            ColorKernels.Write(colors, _format, _format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque, row);
+            ColorKernels.Write(colors, _format, _alpha, row);
         }
         else
         {
@@ -118,10 +149,52 @@ internal sealed class RowWriter : RowSink, IDisposable
             _isOpaque = _format == BitmapFormat.RgbaF16Linear ? PixelKernels.IsOpaqueF16(row) : PixelKernels.IsOpaque8(row);
         }
         _builder.EndRow();
+        _validRowCount = Math.Max(_validRowCount, _builder.RowCount);
     }
 
-    /// <summary>Gets the bitmap, after all rows were written. It is opaque if all pixels are, even if the file has an alpha.</summary>
-    public Bitmap ToBitmap() => _builder.ToBitmap(_isOpaque || !_format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+    /// <inheritdoc />
+    public override void Restart()
+    {
+        _builder.Restart();
+        _firstChangedRow = 0;
+    }
+
+    /// <inheritdoc cref="UprightBitmapBuilder.MoveTo" />
+    public int MoveTo(int row) => _builder.MoveTo(row);
+
+    /// <inheritdoc cref="UprightBitmapBuilder.Flush" />
+    public void Flush() => _builder.Flush();
+
+    /// <summary>Completes the pixels that were written since the last call, and makes those that are missing transparent or black.</summary>
+    /// <returns>All pixels that have changed since the last call.</returns>
+    public Rect32 EndPart()
+    {
+        _builder.Flush();
+        var area = _builder.GetArea(_firstChangedRow, _builder.RowCount);
+        _firstChangedRow = _builder.RowCount;
+        if (_validRowCount > 0 && !_isRestClear)
+        {
+            _isRestClear = true;
+            _builder.Clear(_validRowCount, Height, _alpha);
+            return _builder.GetArea(0, Height);
+        }
+        return area;
+    }
+
+    /// <summary>
+    /// Gets the bitmap, after all rows were written, or the first ones of an incomplete image. It is opaque if all pixels are, even if the file has
+    /// an alpha.
+    /// </summary>
+    public Bitmap ToBitmap()
+    {
+        if (_builder.RowCount < Height)
+        {
+            _builder.Flush();
+            _builder.Clear(_builder.RowCount, Height, _alpha);
+            _isOpaque = false;
+        }
+        return _builder.ToBitmap(_isOpaque || !_format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+    }
 
     // Whether the numbers of sRGB can stay, or only have to be rounded.
     private static bool CanConvertDirectly(RowLayout layout, BitmapFormat format) => format switch
@@ -153,16 +226,37 @@ internal sealed class RowWriter : RowSink, IDisposable
             return;
         }
 
-        if (_narrow is not null)
+        if (_format != BitmapFormat.Gray8Srgb)
         {
-            var narrow = _narrow.AsSpan(0, _width * _layout.Channels);
+            ToRgba8(_layout, source, _narrow, target);
+        }
+        else if (_narrow is not null)
+        {
+            PixelKernels.Narrow16To8(MemoryMarshal.Cast<byte, ushort>(source), target);
+        }
+        else
+        {
+            source.CopyTo(target);
+        }
+    }
+
+    /// <summary>Makes red, green, blue and alpha with 8 bits of the samples of a decoder.</summary>
+    /// <param name="layout">What the samples are.</param>
+    /// <param name="source">A row of them.</param>
+    /// <param name="narrow">Memory for the same samples with 8 bits, if they have 16.</param>
+    /// <param name="target">Where the pixels go.</param>
+    public static void ToRgba8(RowLayout layout, ReadOnlySpan<byte> source, Span<byte> narrow, Span<byte> target)
+    {
+        if (layout.Is16Bit)
+        {
+            narrow = narrow[..(source.Length / 2)];
             PixelKernels.Narrow16To8(MemoryMarshal.Cast<byte, ushort>(source), narrow);
             source = narrow;
         }
 
-        switch (_layout)
+        switch (layout)
         {
-            case RowLayout.Gray8 or RowLayout.Gray16 when _format != BitmapFormat.Gray8Srgb:
+            case RowLayout.Gray8 or RowLayout.Gray16:
                 PixelKernels.Gray8ToRgba8(source, target);
                 break;
             case RowLayout.GrayAlpha8 or RowLayout.GrayAlpha16:

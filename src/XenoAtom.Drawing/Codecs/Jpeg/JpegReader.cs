@@ -29,6 +29,9 @@ internal sealed class JpegReader
     private bool _isJfif;
     private int _adobeTransform = -1;
 
+    /// <summary>The mark of the end.</summary>
+    public const byte EndMark = 0xD9;
+
     // The number of a part has one byte and starts at 1.
     private const int MaxProfilePartCount = 255;
 
@@ -59,7 +62,10 @@ internal sealed class JpegReader
 
     public int MaxVertical { get; private set; }
 
-    public BitmapOrientation Orientation { get; private set; } = BitmapOrientation.Normal;
+    public ExifData Exif { get; private set; } = ExifData.None;
+
+    /// <summary>Gets the pixels per inch, if the first segment of the file has them.</summary>
+    public SizeF64? Density { get; private set; }
 
     /// <summary>Gets the number of units between two marks where decoding can start again, or 0 if there are none.</summary>
     public int RestartInterval { get; private set; }
@@ -79,7 +85,12 @@ internal sealed class JpegReader
     /// <summary>Gets the lowest bit that the scans before had, or 0 if this is the first one, and the lowest bit of this one.</summary>
     public (int Previous, int Low) Bits { get; private set; }
 
-    /// <summary>Gets the position after the last segment, where the bits of a scan start.</summary>
+    /// <summary>Gets whether the first scan has the pixels of all components completely. This is known when its header was read.</summary>
+    public bool HasSingleScan => !IsProgressive && Scan.Length == Components.Length;
+
+    /// <summary>
+    /// Gets the position after the last segment, where the bits of a scan start. If the data has ended, it is the one from which to go on with more.
+    /// </summary>
     public int Position => _position;
 
     public JpegColors Colors
@@ -147,17 +158,56 @@ internal sealed class JpegReader
     /// <exception cref="BitmapDecodeException">The file is damaged, or of a kind that is not supported.</exception>
     public static JpegReader? TryOpen(ReadOnlySpan<byte> data)
     {
-        if (!data.StartsWith(Signature))
-        {
-            return Signature.StartsWith(data) ? null : throw Damaged("It does not start like one.");
-        }
         var reader = new JpegReader();
-        return reader.ReadNext(data, 2) switch
+        return reader.TryReadHeader(data) ? reader : null;
+    }
+
+    /// <summary>Reads a file until its first scan. If the data ends before, call it again with more: it goes on where it was.</summary>
+    /// <param name="data">The file, or its start.</param>
+    /// <returns><c>false</c> if the data ends before.</returns>
+    /// <exception cref="BitmapDecodeException">The file is damaged, or of a kind that is not supported.</exception>
+    public bool TryReadHeader(ReadOnlySpan<byte> data)
+    {
+        if (_position == 0)
         {
-            Result.Scan => reader,
+            if (!data.StartsWith(Signature))
+            {
+                return Signature.StartsWith(data) ? false : throw Damaged("It does not start like one.");
+            }
+            _position = 2;
+        }
+        return ReadNext(data, _position) switch
+        {
+            Result.Scan => true,
             Result.End => throw Damaged("It has no pixels."),
-            _ => null,
+            _ => false,
         };
+    }
+
+    /// <summary>Finds the next mark that starts a segment, or the one of the end.</summary>
+    /// <param name="data">The file.</param>
+    /// <param name="position">Where to look. It becomes the position after the mark, or the one from which to go on with more data.</param>
+    /// <returns>The second byte of the mark, or -1 if the data ends before.</returns>
+    public static int FindMark(ReadOnlySpan<byte> data, ref int position)
+    {
+        while (true)
+        {
+            var start = data[position..].IndexOf((byte)0xFF);
+            position = start < 0 ? data.Length : position + start;
+            if (position + 1 >= data.Length)
+            {
+                return -1;
+            }
+
+            // Any number of bytes FF can come before the mark. After a scan, its last bits and marks of a new start can be left. A pair FF 00 belongs
+            // to the bits.
+            var mark = data[position + 1];
+            position += mark == 0xFF ? 1 : 2;
+            if (mark is not (0x00 or 0x01 or >= 0xD0 and <= 0xD8 or 0xFF))
+            {
+                return mark;
+            }
+        }
     }
 
     /// <summary>Reads segments until the next scan or the end.</summary>
@@ -169,57 +219,37 @@ internal sealed class JpegReader
         _position = position;
         while (true)
         {
-            // After a scan, its last bits and marks of a new start can be left. A pair FF 00 belongs to the bits.
-            var rest = data[_position..];
-            var start = rest.IndexOf((byte)0xFF);
-            if (start < 0 || start + 1 >= rest.Length)
+            var mark = FindMark(data, ref _position);
+            if (mark is < 0 or EndMark)
             {
-                return Result.DataEnds;
+                return mark < 0 ? Result.DataEnds : Result.End;
             }
 
-            var marker = rest[start + 1];
-            _position += start + 1;
-            if (marker == 0xFF)
-            {
-                // Any number of these can come before the mark.
-                continue;
-            }
-            _position++;
-            switch (marker)
-            {
-                case 0x00 or 0x01 or >= 0xD0 and <= 0xD8:
-                    continue;
-                case 0xD9:
-                    return Result.End;
-            }
-
-            if (data.Length - _position < 2)
-            {
-                return Result.DataEnds;
-            }
-            var length = BinaryPrimitives.ReadUInt16BigEndian(data[_position..]);
+            var length = data.Length - _position >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(data[_position..]) : int.MaxValue;
             if (length < 2)
             {
-                throw Damaged($"The segment {marker:X2} has no length.");
+                throw Damaged($"The segment {mark:X2} has no length.");
             }
             if (data.Length - _position < length)
             {
+                // With more data, the segment is read from its mark on.
+                _position -= 2;
                 return Result.DataEnds;
             }
 
             var content = data.Slice(_position + 2, length - 2);
             _position += length;
-            switch (marker)
+            switch (mark)
             {
                 case 0xC0 or 0xC1 or 0xC2:
-                    IsProgressive = marker == 0xC2;
+                    IsProgressive = mark == 0xC2;
                     ReadFrame(content);
                     break;
                 case 0xC4:
                     ReadHuffmanTables(content);
                     break;
                 case > 0xC2 and <= 0xCF and not 0xC8 and not 0xCC:
-                    throw new BitmapDecodeException(BitmapDecodeError.Unsupported, $"The JPEG file uses a method that is not supported: {GetMethod(marker)}.");
+                    throw new BitmapDecodeException(BitmapDecodeError.Unsupported, $"The JPEG file uses a method that is not supported: {GetMethod(mark)}.");
                 case 0xDA:
                     ReadScan(content);
                     return Result.Scan;
@@ -234,12 +264,16 @@ internal sealed class JpegReader
                     RestartInterval = BinaryPrimitives.ReadUInt16BigEndian(content);
                     break;
                 case 0xE0:
-                    _isJfif |= content.StartsWith("JFIF\0"u8);
+                    if (content.StartsWith("JFIF\0"u8))
+                    {
+                        _isJfif = true;
+                        Density = ReadDensity(content);
+                    }
                     break;
                 case 0xE1:
                     if (content.StartsWith("Exif\0"u8) && content.Length > 6)
                     {
-                        Orientation = ExifReader.ReadOrientation(content[6..]);
+                        Exif = ExifData.Read(content[6..]);
                     }
                     break;
                 case 0xE2:
@@ -259,7 +293,19 @@ internal sealed class JpegReader
         }
     }
 
-    private static string GetMethod(byte marker) => marker switch
+    // A version with two bytes follows the name, then the unit. With 1 it is an inch, with 2 a centimeter, and 0 only tells the shape of a pixel.
+    private static SizeF64? ReadDensity(ReadOnlySpan<byte> content)
+    {
+        if (content.Length < 12 || content[7] is not (1 or 2))
+        {
+            return null;
+        }
+        var unit = content[7] == 1 ? 1 : 2.54;
+        var (x, y) = (BinaryPrimitives.ReadUInt16BigEndian(content[8..]), BinaryPrimitives.ReadUInt16BigEndian(content[10..]));
+        return x > 0 && y > 0 ? new SizeF64(x * unit, y * unit) : null;
+    }
+
+    private static string GetMethod(int mark) => mark switch
     {
         0xC3 or 0xC7 or 0xCB or 0xCF => "compression without a loss",
         0xC5 or 0xC6 or 0xCD or 0xCE => "several sizes in one file",
