@@ -3,6 +3,29 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// <summary>The blur of a rounded rectangle as a numeric integral, with <see cref="double"/>.</summary>
 internal static class ShadowReference
 {
+    /// <summary>Gets what throws a shadow, or the hole of an inner one: the radii of "Corner Shaping" in CSS Backgrounds and Borders 3.</summary>
+    public static RoundedRectF64 GetSource(in RoundedRectF64 shape, in Shadow shadow)
+    {
+        var spread = shadow.Spread;
+        if (shadow.IsInner || spread <= 0)
+        {
+            return shape.Inflate(shadow.IsInner ? -spread : spread).Offset(shadow.Offset);
+        }
+        var size = shape.Rect.Size;
+        return new RoundedRectF64(shape.Rect.Inflate(spread), GetRadius(shape.TopLeftRadius), GetRadius(shape.TopRightRadius), GetRadius(shape.BottomRightRadius), GetRadius(shape.BottomLeftRadius))
+            .Offset(shadow.Offset);
+
+        SizeF64 GetRadius(SizeF64 radius)
+        {
+            var coverage = 2 * Math.Min(radius.Width / size.Width, radius.Height / size.Height);
+            return new(GetLength(radius.Width), GetLength(radius.Height));
+
+            double GetLength(double length) => length > spread || coverage > 1
+                ? length + spread
+                : length + spread * (1 - Math.Pow(1 - length / spread, 3) * (1 - Math.Pow(coverage, 3)));
+        }
+    }
+
     /// <summary>Gets how much a pixel has of a shadow, from 0 to 1: the average of four points in it.</summary>
     /// <param name="source">What throws the shadow.</param>
     /// <param name="deviation">The standard deviation of the blur, in the space of the source.</param>

@@ -22,7 +22,7 @@ recorder.FillRoundedRect(card, Colors.White);
 
 - **Set a `Color`.** The default is transparent, so nothing is drawn.
 - **`Blur`** is the one of CSS: the color fades from about this length inside of the edge to this length outside. With 0, the shadow has a sharp edge.
-- **`Spread`** makes the shadow larger than the shape, or smaller with a negative number.
+- **`Spread`** makes the shadow larger than the shape, or smaller with a negative number. Sharp corners stay sharp, and round ones grow with it, small ones by less.
 - **`IsInner`** lets the shadow fall into the shape, as `inset` of CSS. Draw it after the shape: `recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true })`.
 - **A shape can have several shadows.** Interfaces often use a wide and light one with a narrow one, which looks more like a real light.
 - **A matrix changes the whole shadow**, with its blur and its offset.

@@ -40,9 +40,13 @@ public readonly struct Shadow : IEquatable<Shadow>
     public double Blur { get; init; }
 
     /// <summary>
-    /// Gets by how much the shadow is larger than the shape on each side, before it is blurred. A negative number makes it smaller. Corners that are
-    /// not round stay so. If <see cref="IsInner"/> is set, a positive number makes the shadow wider too.
+    /// Gets by how much the shadow is larger than the shape on each side, before it is blurred. A negative number makes it smaller. If
+    /// <see cref="IsInner"/> is set, a positive number makes the shadow wider too.
     /// </summary>
+    /// <remarks>
+    /// The radii of round corners change with it, and sharp corners stay sharp. A radius that is smaller than a positive spread grows by less than the
+    /// spread, so that a corner that is almost sharp has a shadow that is almost sharp. This is the rule of <c>box-shadow</c> in CSS.
+    /// </remarks>
     public double Spread { get; init; }
 
     /// <summary>Gets whether the shadow falls into the shape, as if it was a hole. It is then only drawn in the shape, and not around it.</summary>

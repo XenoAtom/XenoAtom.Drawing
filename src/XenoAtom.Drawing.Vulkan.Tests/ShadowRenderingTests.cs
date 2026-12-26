@@ -50,7 +50,7 @@ public sealed class ShadowRenderingTests
                 Spread = i % 4 == 0 ? random.Next(-10, 10) : 0,
                 IsInner = isInner,
             };
-            var source = shape.Inflate(isInner ? -shadow.Spread : shadow.Spread).Offset(shadow.Offset);
+            var source = ShadowReference.GetSource(shape, shadow);
             var recorder = new PictureRecorder();
             recorder.DrawShadow(shape, shadow, matrix);
             var pixels = painter.Draw(recorder);
@@ -204,7 +204,7 @@ public sealed class ShadowRenderingTests
                 recorder.FillRect(new(150, 0, 160, 10), Colors.Black); // Two objects need a page
             }
             var pixels = painter.Draw(recorder);
-            var source = shape.Inflate(shadow.Spread).Offset(shadow.Offset);
+            var source = ShadowReference.GetSource(shape, shadow);
             var count = 0;
             for (var y = 20; y < Height; y++)
             {
