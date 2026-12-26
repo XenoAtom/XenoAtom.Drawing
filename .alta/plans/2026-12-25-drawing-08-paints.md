@@ -696,8 +696,9 @@ These are the passes of `Blurred window`: 0.32 ms for the content, 0.15, 0.08 an
 | Passes without a depth | 1.04 → 1.04 | 0.94 → 0.92 | No gain |
 | Two halvings in one pass | 1.04 → 1.17 | 0.94 → 1.05 | Slower: 0.31 ms in place of 0.23 |
 | Only the used part of a page as the area of a pass | 1.04 → 1.08 | 0.94 → 1.03 | Slower |
+| Pages of the exact size, 3074 × 2050 in place of 4096 × 2560 | 1.04 → 1.00 | 0.92 → 0.88 | [Lavapipe needs lengths of $2^i + 2^j$](#in-the-frame), and a window that changes its size would need new pages all the time |
 
-**So the blur stays as it is.** What saves time can be seen in the picture, and what cannot be seen saves next to nothing. All this was measured on an Apple M4 Pro, where Vulkan runs over Metal and Skia uses Metal itself. The run on Windows checks it.
+**So the blur stays as it is.** What saves much can be seen in the picture. The one gain that cannot be seen is the exact size of the pages: 4 % in these two scenes, 10 % for the blurred dashboard, and none in all rounds for `Glass cards`. That is too little for what it costs. All this was measured on an Apple M4 Pro, where Vulkan runs over Metal and Skia uses Metal itself. The run on Windows checks it.
 
 ## Not in this plan
 
