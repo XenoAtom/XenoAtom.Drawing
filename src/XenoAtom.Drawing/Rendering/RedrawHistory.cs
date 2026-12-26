@@ -120,7 +120,8 @@ public sealed class RedrawHistory
     /// <remarks>
     /// <para>
     /// <b>No change is lost by this question.</b> Only <see cref="EndFrame"/> says that the window has the changes. So a second call gives the same
-    /// result, <see cref="GetArea"/> then gives the same area as without this call, and what a hidden window does not draw comes with its next frame.
+    /// result, and what a hidden window does not draw comes with its next frame. <see cref="GetArea"/> directly after it gives the same area as
+    /// without it.
     /// </para>
     /// <para>
     /// A program that always draws whole frames, without <see cref="GetArea"/>, calls this before it draws, and not between drawing and
@@ -135,6 +136,11 @@ public sealed class RedrawHistory
         {
             // If the program draws whole frames, nobody else says that the next one has these changes.
             TakeChanges(size);
+        }
+        else if (size != _size)
+        {
+            // The program may now show a whole frame of this size. Then the size of the last area needs everything again.
+            Invalidate();
         }
         return !GetChanges(size).Intersect(new Rect32(Point32.Zero, size)).IsEmpty;
     }

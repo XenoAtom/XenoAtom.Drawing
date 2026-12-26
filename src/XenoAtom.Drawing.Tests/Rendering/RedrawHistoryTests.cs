@@ -76,7 +76,7 @@ public sealed class RedrawHistoryTests
                     Change(frame);
                     if (asksForChanges)
                     {
-                        history.HasChanges(random.Next(4) == 0 ? new(random.Next(24), random.Next(24)) : size);
+                        history.HasChanges(random.Next(40) == 0 ? new(random.Next(24), random.Next(24)) : size);
                     }
                 }
                 else
@@ -87,7 +87,7 @@ public sealed class RedrawHistoryTests
                 shown++;
                 (image.Size, image.LastFrame, front) = (size, shown, index);
             }
-            Assert.IsGreaterThan(images.Length > RedrawHistory.MaxAge ? 0 : 40, partial, $"Run {run}, {images.Length} images");
+            Assert.IsGreaterThan(images.Length > RedrawHistory.MaxAge ? 0 : 20, partial, $"Run {run}, {images.Length} images");
 
             void Check(int[,] pixels, string message)
             {
@@ -277,6 +277,23 @@ public sealed class RedrawHistoryTests
             recorder.FillRect(new RectF64(x, 10, x + 20, 20), Colors.Red);
             history.Update(recorder, default);
         }
+    }
+
+    [TestMethod]
+    public void HasChanges_KnowsThatAWholeFrameHadAnotherSize()
+    {
+        var history = new RedrawHistory();
+        history.GetArea(s_size, 1);
+        history.EndFrame();
+        history.Add(new Rect32(0, 0, 10, 10));
+        Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
+
+        // This frame is dropped. The window has another size now, and the program draws all of it, without an area.
+        Assert.IsTrue(history.HasChanges(new(s_size.Width - 1, s_size.Height)));
+        history.EndFrame();
+
+        Assert.IsTrue(history.HasChanges(s_size));
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
     }
 
     [TestMethod]
