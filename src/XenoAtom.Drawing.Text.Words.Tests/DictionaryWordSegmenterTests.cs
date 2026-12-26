@@ -139,6 +139,31 @@ public sealed class DictionaryWordSegmenterTests
     });
 
     [TestMethod]
+    public void GetWordOfALayout_FindsTheSameWords()
+    {
+        const string Text = "one \u0E40\u0E23\u0E32|\u0E15\u0E49\u0E2D\u0E07\u0E01\u0E32\u0E23|\u0E0B\u0E37\u0E49\u0E2D two\n\u0E15\u0E31\u0E4B\u0E27|\u0E44\u0E1B, e\u0301te\u0301";
+        var text = Text.Replace("|", "");
+        var style = new TextStyle(new Font(FontFace.Load(TestFonts.GetPath(TestFonts.Thai)), 16));
+        var layout = TextLayout.Create(text, style, new TextLayoutOptions { MaxWidth = 20, Segmenter = DictionaryWordSegmenter.Shared });
+        var words = new TextBoundaries[text.Length + 1];
+        TextAnalysis.GetBoundaries(text, TextBoundaries.Word, new LineBreakOptions { Segmenter = DictionaryWordSegmenter.Shared }, words);
+        for (int start = 0, end; start < text.Length; start = end)
+        {
+            end = start + 1;
+            while ((words[end] & TextBoundaries.Word) == 0)
+            {
+                end++;
+            }
+            for (var i = start; i < end; i++)
+            {
+                Assert.AreEqual(new TextRange(start, end), layout.GetWord(i), $"{i}");
+            }
+        }
+        Assert.AreEqual("\u0E15\u0E49\u0E2D\u0E07\u0E01\u0E32\u0E23", text[layout.GetWord(9).Start..layout.GetWord(9).End]);
+        Assert.AreEqual(new TextRange(9, 10), TextLayout.Create(text, style, TextLayoutOptions.Default).GetWord(9), "Without the dictionary, a letter is a word.");
+    }
+
+    [TestMethod]
     public void LinesOfALayout_EndBetweenWords()
     {
         const string Text = "เรา|ต้องการ|ซื้อ|ตั๋ว|ไป|กรุงเทพ|และ|กิน|อาหาร|ไทย";

@@ -57,6 +57,9 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
     /// </summary>
     public ReadOnlySpan<double> Advances => _advances.AsSpan(0, content.Text.Count);
 
+    /// <summary>Gets whether <see cref="Boundaries"/> also has <see cref="TextBoundaries.Word"/>, because a segmenter knows words that the rules do not.</summary>
+    public bool HasWords { get; private set; }
+
     /// <summary>Gets the largest <see cref="TextStyle.LetterSpacing"/> of the text, without its sign. It is 0 when no character has one.</summary>
     public double LargestLetterSpacing { get; private set; }
 
@@ -90,8 +93,10 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
             boundaries[box.Index] |= TextBoundaries.Character;
         }
         LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
+        HasWords = segmenter is not null;
         if (segmenter is not null)
         {
+            WordBreaker.Find(properties, boundaries);
             FindWords(segmenter);
         }
         TextAnalysis.RemoveInsideCharacters(boundaries);
@@ -123,7 +128,7 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
         }
     }
 
-    /// <summary>Lets the lines end between the words of a segmenter, which gets the language of each style.</summary>
+    /// <summary>Finds the words of a segmenter, which gets the language of each style. Lines end between them.</summary>
     private void FindWords(IWordSegmenter segmenter)
     {
         var text = Text;
@@ -134,7 +139,7 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
             var end = i + 1 < styles.Length ? styles[i + 1].Start : text.Length;
             _parts.Add(new LineBreakPart(new TextRange(styles[i].Start, end), new LineBreakOptions { Language = styles[i].Style.Style.Language, Segmenter = segmenter }));
         }
-        TailoredLineBreaker.FindWords(text, _properties.AsSpan(0, text.Length), _parts.AsSpan(), TextBoundaries.Line, _boundaries.AsSpan(0, text.Length + 1));
+        TailoredLineBreaker.FindWords(text, _properties.AsSpan(0, text.Length), _parts.AsSpan(), TextBoundaries.Line | TextBoundaries.Word, _boundaries.AsSpan(0, text.Length + 1));
     }
 
     /// <summary>Gets the glyphs of a part of an item, because a line ends inside of it.</summary>

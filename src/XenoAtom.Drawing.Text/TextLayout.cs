@@ -42,6 +42,9 @@ public sealed class TextLayout
     /// <summary>Gets whether a part of the text is not shown, because of <see cref="TextLayoutOptions.MaxLines"/> or an ellipsis.</summary>
     public bool IsTruncated { get; internal init; }
 
+    /// <summary>Gets whether the boundaries have the words of a <see cref="TextLayoutOptions.Segmenter"/>.</summary>
+    internal bool HasWords { get; init; }
+
     /// <summary>Gets the lines, from top to bottom. There is always at least one.</summary>
     public ReadOnlySpan<TextLine> Lines => LineArray;
 
@@ -370,8 +373,8 @@ public sealed class TextLayout
     /// <param name="index">A place in the text.</param>
     /// <returns>The text of the word, or of what stands between two words. It is empty at the end of the text.</returns>
     /// <remarks>
-    /// The rules are those of Unicode. In Chinese, Japanese and Thai, which do not write spaces, a word is a single character or a run of
-    /// letters, because finding the words needs a dictionary.
+    /// The rules are those of Unicode. In languages without spaces, such as Chinese, Japanese and Thai, a word is a single character or a run of letters, because
+    /// finding the words needs a dictionary. <see cref="TextLayoutOptions.Segmenter"/> can have one.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not in the text or at its end.</exception>
     public TextRange GetWord(int index)
@@ -380,6 +383,10 @@ public sealed class TextLayout
         if (index == Text.Length)
         {
             return new TextRange(index, index);
+        }
+        if (HasWords)
+        {
+            return FindWord(_boundaries, index);
         }
 
         var paragraph = GetParagraph(index);
@@ -390,17 +397,22 @@ public sealed class TextLayout
         words.Clear();
         UnicodeData.GetProperties(Text.AsSpan(paragraph.Start, paragraph.Length), properties);
         WordBreaker.Find(properties, words);
-        var start = index - paragraph.Start;
-        var end = start + 1;
-        while ((words[start] & TextBoundaries.Word) == 0)
+        var word = FindWord(words, index - paragraph.Start);
+        return new TextRange(paragraph.Start + word.Start, paragraph.Start + word.End);
+
+        static TextRange FindWord(ReadOnlySpan<TextBoundaries> words, int index)
         {
-            start--;
+            var (start, end) = (index, index + 1);
+            while ((words[start] & TextBoundaries.Word) == 0)
+            {
+                start--;
+            }
+            while ((words[end] & TextBoundaries.Word) == 0)
+            {
+                end++;
+            }
+            return new TextRange(start, end);
         }
-        while ((words[end] & TextBoundaries.Word) == 0)
-        {
-            end++;
-        }
-        return new TextRange(paragraph.Start + start, paragraph.Start + end);
     }
 
     /// <summary>Gets the paragraph of a character, with its line break. A word is never in two paragraphs.</summary>

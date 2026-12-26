@@ -116,6 +116,7 @@ internal sealed class LineComposer(ContentAnalysis analysis)
             Width = _widest,
             Height = _bottom,
             IsTruncated = isTruncated,
+            HasWords = analysis.HasWords,
             LineArray = _lines.ToArray(),
             RunArray = runs,
             InlineBoxArray = _boxes.ToArray(),
