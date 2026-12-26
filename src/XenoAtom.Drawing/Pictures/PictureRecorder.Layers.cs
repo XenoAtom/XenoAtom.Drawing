@@ -84,7 +84,8 @@ public sealed partial class PictureRecorder
         {
             return false;
         }
-        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), options.Color);
+        var color = options.Color is { A: > 1 } value ? value.WithAlpha(1) : options.Color;
+        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), color);
         return true;
     }
 

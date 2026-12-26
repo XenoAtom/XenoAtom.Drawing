@@ -67,7 +67,7 @@ public readonly struct LayerOptions
 
     /// <summary>
     /// Gets the one color that all pixels of the finished layer get, after <see cref="ColorMatrix"/>. Only their alpha stays, and multiplies the one of
-    /// the color. The default is <c>null</c>: they keep their colors.
+    /// the color. An alpha above 1 counts as 1. The default is <c>null</c>: they keep their colors.
     /// </summary>
     /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
     public Color? Color { get; init; }

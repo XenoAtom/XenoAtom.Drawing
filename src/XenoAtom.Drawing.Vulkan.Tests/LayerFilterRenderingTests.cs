@@ -105,6 +105,18 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
+    public void AFilterColor_ClampsTheAlphaBeforeItTintsTheLayer()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, 2, 2);
+        var pixels = painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Color = Colors.Red.WithAlpha(2) });
+            recorder.FillRect(new(0, 0, 2, 2), Colors.White.WithAlpha(0.5f));
+        });
+        Assert.AreEqual(new Vector4(0.5f, 0, 0, 0.5f), pixels[0]);
+    }
+
+    [TestMethod]
     public void ContentOutsideOfTheTarget_IsSeenWithItsBlur()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
