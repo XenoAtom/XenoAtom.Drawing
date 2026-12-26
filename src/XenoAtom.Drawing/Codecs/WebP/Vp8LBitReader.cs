@@ -16,7 +16,8 @@ namespace XenoAtom.Drawing.Codecs.WebP;
 /// <param name="position">Where the bits start.</param>
 internal struct Vp8LBitReader(int position)
 {
-    // The next bits, the lowest one first. Behind those that count can be more that are already the right ones.
+    // The next bits, the lowest one first. Behind those that count can be more that are already the right ones. Never more than 63 count, because nothing
+    // can be added at place 64: the shift would begin at 0 again.
     private ulong _bits;
     private int _count;
     private int _position = position;
@@ -83,7 +84,7 @@ internal struct Vp8LBitReader(int position)
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void FillAtEnd(ReadOnlySpan<byte> data)
     {
-        while (_count is >= 0 and <= 56 && _position < data.Length)
+        while (_count is >= 0 and < 56 && _position < data.Length)
         {
             _bits |= (ulong)data[_position++] << _count;
             _count += 8;

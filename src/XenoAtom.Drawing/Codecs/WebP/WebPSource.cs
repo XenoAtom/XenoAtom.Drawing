@@ -69,7 +69,7 @@ internal sealed class WebPSource : RowSource
         isComplete |= data.Length == _image.DataLength;
         try
         {
-            if (_image.AlphaLength > 0 && !_hasAlpha)
+            if (_image.AlphaStart > 0 && !_hasAlpha)
             {
                 ReadAlpha(file.Slice(_image.AlphaStart, _image.AlphaLength), cancellationToken);
             }

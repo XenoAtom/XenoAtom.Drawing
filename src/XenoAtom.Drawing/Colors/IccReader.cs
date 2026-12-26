@@ -189,6 +189,10 @@ internal static class IccReader
 
         // English if it is there, otherwise the first one.
         var count = Math.Min(BinaryPrimitives.ReadUInt32BigEndian(tag[8..]), (tag.Length - 16) / 12);
+        if (count == 0)
+        {
+            return null;
+        }
         var record = tag.Slice(16, 12);
         for (var i = 0; i < count; i++)
         {

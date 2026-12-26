@@ -4,6 +4,8 @@
 
 using System.Buffers.Binary;
 using System.Globalization;
+using XenoAtom.Drawing.Codecs;
+using XenoAtom.Drawing.Codecs.WebP;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
@@ -142,6 +144,44 @@ public sealed class WebPTests
                 }
             }
         }
+    }
+
+    [TestMethod]
+    public void LosslessImages_StoppedAfterSomeRows_GoOnWithMoreOfTheFile()
+    {
+        // Pixels of one color can need no bits at all. So the decoder can stop with all the bits that its reader can have, and get more of the file later.
+        var (random, stopCount) = (new Random(9), 0);
+        using var decoder = new Vp8LDecoder();
+        for (var i = 0; i < 300; i++)
+        {
+            var size = new Size32(random.Next(1, 8), random.Next(17, 60));
+            var pixels = Vp8LBuilder.CreatePixels(random, size);
+            if (i % 3 != 0)
+            {
+                pixels.AsSpan().Fill(pixels[0]);
+            }
+            var data = Vp8LBuilder.Create(random, size, pixels, hasAlpha: true);
+            var end = data.Length;
+            data = [.. data, .. new byte[20]]; // Something can follow the pixels
+            random.NextBytes(data.AsSpan(end));
+            for (var length = Vp8LDecoder.HeaderLength; length < data.Length; length += end < 100 || length > end - 10 ? 1 : 10)
+            {
+                using var stop = new CancellationTokenSource();
+                var sink = new StoppingSink(size, stop, random.Next(1, size.Height));
+                decoder.Start(size, Vp8LDecoder.HeaderLength, hasAlpha: true, long.MaxValue);
+                try
+                {
+                    decoder.Read(data.AsSpan(0, length), isComplete: false, sink, stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    stopCount++;
+                }
+                Assert.IsTrue(decoder.Read(data, isComplete: true, sink, CancellationToken.None), $"image {i}, {length} of {end} bytes");
+                Assert.IsTrue(ToRgba(pixels, hasAlpha: true).AsSpan().SequenceEqual(sink.Rows), $"image {i}, {length} of {end} bytes");
+            }
+        }
+        Assert.IsGreaterThan(1000, stopCount);
     }
 
     // The memory has only the last million of pixels
@@ -353,6 +393,11 @@ public sealed class WebPTests
         }
         Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(new WebPBuilder(new(3, 3), flags: 2).ToArray()));
 
+        // Without its alpha, an image can still be shown.
+        var noAlpha = new WebPBuilder(size, flags: 0x10).AddChunk("ALPH").AddChunk("VP8 ", content).ToArray();
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(noAlpha)).Error);
+        Assert.IsTrue(Bitmap.Decode(image).Pixels.SequenceEqual(Bitmap.Decode(noAlpha, s_incomplete).Pixels));
+
         // The frames before a damaged one can be shown.
         var animation = new WebPBuilder(new(3, 3), flags: 2).AddFrame(new(0, 0, 1, 1), pixel).AddFrame(new(0, 0, 2, 1), pixel).ToArray();
         using var decoder = BitmapCodecs.WebP.CreateDecoder(BitmapDecodeOptions.Default);
@@ -423,6 +468,13 @@ public sealed class WebPTests
             Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file)).Error);
         }
         Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
+
+        // One pixel can have many groups of prefix codes.
+        var groups = new WebPBuilder().AddChunk("VP8L", Vp8LBuilder.CreateGroups(1 << 16)).ToArray();
+        Assert.AreEqual(new Size32(1, 1), Bitmap.Decode(groups).Size);
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(groups, new() { MaxMemory = 2 << 20 })).Error);
+        Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
     }
 
     [TestMethod]
@@ -480,4 +532,24 @@ public sealed class WebPTests
 
     // The content of the only chunk of a file, without a byte that fills it up
     private static byte[] GetContent(byte[] file) => file[20..(20 + BitConverter.ToInt32(file, 16))];
+
+    /// <summary>Keeps the rows, and stops the decoder after some of them.</summary>
+    private sealed class StoppingSink(Size32 size, CancellationTokenSource stop, int stopRow) : RowSink
+    {
+        private int _row;
+
+        public byte[] Rows { get; } = new byte[size.Width * size.Height * 4];
+
+        public override Span<byte> GetRow() => Rows.AsSpan(_row * size.Width * 4, size.Width * 4);
+
+        public override void EndRow()
+        {
+            if (++_row == stopRow)
+            {
+                stop.Cancel();
+            }
+        }
+
+        public override void Restart() => throw new InvalidOperationException();
+    }
 }

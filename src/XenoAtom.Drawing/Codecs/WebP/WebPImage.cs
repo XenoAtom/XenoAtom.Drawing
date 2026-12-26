@@ -24,7 +24,7 @@ internal readonly record struct WebPImage
     /// <summary>Gets the number of bytes that the pixels have. The file can end before them.</summary>
     public int DataLength { get; private init; }
 
-    /// <summary>Gets the position of the alpha of a lossy image that has some.</summary>
+    /// <summary>Gets the position of the alpha of a lossy image, or 0 if it has none.</summary>
     public int AlphaStart { get; private init; }
 
     /// <summary>Gets the number of bytes that this alpha has. All of them have arrived.</summary>
@@ -58,7 +58,7 @@ internal readonly record struct WebPImage
             {
                 var isLossless = type == WebPHeader.VP8L;
                 var content = data.Slice(start, Math.Min(length, data.Length - start));
-                var hasAlpha = alphaLength > 0;
+                var hasAlpha = alphaStart > 0;
                 if (!(isLossless ? Vp8LDecoder.TryReadSize(content, out var size, out hasAlpha) : Vp8Header.TryReadSize(content, out size)))
                 {
                     return content.Length < length ? false : throw WebPHeader.Damaged("Its image ends before its pixels.");
