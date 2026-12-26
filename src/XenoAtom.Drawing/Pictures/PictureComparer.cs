@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
@@ -21,7 +22,7 @@ internal sealed class PictureComparer
     // A picture can draw two copies of another, down to 64 levels.
     private const int MaxVisits = 1 << 20;
 
-    // Layers have no limit of their own.
+    // Layers have no limit of their own. A thread can have too little stack for so many levels, so each one asks for it, too.
     private const int MaxDepth = 128;
 
     // How far to look for the next command that is the same, and how often in a row without finding one.
@@ -64,7 +65,8 @@ internal sealed class PictureComparer
     {
         // With other effects, a picture can have another way through a target of its own, which rounds each pixel in another way. The ones that are also
         // in layers only change the look of a layer, which is compared with its style.
-        if (depth == MaxDepth || --_visitsLeft < 0 || ((before.Effects ^ after.Effects) & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || --_visitsLeft < 0
+            || ((before.Effects ^ after.Effects) & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
             return false;
         }
@@ -237,14 +239,17 @@ internal sealed class PictureComparer
     // Two layers with the same style. The changes in a layer are the ones that can be seen, unless there is a blur: of the finished layer, or of a
     // backdrop in it, which sees nothing outside of the layer.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
+        => after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
+            ? TryCompareBlurredLayers(pair, before, after, visible)
+            : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), pair.Matrix, visible, pair.Depth + 1);
+
+    // Not inlined, so that layers without a blur do not need its place on the stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryCompareBlurredLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
     {
         var first = pair.Before.GetContent(before);
         var second = pair.After.GetContent(after);
         var (filter, depth) = (after.Style.Filter, pair.Depth + 1);
-        if (!(filter.Deviation > 0) && (second.Effects & PictureEffects.HasBackdrop) == 0)
-        {
-            return TryCompare(first, second, pair.Matrix, visible, depth);
-        }
         if (filter.Deviation > 0)
         {
             if (before.Bounds != after.Bounds)
@@ -284,7 +289,7 @@ internal sealed class PictureComparer
         {
             return true;
         }
-        if (depth == MaxDepth)
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
             return false;
         }

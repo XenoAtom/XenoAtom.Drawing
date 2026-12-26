@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>Finds what a renderer must draw for a part of a frame, if it has a <see cref="Backdrop"/> with a blur.</summary>
@@ -14,7 +16,7 @@ internal static class BackdropArea
     // Each one finds the backdrops that touch the ones of the last one. More of them in a row are rare, and then the frame is drawn completely.
     private const int MaxPasses = 8;
 
-    // As in PictureComparer: pictures can draw each other.
+    // As in PictureComparer: pictures can draw each other, and a thread can have too little stack.
     private const int MaxVisits = 1 << 20;
     private const int MaxDepth = 128;
 
@@ -58,7 +60,7 @@ internal static class BackdropArea
         {
             return true;
         }
-        if (depth == MaxDepth)
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
             return false;
         }

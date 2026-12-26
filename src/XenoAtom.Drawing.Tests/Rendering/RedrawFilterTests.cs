@@ -199,6 +199,66 @@ public sealed class RedrawFilterTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void DeepPicturesAndLayers_FitOntoASmallStack(bool isBlurred, bool hasPictures)
+    {
+        // Windows gives a thread 1 MB or 1.5, and the program needs some of it. Where the stack ends, more pixels change, and nothing else happens.
+        var changed = new Rect32(500, 300, 520, 310);
+        var recorder = new PictureRecorder();
+        var (before, after) = (Record(Colors.Red), Record(Colors.Blue));
+        var (area, areaToDraw) = (PixelArea.Empty, PixelArea.Empty);
+        Exception? exception = null;
+        var thread = new Thread(Run, 256 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.IsNull(exception, $"{exception}");
+        Assert.IsTrue(area.Contains(changed), $"{area}");
+        Assert.IsTrue(areaToDraw.Contains(changed), $"{areaToDraw}");
+
+        void Run()
+        {
+            try
+            {
+                area = GetArea(before, after);
+                areaToDraw = BackdropArea.GetAreaToDraw(after.Content, Matrix3x2F64.Identity, changed, s_view);
+            }
+            catch (Exception ex)
+            {
+                exception = ex;
+            }
+        }
+
+        Picture Record(Color color)
+        {
+            recorder.FillRect(changed, color);
+            var picture = recorder.Finish();
+            for (var i = 1; i < (hasPictures ? Picture.MaxDepth : 1000); i++)
+            {
+                recorder.Layer(new LayerOptions { Opacity = 0.99f, Blur = isBlurred ? 1 : 0 });
+                recorder.FillRect(new(400, 200, 800, 600), Colors.Gold);
+                if (isBlurred)
+                {
+                    recorder.DrawBackdrop(new RectF64(450, 250, 600, 400), new Backdrop { Blur = 1 });
+                }
+                if (hasPictures)
+                {
+                    recorder.Draw(picture);
+                    picture = recorder.Finish();
+                }
+            }
+            if (!hasPictures)
+            {
+                recorder.Draw(picture);
+                picture = recorder.Finish();
+            }
+            return picture;
+        }
+    }
+
+    [TestMethod]
     public void PicturesThatDrawEachOther_HaveALimit()
     {
         var recorder = new PictureRecorder();
