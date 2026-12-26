@@ -17,9 +17,6 @@ public sealed partial class LongRunTests
 {
     private const int FramesOfAWindow = 40;
 
-    // A round has all windows. After these, the lists of the renderer are large enough.
-    private const int FirstRounds = 2;
-
     // More texts than the cache of a builder can have.
     private const int FirstTexts = 8000;
 
@@ -30,8 +27,9 @@ public sealed partial class LongRunTests
     // are gone. A smaller one for the next images can also be there, and a buffer from before a change.
     private const long MaxGrowthOnTheGpu = 40 << 20;
 
-    // The textures of layers and of images come and go. There are 230 to 300 objects, and nearly the most after a round that follows a Trim.
-    private const int MaxMoreObjects = 50;
+    // The textures of layers come and go. Those of an image go after the garbage collector has found that nobody has it any more, and one image can have
+    // 20 objects. So there are 210 to 300 objects, also after a round that follows a Trim.
+    private const int MaxMoreObjects = 120;
 
     // The device reserves its memory in blocks of 64 MB. One more can be needed at any time, and it stays as long as something in it is used.
     private const long MaxGrowthOfReservedMemory = 128 << 20;
@@ -61,11 +59,10 @@ public sealed partial class LongRunTests
 
             var clock = Stopwatch.StartNew();
             var (round, nextLine) = (0, 0.0);
-            while (round < FirstRounds)
-            {
-                DrawRound();
-            }
+            DrawRound(checksAllocations: true);
 
+            // How many frames the check of the allocations needs depends on chance, and the renderer keeps textures and lists for some frames after they
+            // were used. So the rounds that are compared are without it, and all of them have the same frames.
             renderer.Trim();
             var (first, _) = DrawRound();
             var most = default(Memory);
@@ -76,6 +73,7 @@ public sealed partial class LongRunTests
             while (clock.Elapsed.TotalSeconds < seconds);
             renderer.Trim();
             Check(DrawRound());
+            DrawRound(checksAllocations: true);
             TestContext.DisplayMessage(MessageLevel.Warning, string.Create(CultureInfo.InvariantCulture,
                 $"The long run had {round} rounds in {clock.Elapsed.TotalSeconds:F0} s. Its largest growth, where the process is without the reserved memory: {most}"));
 
@@ -90,11 +88,11 @@ public sealed partial class LongRunTests
                 Assert.IsLessThan(MaxMoreObjects, most.ObjectCount, result.Line);
             }
 
-            (Memory Memory, string Line) DrawRound()
+            (Memory Memory, string Line) DrawRound(bool checksAllocations = false)
             {
                 for (var i = 0; i < s_windows.Length; i++)
                 {
-                    DrawWindow(device, renderer, builder, i, ref textCount); // The same content in each round, but all objects are new
+                    DrawWindow(device, renderer, builder, i, checksAllocations, ref textCount); // The same content in each round, but all objects are new
                 }
                 var memory = Memory.Get(device);
                 var time = clock.Elapsed.TotalSeconds;
@@ -112,7 +110,7 @@ public sealed partial class LongRunTests
         GpuDevice.CheckMessages();
     }
 
-    private static void DrawWindow(TrackedDevice device, VulkanRenderer renderer, TextLayoutBuilder builder, int index, ref int textCount)
+    private static void DrawWindow(TrackedDevice device, VulkanRenderer renderer, TextLayoutBuilder builder, int index, bool checksAllocations, ref int textCount)
     {
         var size = s_windows[index];
         using var target = new GpuTarget(size.Width, size.Height, hasDepth: index % 2 == 0, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, device: device.Device);
@@ -133,7 +131,10 @@ public sealed partial class LongRunTests
             Draw(options with { Area = history.GetArea(size, frame == 0 ? 0 : 1) });
             history.EndFrame();
         }
-        CheckAllocations();
+        if (checksAllocations)
+        {
+            CheckAllocations();
+        }
 
         void Record()
         {
