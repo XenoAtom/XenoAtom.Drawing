@@ -333,33 +333,32 @@ public sealed class TileBatchTests
         Assert.AreEqual(0, batch.Count);
     }
 
+    // Without helpers, this thread does all of the work, so its count is exact. SharedWorkTests has what the helpers do besides it.
     [TestMethod]
-    public void Runs_AllocateNothingInAnyThread()
+    public void Runs_AllocateNothing()
     {
         var random = new RandomNumbers(1);
         var paths = Enumerable.Range(0, 200).Select(_ => CreatePath(random)).ToArray();
         var stroke = new Stroke(3);
-        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 3, 1);
-
-        // Which thread does what is different in each run, so the lists need some time until they are large enough. The rest of the process
-        // allocates a little about every 100 ms, so a round has to be much shorter, also without SIMD.
-        var least = long.MaxValue;
-        for (var round = 0; round < 500 && least > 0; round++)
+        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 0, 1);
+        Run();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 5; i++)
         {
-            var start = GC.GetTotalAllocatedBytes(precise: true);
-            for (var i = 0; i < 2; i++)
-            {
-                foreach (var path in paths)
-                {
-                    batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
-                    batch.Add(path, FillRule.NonZero, stroke, Matrix3x2F64.Identity, s_view);
-                }
-                batch.Run();
-                batch.Clear();
-            }
-            least = Math.Min(least, GC.GetTotalAllocatedBytes(precise: true) - start);
+            Run();
         }
-        Assert.AreEqual(0, least);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Run()
+        {
+            foreach (var path in paths)
+            {
+                batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
+                batch.Add(path, FillRule.NonZero, stroke, Matrix3x2F64.Identity, s_view);
+            }
+            batch.Run();
+            batch.Clear();
+        }
     }
 
     // Another way to the same points can round them to the next step.

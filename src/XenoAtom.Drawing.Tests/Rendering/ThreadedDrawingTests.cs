@@ -62,12 +62,14 @@ public sealed class ThreadedDrawingTests
     }
 
     [TestMethod]
-    public void NextFrames_AllocateNothing()
+    [DataRow(1)] // This thread draws all rows and blurs, so its count is exact
+    [DataRow(4)]
+    public void NextFrames_AllocateNothing(int maxThreads)
     {
         // Which thread draws a row is another one in each frame, so the lists of each thread get their sizes in the first frames, and not all in the first one.
         LayerDrawingTests.DrawRandomLayers(_recorder, new(6), 60, maxBlur: 10);
         var picture = _recorder.Finish();
-        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = 4 };
+        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
         var target = new WritableBitmap(s_size, BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear);
         var allocated = long.MaxValue;
         for (var i = 0; i < 50 && allocated > 0; i++)
