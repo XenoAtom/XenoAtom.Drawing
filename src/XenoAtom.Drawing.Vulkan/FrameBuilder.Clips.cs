@@ -274,7 +274,12 @@ internal sealed partial class FrameBuilder
     private int AddInnerDraw(int clip)
     {
         var draw = Draws.Count - 1;
-        Draws.Add(Draws[draw].WithClip(_clips[clip].Inner));
+        Draws.Add(Draws.UnsafeGetRefAt(draw).WithClip(_clips.UnsafeGetRefAt(clip).Inner));
+        if (draw != _cutDraws.End)
+        {
+            BeginCutDraws(draw);
+        }
+        _cutDraws.End = draw + 2;
         return draw;
     }
 

@@ -51,7 +51,7 @@ const uint MaxComparedPieces = 8; // More have a table
 const uint CellsOfTable = 256;
 const uint VectorsOfTable = 66;
 
-// Whether the draws can have a rare paint: GpuPaint.IsRare. The code for these made all others slower: an area with an image took 80 % longer with it.
+// Whether the draws can have a rare paint: GpuPaint.IsRare. The code for these made all others slower: an area with an image took 68 to 78 % longer with it.
 layout(constant_id = 4) const bool HasRarePaints = true;
 
 // What the numbers of the target are, if the pipeline knows it: 0 for linear light, and 1 for those of sRGB. With 2, each paint says it.
@@ -275,7 +275,7 @@ vec4 GetColorOfShadow(Paint paint, uint kind, vec2 pixel, float opacity)
     return share > 0 && share < 1 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(color, target) : color;
 }
 
-// Whether a paint of the frame is not one color. Without this constant, all other pixels would take 1 to 5 % longer.
+// Whether a paint of the frame is not one color. Without this constant, a pixel of one color would take 8 % longer.
 layout(constant_id = 0) const bool HasPaints = true;
 
 // The kind of all paints of a draw call, if the pipeline is only for this one, or 0.

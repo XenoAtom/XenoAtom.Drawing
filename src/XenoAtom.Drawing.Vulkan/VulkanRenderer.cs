@@ -203,6 +203,12 @@ public sealed partial class VulkanRenderer : IDisposable
         set => _frame.MinAreaPixels = value;
     }
 
+    /// <summary>
+    /// Gets or sets how many pixels common shapes beside rare ones, or those inside of a clip, need for a draw call of their own, or <see langword="null"/>
+    /// for the limits of <see cref="InstanceRuns"/>. Tests have others.
+    /// </summary>
+    internal long? MinCommonPixels { get; set; }
+
     /// <summary>Gets or sets whether a frame waits for the pipelines of large areas. Tests need them in the first one.</summary>
     internal bool WaitsForAreas { get; set; }
 
@@ -215,6 +221,9 @@ public sealed partial class VulkanRenderer : IDisposable
 
     /// <summary>Gets how often the last frame began to draw into another target, without the conversion at its end.</summary>
     internal int TargetChanges { get; private set; }
+
+    /// <summary>Gets how often the last frame has changed the pipeline for its shapes.</summary>
+    internal int PipelineChanges { get; private set; }
 
     /// <summary>Gets or sets what the pipelines of each frame can draw at least, as a number of <c>FrameContent</c>. Tests compare them.</summary>
     internal int MinContent { get; set; }
@@ -484,6 +493,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _frame.RemoveLayersWithoutTarget();
         }
         _frame.CompleteImages();
+        _frame.CompleteDraws(MinCommonPixels ?? InstanceRuns.MinCommonPixels);
         ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
         if (_frame.Draws.Count > 0 || background is not null)
@@ -630,7 +640,7 @@ public sealed partial class VulkanRenderer : IDisposable
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write<GpuPaint>(_frame.Paints.Paints), stops = Write(_frame.Paints.Stops.AsSpan());
         BindableResource? entries = null, cells = null;
         var passes = _frame.Layers.Passes;
-        TargetChanges = 0;
+        (TargetChanges, PipelineChanges) = (0, 0);
         _frame.AddLists();
         for (var i = 0; i < passes.Length; i++)
         {
@@ -654,6 +664,10 @@ public sealed partial class VulkanRenderer : IDisposable
                         GetPipelineOfEffects(target, hasSubpixels && pass.Page is null); // The first frame then has the same one for its shapes
                         break;
                     }
+                }
+                if (_frame.HasRareDraws(pass))
+                {
+                    GetPipelinesOfRareShapes(target, hasSubpixels && pass.Page is null); // For the first frame, the same is true
                 }
                 GetPipelinesOfPass(pass, target, hasSubpixels && pass.Page is null);
                 foreach (ref readonly var use in uses)
@@ -752,13 +766,13 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
             PipelineSet<Pipelines>? areas = null;
-            Pipelines? effects = null;
+            Pipelines? rare = null, effects = null;
             var areaOfPass = BeginPass(pass, target, color);
             var scissor = new Rect32(0, 0, (int)target.Width, (int)target.Height);
-            DrawInstances(pipelines.Solid, _frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
-            DrawInstances(pipelines.Others, _frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
+            DrawInstances(_frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
+            DrawInstances(_frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
 
-            void DrawInstances(Pipeline? pipeline, ReadOnlySpan<GpuInstance> instances, bool isSolid)
+            void DrawInstances(ReadOnlySpan<GpuInstance> instances, bool isSolid)
             {
                 if (instances.IsEmpty)
                 {
@@ -789,7 +803,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         {
                             endOfUse = ImageBatches.Find(uses[count++].EndDraw, instances);
                         }
-                        DrawShapes(batch, pipeline, pipelines.HasImages, first, firstOfUse);
+                        DrawShapes(batch, instances, first, firstOfUse);
                         first = Math.Min(endOfUse, end);
                         if (!use.IsLeftOut && firstOfUse < first)
                         {
@@ -802,14 +816,30 @@ public sealed partial class VulkanRenderer : IDisposable
                         }
                         uses = uses[count..];
                     }
-                    DrawShapes(batch, pipeline, pipelines.HasImages, first, end);
+                    DrawShapes(batch, instances, first, end);
                 }
 
-                void DrawShapes(in ImageBatch batch, Pipeline? pipeline, bool hasImages, int first, int end)
+                // The rare ones have the pipeline that knows all paints, and the others the one of the pass.
+                void DrawShapes(in ImageBatch batch, ReadOnlySpan<GpuInstance> instances, int first, int end)
+                {
+                    if (_frame.RareDraws.IsEmpty)
+                    {
+                        DrawWith(pipelines, batch, first, end);
+                        return;
+                    }
+                    var runs = _frame.GetRuns(instances, first, end, MinCommonPixels ?? InstanceRuns.GetMinCommonPixels(_frame.RareDraws.Length));
+                    for (var i = 0; i < runs.Length; i++)
+                    {
+                        var run = runs[isSolid ? runs.Length - 1 - i : i]; // As the instances: the last opaque ones first
+                        DrawWith(run.IsRare ? rare ??= GetPipelinesOfRareShapes(target, hasSubpixels) : pipelines, batch, run.First, run.End);
+                    }
+                }
+
+                void DrawWith(Pipelines pipelines, in ImageBatch batch, int first, int end)
                 {
                     if (first < end)
                     {
-                        SetPipeline(pipeline!, hasImages, batch);
+                        SetPipeline(isSolid ? pipelines.Solid! : pipelines.Others, pipelines.HasImages, batch);
                         DrawRange(first, end);
                     }
                 }
@@ -825,7 +855,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         var content = (int)GetContentOfArea(color);
                         if ((WaitsForAreas ? GetItem(areas, content) : HasExactPipelines ? null : areas.TryGet(content)) is not { } area)
                         {
-                            DrawShapes(batch, pipelines.Others, pipelines.HasImages, first, end);
+                            DrawShapes(batch, instances, first, end);
                             return;
                         }
                         SetPipeline(area.Others, area.HasImages, batch);
@@ -836,7 +866,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (use.Way == BlendWay.Effect)
                     {
                         effects ??= GetPipelineOfEffects(target, hasSubpixels);
-                        DrawShapes(batch, effects.Others, effects.HasImages, first, end);
+                        DrawWith(effects, batch, first, end);
                         return;
                     }
                     SetPipeline(GetBlendPipeline(use, target.OutputDescription), hasImages: true, batch);
@@ -871,6 +901,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (value != lastPipeline)
                     {
                         lastPipeline = value;
+                        PipelineChanges++;
                         commands.SetPipeline(value);
                         commands.SetGraphicsResources(0, buffer, draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops);
                     }
@@ -971,9 +1002,12 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    // Those for what the pass has, or others that can draw more until these are ready.
+    // Those for what the common shapes of the pass have, or others that can draw more until these are ready.
     private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
         => GetItem(GetPipelines(target, hasSubpixels).Shapes, Math.Max((int)GetContent(pass), MinContent));
+
+    private Pipelines GetPipelinesOfRareShapes(Framebuffer target, bool hasSubpixels)
+        => GetItem(GetPipelines(target, hasSubpixels).Shapes, Math.Max((int)FrameContent.AllPaints, MinContent));
 
     // What a large area has, from the color of its draw.
     private AreaContent GetContentOfArea(Vector4 color)
@@ -997,7 +1031,7 @@ public sealed partial class VulkanRenderer : IDisposable
     // The one for the shapes of a seamless layer. All pages have the same format. Its shader draws the effects too.
     private Pipelines GetSeamlessPipeline(in LayerPass pass, Framebuffer target)
     {
-        var content = (int)GetContent(pass);
+        var content = (int)(_frame.HasRareDraws(pass) ? FrameContent.AllPaints : GetContent(pass)); // A pixel looks at all shapes at once
         foreach (ref readonly var use in _frame.Layers.GetUses(pass))
         {
             content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
@@ -1025,10 +1059,9 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    // What all shapes of the pass need. An effect has its own pipeline.
-    private FrameContent GetContent(in LayerPass pass) => _frame.HasTileClips || _frame.Paints.HasRarePaints ? FrameContent.AllPaints
-        : _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
-        : _frame.Paints.HasGradients ? FrameContent.Gradients
+    // What the common shapes of the pass need. The rare ones and the effects have pipelines of their own.
+    private FrameContent GetContent(in LayerPass pass) => _frame.HasCommonImages && _frame.Images.Batches[pass.FirstBatch].PageCount > 0 ? FrameContent.Images
+        : _frame.HasCommonGradients ? FrameContent.Gradients
         : FrameContent.Colors;
 
     private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(Framebuffer target, bool hasSubpixels)
@@ -1095,9 +1128,9 @@ public sealed partial class VulkanRenderer : IDisposable
         new(4, content >= FrameContent.AllPaints), new(5, isEncoded ? 1u : 0u),
     ];
 
-    // What a frame has. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
-    // of a color takes 1 to 5 % longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to
-    // 10 % longer. Only the effects themselves have the last ones.
+    // What the shapes have. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
+    // of a color takes 8 % longer, and with images, one of a gradient takes 6 % longer. With all paints, one of a gradient takes 10 % longer, and one
+    // of an image 40 %. Only the rare shapes and the effects themselves have the last ones.
     private enum FrameContent
     {
         Colors,

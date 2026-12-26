@@ -21,6 +21,7 @@ public sealed class RarePaintTests
     private static readonly RectF64 s_rect = new(8, 4, 88, 60);
     private static readonly Bitmap s_image = TestImages.CreateSmooth(new(1), new(40, 28), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
     private static readonly Bitmap s_largeImage = TestImages.CreateSmooth(new(2), new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+    private static readonly Bitmap s_imageWithTenBits = TestImages.CreateSmooth(new(3), new(40, 28), BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque);
     private static readonly Bitmap s_brightImage = Bitmap.Create(new(9, 7), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, 0, static (pixels, _) =>
     {
         var numbers = MemoryMarshal.Cast<byte, Half>(pixels);
@@ -54,6 +55,8 @@ public sealed class RarePaintTests
         ("Reduced image", false, (recorder, opacity) => recorder.DrawImage(s_largeImage, s_rect, new() { Opacity = opacity })),
         ("Nearest pixels", false, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Filter = ImageFilter.Nearest })),
         ("Part of an image", false, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Source = new(5.5, 4, 22, 19) })),
+        ("Part of a large image", false, (recorder, opacity) => recorder.DrawImage(s_largeImage, s_rect, new() { Opacity = opacity, Source = new(100, 50, 140, 90) })),
+        ("Image with ten bits", false, (recorder, opacity) => recorder.DrawImage(s_imageWithTenBits, s_rect, new() { Opacity = opacity })),
         ("Cubic image", true, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Filter = ImageFilter.Cubic })),
         ("Bright image", true, (recorder, opacity) => recorder.DrawImage(s_brightImage, s_rect, new() { Opacity = opacity })),
         ("Nine parts", true, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, NineSliceCenter = new(10, 8, 25, 20) })),
@@ -80,6 +83,9 @@ public sealed class RarePaintTests
             builder.Build(Record(draw).Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
             Assert.AreNotEqual(0, builder.Paints.Paints.Length, name);
             Assert.AreEqual(isRare, builder.Paints.HasRarePaints, name);
+            builder.Layers.Complete(builder.Draws.Count);
+            builder.CompleteDraws(1);
+            Assert.AreEqual(isRare, !builder.RareDraws.IsEmpty, name);
             foreach (ref readonly var paint in builder.Paints.Paints)
             {
                 var kind = (GpuPaintKind)(paint.Flags & 0xFF);
@@ -104,6 +110,29 @@ public sealed class RarePaintTests
         // A frame without rare paints after one that had some
         builder.Build(Record(s_paints[0].Draw).Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
         Assert.IsFalse(builder.Paints.HasRarePaints);
+    }
+
+    [TestMethod]
+    public void CommonShapes_OnlyNeedWhatTheyHave()
+    {
+        // A repeated background does not give the shader with images to the text over it.
+        Check(false, false, "Repeated columns", "Repeated line");
+        Check(false, true, "Repeated columns", "Two colors");
+        Check(true, false, "Nine parts", "Repeated line", "Enlarged image");
+        Check(true, false, "Repeated line", "Layer");
+        Check(true, true, "Repeated line", "Layer", "Sweep");
+        Check(false, false, "Repeated line", "Shadow"); // An effect has its own pipeline
+
+        static void Check(bool hasImages, bool hasGradients, params string[] names)
+        {
+            var builder = new FrameBuilder(new(new()));
+            var recorder = Record([.. names.Select(static name => s_paints.Single(paint => paint.Name == name).Draw)]);
+            recorder.FillEllipse(s_rect, Colors.Teal);
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+            builder.Layers.Complete(builder.Draws.Count);
+            builder.CompleteDraws(1);
+            Assert.AreEqual((hasImages, hasGradients), (builder.HasCommonImages, builder.HasCommonGradients), string.Join(", ", names));
+        }
     }
 
     [TestMethod]
@@ -136,7 +165,7 @@ public sealed class RarePaintTests
         // One renderer has exactly the pipelines that a frame asks for, and the other one those for all paints. Then each rare paint is beside a common one.
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R16_G16_B16_A16_UNorm);
         using var rented = RendererPool.Rent(out var renderer);
-        (renderer.WaitsForAreas, renderer.MinAreaPixels) = (true, isArea ? 1 : long.MaxValue);
+        (renderer.WaitsForAreas, renderer.MinAreaPixels, renderer.MinCommonPixels) = (true, isArea ? 1 : long.MaxValue, 1);
         using var rentedReference = RentReference(out var reference);
         var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
         for (var i = 0; i < s_paints.Length; i++)
@@ -184,6 +213,115 @@ public sealed class RarePaintTests
             if (isRare)
             {
                 Check(target, other, reference, options, $"{name}, after a common paint", Record(draw));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(RandomSceneParts.Gradients, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images, false, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Clips | RandomSceneParts.Text, true, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Clips | RandomSceneParts.Shadows, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Clips | RandomSceneParts.Layers | RandomSceneParts.Modes, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    [DataRow(RandomSceneParts.All, true, PixelFormat.R8_G8_B8_A8_UNorm)]
+    public void RareAndCommonShapes_KeepTheirOrder(RandomSceneParts parts, bool hasDepth, PixelFormat format)
+    {
+        // Rare and common shapes over each other, in any order. Each limit divides them in another way, and with the last one all have the same shader.
+        using var target = new GpuTarget(Width, Height, hasDepth, format);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedReference = RentReference(out var reference);
+        renderer.MinAreaPixels = long.MaxValue;
+        var (recorder, draws) = (new PictureRecorder(), new Dictionary<long, int>());
+        for (var seed = 0; seed < 25; seed++)
+        {
+            recorder.Clear();
+            new RandomScene(seed, new(Width, Height), 30, parts).Record(recorder);
+            var options = new RenderOptions { BlendSpace = seed % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb, Background = Colors.LightGray };
+            foreach (var pixels in (long[])[1, 1000, long.MaxValue])
+            {
+                // Both have drawn the scene as often: from the second frame on, tiles come from the atlas.
+                var expected = target.Draw<uint>(commands => reference.Render(commands, target.Framebuffer, recorder, options));
+                renderer.MinCommonPixels = pixels;
+                var actual = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+                draws[pixels] = draws.GetValueOrDefault(pixels) + renderer.PipelineChanges;
+                for (var i = 0; i < expected.Length; i++)
+                {
+                    for (var shift = 0; shift < 32; shift += 8)
+                    {
+                        var difference = Math.Abs((int)(expected[i] >> shift & 0xFF) - (int)(actual[i] >> shift & 0xFF));
+                        Assert.IsLessThanOrEqualTo(1, difference, $"Scene {seed}, limit {pixels}, pixel {i % Width}, {i / Width}: {actual[i]:X8} instead of {expected[i]:X8}");
+                    }
+                }
+            }
+        }
+        Assert.IsGreaterThan(draws[1000], draws[1]);
+        Assert.IsGreaterThan(draws[long.MaxValue], draws[1000]);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void OnlyRareShapes_HaveTheShaderForAllPaints(bool hasDepth)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        using var rented = RendererPool.Rent(out var renderer);
+        renderer.MinCommonPixels = 100;
+        var rare = new LinearGradient(new(0, 0), new(5, 5), Colors.Red.WithAlpha(0.5f), Colors.Blue) { Spread = GradientSpread.Repeat };
+        var path = new PathBuilder().MoveTo(new(20, 2)).LineTo(new(60, 30)).LineTo(new(10, 60)).Close().Build();
+        var (color, solid) = (Colors.Teal.WithAlpha(0.5f), Colors.Orange);
+
+        Check(1, recorder => FillAll(recorder, color, color));
+        Check(1, recorder => FillAll(recorder, rare, rare));
+        Check(2, recorder => FillAll(recorder, rare, color));
+        Check(3, recorder => FillAll(recorder, color, rare, color));
+        Check(5, recorder => FillAll(recorder, color, rare, rare, color, rare, color));
+        Check(hasDepth ? 4 : 3, recorder => FillAll(recorder, solid, rare, color)); // With a depth, an opaque one is drawn before all others
+
+        // Too few pixels are not worth another draw call.
+        Check(1, recorder =>
+        {
+            FillAll(recorder, rare);
+            recorder.FillRect(new(3, 3, 12, 12), color);
+            FillAll(recorder, rare);
+        });
+
+        // A clip by a path, and what is drawn after it
+        Check(2, recorder =>
+        {
+            using (recorder.Clip(path))
+            {
+                recorder.FillRect(new(12, 40, 14, 58), color); // Everywhere at the edge of the clip
+            }
+            FillAll(recorder, color);
+        });
+
+        // Without a limit of the test, they are worth it while there are few of them.
+        renderer.MinCommonPixels = null;
+        Check(2 * InstanceRuns.MaxSeparateGroups, recorder => TakeTurns(recorder, InstanceRuns.MaxSeparateGroups));
+        Check(1, recorder => TakeTurns(recorder, InstanceRuns.MaxSeparateGroups + 1));
+
+        void TakeTurns(PictureRecorder recorder, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                FillAll(recorder, rare);
+                recorder.FillRect(new(3, 3, 12, 12), color);
+            }
+        }
+
+        void Check(int expected, Action<PictureRecorder> draw)
+        {
+            var recorder = new PictureRecorder();
+            draw(recorder);
+            target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(expected, renderer.PipelineChanges);
+        }
+
+        static void FillAll(PictureRecorder recorder, params ReadOnlySpan<Paint> paints)
+        {
+            foreach (var paint in paints)
+            {
+                recorder.FillRect(new(4.5, 4.5, 60.5, 50.5), paint);
             }
         }
     }

@@ -232,6 +232,71 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TheEdgesOfAnImage_NeverShowWhatIsBesideThem(bool hasRarePaint)
+    {
+        // The pixels to show are red. Beside them are cyan ones of the same image, or other images in the texture, whose edges can be cyan too. So each share
+        // of them is seen in green and blue. The rare paint, also in red, makes the other shader draw the images. Its own red has 7e-8 of the others.
+        const double maxError = 1e-6;
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        LeaveOldMemory(renderer);
+        var red = new LinearGradient(new(0, 0), new(5, 0), Colors.Red, Colors.Red.WithAlpha(0.5f)) { Spread = GradientSpread.Repeat };
+        var random = new RandomNumbers(21);
+        for (var i = 0; i < 240; i++)
+        {
+            var format = (i % 3) switch { 0 => BitmapFormat.Rgba8Srgb, 1 => BitmapFormat.Rgb10Srgb, _ => BitmapFormat.RgbaF16Linear };
+            var size = (i / 3 % 3) switch
+            {
+                0 => new Size32(1 + random.NextInt(200), 1 + random.NextInt(200)), // Shares a texture
+                1 => new Size32(512 << random.NextInt(3), 1 << random.NextInt(7)),
+                _ => new Size32(257 + random.NextInt(3700), 1 + random.NextInt(60)),
+            };
+            var (left, top) = (random.NextInt(size.Width), random.NextInt(size.Height));
+            var part = i % 4 == 0 ? new(0, 0, size.Width, size.Height) : Rect32.FromSize(left, top, 1 + random.NextInt(Math.Min(100, size.Width - left)), 1 + random.NextInt(size.Height - top));
+            var bitmap = CreateRedPart(size, part, format);
+            var source = new RectF64(part.Left + random.Next(0, 0.4), part.Top + random.Next(0, 0.4), part.Right - random.Next(0, 0.4), part.Bottom - random.Next(0, 0.4));
+            var options = new ImageOptions { Source = source, Filter = i % 2 == 0 ? ImageFilter.Linear : ImageFilter.LinearMipmap };
+            var destination = new RectF64(random.NextInt(40), random.NextInt(30), 80 + random.NextInt(70), 60 + random.NextInt(50));
+
+            var recorder = new PictureRecorder();
+            if (hasRarePaint)
+            {
+                recorder.FillRect(new(0, 0, 20, 20), red);
+            }
+            recorder.DrawImage(bitmap, destination, options, CreateMatrix(random, i / 9 % 3));
+            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var isVisible = false;
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                var pixel = pixels[j];
+                isVisible |= pixel.W == 1;
+                Assert.IsTrue(Math.Max(Math.Abs(pixel.Y), Math.Abs(pixel.Z)) <= maxError && Math.Abs(pixel.X - pixel.W) <= maxError, $"Image {i}, {bitmap}, {options.Filter}, {source}, pixel {j % Width}, {j / Width}: {pixel}");
+            }
+            Assert.IsTrue(isVisible, $"Image {i}");
+        }
+        GpuDevice.CheckMessages();
+
+        static Bitmap CreateRedPart(Size32 size, Rect32 part, BitmapFormat format)
+        {
+            var hasTenBits = format == BitmapFormat.Rgb10Srgb;
+            var bitmap = Bitmap.Create(size, hasTenBits ? format : BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (size, part, hasTenBits), static (bytes, state) =>
+            {
+                var (size, part, hasTenBits) = state;
+                var (red, cyan) = hasTenBits ? (0xC00003FF, 0xFFFFFC00) : (0xFF0000FF, 0xFFFFFF00);
+                var pixels = MemoryMarshal.Cast<byte, uint>(bytes);
+                pixels.Fill(cyan);
+                for (var y = part.Top; y < part.Bottom; y++)
+                {
+                    pixels.Slice(y * size.Width + part.Left, part.Width).Fill(red);
+                }
+            });
+            return format == BitmapFormat.RgbaF16Linear ? bitmap.ConvertTo(format) : bitmap;
+        }
+    }
+
+    [TestMethod]
     [DataRow(ImageFilter.LinearMipmap)]
     [DataRow(ImageFilter.Linear)]
     [DataRow(ImageFilter.Cubic)]
@@ -685,7 +750,9 @@ public sealed class ImageRenderingTests
     public void SameImages_AllocateNothing(int maxTextures)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures);
+        // The first frame that changes between two pipelines makes a larger array in XenoAtom.Graphics, once. With the pipelines of the other thread, this
+        // could come after the frames that are not counted.
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures) { HasExactPipelines = true };
         var images = Enumerable.Range(0, 10).Select(i => CreateImage(i, new(100 + i * 40, 30), BitmapFormat.Rgba8Srgb, i % 2 == 0 ? BitmapAlpha.Opaque : BitmapAlpha.Straight)).ToArray();
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
         var paints = images.Select(image => new ImagePattern(image) { TileX = ImageTile.Repeat }).ToArray();
