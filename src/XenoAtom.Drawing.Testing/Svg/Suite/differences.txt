@@ -1,5 +1,7 @@
 # The files whose pictures are not the ones of resvg, and why. One line per file: name, how much differs (one pixel, mean square, mean: see SvgComparison), what differs,
 # and which side the specification supports.
+masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
+masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-coordinates-via-href: 0.99 0.911 0.000: resvg takes the end of the other gradient. SVG 2 supports us: the attributes are there, with wrong values, so nothing is copied from the other one.
 paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.957 0.945: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.

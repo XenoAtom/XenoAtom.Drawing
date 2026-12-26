@@ -81,9 +81,10 @@ internal sealed partial class SvgPainter
         }
 
         var style = reader.GetStyle(element);
-        if (style.GetWord("mask-type", "luminance", "alpha") == "luminance")
+        var isLuminance = style.GetWord("mask-type", "luminance", "alpha") == "luminance";
+        if (isLuminance && style.GetWord("color-interpolation", "sRGB", "auto", "linearRGB") == "linearRGB")
         {
-            throw new SvgNotSupportedException("a mask by luminance", isWaiting: true);
+            throw new SvgNotSupportedException("a mask by luminance in linear light"); // A color matrix takes the numbers that the frame mixes
         }
         var isRelative = (string?)element.Attribute("maskUnits") != "userSpaceOnUse";
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
@@ -98,15 +99,15 @@ internal sealed partial class SvgPainter
             {
                 Draw(child, space);
             }
-        })));
+        })), isLuminance ? ColorMatrix.LuminanceToAlpha : null);
     }
 
     /// <summary>Draws something, and keeps it where a mask is.</summary>
-    private void DrawMasked(Action draw, Action drawMask)
+    private void DrawMasked(Action draw, Action drawMask, ColorMatrix? matrix = null)
     {
         using var group = recorder.Layer(1);
         draw();
-        using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn });
+        using var mask = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = matrix });
         drawMask();
     }
 
