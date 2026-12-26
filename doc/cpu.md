@@ -54,6 +54,7 @@ var renderer = new BitmapRenderer { MaxThreads = 1 };
 2. **A renderer that stays.** It keeps the images of small glyphs, and its memory. An object that is drawn again, such as a `Bitmap`, keeps the smaller copies of itself.
 3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to 30 % more time. Text costs the same.
 4. **Text over one color.** Its pixels are looked up in a table. Text over a gradient or an image takes several times as long.
+5. **An image with `BitmapAlpha.Opaque` at its own size, on whole pixels,** such as a frame of a video. Where nothing is drawn over it, its pixels are only copied, if it has the format of the target or only red and blue in the other order. An image that is scaled takes more than ten times as long.
 
 A path is cut into cells again in each frame, also if the same object comes back. So, unlike with the GPU, a list that scrolls by parts of a pixel takes no more time. Its text looks better [with whole pixels](text.md#text-that-scrolls), though.
 
