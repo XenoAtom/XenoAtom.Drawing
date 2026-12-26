@@ -57,13 +57,15 @@ double line = font.Metrics.LineHeight; // from one baseline to the next one
 bool hasOmega = face.HasCharacter('Ω');
 ```
 
-`FontCollection` finds a font by its name:
+`FontCollection` finds a font by its name. `GetFont` throws a `KeyNotFoundException` if the family is not there:
 
 ```csharp
 var fonts = FontCollection.Combine(FontCollection.FromFolder("fonts"), FontCollection.System);
-if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bold))
+var bold = fonts.GetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold));
+
+if (!fonts.TryGetFont("Fira Code", 14, out var code))
 {
-    // ...
+    code = fonts.GetFont("monospace", 14); // a usual font of this kind
 }
 ```
 

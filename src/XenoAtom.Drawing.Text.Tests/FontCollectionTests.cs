@@ -28,6 +28,23 @@ public sealed class FontCollectionTests
     }
 
     [TestMethod]
+    public void GetFont_IsTheFontOfTryGetFont_OrNamesTheFamily()
+    {
+        var collection = FontCollection.FromFaces(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)));
+        var style = new FontStyle(FontWeight.Bold);
+        Assert.IsTrue(collection.TryGetFont("Noto Sans", 16, out var regular));
+        Assert.IsTrue(collection.TryGetFont("sans-serif", 16, style, out var bold));
+        Assert.AreEqual(regular, collection.GetFont("Noto Sans", 16));
+        Assert.AreEqual(bold, collection.GetFont("sans-serif", 16, style));
+        Assert.AreNotEqual(regular, bold);
+
+        Assert.Contains("'No Such Font'", Assert.ThrowsExactly<KeyNotFoundException>(() => collection.GetFont("No Such Font", 16)).Message);
+        Assert.Contains("'serif'", Assert.ThrowsExactly<KeyNotFoundException>(() => FontCollection.Empty.GetFont("serif", 16, style)).Message);
+        Assert.ThrowsExactly<ArgumentNullException>(() => collection.GetFont(null!, 16));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.GetFont("Noto Sans", 0));
+    }
+
+    [TestMethod]
     public void TryGetFont_SetsTheAxesOfAVariableFont()
     {
         var collection = FontCollection.FromFaces(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), FontFace.Load(TestFonts.GetPath(TestFonts.Hebrew)));
