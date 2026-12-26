@@ -25,6 +25,14 @@ What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
 
 The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
 
+**Some things need a larger shader, and then all small shapes of the frame use it:**
+
+- a `Clip` with a path, and every `ClipOut`, but not a `Clip` with a rectangle or a rounded rectangle,
+- gradients that repeat, reflect or lie between two different circles,
+- images with tiles, in nine parts, with the `Cubic` filter or with floats.
+
+So the GPU takes longer for the pixels of the other shapes: on an Apple M4 Pro, about 10 % for colors and gradients, and about 40 % for images. Only transparent areas from about 512 × 512 pixels on have shaders of their own.
+
 ## What layers cost
 
 A [layer](layers.md) is drawn into a texture, and this one is then drawn like an image. A frame with a thousand small layers changes its target only once more than one without.
