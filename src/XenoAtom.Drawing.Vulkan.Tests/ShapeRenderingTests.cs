@@ -79,6 +79,15 @@ public sealed class ShapeRenderingTests
     {
         // A tiny turn makes the shader use the general formula without moving a side by a whole step of a float.
         using var painter = new TestPainter(kind, Width, Height);
+        // At (20, 14) the clip leaves 3/4 of the width and 3/8 of the height. Both sides of a thin shape can cut this one pixel.
+        var box = new RectF64(20.25, 14.625, 72.875, 55.5);
+        var clip = new RoundedRectF64(box, 0);
+        Check(new(new(20.375, 14.75, 20.875, 50), 0.125), Matrix3x2F64.Identity, null, clip);
+        Check(new(new(20.5, 14.25, 68, 14.875), 0.125), Matrix3x2F64.Identity, null, clip);
+        var card = new RoundedRectF64(new(20.5, 14.75, 72.5, 55.25), 3);
+        Check(card, Matrix3x2F64.Identity, null, new RoundedRectF64(box, 6));
+        Check(card, Matrix3x2F64.Identity, null, new RoundedRectF64(new(20.25, 25.125, 20.875, 25.5), 0));
+
         var random = new RandomNumbers(3);
         for (var i = 0; i < 40; i++)
         {
@@ -86,26 +95,39 @@ public sealed class ShapeRenderingTests
             var scaleX = random.Next(0.3, 1.4) * ((i & 2) == 0 ? 1 : -1);
             var scaleY = random.Next(0.3, 1.4) * ((i & 4) == 0 ? 1 : -1);
             var stroke = new Stroke(random.Next(0.2, 6)) { Join = LineJoin.Round };
+            var matrix = new Matrix3x2F64(scaleX, 0, 0, scaleY, scaleX < 0 ? Width - 3.3 : 3.3, scaleY < 0 ? Height - 5.8 : 5.8);
+            Check(rect, matrix, i % 2 == 0 ? null : stroke, null);
+        }
+
+        void Check(RoundedRectF64 rect, Matrix3x2F64 matrix, Stroke? stroke, RoundedRectF64? cut)
+        {
             var expected = Draw(1e-30);
             var pixels = Draw(0);
+            if (cut.HasValue)
+            {
+                Assert.IsTrue(pixels.Any(static color => color.W is > 0 and < 1));
+            }
             for (var pixel = 0; pixel < pixels.Length; pixel++)
             {
                 // The compiler of a driver can round the last bits of the two formulas in different ways.
                 var difference = Vector4.Abs(pixels[pixel] - expected[pixel]);
-                Assert.IsTrue(Vector4.LessThanOrEqualAll(difference, new(1e-5f)), $"Shape {i}, pixel {pixel % Width}, {pixel / Width}: {pixels[pixel]} and not {expected[pixel]}");
+                Assert.IsTrue(Vector4.LessThanOrEqualAll(difference, new(1e-5f)), $"{rect.Rect}, pixel {pixel % Width}, {pixel / Width}: {pixels[pixel]} and not {expected[pixel]}");
             }
 
             Vector4[] Draw(double turn)
             {
                 var recorder = new PictureRecorder();
-                var matrix = new Matrix3x2F64(scaleX, scaleX * turn, -scaleY * turn, scaleY, scaleX < 0 ? Width - 3.3 : 3.3, scaleY < 0 ? Height - 5.8 : 5.8);
-                if (i % 2 == 0)
+                var transform = new Matrix3x2F64(matrix.M11, matrix.M11 * turn, -matrix.M22 * turn, matrix.M22, matrix.M31, matrix.M32);
+                using (cut is { } bounds ? recorder.Clip(bounds) : default)
                 {
-                    recorder.FillRoundedRect(rect, Colors.White, matrix);
-                }
-                else
-                {
-                    recorder.StrokeRoundedRect(rect, stroke, Colors.White, matrix);
+                    if (stroke is { } outline)
+                    {
+                        recorder.StrokeRoundedRect(rect, outline, Colors.White, transform);
+                    }
+                    else
+                    {
+                        recorder.FillRoundedRect(rect, Colors.White, transform);
+                    }
                 }
                 return painter.Draw(recorder);
             }
