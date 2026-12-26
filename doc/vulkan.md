@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. It does not draw everything yet: for a layer or a backdrop with a blur, it throws a `NotImplementedException`.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `ToBitmap` of a picture or a recorder does the same without a GPU. It does not draw everything yet: for a layer or a backdrop with a blur, it throws a `NotImplementedException`.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
@@ -185,7 +185,7 @@ void ShowFrame(uint width, uint height)
 - **The history does not see that a window has lost its pixels.** Call `Invalidate` after a `Resize`, for a new swapchain, and when the system wants the pixels again. Otherwise the frame is left out, and the window stays wrong until something in the picture changes. The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also replaces a swapchain whose surface is lost.
 - **A frame that is left out does not wait for the display,** as `Acquire` and `Present` do. If nothing moves, sleep until the next message of the window or the next tick of a timer.
 - **The target must still have an earlier frame.** Do not clear it. If the content of an image is undefined, its `ImageAge` is 0, and the area is everything. A texture of the application always has the last frame, so its age is 1.
-- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent. A new bitmap, as `RenderToBitmap` and `Picture.ToBitmap` create it, is transparent outside of the area, and needs no `Background` for it.
+- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent. A new bitmap, as `RenderToBitmap` and `ToBitmap` create it, is transparent outside of the area, and needs no `Background` for it.
 - An empty area records nothing. What is outside of the target does not count.
 - A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
 - An area needs no additional memory, and a complete frame after it is as fast as one after another complete frame.

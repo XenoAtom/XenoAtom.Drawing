@@ -48,6 +48,22 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void ARecorder_GivesTheBitmapOfItsPicture()
+    {
+        var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(2), Background = Colors.White };
+        _recorder.FillEllipse(new(0.5, 0, 7, 4), Colors.Red.WithAlpha(0.5));
+        _recorder.Layer(0.5); // It is still open
+        _recorder.FillRect(new(2, 1, 5, 9), Colors.Blue);
+        _recorder.FillRect(new(4, 1, 6, 9), Colors.Gold);
+        var (bitmap, large) = (_recorder.ToBitmap(8, 4), _recorder.ToBitmap(16, 9, options));
+        Assert.AreEqual((new Size32(8, 4), new Size32(16, 9), BitmapAlpha.Straight, BitmapAlpha.Opaque), (bitmap.Size, large.Size, bitmap.Alpha, large.Alpha));
+
+        var picture = _recorder.Finish();
+        CollectionAssert.AreEqual(picture.ToBitmap(8, 4).Pixels.ToArray(), bitmap.Pixels.ToArray());
+        CollectionAssert.AreEqual(picture.ToBitmap(16, 9, options).Pixels.ToArray(), large.Pixels.ToArray());
+    }
+
+    [TestMethod]
     public void EncodedBlendSpace_MixesTheNumbers()
     {
         _recorder.FillRect(new(0, 0, 4.5, 4), Colors.White.WithAlpha(0.5f));

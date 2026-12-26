@@ -60,10 +60,10 @@ internal sealed class ImagesPage : Page
 
     private static Bitmap CreateButton()
     {
-        // A picture can be drawn without a GPU too
+        // A recorder can be drawn without a GPU too
         var recorder = new PictureRecorder();
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(0, 0, 64, 64), 24), Colors.MediumSlateBlue);
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(6, 6, 58, 58), 18), Color.Parse("#ecebff"));
-        return recorder.Finish().ToBitmap(64, 64);
+        return recorder.ToBitmap(64, 64);
     }
 }

@@ -430,6 +430,29 @@ public sealed partial class PictureRecorder : ITextTarget
         return picture;
     }
 
+    /// <summary>Draws what was recorded into a new bitmap, without a GPU. A unit is a pixel. The recorder keeps its content.</summary>
+    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
+    /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
+    public Bitmap ToBitmap(int width, int height) => ToBitmap(width, height, default);
+
+    /// <summary>Draws what was recorded into a new bitmap, without a GPU. The recorder keeps its content.</summary>
+    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
+    /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, new(width, height), options);
+
     /// <summary>Forgets everything recorded, and starts again with nothing. The memory stays for the next picture.</summary>
     public void Clear()
     {
