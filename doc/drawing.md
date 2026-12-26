@@ -82,7 +82,7 @@ A [layer](layers.md) is a scope too: it draws what is in it as one picture, for 
 
 What a renderer keeps on the GPU are the paths, not the pictures. It finds them again if the `GeometryPath` objects are the same and have moved by whole pixels, whether the frame is recorded again or not. A picture that stays keeps its paths, so this comes by itself.
 
-Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
+Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn. On a thread with a small stack, fewer of them fit, and what is too deep for it is not drawn either.
 
 ## What has changed
 

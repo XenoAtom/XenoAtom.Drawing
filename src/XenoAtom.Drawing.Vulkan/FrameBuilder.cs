@@ -109,7 +109,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
-        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || !TryAddClips(content, matrix, outerClip, out var firstClip))
         {
             return;
         }
