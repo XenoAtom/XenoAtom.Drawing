@@ -126,6 +126,35 @@ public sealed class LargeAreaTests
         }
     }
 
+    // Nothing but plain colors is in this frame, so the shader of the areas only passes a push constant on. Lavapipe has a fast way for this.
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm)]
+    public void AreasOfOneColor_HaveThisColor(PixelFormat format)
+    {
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        foreach (var opacity in (double[])[1, 0.9, 0.3])
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, Width, Height), Color.FromSrgb(170, 171, 172));
+            recorder.FillRect(new(8, 0, Width, Height - 8), Colors.Orange.WithAlpha(opacity));
+
+            renderer.MinAreaPixels = long.MaxValue;
+            var expected = Draw();
+            Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
+            renderer.MinAreaPixels = 1;
+            var actual = Draw();
+            Assert.AreEqual(2, CountAreas(renderer, isInPage: null));
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Assert.AreEqual(expected[i].ToString("X8"), actual[i].ToString("X8"), $"Opacity {opacity}, pixel {i % Width}, {i / Width}");
+            }
+
+            uint[] Draw() => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = BlendSpace.EncodedSrgb }));
+        }
+    }
+
     [TestMethod]
     public void EachArea_HasThePipelineForItsPaint()
     {
