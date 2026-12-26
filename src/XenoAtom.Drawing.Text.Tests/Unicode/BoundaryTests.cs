@@ -1,3 +1,4 @@
+using System.Text;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -28,6 +29,64 @@ public sealed class BoundaryTests
         Assert.IsEmpty(failures, string.Join('\n', failures.Take(20)));
         Assert.AreEqual(expectedCount, count);
     }
+
+    [TestMethod]
+    public void Lines_EndAtTheSamePlaces_WhenPlainTextIsLonger()
+    {
+        // Plain text has a loop of its own, but the texts of Unicode are too short for it. With more letters, ideographs and spaces in a row,
+        // the rules give the same places, and one more between two ideographs.
+        var random = new Random(1);
+        var failures = new List<string>();
+        foreach (var (line, text, expected) in UnicodeTestFile.ReadBoundaryTests("LineBreakTest.txt"))
+        {
+            var longer = new StringBuilder();
+            var places = new List<int>();
+            for (var i = 0; i < text.Length;)
+            {
+                if (expected.Contains(i))
+                {
+                    places.Add(longer.Length);
+                }
+                var character = text.Substring(i, char.IsSurrogatePair(text, i) ? 2 : 1);
+                var lineBreak = UnicodeTestFile.GetProperties(character)[0].LineBreak;
+                var count = lineBreak is LineBreakClass.AL or LineBreakClass.HL or LineBreakClass.ID or LineBreakClass.SP ? random.Next(1, 12) : 1;
+                for (var copy = 0; copy < count; copy++)
+                {
+                    if (copy > 0 && lineBreak == LineBreakClass.ID)
+                    {
+                        places.Add(longer.Length);
+                    }
+                    longer.Append(character);
+                }
+                i += character.Length;
+            }
+            places.Add(longer.Length);
+
+            var actual = UnicodeTestFile.GetPlaces(Find(longer.ToString(), breakBetweenClusters: false), TextBoundaries.Line);
+            if (!places.SequenceEqual(actual))
+            {
+                failures.Add($"{line} as {longer}: expected {string.Join(' ', places)} but found {string.Join(' ', actual)}");
+            }
+        }
+        Assert.IsEmpty(failures, string.Join('\n', failures.Take(20)));
+    }
+
+    [TestMethod]
+    // A number goes on over periods, but not over letters or ideographs.
+    [DataRow("1.......%", "9")]
+    [DataRow("1.漢漢漢漢漢漢.%", "2 3 4 5 6 7 9 10")]
+    // A period after a space belongs to the number that follows, or else to what is before the space.
+    [DataRow("letters .5", "8 10")]
+    [DataRow("letters . letters", "10 17")]
+    [DataRow("letters , letters", "10 17")]
+    // What is before or after the plain text keeps its rules.
+    [DataRow("(letters and) letters", "9 14 21")]
+    [DataRow("letters (and letters)", "8 13 21")]
+    [DataRow("漢漢漢漢漢\u0308漢", "1 2 3 4 6 7")]
+    [DataRow("letters \u0308letters", "8 16")]
+    [DataRow("אאאאאא-a", "8")]
+    public void Lines_EndAroundPlainText(string text, string expected) =>
+        Assert.AreEqual(expected, string.Join(' ', UnicodeTestFile.GetPlaces(Find(text), TextBoundaries.Line)));
 
     [TestMethod]
     [DataRow("a\nb", 2)]

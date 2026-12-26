@@ -231,11 +231,11 @@ public sealed class ReuseTests
     public void Frames_AllocateNothing(bool isMoving)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity) { MinAreaPixels = 1000, WaitsForAreas = true };
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity) { MinAreaPixels = 1000, MinCommonPixels = 1, WaitsForAreas = true };
         var recorder = new PictureRecorder();
         var gradient = new LinearGradient(new(0, 0), new(100, 50), Colors.Red, Colors.Blue);
         GradientStop[] stops = [new(0, Colors.Red), new(0.2, Colors.Lime), new(1, Colors.Blue)];
-        Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops)];
+        Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops) { Spread = GradientSpread.Repeat }]; // The last one is rare
         BlendMode[] modes = [BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay, BlendMode.DestinationIn, BlendMode.Luminosity]; // Each way to mix, and one that removes
         var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
         var commands = target.Commands;

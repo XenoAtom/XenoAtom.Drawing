@@ -41,6 +41,13 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Clips, 16, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, 1L)]
+    [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Images | RandomSceneParts.Clips, 16, false, PixelFormat.R8_G8_B8_A8_UNorm, 1000L)]
+    [DataRow(RandomSceneParts.All, 12, true, PixelFormat.R8_G8_B8_A8_UNorm, 1L)]
+    public void RareShapes_AreAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long minCommonPixels)
+        => CheckScenes(parts, count, hasDepth, format, null, minCommonPixels);
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void LargeAreaThatIsCutBelowTheLimit_KeepsItsPipeline(bool hasDepth)
@@ -94,7 +101,7 @@ public sealed class AreaRenderingTests
     }
 
     // Returns how many large areas the frames of a part had.
-    private static int CheckScenes(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long? minAreaPixels)
+    private static int CheckScenes(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long? minAreaPixels, long? minCommonPixels = null)
     {
         using var target = new GpuTarget(Width, Height, hasDepth, format);
         using var rentedComplete = RendererPool.Rent(out var complete);
@@ -104,6 +111,7 @@ public sealed class AreaRenderingTests
         {
             (complete.MinAreaPixels, complete.WaitsForAreas, renderer.MinAreaPixels, renderer.WaitsForAreas) = (pixels, true, pixels, true);
         }
+        (complete.MinCommonPixels, renderer.MinCommonPixels) = (minCommonPixels, minCommonPixels);
         using var rentedOther = RendererPool.Rent(out var other);
         var (random, size, recorder, oldRecorder) = (new Random(1), new Size32(Width, Height), new PictureRecorder(), new PictureRecorder());
         new RandomScene(1000, size, 40, RandomSceneParts.Gradients).Record(oldRecorder);

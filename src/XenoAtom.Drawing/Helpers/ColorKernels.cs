@@ -67,11 +67,22 @@ internal static class ColorKernels
             default:
                 // Two pixels at a time, because a vector that is loaded as a whole does not wait for the old value of its register.
                 var pairs = MemoryMarshal.Cast<byte, Vector128<ushort>>(row);
-                for (var i = 0; i < pairs.Length; i++)
+                if (Vector256.IsHardwareAccelerated)
                 {
-                    var target = result.Slice(i * 2, 2);
-                    target[0] = HalfKernels.ToSingle(Vector128.WidenLower(pairs[i]));
-                    target[1] = HalfKernels.ToSingle(Vector128.WidenUpper(pairs[i]));
+                    var wide = MemoryMarshal.Cast<Color, Vector256<float>>(colors)[..pairs.Length];
+                    for (var i = 0; i < wide.Length; i++)
+                    {
+                        wide[i] = HalfKernels.ToSingle(pairs[i]);
+                    }
+                }
+                else
+                {
+                    for (var i = 0; i < pairs.Length; i++)
+                    {
+                        var target = result.Slice(i * 2, 2);
+                        target[0] = HalfKernels.ToSingle(Vector128.WidenLower(pairs[i]));
+                        target[1] = HalfKernels.ToSingle(Vector128.WidenUpper(pairs[i]));
+                    }
                 }
                 if ((result.Length & 1) != 0)
                 {
@@ -135,15 +146,25 @@ internal static class ColorKernels
                 break;
             default:
                 var pairs = MemoryMarshal.Cast<byte, Vector128<ushort>>(row);
-                for (var i = 0; i < pairs.Length; i++)
+                if (Vector256.IsHardwareAccelerated)
                 {
-                    var pair = source.Slice(i * 2, 2);
-                    pairs[i] = Vector128.Narrow(ToHalf(pair[0]), ToHalf(pair[1]));
+                    var wide = MemoryMarshal.Cast<Color, Vector256<float>>(colors)[..pairs.Length];
+                    for (var i = 0; i < wide.Length; i++)
+                    {
+                        pairs[i] = HalfKernels.ToFiniteHalf(wide[i]);
+                    }
+                }
+                else
+                {
+                    for (var i = 0; i < pairs.Length; i++)
+                    {
+                        var pair = source.Slice(i * 2, 2);
+                        pairs[i] = HalfKernels.ToFiniteHalf(pair[0], pair[1]);
+                    }
                 }
                 if ((source.Length & 1) != 0)
                 {
-                    var bits = ToHalf(source[^1]);
-                    MemoryMarshal.Write(row[^8..], Vector128.Narrow(bits, bits).AsUInt64().ToScalar());
+                    MemoryMarshal.Write(row[^8..], HalfKernels.ToFiniteHalf(source[^1], source[^1]).AsUInt64().ToScalar());
                 }
                 break;
         }
@@ -152,14 +173,6 @@ internal static class ColorKernels
         {
             PixelKernels.FillAlpha(row, format);
         }
-    }
-
-    // A larger number would be infinite, and something transparent over it not a number.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<uint> ToHalf(Vector128<float> color)
-    {
-        var largest = Vector128.Create((float)Half.MaxValue);
-        return HalfKernels.ToHalf(Vector128.Min(Vector128.Max(color, -largest), largest));
     }
 
     /// <summary>Reads pixels as the numbers of sRGB from 0 to 1, and not as linear light. The colors do not depend on the alpha afterwards.</summary>
@@ -222,8 +235,9 @@ internal static class ColorKernels
         for (; i + 4 <= source.Length; i += 4)
         {
             var four = source.Slice(i, 4);
-            var values = Vector128.Narrow(Vector128.Narrow(GetSteps(four[0]), GetSteps(four[1])), Vector128.Narrow(GetSteps(four[2]), GetSteps(four[3])));
-            values.AsUInt32().CopyTo(pixels[i..]);
+            var lower = Vector128Helper.NarrowFitting(GetSteps(four[0]), GetSteps(four[1]));
+            var upper = Vector128Helper.NarrowFitting(GetSteps(four[2]), GetSteps(four[3]));
+            Vector128Helper.NarrowFitting(lower.AsUInt16(), upper.AsUInt16()).AsUInt32().CopyTo(pixels[i..]);
         }
         for (; i < source.Length; i++)
         {

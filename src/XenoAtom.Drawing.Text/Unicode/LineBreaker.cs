@@ -12,6 +12,9 @@ internal ref struct LineBreaker
     // The start and the end of the text, which some rules name.
     private const LineBreakClass Edge = (LineBreakClass)byte.MaxValue;
 
+    // Shorter pieces are not worth the way in and out of the loop for plain text.
+    private const int ShortestPlainText = 5;
+
     /// <summary>A character with the marks that follow it, which rule LB9 makes one.</summary>
     private readonly struct Unit(int start, LineBreakClass original, bool isEastAsian, bool endsWithJoiner)
     {
@@ -92,8 +95,19 @@ internal ref struct LineBreaker
 
         var breaker = new LineBreaker(text);
         breaker.MoveNext(); // LB2: no break at the start
+        var plainEnd = 0;
         while (breaker._after.Class != Edge)
         {
+            if (breaker._before.Start >= plainEnd)
+            {
+                plainEnd = FindInPlainText(text, boundaries, breaker._before.Start);
+                if (plainEnd - breaker._before.Start >= ShortestPlainText)
+                {
+                    breaker.JumpTo(plainEnd - 1);
+                }
+                plainEnd++; // No plain text starts at what ended this one.
+            }
+
             var start = breaker._after.Start;
             if (breakBetweenClusters && breaker._before.NeedsDictionary && breaker._after.NeedsDictionary)
             {
@@ -109,6 +123,56 @@ internal ref struct LineBreaker
             breaker.MoveNext();
         }
         boundaries[text.Length] |= TextBoundaries.Line | TextBoundaries.MandatoryLine; // LB3
+    }
+
+    /// <summary>Finds the places in plain text, which most text is: letters, ideographs, spaces, commas and periods.</summary>
+    /// <remarks>
+    /// It starts with a letter or an ideograph, so nothing before it matters. Then only these rules are about it: LB7 and LB15d (no break before a
+    /// space, a comma or a period), LB18 (a break after spaces), LB28 and LB29 (no break before a letter that is after another one, a comma or a
+    /// period) and LB31 (a break everywhere else). Only the place before its last character can depend on what follows (LB15c).
+    /// </remarks>
+    /// <param name="text">The properties of the text.</param>
+    /// <param name="boundaries">Gets <see cref="TextBoundaries.Line"/> where a line may end after <paramref name="start"/>.</param>
+    /// <param name="start">The start of a character.</param>
+    /// <returns>The end of the plain text, which is <paramref name="start"/> if there is none.</returns>
+    private static int FindInPlainText(ReadOnlySpan<CharacterProperties> text, Span<TextBoundaries> boundaries, int start)
+    {
+        boundaries = boundaries[..text.Length];
+        var before = text[start].LineBreak;
+        if (before is not (AL or HL or ID))
+        {
+            return start;
+        }
+
+        var i = start + 1;
+        for (; i < text.Length; i++)
+        {
+            var after = text[i].LineBreak;
+            if (after is not (AL or HL or ID or SP or IS) || text[i].IsTrailingUnit)
+            {
+                break;
+            }
+            if (after is ID || after is AL or HL && before is ID or SP)
+            {
+                boundaries[i] |= TextBoundaries.Line;
+            }
+            before = after;
+        }
+        return i;
+    }
+
+    /// <summary>
+    /// Goes to a place in the plain text that starts at <see cref="_before"/>, with at least two characters between them. What the rules keep in mind
+    /// about the text before stays as it is: a letter, an ideograph, a comma or a period changes nothing in it.
+    /// </summary>
+    private void JumpTo(int position)
+    {
+        _position = position - 2;
+        _beforeBefore = ReadUnit();
+        _before = ReadUnit();
+        _after = ReadUnit();
+        _next = ReadUnit();
+        _nextNext = ReadUnit();
     }
 
     private Unit ReadUnit()
