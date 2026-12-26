@@ -29,7 +29,7 @@ public sealed class GradientKernelsTests
         var (cellsOfOnePiece, cellsOfSeveral) = (0, 0);
         for (var i = 0; i < 600; i++)
         {
-            var paints = new PaintTable(1 << 20);
+            var paints = new PaintTable(1 << 20, new());
             paints.Begin(isEncoded, isClipped, bits);
 
             // Short and long ways, so that a cell has one piece, some, or all of them. Most cells are not far behind the end.

@@ -26,7 +26,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     private readonly int _maxLength = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, int.MaxValue);
     private readonly List<WorkingTarget> _free = [];
     private readonly List<WorkingTarget> _taken = [];
-    private long _frame;
+    private FrameClock _clock;
 
     /// <summary>Gets the number of textures.</summary>
     public int Count => _free.Count + _taken.Count;
@@ -37,9 +37,10 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     public WorkingTarget? Copy { get; private set; }
 
     /// <summary>Says that a frame begins, whether it has layers or not. All textures are free.</summary>
-    public void BeginFrame()
+    /// <param name="extent">How much of its target it draws.</param>
+    public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        _frame++;
+        _clock.Begin(extent);
         Copy = null;
         _free.AddRange(_taken);
         _taken.Clear();
@@ -177,7 +178,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             var sibling = hasDepth ? _free.Concat(_taken).FirstOrDefault(target => target.HasDepth && target.Texture.Width == width && target.Texture.Height == height) : null;
             result = new(_device, width, height, Format, hasDepth, sibling);
         }
-        result.LastFrame = _frame;
+        result.LastUse = _clock.Use(result.LastUse);
         _taken.Add(result);
         return result;
     }
@@ -195,7 +196,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     {
         for (var i = _free.Count - 1; i >= 0; i--)
         {
-            if (_free[i].LastFrame < _frame - age)
+            if (_clock.IsOld(_free[i].LastUse, age))
             {
                 _free[i].Dispose();
                 _free.RemoveAt(i);

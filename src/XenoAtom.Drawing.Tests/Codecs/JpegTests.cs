@@ -228,6 +228,53 @@ public sealed class JpegTests
     }
 
     [TestMethod]
+    public void InverseTransformToTwoRows_HasTheBitsOfLibjpeg()
+    {
+        // Only these coefficients of a row and of a column are used. The second result has the other sign for all but the first one.
+        (int Index, int Factor)[] used = [(0, 1 << 15), (1, 29692), (3, -10426), (5, 6967), (7, -5906)];
+        var random = new Random(8);
+        var samples = new byte[4];
+        for (var i = 0; i < 20_000; i++)
+        {
+            // Usual sizes, any numbers, and only the largest ones.
+            var kind = i % 3;
+            var coefficients = new short[64];
+            var factors = new short[64];
+            for (var j = 0; j < 64; j++)
+            {
+                factors[j] = (short)(kind == 0 ? random.Next(1, 100) : 1);
+                coefficients[j] = kind switch
+                {
+                    0 => (short)random.Next(-20, 21),
+                    1 => (short)random.Next(short.MinValue, short.MaxValue + 1),
+                    _ => random.Next(2) == 0 ? short.MinValue : short.MaxValue,
+                };
+            }
+            JpegInverseTransform.Transform(coefficients, factors, 63, 2, samples, 2);
+
+            for (var y = 0; y < 2; y++)
+            {
+                for (var x = 0; x < 2; x++)
+                {
+                    // As in libjpeg, sums that are too large for 32 bits lose their upper bits.
+                    var sum = 0;
+                    foreach (var (column, factor) in used)
+                    {
+                        var value = 0;
+                        foreach (var (row, rowFactor) in used)
+                        {
+                            value += (row > 0 && y == 1 ? -rowFactor : rowFactor) * (short)(coefficients[row * 8 + column] * factors[row * 8 + column]);
+                        }
+                        var rounded = Math.Clamp((value + (1 << 12)) >> 13, short.MinValue, short.MaxValue);
+                        sum += (column > 0 && x == 1 ? -factor : factor) * rounded;
+                    }
+                    Assert.AreEqual(Math.Clamp(((sum + (1 << 19)) >> 20) + 128, 0, 255), samples[y * 2 + x], $"Block {i}, sample {x}, {y}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void InverseTransform_StaysInItsArea()
     {
         // Any numbers, also those that no encoder writes. The bytes between the rows stay.

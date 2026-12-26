@@ -31,8 +31,8 @@ internal struct CachedTiles
     /// <summary>The pixels for which there are tiles, in the same space.</summary>
     public Rect32 Region;
 
-    /// <summary>The last frame that drew them, or the last complete one if it did. A frame that only draws an area says little about the others.</summary>
-    public long LastFrame;
+    /// <summary>When a frame drew them.</summary>
+    public FrameUse LastUse;
 
     /// <summary>The index in the batch that makes them, or -1 if they are ready. Until then, only the region is known.</summary>
     public int Job;
@@ -50,7 +50,7 @@ internal struct CachedTiles
     public bool IsInAtlas;
 
     /// <summary>The last frame that wanted the slots.</summary>
-    public long LastAtlasFrame;
+    public uint LastAtlasFrame;
 
     /// <summary>Whether they are for a clip, and have a grid.</summary>
     public bool IsClip;
@@ -225,11 +225,7 @@ internal sealed partial class TileCache(TileBatch batch)
     private ListUse _listUse;
     private bool _hasUnusedLists;
     private int _lastNewEdges;
-    private long _frame;
-    private long _lastCompleteFrame;
-
-    // The last complete frame before this one. Its tiles stay: what an area does not touch is still on the screen.
-    private long _keptFrame;
+    private FrameClock _clock;
 
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
@@ -310,12 +306,12 @@ internal sealed partial class TileCache(TileBatch batch)
     public void OnAtlasWritten() => _newAtlasTiles.Clear();
 
     /// <summary>Says that a frame begins.</summary>
-    /// <param name="isComplete">Whether it draws the whole target, and not only an area.</param>
+    /// <param name="extent">How much of its target it draws.</param>
     /// <returns>Whether so much is old that <see cref="Compact"/> is worth it.</returns>
-    public bool BeginFrame(bool isComplete = true)
+    public bool BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        _frame++;
-        (_keptFrame, _lastCompleteFrame) = (_lastCompleteFrame, isComplete ? _frame : _lastCompleteFrame);
+        var lastExtent = _clock.Extent;
+        _clock.Begin(extent);
         LacksSubpixels = false;
         Paintings.BeginFrame();
 
@@ -327,8 +323,8 @@ internal sealed partial class TileCache(TileBatch batch)
         (IsAtlasCounted, _wasAtlasFull) = (_wasAtlasFull && IsAtlasFull, IsAtlasFull);
         _hasUnusedLists = _listUse.EndFrame(
             (long)Unsafe.SizeOf<CachedTiles>() * _entries.Count + (long)Unsafe.SizeOf<GpuInstance>() * _instances.Count + _cells.Count + (long)Unsafe.SizeOf<TileEdge>() * _lastNewEdges
-            + _batch.TakeListSize());
-        if (_frame % MaxAge != 0 || _hasUnusedLists)
+            + _batch.TakeListSize(), lastExtent);
+        if (_clock.Frame % MaxAge != 0 || _hasUnusedLists)
         {
             return _hasUnusedLists;
         }
@@ -336,7 +332,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var oldCount = 0;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            oldCount += IsKept(entry, _frame - 1 - MaxAge) ? 0 : 1;
+            oldCount += IsKept(entry, MaxAge) ? 0 : 1;
         }
         return oldCount * 2 > _entries.Count;
     }
@@ -372,22 +368,21 @@ internal sealed partial class TileCache(TileBatch batch)
 
     /// <summary>
     /// Forgets the tiles that will hardly be drawn again, between two frames: the old ones, and the ones that a single frame has drawn, but not
-    /// the last one. The ones of the last complete frame stay.
+    /// the last one. What <see cref="FrameClock"/> keeps stays.
     /// </summary>
-    /// <param name="maxEdges">If more edges stay, only the tiles of the last frame and of the last complete one are kept.</param>
+    /// <param name="maxEdges">If more edges stay, only the tiles of the last frame are kept, and what <see cref="FrameClock"/> keeps.</param>
     /// <returns>The edges that must move to another buffer. <see cref="EdgeCount"/> counts the ones that are there afterwards.</returns>
     public ReadOnlySpan<EdgeCopy> Compact(int maxEdges)
     {
-        var lastFrame = _frame - 1;
-        var minFrame = lastFrame - MaxAge;
+        var maxAge = MaxAge;
         var keptEdges = 0L;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            keptEdges += IsKept(entry, minFrame) ? entry.EdgeCount : 0;
+            keptEdges += IsKept(entry, maxAge) ? entry.EdgeCount : 0;
         }
         if (keptEdges > maxEdges)
         {
-            minFrame = lastFrame;
+            maxAge = 0;
         }
 
         _copies.Clear();
@@ -398,7 +393,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var cells = _cells.AsSpan();
         foreach (ref readonly var old in entries)
         {
-            if (!IsKept(old, minFrame))
+            if (!IsKept(old, maxAge))
             {
                 _newIndices.Add(-1);
                 continue;
@@ -458,7 +453,7 @@ internal sealed partial class TileCache(TileBatch batch)
     }
 
     // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.
-    private bool IsKept(in CachedTiles entry, long minFrame) => entry.LastFrame >= (entry.IsReused ? minFrame : _frame - 1) || entry.LastFrame == _keptFrame;
+    private bool IsKept(in CachedTiles entry, int maxAge) => _clock.Frame - 1 - entry.LastUse.Frame <= (entry.IsReused ? (uint)maxAge : 0) || _clock.IsKept(entry.LastUse);
 
     /// <summary>Gets the tiles of a path.</summary>
     /// <param name="path">The path.</param>
@@ -521,10 +516,10 @@ internal sealed partial class TileCache(TileBatch batch)
                 ref var tiles = ref this[index];
                 if (tiles.Region.Contains(placement.Visible))
                 {
-                    if (tiles.LastFrame != _frame)
+                    if (tiles.LastUse.Frame != _clock.Frame)
                     {
                         tiles.IsReused = true;
-                        tiles.LastFrame = tiles.LastFrame == _lastCompleteFrame ? tiles.LastFrame : _frame;
+                        tiles.LastUse = _clock.Use(tiles.LastUse);
                     }
                     isNew = false;
                     return index;
@@ -537,7 +532,7 @@ internal sealed partial class TileCache(TileBatch batch)
         _entries.Add(new()
         {
             Region = placement.GetRegion(),
-            LastFrame = _frame,
+            LastUse = _clock.Use(default),
             AtlasCount = -1,
         });
         return _entries.Count - 1;
@@ -600,9 +595,9 @@ internal sealed partial class TileCache(TileBatch batch)
             }
         }
 
-        if (tiles.LastAtlasFrame != _frame)
+        if (tiles.LastAtlasFrame != _clock.Frame)
         {
-            tiles.LastAtlasFrame = _frame;
+            tiles.LastAtlasFrame = _clock.Frame;
             _atlasDemand += tiles.AtlasCount;
             _atlasInUse += tiles.IsInAtlas ? tiles.AtlasCount : 0;
         }

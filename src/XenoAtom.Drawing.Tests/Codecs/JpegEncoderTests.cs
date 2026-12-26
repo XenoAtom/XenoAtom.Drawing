@@ -118,6 +118,68 @@ public sealed class JpegEncoderTests
     }
 
     [TestMethod]
+    public void ForwardTransform_HasTheBitsOfLibjpeg()
+    {
+        // The factors of the samples 0 to 3 for the coefficients 1 to 7. The samples 7 to 4 have the other sign for the odd ones.
+        int[][] constants =
+        [
+            [11363, 9633, 6437, 2260],
+            [10703, 4433, -4433, -10703],
+            [9633, -2259, -11362, -6436],
+            [],
+            [6437, -11362, 2261, 9633],
+            [4433, -10704, 10704, -4433],
+            [2260, -6436, 9633, -11363],
+        ];
+        var random = new Random(9);
+        var (samples, factors, coefficients) = (new byte[7 * 11 + 8], new byte[64], new short[64]);
+        for (var i = 0; i < 20_000; i++)
+        {
+            // Any samples, only the largest and the smallest ones, and a pattern that gives the largest coefficient of one kind.
+            var (kind, target) = (i % 3, random.Next(64));
+            for (var j = 0; j < samples.Length; j++)
+            {
+                samples[j] = kind switch
+                {
+                    0 => (byte)random.Next(256),
+                    1 => (byte)(random.Next(2) * 255),
+                    _ => j % 11 < 8 && Get(target / 8, j / 11) * Get(target % 8, j % 11) > 0 ? (byte)255 : (byte)0,
+                };
+            }
+            for (var j = 0; j < 64; j++)
+            {
+                factors[j] = (byte)(i % 2 == 0 ? random.Next(1, 256) : 1);
+            }
+            new JpegForwardTransform(factors).Transform(samples, 11, coefficients);
+
+            // The sums of the samples 0 and 4 have no factors, and so no rounding in the first pass.
+            var rows = new int[64];
+            for (var j = 0; j < 64; j++)
+            {
+                var (y, u) = (j / 8, j % 8);
+                var sum = Enumerable.Range(0, 8).Sum(x => Get(u, x) * (samples[y * 11 + x] - 128));
+                rows[j] = u % 4 == 0 ? sum << 2 : (sum + (1 << 10)) >> 11;
+            }
+            for (var j = 0; j < 64; j++)
+            {
+                var index = JpegReader.NaturalOrder[j];
+                var (v, u) = (index / 8, index % 8);
+                var sum = Enumerable.Range(0, 8).Sum(y => Get(v, y) * rows[y * 8 + u]);
+                var value = v % 4 == 0 ? (sum + 2) >> 2 : (sum + (1 << 14)) >> 15;
+                var divisor = factors[j] * 8;
+                Assert.AreEqual(Math.Sign(value) * ((Math.Abs(value) + divisor / 2) / divisor), coefficients[index], $"Block {i}, coefficient {index}");
+            }
+        }
+
+        int Get(int coefficient, int sample) => coefficient switch
+        {
+            0 => 1,
+            4 => sample is 0 or 3 or 4 or 7 ? 1 : -1,
+            _ => sample < 4 ? constants[coefficient - 1][sample] : constants[coefficient - 1][7 - sample] * (coefficient % 2 == 0 ? 1 : -1),
+        };
+    }
+
+    [TestMethod]
     public void Colors_OfManyPixels()
     {
         // Against the formulas of libjpeg, for all widths up to several vectors and both orders of the colors.

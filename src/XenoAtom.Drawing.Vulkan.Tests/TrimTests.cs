@@ -132,7 +132,8 @@ public sealed class TrimTests
     [TestMethod]
     public void OnlyTheSmallestBuffers_AreLeft()
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.B8_G8_R8_A8_UNorm);
+        // This format needs another target of the same size, with 12 bytes for a pixel.
+        using var target = new GpuTarget(1000, 800, hasDepth: true, PixelFormat.B8_G8_R8_A8_UNorm);
         var picture = CreateLargePicture();
         long trimmed;
         using (var renderer = new VulkanRenderer(GpuTarget.Device))
