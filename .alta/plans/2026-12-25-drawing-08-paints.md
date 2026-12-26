@@ -233,7 +233,7 @@ The 16 shares stay in the registers, and each pixel of the page is written once.
 - [x] The backdrop.
 - [x] Filters that the SVG files of resvg need. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. **Decided: none of the others.** Light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7) and displacement (2) are effects of image editors, not of an interface or a chart. `doc/skia.md` refuses them.
 - [x] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? It is work of the processor, so the tables here and in plan 4 stay as they are. The numbers are at [the end](#blur-colors-and-backdrops).
-- [ ] The blur against Graphite with 4 samples: at most 1.2 times its time on this Mac, with no loss of quality. First check that both do the same: the same deviation, the same area, and a comparable error against an exact normal distribution. Then find where our time goes: the time of each pass, the size and the format of the pages, whole pages that are loaded and stored where a part is enough, and how often the blur halves. What stands against the goal gets a reason with numbers.
+- [x] The blur against Graphite with 4 samples. The goal was at most 1.2 times its time on this Mac, with no loss of quality. **It takes 1.6 to 2.2 times as long**, its largest errors are 3 to 12 times smaller, and nothing that would save much time leaves the picture as it is. The numbers and the reasons are in [a part of their own](#the-blur-next-to-graphite).
 - [x] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
@@ -650,7 +650,7 @@ The whole frame in ms until the GPU is done, as the median and the range of its 
 | XenoAtom | 1.02 (1.01-1.02) | 1.24 (1.23-1.25) | 1.21 (1.20-1.22) | 1.47 (1.43-1.52) |
 | Skia Graphite, 4 samples | 0.48 (0.47-0.48) | 0.49 (0.48-0.50) | 0.66 (0.65-0.69) | 0.69 (0.67-0.70) |
 
-Graphite with 4 samples needs about half of our time, and this has a step of its own above. Ganesh takes 0.85 and 1.11 ms when nothing changes, and 8.38 and 8.63 ms when all changed. Graphite with exact edges takes 8.35 to 8.80 ms in all four cases. `Soft icons` has no numbers of Skia: it did not finish in a minute.
+Graphite with 4 samples needs about half of our time, for [reasons below](#the-blur-next-to-graphite). Ganesh takes 0.85 and 1.11 ms when nothing changes, and 8.38 and 8.63 ms when all changed. Graphite with exact edges takes 8.35 to 8.80 ms in all four cases. `Soft icons` has no numbers of Skia: it did not finish in a minute.
 
 **These 8.4 to 8.8 ms are work of the processor, not a wait for the display**, though a frame at 120 Hz takes nearly as long. The threads are busy for the whole time, the GPU needs a small part of it, and half the size takes less. The dashboard, which is in both scenes, costs the same alone. In ms for a frame, of 10 in a row without a wait between them:
 
@@ -664,6 +664,40 @@ Graphite with 4 samples needs about half of our time, and this has a step of its
 | Graphite with exact edges, nothing changed: Glass cards | 8.97 | 9.15 | 1.13 | 5.80 |
 
 A profiler finds the thread at work in all samples, mostly in the same few loops of the library for both. It has no names of functions, but this is most likely where Skia fills the coverage of paths on the processor: Ganesh for paths that have changed, and Graphite with exact edges for all of them in each frame.
+
+### The blur next to Graphite
+
+Graphite with 4 samples is faster, and ours is more exact. The time of a frame on the GPU in ms, as the median of 4 rounds in turns, and the largest mean error of a block of 8 × 8 pixels, in steps of 255:
+
+| Time | XenoAtom | Graphite |
+| :--- | --: | --: |
+| Blurred window | 1.04 | 0.67 |
+| Dashboard, blurred as a whole | 1.23 | 0.67 |
+| Glass cards | 1.49 | 0.83 |
+| One color, blurred as a whole | 0.94 | 0.42 |
+
+| Error, for a standard deviation of | 3 | 10 | 24 | 40 |
+| :--- | --: | --: | --: | --: |
+| Sharp edges, XenoAtom | 0.19 | 0.37 | 0.38 | 0.35 |
+| Sharp edges, Graphite | 0.80 | 2.71 | 3.76 | 2.97 |
+| Dashboard, XenoAtom | 0.23 | 0.25 | 0.30 | 0.30 |
+| Dashboard, Graphite | 0.65 | 2.61 | 3.48 | 3.32 |
+
+Both draw the same area with the same deviation. The reference is an exact normal distribution over the picture without a blur, which has floats for ours. Skia only gave us 8 bits, so on the dashboard, a part of its error can come from them: ours seemed to have 0.9 with such a reference. The mean error of all pixels is about the same for both.
+
+These are the passes of `Blurred window`: 0.32 ms for the content, 0.15, 0.08 and 0.06 for three halvings, 0.06 for the rows, 0.07 for the columns, and about 0.30 for the last one, which covers the whole target. What was tried to save time, each in turns with the version of today:
+
+| | Blurred window | One color | |
+| :--- | --: | --: | :--- |
+| Content with half the size | 1.04 → 0.74 | 0.94 → 0.77 | [Shapes that share an edge](#the-blur) let the background through |
+| One read for a pixel of the last pass | 1.04 → 0.97 | 0.94 → 0.84 | A detail of one pixel is wrong by up to 3.2 steps, with a kink at each pixel of the small copy |
+| No pattern against bands | 1.04 → 0.98 | 0.94 → 0.87 | Bands |
+| Pages with 8 bits | 1.04 → 1.00 | 0.94 → 0.92 | Too few steps for dark colors in linear light |
+| Passes without a depth | 1.04 → 1.04 | 0.94 → 0.92 | No gain |
+| Two halvings in one pass | 1.04 → 1.17 | 0.94 → 1.05 | Slower: 0.31 ms in place of 0.23 |
+| Only the used part of a page as the area of a pass | 1.04 → 1.08 | 0.94 → 1.03 | Slower |
+
+**So the blur stays as it is.** What saves time can be seen in the picture, and what cannot be seen saves next to nothing. All this was measured on an Apple M4 Pro, where Vulkan runs over Metal and Skia uses Metal itself. The run on Windows checks it.
 
 ## Not in this plan
 
