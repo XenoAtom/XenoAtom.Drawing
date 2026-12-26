@@ -311,9 +311,8 @@ public sealed class ImageStoreTests
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
         ImageSource[] sources = [.. bitmaps, live];
 
-        // XenoAtom.Graphics takes arrays from the pool when it writes into textures. The 70 frames are for its version 1.2.1, which releases the large upload
-        // chunk of the first frame after 120 submissions, two for each frame, and allocates a little then (task v9hz of XenoAtom.Graphics).
-        Assert.AreEqual(0, AllocatedBytes.Count(() => DrawFrames(70), () => DrawFrames(50)));
+        // XenoAtom.Graphics takes arrays from the pool when it writes into textures.
+        Assert.AreEqual(0, AllocatedBytes.Count(() => DrawFrames(20), () => DrawFrames(50)));
 
         void DrawFrames(int count)
         {
