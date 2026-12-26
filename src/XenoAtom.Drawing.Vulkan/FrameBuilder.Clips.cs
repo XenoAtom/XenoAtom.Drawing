@@ -462,7 +462,9 @@ internal sealed partial class FrameBuilder
         return !clip.IsOut || result == ClipCell.Edges ? result : result == ClipCell.Inside ? ClipCell.Hidden : ClipCell.Inside;
     }
 
-    private struct ClipState
+    /// <summary>What a clip lets through.</summary>
+    /// <remarks>The lists of the seamless layers compare all of its bytes, so each one belongs to a field.</remarks>
+    internal struct ClipState
     {
         /// <summary>Nothing outside is visible.</summary>
         public RectF64 Rect;
@@ -483,7 +485,13 @@ internal sealed partial class FrameBuilder
         public int ShapeCount;
 
         /// <summary>Whether the first shape is the one of this clip, and not of one around it.</summary>
-        public bool IsOwnShape;
+        public bool IsOwnShape
+        {
+            readonly get => _isOwnShape != 0;
+            set => _isOwnShape = value ? 1u : 0;
+        }
+
+        private uint _isOwnShape;
 
         /// <summary>The clip around it, if it has a shape of its own.</summary>
         public int Outer;
@@ -493,6 +501,9 @@ internal sealed partial class FrameBuilder
 
         /// <summary>The same clip without all clips that have tiles, if there are some. It is right for the pixels that are inside of these.</summary>
         public int Inner;
+
+        public uint Reserved0;
+        public uint Reserved1;
     }
 
     /// <summary>A clip with tiles.</summary>

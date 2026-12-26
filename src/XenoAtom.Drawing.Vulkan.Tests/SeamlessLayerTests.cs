@@ -1,4 +1,7 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -251,6 +254,46 @@ public sealed class SeamlessLayerTests
 
         Vector4[] DrawAt(VulkanRenderer renderer, double offset)
             => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, new() { Transform = Matrix3x2F64.CreateTranslation(offset, 0) }));
+    }
+
+    /// <summary>The lists are used again when all bytes of the clips are the same. What was in the memory before does not count.</summary>
+    [TestMethod]
+    public void TheListsStay_WhateverWasInTheirMemory()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(s_seamless))
+        {
+            AddParts(recorder, "ClipAndClipOut", 0, null!);
+            AddParts(recorder, "RoundedClipAndClipOut", 0, null!);
+        }
+        var picture = recorder.Finish();
+        for (var i = 0; i < 100; i++)
+        {
+            // The next frame writes its clips there. The compiler changes the code while the frames are drawn.
+            var value = (byte)(i * 37 + 1);
+            MemoryMarshal.AsBytes(GetLastClips(GetFrame(renderer)).AsSpan()).Fill(value);
+            target.Draw(commands =>
+            {
+                FillStack(value);
+                renderer.Render(commands, target.Framebuffer, picture, default);
+            });
+            Assert.AreEqual(1, renderer.ListsCount, $"Frame {i}");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void FillStack(byte value)
+        {
+            Span<byte> bytes = stackalloc byte[1 << 15];
+            bytes.Fill(value);
+        }
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_frame")]
+        static extern ref FrameBuilder GetFrame(VulkanRenderer renderer);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lastClips")]
+        static extern ref UnsafeList<FrameBuilder.ClipState> GetLastClips(FrameBuilder frame);
     }
 
     [TestMethod]
