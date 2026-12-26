@@ -64,6 +64,28 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
+    [DataRow(FinePart.Rows)]
+    [DataRow(FinePart.RowsOnBlack)]
+    [DataRow(FinePart.CoveredRect)]
+    [DataRow(FinePart.Stripes)]
+    [DataRow(FinePart.StripesOfAGradient)]
+    [DataRow(FinePart.PixelsOfAnImage)]
+    public void FineParts_AreBlurredAsTheyAreDrawn(FinePart part)
+    {
+        using var target = new GpuTarget(FineParts.Size.Width, FineParts.Size.Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (worst, text) = (0.0, "");
+        foreach (var deviation in FineParts.Deviations)
+        {
+            var picture = FineParts.CreatePicture(part, deviation);
+            var error = FineParts.GetError(Draw(target, renderer, recorder => recorder.Draw(picture)), part, deviation);
+            worst = Math.Max(worst, error);
+            text += string.Create(CultureInfo.InvariantCulture, $"Deviation {deviation}: {error / Step:F3} steps. ");
+        }
+        Assert.IsLessThan(Step, worst, text);
+    }
+
+    [TestMethod]
     public void ARoundedRect_HasTheShadowOfTheFormula()
     {
         using var target = new GpuTarget(Width, Height);

@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
-    <!-- Only for Svg. The tests of the primitives must not see it -->
+    <!-- For Svg and FineParts. The tests of the primitives must not see it -->
     <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" PrivateAssets="all" />
   </ItemGroup>
 
