@@ -684,7 +684,7 @@ public sealed class LayerRecordingTests
     {
         // The code of doc/layers.md. Change both together.
         var recorder = new PictureRecorder();
-        using (recorder.Layer(0.5f))
+        using (recorder.Layer(0.5))
         {
             recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
             recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);

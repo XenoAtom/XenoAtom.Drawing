@@ -76,10 +76,10 @@ public sealed class ShadowRecordingTests
         // The code of doc/effects.md. Change both together.
         var recorder = new PictureRecorder();
         var card = new RoundedRectF64(new RectF64(20, 20, 220, 120), 8);
-        recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25f), Offset = new SizeF64(0, 4), Blur = 16 });
+        recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25), Offset = new SizeF64(0, 4), Blur = 16 });
         recorder.FillRoundedRect(card, Colors.White);
         var field = new RoundedRectF64(new RectF64(40, 40, 200, 70), 4);
-        recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3f), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true });
+        recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true });
 
         PictureCommandKind[] expected = [PictureCommandKind.Shadow, PictureCommandKind.UniformRoundedRect, PictureCommandKind.Shadow];
         CollectionAssert.AreEqual(expected, recorder.Content.Commands.ToArray().Select(command => command.Kind).ToArray());
