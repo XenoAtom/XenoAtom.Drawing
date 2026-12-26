@@ -189,6 +189,11 @@ public sealed class GeometryPath
         return isEllipse;
     }
 
+    /// <summary>Returns whether a point is inside of the path, filled with <see cref="FillRule.NonZero"/>.</summary>
+    /// <inheritdoc cref="Contains(PointF64, FillRule)" path="/remarks" />
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    public bool Contains(PointF64 point) => Contains(point, FillRule.NonZero);
+
     /// <summary>Returns whether a point is inside of the filled path.</summary>
     /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
     /// <param name="fillRule">What is inside where contours cross or contain each other.</param>

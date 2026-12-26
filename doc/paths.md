@@ -81,7 +81,7 @@ struct LineCounter : ILineSink
 ## Points and lengths
 
 ```csharp
-bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
+bool isInside = leaf.Contains(new(50, 50));
 bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);
 
 var measure = new PathMeasure(leaf);
@@ -89,7 +89,7 @@ measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 directio
 GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 ```
 
-- `Contains` asks the curves themselves, not lines beside them. Edges belong to a path as they do to a rectangle: the left and the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
+- `Contains` asks the curves themselves, not lines beside them. Without a `FillRule`, it takes `NonZero`, as `Fill` does. Edges belong to a path as they do to a rectangle: the left and the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
 - `StrokeContains` tells whether a point is on the line, with its joins, caps and dashes. It makes only the part of the outline that is near the point. To find a thin line near a pointer, ask for a wider one.
 - All of them work in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.
 - The distance of a `PathMeasure` goes through all contours, one after the other. The way between two contours does not count, and the line that closes one does.
