@@ -1,0 +1,336 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+using Colors = XenoAtom.Drawing.Colors;
+
+/// <summary>
+/// Tests what only the renderer without a GPU does with blurs. <c>LayerFilterRenderingTests</c> and <c>BackdropRenderingTests</c> compare the pixels of
+/// both renderers with exact ones.
+/// </summary>
+[TestClass]
+public sealed class BlurDrawingTests
+{
+    private const BitmapFormat Rgba = BitmapFormat.Rgba8Srgb;
+
+    private static readonly Size32 s_size = new(300, 200);
+
+    private readonly BitmapRenderer _renderer = new();
+    private readonly PictureRecorder _recorder = new();
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    [DataRow(5)]
+    public void LittleMemory_GivesTheSamePixels(int limit)
+    {
+        // As in LayerDrawingTests: each limit divides the area into more and more parts, and also the ones of the layers in it. The smallest limit is what one
+        // cell needs, because a cell is not divided: it would leave out the rest.
+        LayerDrawingTests.DrawRandomLayers(_recorder, new(28), 300, maxBlur: 20);
+        var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f) };
+        var expected = Render(_renderer, options);
+        var all = new Rect32(Point32.Zero, s_size);
+        var frame = Build(CellLimits.Default, all);
+        Assert.IsGreaterThan(5, frame.Blurs.Count);
+        Assert.IsGreaterThan(2, frame.Backdrops.Count);
+        int[] sizes = limit switch
+        {
+            4 => [2000, 1000, 400],
+            5 => [1 << 17, 3 << 15, 1 << 16],
+            _ => GetSizes(),
+        };
+        foreach (var size in sizes)
+        {
+            CheckEqual(expected, Render(new BitmapRenderer(GetLimits(size) with { Divisions = int.MaxValue }), options), $"{GetLimits(size)}");
+        }
+        if (limit != 4)
+        {
+            // The limit is a real one: without parts, something is missing. The items of a row of cells are never left out.
+            CollectionAssert.AreNotEqual(expected, Render(new BitmapRenderer(GetLimits(sizes[^1]) with { Divisions = 0 }), options));
+        }
+
+        CellLimits GetLimits(int size) => limit switch
+        {
+            1 => CellLimits.Default with { Items = size },
+            2 => CellLimits.Default with { Edges = size },
+            3 => CellLimits.Default with { RowItems = size },
+            4 => CellLimits.Default with { Entries = size },
+            _ => CellLimits.Default with { SurfacePixels = size },
+        };
+
+        int[] GetSizes()
+        {
+            var (size, most) = (GetSize(frame), 0);
+            for (var y = 0; y < s_size.Height; y += 16)
+            {
+                for (var x = 0; x < s_size.Width; x += 16)
+                {
+                    most = Math.Max(most, GetSize(Build(CellLimits.Default, Rect32.Intersect(all, Rect32.FromSize(x, y, 16, 16)))));
+                }
+            }
+            Assert.IsLessThan(size - 1, most);
+            return [size - 1, (size + most) / 2, most];
+        }
+
+        // The starts of layers that turn out to be empty count too.
+        int GetSize(CellFrame frame) => limit switch
+        {
+            1 => frame.Items.Count + frame.LayerDepth,
+            2 => Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length),
+            _ => frame.RowItems.Count,
+        };
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void WhatIsHidden_IsNotMissing(BlendSpace blendSpace)
+    {
+        // As in LayerDrawingTests. A blurred backdrop hides what is below it, but it is not opaque.
+        var options = new RenderOptions { BlendSpace = blendSpace };
+        for (var i = 0; i < (Vector128.IsHardwareAccelerated ? 40 : 10); i++)
+        {
+            LayerDrawingTests.DrawRandomLayers(_recorder, new(500 + i), 40, opaque: 1, maxBlur: 20);
+            var actual = RenderFloats(options);
+            LayerDrawingTests.DrawRandomLayers(_recorder, new(500 + i), 40, opaque: 0.9999f, maxBlur: 20);
+            var expected = RenderFloats(options);
+            for (var pixel = 0; pixel < expected.Length; pixel++)
+            {
+                var error = Vector4D.GetError(expected[pixel], actual[pixel]);
+                Assert.IsLessThan(0.02, error, $"Picture {i}, pixel {pixel % s_size.Width}, {pixel / s_size.Width}: {actual[pixel]} instead of {expected[pixel]}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void NextFrames_AllocateNothing()
+    {
+        LayerDrawingTests.DrawRandomLayers(_recorder, new(5), 300, maxBlur: 20);
+        var picture = _recorder.Finish();
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
+        var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.5f) };
+        var area = options with { Area = new Rect32(40, 30, 90, 70) };
+        for (var i = 0; i < 2; i++)
+        {
+            RenderAll();
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < (Vector128.IsHardwareAccelerated ? 5 : 2); i++)
+        {
+            RenderAll();
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void RenderAll()
+        {
+            _renderer.Render(target, picture);
+            _renderer.Render(target, picture, options);
+            _renderer.Render(target, picture, area);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ABlurOfALargeTarget_IsDrawnInParts(bool isBackdrop)
+    {
+        // The pictures of one blur would need twice the memory that all have. The size of a target must not use up the divisions for what is in it.
+        var size = new Size32(5000, 150);
+        for (var i = 0; i < 60; i++)
+        {
+            _recorder.FillRect(new(i * 90, 20, i * 90 + 40, 130), i % 2 == 0 ? Colors.Teal : Colors.Gold);
+        }
+        if (isBackdrop)
+        {
+            _recorder.DrawBackdrop(new RectF64(100, 30, 4900, 120), new Backdrop { Blur = 24 });
+        }
+        else
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 24 });
+            _recorder.StrokeLine(new(100, 30), new(4900, 120), new Stroke(9), Colors.Red);
+            _recorder.StrokeLine(new(100, 120), new(4900, 30), new Stroke(9), Colors.Blue);
+        }
+        var expected = Render(_renderer, default, size);
+        var actual = Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 1 << 20, Divisions = 0 }), default, size);
+        CheckEqual(expected, actual, "In parts", size.Width);
+        Assert.IsGreaterThan(100, expected.Chunk(4).Skip(size.Width * 75).Take(size.Width).Select(static pixel => BitConverter.ToUInt32(pixel)).Distinct().Count());
+    }
+
+    [TestMethod]
+    public void ABackdropFarOutsideOfTheTarget_ChangesNothing()
+    {
+        // The picture that is blurred only has the pixels that can be seen, but its first cell begins before them. A backdrop can be in this cell alone, and
+        // then there is nothing that it could read.
+        _recorder.Clear();
+        Draw(null);
+        var expected = Render(_renderer, default);
+        Assert.IsTrue(expected.AsSpan().ContainsAnyExcept((byte)0));
+        for (var left = -40; left < 0; left++)
+        {
+            _recorder.Clear();
+            Draw(new(left, 40, left + 3, 80));
+            CheckEqual(expected, Render(_renderer, default), $"Left {left}");
+            _recorder.Clear();
+            Draw(new(40, left, 80, left + 3));
+            CheckEqual(expected, Render(_renderer, default), $"Top {left}");
+        }
+
+        void Draw(RectF64? backdrop)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 4 });
+            _recorder.FillRect(new(-100, -100, 200, 90), Colors.Teal);
+            if (backdrop is { } area)
+            {
+                _recorder.DrawBackdrop(area, new Backdrop { Blur = 6 }); // One color stays the same
+            }
+        }
+    }
+
+    [TestMethod]
+    public void WithoutMemory_ABlurIsLeftOut()
+    {
+        // The rest is there, and so is the blur in the next frame of a renderer with enough memory.
+        foreach (var isBackdrop in (bool[])[false, true])
+        {
+            _recorder.Clear();
+            Draw(hasBlur: false, isBackdrop);
+            var expected = Render(_renderer, default);
+            _recorder.Clear();
+            Draw(hasBlur: true, isBackdrop);
+            CollectionAssert.AreNotEqual(expected, Render(_renderer, default));
+            CheckEqual(expected, Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 200 }), default), $"Backdrop: {isBackdrop}");
+        }
+
+        void Draw(bool hasBlur, bool isBackdrop)
+        {
+            _recorder.FillRect(new(10, 10, 200, 150), Colors.White);
+            _recorder.FillEllipse(new(30, 30, 90, 90), Colors.Red);
+            if (hasBlur && isBackdrop)
+            {
+                _recorder.DrawBackdrop(new RectF64(60, 20, 120, 100), new Backdrop { Blur = 20 });
+            }
+            else if (hasBlur)
+            {
+                using var layer = _recorder.Layer(new LayerOptions { Blur = 30 });
+                _recorder.FillRect(new(30, 30, 90, 90), Colors.Red);
+                _recorder.FillEllipse(new(50, 30, 120, 90), Colors.Blue);
+            }
+            _recorder.FillRect(new(100, 10, 150, 50), Colors.Teal.WithAlpha(0.5f));
+        }
+    }
+
+    [TestMethod]
+    public void SmallStack_LeavesOutWhatIsTooDeep()
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            var picture = _recorder.Finish();
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 0.5, IsSeamless = i % 3 == 0 });
+            _recorder.FillRect(new(0, 0, 40, 40), Colors.Red);
+            _recorder.FillEllipse(new(i, 0, 40 + i, 40), Colors.Blue);
+            _recorder.Draw(picture);
+            _recorder.DrawBackdrop(new RectF64(10, 0, 20, 90), new Backdrop { Blur = 3 });
+        }
+        var expected = Render(new(), default);
+        var actual = Array.Empty<byte>();
+        Exception? exception = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                actual = Render(_renderer, default);
+            }
+            catch (Exception e)
+            {
+                exception = e;
+            }
+        }, maxStackSize: 200 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.IsNull(exception, $"{exception}");
+        Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
+        CollectionAssert.AreNotEqual(expected, actual);
+        CheckEqual(expected, Render(_renderer, default), "After it");
+    }
+
+    [TestMethod]
+    public void MoreThan64LayersInEachOther_AreNotDrawn()
+    {
+        // So small a blur changes nothing, but each one is a frame of its own.
+        const int count = 70;
+        AddLayer(0);
+        _recorder.FillRect(new(count * 2, 0, count * 2 + 2, 4), Colors.White);
+        var pixels = RenderFloats(default);
+        for (var i = 0; i <= count; i++)
+        {
+            Assert.AreEqual(i is < 64 or count ? Vector4.One : default, pixels[2 * i], $"Column {i}");
+        }
+
+        void AddLayer(int index)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 1e-6 });
+            _recorder.FillRect(new(index * 2, 0, index * 2 + 2, 4), Colors.White);
+            if (index < count - 1)
+            {
+                AddLayer(index + 1);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BlursInEachOther_EndInTime()
+    {
+        // Each picture draws the one before it four times, each time in a blur and below a backdrop. The commands of all of them count together, so the frame
+        // ends, and most of them are left out.
+        _recorder.FillRect(new(10, 10, 60, 50), Colors.Red);
+        var picture = _recorder.Finish();
+        for (var i = 0; i < 20; i++)
+        {
+            for (var j = 0; j < 4; j++)
+            {
+                using var layer = _recorder.Layer(new LayerOptions { Blur = 1 });
+                _recorder.Draw(picture, Matrix3x2F64.CreateTranslation(j, 0));
+                _recorder.DrawBackdrop(new RectF64(0, 0, 40, 40), new Backdrop { Blur = 2 });
+            }
+            picture = _recorder.Finish();
+        }
+        _recorder.Draw(picture);
+        var pixels = new byte[100 * 80 * 4];
+        _renderer.Render(new BitmapSpan(pixels, new(100, 80), 400, Rgba, BitmapAlpha.Straight), _recorder, default);
+    }
+
+    private CellFrame Build(CellLimits limits, Rect32 view)
+    {
+        var frame = new CellFrame(limits);
+        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, new(Point32.Zero, s_size), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        return frame;
+    }
+
+    private static void CheckEqual(byte[] expected, byte[] actual, string message, int width = 0)
+    {
+        width = width == 0 ? s_size.Width : width;
+        var first = expected.AsSpan().CommonPrefixLength(actual) / 4;
+        Assert.AreEqual(expected.Length / 4, first, $"{message}, pixel {first % width}, {first / width} is wrong");
+    }
+
+    private byte[] Render(BitmapRenderer renderer, RenderOptions options) => Render(renderer, options, s_size);
+
+    private byte[] Render(BitmapRenderer renderer, RenderOptions options, Size32 size)
+    {
+        var pixels = new byte[size.Width * size.Height * 4];
+        renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
+        return pixels;
+    }
+
+    private Vector4[] RenderFloats(RenderOptions options)
+    {
+        var pixels = new Half[s_size.Width * s_size.Height * 4];
+        _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), _recorder, options);
+        return [.. Enumerable.Range(0, pixels.Length / 4).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
+    }
+}

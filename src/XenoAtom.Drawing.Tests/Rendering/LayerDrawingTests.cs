@@ -264,10 +264,10 @@ public sealed class LayerDrawingTests
                         _recorder.FillEllipse(new(Next(), Next(), Next(), Next()), CreateColor(), matrix);
                         _recorder.FillRect(new(10, 10, 60, 50), new LinearGradient(new(Next(), Next()), new(Next(), Next()), CreateColor(), CreateColor()));
                     }
-                    _recorder.DrawBackdrop(new(new(Next(), Next(), Next(), Next()), random.Next(0, 9)), new Backdrop { ColorMatrix = CreateMatrix() }, matrix);
+                    _recorder.DrawBackdrop(new(new(Next(), Next(), Next(), Next()), random.Next(0, 9)), new Backdrop { ColorMatrix = CreateMatrix(), Blur = NextBlur() }, matrix);
                 }
                 _recorder.DrawShadow(new(new(Next(), Next(), Next(), Next()), Math.Abs(Next())), new Shadow { Color = CreateColor(), Offset = new(Next(), Next()), Blur = Next(), Spread = Next(), IsInner = i % 3 == 0 }, matrix);
-                _recorder.DrawBackdrop(new RectF64(Next(), Next(), Next(), Next()), new Backdrop { ColorMatrix = CreateMatrix() });
+                _recorder.DrawBackdrop(new RectF64(Next(), Next(), Next(), Next()), new Backdrop { ColorMatrix = CreateMatrix(), Blur = NextBlur() });
                 _renderer.Render(target, _recorder, new RenderOptions
                 {
                     Transform = i % 7 == 0 ? new(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity,
@@ -294,7 +294,10 @@ public sealed class LayerDrawingTests
             ColorMatrix = random.NextInt(3) == 0 ? CreateMatrix() : null,
             TintColor = random.NextInt(3) == 0 ? CreateColor() : null,
             IsSeamless = random.NextInt(3) == 0,
+            Blur = NextBlur(),
         };
+
+        double NextBlur() => random.NextInt(3) switch { 0 => random.NextAny(), 1 => random.Next(0, 30), _ => 0 };
     }
 
     private void Mix(BlendMode mode, RectF64 rect, Color color)
@@ -308,7 +311,7 @@ public sealed class LayerDrawingTests
     private static CellFrame Build(PictureRecorder recorder, in Matrix3x2F64 transform, CellLimits limits, Rect32 view)
     {
         var frame = new CellFrame(limits);
-        frame.TryBuild(recorder.Content, transform, view, new(Point32.Zero, s_size), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        frame.TryBuildCells(recorder.Content, transform, view, new(Point32.Zero, s_size), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         return frame;
     }
 
@@ -341,8 +344,9 @@ public sealed class LayerDrawingTests
         return [.. Enumerable.Range(0, pixels.Length / 4).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
     }
 
-    // Layers in each other with shapes, clips, pictures and backdrops. Many shapes are opaque, and many are as large as everything.
-    internal static void DrawRandomLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1)
+    // Layers in each other with shapes, clips, pictures and backdrops. Many shapes are opaque, and many are as large as everything. Without a blur, the
+    // pictures are the same ones as before there was one.
+    internal static void DrawRandomLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1, double maxBlur = 0)
     {
         recorder.Clear();
         var left = count;
@@ -381,6 +385,7 @@ public sealed class LayerDrawingTests
                             ColorMatrix = random.NextInt(6) == 0 ? ColorMatrix.CreateSaturation((float)random.Next(0, 2)) : null,
                             TintColor = random.NextInt(12) == 0 ? color : null,
                             IsSeamless = random.NextInt(4) == 0,
+                            Blur = NextBlur(3),
                         };
                         using (recorder.Layer(options))
                         {
@@ -388,7 +393,7 @@ public sealed class LayerDrawingTests
                         }
                         break;
                     case 6 when random.NextInt(3) == 0:
-                        recorder.DrawBackdrop(new(rect, 12), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation((float)random.Next(0, 2)) }, matrix);
+                        recorder.DrawBackdrop(new(rect, 12), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation((float)random.Next(0, 2)), Blur = NextBlur(2) }, matrix);
                         break;
                     case 7:
                         recorder.FillEllipse(rect, color, matrix);
@@ -408,6 +413,8 @@ public sealed class LayerDrawingTests
                 }
             }
         }
+
+        double NextBlur(int oneOf) => maxBlur > 0 && random.NextInt(oneOf) == 0 ? random.Next(0.3, maxBlur) : 0;
 
         static GeometryPath CreatePath(RectF64 rect)
             => new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).LineTo(rect.TopRight).Build();

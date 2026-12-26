@@ -147,7 +147,7 @@ public sealed class AreaRenderingTests
         complete.Render(new BitmapSpan(old, size, stride, format, alpha), oldRecorder, new() { Background = Colors.Fuchsia });
         for (var seed = 0; seed < 24; seed++)
         {
-            var scene = new RandomScene(seed, size, 16, RandomSceneParts.All | RandomSceneParts.WithoutBlur);
+            var scene = new RandomScene(seed, size, 16, RandomSceneParts.All);
             var options = RedrawRenderingTests.GetOptions(seed);
             for (var frame = 0; frame < 4; frame++)
             {

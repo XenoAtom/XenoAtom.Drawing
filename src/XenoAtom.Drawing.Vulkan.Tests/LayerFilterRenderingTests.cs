@@ -13,20 +13,20 @@ public sealed class LayerFilterRenderingTests
     private const int Height = 120;
 
     // What the reference knows around the target. The largest blur that it can have reaches so far.
-    private const int Margin = 140;
+    private const int Margin = 144;
 
     // One step of a target with 8 bits.
     private const double Step = 1 / 255.0;
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void RandomBlurs_AreCloseToTheConvolution(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void RandomBlurs_AreCloseToTheConvolution(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var large = new GpuTarget(Width + 2 * Margin, Height + 2 * Margin);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var random = new RandomNumbers(hasDepth ? 1 : 2);
+        using var painter = new TestPainter(kind, Width, Height);
+        using var large = new TestPainter(kind, Width + 2 * Margin, Height + 2 * Margin);
+        var random = new RandomNumbers(kind == PainterKind.GpuWithDepth ? 1 : 2);
         var worst = (Error: 0.0, Text: "");
         for (var i = 0; i < 60; i++)
         {
@@ -47,9 +47,9 @@ public sealed class LayerFilterRenderingTests
                 recorder.Draw(content);
             }
             var picture = recorder.Finish();
-            var actual = Draw(target, renderer, recorder => recorder.Draw(picture, matrix));
+            var actual = painter.Draw(recorder => recorder.Draw(picture, matrix));
             var deviation = new SizeF64(blur / 2 * Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M21 * matrix.M21), blur / 2 * Math.Sqrt(matrix.M12 * matrix.M12 + matrix.M22 * matrix.M22));
-            var pixels = Draw(large, renderer, recorder => recorder.Draw(content, matrix * Matrix3x2F64.CreateTranslation(Margin, Margin)));
+            var pixels = large.Draw(recorder => recorder.Draw(content, matrix * Matrix3x2F64.CreateTranslation(Margin, Margin)));
             var expected = BlurReference.Blur(pixels, Width + 2 * Margin, new(0, 0, Width + 2 * Margin, Height + 2 * Margin), Rect32.FromSize(Margin, Margin, Width, Height), deviation, repeatsEdge: false);
             for (var j = 0; j < actual.Length; j++)
             {
@@ -64,21 +64,26 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    [DataRow(FinePart.Rows)]
-    [DataRow(FinePart.RowsOnBlack)]
-    [DataRow(FinePart.CoveredRect)]
-    [DataRow(FinePart.Stripes)]
-    [DataRow(FinePart.StripesOfAGradient)]
-    [DataRow(FinePart.PixelsOfAnImage)]
-    public void FineParts_AreBlurredAsTheyAreDrawn(FinePart part)
+    [DataRow(PainterKind.Gpu, FinePart.Rows)]
+    [DataRow(PainterKind.Cpu, FinePart.Rows)]
+    [DataRow(PainterKind.Gpu, FinePart.RowsOnBlack)]
+    [DataRow(PainterKind.Cpu, FinePart.RowsOnBlack)]
+    [DataRow(PainterKind.Gpu, FinePart.CoveredRect)]
+    [DataRow(PainterKind.Cpu, FinePart.CoveredRect)]
+    [DataRow(PainterKind.Gpu, FinePart.Stripes)]
+    [DataRow(PainterKind.Cpu, FinePart.Stripes)]
+    [DataRow(PainterKind.Gpu, FinePart.StripesOfAGradient)]
+    [DataRow(PainterKind.Cpu, FinePart.StripesOfAGradient)]
+    [DataRow(PainterKind.Gpu, FinePart.PixelsOfAnImage)]
+    [DataRow(PainterKind.Cpu, FinePart.PixelsOfAnImage)]
+    public void FineParts_AreBlurredAsTheyAreDrawn(PainterKind kind, FinePart part)
     {
-        using var target = new GpuTarget(FineParts.Size.Width, FineParts.Size.Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, FineParts.Size.Width, FineParts.Size.Height);
         var (worst, text) = (0.0, "");
         foreach (var deviation in FineParts.Deviations)
         {
             var picture = FineParts.CreatePicture(part, deviation);
-            var error = FineParts.GetError(Draw(target, renderer, recorder => recorder.Draw(picture)), part, deviation);
+            var error = FineParts.GetError(painter.Draw(recorder => recorder.Draw(picture)), part, deviation);
             worst = Math.Max(worst, error);
             text += string.Create(CultureInfo.InvariantCulture, $"Deviation {deviation}: {error / Step:F3} steps. ");
         }
@@ -86,16 +91,17 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    public void ARoundedRect_HasTheShadowOfTheFormula()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ARoundedRect_HasTheShadowOfTheFormula(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var color = Color.FromLinear(0.9f, 0.4f, 0.1f, 0.7f);
         foreach (var blur in new[] { 4, 9.5, 20, 45 })
         {
             var rect = new RoundedRectF64(new(40.25, 30.5, 121, 88), 11);
-            var expected = Draw(target, renderer, recorder => recorder.DrawShadow(rect, new Shadow { Color = color, Blur = blur }));
-            var actual = Draw(target, renderer, recorder =>
+            var expected = painter.Draw(recorder => recorder.DrawShadow(rect, new Shadow { Color = color, Blur = blur }));
+            var actual = painter.Draw(recorder =>
             {
                 using var layer = recorder.Layer(new LayerOptions { Blur = blur, TintColor = color });
                 recorder.FillRoundedRect(rect, Colors.White);
@@ -105,12 +111,13 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    public void ContentOutsideOfTheTarget_IsSeenWithItsBlur()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ContentOutsideOfTheTarget_IsSeenWithItsBlur(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var rect = new RectF64(-60, 20, -5, 100);
-        var expected = Draw(target, renderer, recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Teal, Blur = 30 }));
+        var expected = painter.Draw(recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Teal, Blur = 30 }));
         Assert.IsGreaterThan(0.2f, expected[60 * Width].W);
         var recorder = new PictureRecorder();
         Record(recorder);
@@ -155,13 +162,13 @@ public sealed class LayerFilterRenderingTests
             Record(recorder);
         }
         picture = recorder.Finish();
-        var cut = Draw(target, renderer, recorder => recorder.Draw(picture));
+        var cut = painter.Draw(recorder => recorder.Draw(picture));
         for (var i = 0; i < cut.Length; i++)
         {
             CheckPixel(new Rect32(10, 0, 30, 50).Contains(new Point32(i % Width, i / Width)) ? expected[i] : default, cut[i], 0.007, $"Clip around it, pixel {i % Width}, {i / Width}");
         }
 
-        void Check(string name, Action<PictureRecorder> draw) => Compare(expected, Draw(target, renderer, draw), 0.007, name);
+        void Check(string name, Action<PictureRecorder> draw) => Compare(expected, painter.Draw(draw), 0.007, name);
 
         void Record(PictureRecorder recorder, double x = 0, double blur = 30)
         {
@@ -324,7 +331,7 @@ public sealed class LayerFilterRenderingTests
         foreach (var mode in Enum.GetValues<BlendMode>())
         {
             var (below, content) = (CreateContent(random), CreateContent(random));
-            var filter = new LayerOptions { Blur = random.NextInt(3) * (kind == PainterKind.Cpu ? 0 : 7) /* TODO: blur */, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), TintColor = (int)mode % 3 == 0 ? Colors.Orange : null };
+            var filter = new LayerOptions { Blur = random.NextInt(3) * 7, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), TintColor = (int)mode % 3 == 0 ? Colors.Orange : null };
 
             // One layer for both, or one for each. A step of a 16-bit float is more after the way back from sRGB.
             var error = space == BlendSpace.Linear ? 0.004 : 0.009;
@@ -351,20 +358,21 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    public void ASeamlessLayer_IsBlurredWithoutItsSeams()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ASeamlessLayer_IsBlurredWithoutItsSeams(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         foreach (var blur in new[] { 0, 3, 40 })
         {
             var options = new LayerOptions { Blur = blur, ColorMatrix = ColorMatrix.CreateBrightness(0.5f) };
-            var expected = Draw(target, renderer, recorder =>
+            var expected = painter.Draw(recorder =>
             {
                 using var layer = recorder.Layer(options);
                 using var seamless = recorder.Layer(new LayerOptions { IsSeamless = true });
                 AddShapes(recorder);
             });
-            var actual = Draw(target, renderer, recorder =>
+            var actual = painter.Draw(recorder =>
             {
                 using var layer = recorder.Layer(new LayerOptions { Blur = blur, ColorMatrix = options.ColorMatrix, IsSeamless = true });
                 AddShapes(recorder);
@@ -471,10 +479,11 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    public void AnyNumbers_DoNoHarm()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnyNumbers_DoNoHarm(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(7);
         var reference = new PictureRecorder();
         reference.FillRect(new(10, 10, 60, 60), Colors.Red);
@@ -482,7 +491,7 @@ public sealed class LayerFilterRenderingTests
         {
             reference.FillRect(new(70, 20, 130, 90), Colors.Blue);
         }
-        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, reference, default));
+        var expected = painter.Draw(reference);
         for (var i = 0; i < 300; i++)
         {
             var recorder = new PictureRecorder();
@@ -494,11 +503,11 @@ public sealed class LayerFilterRenderingTests
             var picture = recorder.Finish();
             recorder.FillRect(new(0, 0, 20, 20), Colors.White);
             recorder.Draw(picture, i % 4 == 0 ? new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()) : Matrix3x2F64.Identity);
-            target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            painter.Draw(recorder);
         }
 
         // The device is not lost, and nothing stays from these frames.
-        CollectionAssert.AreEqual(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, reference, default)));
+        CollectionAssert.AreEqual(expected, painter.Draw(reference));
 
         Vector4 CreateRow() => new(CreateNumber(), CreateNumber(), CreateNumber(), CreateNumber());
 
@@ -506,11 +515,12 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    public void CopiesOfABlur_HaveALimit()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void CopiesOfABlur_HaveALimit(PainterKind kind)
     {
         // 4^12 blurs as large as the target. The frame ends, and what was drawn before the limit is right.
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         using (recorder.Layer(new LayerOptions { Blur = 60 }))
         {
@@ -525,7 +535,7 @@ public sealed class LayerFilterRenderingTests
             }
             picture = recorder.Finish();
         }
-        var pixels = Draw(target, renderer, recorder => recorder.Draw(picture));
+        var pixels = painter.Draw(recorder => recorder.Draw(picture));
         CheckPixel(new(0, 1, 0, 1), pixels[Width * 50 + 50], 0.002, "Middle");
     }
 

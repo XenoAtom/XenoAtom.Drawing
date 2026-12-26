@@ -16,6 +16,12 @@ internal struct CellLayer
 
     /// <summary>Whether its pixels have samples, so that shapes that share an edge leave no seam between them.</summary>
     public bool IsSeamless;
+
+    /// <summary>The standard deviation of its blur, in the space of the picture, or 0 for none.</summary>
+    public double Deviation;
+
+    /// <summary>With a blur, the bounds of what is in it before that.</summary>
+    public RectF64 InnerBounds;
 }
 
 // The layers. The items of one are between two others: its start, and its end, which is the finished layer. So the painter can give each cell of it
@@ -50,18 +56,19 @@ internal sealed partial class CellFrame
     public bool HasBackdrops { get; private set; }
 
     /// <summary>Gets whether the cells only have numbers from 0 to 1.</summary>
-    public bool IsClipped => _isClipped;
+    public bool IsClipped => _options.IsClipped;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (layer.Style.Filter.Deviation > 0)
+        var (style, filter) = (layer.Style, layer.Style.Filter);
+        var options = new CellLayer
         {
-            throw new NotImplementedException();
-        }
-        var options = new CellLayer { Opacity = command.Opacity, BlendMode = layer.Style.BlendMode, Filter = CreateFilter(content, layer.Style.Filter), IsSeamless = layer.Style.IsSeamless };
-        AddLayer(content.GetContent(layer), layer.Bounds, options, transform, clip);
+            Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
+            Deviation = filter.Deviation, InnerBounds = layer.Bounds,
+        };
+        AddLayer(content.GetContent(layer), layer.OuterBounds, options, transform, clip);
     }
 
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
@@ -75,24 +82,41 @@ internal sealed partial class CellFrame
         var reachesOut = mode.ReachesOut();
         bounds = RectF64.Intersect(transform.TransformBounds(bounds), Clips[clip].Rect);
         var pixels = bounds.IsEmpty || (mode == BlendMode.SourceOver && layer.Opacity < Paint.MinAlpha) ? Rect32.Empty : Rect32.Intersect(bounds.RoundOut(), visible);
-        if ((pixels.IsEmpty && !reachesOut) || _layerCount == MaxLayers)
+        if ((pixels.IsEmpty && !reachesOut) || _layerCount >= _options.MaxLayers)
         {
             return;
         }
+        var isBlurred = layer.Deviation > 0;
+        if (HasBackdrop(content) && !isBlurred && !pixels.IsEmpty)
+        {
+            // A layer ends where its content ends, but a backdrop repeats the last pixels, except the transparent ones that are added here.
+            pixels = Rect32.Intersect(pixels.Inflate(1), visible);
+        }
 
+        // The samples of a blurred layer are in the picture that is blurred.
+        var isSeamless = layer.IsSeamless && !isBlurred;
         var area = reachesOut ? visible : pixels;
         var (start, isAdded) = (Items.Count, !IsFull && area.IntersectsWith(_view));
         if (isAdded)
         {
-            Items.Add(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = layer.IsSeamless, Pixels = Rect32.Intersect(area, _view) });
+            Items.Add(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = isSeamless, Pixels = Rect32.Intersect(area, _view) });
 
             // Also if it is empty: its mode can still change what is below it.
             LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
-            SeamlessLevels |= layer.IsSeamless ? 1UL << _layerCount : 0;
+            SeamlessLevels |= isSeamless ? 1UL << _layerCount : 0;
         }
+        var hasSlowChanges = (content.Effects & PictureEffects.HasSlowChanges) != 0;
         if (!pixels.IsEmpty)
         {
-            AddContent(content, layer.IsSeamless, isLeftOut: !isAdded || !pixels.IntersectsWith(_view), transform, AddClip(new CellClip { Rect = pixels, Pixels = pixels, Solid = pixels }));
+            var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
+            if (isBlurred)
+            {
+                hasSlowChanges |= AddBlur(content, layer, isLeftOut, transform, pixels);
+            }
+            else
+            {
+                AddContent(content, isSeamless, isLeftOut, transform, AddClip(new CellClip { Rect = pixels, Pixels = pixels, Solid = pixels }), pixels);
+            }
         }
         if (!isAdded)
         {
@@ -111,46 +135,61 @@ internal sealed partial class CellFrame
             Color = new(0, 0, 0, layer.Opacity),
             BlendMode = mode,
             // A mode in it can remove a part of an opaque shape. It must also not see what is below the layer.
-            IsOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (content.Effects & PictureEffects.Blends) == 0,
-            IsSeamless = layer.IsSeamless,
-            HasPattern = (content.Effects & PictureEffects.HasSlowChanges) != 0 && (_paints.Target & GpuPaintTarget.Dithered) != 0 && HasPattern(mode),
+            IsOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0),
+            IsSeamless = isSeamless,
+            HasPattern = hasSlowChanges && HasPattern(mode),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, clip);
     }
 
     // What is in a layer. Only the last target gets a pattern against bands. A text cannot have a coverage for each color, because the layer has one alpha.
-    private void AddContent(in PictureContent content, bool isSeamless, bool isLeftOut, in Matrix3x2F64 transform, int clip)
+    private void AddContent(in PictureContent content, bool isSeamless, bool isLeftOut, in Matrix3x2F64 transform, int clip, Rect32 pixels)
     {
-        var outer = (_isLeftOut, _isSeamless, _textLook, _paints.Target);
-        (_isLeftOut, _isSeamless) = (_isLeftOut || isLeftOut, isSeamless);
+        var outer = (_isLeftOut, _isSeamless, _cut, _textLook, _paints.Target);
+        (_isLeftOut, _isSeamless, _cut) = (_isLeftOut || isLeftOut, isSeamless, pixels);
         _textLook = _textLook with { Order = SubpixelOrder.None };
         _paints.Target &= ~GpuPaintTarget.Dithered;
         _layerCount++;
         Add(content, transform, clip);
         _layerCount--;
-        (_isLeftOut, _isSeamless, _textLook, _paints.Target) = outer;
+        (_isLeftOut, _isSeamless, _cut, _textLook, _paints.Target) = outer;
     }
 
-    // The numbers of a pattern must not go through the formula of a mode that mixes colors. The renderer for the GPU has the same rule.
-    private static bool HasPattern(BlendMode mode) => mode is <= BlendMode.Multiply or BlendMode.Screen or BlendMode.Exclusion;
+    // Whether colors that change slowly get a pattern against bands. Its numbers must not go through the formula of a mode that mixes colors. The renderer
+    // for the GPU has the same rule.
+    private bool HasPattern(BlendMode mode)
+        => (_paints.Target & GpuPaintTarget.Dithered) != 0 && mode is <= BlendMode.Multiply or BlendMode.Screen or BlendMode.Exclusion;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddBackdrop(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         var filter = content.GetBackdrop(command.Shape);
-        if (filter.Deviation > 0)
-        {
-            throw new NotImplementedException();
-        }
         var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), Clips[clip].Rect);
-        if (bounds.IsEmpty || filter == default || IsFull)
+        if (bounds.IsEmpty || filter == default)
         {
             return;
         }
-        var pixels = Rect32.Intersect(bounds.RoundOut(), Clips[clip].Pixels);
-        if (pixels.IntersectsWith(_view))
+
+        // The first cell of a picture that is blurred can begin before its pixels. A backdrop there would have nothing to read, and nobody sees it.
+        var pixels = Rect32.Intersect(Rect32.Intersect(bounds.RoundOut(), Clips[clip].Pixels), _cut);
+        if (pixels.IsEmpty)
         {
-            HasBackdrops = true;
-            AddWholePixels(new() { Kind = CellItemKind.Backdrop, Color = new(0, 0, 0, 1), BlendMode = BlendMode.Source }, pixels, pixels, CreateFilter(content, filter), clip);
+            return;
+        }
+        var isBlurred = filter.Deviation > 0;
+        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Deviations = BlurFormula.GetDeviations(filter.Deviation, transform) };
+        if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || IsFull || !backdrop.Pixels.IntersectsWith(_view))
+        {
+            return;
+        }
+        HasBackdrops = true;
+        var colors = CreateFilter(content, filter);
+        var item = new CellItem { Kind = CellItemKind.Backdrop, Color = new(0, 0, 0, 1), BlendMode = BlendMode.Source, HasPattern = isBlurred && HasPattern(BlendMode.Source) };
+        AddWholePixels(item, pixels, pixels, isBlurred ? AddBlur(backdrop, colors) : colors, clip);
+        if (isBlurred)
+        {
+            // All of its pixels decide what its clip does, but the picture only has the ones that are needed.
+            ref var added = ref Items.UnsafeGetRefAt(Items.Count - 1);
+            added.Pixels = Rect32.Intersect(added.Pixels, backdrop.Pixels);
         }
     }
 
@@ -212,7 +251,7 @@ internal sealed partial class CellFrame
                     skippedCount--;
                     continue;
                 }
-                AddEndToRows(index, item.BlendMode.ReachesOut(), (item.Pixels.Top >> TileShift) - FirstRow, ((item.Pixels.Bottom + TileSize - 1) >> TileShift) - FirstRow);
+                AddEndToRows(index, item.BlendMode.ReachesOut(), (item.Pixels.Top >> TileShift) - _firstRow, GetEndCell(item.Pixels.Bottom) - _firstRow);
             }
         }
     }

@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// <param name="area">The ones that can be read and written, in the target.</param>
 /// <param name="isEncoded">Whether the colors of the cells have the numbers of sRGB, and not linear light. Then these numbers are mixed here too.</param>
 /// <param name="background">The color that replaces what is there, as the cells have it, or null to draw over it.</param>
-internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background)
+internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background)
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
@@ -36,11 +36,15 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
     private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.PremultipliedLinear && !isEncoded;
 
+    // What gets the numbers of the cells instead of a bitmap, or null. The pixels of the cells are this far from its own.
+    private readonly LightSurface? _surface;
+    private readonly Size32 _way;
+
     /// <summary>
-    /// Gets the color with which each cell begins, multiplied by its alpha, or null if what is in the target stays below. Then the target needs all
+    /// Gets the color with which each cell begins, multiplied by its alpha, or null if what is in the target stays below. With a color, the target needs all
     /// its cells. If it has no alpha, a transparent color is over black.
     /// </summary>
-    public Vector4? Background { get; } = background is { } color && target.Alpha == BitmapAlpha.Opaque ? color with { W = 1 } : background;
+    public Vector4? Background { get; private init; } = background is { } color && target.Alpha == BitmapAlpha.Opaque ? color with { W = 1 } : background;
 
     /// <summary>Gets the format of the pixels.</summary>
     public BitmapFormat Format => _format;
@@ -49,7 +53,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     public bool IsEncoded => _isEncoded;
 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
-    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4;
+    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null;
 
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
@@ -59,6 +63,12 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     [SkipLocalsInit]
     public void Fill(int column, int row, int count, Vector4 color)
     {
+        if (_surface is not null)
+        {
+            FillSurface(GetArea(column, row, count), color);
+            return;
+        }
+
         // One pixel is converted, as it would be in a cell, and then copied.
         var isOpaque = color.W >= 1;
         Span<Vector4> colors = [color];
@@ -99,6 +109,12 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     [SkipLocalsInit]
     public void Write(int column, int row, ReadOnlySpan<float> cell)
     {
+        if (_surface is not null)
+        {
+            WriteToSurface(column, row, cell, isOpaque: true);
+            return;
+        }
+
         // Most cells have parts with one color, and a conversion takes longer than to look for them.
         Span<Vector4> colors = stackalloc Vector4[TileSize * TileSize];
         Span<byte> bytes = stackalloc byte[TileSize * TileSize * MaxBytesPerPixel];
@@ -235,6 +251,12 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     [SkipLocalsInit]
     public void Blend(int column, int row, ReadOnlySpan<float> cell)
     {
+        if (_surface is not null)
+        {
+            WriteToSurface(column, row, cell, isOpaque: false);
+            return;
+        }
+
         const int rowsAtOnce = 4;
         Span<Vector4> colors = stackalloc Vector4[TileSize * rowsAtOnce];
         Span<byte> bytes = stackalloc byte[TileSize * MaxBytesPerPixel];
