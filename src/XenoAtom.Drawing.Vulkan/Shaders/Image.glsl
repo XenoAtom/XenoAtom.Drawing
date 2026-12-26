@@ -41,7 +41,11 @@ struct Image
 };
 
 // The images are among the paints: this is the same buffer.
+#ifdef STUDY_UNIFORM_PAINTS
+layout(set = 1, binding = 2, std140) uniform ImageBuffer { Image Images[32]; };
+#else
 layout(set = 0, binding = 6, std430) readonly buffer ImageBuffer { Image Images[]; };
+#endif
 
 layout(set = 1, binding = 0) uniform sampler ImageSampler;
 #ifdef HAS_TEXTURE_ARRAY
@@ -100,6 +104,9 @@ int GetTiledPixel(int index, int first, int end, int size, uint tile)
 
 vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
 {
+#ifdef STUDY_PLAIN_IMAGES
+    return texelFetch(TEXTURE(image.Texture), level.Place + clamp(pixel, level.First, level.End - 1), level.Number);
+#endif
     // Almost every image. Without its own way, they took 3 to 19 % longer on the GPU.
     if ((image.Flags & TileMask) == 0)
     {
@@ -120,6 +127,12 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     // in a shared texture, where the size is a power of two. So the unit rounds in the same way wherever the image is in its texture. The way without
     // the unit has the same steps.
     place = floor(place * 256 + 0.5) / 256;
+
+#ifdef STUDY_PLAIN_IMAGES
+    // At an edge, both pixels are the same one, so the place can stay in its middle.
+    place = clamp(place, level.First + 0.5, level.End - 0.5);
+    return textureLod(TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
+#endif
 
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote.
@@ -178,10 +191,12 @@ vec4 ReadImage(Image image, vec2 pixel)
         // A place between two pixels belongs to the second one, also if the matrix is not exact.
         return ReadPixel(image, GetImageLevel(image, false), ivec2(floor(place + 1.0 / 1024)));
     }
+#ifndef STUDY_PLAIN_IMAGES
     if (filterKind == FilterCubic)
     {
         return ReadCubic(image, place);
     }
+#endif
     vec4 color = ReadLinear(image, false, place);
     return image.NextShare > 0 ? mix(color, ReadLinear(image, true, place), image.NextShare) : color;
 }

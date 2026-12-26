@@ -23,7 +23,7 @@ internal static class GpuStudy
     public static string[] OtherRenderers { get; } = [.. SceneRenderer.All.Skip(1).Select(renderer => renderer.Name)];
 
     /// <summary>Gets the names of all parts, in the order in which they run.</summary>
-    public static string[] GetParts() => [ClockPart, .. OtherRenderers, LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name), SeamlessPart, PipelinesPart];
+    public static string[] GetParts() => ShaderStudy.IsCommand ? ShaderStudy.GetParts() : [ClockPart, .. OtherRenderers, LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name), SeamlessPart, PipelinesPart];
 
     /// <summary>Measures a part. It frees nothing, because the process ends after this, also if the device is lost.</summary>
     public static void Measure(PartRequest request, PartResult result)
@@ -32,6 +32,11 @@ internal static class GpuStudy
         var manager = GraphicsManager.Create(new GraphicsManagerOptions(request.IsDebug));
         var adapter = GpuChoice.GetAdapter(manager);
         result.Gpu = GpuReport.Describe(adapter);
+        if (part == NewPipelineStudy.Part)
+        {
+            NewPipelineStudy.Measure(request, result);
+            return;
+        }
         if (part == PipelinesPart)
         {
             var text = new StringWriter { NewLine = "\n" };
@@ -48,6 +53,10 @@ internal static class GpuStudy
         if (part == ClockPart)
         {
             result.Clock = ClockCheck.Run(device, request.IsQuick);
+        }
+        else if (ShaderStudy.Has(part))
+        {
+            ShaderStudy.Measure(device, request, result);
         }
         else if (part == LayersPart)
         {

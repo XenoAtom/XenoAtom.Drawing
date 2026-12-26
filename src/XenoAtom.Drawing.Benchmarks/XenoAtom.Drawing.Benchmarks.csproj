@@ -4,10 +4,15 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ShaderCompilerGlobalOption_class_name>StudyShaders</ShaderCompilerGlobalOption_class_name>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="XenoAtom.ShaderCompiler.Build">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
 
     <!-- Only to compare with. -->
     <PackageReference Include="SkiaSharp" />

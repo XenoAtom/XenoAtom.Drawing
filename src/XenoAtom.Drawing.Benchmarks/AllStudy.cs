@@ -149,7 +149,7 @@ internal static class AllStudy
                 Console.SetOut(TextWriter.Null); // Some benchmarks write what they have prepared
                 result.Text = BenchmarkStudy.Run(BenchmarkStudy.GetAll().Single(type => BenchmarkStudy.GetName(type) == request.Name), request.IsQuick, result.Notes);
             }
-            result.Others = start is null ? null : OtherPrograms.TryGetUseSince(start, hadChildren: !request.IsGpu, out problem);
+            result.Others = start is null ? null : OtherPrograms.TryGetUseSince(start, hadChildren: !request.IsGpu || request.Name == NewPipelineStudy.Part, out problem);
             result.OthersProblem = problem;
         }
         catch (Exception exception)

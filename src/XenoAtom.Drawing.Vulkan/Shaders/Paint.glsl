@@ -2,6 +2,17 @@
 #include "Srgb.glsl"
 #include "Shadow.glsl"
 
+// Only for the command "shaders" of the benchmarks: its shaders define some of these names, and the ones of the renderer none.
+// STUDY_SALT            a constant that makes a shader one that no driver has seen
+// STUDY_LEAN_GRADIENTS  no circles with two centers, and only Pad
+// STUDY_NO_PATTERN      gradients without the pattern against bands
+// STUDY_PLAIN_IMAGES    images without tiles, a cubic filter, nine parts and an extended range, for a target with linear light
+// STUDY_NO_LAYERS, STUDY_ONLY_LAYERS, STUDY_NO_GRADIENTS
+// STUDY_UNIFORM_PAINTS  the paints in a uniform buffer, for shaders without an array of textures
+#ifdef STUDY_SALT
+layout(constant_id = 9) const float StudySalt = 1.2345e-30; // NewPipelineStudy changes this number in the SPIR-V. ShaderStudy sets 0
+#endif
+
 // The kind of a paint: the lowest 8 bits of its flags.
 const uint PaintLinearStops = 1;
 const uint PaintCircleStops = 2; // Both circles have the same center
@@ -40,7 +51,11 @@ struct GradientStop
     float Offset;
 };
 
+#ifdef STUDY_UNIFORM_PAINTS
+layout(set = 1, binding = 2, std140) uniform PaintBuffer { Paint Paints[32]; };
+#else
 layout(set = 0, binding = 6, std430) readonly buffer PaintBuffer { Paint Paints[]; };
+#endif
 layout(set = 0, binding = 7, std430) readonly buffer StopBuffer { GradientStop Stops[]; };
 
 // The same buffer. GradientPieces.WriteRecords writes the pieces of a gradient, and says what is before them. A piece has 4 vectors: see GradientPiece.
@@ -223,6 +238,7 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     {
         place = length(clamp(position, -1e15, 1e15)) * paint.Start.x + paint.Start.y;
     }
+#ifndef STUDY_LEAN_GRADIENTS
     else if (kind == PaintRadialStops)
     {
         if (!GetPlaceBetweenCircles(position, paint.Start, place))
@@ -230,6 +246,7 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
             return vec4(0);
         }
     }
+#endif
     else if (kind == PaintSweepStops)
     {
         place = GetTurns(position) * paint.Start.x + paint.Start.y;
@@ -237,7 +254,9 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     uint spread = (paint.Flags >> 8) & 0xFu, target = paint.Flags >> 16;
 
     // Two stops at the start are a hard change there, which a place before it must not see.
+#ifndef STUDY_LEAN_GRADIENTS
     place = spread == SpreadPad ? place : GetPlaceInGradient(place, spread);
+#endif
 
     uint piece = FindPiece(paint.FirstStop * VectorsOfStop, uint(paint.End.x), place);
     vec4 color0 = Pieces[piece], color1 = Pieces[piece + 1], color2 = Pieces[piece + 2], color3 = Pieces[piece + 3];
@@ -249,6 +268,9 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
         color.rgb = clamp(color.rgb, 0, color.a);
     }
     color *= opacity;
+#ifdef STUDY_NO_PATTERN
+    return color;
+#endif
 
     // At 0 and 1, the color does not change any more, or another piece begins.
     return share > 0 && share < 1 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(color, target) : color;
@@ -276,10 +298,18 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
     {
         return GetColorOfFilter(Filters[index], pixel);
     }
+#ifdef STUDY_ONLY_LAYERS
+    return texelFetch(TEXTURE(Images[index].Texture), ivec2(gl_FragCoord.xy + Images[index].Offset), 0);
+#endif
+#ifndef STUDY_NO_LAYERS
     if (kind == PaintLayer)
     {
         return texelFetch(TEXTURE(Images[index].Texture), ivec2(gl_FragCoord.xy + Images[index].Offset), 0);
     }
+#endif
+#ifdef STUDY_PLAIN_IMAGES
+    return ReadImage(Images[index], pixel);
+#else
     if (kind == PaintImageInParts)
     {
         // The part in which the middle of the pixel is.
@@ -295,12 +325,19 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
 #endif
     }
     return ToTarget(ReadImage(Images[index], pixel), Images[index].Flags);
+#endif
 }
 #endif
 
 // The color of a draw, or the one of its paint at this pixel. Only in a fragment shader.
 vec4 GetColor(vec4 color)
 {
+#ifdef STUDY_SALT
+    if (StudySalt != 0)
+    {
+        color.b += gl_FragCoord.x * StudySalt; // With the pixel, because a compiler moves a sum of flat inputs to the vertex shader
+    }
+#endif
     if (!(HasPaints && color.a < 0))
     {
         return color;
@@ -308,15 +345,25 @@ vec4 GetColor(vec4 color)
     uint index = uint(color.x), kind = Paints[index].Flags & 0xFFu;
     vec2 pixel = gl_FragCoord.xy - color.yz; // In the page of a layer, the target is somewhere else
 #ifdef HAS_IMAGES
+#ifndef STUDY_NO_GRADIENTS
     if (kind >= PaintImage)
+#endif
     {
         uint target = Paints[index].Flags >> 16;
         vec4 image = GetColorOfImage(index, kind, pixel) * -color.a;
 
+#ifdef STUDY_NO_LAYERS
+        return image;
+#endif
+#ifdef STUDY_ONLY_LAYERS
+        return image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
+#endif
         // With kind >= PaintLayer, plain layers took 10 % more time on a Mac: the compiler must see that the code above has asked the same.
         bool isLayer = kind == PaintLayer || (HasEffects && kind == PaintFilteredLayer);
         return isLayer && image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
     }
 #endif
+#ifndef STUDY_NO_GRADIENTS
     return HasEffects && kind >= PaintShadow ? GetColorOfShadow(Paints[index], kind, pixel, -color.a) : GetColorOfGradient(Paints[index], kind, pixel, -color.a);
+#endif
 }

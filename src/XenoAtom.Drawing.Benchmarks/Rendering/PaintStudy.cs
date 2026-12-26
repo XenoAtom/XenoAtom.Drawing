@@ -192,7 +192,7 @@ internal static class PaintStudy
         };
     }
 
-    private static SKShader CreateShader(Gradient gradient)
+    public static SKShader CreateShader(Gradient gradient)
     {
         var colors = gradient.Stops.ToArray().Select(stop => new SKColorF(stop.Color.R, stop.Color.G, stop.Color.B, stop.Color.A)).ToArray();
         var offsets = gradient.Stops.ToArray().Select(stop => (float)stop.Offset).ToArray();

@@ -8,6 +8,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- all [file.md]    everything that decides something: all benchmarks, and all scenes on each GPU, written to a file. See
 //                                           doc/benchmarks/readme.md. Names of parts can follow
 // dotnet run -c Release -- gpu [file.md]    only its parts for the best GPU, or for the one of --adapter
+// dotnet run -c Release -- shaders [file.md] the shaders for paints today against lean ones, and what a new pipeline costs, for the best GPU, or for the one
+//                                           of --adapter. Names of parts can follow, and --quick
 // dotnet run -c Release -- layouts          the study of the layouts
 // dotnet run -c Release -- coverage         the study of the ways to get coverage on the GPU
 // dotnet run -c Release -- images           the study of the ways to bring images to the GPU
@@ -38,6 +40,18 @@ if (args is ["all", .. var allArguments])
 if (args is ["gpu", .. var gpuArguments])
 {
     return AllStudy.Run(gpuArguments, onlyBestGpu: true);
+}
+
+if (args is ["shaders", .. var shaderArguments])
+{
+    ShaderStudy.IsCommand = true;
+    return AllStudy.Run(shaderArguments, onlyBestGpu: true);
+}
+
+if (args is [NewPipelineStudy.Command, .. var newPipelineArguments])
+{
+    NewPipelineStudy.RunProcess(newPipelineArguments);
+    return 0;
 }
 
 if (args is ["part", var requestFile])
