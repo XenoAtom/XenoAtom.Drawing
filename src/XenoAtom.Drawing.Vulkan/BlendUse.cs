@@ -18,11 +18,17 @@ internal enum BlendWay
 
     /// <summary>The GPU, as for all other shapes, but with a shader for whole pixels only: a single large rectangle.</summary>
     Area,
+
+    /// <summary>
+    /// The GPU, as for all other shapes, but with the shader that can draw everything: a shadow. What only a few shapes need would make the shader of
+    /// all others slower.
+    /// </summary>
+    Effect,
 }
 
 /// <summary>
-/// Draws that follow each other and have another pipeline: they are mixed with another mode than <see cref="BlendMode.SourceOver"/>, or are a large
-/// area. No pixel is in two of them.
+/// Draws that follow each other and have another pipeline: they are mixed with another mode than <see cref="BlendMode.SourceOver"/>, are a large area,
+/// or have an effect.
 /// </summary>
 internal struct BlendUse
 {

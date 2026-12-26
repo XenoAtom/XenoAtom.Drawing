@@ -77,6 +77,43 @@ public sealed class PathFlattenerTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ACurveAndItsReverse_HaveTheSamePoints(bool hasView)
+    {
+        // Two shapes with a common edge would have a gap otherwise.
+        var random = new RandomNumbers(4);
+        foreach (var size in new double[] { 8, 40, 400, 4000 })
+        {
+            for (var round = 0; round < 500; round++)
+            {
+                // Among small whole numbers, equal points are common: a curve that ends at its start, for example.
+                PointF64 Next() => round % 3 == 0 ? new(random.NextInt(5) * size / 4, random.NextInt(5) * size / 4) : new(random.Next(0, size), random.Next(0, size));
+                PointF64 p0 = Next(), p1 = Next(), p2 = Next(), p3 = Next();
+                var (center, half) = (Next(), random.Next(0.05, 0.5) * size);
+                var view = hasView ? new RectF64(center.X - half, center.Y - half, center.X + half, center.Y + half) : PathFlattener.Everything;
+                Check(new PathBuilder().MoveTo(p0).CubicTo(p1, p2, p3), new PathBuilder().MoveTo(p3).CubicTo(p2, p1, p0), $"Cubic {round} of size {size}");
+                Check(new PathBuilder().MoveTo(p0).QuadraticTo(p1, p2), new PathBuilder().MoveTo(p2).QuadraticTo(p1, p0), $"Quadratic {round} of size {size}");
+                var (radius, turn, isLarge) = (new SizeF64(random.Next(0.5, 1) * size, random.Next(0.5, 1) * size), random.Next(0, 180), round % 2 == 0);
+                Check(new PathBuilder().MoveTo(p0).ArcTo(radius, turn, isLarge, true, p3), new PathBuilder().MoveTo(p3).ArcTo(radius, turn, isLarge, false, p0), $"Arc {round} of size {size}");
+
+                void Check(PathBuilder path, PathBuilder reverse, string message)
+                {
+                    foreach (var tolerance in new[] { 0.2, 0.1, 0.05 })
+                    {
+                        LineRecorder lines = new(), others = new();
+                        PathFlattener.Flatten(path, Matrix3x2F64.Identity, tolerance, view, ref lines);
+                        PathFlattener.Flatten(reverse, Matrix3x2F64.Identity, tolerance, view, ref others);
+                        PointF64[] expected = lines.Contours.Count == 0 ? [] : lines.Single, actual = others.Contours.Count == 0 ? [] : others.Single;
+                        Array.Reverse(actual);
+                        Assert.IsTrue(expected.AsSpan().SequenceEqual(actual), $"{message}, tolerance {tolerance}: {string.Join(' ', expected)} and {string.Join(' ', actual)}");
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void Lines_AreNearlyAsFewAsPossible()
     {
         // The fewest lines, found by trying: each one goes as far as the verifier allows.

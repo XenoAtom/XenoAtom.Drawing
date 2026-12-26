@@ -4,7 +4,7 @@
 
 `eng/svg/pack.py` has chosen them from the 1,820 files of the suite. 22 files that show the logo of SVG are missing because the W3C has a license of its own for it, and so are 3 that would need them for a filter.
 
-[`differences.txt`](differences.txt) has a line for each file whose picture is not the one of resvg: what differs, and which side the specification supports. resvg has made its pictures itself, to notice its own changes, so they are a hint and not the truth.
+[`differences.txt`](differences.txt) has a line for each file whose picture is not the one of resvg: how much differs, what, and which side the specification supports. The test fails if a file differs more or less than its line says. resvg has made its pictures itself, to notice its own changes, so they are a hint and not the truth.
 
 The other files that are missing test a reader of SVG more than a library that draws:
 

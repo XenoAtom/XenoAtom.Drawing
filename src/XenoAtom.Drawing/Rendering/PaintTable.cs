@@ -6,7 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>The paints of a frame that are not one color, as the shaders read them. It knows no object of the GPU.</summary>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
@@ -36,11 +36,11 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <summary>Gets or sets what the target gets: the one of the frame, or a layer.</summary>
     public GpuPaintTarget Target { get; set; }
 
-    /// <summary>Gets how many gradients there are until now. Where one is in a layer, this gets a pattern against bands.</summary>
+    /// <summary>Gets how many gradients and shadows there are until now. Where one is in a layer, this gets a pattern against bands.</summary>
     public int GradientCount { get; private set; }
 
-    /// <summary>Gets whether there is a shadow.</summary>
-    public bool HasShadows { get; private set; }
+    /// <summary>Gets whether there is a gradient. A shadow is none.</summary>
+    public bool HasGradients { get; private set; }
 
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
@@ -65,7 +65,7 @@ internal sealed class PaintTable(uint maxBufferSize)
         _firstStops.Clear();
         _hasNoPlace = false;
         GradientCount = 0;
-        HasShadows = false;
+        HasGradients = false;
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
@@ -77,6 +77,7 @@ internal sealed class PaintTable(uint maxBufferSize)
     public int Add(PaintSource source, in Matrix3x2F64 matrix)
     {
         GradientCount++;
+        HasGradients = true;
         Paints.Add(source switch
         {
             LinearGradient gradient => Create(gradient, matrix),
@@ -103,7 +104,6 @@ internal sealed class PaintTable(uint maxBufferSize)
             return -1;
         }
         GradientCount++;
-        HasShadows = true;
         Paints.Add(new()
         {
             Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),

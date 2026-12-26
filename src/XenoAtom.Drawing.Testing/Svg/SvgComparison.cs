@@ -87,12 +87,24 @@ internal sealed class SvgComparison
     /// <summary>Gets whether the differences are within the limits.</summary>
     public bool IsSame => _share <= MaxShare && _square <= MaxSquare && _mean <= MaxMean;
 
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture,
-        $"{_count} pixels differ by at most {_share:0.00} of the contrast (limit {MaxShare}), mean square {_square:0.000} ({MaxSquare}), mean {_mean:0.000} ({MaxMean})");
+    /// <summary>Gets whether the differences are those of a line in the list. Another GPU rounds in another way, but does not draw something else.</summary>
+    /// <param name="numbers">The values for one pixel, the mean square and the mean, as <see cref="ToString"/> writes them.</param>
+    public bool IsAs(string numbers)
+    {
+        var values = numbers.Split(' ').Select(number => double.Parse(number, CultureInfo.InvariantCulture)).ToArray();
+        return Math.Abs(_share - values[0]) <= 0.1 && Math.Abs(_square - values[1]) <= 0.02 && Math.Abs(_mean - values[2]) <= 0.01;
+    }
+
+    /// <summary>Writes the three values that have limits.</summary>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{_share:0.00} {_square:0.000} {_mean:0.000}");
 
     /// <summary>Gets how much the pixels around one differ from each other in both pictures: the height of an edge.</summary>
     private int GetContrast(int x, int y)
     {
+        if (IsFlat(x, y))
+        {
+            return 0; // Most of a picture, and much faster on a computer without SIMD
+        }
         var (least, most) = (Vector128<byte>.AllBitsSet, Vector128<byte>.Zero);
         for (var row = Math.Max(0, y - 1); row <= Math.Min(_height - 1, y + 1); row++)
         {
@@ -104,6 +116,20 @@ internal sealed class SvgComparison
             }
         }
         return GetLargest(most.AsUInt32()[0], least.AsUInt32()[0]);
+    }
+
+    private bool IsFlat(int x, int y)
+    {
+        var color = _expected[y * _width + x];
+        var (left, count) = (Math.Max(0, x - 1), Math.Min(_width - 1, x + 1) - Math.Max(0, x - 1) + 1);
+        for (var row = Math.Max(0, y - 1); row <= Math.Min(_height - 1, y + 1); row++)
+        {
+            if (_expected.AsSpan(row * _width + left, count).ContainsAnyExcept(color) || _actual.AsSpan(row * _width + left, count).ContainsAnyExcept(color))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>Gets the largest difference of a component.</summary>
@@ -130,7 +156,9 @@ internal sealed class SvgComparison
             foreach (var color in (ReadOnlySpan<uint>)[.. expected, .. actual])
             {
                 var values = Widen(color);
-                pixels.Add(((byte)(values[0] + 255 - values[3]), (byte)(values[1] + 255 - values[3]), (byte)(values[2] + 255 - values[3])));
+                // The pattern against bands can make a color 1 larger than its alpha
+                values = Vector128.Min(values + Vector128.Create(255 - values[3]), Vector128.Create(255));
+                pixels.Add(((byte)values[0], (byte)values[1], (byte)values[2]));
             }
             for (var x = 0; x < _width; x++)
             {
