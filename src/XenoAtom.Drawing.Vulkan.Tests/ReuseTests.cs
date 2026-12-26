@@ -357,6 +357,40 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
+    public void MemoryOfAPathWithManyLines_IsGivenBack()
+    {
+        // Its tiles have the coverage of their pixels, so only the lists that make them are large.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var small = CreateHugePicture(10, 10);
+        DrawFrames(2 * ListUse.FrameCount);
+        var heap = GC.GetTotalMemory(forceFullCollection: true);
+
+        var random = new RandomNumbers(8);
+        var path = new PathBuilder().MoveTo(new(0, Height));
+        for (var i = 0; i < 100_000; i++)
+        {
+            path.LineTo(new(i * Width / 100_000.0, random.Next(0, Height)));
+        }
+        var recorder = new PictureRecorder();
+        recorder.Fill(path.Build(), Colors.Teal);
+        target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        (path, recorder) = (null, null);
+        Assert.IsGreaterThan(heap + 4 * ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+
+        DrawFrames(4 * ListUse.FrameCount);
+        Assert.IsLessThan(heap + ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+
+        void DrawFrames(int count)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, small, default));
+            }
+        }
+    }
+
+    [TestMethod]
     public void HugeFramesInEachSecond_AllocateNothing()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
