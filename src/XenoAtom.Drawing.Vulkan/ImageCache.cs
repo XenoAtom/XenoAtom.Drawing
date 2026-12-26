@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 using XenoAtom.Graphics;
 
@@ -43,8 +44,17 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets whether its largest level is a smaller copy of the image.</summary>
     public bool IsReduced => ReducedFrom != default;
 
+    /// <summary>
+    /// Gets whether it has a picture that is drawn again by the commands of each frame, because it shows a texture of the application. Then one texture is
+    /// enough: each recording writes it before it reads it.
+    /// </summary>
+    public bool IsDrawnByFrames { get; init; }
+
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
+
+    /// <summary>The last frame that has looked for changes of its pixels.</summary>
+    public long LastUpdate;
 
     /// <summary>How many pixels were given to images. A place is never given twice.</summary>
     public long UsedArea;
@@ -147,8 +157,8 @@ internal struct CachedImage
 
     public int Levels;
 
-    /// <summary>The range of the pixels that are drawn, which can differ between a texture and its fallback.</summary>
-    public bool HasExtendedRange;
+    /// <summary>The numbers of the pixels that are drawn, which can differ between a texture and its fallback.</summary>
+    public ImageColors Colors;
 
     /// <summary>How many pixels of the page it takes.</summary>
     public long Area;
@@ -156,8 +166,14 @@ internal struct CachedImage
     /// <summary>The last frame that drew it.</summary>
     public long LastFrame;
 
+    /// <summary>What its pixels show if it is a <see cref="PictureImage"/>, or null for all others.</summary>
+    public PictureImageState? State;
+
+    /// <summary>Whether a picture was drawn into its place. Recordings can read it there.</summary>
+    public bool IsDrawn;
+
     /// <summary>Gets what a paint needs to know of it.</summary>
-    public readonly ImagePlace GetPlace() => new(Place, Size, Levels, HasExtendedRange);
+    public readonly ImagePlace GetPlace() => new(Place, Size, Levels, Colors);
 }
 
 /// <summary>
@@ -176,8 +192,12 @@ internal struct CachedImage
 /// <see cref="NewImages"/> need their pixels or their view, the ones of <see cref="LiveImages"/> may have changed, and the pages of
 /// <see cref="OldPages"/> are not used any more.
 /// </para>
+/// <para>
+/// The pictures that a frame shows as images are frames of their own before it. All of these are parts of one frame, and what one of them has used stays for
+/// the others.
+/// </para>
 /// </remarks>
-internal sealed class ImageCache
+internal sealed class ImageCache : IPictureImagePixels
 {
     /// <summary>What the textures can have if nobody says something else: 256 MB.</summary>
     public const long DefaultMaxBytes = 256L << 20;
@@ -203,6 +223,10 @@ internal sealed class ImageCache
     private UnsafeList<int> _liveImages = new();
     private UnsafeList<int> _failedImages = new();
     private long _frame;
+    private long _firstFrame; // The first part of the current one
+    private int _framesSinceSweep;
+    private FrameSlots? _slots;
+    private RenderOptions _options;
     private long _pageCount;
     private int _reducedPages;
 
@@ -215,6 +239,9 @@ internal sealed class ImageCache
         _maxBytes = maxBytes;
         _comparison = (left, right) => this[left].Page!.Order.CompareTo(this[right].Page!.Order);
     }
+
+    /// <summary>Gets the largest width and height of a picture image: one that the GPU can also draw into.</summary>
+    public int MaxPictureSize { get; init; } = ushort.MaxValue;
 
     /// <summary>Gets the number of images.</summary>
     public int Count => _images.Count - _freeIndices.Count;
@@ -254,6 +281,14 @@ internal sealed class ImageCache
     /// <summary>Whether this frame prepared the image. Skipping a failed image can make room for commands beyond the original paint limit.</summary>
     public bool IsPrepared(ImageSource source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame == _frame && this[index].Page is not null;
 
+    /// <summary>Gets whether no part of this frame has looked for changes in a page yet, and notes that one does now.</summary>
+    public bool IsFirstUpdate(ImagePage page)
+    {
+        var isFirst = page.LastUpdate < _firstFrame;
+        page.LastUpdate = _frame;
+        return isFirst;
+    }
+
     /// <summary>Gets the pages that have left.</summary>
     public List<ImagePage> OldPages => _oldPages;
 
@@ -261,17 +296,24 @@ internal sealed class ImageCache
     public ref CachedImage this[int index] => ref _images.UnsafeGetRefAt(index);
 
     /// <summary>Starts a frame. The indices of the last one are not valid any more.</summary>
-    public void BeginFrame()
+    /// <param name="isPart">Whether it is another part of the last one. Then the images that were used in the others stay, and their pixels do not change.</param>
+    public void BeginFrame(bool isPart = false)
     {
         _frame++;
+        _firstFrame = isPart ? _firstFrame : _frame;
         _liveImages.Clear();
         foreach (var index in _failedImages.AsSpan())
         {
             Remove(index); // The next draw tries again
         }
         _failedImages.Clear();
-        if (_frame % SweepInterval == 0)
+        if (isPart)
         {
+            return;
+        }
+        if (++_framesSinceSweep == SweepInterval)
+        {
+            _framesSinceSweep = 0;
             RemoveLostImages();
         }
         for (var i = _pages.Count - 1; i >= 0; i--)
@@ -308,6 +350,72 @@ internal sealed class ImageCache
         return index;
     }
 
+    /// <summary>Says for which frame <see cref="IPictureImagePixels"/> is asked, until the next call.</summary>
+    /// <param name="options">Its options.</param>
+    /// <param name="slots">Its table.</param>
+    public void SetPictureOptions(in RenderOptions options, FrameSlots? slots) => (_options, _slots) = (options, slots);
+
+    /// <summary>Gets a picture image that this frame has looked for, or -1. It has no pixels unless <see cref="PictureImageState.HasPixels"/> says so.</summary>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int FindPicture(PictureImage source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame >= _firstFrame ? index : -1;
+
+    /// <summary>Gets a picture image with pixels.</summary>
+    /// <returns>Its index, until the next frame begins.</returns>
+    public int GetPicture(PictureImage source)
+    {
+        var index = _indices[source.Id];
+        ref var image = ref this[index];
+        if (image.LastFrame != _frame)
+        {
+            image.LastFrame = image.Page!.LastFrame = _frame;
+            if (image.Page is { IsShared: false, IsDrawnByFrames: false })
+            {
+                _liveImages.Add(index); // Its textures take turns, so they need to know their readers
+            }
+        }
+        return index;
+    }
+
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    {
+        var (state, isLive) = (default(PictureImageState), image.Picture.HasLiveImages);
+        if (_indices.TryGetValue(image.Id, out var index))
+        {
+            ref var old = ref this[index];
+            state = old.State!;
+            state.Update(image, _options, _slots!, canBeKept: !info.HasTexture);
+            var isInPlace = old.Page is { } page && page.IsDrawnByFrames == info.HasTexture && (state.HasPixels || !page.IsShared || !old.IsDrawn);
+            if (isInPlace)
+            {
+                old.LastFrame = old.Page!.LastFrame = _frame;
+                return state.HasPixels;
+            }
+
+            // A place in a shared page is written once. An image that is drawn again gets a page of its own, whose textures take turns.
+            isLive |= old.IsDrawn;
+            if (old.Page is { IsShared: false } own)
+            {
+                Leave(own);
+            }
+            else
+            {
+                Remove(index);
+            }
+        }
+        else
+        {
+            state = new();
+            state.Update(image, _options, _slots!, canBeKept: !info.HasTexture);
+        }
+        var next = Create(image, image.PixelSize, isFloat: true, isLive, info.HasTexture);
+        next.State = state;
+        next.LastFrame = next.Page!.LastFrame = _frame;
+        _indices.Add(image.Id, AddImage(next));
+        return false;
+    }
+
+    void IPictureImagePixels.LeaveOut(PictureImage image, RenderLimitKinds reason) => this[_indices[image.Id]].State!.LeaveOut(reason);
+
     /// <summary>Gets an image that is a texture of the application. It needs no place and no pixels.</summary>
     /// <param name="source">The image.</param>
     /// <returns>Its index, until the next frame begins.</returns>
@@ -318,7 +426,7 @@ internal sealed class ImageCache
         {
             var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
             _pages.Add(page);
-            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, HasExtendedRange = source.HasExtendedRange, Area = (long)source.Size.Width * source.Size.Height });
+            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, Colors = source.Colors, Area = (long)source.Size.Width * source.Size.Height });
             if (page.OpaqueView is not null)
             {
                 _newImages.Add(index);
@@ -345,7 +453,7 @@ internal sealed class ImageCache
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
-                if (page.LastFrame < _frame && page.Bytes > 0 && (oldest is null || page.LastFrame < oldest.LastFrame))
+                if (page.LastFrame < _firstFrame && page.Bytes > 0 && (oldest is null || page.LastFrame < oldest.LastFrame))
                 {
                     oldest = page;
                 }
@@ -367,9 +475,17 @@ internal sealed class ImageCache
     {
         for (var i = 0; i < _images.Count; i++)
         {
-            if (this[i].Page == page)
+            if (this[i].Page != page)
             {
-                this[i].Page = null;
+                continue;
+            }
+            this[i].Page = null;
+            if (this[i].State is { } state)
+            {
+                state.LeaveOut(RenderLimitKinds.Memory);
+            }
+            else
+            {
                 _failedImages.Add(i);
             }
         }
@@ -412,10 +528,11 @@ internal sealed class ImageCache
         _reducedPages = 0;
     }
 
-    private int AddImage(ImageSource source, bool isFloat, bool isLive)
+    // Finds a page. The size can be less than the one of a picture image, which then says itself that it is reduced.
+    private CachedImage Create(ImageSource source, Size32 size, bool isFloat, bool isLive, bool isDrawnByFrames = false)
     {
-        var size = source.Size;
-        var image = new CachedImage { Source = new(source), Id = source.Id, HasExtendedRange = source.HasExtendedRange };
+        var maxSize = source is PictureImage ? Math.Min(MaxPictureSize, _maxTextureSize) : _maxTextureSize;
+        var image = new CachedImage { Source = new(source), Id = source.Id, Colors = source.Colors };
         if (ImageLevels.IsShared(size, isLive) && _maxTextureSize >= MinPageSize)
         {
             // Each level begins at a whole pixel, and no two images have a pixel together.
@@ -427,18 +544,29 @@ internal sealed class ImageCache
         }
         else
         {
-            while (Math.Max(size.Width, size.Height) > _maxTextureSize)
+            while (Math.Max(size.Width, size.Height) > maxSize)
             {
                 size = new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
             }
             image.Levels = ImageLevels.GetCount(size, isShared: false);
             image.Area = (long)size.Width * size.Height;
-            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false) { ReducedFrom = size == source.Size ? default : source.Size };
+            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false)
+            {
+                ReducedFrom = size == source.Size || source is PictureImage ? default : source.Size,
+                IsDrawnByFrames = isDrawnByFrames,
+            };
             _reducedPages += image.Page.IsReduced ? 1 : 0;
             _pages.Add(image.Page);
         }
         image.Size = size;
-        var index = AddImage(image);
+        return image;
+    }
+
+    // A call of its own: with this struct on its stack, GetImage would clear it for each image that is there already.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int AddImage(ImageSource source, bool isFloat, bool isLive)
+    {
+        var index = AddImage(Create(source, source.Size, isFloat, isLive));
         if (!isLive)
         {
             _newImages.Add(index);
@@ -508,7 +636,7 @@ internal sealed class ImageCache
     {
         for (var i = 0; i < _images.Count; i++)
         {
-            if (this[i].Page is not null && !this[i].Source.TryGetTarget(out _))
+            if (this[i].Source is { } source && !source.TryGetTarget(out _))
             {
                 Remove(i);
             }

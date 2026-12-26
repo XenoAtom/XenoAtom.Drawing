@@ -22,7 +22,7 @@ internal static class PixelKernels
     {
         switch (format)
         {
-            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb:
+            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3:
                 Or(MemoryMarshal.Cast<byte, uint>(pixels), BitConverter.IsLittleEndian ? 0xFF000000 : 0xFF);
                 break;
             case BitmapFormat.Rgb10Srgb:

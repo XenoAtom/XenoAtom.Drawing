@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>What the numbers of an image mean as colors. A file has a name for it or describes it. Without either, it is sRGB.</summary>
 /// <remarks>
-/// Decoding converts the colors to the primaries of sRGB, so a <see cref="Bitmap"/> has no profile. This is possible for gray with a curve, for
+/// Decoding converts the colors to those of a <see cref="BitmapFormat"/>, so a <see cref="Bitmap"/> has no profile. This is possible for gray with a curve, for
 /// red, green and blue with a curve each and a matrix, such as Display P3 and Adobe RGB, and for red, green and blue or four inks with tables, as
 /// profiles of printers and scanners have them. Others, such as those for more than four inks, are recognized but not converted:
 /// <see cref="IsSupported"/> is <c>false</c>.
@@ -25,10 +25,13 @@ public sealed class ColorProfile
         Name = name;
         Tables = tables;
         ToSrgb = toSrgb is { IsCloseToIdentity: false } ? toSrgb : null;
-        IsSrgb = curves.Length > 0 && ToSrgb is null && Array.TrueForAll(curves, static curve => curve == ToneCurve.Srgb || curve.IsCloseToSrgb());
 
-        // With the exact curve, the rounding of the file does not get into the pixels.
-        _curves = IsSrgb ? Array.ConvertAll(curves, static _ => ToneCurve.Srgb) : curves;
+        // With the exact numbers, the rounding of the file does not get into the pixels.
+        var hasCurveOfSrgb = curves.Length > 0 && Array.TrueForAll(curves, static curve => curve == ToneCurve.Srgb || curve.IsCloseToSrgb());
+        IsSrgb = hasCurveOfSrgb && ToSrgb is null;
+        IsDisplayP3 = hasCurveOfSrgb && ToSrgb is { } matrix && matrix.IsCloseTo(ColorSpaceMatrix.DisplayP3ToSrgb);
+        ToSrgb = IsDisplayP3 ? ColorSpaceMatrix.DisplayP3ToSrgb : ToSrgb;
+        _curves = IsSrgb || IsDisplayP3 ? Array.ConvertAll(curves, static _ => ToneCurve.Srgb) : curves;
     }
 
     /// <summary>Gets the profile of images that have none.</summary>
@@ -48,6 +51,32 @@ public sealed class ColorProfile
     /// exactly as they are.
     /// </summary>
     public bool IsSrgb { get; }
+
+    /// <summary>
+    /// Gets the format that keeps the colors of an image with 8 bits. <see cref="BitmapFormat.Rgba8Srgb"/> also counts if it lacks a small part of the
+    /// primaries, as for BT.601.
+    /// </summary>
+    /// <param name="isGray">Whether the image is gray, so that the primaries do not matter.</param>
+    internal BitmapFormat GetFormatFor8Bits(bool isGray)
+    {
+        // Tables can give any color, and curves such as PQ give more than white.
+        if (_curves.Length == 0 || Array.Exists(_curves, static curve => curve.Evaluate(1) >= 1.001))
+        {
+            return BitmapFormat.RgbaF16Linear;
+        }
+        return isGray || ToSrgb is not { } matrix || Fits(matrix, 0.07) ? BitmapFormat.Rgba8Srgb
+            : Fits(ColorSpaceMatrix.DisplayP3ToSrgb.Invert() * matrix, 0.01) ? BitmapFormat.Rgba8DisplayP3
+            : BitmapFormat.RgbaF16Linear;
+
+        // All colors are between the primaries, so these are enough.
+        static bool Fits(ColorSpaceMatrix matrix, double tolerance) => IsInside(matrix.Column0, tolerance) && IsInside(matrix.Column1, tolerance) && IsInside(matrix.Column2, tolerance);
+
+        static bool IsInside(ColorVector color, double tolerance)
+            => Math.Min(Math.Min(color.X, color.Y), color.Z) > -tolerance && Math.Max(Math.Max(color.X, color.Y), color.Z) < 1 + tolerance;
+    }
+
+    /// <summary>Gets whether the profile is <see cref="DisplayP3"/>, except for how a file rounds it.</summary>
+    internal bool IsDisplayP3 { get; }
 
     /// <summary>Gets the tables that describe the colors, or <c>null</c> if curves and a matrix do.</summary>
     internal IccTables? Tables { get; }
@@ -81,7 +110,7 @@ public sealed class ColorProfile
             6 or 7 => ("SMPTE 170M", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.630, 0.340), (0.310, 0.595), (0.155, 0.070))),
             9 => ("Rec. 2020", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046))),
             11 => ("DCI-P3", ColorSpaceMatrix.ToSrgb((0.314, 0.351), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
-            12 => ("Display P3", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
+            12 => ("Display P3", ColorSpaceMatrix.DisplayP3ToSrgb),
             _ => (null, default),
         };
         (string?, ToneCurve?) response = transfer switch
@@ -116,6 +145,9 @@ public sealed class ColorProfile
 
     /// <summary>Creates a profile that has tables.</summary>
     internal static ColorProfile Create(string name, IccTables tables) => new(name, [], null, tables);
+
+    /// <summary>Gets whether it only differs from sRGB by a curve, which is the same for red, green and blue.</summary>
+    internal bool HasOnlyOneCurve => Tables is null && ToSrgb is null && _curves.Length == 3 && _curves[0] == _curves[1] && _curves[0] == _curves[2];
 
     /// <summary>Gets the curve of a channel, if the profile has no tables. All channels of a profile for gray have the same.</summary>
     internal ToneCurve GetCurve(int channel) => _curves[_curves.Length == 1 ? 0 : channel];

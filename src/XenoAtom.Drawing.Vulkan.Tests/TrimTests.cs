@@ -170,6 +170,7 @@ public sealed class TrimTests
     {
         var recorder = new PictureRecorder();
         recorder.DrawImage(TestImages.CreateSmooth(new Random(1), new(1000, 1000), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RectF64(0, 0, Width, Height));
+        recorder.DrawImage(new PictureImage(CreateEllipse(), new(0, 0, 10, 10), new(1000, 1000)), new RectF64(0, 0, Width, Height));
         for (var i = 0; i < 100_000; i++)
         {
             recorder.FillEllipse(RectF64.FromSize(i % Width, i / Width % Height, 3, 3), i % 2 == 0 ? Colors.Teal : Colors.Red);
@@ -180,5 +181,12 @@ public sealed class TrimTests
             recorder.FillRect(new(10, 10, Width, Height), Colors.Gold);
         }
         return recorder.Finish();
+
+        static Picture CreateEllipse()
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillEllipse(new(0, 0, 10, 10), Colors.Teal);
+            return recorder.Finish();
+        }
     }
 }

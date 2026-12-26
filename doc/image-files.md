@@ -114,12 +114,19 @@ An animation has one more limit, `MaxAnimationPixels`, for the pixels of all its
 
 ## Colors
 
-**A bitmap is sRGB, or linear light with the primaries of sRGB.** A later version can have formats with other primaries, but you only get them if you ask for them. The decoder converts the numbers of a file, so there is no profile to carry around. Choose `RgbaF16Linear` to keep the strong colors of a photo in Display P3. All other formats clip them.
+**A bitmap is sRGB, unless you ask for more.** The decoder converts the numbers of a file, so there is no profile to carry around. Two formats keep colors that sRGB does not have, and all others clip them:
+
+- `Rgba8DisplayP3` for photos in Display P3, as phones take them. It needs no more memory than sRGB, and the numbers of such a file stay as they are.
+- `RgbaF16Linear` for all other colors, such as those of Rec. 2020 and HDR. It needs twice the memory.
+
+`BitmapInfo.BitmapFormat` names the smallest format that keeps the colors of a file:
 
 ```csharp
-var options = new BitmapDecodeOptions { Format = BitmapFormat.RgbaF16Linear };
+var options = new BitmapDecodeOptions { Format = BitmapInfo.Read("photo-p3.jpg").BitmapFormat };
 Bitmap wide = Bitmap.Load("photo-p3.jpg", options);
 ```
+
+Writing a `Rgba8DisplayP3` bitmap as PNG keeps its numbers and names its primaries in a `cICP` chunk. A JPEG is always written in sRGB.
 
 What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`, `sRGB`, `gAMA` with `cHRM`. In a JPEG, it is the ICC profile. A file without any of them is sRGB.
 

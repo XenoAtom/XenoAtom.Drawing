@@ -139,6 +139,7 @@ history.EndFrame(result);
 - **Content that moves belongs into a picture or a [layer with a matrix](layers.md#a-layer-with-a-matrix).** Then only its matrix changes. If each of its shapes gets a new place, each one is a change of its own.
 - Of a `WritableBitmap`, only the pixels that were written count.
 - Of an `ImageSlot`, the pixels of its old and of its new content count. If only the area that it shows gets larger or smaller, the difference does.
+- Of a [`PictureImage`](images.md#a-picture-as-an-image), the pixels count that show what has changed in its picture.
 - A [texture of the application](vulkan.md#textures-of-the-application) always counts as changed. With `HasExplicitChanges`, it does so only after `Invalidate`.
 - A change in a [layer with a blur](effects.md#blur) counts as far as the blur can bring it, and one near a [backdrop](effects.md#frosted-glass) also changes this one.
 - These change everything: other `RenderOptions` except `Area`, more than 1,024 changes in one picture, and a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip.

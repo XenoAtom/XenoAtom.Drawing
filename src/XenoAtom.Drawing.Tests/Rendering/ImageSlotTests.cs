@@ -101,7 +101,7 @@ public sealed class ImageSlotTests
         static int CountItems(Picture picture)
         {
             var shared = new CellShared(CellLimits.Default);
-            shared.Begin(picture.Content);
+            shared.Begin(picture.Content, new Rect32(Point32.Zero, s_size), default);
             var frame = new CellFrame(CellLimits.Default, shared);
             var view = new Rect32(Point32.Zero, s_size);
             Assert.IsTrue(frame.TryBuildCells(picture.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
@@ -865,6 +865,105 @@ public sealed class ImageSlotTests
         }
     }
 
+    [TestMethod]
+    public void ASlotThatCannotBeRead_LeavesNothingBehind()
+    {
+        // The third slot throws, after the first two were read. The next call has to read them again, and must not take half of an answer.
+        var broken = new CountedSlot(null);
+        var middle = new CountedSlot(broken);
+        var outer = new CountedSlot(middle);
+        var good = new ImageSlot(new(20, 10));
+        good.SetContent(CreateImage(new(1), new(20, 10)));
+        var inner = new PictureImage(Record(recorder =>
+        {
+            recorder.DrawImage(good, new(0, 0, 10, 10));
+            recorder.DrawImage(outer, new(0, 0, 10, 10));
+        }), new(0, 0, 10, 10), new(10, 10));
+        var image = new PictureImage(Record(recorder => recorder.DrawImage(inner, new(0, 0, 10, 10))), new(0, 0, 10, 10), new(10, 10));
+        var pictures = new[] { Record(recorder => recorder.DrawImage(outer, new(0, 0, 50, 50))), Record(recorder => recorder.DrawImage(image, new(0, 0, 50, 50))) };
+        var slots = new FrameSlots();
+        var history = new RedrawHistory();
+        for (var i = 0; i < 3; i++)
+        {
+            Check(() => slots.Get(outer));
+            Check(() => slots.GetInfo(image));
+            Assert.IsNotNull(slots.Get(good).Image);
+            foreach (var picture in pictures)
+            {
+                Check(() => Render(picture, out _));
+                Check(() => history.Update(picture, s_options));
+            }
+        }
+        Assert.IsTrue(Render(Record(recorder => recorder.DrawImage(good, new(0, 0, 50, 50))), out _).IsComplete);
+
+        void Check(Action read)
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(read);
+            Assert.AreEqual((0, 0), (broken.Readers, middle.Readers));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FramesThatTakeTurns_AreFreeWhenNobodyReadsThem(bool usesHistory)
+    {
+        // Another thread can replace the frame at any time. A buffer is only written again when no table of a frame has it.
+        var film = new Film(new(20, 10));
+        var picture = Record(recorder =>
+        {
+            recorder.DrawImage(film, new(10, 10, 90, 60));
+            recorder.FillEllipse(new(100, 10, 190, 140), new ImagePattern(film) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+        });
+        var bitmaps = new[] { Colors.Teal, Colors.Red, Colors.Gold }.Select(static color => CreateBitmap(color)).ToArray();
+        var expected = bitmaps.Select(bitmap => Draw(recorder =>
+        {
+            recorder.DrawImage(bitmap, new(10, 10, 90, 60));
+            recorder.FillEllipse(new(100, 10, 190, 140), new ImagePattern(bitmap) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+        })).ToArray();
+        var (history, target) = (new RedrawHistory(), new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
+        Play(100, isChecked: true);
+        var frames = film.FrameCount;
+        Assert.IsLessThanOrEqualTo(3, frames); // The one of the history, the one of the next frame, and one to write
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Play(100, isChecked: false);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(frames, film.FrameCount);
+
+        // The history still has the last frame that it has read, until it reads again.
+        Assert.AreEqual(usesHistory ? 1 : 0, film.Readers);
+        history.Update(Record(static _ => { }), s_options);
+        Assert.AreEqual(0, film.Readers);
+        history.EndFrame();
+
+        void Play(int count, bool isChecked)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var shown = i % 3;
+                film.Show(bitmaps[shown]);
+                var options = s_options;
+                if (usesHistory)
+                {
+                    history.Update(picture, s_options);
+                    film.Show(bitmaps[(shown + 1) % 3]); // Too late for this frame
+                    options = s_options with { History = history, Area = history.GetArea(s_size, 1) };
+                }
+                _renderer.Render(target, picture, options);
+                if (usesHistory)
+                {
+                    history.EndFrame();
+                }
+                if (isChecked)
+                {
+                    AssertSame(expected[shown], target.ToBitmap().Pixels.ToArray(), $"Frame {i}");
+                }
+            }
+        }
+
+        static Bitmap CreateBitmap(Color color) => Bitmap.Create(new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (ColorRgba8)color, static (pixels, color) => MemoryMarshal.Cast<byte, ColorRgba8>(pixels).Fill(color));
+    }
+
     // Draws only what has changed after each change, and compares it with the whole frame.
     private void AssertChangesAreEnough(Picture picture, int count, Action<int> change)
     {
@@ -1007,5 +1106,118 @@ public sealed class ImageSlotTests
         var second = MemoryMarshal.Cast<byte, uint>(actual);
         var length = first.CommonPrefixLength(second);
         Assert.IsTrue(length == first.Length && length == second.Length, $"{message}: pixel {length % s_size.Width}, {length / s_size.Width}{(length < first.Length ? $" is {second[length]:X8} instead of {first[length]:X8}" : "")}");
+    }
+
+    // A slot that counts who reads its content, which is another one. Without a content, it cannot be read.
+    private sealed class CountedSlot(CountedSlot? content) : ImageSource
+    {
+        public override Size32 Size => new(10, 10);
+
+        /// <summary>Gets how many tables of a frame have it as a content.</summary>
+        public int Readers { get; private set; }
+
+        internal override bool IsOpaque => false;
+
+        internal override ImageColors Colors => ImageColors.Srgb;
+
+        internal override bool IsSlot => true;
+
+        internal override SlotState ReadSlot()
+        {
+            if (content is null)
+            {
+                throw new InvalidOperationException("This slot cannot be read.");
+            }
+            content.Readers++;
+            return new(content, new(Point32.Zero, Size), 1);
+        }
+
+        internal override void EndRead() => Readers--;
+    }
+
+    // An image whose frames are written into buffers that take turns, as those of a video.
+    private sealed class Film(Size32 size) : ImageSource
+    {
+        private readonly List<Frame> _frames = [];
+        private Frame? _shown;
+        private long _revision;
+        private bool _isSeen;
+
+        public override Size32 Size => size;
+
+        public int FrameCount => _frames.Count;
+
+        /// <summary>Gets how many tables of a frame have one of the buffers.</summary>
+        public int Readers => _frames.Sum(static frame => frame.Readers);
+
+        internal override bool IsOpaque => true;
+
+        internal override ImageColors Colors => ImageColors.Srgb;
+
+        internal override bool IsSlot => true;
+
+        public void Show(Bitmap pixels)
+        {
+            var next = FindFree();
+            if (next is null)
+            {
+                _frames.Add(next = new(size));
+            }
+            next.Write(pixels);
+            _revision += _isSeen || _revision == 0 ? 1 : 0;
+            (_shown, _isSeen) = (next, false);
+        }
+
+        private Frame? FindFree()
+        {
+            foreach (var frame in _frames)
+            {
+                if (frame != _shown && frame.Readers == 0)
+                {
+                    return frame;
+                }
+            }
+            return null;
+        }
+
+        internal override SlotState ReadSlot()
+        {
+            _isSeen = true;
+            _shown!.Readers++;
+            return new(_shown, new(Point32.Zero, size), _revision);
+        }
+
+        private sealed class Frame(Size32 size) : ImageSource
+        {
+            private Bitmap? _pixels;
+            private long _revision;
+
+            public int Readers { get; set; }
+
+            public override Size32 Size => size;
+
+            internal override bool IsOpaque => true;
+
+            internal override ImageColors Colors => ImageColors.Srgb;
+
+            internal override Bitmap? FallbackBitmap => _pixels;
+
+            public void Write(Bitmap pixels) => (_pixels, _revision) = (pixels, _revision + 1);
+
+            internal override Rect32 GetChangesSince(ref long revision)
+            {
+                var hasChanged = revision != _revision;
+                revision = _revision;
+                return hasChanged ? new(Point32.Zero, size) : Rect32.Empty;
+            }
+
+            internal override void EndRead()
+            {
+                if (--Readers < 0)
+                {
+                    throw new InvalidOperationException("Nobody reads this frame.");
+                }
+            }
+        }
     }
 }

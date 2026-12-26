@@ -354,6 +354,27 @@ public sealed class TextDrawingTests
     }
 
     [TestMethod]
+    [DataRow(SubpixelOrder.None)]
+    [DataRow(SubpixelOrder.Rgb)]
+    public void TextInATargetWithOtherPrimaries_HasItsColors(SubpixelOrder order)
+    {
+        // The coverage of a subpixel belongs to a primary of sRGB, so it changes more than one number of a pixel in Display P3.
+        _recorder.FillRect(new(0, 0, 60, 60), Color.FromSrgb(200, 30, 90));
+        _recorder.DrawGlyphs(new(_font, 12, [1, 2, 3], [new(20, 30), new(40, 30), new(60, 30)]), Colors.Lime);
+        var targets = new WritableBitmap[] { new(s_size, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque), new(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque) };
+        foreach (var target in targets)
+        {
+            _renderer.Render(target, _recorder, new() { SubpixelOrder = order });
+        }
+        var expected = targets[1].ToBitmap().ConvertTo(BitmapFormat.Rgba8DisplayP3);
+        var actual = targets[0].ToBitmap();
+        for (var i = 0; i < expected.Pixels.Length; i++)
+        {
+            Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[i] - actual.Pixels[i]), $"Byte {i}: {actual.Pixels[i]} instead of {expected.Pixels[i]}");
+        }
+    }
+
+    [TestMethod]
     public void ClipByAPath_MakesOnlyTheCellsThatItCutsGray()
     {
         // The parts of a pixel have no samples. So a letter in a cell that such a clip cuts is gray there, and nothing is missing beside it.

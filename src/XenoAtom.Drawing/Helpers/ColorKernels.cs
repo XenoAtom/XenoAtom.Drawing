@@ -29,6 +29,14 @@ internal static class ColorKernels
     private static readonly float[] s_thresholds10 = CreateThresholds10();
     private static readonly ushort[] s_groups10 = CreateGroups10();
 
+    // The two matrices between the primaries, column by column.
+    private static readonly Vector128<float>[] s_fromDisplayP3 = GetColumns(ColorSpaceMatrix.DisplayP3ToSrgb);
+    private static readonly Vector128<float>[] s_toDisplayP3 = GetColumns(ColorSpaceMatrix.DisplayP3ToSrgb.Invert());
+
+    /// <summary>Turns linear light with the primaries of Display P3 into the one of sRGB, also if it is multiplied by an alpha. This one stays.</summary>
+    /// <param name="colors">The colors.</param>
+    public static void FromDisplayP3(Span<Vector128<float>> colors) => Multiply(colors, s_fromDisplayP3);
+
     /// <summary>Reads pixels. The colors do not depend on the alpha afterwards.</summary>
     /// <param name="row">The pixels.</param>
     /// <param name="format">Their format.</param>
@@ -42,6 +50,10 @@ internal static class ColorKernels
         {
             case BitmapFormat.Rgba8Srgb:
                 Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(row), colors);
+                break;
+            case BitmapFormat.Rgba8DisplayP3:
+                Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(row), colors);
+                FromDisplayP3(result);
                 break;
             case BitmapFormat.Bgra8Srgb:
                 Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(row), colors);
@@ -120,6 +132,10 @@ internal static class ColorKernels
         switch (format)
         {
             case BitmapFormat.Rgba8Srgb:
+                Color.ToSrgb(colors, MemoryMarshal.Cast<byte, ColorRgba8>(row));
+                break;
+            case BitmapFormat.Rgba8DisplayP3:
+                Multiply(source, s_toDisplayP3);
                 Color.ToSrgb(colors, MemoryMarshal.Cast<byte, ColorRgba8>(row));
                 break;
             case BitmapFormat.Bgra8Srgb:
@@ -257,6 +273,40 @@ internal static class ColorKernels
         }
     }
 
+    /// <summary>Writes opaque colors in linear light with the bytes that <see cref="WriteEncoded"/> gives for their numbers of sRGB.</summary>
+    /// <param name="colors">The colors. Each alpha is 1, or was rounded beside it.</param>
+    /// <param name="format">The format of the pixels, with four numbers of 8 bits.</param>
+    /// <param name="row">The pixels.</param>
+    /// <remarks>
+    /// A table is faster than the power that gives a number of sRGB. The table is exact, and the power nearly: for all floats, they give another byte only up to
+    /// 12 floats beside the middle of two bytes. There the power decides, as it does everywhere else.
+    /// </remarks>
+    public static void WriteLightAsEncoded(ReadOnlySpan<Vector4> colors, BitmapFormat format, Span<byte> row)
+    {
+        Debug.Assert(format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+        var pixels = MemoryMarshal.Cast<byte, uint>(row)[..colors.Length];
+        for (var i = 0; i < colors.Length; i++)
+        {
+            var color = colors[i].AsVector128();
+            var pixel = SrgbKernels.EncodeOpaque(color, out var isNearMiddle);
+            pixels[i] = isNearMiddle ? EncodeOpaque(color) : pixel;
+        }
+        if (format == BitmapFormat.Bgra8Srgb)
+        {
+            PixelKernels.SwapRedBlue(row, row);
+        }
+
+        // As GradientKernels.ToTarget and WriteEncoded do it for a whole cell.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static uint EncodeOpaque(Vector128<float> color)
+        {
+            var alpha = Vector128.Create(color[3]);
+            var steps = GetSteps(VectorMath.EncodeSrgb(color / alpha) * alpha);
+            var values = Vector128.Narrow(steps, steps);
+            return Vector128.Narrow(values, values).AsUInt32().ToScalar() | 0xFF000000;
+        }
+    }
+
     // The functions for sRGB give any number for NaN. Here it stays, so that it becomes 0 at the end.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Encode(Vector128<float> light) => Vector128.ConditionalSelect(Vector128.Equals(light, light), VectorMath.EncodeSrgb(light), light);
@@ -274,6 +324,19 @@ internal static class ColorKernels
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint SwapRedBlue(uint pixel) => (pixel & 0xFF00FF00) | BitOperations.RotateLeft(pixel & 0x00FF00FF, 16);
+
+    private static void Multiply(Span<Vector128<float>> colors, Vector128<float>[] matrix)
+    {
+        var (column0, column1, column2) = (matrix[0], matrix[1], matrix[2]);
+        foreach (ref var color in colors)
+        {
+            color = (column0 * color[0] + column1 * color[1] + column2 * color[2]).WithElement(3, color[3]);
+        }
+    }
+
+    private static Vector128<float>[] GetColumns(ColorSpaceMatrix matrix) => [ToVector(matrix.Column0), ToVector(matrix.Column1), ToVector(matrix.Column2)];
+
+    private static Vector128<float> ToVector(ColorVector column) => Vector128.Create((float)column.X, (float)column.Y, (float)column.Z, 0);
 
     // The light that the eye sees: the second row of the matrix from the primaries of sRGB to XYZ.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

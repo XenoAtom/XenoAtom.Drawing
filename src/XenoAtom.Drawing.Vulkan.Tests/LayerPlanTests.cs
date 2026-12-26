@@ -8,6 +8,9 @@ public sealed class LayerPlanTests
 {
     private static readonly Size32 s_target = new(200, 100);
 
+    // The smallest one whose layers have no more pixels because it is small.
+    private static readonly Size32 s_window = new(1024, 1024);
+
     [TestMethod]
     public void WithoutLayers_ThereIsOnePass()
     {
@@ -77,12 +80,12 @@ public sealed class LayerPlanTests
     public void PagesInASeamlessLayer_ShareItsBudgetAndNeverSplitIt(int children)
     {
         var plan = new LayerPlan();
-        plan.Begin(s_target);
+        plan.Begin(s_window);
         var draw = 0;
-        Assert.IsTrue(plan.TryBeginLayer(s_target, draw, isSeamless: true, out var outer, out _));
+        Assert.IsTrue(plan.TryBeginLayer(s_window, draw, isSeamless: true, out var outer, out _));
         for (var i = 0; i < children; i++)
         {
-            Assert.IsTrue(plan.TryBeginLayer(s_target, ++draw, isSeamless: false, out var page, out var place));
+            Assert.IsTrue(plan.TryBeginLayer(s_window, ++draw, isSeamless: false, out var page, out var place));
             Assert.AreEqual((i + 1, Point32.Zero), (page.Index, place));
             plan.EndLayer(++draw);
         }
@@ -107,7 +110,7 @@ public sealed class LayerPlanTests
     public void LayersThatAreTooDeepOrTooMany_HaveNoPlace()
     {
         var plan = new LayerPlan();
-        plan.Begin(s_target);
+        plan.Begin(s_window);
         for (var i = 0; i < LayerPlan.MaxDepth; i++)
         {
             Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, isSeamless: false, out _, out _));
@@ -122,9 +125,9 @@ public sealed class LayerPlanTests
         plan.Complete(200);
         Assert.AreEqual(LayerPlan.MaxDepth + 1, plan.Passes.Length);
 
-        plan.Begin(s_target);
+        plan.Begin(s_window);
         var count = 0;
-        for (; count < 1000 && plan.TryBeginLayer(s_target, count, isSeamless: false, out _, out _); count++)
+        for (; count < 1000 && plan.TryBeginLayer(s_window, count, isSeamless: false, out _, out _); count++)
         {
             plan.EndLayer(count + 1);
         }
@@ -133,12 +136,30 @@ public sealed class LayerPlanTests
         plan.Complete(count + 1);
 
         // The next frame starts again.
-        plan.Begin(s_target);
+        plan.Begin(s_window);
         Assert.AreEqual(RenderLimitKinds.None, plan.OmittedBy);
-        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, isSeamless: false, out _, out _));
+        Assert.IsTrue(plan.TryBeginLayer(s_window, 0, isSeamless: false, out _, out _));
         plan.EndLayer(1);
         plan.Complete(2);
         Assert.AreEqual(2, plan.Passes.Length);
+    }
+
+    [TestMethod]
+    [DataRow(16, 1024)] // Each one needs a page, and a pass
+    [DataRow(300, 745)] // As a step of a blur, which is larger than the target
+    [DataRow(1024, 64)]
+    public void SmallTarget_HasTheLayersOfAWindow(int length, int expected)
+    {
+        var plan = new LayerPlan();
+        plan.Begin(new(16, 16));
+        var count = 0;
+        for (; count < 5000 && plan.TryBeginLayer(new(length, length), count, isSeamless: false, out _, out _); count++)
+        {
+            plan.EndLayer(count + 1);
+        }
+        Assert.AreEqual(expected, count);
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, plan.OmittedBy);
+        plan.Complete(count + 1);
     }
 
     [TestMethod]

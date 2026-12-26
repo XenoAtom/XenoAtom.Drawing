@@ -93,7 +93,7 @@ public sealed class WritableBitmap : ImageSource
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     /// <inheritdoc />
-    internal override bool HasExtendedRange => Format == BitmapFormat.RgbaF16Linear;
+    internal override ImageColors Colors => Format.Colors;
 
     /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
     public int Stride { get; }

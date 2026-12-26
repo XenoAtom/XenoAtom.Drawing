@@ -61,7 +61,7 @@ internal sealed partial class FrameBuilder
         {
             return false;
         }
-        if (command.HasSource && FrameSlots.GetImage(content, command) is ImageSlot slot && !Slots.Get(slot).IsWhole)
+        if (command.HasSource && FrameSlots.GetImage(content, command) is { IsLive: true } image && HasHoles(image))
         {
             return false; // It draws nothing, or only a part of its rectangle
         }

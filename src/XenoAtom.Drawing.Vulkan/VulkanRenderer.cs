@@ -129,7 +129,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _atlas = AtlasStore.IsSupported(device) ? _objects.Add(new AtlasStore(device, minAtlasCapacity)) : null;
             _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
             _noAtlas = _objects.Add(device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled)));
-            _images = new((int)device.Adapter.Limits.MaxTextureSize);
+            _images = new((int)device.Adapter.Limits.MaxTextureSize) { MaxPictureSize = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, ushort.MaxValue) };
             _imageStore = _objects.Add(new ImageStore(device));
             _imageArray = _objects.Add(new ImageArray(device, _noAtlas, ResourcesWithImages, maxTextures));
             _frame = new(_cache, _maxBufferSize, _images, _imageArray.MaxTextures, device);
@@ -153,6 +153,8 @@ public sealed partial class VulkanRenderer : IDisposable
             _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
             _targets = _objects.Add(new WorkingTargets(device));
             _layerTargets = _objects.Add(new LayerTargets(device));
+            _pictureTargets = _objects.Add(new LayerTargets(device));
+            _pictureCommands = _objects.Add(device.CreateCommandBuffer());
             _seamlessLayout = CreateLayout(s_seamlessResources);
             _layout = CreateLayout(s_resources);
             _convertLayout = CreateLayout(s_convertResources);
@@ -324,6 +326,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _hasFailed = true; // If a buffer cannot be created, the next frame begins with others
         _targets.Clear();
         _layerTargets.Clear();
+        TrimPictures();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
         _cache = new(new TileBatch());
@@ -425,15 +428,44 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             return default;
         }
-        var isComplete = IsEverything(area);
+        var isComplete = IsEverything(area, view);
 
         // A backdrop also reads what is around the area. That is drawn again, but it does not get to the target.
         var areaToDraw = isComplete ? area : BackdropArea.GetAreaToDraw(content, options.Transform, area, view);
 
         // A caret on a glass panel draws the whole panel again, but this is still a small area.
-        var extent = IsEverything(areaToDraw) ? FrameExtent.Complete : FrameClock.GetExtent(area, view.Size);
+        var extent = IsEverything(areaToDraw, view) ? FrameExtent.Complete : FrameClock.GetExtent(area, view.Size);
 
+        // After an exception, nobody knows what is on the GPU.
+        var hasFailed = _hasFailed;
+        _hasFailed = true;
+        if (hasFailed)
+        {
+            ForgetTiles();
+            _images.Clear();
+        }
         _targets.BeginFrame(extent);
+        _pictureTargets.BeginFrame(extent);
+        _images.BeginFrame();
+        PictureDraws = 0;
+        if (content.HasLiveImages)
+        {
+            DrawPictures(commands, framebuffer, content, areaToDraw, options);
+        }
+
+        // The working target always has a depth, because it makes a frame faster.
+        var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
+        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer), content, options, area, areaToDraw);
+        _hasFailed = false;
+        return result;
+    }
+
+    // Draws a frame, or a picture that it shows as an image.
+    private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
+    {
+        var (framebuffer, workingTarget, view, plan, extent, _) = frameTarget;
+        var target = framebuffer.OutputDescription;
+        var isComplete = IsEverything(area, view);
         _layerTargets.BeginFrame(extent);
         _edges.BeginFrame();
         _atlas?.BeginFrame();
@@ -444,8 +476,6 @@ public sealed partial class VulkanRenderer : IDisposable
         _frame.Slots = _frameSlots;
         _frame.BeginFrame(extent);
 
-        // The working target always has a depth, because it makes a frame faster.
-        var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
         var output = workingTarget?.Framebuffer.OutputDescription ?? target;
         var (depthScale, maxDraws) = output.DepthAttachment switch
         {
@@ -466,15 +496,7 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         var backgroundOfPicture = isComplete || workingTarget is not null ? null : background;
 
-        // After an exception, nobody knows what is on the GPU.
-        var hasFailed = _hasFailed;
-        _hasFailed = true;
-        if (hasFailed)
-        {
-            ForgetTiles();
-            _images.Clear();
-        }
-        _images.BeginFrame();
+        _images.BeginFrame(isPart: true);
         ImageStore.DisposeOldPages(_images); // Also if this frame fails: the application waits for the memory of its textures
         MakeRoomForEdges(extent);
         MakeRoomInAtlas();
@@ -511,7 +533,7 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _frame.CompleteImages();
         _frame.CompleteDraws(MinCommonPixels ?? InstanceRuns.MinCommonPixels);
-        ThrowIfTargetIsAnImage(framebuffer);
+        ThrowIfTargetIsAnImage(frameTarget.TargetOfCaller);
         UploadEdges();
         if (_frame.Draws.Count > 0 || background is not null)
         {
@@ -537,10 +559,7 @@ public sealed partial class VulkanRenderer : IDisposable
                 commands.SetFullViewports(); // The one of the caller has the direction of the device
             }
         }
-        _hasFailed = false;
         return _frame.GetResult().Add(content.Effects);
-
-        bool IsEverything(in PixelArea pixels) => pixels.Count == 1 && pixels[0] == view;
 
         void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth)
         {
@@ -556,6 +575,8 @@ public sealed partial class VulkanRenderer : IDisposable
             }
         }
     }
+
+    private static bool IsEverything(in PixelArea pixels, Rect32 view) => pixels.Count == 1 && pixels[0] == view;
 
     // Another one, whose lists are empty.
     private FrameBuilder CreateFrame() => new(_cache, _maxBufferSize, _images, _imageArray.MaxTextures, _device) { HasSecondColor = HasSecondColor, MinAreaPixels = MinAreaPixels };
@@ -1159,6 +1180,10 @@ public sealed partial class VulkanRenderer : IDisposable
         Layer,
         AllPaints, // Also the rare ones
     }
+
+    // Where a frame is drawn: into the framebuffer, or first into a target of the renderer. Both can have more pixels than the view. The last one is what
+    // the caller of the renderer has, also for a picture that is drawn before the frame.
+    private readonly record struct FrameTarget(Framebuffer Framebuffer, WorkingTarget? WorkingTarget, Rect32 View, TargetPlan Plan, FrameExtent Extent, Framebuffer TargetOfCaller);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable

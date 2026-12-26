@@ -73,12 +73,24 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             {
                 if (last.Target is { } target)
                 {
-                    _taken.Remove(target);
-                    _free.Add(target);
+                    Return(target);
                 }
             }
         }
         return hasAll;
+    }
+
+    /// <summary>Gives a texture that is needed for a part of a frame, until <see cref="Return"/>. It has old pixels, and can be larger.</summary>
+    /// <param name="size">The size that it needs.</param>
+    /// <param name="hasDepth">Whether it needs a depth.</param>
+    /// <returns>The texture, or null if there is no memory for it.</returns>
+    public WorkingTarget? TryTake(Size32 size, bool hasDepth) => TryTake(size, default, hasDepth, isExact: false);
+
+    /// <summary>Lets the next part of a frame take a texture.</summary>
+    public void Return(WorkingTarget target)
+    {
+        _taken.Remove(target);
+        _free.Add(target);
     }
 
     /// <summary>Gets a length for a texture that is read between its pixels: the next one that is the sum of two powers of two, or is one itself.</summary>
@@ -127,7 +139,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
         if (size.Width > 0)
         {
-            Copy = TryTake(size, maxSize, hasDepth: false);
+            Copy = TryTake(size, maxSize, hasDepth: false, isExact: false);
             if (Copy is null)
             {
                 plan.LeaveOutCopies();
@@ -136,7 +148,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     }
 
     // Null if there is no memory.
-    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, bool hasDepth, bool isExact = false)
+    private WorkingTarget? TryTake(Size32 size, Size32 maxSize, bool hasDepth, bool isExact)
     {
         try
         {

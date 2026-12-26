@@ -217,18 +217,18 @@ public sealed class PaintTests
     public void AGradient_HasTheNumbersOfItsSpace()
     {
         var color = Color.FromLinear(0.2f, 0.4f, 0.6f, 0.5f);
-        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             var gradient = new LinearGradient(new(0, 0), new(9, 9), color, Colors.White) { Interpolation = interpolation };
             var (x, y, z) = interpolation switch
             {
-                ColorInterpolation.EncodedSrgb => color.ToSrgbF32(),
-                ColorInterpolation.Oklab => color.ToOklab(),
+                ColorSpace.EncodedSrgb => color.ToSrgbF32(),
+                ColorSpace.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };
             Assert.AreEqual(new(x / 2, y / 2, z / 2, 0.5f), gradient.Values[0]);
         }
-        Assert.AreEqual(new LinearGradient(new(0, 0), new(9, 9), color, color) { Interpolation = ColorInterpolation.Oklab }.Values[0], new LinearGradient(new(0, 0), new(9, 9), color, color).Values[0]);
+        Assert.AreEqual(new LinearGradient(new(0, 0), new(9, 9), color, color) { Interpolation = ColorSpace.Oklab }.Values[0], new LinearGradient(new(0, 0), new(9, 9), color, color).Values[0]);
     }
 
     [TestMethod]
@@ -236,7 +236,7 @@ public sealed class PaintTests
     [DataRow(3)]
     [DataRow(256)]
     public void AGradient_RefusesASpaceThatDoesNotExist(int value)
-        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Interpolation = (ColorInterpolation)value });
+        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Interpolation = (ColorSpace)value });
 
     [TestMethod]
     public void RecordingWithGradients_AllocatesNothing_OnceWarm()
@@ -276,7 +276,7 @@ public sealed class PaintTests
 
         var content = recorder.Finish().Content;
         Assert.AreEqual(4, content.Commands.Length);
-        Assert.AreEqual(ColorInterpolation.Oklab, stripes.Interpolation);
+        Assert.AreEqual(ColorSpace.Oklab, stripes.Interpolation);
         Assert.AreEqual(GradientSpread.Pad, gradient.Spread);
         Assert.AreSame(stripes, content.Objects[content.Commands[3].Source]);
     }

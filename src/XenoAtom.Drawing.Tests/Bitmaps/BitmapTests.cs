@@ -81,7 +81,7 @@ public sealed class BitmapTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(0, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 0), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(-1, -1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), (BitmapFormat)5, BitmapAlpha.Opaque, pixels));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), (BitmapFormat)6, BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), (BitmapFormat)(-1), BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, (BitmapAlpha)3, pixels));
         Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Straight, pixels));
@@ -104,6 +104,7 @@ public sealed class BitmapTests
             (BitmapFormat.Gray8Srgb, 1, false, false),
             (BitmapFormat.Rgb10Srgb, 4, false, false),
             (BitmapFormat.RgbaF16Linear, 8, true, true),
+            (BitmapFormat.Rgba8DisplayP3, 4, true, false),
         ];
         CollectionAssert.AreEqual(expected, Enum.GetValues<BitmapFormat>().Select(format => (format, format.BytesPerPixel, format.HasAlpha, format.IsLinear)).ToArray());
     }

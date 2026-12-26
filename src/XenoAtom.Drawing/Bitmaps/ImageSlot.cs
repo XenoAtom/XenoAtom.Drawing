@@ -78,7 +78,7 @@ public sealed class ImageSlot : ImageSource
     internal override bool IsOpaque => false;
 
     /// <inheritdoc />
-    internal override bool HasExtendedRange => true;
+    internal override ImageColors Colors => ImageColors.Extended;
 
     /// <summary>Shows another image from the next frame on.</summary>
     /// <param name="content">The image, or <c>null</c> to draw nothing. It can be the same again, which changes nothing.</param>
@@ -115,8 +115,11 @@ public sealed class ImageSlot : ImageSource
         _ => content.ToString(),
     };
 
-    /// <summary>Gets what the slot shows now, for a frame. Nobody asks the content while the slot is locked, because it can be a slot that has this one.</summary>
-    internal SlotState Read()
+    /// <inheritdoc />
+    internal override bool IsSlot => true;
+
+    /// <inheritdoc />
+    internal override SlotState ReadSlot()
     {
         lock (_lock)
         {

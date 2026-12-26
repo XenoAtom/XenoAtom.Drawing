@@ -7,23 +7,34 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Copies of the images whose pixels change, as they were when the frame began.</summary>
+/// <summary>Copies of the images whose pixels change, as they were when the frame began, and the pixels of picture images.</summary>
 /// <remarks>
 /// All are copied before the target is locked. So a frame has the same pixels in all its parts, an image can be drawn into itself, and two threads
 /// that draw two images into each other do not wait for each other.
 /// </remarks>
-internal sealed class LiveImages : ILiveImageVisitor
+internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 {
     // A copy that was not used in so many frames leaves.
     private const int MaxAge = 16;
+
+    // To draw a picture takes longer than to copy pixels. All of them can have as many bytes as the images on a GPU, and more only if one frame needs them.
+    private const int MaxAgeOfPictures = 120;
+    private const long MaxBytesOfPictures = 256L << 20;
 
     private UnsafeDictionary<long, LiveImage> _images = new();
     private readonly LiveImageFinder _finder = new();
     private UnsafeList<long> _oldImages = new();
     private readonly FrameSlots _ownSlots = new(); // If nobody else has read the slots
+    private readonly PictureImagePlan _plan = new();
+    private UnsafeDictionary<long, KeptPicture> _pictures = new();
+    private RenderOptions _options;
+    private long _bytesOfPictures;
     private FrameClock _clock;
 
     public LiveImages() => Slots = _ownSlots;
+
+    /// <summary>Gets the memory for the pixels of a picture image, which nobody has to clear. Only tests set it.</summary>
+    internal Func<int, byte[]> Allocate { get; init; } = static length => GC.AllocateUninitializedArray<byte>(length);
 
     /// <summary>Gets the number of copies.</summary>
     public int Count => _images.Count;
@@ -31,22 +42,69 @@ internal sealed class LiveImages : ILiveImageVisitor
     /// <summary>Gets what the slots show in this frame.</summary>
     public FrameSlots Slots { get; private set; }
 
-    /// <summary>Copies what has changed in the images of a picture. Also the ones that nobody sees are copied, such as in too many layers.</summary>
+    /// <summary>Gets the picture images to draw before the frame, from the first one to the last one. Each needs <see cref="SetDrawn"/>.</summary>
+    public ReadOnlySpan<PictureImageStep> Steps => _plan.Steps;
+
+    /// <summary>
+    /// Copies what has changed in the images of a picture, and finds its <see cref="Steps"/>. Also the images that nobody sees are copied, such as in too many
+    /// layers. In a picture image, this is only done for one that has to be drawn.
+    /// </summary>
     /// <param name="content">The picture.</param>
+    /// <param name="area">The pixels that the frame draws.</param>
+    /// <param name="options">Its options.</param>
     /// <param name="extent">How much of its target the frame draws.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Update(in PictureContent content, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
+    public void Update(in PictureContent content, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
     {
-        _ownSlots.Clear(); // An exception can have left something
+        EndFrame(); // An exception can have left something
         Slots = slots ?? _ownSlots;
         _clock.Begin(extent);
-        _finder.Find(content, this);
+        if (content.HasLiveImages)
+        {
+            // This compares the images with the kept pixels, so it comes before the copies: what another thread draws in between is then only drawn again in
+            // the next frame. The other way round, nobody would see that the pixels are old.
+            _options = options;
+            _plan.Find(content, options.Transform, area, Slots, this);
+            foreach (ref readonly var step in _plan.Steps)
+            {
+                _finder.Find(step.Image.Picture.Content, this);
+            }
+            _finder.Find(content, this);
+        }
         if (_images.Count > 0)
         {
             RemoveOldImages();
         }
+        if (_pictures.Count > 0)
+        {
+            RemoveOldPictures();
+        }
+    }
+
+    /// <summary>Gets the pixels of a picture image.</summary>
+    /// <param name="image">The image. The frame needs it.</param>
+    public ImagePyramid Get(PictureImage image) => _pictures[image.Id].Levels;
+
+    /// <summary>Gets what is known of the pixels of a picture image, or null if this frame does not need it.</summary>
+    public PictureImageState? GetState(PictureImage image) => _pictures.TryGetValue(image.Id, out var picture) && picture.LastUse.Frame == _clock.Frame ? picture.State : null;
+
+    /// <summary>Gets where to draw the pixels of a picture image. They are not cleared.</summary>
+    public BitmapSpan GetTarget(PictureImage image)
+    {
+        var pixels = _pictures[image.Id].Pixels;
+        return new(pixels.Bytes, pixels.Size, pixels.Stride, pixels.Format, pixels.Alpha);
+    }
+
+    /// <summary>Says that the pixels of a picture image are drawn.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="result">What is missing in them.</param>
+    public void SetDrawn(PictureImage image, RenderResult result)
+    {
+        var picture = _pictures[image.Id];
+        picture.Levels.Restart();
+        picture.State.SetDrawn(image, _options, result, isReduced: image.PixelSize != image.Size);
     }
 
     /// <summary>Forgets what the slots showed, so that nobody keeps the images alive.</summary>
@@ -54,21 +112,44 @@ internal sealed class LiveImages : ILiveImageVisitor
     {
         _ownSlots.Clear();
         Slots = _ownSlots;
+        _plan.Clear();
+        _options = default;
     }
 
-    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, FrameExtent, FrameSlots?)"/> has found.</summary>
+    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?)"/> has found.</summary>
     public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)
     {
-        if (image is not ImageSlot slot)
+        if (!image.IsSlot)
         {
             Update(image);
         }
-        else if (Slots.Get(slot) is var shown && (shown.IsWhole || !needsAllPixels))
+        else if (Slots.Get(image) is var shown && (shown.IsWhole || !needsAllPixels))
         {
             Update(shown.Image);
         }
+    }
+
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    {
+        var picture = GetPicture(image);
+        picture.State.Update(image, _options, Slots, canBeKept: true); // Of a texture, only its fallback can be drawn here
+        return picture.State.HasPixels;
+    }
+
+    void IPictureImagePixels.LeaveOut(PictureImage image, RenderLimitKinds reason) => GetPicture(image).State.LeaveOut(reason);
+
+    private KeptPicture GetPicture(PictureImage image)
+    {
+        if (!_pictures.TryGetValue(image.Id, out var picture))
+        {
+            picture = new(image, Allocate); // Without memory for it, the table stays as it is
+            _pictures.Add(image.Id, picture);
+            _bytesOfPictures += picture.Pixels.Bytes.Length;
+        }
+        picture.LastUse = _clock.Use(picture.LastUse);
+        return picture;
     }
 
     private void Update(ImageSource? image)
@@ -77,7 +158,7 @@ internal sealed class LiveImages : ILiveImageVisitor
         {
             Update(bitmap);
         }
-        else if (image is { IsLive: true, FallbackBitmap: null })
+        else if (image is { IsLive: true, FallbackBitmap: null } and not PictureImage)
         {
             throw new NotSupportedException($"A renderer without a GPU cannot read a {image.GetType().Name}, and this one has no Fallback.");
         }
@@ -110,6 +191,65 @@ internal sealed class LiveImages : ILiveImageVisitor
             _images.Remove(id);
         }
         _oldImages.Clear();
+    }
+
+    private void RemoveOldPictures()
+    {
+        foreach (var (id, picture) in _pictures)
+        {
+            if (_clock.IsOld(picture.LastUse, MaxAgeOfPictures))
+            {
+                _oldImages.Add(id);
+            }
+        }
+        foreach (var id in _oldImages.AsSpan())
+        {
+            RemovePicture(id);
+        }
+        _oldImages.Clear();
+
+        // The frame before this one can have needed more.
+        while (_bytesOfPictures > MaxBytesOfPictures)
+        {
+            var (oldest, age) = (0L, 1u);
+            foreach (var (id, picture) in _pictures)
+            {
+                if (_clock.Frame - picture.LastUse.Frame > age)
+                {
+                    (oldest, age) = (id, _clock.Frame - picture.LastUse.Frame);
+                }
+            }
+            if (age == 1)
+            {
+                return;
+            }
+            RemovePicture(oldest);
+        }
+    }
+
+    private void RemovePicture(long id)
+    {
+        _bytesOfPictures -= _pictures[id].Pixels.Bytes.Length;
+        _pictures.Remove(id);
+    }
+
+    private sealed class KeptPicture
+    {
+        public KeptPicture(PictureImage image, Func<int, byte[]> allocate)
+        {
+            const BitmapFormat format = BitmapFormat.RgbaF16Linear;
+            var size = image.PixelSize;
+            Pixels = new(allocate(size.Width * size.Height * format.BytesPerPixel), size, format, BitmapAlpha.PremultipliedLinear);
+            Levels = new(Pixels, image.Picture.HasLiveImages);
+        }
+
+        public ImagePixels Pixels { get; }
+
+        public ImagePyramid Levels { get; }
+
+        public PictureImageState State { get; } = new();
+
+        public FrameUse LastUse { get; set; }
     }
 
     private sealed class LiveImage

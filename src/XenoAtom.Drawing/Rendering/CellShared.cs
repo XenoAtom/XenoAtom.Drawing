@@ -73,18 +73,23 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     /// <summary>Begins a picture, and copies the images whose pixels can change. All parts of the picture draw these copies.</summary>
     /// <param name="content">What to draw.</param>
+    /// <param name="area">Which pixels of the target are drawn, and the ones around them that its backdrops read.</param>
+    /// <param name="options">How to draw it.</param>
     /// <param name="extent">How much of the target is drawn.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Begin(in PictureContent content, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
+    public void Begin(in PictureContent content, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
     {
-        (DivisionsLeft, LargeDivisionsLeft, GlyphRestartsLeft) = (limits.Divisions, MaxLargeDivisions, MaxGlyphRestarts);
+        BeginPicture();
         Surfaces.Begin(extent);
         Paintings.BeginFrame();
         Pieces.BeginFrame(extent);
-        Images.Update(content, extent, slots);
+        Images.Update(content, area, options, extent, slots);
     }
+
+    /// <summary>Gives the frame, or a picture image that is drawn before it, all of its limits.</summary>
+    public void BeginPicture() => (DivisionsLeft, LargeDivisionsLeft, GlyphRestartsLeft) = (limits.Divisions, MaxLargeDivisions, MaxGlyphRestarts);
 
     /// <summary>Draws the steps of a blur.</summary>
     /// <param name="steps">The steps, from the last one to the content.</param>

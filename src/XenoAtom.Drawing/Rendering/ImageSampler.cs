@@ -32,7 +32,7 @@ internal sealed class ImageSampler
     private readonly Vector4[] _source = new Vector4[MaxSourcePixels];
     private readonly int[] _columns = new int[MaxSourcePixels];
 
-    // The pixels of the cell, column by column: the result, the ones of the next level, and the ones of a part.
+    // The pixels of the cell, row by row: the result, the ones of the next level, and the ones of a part.
     private readonly Vector4[] _colors = new Vector4[TileSize * TileSize];
     private readonly Vector4[] _nextColors = new Vector4[TileSize * TileSize];
     private readonly Vector4[] _partColors = new Vector4[TileSize * TileSize];
@@ -58,22 +58,30 @@ internal sealed class ImageSampler
         {
             ref readonly var image = ref AsImage(paint);
             Read(image, images, left, top, box, _colors);
-            target = GetTarget(image);
+            target = image.Target;
         }
 
         // The kernels always take four rows at once, and nothing in them may be NaN.
-        for (var column = box.Left; column <= box.LastColumn; column++)
-        {
-            var pixels = _colors.AsSpan(column * TileSize, TileSize);
-            pixels[(box.Top & ~3)..box.Top].Clear();
-            pixels[(box.LastRow + 1)..((box.LastRow | 3) + 1)].Clear();
-        }
-        TileBlendKernels.WriteColumns(_colors, box, cell);
+        _colors.AsSpan(((box.Top & ~3) * TileSize)..(box.Top * TileSize)).Clear();
+        _colors.AsSpan(((box.LastRow + 1) * TileSize)..(((box.LastRow | 3) + 1) * TileSize)).Clear();
+        TileBlendKernels.WriteRows(_colors, box, cell);
         GradientKernels.ToTarget(cell, box, target);
         if (opacity != 1)
         {
             GradientKernels.Multiply(cell, box, opacity);
         }
+    }
+
+    /// <summary>Computes the colors of an image for all pixels of a cell, in linear light and row by row.</summary>
+    /// <param name="image">The image, without numbers that the target clips.</param>
+    /// <param name="images">The images of the frame.</param>
+    /// <param name="left">The first column of pixels of the cell.</param>
+    /// <param name="top">Its first row.</param>
+    /// <returns>The colors, multiplied by their alpha. They are there until the next call, and can be overwritten.</returns>
+    public Span<Vector4> ComputeLight(in GpuImage image, ReadOnlySpan<ImagePyramid> images, int left, int top)
+    {
+        Read(image, images, left, top, TileBox.All, _colors);
+        return _colors;
     }
 
     // Each pixel shows the part in which its middle is.
@@ -92,14 +100,14 @@ internal sealed class ImageSampler
         var (perColumn, perRow) = (Vector128.Create(matrix.GetLower(), matrix.GetLower()), Vector128.Create(matrix.GetUpper(), matrix.GetUpper()));
         var offset = Vector128.Create(edges.Offset.X, edges.Offset.Y, edges.Offset.X, edges.Offset.Y);
         var corners = edges.Start.AsVector128();
-        for (var column = box.Left; column <= box.LastColumn; column++)
+        for (var row = box.Top; row <= box.LastRow; row++)
         {
-            for (var row = box.Top; row <= box.LastRow; row++)
+            for (var column = box.Left; column <= box.LastColumn; column++)
             {
                 var place = perColumn * (left + column + 0.5f) + perRow * (top + row + 0.5f) + offset;
                 var isBehind = Vector128.GreaterThanOrEqual(place, corners).ExtractMostSignificantBits();
                 var part = (int)((isBehind & 1) + (isBehind >> 2 & 1) + 3 * ((isBehind >> 1 & 1) + (isBehind >> 3)));
-                partOfPixel[column * TileSize + row] = (byte)part;
+                partOfPixel[row * TileSize + column] = (byte)part;
                 var pixels = boxes.Slice(part * 4, 4);
                 (pixels[0], pixels[1]) = (Math.Min(pixels[0], column), Math.Min(pixels[1], row));
                 (pixels[2], pixels[3]) = (Math.Max(pixels[2], column), Math.Max(pixels[3], row));
@@ -119,15 +127,15 @@ internal sealed class ImageSampler
             {
                 ref readonly var image = ref AsImage(parts[part]);
                 Read(image, images, left, top, partBox, _partColors);
-                target = GetTarget(image);
+                target = image.Target;
             }
             else
             {
                 _partColors.AsSpan().Clear(); // It has no pixels
             }
-            for (var column = partBox.Left; column <= partBox.LastColumn; column++)
+            for (var row = partBox.Top; row <= partBox.LastRow; row++)
             {
-                for (var i = column * TileSize + partBox.Top; i <= column * TileSize + partBox.LastRow; i++)
+                for (var i = row * TileSize + partBox.Left; i <= row * TileSize + partBox.LastColumn; i++)
                 {
                     if (partOfPixel[i] == part)
                     {
@@ -146,12 +154,16 @@ internal sealed class ImageSampler
         if (image.NextShare > 0)
         {
             ReadLevel(new(image, pyramid, isNext: true, left, top), box, _nextColors);
-            for (var column = box.Left; column <= box.LastColumn; column++)
+            for (var row = box.Top; row <= box.LastRow; row++)
             {
-                for (var i = column * TileSize + box.Top; i <= column * TileSize + box.LastRow; i++)
-                {
-                    colors[i] = Mix(colors[i].AsVector128(), _nextColors[i].AsVector128(), image.NextShare).AsVector4();
-                }
+                MixRows(GetRow(colors, row, box), GetRow(_nextColors, row, box), image.NextShare, GetRow(colors, row, box));
+            }
+        }
+        if (GpuImage.GetColors(image.Flags) == ImageColors.DisplayP3)
+        {
+            for (var row = box.Top; row <= box.LastRow; row++)
+            {
+                ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(GetRow(colors, row, box)));
             }
         }
     }
@@ -224,7 +236,7 @@ internal sealed class ImageSampler
     private static void ReadRow(in ImagePixels pixels, int row, ReadOnlySpan<int> columns, Span<Vector4> colors)
     {
         var bytes = pixels.GetRow(row);
-        var size = pixels.Format.BytesPerPixel;
+        var size = pixels.BytesPerPixel;
         for (int start = 0, end; start < columns.Length; start = end)
         {
             // Pixels beside each other are converted together, from left to right or from right to left.
@@ -234,6 +246,12 @@ internal sealed class ImageSampler
             {
                 colors[start] = default;
                 continue;
+            }
+
+            // From one column to the next, the pixel goes up by one at most. So if the last one is that much higher, all between them are beside each other.
+            if (columns[^1] - column == columns.Length - end)
+            {
+                end = columns.Length;
             }
             while (end < columns.Length && columns[end] == column + end - start)
             {
@@ -288,72 +306,184 @@ internal sealed class ImageSampler
         if (level.IsUpright)
         {
             // Each row of the cell shows pixels of one row of the image, and the same for the columns.
-            Span<int> rows = stackalloc int[TileSize];
-            for (var row = box.Top; row <= box.LastRow; row++)
-            {
-                rows[row] = (level.GetPixel(box.Left, row, out _)[1] - first[1]) * width;
-            }
+            Span<int> pixels = stackalloc int[TileSize];
             for (var column = box.Left; column <= box.LastColumn; column++)
             {
-                var pixels = source[(level.GetPixel(column, box.Top, out _)[0] - first[0])..];
-                for (var row = box.Top; row <= box.LastRow; row++)
+                pixels[column] = level.GetPixel(column, box.Top, out _)[0] - first[0];
+            }
+            for (var row = box.Top; row <= box.LastRow; row++)
+            {
+                var line = source.Slice((level.GetPixel(box.Left, row, out _)[1] - first[1]) * width, width);
+                for (var column = box.Left; column <= box.LastColumn; column++)
                 {
-                    colors[column * TileSize + row] = pixels[rows[row]];
+                    colors[row * TileSize + column] = line[pixels[column]];
                 }
             }
             return;
         }
-        for (var column = box.Left; column <= box.LastColumn; column++)
+        for (var row = box.Top; row <= box.LastRow; row++)
         {
-            for (var row = box.Top; row <= box.LastRow; row++)
+            for (var column = box.Left; column <= box.LastColumn; column++)
             {
                 var pixel = level.GetPixel(column, row, out _) - first;
-                colors[column * TileSize + row] = source[pixel[1] * width + pixel[0]];
+                colors[row * TileSize + column] = source[pixel[1] * width + pixel[0]];
             }
         }
     }
 
     private static void SampleLinear(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
     {
-        for (var column = box.Left; column <= box.LastColumn; column++)
+        if (level.IsUpright)
         {
-            for (var row = box.Top; row <= box.LastRow; row++)
+            SampleLinearUpright(level, box, source, width, first, colors);
+            return;
+        }
+        for (var row = box.Top; row <= box.LastRow; row++)
+        {
+            for (var column = box.Left; column <= box.LastColumn; column++)
             {
                 var pixel = level.GetPixel(column, row, out var share) - first;
                 var above = source.Slice(pixel[1] * width + pixel[0], width + 2);
                 var (shareX, shareY) = (share[0], share[1]);
-                colors[column * TileSize + row] = Mix(Mix(above[0].AsVector128(), above[1].AsVector128(), shareX),
+                colors[row * TileSize + column] = Mix(Mix(above[0].AsVector128(), above[1].AsVector128(), shareX),
                     Mix(above[width].AsVector128(), above[width + 1].AsVector128(), shareX), shareY).AsVector4();
             }
         }
     }
 
-    private static void SampleCubic(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
+    // Each row of the image is mixed in x once, and serves all rows of the cell that lie beside it. The bits are the same as for one pixel after the other.
+    [SkipLocalsInit]
+    private static void SampleLinearUpright(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
+    {
+        Span<int> pixels = stackalloc int[TileSize];
+        Span<float> shares = stackalloc float[TileSize];
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            pixels[column] = level.GetPixel(column, box.Top, out var share)[0] - first[0];
+            shares[column] = share[0];
+        }
+
+        // Two rows of the image are beside each other, so one of them is even and the other one odd.
+        Span<Vector4> mixed = stackalloc Vector4[2 * TileSize];
+        Span<int> mixedRows = [-1, -1];
+        for (var row = box.Top; row <= box.LastRow; row++)
+        {
+            var y = level.GetPixel(box.Left, row, out var share)[1] - first[1];
+            for (var i = y; i <= y + 1; i++)
+            {
+                if (mixedRows[i & 1] != i)
+                {
+                    mixedRows[i & 1] = i;
+                    MixColumns(source.Slice(i * width, width), pixels, shares, box, mixed.Slice((i & 1) * TileSize, TileSize));
+                }
+            }
+            MixRows(GetRow(mixed, y & 1, box), GetRow(mixed, ~y & 1, box), share[1], GetRow(colors, row, box));
+        }
+    }
+
+    private static void MixColumns(ReadOnlySpan<Vector4> line, ReadOnlySpan<int> pixels, ReadOnlySpan<float> shares, TileBox box, Span<Vector4> mixed)
     {
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
-            for (var row = box.Top; row <= box.LastRow; row++)
+            var pair = line.Slice(pixels[column], 2);
+            mixed[column] = Mix(pair[0].AsVector128(), pair[1].AsVector128(), shares[column]).AsVector4();
+        }
+    }
+
+    private static void MixRows(ReadOnlySpan<Vector4> from, ReadOnlySpan<Vector4> to, float share, Span<Vector4> colors)
+    {
+        from = from[..colors.Length];
+        to = to[..colors.Length];
+        var (fromShare, toShare) = (Vector128.Create(1 - share), Vector128.Create(share));
+        for (var i = 0; i < colors.Length; i++)
+        {
+            colors[i] = (from[i].AsVector128() * fromShare + to[i].AsVector128() * toShare).AsVector4();
+        }
+    }
+
+    // The pixels of a box in one row of a cell.
+    private static Span<Vector4> GetRow(Span<Vector4> colors, int row, TileBox box) => colors.Slice(row * TileSize + box.Left, box.LastColumn + 1 - box.Left);
+
+    private static void SampleCubic(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
+    {
+        if (level.IsUpright)
+        {
+            SampleCubicUpright(level, box, source, width, first, colors);
+            return;
+        }
+        for (var row = box.Top; row <= box.LastRow; row++)
+        {
+            for (var column = box.Left; column <= box.LastColumn; column++)
             {
                 // The first of the 16 pixels is one above and one at the left.
                 var pixel = level.GetPixel(column, row, out var share) - first - Vector128<int>.One;
                 var pixels = source[(pixel[1] * width + pixel[0])..];
                 Vector128<float> sharesX = GetCubicShares(share[0]), sharesY = GetCubicShares(share[1]);
-                var color = Vector128<float>.Zero;
-                for (var y = 0; y < 4; y++)
-                {
-                    var line = pixels.Slice(y * width, 4);
-                    color += (line[0].AsVector128() * sharesX[0] + line[1].AsVector128() * sharesX[1] + line[2].AsVector128() * sharesX[2] + line[3].AsVector128() * sharesX[3]) * sharesY[y];
-                }
-
-                // The curve goes beyond the pixels at an edge.
-                var alpha = Math.Clamp(color[3], 0, 1);
-                if (!level.HasExtendedRange)
-                {
-                    color = Vector128.Min(Vector128.Max(color, Vector128<float>.Zero), Vector128.Create(alpha));
-                }
-                colors[column * TileSize + row] = color.WithElement(3, alpha).AsVector4();
+                colors[row * TileSize + column] = Clip(Mix(Mix(pixels, sharesX), Mix(pixels[width..], sharesX), Mix(pixels[(2 * width)..], sharesX), Mix(pixels[(3 * width)..], sharesX), sharesY), level.HasExtendedRange);
             }
         }
+    }
+
+    // As SampleLinearUpright, with four rows of the image for each row of the cell.
+    [SkipLocalsInit]
+    private static void SampleCubicUpright(in Level level, TileBox box, ReadOnlySpan<Vector4> source, int width, Vector128<int> first, Span<Vector4> colors)
+    {
+        Span<int> pixels = stackalloc int[TileSize];
+        Span<Vector128<float>> shares = stackalloc Vector128<float>[TileSize];
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            pixels[column] = level.GetPixel(column, box.Top, out var share)[0] - first[0] - 1;
+            shares[column] = GetCubicShares(share[0]);
+        }
+
+        Span<Vector4> mixed = stackalloc Vector4[4 * TileSize];
+        Span<int> mixedRows = [-1, -1, -1, -1];
+        for (var row = box.Top; row <= box.LastRow; row++)
+        {
+            var y = level.GetPixel(box.Left, row, out var share)[1] - first[1] - 1;
+            for (var i = y; i < y + 4; i++)
+            {
+                if (mixedRows[i & 3] != i)
+                {
+                    mixedRows[i & 3] = i;
+                    var line = source.Slice(i * width, width);
+                    for (var column = box.Left; column <= box.LastColumn; column++)
+                    {
+                        mixed[(i & 3) * TileSize + column] = Mix(line[pixels[column]..], shares[column]).AsVector4();
+                    }
+                }
+            }
+            ReadOnlySpan<Vector4> line0 = GetRow(mixed, y & 3, box), line1 = GetRow(mixed, y + 1 & 3, box), line2 = GetRow(mixed, y + 2 & 3, box), line3 = GetRow(mixed, y + 3 & 3, box);
+            var result = GetRow(colors, row, box);
+            var sharesY = GetCubicShares(share[1]);
+            for (var i = 0; i < result.Length; i++)
+            {
+                result[i] = Clip(Mix(line0[i].AsVector128(), line1[i].AsVector128(), line2[i].AsVector128(), line3[i].AsVector128(), sharesY), level.HasExtendedRange);
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Mix(ReadOnlySpan<Vector4> pixels, Vector128<float> shares)
+    {
+        pixels = pixels[..4];
+        return Mix(pixels[0].AsVector128(), pixels[1].AsVector128(), pixels[2].AsVector128(), pixels[3].AsVector128(), shares);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Mix(Vector128<float> color0, Vector128<float> color1, Vector128<float> color2, Vector128<float> color3, Vector128<float> shares)
+        => color0 * shares[0] + color1 * shares[1] + color2 * shares[2] + color3 * shares[3];
+
+    // The curve goes beyond the pixels at an edge.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector4 Clip(Vector128<float> color, bool hasExtendedRange)
+    {
+        var alpha = Math.Clamp(color[3], 0, 1);
+        if (!hasExtendedRange)
+        {
+            color = Vector128.Min(Vector128.Max(color, Vector128<float>.Zero), Vector128.Create(alpha));
+        }
+        return color.WithElement(3, alpha).AsVector4();
     }
 
     // The shares of the four pixels around a place, on the curve of Catmull and Rom.
@@ -367,8 +497,6 @@ internal sealed class ImageSampler
     private static Vector128<float> Mix(Vector128<float> from, Vector128<float> to, float share) => from * (1 - share) + to * share;
 
     private static GpuPaintKind GetKind(in GpuPaint paint) => (GpuPaintKind)(paint.Flags & 0xFF);
-
-    private static GpuPaintTarget GetTarget(in GpuImage image) => (GpuPaintTarget)(image.Flags >> 16 & 0xF);
 
     private static ref readonly GpuImage AsImage(in GpuPaint paint) => ref Unsafe.As<GpuPaint, GpuImage>(ref Unsafe.AsRef(in paint));
 
@@ -404,7 +532,7 @@ internal sealed class ImageSampler
             Part = GpuImage.UnpackRect(first, end);
             Filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
             (TileX, TileY) = ((ImageTile)(image.Flags >> 8 & 0xF), (ImageTile)(image.Flags >> 24 & 0xF));
-            HasExtendedRange = (image.Flags & 1u << 28) != 0;
+            HasExtendedRange = GpuImage.GetColors(image.Flags) == ImageColors.Extended;
 
             (_left, _top) = (left, top);
             _perColumn = Vector128.Create(image.Matrix.X, image.Matrix.Y, 0, 0);

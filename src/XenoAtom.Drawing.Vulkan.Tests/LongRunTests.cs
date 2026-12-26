@@ -134,7 +134,7 @@ public sealed partial class LongRunTests
         var bitmap = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         var random = new Random(index);
-        var scene = new RandomScene(index, size, 12, RandomSceneParts.All);
+        var scene = new RandomScene(index, size, 12, RandomSceneParts.All | RandomSceneParts.PictureImages);
         var history = new RedrawHistory();
         var options = RedrawRenderingTests.GetOptions(index);
         for (var frame = 0; frame < frameCount; frame++)

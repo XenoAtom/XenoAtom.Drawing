@@ -65,12 +65,13 @@ internal readonly struct SlotContent
     }
 }
 
-/// <summary>The contents of the slots in a frame. Each slot is read once, so that a frame never shows two contents of it.</summary>
-/// <remarks>One thread at a time can use it. It keeps the contents alive until <see cref="Clear"/>.</remarks>
+/// <summary>What the slots and the picture images of a frame show. Each slot is read once, so that a frame never shows two contents of it.</summary>
+/// <remarks>One thread at a time can use it. It keeps the contents until <see cref="Clear"/>, which says so to each of them.</remarks>
 internal sealed class FrameSlots
 {
     private UnsafeDictionary<long, SlotContent> _contents = new();
     private UnsafeList<(long Id, SlotState State)> _path = new();
+    private PictureImageGraph? _pictures; // Most programs have no picture image
 
     /// <summary>Gets the image that a command draws, also in a pattern, or null if it draws none.</summary>
     /// <param name="content">The picture of the command.</param>
@@ -86,13 +87,21 @@ internal sealed class FrameSlots
     {
         if (_contents.Count > 0)
         {
+            foreach (var (_, shown) in _contents)
+            {
+                shown.State.Content?.EndRead();
+            }
             _contents.Clear();
-            _path.Clear(); // Only an exception can have left something
         }
+        _pictures?.Clear();
     }
 
+    /// <summary>Gets what is known of a picture image.</summary>
+    public PictureImageInfo GetInfo(PictureImage image) => (_pictures ??= new(this)).Get(image);
+
     /// <summary>Gets what a slot shows. It is read at the first call, together with the slots in it.</summary>
-    public SlotContent Get(ImageSlot slot)
+    /// <param name="slot">The slot: an image with <see cref="ImageSource.IsSlot"/>.</param>
+    public SlotContent Get(ImageSource slot)
     {
         if (_contents.TryGetValue(slot.Id, out var result))
         {
@@ -101,21 +110,36 @@ internal sealed class FrameSlots
 
         // Each slot has one content, so this is a chain without branches, of any length. Its slots are marked while its end is not known. Whoever comes to
         // a mark has found a cycle, and none of the slots that lead to it has an image.
-        for (ImageSource? content = slot; ;)
+        try
         {
-            if (content is not ImageSlot next)
+            for (ImageSource? content = slot; ;)
             {
-                result = new() { Image = content, ValidArea = content is null ? Rect32.Empty : new(Point32.Zero, content.Size) };
-                break;
+                if (content is not { IsSlot: true } next)
+                {
+                    result = new() { Image = content, ValidArea = content is null ? Rect32.Empty : new(Point32.Zero, content.Size) };
+                    break;
+                }
+                if (_contents.TryGetValue(next.Id, out result))
+                {
+                    break;
+                }
+                _path.Add((next.Id, default)); // Both lists have a place before the slot is read, so nobody can lose what it gives
+                _contents.Add(next.Id, new() { IsCyclic = true });
+                var state = next.ReadSlot();
+                _path.UnsafeGetRefAt(_path.Count - 1).State = state;
+                content = state.Content;
             }
-            if (_contents.TryGetValue(next.Id, out result))
+        }
+        catch
+        {
+            // A slot that cannot be read ends the frame. The ones before it are free again, and the next call reads them anew.
+            while (_path.Count > 0)
             {
-                break;
+                var (id, state) = _path.RemoveLast();
+                _contents.Remove(id);
+                state.Content?.EndRead();
             }
-            var state = next.Read();
-            _contents.Add(next.Id, new() { IsCyclic = true });
-            _path.Add((next.Id, state));
-            content = state.Content;
+            throw;
         }
 
         while (_path.Count > 0)

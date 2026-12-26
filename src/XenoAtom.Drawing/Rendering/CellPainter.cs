@@ -296,7 +296,7 @@ internal sealed partial class CellPainter
     private void AddGlyph(int index, in CellItem item, ReadOnlySpan<CellPart> clip, in CellTarget target)
     {
         var (first, end) = GetColumns(item.Pixels);
-        var hasOneColor = item.Paint == 0 && target.HasPixelsOfFourBytes;
+        var hasOneColor = item.Paint == 0 && (item.HasSubpixels ? target.HasSubpixelsOfFourBytes : target.HasPixelsOfFourBytes);
         for (var column = first; column < end; column++)
         {
             if (!clip.IsEmpty && clip[column] != CellPart.All)
@@ -384,19 +384,41 @@ internal sealed partial class CellPainter
             color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
-        if (!isOpaque || !TryCopyImage(frame, column, row, target, i) && !TryDrawLines(frame, column, row, target, i, color))
+        if (!isOpaque || !TryDrawImage(frame, column, row, target, i) && !TryDrawLines(frame, column, row, target, i, color))
         {
             DrawPixels(frame, column, row, target, i, color, isOpaque);
         }
         return false;
     }
 
-    // Copies the pixels of an opaque image that is all that the cell shows, with one of its pixels for each one of the target.
+    // Draws an opaque image that is all that the cell shows, without the numbers of the cell between the image and the target.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryCopyImage(CellFrame frame, int column, int row, in CellTarget target, int i)
+    private bool TryDrawImage(CellFrame frame, int column, int row, in CellTarget target, int i)
     {
         ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
-        return entry.IsWhole && entry.Next < 0 && frame.TryGetCopy(frame.Items.UnsafeGetRefAt(entry.Item), out var image, out var part, out var way) && target.TryCopy(_firstColumn + column, row, image, part, way);
+        ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
+        return entry.IsWhole && entry.Next < 0 && item.Paint != 0 && item.IsOpaque && TryDrawImage(frame, frame.Paints.Paints[item.Paint - 1], _firstColumn + column, row, target);
+    }
+
+    // If each pixel of the target shows exactly one of the image, the bytes are copied. The bytes are the ones of DrawPixels in both ways.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDrawImage(CellFrame frame, in GpuPaint paint, int column, int row, in CellTarget target)
+    {
+        if ((GpuPaintKind)(paint.Flags & 0xFF) != GpuPaintKind.Image)
+        {
+            return false;
+        }
+        ref readonly var image = ref Unsafe.As<GpuPaint, GpuImage>(ref Unsafe.AsRef(in paint));
+        if (image.TryGetCopy(out var way) && target.TryCopy(column, row, frame.Images[(int)image.Texture].GetLevel((int)image.Level), GpuImage.UnpackRect(image.First, image.End), way))
+        {
+            return true;
+        }
+        if (!target.CanWriteLight || (image.Target & GpuPaintTarget.Clipped) != 0)
+        {
+            return false;
+        }
+        target.WriteLight(column, row, _sampler.ComputeLight(image, frame.Images, column * TileSize, row * TileSize));
+        return true;
     }
 
     // Gets the color of a cell below its first entry that has pixels of its own. Returns this one, or -1 if there is none.

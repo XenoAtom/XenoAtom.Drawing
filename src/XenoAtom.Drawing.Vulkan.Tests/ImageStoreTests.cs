@@ -13,7 +13,7 @@ public sealed class ImageStoreTests
 {
     private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
     [
-        .. from format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.RgbaF16Linear } from alpha in Enum.GetValues<BitmapAlpha>() select (format, alpha),
+        .. from format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.RgbaF16Linear, BitmapFormat.Rgba8DisplayP3 } from alpha in Enum.GetValues<BitmapAlpha>() select (format, alpha),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque),
     ];
 
@@ -310,25 +310,22 @@ public sealed class ImageStoreTests
         var bitmaps = Enumerable.Range(1, 40).Select(i => (ImageSource)TestImages.CreateRandom(random, new(i * 10, 20), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)).ToArray();
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
         ImageSource[] sources = [.. bitmaps, live];
-        for (var i = 0; i < 20; i++)
-        {
-            Draw(i);
-        }
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 50; i++)
-        {
-            Draw(i);
-        }
-        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
-        void Draw(int i)
+        // XenoAtom.Graphics takes arrays from the pool when it writes into textures. The 70 frames are for its version 1.2.1, which releases the large upload
+        // chunk of the first frame after 120 submissions, two for each frame, and allocates a little then (task v9hz of XenoAtom.Graphics).
+        Assert.AreEqual(0, AllocatedBytes.Count(() => DrawFrames(70), () => DrawFrames(50)));
+
+        void DrawFrames(int count)
         {
-            using (var writer = live.LockWrite(new(i, i, i + 9, i + 7)))
+            for (var i = 0; i < count; i++)
             {
-                writer.GetRow(0).Fill((byte)i);
+                using (var writer = live.LockWrite(new(i, i, i + 9, i + 7)))
+                {
+                    writer.GetRow(0).Fill((byte)i);
+                }
+                images.Draw(sources);
+                Device.WaitForIdle();
             }
-            images.Draw(sources);
-            Device.WaitForIdle();
         }
     }
 

@@ -23,7 +23,8 @@ internal sealed partial class SvgPainter
             return;
         }
 
-        var source = Record(own => new SvgPainter(reader, own, frameSpace) { _open = _open }.DrawContent(node, style, Matrix3x2F64.Identity));
+        var toPixels = matrix * _toPixels;
+        var source = Record(own => new SvgPainter(reader, own, frameSpace) { _open = _open, _toPixels = toPixels }.DrawContent(node, style, Matrix3x2F64.Identity));
         recorder.Draw(steps.Aggregate(source, (picture, step) => step(picture)), matrix);
     }
 

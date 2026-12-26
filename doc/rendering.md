@@ -41,7 +41,8 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 ![The colors between blue and yellow, red and green, pink and white in three ways, two wheels of hues, and soft lights mixed in both spaces](img/gallery/color-mixing.png)
 
 - An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#how-colors-are-mixed).
-- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1. The primaries of a target are always those of sRGB. A later version can have an option for others.
+- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1.
+- The primaries of a target are those of sRGB. Without a GPU, a target can also be a bitmap in `Rgba8DisplayP3`: its colors are mixed as in a target with floats, and clipped to Display P3 at the end.
 - **The colors of a transparent target are multiplied by their alpha**, in linear light. A number can be a little larger than the alpha because of rounding, so limit the result to 1 after you divide by it.
 
 ### Many transparent layers
@@ -110,15 +111,16 @@ if (!result.IsComplete)
 | Kind | Too many of these | What happens |
 | :--- | :--- | :--- |
 | `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
-| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` that contains itself | What is in the innermost ones is missing |
+| `Nesting` | Clips, layers or pictures in each other. An `ImageSlot` or a `PictureImage` that contains itself | What is in the innermost ones is missing |
 | `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
-| `ImageSize` | Pixels of an image in one direction, with a GPU | The image is less sharp |
+| `ImageSize` | Pixels of an image in one direction, with a GPU. Pixels of a `PictureImage` | The image is less sharp |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).
 - **A limit can also be there when nobody sees a difference**, because what is missing is outside of the view or below an opaque shape.
 - **Later versions can have more kinds.** So ask for the ones that you mean, as in `result.OmittedBy.HasFlag(RenderLimitKinds.Memory)`, and use `IsComplete` and `HasFullQuality` for all others.
+- **An `Area` can lack other shapes than the complete frame**, because a part has fewer of them. Its pixels are the same as in the complete frame if nothing is missing in both.
 - **With a `RedrawHistory`**, give the result to its [`EndFrame`](redraw.md#skipping-a-frame). It then draws again what was missing.

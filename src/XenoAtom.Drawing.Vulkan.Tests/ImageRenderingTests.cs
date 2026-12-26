@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
+using XenoAtom.Drawing.Tests.Colors;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -28,6 +29,7 @@ public sealed class ImageRenderingTests
     [
         (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight),
+        (BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight),
     ];
 
     [TestMethod]
@@ -124,6 +126,54 @@ public sealed class ImageRenderingTests
                 }
             }
         }
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, BlendSpace.Linear)]
+    public void DisplayP3_BecomesSrgb(PixelFormat format, BlendSpace blendSpace)
+    {
+        // At whole pixels, nothing but the primaries keeps the bytes from being copied. Only floats keep the colors that sRGB does not have.
+        using var rented = RendererPool.Rent(out var renderer);
+        var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
+
+        // The error of this GPU when it stores a light in sRGB, and a little for the light between two of those that are measured. It can be large, so the other two
+        // targets check the colors more exactly. Without sRGB, Direct3D allows 0.6.
+        var limit = format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? SrgbTexture.WriteError + 0.05 : 0.6;
+        using var target = new GpuTarget(Width, Height, hasDepth: false, format);
+        foreach (var size in new Size32[] { new(100, 80), new(300, 80) })
+        {
+            var bitmap = CreateImage(3, size, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque);
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(bitmap, RectF64.FromSize(16, 5, size.Width, size.Height));
+            Action<CommandBuffer> draw = commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace });
+            var floats = isFloat ? target.Draw(draw) : [];
+            var bytes = isFloat ? [] : target.Draw<ColorRgba8>(draw);
+            for (var y = 0; y < size.Height; y++)
+            {
+                for (var x = 0; x < Math.Min(size.Width, Width - 16); x++)
+                {
+                    // The light that this GPU reads for the three numbers, so that its own error in it does not count
+                    var pixel = bitmap.GetRow(y).Slice(x * 4, 3);
+                    var expected = ColorReference.FromDisplayP3(SrgbTexture.Light[pixel[0]], SrgbTexture.Light[pixel[1]], SrgbTexture.Light[pixel[2]]);
+                    var index = (y + 5) * Width + x + 16;
+                    for (var i = 0; i < 3; i++)
+                    {
+                        if (isFloat)
+                        {
+                            // The shader has the matrix as floats, and adds three products of up to 1.3.
+                            Assert.AreEqual(expected[i], floats[index][i], 1e-6, $"{size}, {x}, {y}, {i}");
+                            continue;
+                        }
+
+                        var actual = i == 0 ? bytes[index].R : i == 1 ? bytes[index].G : bytes[index].B;
+                        Assert.AreEqual(ColorReference.Encode(Math.Clamp(expected[i], 0, 1)) * 255, actual, limit, $"{size}, {x}, {y}, {i}");
+                    }
+                }
+            }
+        }
+        GpuDevice.CheckMessages();
     }
 
     [TestMethod]
@@ -768,14 +818,12 @@ public sealed class ImageRenderingTests
         var paints = images.Select(image => new ImagePattern(image) { TileX = ImageTile.Repeat }).ToArray();
         var recorder = new PictureRecorder();
         using var commands = GpuTarget.Device.CreateCommandBuffer();
-        DrawFrames(100);
-        Assert.AreEqual(0, DrawFrames(100));
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames)); // XenoAtom.Graphics takes arrays from the pool when it writes into textures
         GpuDevice.CheckMessages();
 
-        long DrawFrames(int count)
+        void DrawFrames()
         {
-            var start = GC.GetAllocatedBytesForCurrentThread();
-            for (var frame = 0; frame < count; frame++)
+            for (var frame = 0; frame < 100; frame++)
             {
                 using (var writer = live.LockWrite(new(frame, frame, frame + 9, frame + 7)))
                 {
@@ -794,7 +842,6 @@ public sealed class ImageRenderingTests
                 commands.End();
                 GpuTarget.Device.Submit(commands).Wait();
             }
-            return GC.GetAllocatedBytesForCurrentThread() - start;
         }
     }
 

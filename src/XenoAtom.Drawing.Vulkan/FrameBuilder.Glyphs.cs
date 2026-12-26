@@ -209,6 +209,8 @@ internal sealed partial class FrameBuilder
         }
         var hash = RuntimeHelpers.GetHashCode(run);
         ref var seen = ref _seenRuns[hash & (_seenRuns.Length - 1)];
+
+        // Another run can have the same hash code, which has 26 bits. That one is then kept when it is drawn for the first time, which changes no pixel.
         if (seen.Hash != hash)
         {
             // Several runs can have the same place. A run has it until the next frame ends, and is kept there if it comes back. If each one took it from the one
@@ -334,6 +336,7 @@ internal sealed partial class FrameBuilder
     }
 
     // One glyph with the tiles of its outline. All glyphs of a run with the same matrix have the same strike, which is 0 until the first one needs it.
+    [SkipLocalsInit]
     private void AddGlyph(
         ref ulong strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in Vector4 color, bool isOpaque, int clip, bool isFitted = false)
     {

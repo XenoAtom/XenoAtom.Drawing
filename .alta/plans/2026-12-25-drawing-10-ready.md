@@ -72,7 +72,7 @@ The very first start of a newly built program took 2.5 to 3 s, twice, and every 
 
 ## Partial redraws
 
-- [x] A pixel gets the same number when its coverage comes from the edges of its tile, from its bytes or from the atlas. All three go through `GetCoverageOfByte`: a whole number times a constant, for which Vulkan wants the nearest float. Before, a division, `unpackUnorm4x8` and the texture gave the same step of 255 with another last bit. On Lavapipe, this was so for 32 to 49 % of the pixels on edges, and 2 of 5.3 million pixels then rounded to another step of 8 bits. The RX 7600 XT had such a pixel in a part of a frame. With the function, no bit differs on Lavapipe in seven formats, 32-bit floats included, and the tests compare all pixels exactly.
+- [x] A pixel gets the same number when its coverage comes from the edges of its tile, from its bytes or from the atlas. All three go through `GetCoverageOfByte`: a whole number times a constant, for which Vulkan wants the nearest float. Before, a division, `unpackUnorm4x8` and the texture gave the same step of 255 with another last bit. On Lavapipe, this was so for 32 to 49 % of the pixels on edges, and 2 of 5.3 million pixels then rounded to another step of 8 bits. The RX 7600 XT had such a pixel in a part of a frame. With the function, no bit differs on Lavapipe in seven formats, 32-bit floats included, and the tests compare all pixels exactly. It costs at most 2 % of the GPU time in still frames of `Page`, `Map` and `Icons`, and nothing in changed ones. Reading the atlas without a sampler, or as whole numbers, gives the same pixels, and is less than 1 % faster.
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [x] `RenderOptions.Area` in the renderer for Vulkan.
@@ -90,6 +90,11 @@ The very first start of a newly built program took 2.5 to 3 s, twice, and every 
 - **A part of a frame is built like the whole frame.** The same tiles, formulas and layers in the same order, or a pixel could get another color. What touches no rectangle of the area is left out, and the GPU cuts the rest at each rectangle. So one walk over the picture is enough for all rectangles.
 - **Nothing depends on where a layer or an image lies in its texture.** This place can be another one in a frame that draws only a part. So a gradient or an image in a layer gets the place of the pixel in the target, and the shader rounds the place in an image to 1/256 of a pixel before the texture unit does it.
 - **What an area does not touch keeps its tiles.** They are still on the screen, and the next full frame needs them. Only what the last full frame has drawn stays this way, without the images of small glyphs, which leave with the atlas they are in. A program that never draws a full frame again keeps nothing else for long.
+- **Each pair of features is tested alone.** Random scenes with everything had seamless layers and filters together in two rows only, and nobody saw that a small target lost its layers. The part had fewer, so it was right and the complete frame was wrong. `FeaturePairTests` draws six scenes for each pair of what a picture can have. Both renderers must give the same picture, a part must have the pixels of the complete frame, and no limit may be reached.
+- **In a few pixels, the two renderers still differ.** 42 of the 546 scenes have such pixels, at most 8 each. The scenes with the largest differences were followed to their cause, not all 42. Where shapes overlap in a pixel, up to 3 of its 16 samples can go to the other side: most differences of a few steps come from there. Three things make a small difference larger, and none of them is a fault:
+  - The modes `Hue`, `Saturation` and `Color` have a jump at gray. Colors below them that differ by 0.0004 gave colors that differ by 14 steps of 255.
+  - A color matrix can make the alpha from the color. A small difference at an edge became 22 steps.
+  - A backdrop with more saturation makes the colors at an edge below it differ more. One step became 15.
 
 What it gives, in ms of the GPU on an Apple M4 Pro for 3072 × 2048 pixels, as the mean of two runs that differ by at most 3 %:
 
@@ -346,6 +351,8 @@ A profile on the AMD Ryzen 9 9950X shows where the processor waits while it prep
 | One number for each run of large glyphs (`8f7aed9c`) | `Page` turned: -34 % and -48 %, `Editor` turned: -22 % and -35 % |
 | Each key knows the next one, and the dictionary only has hash codes (`998ca03d`) | `Icons` scrolled: -13 % and -34 %, `Map` scrolled: -7.5 % and -22 % |
 | Random keys for the images of glyphs (`ef6d4993`) | `Page` with new images: -1.1 % instructions |
+| The methods that find and add tiles no longer clear their stack | `Page` turned: -2.2 % and -3.9 %, `Icons` scrolled: -1.1 % and -3.2 % |
+| New tiles and their work are written in their place in the lists | `Moving shapes`: -1.1 % and -2.1 %, `Icons` with new shapes: -0.7 % and -1.2 % (five pairs) |
 
 - **The gain of the first change is different in each process.** Hash codes decide which runs share a place, and with NativeAOT they are random. In the three runs, `Page` needed 43 to 61 % fewer instructions, and `Editor` 6 to 15 %. After the change, the number is the same in each process.
 - **The table that knows the next key has a price** when nothing comes back: up to 0.4 % more instructions, and 5.8 % in `Page` if the atlas has no room. With the JIT, in a single run, these were 0.9 % and 6.7 %.

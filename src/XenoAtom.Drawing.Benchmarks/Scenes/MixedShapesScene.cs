@@ -69,7 +69,7 @@ internal sealed class MixedShapesScene(RareThings rareThings) : Scene
         for (var i = 0; i < _images.Length; i++)
         {
             _images[i] = SceneImages.CreatePhoto(40 + i, 64, 48);
-            _gradients[i] = new LinearGradient(new(-20, 0), new(20, 10), _items[i].Color.Srgb, _items[i + 8].Color.Srgb) { Interpolation = ColorInterpolation.EncodedSrgb };
+            _gradients[i] = new LinearGradient(new(-20, 0), new(20, 10), _items[i].Color.Srgb, _items[i + 8].Color.Srgb) { Interpolation = ColorSpace.EncodedSrgb };
         }
         var points = new PointF64[10];
         for (var i = 0; i < points.Length; i++)
@@ -83,7 +83,7 @@ internal sealed class MixedShapesScene(RareThings rareThings) : Scene
         _ground = new ImagePattern(SceneImages.CreatePhoto(50, 96, 64)) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat };
         _tiles = new ImagePattern(SceneImages.CreateTile(1, 8, 0.9)) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat };
         _cubic = new ImagePattern(SceneImages.CreatePhoto(1, 16, 16)) { Filter = ImageFilter.Cubic, Transform = Matrix3x2F64.CreateScale(RareSize / 16) };
-        _stripes = new LinearGradient(new(0, 0), new(6, 6), [new(0, Colors.Teal), new(0.5, Colors.Teal), new(0.5, Colors.Gold), new(1, Colors.Gold)]) { Spread = GradientSpread.Repeat, Interpolation = ColorInterpolation.EncodedSrgb };
+        _stripes = new LinearGradient(new(0, 0), new(6, 6), [new(0, Colors.Teal), new(0.5, Colors.Teal), new(0.5, Colors.Gold), new(1, Colors.Gold)]) { Spread = GradientSpread.Repeat, Interpolation = ColorSpace.EncodedSrgb };
     }
 
     public override void Draw(SceneCanvas canvas, SceneFrame frame)

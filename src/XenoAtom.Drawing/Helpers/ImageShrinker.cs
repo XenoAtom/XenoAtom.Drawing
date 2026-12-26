@@ -16,8 +16,11 @@ namespace XenoAtom.Drawing.Helpers;
 /// <param name="Alpha">What their alpha means.</param>
 internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFormat Format, BitmapAlpha Alpha)
 {
+    /// <summary>Gets the number of bytes of a pixel.</summary>
+    public int BytesPerPixel { get; } = Format.BytesPerPixel;
+
     /// <summary>Gets the number of bytes of a row.</summary>
-    public int Stride => Size.Width * Format.BytesPerPixel;
+    public int Stride => Size.Width * BytesPerPixel;
 
     /// <summary>Gets the bytes of a row.</summary>
     public ReadOnlySpan<byte> GetRow(int y) => Bytes.AsSpan(y * Stride, Stride);
@@ -52,7 +55,7 @@ internal static class ImageShrinker
     public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-        var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : BitmapFormat.Rgba8Srgb;
+        var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : format == BitmapFormat.Rgba8DisplayP3 ? format : BitmapFormat.Rgba8Srgb;
         var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
         var (stride, nextStride) = (size.Width * format.BytesPerPixel, next.Width * nextFormat.BytesPerPixel);
         var length = checked(next.Height * nextStride);
@@ -90,22 +93,29 @@ internal static class ImageShrinker
                 }
                 nextColors[x] = sum.AsVector4();
             }
-            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(nextColors), nextFormat, BitmapAlpha.Straight, result.AsSpan(y * nextStride, nextStride));
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(nextColors), nextFormat.WithSrgbPrimaries, BitmapAlpha.Straight, result.AsSpan(y * nextStride, nextStride));
         }
         pool.Return(colorArray);
         pool.Return(sumArray);
         return new(result, next, nextFormat, nextAlpha);
     }
 
-    /// <summary>Reads pixels as a texture of the GPU has them: in linear light, multiplied by their alpha, and all numbers finite.</summary>
+    /// <summary>Reads pixels as a texture of the GPU has them: in linear light, multiplied by their alpha, with the primaries of their format, and all numbers finite.</summary>
     /// <param name="row">The bytes of the pixels.</param>
     /// <param name="format">Their format.</param>
     /// <param name="alpha">What their alpha means.</param>
     /// <param name="colors">Gets the colors, one for each pixel.</param>
     public static void ReadRow(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Vector4> colors)
     {
+        if (alpha == BitmapAlpha.Opaque && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3)
+        {
+            // Photos nearly always are like this.
+            SrgbKernels.DecodeOpaque(MemoryMarshal.Cast<byte, uint>(row), format == BitmapFormat.Bgra8Srgb, colors);
+            return;
+        }
+
         // Colors that are multiplied stay as they are.
-        ColorKernels.Read(row, format, BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
+        ColorKernels.Read(row, format.WithSrgbPrimaries, BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
         if (format == BitmapFormat.RgbaF16Linear)
         {
             foreach (ref var color in colors)

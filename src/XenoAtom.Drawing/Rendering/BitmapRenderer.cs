@@ -236,7 +236,8 @@ public sealed class BitmapRenderer
         var extent = FrameClock.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, extent, slots);
+            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
+            DrawPictureImages(options);
             var pixels = GetBounds(area);
             if (area.Count > 1)
             {
@@ -283,13 +284,30 @@ public sealed class BitmapRenderer
         var extent = FrameClock.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, extent, slots);
+            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
+            DrawPictureImages(options);
             Draw(content, all, area, target, options);
             return _renderer.Result.Add(content.Effects);
         }
         finally
         {
             EndFrame(extent);
+        }
+    }
+
+    // The pictures that the frame shows as images are complete before the frame begins.
+    private void DrawPictureImages(in RenderOptions options)
+    {
+        var images = _shared.Images;
+        foreach (ref readonly var step in images.Steps)
+        {
+            var (image, all) = (step.Image, new Rect32(Point32.Zero, step.Image.PixelSize));
+            var picture = image.Picture.Content;
+            Draw(picture, all, all, images.GetTarget(image), PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size)));
+            images.SetDrawn(image, _renderer.Result.Add(picture.Effects));
+            _renderer.Frame.Clear();
+            _renderer.Result = default;
+            _shared.BeginPicture();
         }
     }
 
@@ -337,12 +355,12 @@ public sealed class BitmapRenderer
     {
         var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
         var text = new TextOptions(options.TextWeightCorrection, new(options.SubpixelOrder, options.IsSmallTextFitted));
-        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, text);
+        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: format.Colors == ImageColors.Srgb, ditheredBits, text);
     }
 
     private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options)
     {
-        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: !target.Format.IsLinear) : null;
+        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: target.Format.Colors == ImageColors.Srgb) : null;
         return new(target, pixels, IsEncoded(options), background);
     }
 

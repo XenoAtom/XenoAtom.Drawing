@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests.Colors;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -8,11 +9,12 @@ internal sealed class ExactImage
 {
     private readonly List<(Size32 Size, Vector4D[] Pixels)> _levels = [];
     private readonly bool _isFloat;
+    private readonly bool _isDisplayP3;
 
     public ExactImage(Bitmap bitmap)
     {
         var length = Math.Max(bitmap.Width, bitmap.Height);
-        (_isFloat, Size) = (bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Size);
+        (_isFloat, _isDisplayP3, Size) = (bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Format == BitmapFormat.Rgba8DisplayP3, bitmap.Size);
 
         // An image that shares its texture has no levels below about 4 pixels.
         var count = length <= ImageLevels.MaxSharedSize ? Math.Max(1, (int)Math.Log2(length) - 1) : (int)Math.Log2(length) + 1;
@@ -39,6 +41,17 @@ internal sealed class ExactImage
     /// <param name="isRounded">Whether places are rounded to 1/256 of a pixel before four pixels are mixed, or exact.</param>
     /// <returns>The color at a place of the target.</returns>
     public Func<PointF64, Vector4D> GetReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns = ImageTile.Clamp, ImageTile rows = ImageTile.Clamp, bool isRounded = false)
+    {
+        var reader = GetFilteredReader(source, filter, toImage, columns, rows, isRounded);
+        return !_isDisplayP3 ? reader : target =>
+        {
+            var color = reader(target);
+            var light = ColorReference.FromDisplayP3(color.X, color.Y, color.Z);
+            return new(light[0], light[1], light[2], color.W);
+        };
+    }
+
+    private Func<PointF64, Vector4D> GetFilteredReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns, ImageTile rows, bool isRounded)
     {
         var scale = Math.Max(Math.Sqrt(toImage.M11 * toImage.M11 + toImage.M12 * toImage.M12), Math.Sqrt(toImage.M21 * toImage.M21 + toImage.M22 * toImage.M22));
         var isSmaller = scale > 1.000001;
@@ -153,7 +166,7 @@ internal sealed class ExactImage
         }
     }
 
-    /// <summary>Gets the colors in linear light, multiplied by their alpha.</summary>
+    /// <summary>Gets the colors in linear light, multiplied by their alpha, with the primaries of their format: this is what a texture has.</summary>
     public static Vector4D[] ReadExact(Bitmap bitmap)
     {
         var result = new Vector4D[bitmap.Width * bitmap.Height];
@@ -162,7 +175,7 @@ internal sealed class ExactImage
             var pixel = bitmap.Pixels.Slice(i * bitmap.Format.BytesPerPixel, bitmap.Format.BytesPerPixel);
             var color = bitmap.Format switch
             {
-                BitmapFormat.Rgba8Srgb => new Vector4D(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0),
+                BitmapFormat.Rgba8Srgb or BitmapFormat.Rgba8DisplayP3 => new Vector4D(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0),
                 BitmapFormat.Bgra8Srgb => new(Decode(pixel[2] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[0] / 255.0), pixel[3] / 255.0),
                 BitmapFormat.Gray8Srgb => new(Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), 1),
                 BitmapFormat.Rgb10Srgb => ReadRgb10(MemoryMarshal.Read<uint>(pixel)),

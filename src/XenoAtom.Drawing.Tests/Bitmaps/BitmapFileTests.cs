@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime;
 using XenoAtom.Drawing.Helpers;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests.Codecs;
 
 namespace XenoAtom.Drawing.Tests.Bitmaps;
@@ -47,6 +47,42 @@ public sealed class BitmapFileTests
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [TestMethod]
+    public void TheFormatOfAFile_KeepsItsColors()
+    {
+        var (rec2020, pq, unknown) = (ColorProfile.FromCicp(9, 1), ColorProfile.FromCicp(1, 16), ColorProfile.FromCicp(2, 2));
+        Check(BitmapFormat.Rgba8Srgb, ColorProfile.Srgb);
+        Check(BitmapFormat.Rgba8Srgb, ColorProfile.FromCicp(6, 6), hasAlpha: true);
+        Check(BitmapFormat.Rgba8Srgb, unknown);
+        Check(BitmapFormat.Rgba8DisplayP3, ColorProfile.DisplayP3);
+        Check(BitmapFormat.Rgba8DisplayP3, ColorProfile.DisplayP3, hasAlpha: true);
+        Check(BitmapFormat.RgbaF16Linear, rec2020);
+        Check(BitmapFormat.RgbaF16Linear, pq);
+        Check(BitmapFormat.RgbaF16Linear, ColorProfile.Srgb, bits: 16);
+        Check(BitmapFormat.RgbaF16Linear, ColorProfile.DisplayP3, bits: 16);
+
+        // Gray has no primaries.
+        Check(BitmapFormat.Gray8Srgb, ColorProfile.Srgb, isGray: true);
+        Check(BitmapFormat.Gray8Srgb, rec2020, isGray: true);
+        Check(BitmapFormat.Rgba8Srgb, ColorProfile.DisplayP3, isGray: true, hasAlpha: true);
+        Check(BitmapFormat.RgbaF16Linear, pq, isGray: true);
+        Check(BitmapFormat.RgbaF16Linear, ColorProfile.Srgb, isGray: true, bits: 16);
+
+        // A file whose format has all of its pixels
+        foreach (var format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Rgba8DisplayP3, BitmapFormat.Gray8Srgb })
+        {
+            var bitmap = TestImages.CreateSmooth(new Random(2), new(23, 9), format, format == BitmapFormat.Gray8Srgb ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+            var stream = new MemoryStream();
+            bitmap.Save(stream, PngEncodeOptions.Default);
+            var file = stream.ToArray();
+            Assert.AreEqual(format, BitmapInfo.Read(file).BitmapFormat);
+            TestImages.AssertEqual(bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { Format = format }));
+        }
+
+        static void Check(BitmapFormat expected, ColorProfile profile, bool isGray = false, bool hasAlpha = false, int bits = 8)
+            => Assert.AreEqual(expected, new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = new(1, 1), Profile = profile, IsGray = isGray, HasAlpha = hasAlpha, BitsPerColor = bits }.BitmapFormat, profile.Name);
     }
 
     [TestMethod]
@@ -284,6 +320,7 @@ public sealed class BitmapFileTests
     public void Decode_AllocatesLittleBesideThePixels()
     {
         // Everything that grows with the image comes from the shared pool, also when colors are converted.
+        const long maxBytes = 64 * 1024;
         var bitmap = TestImages.CreateSmooth(new Random(3), new(1000, 700), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var png = bitmap.Encode(PngEncodeOptions.Default);
         var jpeg = bitmap.Encode(JpegEncodeOptions.Default);
@@ -292,18 +329,22 @@ public sealed class BitmapFileTests
             foreach (var format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear })
             {
                 var options = new BitmapDecodeOptions { Format = format };
-                // A full collection empties the shared pool if the memory of the computer is nearly full, and the pixels can cause one in any call. So the
-                // call that fills the pool and the one that is measured run without collections. The region begins with one, and the pool hears of it from
-                // a finalizer.
-                Assert.IsTrue(GC.TryStartNoGCRegion(32 << 20)); // Three times the pixels of both calls
-                GC.WaitForPendingFinalizers();
-                _ = Bitmap.Decode(file, options);
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                var result = Bitmap.Decode(file, options);
-                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-                Assert.AreEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode, "The region has ended before the last call");
-                GC.EndNoGCRegion();
-                Assert.IsLessThan(64 * 1024L, allocated - result.Pixels.Length, $"{name}, {format}");
+                Bitmap? result = null;
+                var allocated = CountBesideThePixels();
+                if (allocated >= maxBytes)
+                {
+                    // The table of the casts in .NET can have grown. AllocatedBytes only knows it by its size, so not when there are other bytes too.
+                    allocated = CountBesideThePixels();
+                }
+                Assert.IsLessThan(maxBytes, allocated, $"{name}, {format}");
+
+                long CountBesideThePixels()
+                {
+                    var bytes = AllocatedBytes.Count(Decode, Decode);
+                    return bytes - result!.Pixels.Length;
+                }
+
+                void Decode() => result = Bitmap.Decode(file, options);
             }
         }
     }

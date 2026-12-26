@@ -20,9 +20,9 @@ internal static class CellFrameExtensions
     private static bool TryDraw(CellLimits limits, in PictureContent content, in CellFrameOptions options, out long rowSize)
     {
         var shared = new CellShared(limits);
-        shared.Begin(content);
-        var renderer = new CellRenderer(limits, shared);
         var all = options.Visible;
+        shared.Begin(content, all, default);
+        var renderer = new CellRenderer(limits, shared);
         var isBuilt = renderer.TryBuild(content, options, all);
         if (isBuilt)
         {

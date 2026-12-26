@@ -88,7 +88,7 @@ public sealed class TextWeightTests
     {
         using var painter = new TestPainter(kind, Width, Height);
         var glyphs = CreateRun("Hamburg", 16);
-        var gradient = new LinearGradient(new(0, 0), new(100, 0), Color.FromLinear(0, 0, 0), Color.FromLinear(1, 1, 1)) { Interpolation = ColorInterpolation.Linear };
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Color.FromLinear(0, 0, 0), Color.FromLinear(1, 1, 1)) { Interpolation = ColorSpace.Linear };
         var coverage = Draw(painter, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection);
         var pixels = Draw(painter, glyphs, gradient, default);
         for (var i = 0; i < pixels.Length; i++)

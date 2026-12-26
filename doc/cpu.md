@@ -52,9 +52,10 @@ var renderer = new BitmapRenderer { MaxThreads = 1 };
 
 1. **A `Background`,** or a first shape that fills the target with one color. What lies below something opaque is not drawn.
 2. **A renderer that stays.** It keeps the images of small glyphs, and its memory. An object that is drawn again, such as a `Bitmap`, keeps the smaller copies of itself.
-3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to 30 % more time. Text costs the same.
+3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to 30 % more time. Text costs the same. Scaled images take longer with it, because they are always mixed in linear light.
 4. **Text over one color.** Its pixels are looked up in a table. Text over a gradient or an image takes several times as long.
-5. **An image with `BitmapAlpha.Opaque` at its own size, on whole pixels,** such as a frame of a video. Where nothing is drawn over it, its pixels are only copied, if it has the format of the target or only red and blue in the other order. An image that is scaled takes more than ten times as long.
+5. **An image with `BitmapAlpha.Opaque` at its own size, on whole pixels,** such as a frame of a video. Where nothing is drawn over it, its pixels are only copied, if it has the format of the target or only red and blue in the other order.
+6. **`BitmapAlpha.Opaque` for a scaled image** too. With an alpha, it takes 30 to 80 % longer. An image at 1/2 or 1/4 of its size takes about half the time of one at a size between them, because only one smaller copy of it is read. A copied image, as in the point before, is 6 to 18 times as fast as an opaque one that is scaled.
 
 A path is cut into cells again in each frame, also if the same object comes back. So, unlike with the GPU, a list that scrolls by parts of a pixel takes no more time. Its text looks better [with whole pixels](text.md#text-that-scrolls), though.
 
@@ -65,6 +66,7 @@ The names in brackets are the kinds of limits in the [`RenderResult`](rendering.
 - **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example (`Shapes`), or a blur (`LayerPixels`).
 - **What a renderer keeps** for the next frame is in [Memory](memory.md#what-is-kept).
 - **A picture** is drawn up to its first 4,194,304 commands (`Shapes`). What is in more than 64 clips or 64 layers is not drawn (`Nesting`).
+- **A [`PictureImage`](images.md#a-picture-as-an-image)** has up to 16,777,216 pixels, and 65,535 in one direction. A larger one is drawn with fewer (`ImageSize`).
 - **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. The layers and backdrops after that are left out (`LayerPixels`).
 
 The time has no limit: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. A program that draws the pictures of strangers has to limit them itself.

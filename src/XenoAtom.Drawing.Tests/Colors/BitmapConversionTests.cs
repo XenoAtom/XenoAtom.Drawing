@@ -1,4 +1,6 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests.Colors;
@@ -18,7 +20,7 @@ public sealed class BitmapConversionTests
     [TestMethod]
     public void ConvertTo_BetweenAllFormats()
     {
-        Assert.HasCount(11, s_kinds);
+        Assert.HasCount(14, s_kinds);
         var random = new Random(5);
         foreach (var (format, alpha) in s_kinds)
         {
@@ -57,6 +59,8 @@ public sealed class BitmapConversionTests
         });
         TestImages.AssertEqual(source, source.ConvertTo(BitmapFormat.RgbaF16Linear).ConvertTo(BitmapFormat.Rgba8Srgb));
         TestImages.AssertEqual(source, source.ConvertTo(BitmapFormat.Bgra8Srgb).ConvertTo(BitmapFormat.Rgba8Srgb));
+        var wide = new Bitmap(source.Size, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight, source.Pixels);
+        TestImages.AssertEqual(wide, wide.ConvertTo(BitmapFormat.RgbaF16Linear).ConvertTo(BitmapFormat.Rgba8DisplayP3));
 
         // Without alpha, the color of a pixel that was transparent appears again.
         var opaque = source.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
@@ -195,6 +199,42 @@ public sealed class BitmapConversionTests
         }
 
         float Next() => random.Next(6) == 0 ? special[random.Next(special.Length)] : random.NextSingle();
+    }
+
+    [TestMethod]
+    public void LightAsNumbersOfSrgb_HasTheSameBytes()
+    {
+        // The power is not exact, so beside the middle of two bytes it can give the other one. These are the floats around each middle, and some of all others.
+        const int count = 6000;
+        var random = new Random(5);
+        var light = new Vector4[count];
+        var numbers = new Color[count];
+        byte[] actual = new byte[count * 4], expected = new byte[count * 4];
+        var differences = 0;
+        for (var value = 0; value <= 255; value++)
+        {
+            var middle = BitConverter.SingleToInt32Bits((float)ColorReference.Decode((value - 0.5) / 255));
+            for (var i = 0; i < count; i++)
+            {
+                // Two levels of an opaque image that are mixed can give an alpha beside 1.
+                var number = value == 0 ? random.NextSingle() * (i % 2 == 0 ? 1 : 0.001f) : BitConverter.Int32BitsToSingle(middle + i - count / 2);
+                light[i] = new(number, number * 0.5f, 1 - number, (i % 3) switch { 0 => 1, 1 => MathF.BitDecrement(1), _ => MathF.BitIncrement(1) });
+                var alpha = light[i].W;
+                numbers[i] = Color.FromLinear((VectorMath.EncodeSrgb((light[i] / alpha).AsVector128()).AsVector4() * alpha) with { W = 1 });
+            }
+            var format = value % 2 == 0 ? BitmapFormat.Rgba8Srgb : BitmapFormat.Bgra8Srgb;
+            ColorKernels.WriteLightAsEncoded(light, format, actual);
+            ColorKernels.WriteEncoded(numbers, format, BitmapAlpha.Opaque, expected);
+            var first = actual.AsSpan().CommonPrefixLength(expected);
+            Assert.AreEqual(expected.Length, first, $"{value}: byte {first % 4} of {light[Math.Min(first / 4, count - 1)]}");
+
+            // The exact bytes are other ones, or this would test nothing.
+            for (var i = 0; i < count; i++)
+            {
+                differences += expected[i * 4 + (format == BitmapFormat.Rgba8Srgb ? 0 : 2)] != ((ColorRgba8)Color.FromLinear(light[i])).R ? 1 : 0;
+            }
+        }
+        Assert.IsGreaterThan(100, differences);
     }
 
     [TestMethod]

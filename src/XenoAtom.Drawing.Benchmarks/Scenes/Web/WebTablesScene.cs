@@ -56,7 +56,7 @@ internal sealed class WebTablesScene : WebScene
         [("", 40, false), ("Number", 88, false), ("Customer", 196, false), ("City", 104, false), ("Project", 202, false), ("State", 84, false), ("Progress", 112, false), ("Hours", 68, true), ("Rate", 68, true), ("Total", 96, true), ("Due", 106, false), ("", 84, false)];
 
     // Light that runs over gray bars while the content is missing. The bars are a clip, and the box with the gradient moves, so that no frame needs a new gradient.
-    private static readonly LinearGradient s_shine = new(new(0, 0), new(200, 0), [new(0, new ColorRgba8(255, 255, 255, 0)), new(0.5, new ColorRgba8(255, 255, 255, 190)), new(1, new ColorRgba8(255, 255, 255, 0))]) { Interpolation = ColorInterpolation.EncodedSrgb };
+    private static readonly LinearGradient s_shine = new(new(0, 0), new(200, 0), [new(0, new ColorRgba8(255, 255, 255, 0)), new(0.5, new ColorRgba8(255, 255, 255, 190)), new(1, new ColorRgba8(255, 255, 255, 0))]) { Interpolation = ColorSpace.EncodedSrgb };
     private static readonly GeometryPath s_arc = new PathBuilder().ArcAround(new(10, 10), 8, 0, 1.6 * Math.PI).Build();
 
     private object _frame = null!;
@@ -201,7 +201,7 @@ internal sealed class WebTablesScene : WebScene
             points[i] = new(i * ChartWidth / 40, value);
         }
         var area = new PathBuilder().MoveTo(new(0, ChartHeight + 2)).LinesTo(points).LineTo(new(points[^1].X, ChartHeight + 2)).Close().Build();
-        var paint = new LinearGradient(new(0, 0), new(0, ChartHeight), new ColorRgba8(color.R, color.G, color.B, 90), new ColorRgba8(color.R, color.G, color.B, 0)) { Interpolation = ColorInterpolation.EncodedSrgb };
+        var paint = new LinearGradient(new(0, 0), new(0, ChartHeight), new ColorRgba8(color.R, color.G, color.B, 90), new ColorRgba8(color.R, color.G, color.B, 0)) { Interpolation = ColorSpace.EncodedSrgb };
         return (new PathBuilder().MoveTo(points[0]).LinesTo(points.AsSpan(1)).Build(), area, paint);
     }
 

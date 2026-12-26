@@ -36,8 +36,15 @@ internal static class PngEncoder
         header[10..].Clear();
         WriteChunk(destination, "IHDR"u8, header);
 
-        // The colors are those of sRGB. The byte says to keep them as they look, not as they are measured.
-        WriteChunk(destination, "sRGB"u8, [0]);
+        if (bitmap.Format == BitmapFormat.Rgba8DisplayP3)
+        {
+            WriteChunk(destination, "cICP"u8, [12, 13, 0, 1]); // Its primaries, the curve of sRGB, red, green and blue, and the full range
+        }
+        else
+        {
+            // The colors are those of sRGB. The byte says to keep them as they look, not as they are measured.
+            WriteChunk(destination, "sRGB"u8, [0]);
+        }
         WritePixels(bitmap, colorType, bytesPerPixel, options, destination, cancellationToken);
         WriteChunk(destination, "IEND"u8, []);
     }
@@ -121,7 +128,7 @@ internal static class PngEncoder
             }
             else
             {
-                ColorKernels.Write(colors, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, row);
+                ColorKernels.Write(colors, bitmap.Format == BitmapFormat.Rgba8DisplayP3 ? bitmap.Format : BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, row);
             }
             return;
         }
@@ -139,8 +146,8 @@ internal static class PngEncoder
                     BinaryPrimitives.WriteUInt16BigEndian(samples[4..], Widen(color >> 20 & 1023));
                 }
                 break;
-            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb when colorType == PngColorType.Rgb:
-                PixelKernels.Rgba8ToRgb8(pixels, row, isRedFirst: bitmap.Format == BitmapFormat.Rgba8Srgb);
+            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3 when colorType == PngColorType.Rgb:
+                PixelKernels.Rgba8ToRgb8(pixels, row, isRedFirst: bitmap.Format != BitmapFormat.Bgra8Srgb);
                 break;
             case BitmapFormat.Bgra8Srgb:
                 PixelKernels.SwapRedBlue(pixels, row);

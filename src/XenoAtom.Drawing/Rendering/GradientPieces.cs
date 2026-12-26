@@ -214,9 +214,10 @@ internal sealed class GradientPieces
     /// for it was up to 3.5 times too large where a color is cut off.
     /// </para>
     /// </remarks>
-    /// <param name="light">The light, at least 0.</param>
+    /// <param name="light">The light, at least 0, and not <c>NaN</c>.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Vector128<float> GetStep(Vector128<float> light)
-        => Vector128.Max(Vector128.Sqrt(light) * 1.7308f + light * 0.6061f - Vector128.Create(0.0214f), Vector128.Create(1 / 12.92f));
+        => Vector128.MaxNative(Vector128.Sqrt(light) * 1.7308f + light * 0.6061f - Vector128.Create(0.0214f), Vector128.Create(1 / 12.92f));
 
     /// <inheritdoc cref="GradientRecords.Find"/>
     public int Find(float place) => new GradientRecords(_table, _pieces).Find(place);
@@ -229,7 +230,7 @@ internal sealed class GradientPieces
         public Vector128<float> Blue = blue;
     }
 
-    private ref struct Builder(ColorInterpolation interpolation, bool isEncoded, int stopCount, Span<GradientPiece> memory)
+    private ref struct Builder(ColorSpace interpolation, bool isEncoded, int stopCount, Span<GradientPiece> memory)
     {
         private Span<GradientPiece> _pieces = memory;
         private int _count;
@@ -297,8 +298,8 @@ internal sealed class GradientPieces
             }
 
             // The numbers of the target grow evenly, also if a color only fades. And in Oklab with the same alpha, light is a polynomial of degree 3.
-            var isExact = interpolation == (isEncoded ? ColorInterpolation.EncodedSrgb : ColorInterpolation.Linear) || Math.Min(from.W, to.W) < Paint.MinAlpha
-                || (interpolation == ColorInterpolation.Oklab && !isEncoded && from.W == to.W);
+            var isExact = interpolation == (isEncoded ? ColorSpace.EncodedSrgb : ColorSpace.Linear) || Math.Min(from.W, to.W) < Paint.MinAlpha
+                || (interpolation == ColorSpace.Oklab && !isEncoded && from.W == to.W);
             _splits = isExact ? 0 : Math.Clamp(MaxCount / stopCount, 1, MaxPiecesOfStops) - 1;
             AddPart(from, to, start, end, 0, 1);
         }
@@ -360,14 +361,14 @@ internal sealed class GradientPieces
         {
             alpha = Mix(from.W, to.W);
             Vector128<float> red = Mix(from.X, to.X), green = Mix(from.Y, to.Y), blue = Mix(from.Z, to.Z);
-            if (interpolation == (isEncoded ? ColorInterpolation.EncodedSrgb : ColorInterpolation.Linear))
+            if (interpolation == (isEncoded ? ColorSpace.EncodedSrgb : ColorSpace.Linear))
             {
                 return new(red, green, blue);
             }
             var isVisible = Vector128.GreaterThanOrEqual(alpha, Vector128.Create(Paint.MinAlpha));
             var divisor = Vector128.ConditionalSelect(isVisible, alpha, Vector128<float>.One);
             (red, green, blue) = (red / divisor, green / divisor, blue / divisor);
-            if (interpolation == ColorInterpolation.Oklab)
+            if (interpolation == ColorSpace.Oklab)
             {
                 var longCone = red + green * 0.39633778f + blue * 0.21580376f;
                 var mediumCone = red - green * 0.10556135f - blue * 0.06385417f;
@@ -381,7 +382,7 @@ internal sealed class GradientPieces
             {
                 (red, green, blue) = (VectorMath.EncodeSrgb(red), VectorMath.EncodeSrgb(green), VectorMath.EncodeSrgb(blue));
             }
-            else if (interpolation == ColorInterpolation.EncodedSrgb)
+            else if (interpolation == ColorSpace.EncodedSrgb)
             {
                 (red, green, blue) = (VectorMath.DecodeSrgb(red), VectorMath.DecodeSrgb(green), VectorMath.DecodeSrgb(blue));
             }
