@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Text.Matching;
 
 namespace XenoAtom.Drawing.Text.Tests;
 
@@ -153,6 +154,14 @@ public sealed class FontCollectionTests
         CollectionAssert.AreEqual(
             new[] { "Inter", "Noto Color Emoji", "Noto Naskh Arabic", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Hebrew", "Noto Sans JP", "Noto Sans Mono", "Noto Sans Thai" },
             FontCollection.FromFolder(TestFonts.Folder).GetFamilyNames());
+    }
+
+    [TestMethod]
+    public void FilesThatCannotBeRead_AreLeftOut()
+    {
+        // The list of the system can name a file that is gone, and a folder can have the name of a font.
+        var fonts = FontSet.Load([Path.Combine(TestFonts.Folder, "no such file.ttf"), TestFonts.Folder, TestFonts.GetPath(TestFonts.Thai)]);
+        CollectionAssert.AreEqual(new[] { "Noto Sans Thai" }, fonts.FamilyNames);
     }
 
     [TestMethod]
