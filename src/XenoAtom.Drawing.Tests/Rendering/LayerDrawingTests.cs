@@ -32,7 +32,7 @@ public sealed class LayerDrawingTests
     public void LittleMemory_GivesTheSamePixels(int limit)
     {
         // As in BitmapRendererTests: each limit divides the area into more and more parts. A layer that is not in one of them still counts there.
-        DrawRandomLayers(new(3), 400);
+        DrawRandomLayers(_recorder, new(3), 400);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f) };
         var expected = Render(_renderer, options);
         var frame = Build(CellLimits.Default);
@@ -40,17 +40,7 @@ public sealed class LayerDrawingTests
         Assert.IsGreaterThan(5, frame.LayerDepth);
         Assert.IsTrue(frame.HasBackdrops);
         var edgeCount = Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length);
-
-        // A single cell must have a place for all that it draws, and for the starts of layers that turn out to be empty.
-        var most = 0;
-        for (var y = 0; y < s_size.Height; y += 16)
-        {
-            for (var x = 0; x < s_size.Width; x += 16)
-            {
-                most = Math.Max(most, Build(CellLimits.Default, Rect32.Intersect(new(x, y, x + 16, y + 16), new(Point32.Zero, s_size))).Items.Count);
-            }
-        }
-        most += frame.LayerDepth;
+        var most = GetMostItemsOfACell(_recorder, Matrix3x2F64.Identity);
         Assert.IsLessThan(frame.Items.Count, most);
         foreach (var divisor in (int[])[1, 2, 5])
         {
@@ -76,9 +66,9 @@ public sealed class LayerDrawingTests
         var options = new RenderOptions { BlendSpace = blendSpace };
         for (var i = 0; i < 40; i++)
         {
-            DrawRandomLayers(new(i), 40, opaque: 1);
+            DrawRandomLayers(_recorder, new(i), 40, opaque: 1);
             var actual = RenderFloats(options);
-            DrawRandomLayers(new(i), 40, opaque: 0.9999f);
+            DrawRandomLayers(_recorder, new(i), 40, opaque: 0.9999f);
             var expected = RenderFloats(options);
             for (var pixel = 0; pixel < expected.Length; pixel++)
             {
@@ -109,7 +99,7 @@ public sealed class LayerDrawingTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
-        DrawRandomLayers(new(5), 400);
+        DrawRandomLayers(_recorder, new(5), 400);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.5f) };
@@ -313,13 +303,28 @@ public sealed class LayerDrawingTests
         _recorder.FillRect(rect, color);
     }
 
-    private CellFrame Build(CellLimits limits) => Build(limits, new(Point32.Zero, s_size));
+    private CellFrame Build(CellLimits limits) => Build(_recorder, Matrix3x2F64.Identity, limits, new(Point32.Zero, s_size));
 
-    private CellFrame Build(CellLimits limits, Rect32 view)
+    private static CellFrame Build(PictureRecorder recorder, in Matrix3x2F64 transform, CellLimits limits, Rect32 view)
     {
         var frame = new CellFrame(limits);
-        frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, new(Point32.Zero, s_size), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        frame.TryBuild(recorder.Content, transform, view, new(Point32.Zero, s_size), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         return frame;
+    }
+
+    /// <summary>Gets how many items a frame of 300 × 200 pixels must have a place for. With fewer, a single cell loses some.</summary>
+    internal static int GetMostItemsOfACell(PictureRecorder recorder, in Matrix3x2F64 transform)
+    {
+        var (most, depth) = (0, 0);
+        for (var y = 0; y < s_size.Height; y += 16)
+        {
+            for (var x = 0; x < s_size.Width; x += 16)
+            {
+                var frame = Build(recorder, transform, CellLimits.Default, Rect32.Intersect(new(x, y, x + 16, y + 16), new(Point32.Zero, s_size)));
+                (most, depth) = (Math.Max(most, frame.Items.Count), Math.Max(depth, frame.LayerDepth));
+            }
+        }
+        return most + depth; // Also for the starts of layers that turn out to be empty
     }
 
     private byte[] Render(BitmapRenderer renderer, RenderOptions options)
@@ -337,13 +342,13 @@ public sealed class LayerDrawingTests
     }
 
     // Layers in each other with shapes, clips, pictures and backdrops. Many shapes are opaque, and many are as large as everything.
-    private void DrawRandomLayers(RandomNumbers random, int count, float opaque = 1)
+    internal static void DrawRandomLayers(PictureRecorder recorder, RandomNumbers random, int count, float opaque = 1)
     {
-        _recorder.Clear();
+        recorder.Clear();
         var left = count;
         while (left > 0)
         {
-            AddItems(_recorder, 0);
+            AddItems(recorder, 0);
         }
 
         void AddItems(PictureRecorder recorder, int depth)

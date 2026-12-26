@@ -727,19 +727,6 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    public void Area_IsNotIgnored()
-    {
-        var options = new RenderOptions { Area = new Rect32(0, 0, 5, 5), Background = Colors.White };
-        var pixels = new byte[400];
-        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, new BitmapSpan(pixels, new(10, 10), 40, Rgba, BitmapAlpha.Straight), options));
-        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0));
-        var bitmap = new WritableBitmap(new(10, 10), Rgba, BitmapAlpha.Straight);
-        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, bitmap, options));
-        Assert.AreEqual(default, GetPixel(bitmap.ToBitmap(), 5, 5));
-        Assert.ThrowsExactly<NotImplementedException>(() => Picture.Empty.ToBitmap(10, 10, options));
-    }
-
-    [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
     public void Background_IsLikeAShapeOverNothing(BlendSpace blendSpace)
