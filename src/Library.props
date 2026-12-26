@@ -35,4 +35,19 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+
+  <!--
+    The packages use internals of each other, so they only work together in the same version: a package depends on exactly that version of the
+    others, [0.1.0] instead of 0.1.0 or later. NuGet has no setting for this. The first target changes the versions that a target of NuGet has
+    collected. That one is private, so the second target stops the build when it no longer works this way.
+  -->
+  <Target Name="DependOnExactVersions" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" ProjectVersion="[%(ProjectVersion)]" />
+      <_ExactProjectReference Include="@(_ProjectReferencesWithVersions)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CheckExactVersions" AfterTargets="GenerateNuspec" Condition="'@(ProjectReference)' != ''">
+    <Error Condition="'@(_ExactProjectReference)' == ''" Text="The package does not depend on exactly its own version of the other packages. See DependOnExactVersions in Library.props." />
+  </Target>
 </Project>
