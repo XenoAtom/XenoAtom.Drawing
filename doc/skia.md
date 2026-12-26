@@ -51,7 +51,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | Meshes (`drawVertices`, `drawPatch`) | They belong to a 3D engine, which can share its texture |
 | Boolean operations on paths | They are for a design tool, and not for an interface. To draw what two shapes share, or one without the other, use `Clip` and `ClipOut` |
 | Path effects other than dashes and parts | Build the path itself. `PathMeasure.TryGetPoint` gives a place on it and its direction, also for text along a path |
-| Filters for light, displacement, erosion, dilation and convolution, and tables for colors | An interface hardly needs them, and each one is a shader more on every device. A program can change a `Bitmap` or a texture itself |
+| Filters for light, displacement, erosion, dilation and convolution, tables for colors, and tiles of a layer (`SkImageFilters::Tile`) | An interface hardly needs them, and most are a shader more on every device. A program can change a `Bitmap` or a texture itself, and an `ImagePattern` repeats an image |
 | Animated images (`SkAnimatedImage`, Skottie) | Show each frame as a `Bitmap`, or write it into a `WritableBitmap` |
 | SVG files, PDF, and pictures in files | This library draws, and reads no documents. It does read and write the text of an SVG path |
 | Drawing without smooth edges | A rectangle on whole pixels is sharp in any case |
