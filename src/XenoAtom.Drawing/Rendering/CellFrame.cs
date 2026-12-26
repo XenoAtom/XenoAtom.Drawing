@@ -182,7 +182,7 @@ internal sealed partial class CellFrame
     public CellFrame(CellLimits limits, CellShared shared)
     {
         (_limits, _shared) = (limits, shared);
-        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue), hasPieces: false);
+        _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue));
         _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, shared.CostPerHelper, hasSharedGrid: true);
         _clipBatch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, shared.CostPerHelper, hasSharedGrid: true);
         Glyphs = new(limits.GlyphBytes, shared.Paintings, shared.CostPerHelper);
@@ -552,13 +552,21 @@ internal sealed partial class CellFrame
     }
 
     // What an item gets from its command: all but its place and its clip.
-    private CellItem CreateItem(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform) => new()
+    private CellItem CreateItem(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        Color = command.HasSource ? new(0, 0, 0, command.Opacity) : GetValues(command.Color),
-        Paint = command.HasSource ? AddPaint(content, command, transform) + 1 : 0,
-        FillRule = command is { Kind: PictureCommandKind.Path, Stroke: 0 } ? command.FillRule : FillRule.NonZero,
-        IsOpaque = content.IsOpaque(command),
-    };
+        var paint = -1;
+        if (command.HasSource && (paint = AddPaint(content, command, transform)) < 0)
+        {
+            return default; // Nothing: its colors have no place
+        }
+        return new()
+        {
+            Color = command.HasSource ? new(0, 0, 0, command.Opacity) : GetValues(command.Color),
+            Paint = paint + 1,
+            FillRule = command is { Kind: PictureCommandKind.Path, Stroke: 0 } ? command.FillRule : FillRule.NonZero,
+            IsOpaque = content.IsOpaque(command),
+        };
+    }
 
     // Adds an item. The pixels are all that it can draw, also outside of its clip and of the view, unless something else has cut it already.
     private void AddItem(CellItem item, CellItemKind kind, int index, Rect32 pixels, int clip)

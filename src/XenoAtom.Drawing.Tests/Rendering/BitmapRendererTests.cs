@@ -509,7 +509,7 @@ public sealed class BitmapRendererTests
     [TestMethod]
     public void ManyStops_HaveTheColorsOfFew()
     {
-        // More copies of the last stop change nothing, but another way finds the colors.
+        // More copies of the last stop change nothing, because two stops at the same place have no piece between them.
         GradientStop[] few = [new(0, Colors.Red), new(0.1, Colors.Lime), new(0.1, Colors.White), new(0.4, Colors.Blue), new(0.45, Colors.Gold.WithAlpha(0.3f)), new(1, Colors.Black)];
         foreach (var spread in Enum.GetValues<GradientSpread>())
         {
@@ -525,6 +525,21 @@ public sealed class BitmapRendererTests
                 return _recorder.Finish().ToBitmap(100, 70).Pixels.ToArray();
             }
         }
+    }
+
+    [TestMethod]
+    public void GradientWithoutAPlace_IsLeftOut()
+    {
+        // A cell cannot be divided. A shape whose colors do not fit into its lists must not be a black one.
+        var random = new RandomNumbers(6);
+        var stops = Enumerable.Range(0, 64).Select(i => new GradientStop(i / 63.0, Color.FromLinear(random.Next(0, 1), random.Next(0, 1), random.Next(0, 1)))).ToArray();
+        _recorder.FillRect(new(0, 0, 16, 16), Colors.Teal);
+        _recorder.FillRect(new(2, 2, 14, 14), new LinearGradient(new(0, 0), new(16, 0), stops));
+        var picture = _recorder.Finish();
+        var target = new WritableBitmap(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        new BitmapRenderer(CellLimits.Default with { Items = 10 }).Render(target, picture);
+        Assert.IsTrue(target.ToBitmap().Pixels.SequenceEqual(new PictureRecorder().Finish().ToBitmap(16, 16, new RenderOptions { Background = Colors.Teal }).Pixels));
+        Assert.IsFalse(target.ToBitmap().Pixels.SequenceEqual(picture.ToBitmap(16, 16).Pixels));
     }
 
     [TestMethod]

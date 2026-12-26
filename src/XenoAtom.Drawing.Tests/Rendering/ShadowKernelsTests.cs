@@ -77,7 +77,7 @@ public class ShadowKernelsTests
         {
             Matrix = new(GetScale(random), 0, 0, GetScale(random)),
             Offset = new(random.NextSingle() * 40 - 20, random.NextSingle() * 40 - 20),
-            Flags = GpuPaint.CreateFlags(random.Next(2) == 0 ? GpuPaintKind.Shadow : GpuPaintKind.InnerShadow, GradientSpread.Pad, GpuPaintSpace.Linear, target),
+            Flags = GpuPaint.CreateFlags(random.Next(2) == 0 ? GpuPaintKind.Shadow : GpuPaintKind.InnerShadow, GradientSpread.Pad, target),
             Start = new(0.1f, 0.3f, 0.5f, 0.7f),
             End = new(size.X, size.Y, 0, 0),
         };

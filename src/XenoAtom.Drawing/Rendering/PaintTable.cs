@@ -10,11 +10,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>The paints of a frame that are not one color, as the shaders read them. It knows no object of the GPU.</summary>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
-/// <param name="hasPieces">
-/// Whether gradients have their <see cref="GradientPieces"/> among the <see cref="Stops"/>, as the shaders for Vulkan read them. The renderer without a GPU
-/// still reads the stops themselves. When it reads the pieces too, this parameter goes away.
-/// </param>
-internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
+internal sealed partial class PaintTable(uint maxBufferSize)
 {
     /// <summary>An image in nine parts has a paint for each, and one that says where they are.</summary>
     public const int PaintsOfParts = 10;
@@ -47,7 +43,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
 
-    /// <summary>The colors of the gradients, or their pieces, and the numbers of shadows and filters.</summary>
+    /// <summary>The <see cref="GradientPieces"/> of the gradients, and the numbers of shadows and filters.</summary>
     public UnsafeList<GpuGradientStop> Stops = new();
 
     /// <summary>Gets whether there is no place for another paint.</summary>
@@ -90,7 +86,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
             SweepGradient gradient => Create(gradient, matrix),
             _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
         };
-        if (hasPieces && _hasNoPlace)
+        if (_hasNoPlace)
         {
             return -1;
         }
@@ -117,7 +113,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
         {
             Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
             Offset = new((float)toPaint.M31, (float)toPaint.M32),
-            Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, GpuPaintSpace.Linear, Target),
+            Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, Target),
             FirstStop = (uint)Stops.Count,
             Start = color,
             End = new(halfSize, 0, 0),
@@ -140,9 +136,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
         {
             toPaint *= Matrix3x2F64.CreateTranslation(-2 * Math.Round(toPaint.M31 * 0.5), 0);
         }
-        return !hasPieces && gradient.Stops is [{ Offset: 0 }, { Offset: 1 }]
-            ? CreateTwoColors(gradient, gradient.Values[0], gradient.Values[1], gradient.Spread, toPaint)
-            : Create(GpuPaintKind.LinearStops, gradient, toPaint, default);
+        return Create(GpuPaintKind.LinearStops, gradient, toPaint, default, gradient.Spread);
     }
 
     private GpuPaint Create(RadialGradient gradient, in Matrix3x2F64 matrix)
@@ -159,10 +153,10 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
             return CreateLastColor(gradient);
         }
         (length, growth) = (length / scale, growth / scale);
-        if (hasPieces && length == 0)
+        if (length == 0)
         {
             // The growth is 1 or -1, so a division by it is a multiplication.
-            return Create(GpuPaintKind.CircleStops, gradient, toPaint, new((float)growth, (float)(-gradient.StartRadius / scale * growth), 0, 0));
+            return Create(GpuPaintKind.CircleStops, gradient, toPaint, new((float)growth, (float)(-gradient.StartRadius / scale * growth), 0, 0), gradient.Spread);
         }
 
         // Circles that almost touch do it, because the shader could not tell where they do not. No opaque gradient has such circles.
@@ -172,7 +166,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
             factor = 0;
         }
         return Create(GpuPaintKind.RadialStops, gradient, toPaint,
-            new((float)length, (float)growth, (float)(gradient.StartRadius / scale), (float)factor));
+            new((float)length, (float)growth, (float)(gradient.StartRadius / scale), (float)factor), gradient.Spread);
     }
 
     private GpuPaint Create(SweepGradient gradient, in Matrix3x2F64 matrix)
@@ -184,38 +178,11 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
         {
             return CreateLastColor(gradient);
         }
-        return Create(GpuPaintKind.SweepStops, gradient, toPaint, new((float)scale, (float)offset, 0, 0));
+        return Create(GpuPaintKind.SweepStops, gradient, toPaint, new((float)scale, (float)offset, 0, 0), gradient.Spread);
     }
 
-    private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry)
-    {
-        if (hasPieces)
-        {
-            return CreateWithPieces(kind, gradient, toPaint, geometry, gradient.Spread);
-        }
-
-        // Many shapes can have the same gradients, and take turns with them.
-        var stops = gradient.Stops;
-        if (!_firstStops.TryGetValue(new(gradient), out var firstStop))
-        {
-            if (stops.Length > _maxStops - Stops.Count)
-            {
-                _hasNoPlace = true;
-                return CreateLastColor(gradient);
-            }
-            firstStop = Stops.Count;
-            _firstStops.Add(new(gradient), firstStop);
-            for (var i = 0; i < stops.Length; i++)
-            {
-                Stops.Add(new(gradient.Values[i], (float)stops[i].Offset));
-            }
-        }
-        var result = CreateTwoColors(gradient, geometry, new(stops.Length, 0, 0, 0), gradient.Spread, toPaint, kind);
-        result.FirstStop = (uint)firstStop;
-        return result;
-    }
-
-    private GpuPaint CreateWithPieces(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry, GradientSpread spread)
+    // Many shapes can have the same gradients, and take turns with them.
+    private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry, GradientSpread spread)
     {
         var pieces = GetPieces(gradient);
         if (!_firstStops.TryGetValue(new(gradient), out var first))
@@ -235,7 +202,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
         {
             Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
             Offset = new((float)toPaint.M31, (float)toPaint.M32),
-            Flags = GpuPaint.CreateFlags(kind, spread, GpuPaintSpace.Linear, Target),
+            Flags = GpuPaint.CreateFlags(kind, spread, Target),
             FirstStop = (uint)first,
             Start = geometry,
             End = new(pieces.Pieces.Length, 0, 0, 0),
@@ -243,27 +210,8 @@ internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
     }
 
     // Without a length, every place is behind the end. Nothing repeats there.
-    private GpuPaint CreateLastColor(Gradient gradient) => hasPieces
-        ? CreateWithPieces(GpuPaintKind.LinearStops, gradient, new(0, 0, 0, 0, 1, 0), default, GradientSpread.Pad)
-        : CreateTwoColors(gradient, gradient.Values[^1], gradient.Values[^1], GradientSpread.Pad, default);
-
-    private GpuPaint CreateTwoColors(Gradient gradient, Vector4 start, Vector4 end, GradientSpread spread, in Matrix3x2F64 toPaint, GpuPaintKind kind = GpuPaintKind.LinearGradient)
-    {
-        var space = gradient.Interpolation switch
-        {
-            ColorInterpolation.EncodedSrgb => GpuPaintSpace.Srgb,
-            ColorInterpolation.Oklab => GpuPaintSpace.Oklab,
-            _ => GpuPaintSpace.Linear,
-        };
-        return new()
-        {
-            Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
-            Offset = new((float)toPaint.M31, (float)toPaint.M32),
-            Flags = GpuPaint.CreateFlags(kind, spread, space, Target),
-            Start = start,
-            End = end,
-        };
-    }
+    private GpuPaint CreateLastColor(Gradient gradient)
+        => Create(GpuPaintKind.LinearStops, gradient, new(0, 0, 0, 0, 1, 0), default, GradientSpread.Pad);
 
     /// <summary>Gets whether the shaders can compute with a matrix. The answer is no if it has a NaN.</summary>
     public static bool IsSmall(in Matrix3x2F64 matrix)

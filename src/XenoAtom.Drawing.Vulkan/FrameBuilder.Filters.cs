@@ -209,7 +209,7 @@ internal sealed partial class FrameBuilder
         }
         var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, way: default);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
-        result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, GpuPaintSpace.Linear, target);
+        result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, target);
         var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null);
         if (Paints.IsFull)
         {

@@ -63,7 +63,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Count + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count;
 
     /// <summary>The paints of the draws that are not one color.</summary>
-    public readonly PaintTable Paints = new(maxBufferSize, hasPieces: true);
+    public readonly PaintTable Paints = new(maxBufferSize);
 
     /// <summary>Builds a frame.</summary>
     /// <param name="content">What to draw.</param>
