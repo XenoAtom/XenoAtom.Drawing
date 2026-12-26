@@ -21,15 +21,11 @@ internal sealed partial class PaintTable
     private UnsafeDictionary<double, (int First, int Count)> _firstTaps = new();
 
     /// <summary>Gets whether there is a place for a filter with some steps.</summary>
-    public bool HasPlaceForFilter(int steps) => !_hasNoPlace && Paints.Count <= _maxCount - steps && Stops.Count <= _maxStops - MaxStopsPerFilter;
+    public bool HasPlaceForFilter(int steps) => !_hasNoPlace && _paints.Count <= _maxCount - steps && Stops.Count <= _maxStops - MaxStopsPerFilter;
 
     /// <summary>Adds a filter without its texture.</summary>
     /// <returns>Its index.</returns>
-    public int Add(in GpuFilter filter)
-    {
-        Paints.Add(Unsafe.BitCast<GpuFilter, GpuPaint>(filter));
-        return Paints.Count - 1;
-    }
+    public int Add(in GpuFilter filter) => Add(Unsafe.BitCast<GpuFilter, GpuPaint>(filter));
 
     /// <summary>Adds the last step of a filter, which has the colors of the target.</summary>
     /// <param name="filter">The filter without its stops.</param>

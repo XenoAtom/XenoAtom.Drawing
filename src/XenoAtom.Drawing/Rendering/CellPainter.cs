@@ -509,11 +509,11 @@ internal sealed partial class CellPainter
 
     private void ComputeColors(CellFrame frame, in CellItem item, int left, int top, TileBox box, Span<float> colors)
     {
-        ref readonly var paint = ref frame.Paints.Paints.UnsafeGetRefAt(item.Paint - 1);
+        ref readonly var paint = ref frame.Paints.Paints[item.Paint - 1];
         switch ((GpuPaintKind)(paint.Flags & 0xFF))
         {
             case GpuPaintKind.Image or GpuPaintKind.ImageInParts:
-                _sampler.Compute(frame.Paints.Paints.AsSpan(), item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
+                _sampler.Compute(frame.Paints.Paints, item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
                 break;
             case GpuPaintKind.FilteredLayer:
                 BlurKernels.ReadCell(frame.Blurs[(int)Unsafe.BitCast<GpuPaint, GpuFilter>(paint).Texture], left - frame.Way.Width, top - frame.Way.Height, box, colors);

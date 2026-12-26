@@ -422,7 +422,7 @@ public sealed class ColorGlyphTests
         var builder = new FrameBuilder(cache, 1024);
         cache.BeginFrame();
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-        Assert.AreEqual(16, builder.Paints.Paints.Count);
+        Assert.AreEqual(16, builder.Paints.Paints.Length);
         Assert.AreEqual(16, builder.Instances.Count);
     }
 

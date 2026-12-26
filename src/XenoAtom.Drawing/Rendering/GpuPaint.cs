@@ -105,6 +105,20 @@ internal struct GpuPaint
     public Vector4 End;
 
     public static uint CreateFlags(GpuPaintKind kind, GradientSpread spread, GpuPaintTarget target) => (uint)kind | ((uint)spread << 8) | ((uint)target << 16);
+
+    /// <summary>
+    /// Gets whether a paint needs the shader that knows every paint. The code for the rare ones would make all others slower, so the shaders without
+    /// <c>HasRarePaints</c> only have what is listed here. A new kind is rare until they know it.
+    /// </summary>
+    /// <param name="flags">Its <see cref="Flags"/>, or those of a <see cref="GpuImage"/>.</param>
+    public static bool IsRare(uint flags) => (GpuPaintKind)(flags & 0xFF) switch
+    {
+        GpuPaintKind.LinearStops or GpuPaintKind.CircleStops or GpuPaintKind.SweepStops => (GradientSpread)((flags >> 8) & 0xF) != GradientSpread.Pad,
+        GpuPaintKind.Image => GpuImage.IsRare(flags),
+        GpuPaintKind.Layer => false,
+        GpuPaintKind.Shadow or GpuPaintKind.InnerShadow or GpuPaintKind.FilteredLayer => false, // These have a pipeline of their own
+        _ => true,
+    };
 }
 
 /// <summary>Numbers that a paint needs beside its own: four of a shadow or a filter, or a part of the <see cref="GradientPieces"/> of a gradient.</summary>

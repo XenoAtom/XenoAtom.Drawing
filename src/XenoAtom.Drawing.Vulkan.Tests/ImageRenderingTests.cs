@@ -160,7 +160,7 @@ public sealed class ImageRenderingTests
             var recorder = new PictureRecorder();
             draw(recorder);
             builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
-            var images = builder.Paints.Paints.AsSpan().ToArray().Where(paint => (paint.Flags & 0xFF) == (uint)GpuPaintKind.Image).ToArray();
+            var images = builder.Paints.Paints.ToArray().Where(paint => (paint.Flags & 0xFF) == (uint)GpuPaintKind.Image).ToArray();
             Assert.HasCount(total, images);
             Assert.AreEqual(count, images.Count(paint => (GpuImageFilter)(paint.Flags >> 20 & 0xF) == GpuImageFilter.Nearest));
         }
@@ -595,7 +595,7 @@ public sealed class ImageRenderingTests
         cache.BeginFrame();
         Build();
         cache.EndFrame();
-        Assert.AreEqual(10, builder.Paints.Paints.Count);
+        Assert.AreEqual(10, builder.Paints.Paints.Length);
         cache.Fail(cache.Pages.Single());
         cache.OnUploaded();
         Build();

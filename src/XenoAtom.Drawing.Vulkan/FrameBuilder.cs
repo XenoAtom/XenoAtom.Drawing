@@ -42,7 +42,6 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private int _laterInstances;
     private int _commandsLeft;
     private bool _hasDepth;
-    private bool _isEncoded;
     private bool _isClipped;
     private Color _lastColor;
     private Vector4 _lastValues;
@@ -60,7 +59,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <summary>Gets how many bytes the last frame had in all lists, about. Those that are not counted have less than these.</summary>
     public long ListSize => (long)Unsafe.SizeOf<GpuInstance>() * (Solids.Count + (long)Instances.Count) + (long)Unsafe.SizeOf<GpuDraw>() * Draws.Count
         + (long)Unsafe.SizeOf<ClipState>() * _clips.Count + (long)Unsafe.SizeOf<GpuClip>() * Clips.Count + (long)Unsafe.SizeOf<GpuShape>() * Shapes.Count
-        + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Count + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count;
+        + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count;
+
+    /// <summary>Gets whether the target gets the numbers of sRGB, and not linear light.</summary>
+    public bool IsEncoded { get; private set; }
 
     /// <summary>The paints of the draws that are not one color.</summary>
     public readonly PaintTable Paints = new(maxBufferSize);
@@ -90,7 +92,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _steps.Clear(); // A glyph or an image in a filter can have thrown before the layer ended.
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
-        (_hasDepth, _isEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
+        (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues, _way, _view) = (default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);
@@ -563,7 +565,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // What the target gets, multiplied by the alpha.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Vector4 GetValues(Color color) => _isEncoded || _isClipped ? GetConvertedValues(color) : color.ToPremultiplied();
+    private Vector4 GetValues(Color color) => IsEncoded || _isClipped ? GetConvertedValues(color) : color.ToPremultiplied();
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 GetConvertedValues(Color color)
@@ -571,7 +573,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (color != _lastColor)
         {
             _lastColor = color;
-            _lastValues = GetValues(color, _isEncoded, _isClipped);
+            _lastValues = GetValues(color, IsEncoded, _isClipped);
         }
         return _lastValues;
     }

@@ -563,7 +563,7 @@ public sealed class FrameBuilderTests
         for (var frame = 0; frame < 2; frame++)
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            Assert.AreEqual((16, 16), (builder.Paints.Paints.Count, builder.Draws.Count));
+            Assert.AreEqual((16, 16), (builder.Paints.Paints.Length, builder.Draws.Count));
         }
     }
 
@@ -588,7 +588,7 @@ public sealed class FrameBuilderTests
             }
             var builder = new FrameBuilder(new TileCache(new()), 1024);
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            Assert.AreEqual(expected, (builder.Paints.Paints.Count, builder.Draws.Count));
+            Assert.AreEqual(expected, (builder.Paints.Paints.Length, builder.Draws.Count));
         }
     }
 
@@ -607,7 +607,7 @@ public sealed class FrameBuilderTests
         for (var frame = 0; frame < 2; frame++)
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            Assert.AreEqual((4 * count, 4, 5), (builder.Paints.Stops.Count, builder.Paints.Paints.Count, builder.Draws.Count));
+            Assert.AreEqual((4 * count, 4, 5), (builder.Paints.Stops.Count, builder.Paints.Paints.Length, builder.Draws.Count));
             Assert.AreEqual(default, builder.Draws[4].Color);
         }
     }
@@ -664,7 +664,7 @@ public sealed class FrameBuilderTests
             Assert.IsLessThanOrEqualTo(size, builder.Draws.Count * Unsafe.SizeOf<GpuDraw>());
             Assert.IsLessThanOrEqualTo(size, builder.Clips.Count * Unsafe.SizeOf<GpuClip>());
             Assert.IsLessThanOrEqualTo(size, builder.Shapes.Count * Unsafe.SizeOf<GpuShape>());
-            Assert.IsLessThanOrEqualTo(size, builder.Paints.Paints.Count * Unsafe.SizeOf<GpuPaint>());
+            Assert.IsLessThanOrEqualTo(size, builder.Paints.Paints.Length * Unsafe.SizeOf<GpuPaint>());
             Assert.IsLessThanOrEqualTo(size, cache.NewEdges.Length * Unsafe.SizeOf<TileEdge>());
             cache.OnUploaded();
         }
@@ -708,7 +708,7 @@ public sealed class FrameBuilderTests
         CheckSame<GpuDraw>(expected.Draws.AsSpan(), actual.Draws.AsSpan());
         CheckSame<GpuClip>(expected.Clips.AsSpan(), actual.Clips.AsSpan());
         CheckSame<GpuShape>(expected.Shapes.AsSpan(), actual.Shapes.AsSpan());
-        CheckSame<GpuPaint>(expected.Paints.Paints.AsSpan(), actual.Paints.Paints.AsSpan());
+        CheckSame<GpuPaint>(expected.Paints.Paints, actual.Paints.Paints);
     }
 
     private static void CheckSame<T>(ReadOnlySpan<T> expected, ReadOnlySpan<T> actual) where T : unmanaged

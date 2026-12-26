@@ -4,19 +4,20 @@
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>The pipelines for a target. An item can draw all that the ones before it can, but takes longer for each pixel.</summary>
+/// <summary>The pipelines for a target. The last item can draw everything, but takes longer for each pixel than the others.</summary>
 /// <remarks>
 /// <para>
 /// To create an item takes longer than a frame. So a frame only creates the one that it needs. Then a thread of the thread pool creates the last one,
-/// which can draw everything, or the first gradient or image would stop an animation. A frame whose own item is missing takes a later one, and the
-/// other thread creates the missing one for the frames after it. So nothing is created that no frame needs, except for the last item.
+/// which can draw everything, or the first gradient or image would stop an animation. A frame whose own item is missing takes one that can draw the same,
+/// and the other thread creates the missing one for the frames after it. So nothing is created that no frame needs, except for the last item.
 /// </para>
 /// <para>One thread at a time can use a set.</para>
 /// </remarks>
 /// <typeparam name="T">The type of an item, which has the pipelines for a kind of frame.</typeparam>
 /// <param name="create">Creates an item. Two threads can call it at the same time, for two items.</param>
 /// <param name="count">The number of items.</param>
-internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposable where T : class, IDisposable
+/// <param name="isChain">Whether each item can also draw all that the ones before it can, and not only the last one.</param>
+internal sealed class PipelineSet<T>(Func<int, T> create, int count, bool isChain = true) : IDisposable where T : class, IDisposable
 {
     private const int None = -1;
 
@@ -29,7 +30,7 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposab
     private bool _hasThread;
     private bool _isStopped;
 
-    /// <summary>Gets an item, or a later one if it is not there yet. If there is none, this call creates the item, and never waits for another one.</summary>
+    /// <summary>Gets an item, or one that can draw the same if it is not there yet. If there is none, this call creates the item, and never waits for another one.</summary>
     /// <remarks>If this fails, the next call tries it again.</remarks>
     public T Get(int index)
     {
@@ -42,7 +43,11 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposab
         return item;
     }
 
-    /// <summary>Gets an item, or a later one if it is not there yet. If there is none, the other thread creates the item for the next calls.</summary>
+    /// <summary>Gets an item, and never a later one. If it is not there, this call creates it, or waits until the other thread has created it.</summary>
+    /// <remarks>If this fails, the next call tries it again.</remarks>
+    public T GetExact(int index) => Volatile.Read(ref _items[index]) ?? Create(index);
+
+    /// <summary>Gets an item, or one that can draw the same if it is not there yet. If there is none, the other thread creates the item for the next calls.</summary>
     public T? TryGet(int index)
     {
         var item = Find(index);
@@ -86,7 +91,7 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count) : IDisposab
         {
             return item;
         }
-        for (var i = index + 1; i < _items.Length; i++)
+        for (var i = isChain ? index + 1 : Math.Max(index + 1, _items.Length - 1); i < _items.Length; i++)
         {
             if (Volatile.Read(ref _items[i]) is { } later)
             {
