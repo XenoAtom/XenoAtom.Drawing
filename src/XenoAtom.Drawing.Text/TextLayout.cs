@@ -335,31 +335,50 @@ public sealed class TextLayout
             return new TextRange(index, index);
         }
 
-        var properties = ArrayPool<CharacterProperties>.Shared.Rent(Text.Length);
-        var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(Text.Length + 1);
+        var paragraph = GetParagraph(index);
+        var properties = ArrayPool<CharacterProperties>.Shared.Rent(paragraph.Length);
+        var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(paragraph.Length + 1);
         try
         {
-            var words = boundaries.AsSpan(0, Text.Length + 1);
+            var words = boundaries.AsSpan(0, paragraph.Length + 1);
             words.Clear();
-            UnicodeData.GetProperties(Text, properties);
-            WordBreaker.Find(properties.AsSpan(0, Text.Length), words);
-            var start = index;
-            while (start > 0 && (words[start] & TextBoundaries.Word) == 0)
+            UnicodeData.GetProperties(Text.AsSpan(paragraph.Start, paragraph.Length), properties);
+            WordBreaker.Find(properties.AsSpan(0, paragraph.Length), words);
+            var start = index - paragraph.Start;
+            var end = start + 1;
+            while ((words[start] & TextBoundaries.Word) == 0)
             {
                 start--;
             }
-            var end = index + 1;
-            while (end < Text.Length && (words[end] & TextBoundaries.Word) == 0)
+            while ((words[end] & TextBoundaries.Word) == 0)
             {
                 end++;
             }
-            return new TextRange(start, end);
+            return new TextRange(paragraph.Start + start, paragraph.Start + end);
         }
         finally
         {
             ArrayPool<CharacterProperties>.Shared.Return(properties);
             ArrayPool<TextBoundaries>.Shared.Return(boundaries);
         }
+    }
+
+    /// <summary>Gets the paragraph of a character, with its line break. A word is never in two paragraphs.</summary>
+    private TextRange GetParagraph(int index)
+    {
+        var start = index;
+        while (start > 0 && (!IsNewLine(Text[start - 1]) || (Text[start - 1] == '\r' && Text[start] == '\n')))
+        {
+            start--;
+        }
+        var end = index;
+        while (end < Text.Length && !IsNewLine(Text[end]))
+        {
+            end++;
+        }
+        return new TextRange(start, Math.Min(end + (Text.AsSpan(end).StartsWith("\r\n") ? 2 : 1), Text.Length));
+
+        static bool IsNewLine(char character) => WordBreaker.IsNewLine(UnicodeData.GetProperties(character).WordBreak);
     }
 
     private void ThrowIfOutside(int index, string name)
