@@ -4,14 +4,14 @@ namespace Gallery;
 
 /// <summary>Checks that the frames of a page allocate no managed memory, on the thread that draws them.</summary>
 /// <remarks>
-/// The lists of the renderer grow until a page has drawn its largest frame, and it keeps shapes for some time after their last frame. So the
-/// check draws rounds of frames until one of them allocates nothing.
+/// The lists of the renderer grow until a page has drawn its largest frame, and it keeps shapes for some time after their last frame. The lists of
+/// the device grow when the GPU is further behind than before. So the check draws rounds of frames until one of them allocates nothing.
 /// </remarks>
 internal static class FrameCheck
 {
     // The renderer looks for old shapes every 120 frames, and uses two dictionaries in turns
     private const int FramesOfRound = 240;
-    private const int MaxRounds = 6;
+    private const int MaxRounds = 12;
 
     /// <summary>Checks the frames of a window, with a surface that nothing shows.</summary>
     /// <returns>Whether each page has a round without an allocation.</returns>

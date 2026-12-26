@@ -17,6 +17,8 @@ using Gallery.Pages;
     ("layers", static () => new LayersPage()),
     ("masks", static () => new MasksPage()),
     ("shadows", static () => new ShadowsPage()),
+    ("effects", static () => new EffectsPage()),
+    ("backdrops", static () => new BackdropsPage()),
     ("transforms", static () => new TransformsPage()),
     ("interface", static () => new InterfacePage()),
     ("animation", static () => new AnimationPage()),
