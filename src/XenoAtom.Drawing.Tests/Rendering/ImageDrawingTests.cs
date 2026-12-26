@@ -628,6 +628,49 @@ public sealed class ImageDrawingTests
         }
     }
 
+    [TestMethod]
+    public void PhotosThatComeBack_AllocateNothing()
+    {
+        // A list of photos at 0.4 of their size. Their smaller copies belong to the bitmaps, so they are only made when the list goes down for the first time.
+        _renderer.MaxThreads = 1;
+        var photos = Enumerable.Range(1, 12).Select(i => CreateImage(i, new(300, 200), Rgba, BitmapAlpha.Opaque)).ToArray();
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Opaque);
+        Assert.IsGreaterThan(photos.Length * 150 * 100 * 4, GetAllocatedBytes(() => Scroll(1)));
+        Assert.AreEqual(0, AllocatedBytes.Count(() => Scroll(-1), () => Scroll(1)));
+
+        void Scroll(int direction)
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                Draw((direction > 0 ? i : 99 - i) * 10);
+            }
+
+            // Then nobody sees them for longer than a renderer keeps what it does not need.
+            for (var i = 0; i < 2 * ListUse.FrameCount; i++)
+            {
+                Draw(5000);
+            }
+        }
+
+        void Draw(int top)
+        {
+            _recorder.Clear();
+            _recorder.FillRect(new(0, 0, 200, 150), Colors.White);
+            for (var i = 0; i < photos.Length; i++)
+            {
+                _recorder.DrawImage(photos[i], RectF64.FromSize(40, 10 + i * 90 - top, 120, 80));
+            }
+            _renderer.Render(target, _recorder, default);
+        }
+
+        static long GetAllocatedBytes(Action action)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
     // Images, patterns and images in nine parts, of all formats and with all filters, turned or not. Few of them touch the same cell.
     // Half of them have nine parts.
     private static void DrawRandomImages(RandomNumbers random, PictureRecorder recorder, int count, WritableBitmap live)
