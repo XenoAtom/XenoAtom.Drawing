@@ -19,7 +19,9 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
-    private const int MaxBytesPerPixel = 8;
+
+    /// <summary>The most bytes that a pixel can have.</summary>
+    public const int MaxBytesPerPixel = 8;
 
     // A pixel with less alpha counts as not touched: the areas of slanted edges beside a pixel add up to almost 0, but not exactly. With 10 bits,
     // even white over black is still rounded to 0 there.
@@ -54,6 +56,9 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
     public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null;
+
+    /// <summary>Gets whether the pixels are the ones of a bitmap, and not of a <see cref="LightSurface"/>.</summary>
+    public bool IsBitmap => _surface is null;
 
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
@@ -135,6 +140,74 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
     }
 
+    /// <summary>Converts the first column of an opaque cell, as <see cref="Write"/> does.</summary>
+    /// <param name="cell">The pixels of the cell. Only the first column is read.</param>
+    /// <param name="pixels">Gets the pixels of this column.</param>
+    [SkipLocalsInit]
+    public void ConvertRows(ReadOnlySpan<float> cell, Span<byte> pixels)
+    {
+        Span<Vector4> colors = stackalloc Vector4[TileSize];
+        for (var y = 0; y < TileSize; y++)
+        {
+            colors[y] = new(cell[y], cell[y + TileSize], cell[y + 2 * TileSize], 1);
+        }
+        Convert(colors, BitmapAlpha.Opaque, pixels[..(TileSize * _bytesPerPixel)]);
+    }
+
+    /// <summary>Writes a cell whose rows have one color each.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="pixels">A pixel for each row, from <see cref="ConvertRows"/>.</param>
+    public void WriteRows(int column, int row, ReadOnlySpan<byte> pixels)
+    {
+        switch (_bytesPerPixel)
+        {
+            case 1:
+                WriteRowsOf<byte>(column, row, pixels);
+                break;
+            case 4:
+                WriteRowsOf<uint>(column, row, pixels);
+                break;
+            default:
+                WriteRowsOf<ulong>(column, row, pixels);
+                break;
+        }
+    }
+
+    private void WriteRowsOf<T>(int column, int row, ReadOnlySpan<byte> pixels) where T : unmanaged
+    {
+        var colors = MemoryMarshal.Cast<byte, T>(pixels);
+        var (area, top) = (GetArea(column, row), row * TileSize);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, y, area.Width)).Fill(colors[y - top]);
+        }
+    }
+
+    /// <summary>Writes an opaque cell whose columns have one color each.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">The pixels of the cell. Only the first row is read.</param>
+    [SkipLocalsInit]
+    public void WriteColumns(int column, int row, ReadOnlySpan<float> cell)
+    {
+        Span<Vector4> colors = stackalloc Vector4[TileSize];
+        for (var x = 0; x < TileSize; x++)
+        {
+            var i = x * 4 * TileSize;
+            colors[x] = new(cell[i], cell[i + TileSize], cell[i + 2 * TileSize], 1);
+        }
+        Span<byte> pixels = stackalloc byte[TileSize * MaxBytesPerPixel];
+        pixels = pixels[..(TileSize * _bytesPerPixel)];
+        Convert(colors, BitmapAlpha.Opaque, pixels);
+        var area = GetArea(column, row);
+        pixels = pixels.Slice((area.Left - column * TileSize) * _bytesPerPixel, area.Width * _bytesPerPixel);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            pixels.CopyTo(GetPixels(area.Left, y, area.Width));
+        }
+    }
+
     /// <summary>Converts opaque colors to pixels, as <see cref="Write"/> does.</summary>
     /// <param name="colors">The colors. They contain anything afterwards.</param>
     /// <param name="pixels">Gets the pixels.</param>
@@ -208,40 +281,60 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         return true;
     }
 
-    // The blocks are in the order of TileBlendKernels.ReadBlocks.
     [SkipLocalsInit]
     private void WriteBlocks<T>(int column, int row, ReadOnlySpan<byte> bytes, uint flatBlocks) where T : unmanaged
     {
-        var source = MemoryMarshal.Cast<byte, T>(bytes);
-        Span<T> rows = stackalloc T[TileSize * BlockSize];
         var area = GetArea(column, row);
-        var (left, firstRow, endRow) = (area.Left - column * TileSize, area.Top - row * TileSize, area.Bottom - row * TileSize);
-        for (var y = 0; y < TileSize; y += BlockSize)
+        if (area.Width == TileSize && area.Height == TileSize)
         {
-            for (var x = 0; x < TileSize; x += BlockSize)
+            var first = (int)((long)area.Top * _stride) + area.Left * _bytesPerPixel;
+            WriteBlocks<T>(bytes, flatBlocks, _pixels.Slice(first, (TileSize - 1) * _stride + TileSize * _bytesPerPixel), _stride);
+            return;
+        }
+
+        // Only a part of the cell is in the target.
+        var stride = TileSize * _bytesPerPixel;
+        Span<byte> pixels = stackalloc byte[TileSize * TileSize * MaxBytesPerPixel];
+        WriteBlocks<T>(bytes, flatBlocks, pixels, stride);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            var first = (y - row * TileSize) * stride + (area.Left - column * TileSize) * _bytesPerPixel;
+            pixels.Slice(first, area.Width * _bytesPerPixel).CopyTo(GetPixels(area.Left, y, area.Width));
+        }
+    }
+
+    // Writes all pixels of a cell. The blocks are in the order of TileBlendKernels.ReadBlocks, with one pixel for a block that has only one color.
+    private static void WriteBlocks<T>(ReadOnlySpan<byte> bytes, uint flatBlocks, Span<byte> pixels, int stride) where T : unmanaged
+    {
+        ref var source = ref MemoryMarshal.GetReference(bytes);
+        ref var target = ref MemoryMarshal.GetReference(pixels);
+        for (var block = 0; block < TileSize; block++, flatBlocks >>= 1)
+        {
+            ref var first = ref Unsafe.Add(ref target, (nint)(block / BlockSize * BlockSize) * stride + block % BlockSize * Unsafe.SizeOf<FourPixels<T>>());
+            if ((flatBlocks & 1) != 0)
             {
-                var isFlat = (flatBlocks & 1) != 0;
-                flatBlocks >>= 1;
-                for (var i = 0; i < BlockSize; i++)
+                var color = Vector256.Create(Unsafe.ReadUnaligned<T>(ref source));
+                ref readonly var colors = ref Unsafe.As<Vector256<T>, FourPixels<T>>(ref color);
+                for (var y = 0; y < BlockSize; y++)
                 {
-                    var pixels = rows.Slice(i * TileSize + x, BlockSize);
-                    if (isFlat)
-                    {
-                        pixels.Fill(source[0]);
-                    }
-                    else
-                    {
-                        source.Slice(i * BlockSize, BlockSize).CopyTo(pixels);
-                    }
+                    Unsafe.WriteUnaligned(ref Unsafe.Add(ref first, (nint)y * stride), colors);
                 }
-                source = source[(isFlat ? 1 : BlockSize * BlockSize)..];
+                source = ref Unsafe.Add(ref source, Unsafe.SizeOf<T>());
+                continue;
             }
-            int first = Math.Max(y, firstRow), end = Math.Min(y + BlockSize, endRow);
-            for (var i = first; i < end; i++)
+            for (var y = 0; y < BlockSize; y++)
             {
-                rows.Slice((i - y) * TileSize + left, area.Width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, row * TileSize + i, area.Width)));
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref first, (nint)y * stride), Unsafe.ReadUnaligned<FourPixels<T>>(ref source));
+                source = ref Unsafe.Add(ref source, Unsafe.SizeOf<FourPixels<T>>());
             }
         }
+    }
+
+    // Four pixels beside each other, which are moved at once.
+    [InlineArray(BlockSize)]
+    private struct FourPixels<T> where T : unmanaged
+    {
+        private T _first;
     }
 
     /// <summary>Draws a cell over the pixels that are there, or replaces them if there is a <see cref="Background"/>.</summary>

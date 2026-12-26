@@ -136,7 +136,7 @@ internal sealed class TileBatch : SharedWork
     }
 
     /// <summary>Makes the tiles of all shapes, and returns when they are done.</summary>
-    /// <param name="maxEdges">How many edges there can be. The shapes after them are left out.</param>
+    /// <param name="maxEdges">How many edges there can be, and with a shared grid how many edges and spans together. The shapes after them are left out.</param>
     public void Run(long maxEdges = long.MaxValue)
     {
         if (_jobs.Count == 0)
@@ -304,7 +304,7 @@ internal sealed class TileBatch : SharedWork
                 }
                 else
                 {
-                    batch._edgeCount += job.EdgeCount;
+                    batch._edgeCount += GetCost(job);
                 }
             }
         }
@@ -323,9 +323,13 @@ internal sealed class TileBatch : SharedWork
             if (MakeTiles(job, out job.Origin))
             {
                 (job.TileCount, job.SpanCount, job.EdgeCount) = (Tiles.Tiles.Count - job.FirstTile, Tiles.Spans.Count - job.FirstSpan, Tiles.Edges.Count - job.FirstEdge);
-                Interlocked.Add(ref batch._edgeCount, job.EdgeCount);
+                Interlocked.Add(ref batch._edgeCount, GetCost(job));
             }
         }
+
+        // A path far around the view has no edge in it, but a span in each row, and a span has as many bytes as an edge. Without a shared grid, the
+        // limit is the size of the buffer that the GPU reads the edges from.
+        private int GetCost(in Job job) => hasSharedGrid ? job.EdgeCount + job.SpanCount : job.EdgeCount;
 
         public bool? GetCover(in Job job)
         {

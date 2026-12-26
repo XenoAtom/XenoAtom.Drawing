@@ -92,6 +92,50 @@ public sealed class CellShapeTests
     }
 
     [TestMethod]
+    public void OneShareInRowsAndColumns_IsTrue()
+    {
+        var random = new RandomNumbers(4);
+        float[] coverage = new float[CellSize * CellSize], other = new float[CellSize * CellSize];
+        int shapeCount = GetCount(20_000), rowCount = 0, columnCount = 0, pairCount = 0;
+        for (var i = 0; i < shapeCount; i++)
+        {
+            var formula = CreateShape(random, i);
+            var shape = new CellShape(formula.Shape);
+            var pixels = CellShape.GetPixels(formula);
+            for (var cell = 0; cell < 20; cell++)
+            {
+                var (left, top) = GetCell(random, pixels);
+                var (hasRows, hasColumns) = (shape.HasOneShareInRows(left), shape.HasOneShareInColumns(top));
+                if (shape.GetPart(left, top) != CellPart.Some || (!hasRows && !hasColumns))
+                {
+                    continue;
+                }
+                shape.Compute(left, top, TileBox.All, coverage);
+                for (var j = 0; j < coverage.Length; j++)
+                {
+                    int column = j / CellSize, row = j % CellSize;
+                    Assert.IsTrue(!hasRows || coverage[j] == coverage[row], $"Shape {i}, cell {left}, {top}, pixel {column}, {row}: the row has two shares");
+                    Assert.IsTrue(!hasColumns || coverage[j] == coverage[column * CellSize], $"Shape {i}, cell {left}, {top}, pixel {column}, {row}: the column has two shares");
+                }
+                rowCount += hasRows ? 1 : 0;
+                columnCount += hasColumns ? 1 : 0;
+
+                // Another cell beside it has the same rows then.
+                var otherLeft = GetCell(random, pixels).Left;
+                if (hasRows && otherLeft != left && shape.HasOneShareInRows(otherLeft) && shape.GetPart(otherLeft, top) == CellPart.Some)
+                {
+                    shape.Compute(otherLeft, top, TileBox.All, other);
+                    Assert.IsTrue(coverage.AsSpan().SequenceEqual(other), $"Shape {i}, cells {left} and {otherLeft}, {top}: the rows differ");
+                    pairCount++;
+                }
+            }
+        }
+        Assert.IsGreaterThan(shapeCount / 40, rowCount);
+        Assert.IsGreaterThan(shapeCount / 40, columnCount);
+        Assert.IsGreaterThan(shapeCount / 100, pairCount);
+    }
+
+    [TestMethod]
     public void SinglePixels_AreTheOnesOfTheCell()
     {
         // The code for one pixel follows the shader line by line, and knows its samples too.

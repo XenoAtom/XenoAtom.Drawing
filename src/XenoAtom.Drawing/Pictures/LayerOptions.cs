@@ -47,6 +47,10 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// Each pixel looks at all shapes that are near it, so the layer takes more time than another one. Put only the shapes into it that share edges.
     /// If there are too many for the lists of a renderer, its docs say when, they are drawn as in any other layer.
     /// </para>
+    /// <para>
+    /// A layer with a <see cref="LayerOptions.BlendMode"/> or a <see cref="Backdrop"/> in it can leave a seam between a shape before it and one after it.
+    /// So draw it after the seamless layer.
+    /// </para>
     /// </remarks>
     public bool IsSeamless { get; init; }
 

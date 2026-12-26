@@ -90,6 +90,31 @@ internal readonly partial struct CellShape
         };
     }
 
+    /// <summary>
+    /// Finds out whether only the upper and the lower side of the shape can go through cells below each other. Then all pixels of a row have the same coverage.
+    /// </summary>
+    /// <param name="left">The first column of pixels of the cells.</param>
+    /// <returns><c>false</c> also for a shape that is turned.</returns>
+    public bool HasOneShareInRows(int left)
+        => _shape.Matrix is { Y: 0, Z: 0 } && IsBetweenCorners(_shape.Matrix.X, left - _shape.X, _shape.Offset.X, _shape.HalfSize.X, _hasInner ? _shape.Inset.X : 0,
+            Math.Max(_shape.RadiusX.X, _shape.RadiusX.W), Math.Max(_shape.RadiusX.Y, _shape.RadiusX.Z));
+
+    /// <summary>
+    /// Finds out whether only the left and the right side of the shape can go through cells beside each other. Then all pixels of a column have the same coverage.
+    /// </summary>
+    /// <param name="top">The first row of pixels of the cells.</param>
+    /// <returns><c>false</c> also for a shape that is turned.</returns>
+    public bool HasOneShareInColumns(int top)
+        => _shape.Matrix is { Y: 0, Z: 0 } && IsBetweenCorners(_shape.Matrix.W, top - _shape.Y, _shape.Offset.Y, _shape.HalfSize.Y, _hasInner ? _shape.Inset.Y : 0,
+            Math.Max(_shape.RadiusY.X, _shape.RadiusY.Y), Math.Max(_shape.RadiusY.Z, _shape.RadiusY.W));
+
+    // Whether the pixels of a cell in one direction, and one more on each side for the rounding, are where both sides are straight and far away.
+    private static bool IsBetweenCorners(float scale, float first, float offset, float halfSize, float inset, float radiusBefore, float radiusAfter)
+    {
+        float start = scale * (first - 1) + offset, end = scale * (first + TileSize + 1) + offset;
+        return Math.Min(start, end) >= Math.Max(radiusBefore, inset) - halfSize && Math.Max(start, end) <= halfSize - Math.Max(radiusAfter, inset);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private CellPart GetPart(int left, int top, Vector2 halfSize, Vector2 inset)
     {

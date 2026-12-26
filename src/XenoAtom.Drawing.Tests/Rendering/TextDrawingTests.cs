@@ -343,6 +343,24 @@ public sealed class TextDrawingTests
     }
 
     [TestMethod]
+    public void OneGlyph_AllocatesNothingWhenItsColorsGetATable()
+    {
+        _renderer.MaxThreads = 1;
+        _recorder.DrawGlyphs(new(_font, 10, [1], [new(2, 12)]), Colors.Black);
+        var target = new WritableBitmap(new(16, 16), Rgba, BitmapAlpha.Straight);
+        var options = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb };
+        _renderer.Render(target, _recorder, options);
+
+        // Its colors are used once in each frame, so they get their table in a later one.
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 5; i++)
+        {
+            _renderer.Render(target, _recorder, options);
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [TestMethod]
     public void ManyLevelsOfPictures_CountEachGlyph()
     {
         // Two copies of a picture in another one, 20 times. Without a limit for the glyphs, a billion of them would take minutes.

@@ -99,6 +99,89 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void CellsWithOneColorInARow_HaveTheSamePixels(BlendSpace space)
+    {
+        // One pixel stands for a row or a column of a cell where only straight sides go through it. A small triangle in each cell with the color of the
+        // background changes nothing, but then all pixels are computed.
+        var size = new Size32(150, 90);
+        var triangles = new PathBuilder();
+        for (var i = 0; i < 60; i++)
+        {
+            triangles.MoveTo(new(i % 10 * 16 + 2, i / 10 * 16 + 3)).LineTo(new(i % 10 * 16 + 9, i / 10 * 16 + 5)).LineTo(new(i % 10 * 16 + 5, i / 10 * 16 + 12)).Close();
+        }
+        var path = triangles.Build();
+        var random = new RandomNumbers(8);
+        BitmapFormat[] formats = [Rgba, BitmapFormat.Rgb10Srgb, BitmapFormat.RgbaF16Linear];
+        for (var i = 0; i < 300; i++)
+        {
+            var seed = random.NextInt(int.MaxValue);
+            var options = new RenderOptions { BlendSpace = space, Background = i % 2 == 0 ? Colors.White : Colors.Black };
+            WritableBitmap expected = new(size, formats[i % 3], BitmapAlpha.Opaque), actual = new(size, formats[i % 3], BitmapAlpha.Opaque);
+            _recorder.Clear();
+            DrawSides(_recorder, new(seed));
+            _renderer.Render(actual, _recorder, options);
+            _recorder.Clear();
+            _recorder.Fill(path, options.Background.Value);
+            DrawSides(_recorder, new(seed));
+            _renderer.Render(expected, _recorder, options);
+            var expectedPixels = expected.ToBitmap().Pixels;
+            var first = expectedPixels.CommonPrefixLength(actual.ToBitmap().Pixels);
+            Assert.AreEqual(expectedPixels.Length, first, $"Picture {i}: byte {first} of {expectedPixels.Length}");
+        }
+
+        // Cards, frames and lines, in each other, with fractions of pixels or without.
+        static void DrawSides(PictureRecorder recorder, RandomNumbers random)
+        {
+            for (var i = 2 + random.NextInt(12); i > 0; i--)
+            {
+                // A wide stroke covers some cells completely, and only a part of others in the same row.
+                var rect = RectF64.FromSize(random.Next(-40, 120), random.Next(-40, 70), random.Next(0.2, 200), random.Next(0.2, 150));
+                var stroke = new Stroke(random.Next(0.2, random.NextInt(2) == 0 ? 8 : 60));
+                rect = random.NextInt(3) switch
+                {
+                    0 => new(Math.Floor(rect.Left), Math.Floor(rect.Top), Math.Ceiling(rect.Right), Math.Ceiling(rect.Bottom)),
+                    1 => new(rect.Left, rect.Top, rect.Left + 300, rect.Top + random.Next(0.2, 2)),
+                    _ => rect,
+                };
+                var color = Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256)).WithAlpha(random.NextInt(2) == 0 ? 1 : random.Next(0, 1));
+                var shape = new RoundedRectF64(rect, random.Next(0, 12));
+                switch (random.NextInt(4))
+                {
+                    case 0:
+                        recorder.FillRect(rect, color);
+                        break;
+                    case 1:
+                        recorder.FillRoundedRect(shape, color);
+                        break;
+                    case 2:
+                        recorder.StrokeRoundedRect(shape, stroke, color);
+                        break;
+                    default:
+                        recorder.StrokeRoundedRect(shape, stroke, color, Matrix3x2F64.CreateScale(random.Next(-1.5, 1.5), random.Next(-1.5, 1.5)));
+                        break;
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(12)]
+    [DataRow(40)]
+    public void WideFrameOverARect_HasNothingInItsMiddle(double width)
+    {
+        // The left side of the wide frame covers a whole cell. In the next cells of the same row, only its upper side is there.
+        _recorder.FillRect(new(-5, 20.5, 300, 200), Color.FromSrgb(200, 40, 40));
+        _recorder.StrokeRoundedRect(new RoundedRectF64(new RectF64(10, 4, 250, 150), 0), new Stroke(width), Colors.Blue.WithAlpha(0.5));
+        var bitmap = _recorder.ToBitmap(256, 64, new RenderOptions { Background = Colors.White });
+        for (var x = 36; x < 230; x++)
+        {
+            Assert.AreEqual("C82828FF", Convert.ToHexString(bitmap.Pixels.Slice((28 * 256 + x) * 4, 4)), $"Pixel {x}");
+        }
+    }
+
+    [TestMethod]
     public void PixelsThatNothingTouches_KeepTheirBytes()
     {
         // Also a color behind an alpha of 0, in cells that something touches and in others, and what is between two rows.
@@ -540,6 +623,43 @@ public sealed class BitmapRendererTests
         new BitmapRenderer(CellLimits.Default with { Items = 10 }).Render(target, picture);
         Assert.IsTrue(target.ToBitmap().Pixels.SequenceEqual(new PictureRecorder().Finish().ToBitmap(16, 16, new RenderOptions { Background = Colors.Teal }).Pixels));
         Assert.IsFalse(target.ToBitmap().Pixels.SequenceEqual(picture.ToBitmap(16, 16).Pixels));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PathsWithoutEdgesInTheView_StillUseTileMemory(bool isClip)
+    {
+        var view = new Rect32(0, 0, 16, 128);
+        var path = new PathBuilder().AddPolygon(new(-100, -100), new(200, -100), new(180, 300), new(-100, 300)).Build();
+        for (var i = 0; i < 8; i++)
+        {
+            var color = Colors.Red.WithAlpha(0.1f);
+            if (isClip)
+            {
+                using var clip = _recorder.Clip(path);
+                _recorder.FillRect(view, color);
+            }
+            else
+            {
+                _recorder.Fill(path, color);
+            }
+        }
+
+        // Each path has a span in each of the 8 rows of tiles, but no edge. Two of them reach the limit.
+        var limits = CellLimits.Default with { Edges = 16 };
+        var frame = new CellFrame(limits);
+        var fits = frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, false, true, 8, default, isLimited: false);
+        var batch = isClip ? frame.ClipBatch : frame.Batch;
+        Assert.AreEqual(8, batch.Count);
+        Assert.AreEqual(0, batch.GetResult(0).Edges.Length);
+        Assert.AreEqual(8, batch.GetResult(0).Spans.Length);
+        Assert.IsFalse(fits);
+        Assert.IsTrue(batch.GetResult(batch.Count - 1).IsLeftOut);
+
+        var target = new WritableBitmap(view.Size, Rgba, BitmapAlpha.Straight);
+        new BitmapRenderer(limits).Render(target, _recorder);
+        Assert.IsTrue(_recorder.ToBitmap(16, 128).Pixels.SequenceEqual(target.ToBitmap().Pixels));
     }
 
     [TestMethod]

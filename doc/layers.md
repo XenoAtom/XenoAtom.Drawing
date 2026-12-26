@@ -112,6 +112,7 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 - **It costs more than another layer**, so put only the shapes into it that share edges. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 3.3 ms of the GPU in place of 0.6 ms.
 - **An edge has 17 steps** in place of 256.
 - **Another layer in it** is one picture with smooth edges, as an image is. So there are seams between the shapes of two different layers.
+- **A blend mode or a backdrop in it** can leave a seam between a shape before it and one after it, wherever they are. Draw it after the seamless layer.
 
 ## What a layer costs
 

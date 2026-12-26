@@ -70,6 +70,7 @@ Both renderers use the same formulas, and tests compare them. The CPU always com
 
 - **Where contours of a path overlap,** where the edge of a shape meets the one of a clip, and in a seamless layer, 16 samples decide. In a few pixels, up to three of them can be on the other side of an edge.
 - **Where an image is enlarged, reduced or turned,** a place that is nearly in the middle between two others can be rounded to the other one, in about one of 20,000 pixels.
+- **A blend mode or a backdrop in a seamless layer** ends the shared samples only in the cells of 16 × 16 pixels that it touches. The GPU ends them in the whole layer, so there can be a seam there between a shape before it and one after it.
 - **Colors that are brighter than white** are limited to the largest number of a target with half floats, 65,504. The GPU does this after each shape, and here it is done once for the finished pixel. So a half-transparent shape over such a color can look different.
 - **Limits:** on the GPU, each step of a blur counts as one of the 64 layers. Here it does not.
 - **An image that only the GPU can read,** a `TextureImage`, is replaced by its `Fallback`. If it has none, `Render` throws a `NotSupportedException` before it changes a pixel.

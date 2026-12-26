@@ -93,8 +93,13 @@ internal sealed partial class CellFrame
             pixels = Rect32.Intersect(pixels.Inflate(1), visible);
         }
 
+        // A single shape with a mode is mixed directly, as on the GPU. So the clip cuts the shape and not the finished layer, and where both have the same
+        // edge, it counts once. In a seamless layer, the shapes of clips are made for its samples.
+        var isOneShape = mode != BlendMode.SourceOver && !reachesOut && !isBlurred && layer.Filter == default && !_isSeamless
+            && content.Commands is [{ CanHaveOpacityOfLayer: true } shape] && !PictureClip.CanHide(shape.Clip, content.Clips);
+
         // The samples of a blurred layer are in the picture that is blurred.
-        var isSeamless = layer.IsSeamless && !isBlurred;
+        var isSeamless = layer.IsSeamless && !isBlurred && !isOneShape;
         var area = reachesOut ? visible : pixels;
         var (start, isAdded) = (Items.Count, !IsFull && area.IntersectsWith(_view));
         if (isAdded)
@@ -111,11 +116,18 @@ internal sealed partial class CellFrame
             var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
             if (isBlurred)
             {
-                hasSlowChanges |= AddBlur(content, layer, isLeftOut, transform, pixels);
+                if (!TryAddBlur(content, layer, isLeftOut, transform, pixels, out var hasBlur))
+                {
+                    Items.UnsafeSetCount(start);
+                    return;
+                }
+                hasSlowChanges |= hasBlur;
             }
             else
             {
-                AddContent(content, isSeamless, isLeftOut, transform, AddClip(new CellClip { Rect = pixels, Pixels = pixels, Solid = pixels }), pixels);
+                var innerClip = isOneShape ? AddClip(pixels, pixels, ref Unsafe.NullRef<GpuShape>(), clip)
+                    : AddClip(new CellClip { Rect = pixels, Pixels = pixels, Solid = pixels });
+                AddContent(content, isSeamless, isLeftOut, transform, innerClip, pixels);
             }
         }
         if (!isAdded)
@@ -138,7 +150,7 @@ internal sealed partial class CellFrame
             IsOpaque = mode == BlendMode.SourceOver && layer.Opacity >= 1 && layer.Filter == default && (isBlurred || (content.Effects & PictureEffects.Blends) == 0),
             IsSeamless = isSeamless,
             HasPattern = hasSlowChanges && HasPattern(mode),
-        }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, clip);
+        }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
     }
 
     // What is in a layer. Only the last target gets a pattern against bands. A text cannot have a coverage for each color, because the layer has one alpha.
