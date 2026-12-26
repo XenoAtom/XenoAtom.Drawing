@@ -49,6 +49,20 @@ public sealed class ColorProfile
     /// </summary>
     public bool IsSrgb { get; }
 
+    /// <summary>
+    /// Gets whether sRGB has the colors, except for small parts of the primaries of BT.601, and nothing is brighter than white. Then 8 bits of sRGB are enough
+    /// for an image with 8 bits.
+    /// </summary>
+    internal bool FitsSrgb
+    {
+        get
+        {
+            return _curves.Length > 0 && Array.TrueForAll(_curves, static curve => curve.Evaluate(1) < 1.001) && (ToSrgb is not { } matrix || Fits(matrix.Column0) && Fits(matrix.Column1) && Fits(matrix.Column2));
+
+            static bool Fits(ColorVector color) => Math.Min(Math.Min(color.X, color.Y), color.Z) > -0.07 && Math.Max(Math.Max(color.X, color.Y), color.Z) < 1.07;
+        }
+    }
+
     /// <summary>Gets the tables that describe the colors, or <c>null</c> if curves and a matrix do.</summary>
     internal IccTables? Tables { get; }
 

@@ -75,7 +75,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
 - [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
 - [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
-- [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
+- [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU, is done: `VideoConverter`.
 - [ ] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 takes 1.20 ms on one thread, and 0.32 ms with vImage of macOS. The step finds out where the factor of four comes from, and takes the part that does not change the pixels.
 - [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
 - [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
@@ -180,6 +180,10 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | A slot that contains itself draws nothing and counts as changed in each frame | Any other slot of the cycle can have ended it |
 | A changed pixel at the border of an image also changes what a `Source` outside of the image shows, and one in a smaller copy changes all pixels that this copy gives. `RedrawHistory` missed both, also for a `WritableBitmap` | The review found it with random scenes |
 | A usual image gets its paint as before. Only a slot with a part of its content changes the finished one | The other way cost the scene with the most images 0.26 % more instructions, this one 0.09 % |
+| `VideoFormat.BitmapFormat` is 8 bits of sRGB only for video with 8 bits whose colors sRGB has. Everything else gets half floats | 10 bits would show bands, and BT.2020, Display P3 and HDR would lose colors |
+| The primaries of BT.601 count as those of sRGB there, but are converted exactly. What sRGB does not have is cut off | They reach outside of it by less than 7 % of the light of a primary |
+| A color that goes through a curve or a matrix, or is multiplied by an alpha, has 16 bits until then | It is rounded to 8 bits only once |
+| The picture is a part of the planes. The filter of the color differences never reads a sample that belongs to no visible pixel | Decoders give 1920 × 1088 pixels for 1920 × 1080, with anything in the last rows |
 
 ## Times
 
@@ -216,3 +220,14 @@ WebP beside Skia, which has libwebp, with the images of the first table. In part
 With loss, we take 1.28 times the time of libwebp. Most of the first version was waiting: on ARM64, a load through `Vector128.CreateScalarUnsafe` of an integer only sets a part of a register, so each load waited for what was in it before. `Vector128Helper.Load4Bytes` and `Load8Bytes` set all of it.
 
 A JPEG with four inks and a CMYK profile, 2048 × 2048 pixels, takes 92 ms, and 131 ms with Skia. No pixel differs by more than 2 of 255. Without its profile, it takes 18 ms.
+
+`VideoConverter` turns a frame of 1920 × 1080 pixels into these bitmaps, without allocations:
+
+| Planes | Bitmap | Now |
+| :--- | :--- | ---: |
+| NV12, BT.709 | 8 bits of sRGB | 1.25 |
+| I420, BT.709 | 8 bits of sRGB | 1.23 |
+| P010, BT.709 | 8 bits of sRGB | 1.27 |
+| P010, BT.2020 with PQ | Half floats | 8.82 |
+
+vImage of macOS takes 0.32 ms for the first one, and we take 1.20 ms in the same program. The results differ by 2 of 255 at most, and by 0.035 on average.

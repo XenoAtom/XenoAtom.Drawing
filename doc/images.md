@@ -193,6 +193,43 @@ A `Picture` never changes, but the pixels of a `WritableBitmap` in it can. They 
 
 `Render` reads the bitmap if its pixels have changed since the last frame. Then it waits while another thread writes, and throws an `InvalidOperationException` if its own thread still reads or writes the bitmap.
 
+### Video
+
+The decoder of a video gives one plane with the brightness of all pixels, and one or two smaller ones with the differences of the colors (YUV). A `VideoConverter` turns such a frame into the pixels of a bitmap:
+
+```csharp
+var converter = new VideoConverter(new Size32(1920, 1080), new VideoFormat());
+var frame = new WritableBitmap(converter.Size, converter.Format.BitmapFormat, BitmapAlpha.Opaque);
+recorder.DrawImage(frame, new RectF64(0, 0, 640, 360));
+
+// For each frame of the video: planes with a stride of 1920 bytes, as in NV12
+converter.Convert(new VideoPlanes(planeY, 1920, planeUV, 1920), frame);
+```
+
+The `VideoFormat` says what the numbers mean. Its default is usual video with 8 bits. A decoder tells what is different:
+
+| `VideoFormat` | Meaning | Default |
+| :--- | :--- | :--- |
+| `Matrix` | How the brightness and the differences were made: BT.709, BT.601, BT.2020, or not at all | `Bt709` |
+| `Subsampling` | One sample of the differences for 2 × 2 pixels, for two of them, or for each one | `Chroma420` |
+| `ChromaPosition` | Where these samples are | `Left` |
+| `IsFullRange` | Black is 0 and white is 255, instead of 16 and 235 | `false` |
+| `BitDepth` | 8, 10 or 12 bits. With more than 8, a sample has two bytes | 8 |
+| `UsesUpperBits` | The samples are in the upper bits of the two bytes, as in P010 | `false` |
+| `Profile` | The primaries and the curve, such as `ColorProfile.FromCicp(9, 16)` for HDR | sRGB, as players show usual video |
+
+`BitmapFormat` tells which bitmap keeps the colors. Usual video fits into 8 bits of sRGB. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
+
+**The planes can be larger than the picture.** Many decoders give 1920 × 1088 pixels for a picture of 1920 × 1080, with anything in the last rows. Tell the converter which area is visible:
+
+```csharp
+var cropped = new VideoConverter(new Size32(1920, 1088), Rect32.FromSize(0, 0, 1920, 1080), new VideoFormat());
+```
+
+**A video can have an alpha**, as WebM on the web. Give its plane as `Alpha` and `StrideAlpha` of the `VideoPlanes`, and take a bitmap with `BitmapAlpha.Straight`. An opaque bitmap ignores it.
+
+Keep the converter for the whole video, so that a frame allocates nothing. If the size or the format changes in the middle of a stream, create another converter and another bitmap.
+
 ### Reading the changes
 
 A program that keeps its own copy of the pixels asks what has changed:
