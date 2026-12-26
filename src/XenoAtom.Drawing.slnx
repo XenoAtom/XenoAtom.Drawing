@@ -21,6 +21,7 @@
   <Folder Name="/samples/">
     <Project Path="../samples/HelloDrawing/HelloDrawing.csproj" />
   </Folder>
+  <Project Path="XenoAtom.Drawing.Docs.Tests/XenoAtom.Drawing.Docs.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.MachineCode/XenoAtom.Drawing.MachineCode.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.MachineCode/XenoAtom.Drawing.Primitives.MachineCode.csproj" />
   <Project Path="XenoAtom.Drawing.Primitives.Tests/XenoAtom.Drawing.Primitives.Tests.csproj" />
