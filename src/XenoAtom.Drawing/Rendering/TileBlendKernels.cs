@@ -100,6 +100,62 @@ internal static class TileBlendKernels
         }
     }
 
+    /// <summary>Multiplies the coverage of pixels by another one.</summary>
+    /// <param name="coverage">The coverage, column by column, which gets the product.</param>
+    /// <param name="visible">The other one.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them change too.</param>
+    public static void Multiply(Span<float> coverage, ReadOnlySpan<float> visible, TileBox box)
+    {
+        ref var values = ref MemoryMarshal.GetReference(coverage[..(TileSize * TileSize)]);
+        ref var factors = ref MemoryMarshal.GetReference(visible[..(TileSize * TileSize)]);
+        nuint firstRow = (nuint)(box.Top & ~3), lastRow = (nuint)box.LastRow;
+        for (var column = (nuint)box.Left; column <= (nuint)box.LastColumn; column++)
+        {
+            for (var i = column * TileSize + firstRow; i <= column * TileSize + lastRow; i += 4)
+            {
+                (Vector128.LoadUnsafe(ref values, i) * Vector128.LoadUnsafe(ref factors, i)).StoreUnsafe(ref values, i);
+            }
+        }
+    }
+
+    /// <summary>Multiplies the coverage of pixels by another one, and finds the pixels that both cover only partly.</summary>
+    /// <param name="coverage">The coverage, column by column, which gets the product.</param>
+    /// <param name="visible">The other one.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them change too.</param>
+    /// <param name="bothParts">For each column, gets a bit for each row in which both cover a part, beside the bits that it already has.</param>
+    public static void Multiply(Span<float> coverage, ReadOnlySpan<float> visible, TileBox box, Span<ushort> bothParts)
+    {
+        // As PixelCoverage.IsPart
+        Vector128<float> half = Vector128.Create(0.5f), limit = Vector128.Create(0.499f);
+        ref var values = ref MemoryMarshal.GetReference(coverage[..(TileSize * TileSize)]);
+        ref var factors = ref MemoryMarshal.GetReference(visible[..(TileSize * TileSize)]);
+        int firstRow = box.Top & ~3, lastRow = box.LastRow;
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            var bits = 0u;
+            for (var row = firstRow; row <= lastRow; row += 4)
+            {
+                var i = (nuint)(column * TileSize + row);
+                Vector128<float> value = Vector128.LoadUnsafe(ref values, i), factor = Vector128.LoadUnsafe(ref factors, i);
+                var areParts = Vector128.LessThan(Vector128.Abs(value - half), limit) & Vector128.LessThan(Vector128.Abs(factor - half), limit);
+                bits |= areParts.ExtractMostSignificantBits() << row;
+                (value * factor).StoreUnsafe(ref values, i);
+            }
+            bothParts[column] |= (ushort)bits;
+        }
+    }
+
+    /// <summary>Gets the part of each pixel that is not covered.</summary>
+    /// <param name="coverage">The coverage of the 256 pixels of a cell, which gets the rest.</param>
+    public static void Invert(Span<float> coverage)
+    {
+        ref var values = ref MemoryMarshal.GetReference(coverage[..(TileSize * TileSize)]);
+        for (nuint i = 0; i < TileSize * TileSize; i += 4)
+        {
+            (Vector128<float>.One - Vector128.LoadUnsafe(ref values, i)).StoreUnsafe(ref values, i);
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void BlendVector(ref float pixels, nuint index, Vector128<float> color, Vector128<float> rest)
         => (Vector128.LoadUnsafe(ref pixels, index) * rest + color).StoreUnsafe(ref pixels, index);

@@ -37,7 +37,6 @@ public sealed class BitmapRendererTests
         var picture = _recorder.Finish();
         Assert.AreEqual(BitmapAlpha.Opaque, picture.ToBitmap(40, 20).Alpha);
         Assert.AreEqual(BitmapAlpha.Straight, picture.ToBitmap(41, 20).Alpha);
-
     }
 
     [TestMethod]
@@ -256,23 +255,31 @@ public sealed class BitmapRendererTests
     [DataRow(3)]
     [DataRow(4)]
     [DataRow(5)]
-    public void LittleMemory_GivesTheSamePixels(int limit)
+    [DataRow(1, true)]
+    [DataRow(2, true)]
+    [DataRow(3, true)]
+    [DataRow(4, true)]
+    [DataRow(5, true)]
+    public void LittleMemory_GivesTheSamePixels(int limit, bool hasClips = false)
     {
         // Each of the four limits divides the area into two parts first, then into more and more of them, down to single cells. Every byte is the
         // same, also where contours overlap, and in curves and dashes that go through many parts. The last case has too many shapes for the whole
-        // area, and then too many edges for each half of it.
-        DrawRandomShapes(new(3), 300);
+        // area, and then too many edges for each half of it. The edges of clips have a limit of the same size.
+        DrawRandomShapes(new(3), 300, hasClips);
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
         _renderer.Render(_recorder, target, default);
         var expected = target.ToBitmap().Pixels.ToArray();
 
         var view = new Rect32(0, 0, 300, 200);
-        var frame = new CellFrame(new TileBatch(TileBuilder.MaxEdgesPerTile, 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), CellLimits.Default);
+        var frame = new CellFrame(CellLimits.Default);
         Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, isLimited: false));
+
+        // Each part has all clips, so their number must be below all limits here. Otherwise some would hide what is in them.
+        Assert.IsTrue(hasClips ? frame.Clips.Count is > 100 and < 200 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
         var edgeCount = Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length);
 
         // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
-        var half = new CellFrame(new TileBatch(TileBuilder.MaxEdgesPerTile, 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), CellLimits.Default);
+        var half = new CellFrame(CellLimits.Default);
         Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, isLimited: false));
         Assert.IsLessThan(frame.Items.Count, half.Items.Count);
         Assert.IsGreaterThan(50, half.Batch.Count);
@@ -296,6 +303,84 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void OpaqueShapeInAClip_HidesOnlyWhatTheClipShows()
+    {
+        // The first cell is cut by the corner of the clip, the next ones are completely inside, and the last ones are outside.
+        _recorder.FillRect(new(0, 0, 96, 32), Color.FromSrgb(200, 0, 0));
+        using (_recorder.Clip(new RoundedRectF64(new(0, 0, 64, 200), 10)))
+        {
+            _recorder.FillRect(new(-10, -10, 100, 100), Color.FromSrgb(0, 0, 200));
+        }
+        var bitmap = _recorder.Finish().ToBitmap(96, 32);
+        Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 0, 0));
+        Assert.AreEqual(new ColorRgba8(0, 0, 200), GetPixel(bitmap, 15, 15));
+        Assert.AreEqual(new ColorRgba8(0, 0, 200), GetPixel(bitmap, 40, 20));
+        Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 63, 0));
+        Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 70, 20));
+    }
+
+    [TestMethod]
+    public void CoverInAClip_KeepsTheClip()
+    {
+        // An opaque rectangle over everything removes what is below it, but the clips around it are still needed.
+        var triangle = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(0, 64)).Build();
+        _recorder.FillRect(new(0, 0, 64, 64), Color.FromSrgb(200, 0, 0));
+        using (_recorder.Clip(triangle))
+        {
+            _recorder.FillRect(new(0, 0, 64, 64), Color.FromSrgb(0, 200, 0));
+        }
+        using (_recorder.Clip(new RectF64(0, 0, 64, 64)))
+        {
+            using var scope = _recorder.Clip(triangle);
+            var inner = new PictureRecorder();
+            inner.FillRect(new(0, 0, 64, 64), Color.FromSrgb(0, 0, 200));
+            _recorder.Draw(inner.Finish());
+        }
+        var bitmap = _recorder.Finish().ToBitmap(64, 64);
+        Assert.AreEqual(new ColorRgba8(0, 0, 200), GetPixel(bitmap, 5, 5));
+        Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 60, 60));
+
+        _recorder.FillRect(new(0, 0, 64, 64), Color.FromSrgb(200, 0, 0));
+        var clip = _recorder.ClipOut(triangle);
+        _recorder.FillRect(new(0, 0, 64, 64), Colors.White);
+        clip.Dispose();
+        _recorder.FillRect(new(0, 0, 64, 64), Color.FromSrgb(200, 0, 0));
+        clip = _recorder.ClipOut(triangle);
+        _recorder.FillEllipse(new(-50, -50, 114, 114), Color.FromSrgb(0, 0, 200));
+        clip.Dispose();
+        bitmap = _recorder.Finish().ToBitmap(64, 64);
+        Assert.AreEqual(new ColorRgba8(200, 0, 0), GetPixel(bitmap, 5, 5));
+        Assert.AreEqual(new ColorRgba8(0, 0, 200), GetPixel(bitmap, 60, 60));
+    }
+
+    [TestMethod]
+    [Timeout(300_000)]
+    public void ManyClips_AreLimited()
+    {
+        // A million copies of a picture with a clip of its own. The ones beyond the limit hide what is in them, and nothing else.
+        var recorder = new PictureRecorder();
+        using (recorder.Clip(new RoundedRectF64(new(10, 10, 40, 40), 5)))
+        {
+            recorder.FillRect(new(0, 0, 50, 50), Color.FromSrgb(200, 100, 50));
+        }
+        var picture = recorder.Finish();
+        for (var i = 0; i < 20; i++)
+        {
+            recorder.Draw(picture);
+            recorder.Draw(picture);
+            picture = recorder.Finish();
+        }
+        _recorder.Draw(picture);
+        _recorder.FillRect(new(60, 0, 70, 10), Colors.White);
+        var target = new WritableBitmap(new(80, 50), Rgba, BitmapAlpha.Straight);
+        new BitmapRenderer(CellLimits.Default with { Items = 1000 }).Render(_recorder, target, default);
+        var bitmap = target.ToBitmap();
+        Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 25, 25));
+        Assert.AreEqual(default, GetPixel(bitmap, 5, 5));
+        Assert.AreEqual(new ColorRgba8(255, 255, 255), GetPixel(bitmap, 65, 5));
+    }
+
+    [TestMethod]
     public void PartsOfAFrame_CountTheSameCommands()
     {
         // A picture that is only in the lower half has all commands that a frame can have. So the last shape is not drawn, whether the upper half is
@@ -312,7 +397,7 @@ public sealed class BitmapRendererTests
         }
         _recorder.Draw(picture);
         _recorder.FillRect(new(0, 0, 200, 200), Colors.Black);
-        var frame = new CellFrame(new TileBatch(TileBuilder.MaxEdgesPerTile, 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), CellLimits.Default);
+        var frame = new CellFrame(CellLimits.Default);
         foreach (var bottom in (int[])[64, 200])
         {
             frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, isLimited: true);
@@ -427,6 +512,15 @@ public sealed class BitmapRendererTests
             var color = Color.FromLinear((float)Next(), (float)Next(), (float)Next(), (float)random.Next(0, 1.2));
             var rect = new RectF64(Next(), Next(), Next(), Next());
             var stroke = new Stroke(random.Next(0, 20)) { Join = (LineJoin)random.NextInt(3), Cap = (LineCap)random.NextInt(3) };
+            using var clip = random.NextInt(6) switch
+            {
+                0 => _recorder.Clip(new RectF64(Next(), Next(), Next(), Next())),
+                1 => _recorder.Clip(new RoundedRectF64(new(Next(), Next(), Next(), Next()), Math.Abs(Next())), matrix),
+                2 => _recorder.ClipOut(new RoundedRectF64(new(Next(), Next(), Next(), Next()), Math.Abs(Next())), matrix),
+                3 => _recorder.Clip(new PathBuilder().AddPolygon(new(Next(), Next()), new(Next(), Next()), new(Next(), Next())).Build(), matrix),
+                4 => _recorder.ClipOut(new PathBuilder().AddPolygon(new(Next(), Next()), new(Next(), Next()), new(Next(), Next())).Build(), matrix),
+                _ => default,
+            };
             _recorder.FillRect(rect, color, matrix);
             _recorder.FillEllipse(rect, color, matrix);
             _recorder.StrokeRoundedRect(new(rect, Math.Abs(Next())), stroke, color, matrix);
@@ -441,7 +535,7 @@ public sealed class BitmapRendererTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
-        DrawRandomShapes(new(5), 500);
+        DrawRandomShapes(new(5), 500, hasClips: true);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
         _renderer.Render(picture, target);
@@ -460,13 +554,6 @@ public sealed class BitmapRendererTests
         var rect = new RectF64(2, 2, 18, 18);
         var image = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Opaque, new byte[4]);
         var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
-        Check("Clip", recorder =>
-        {
-            using (recorder.Clip(new RoundedRectF64(rect, 5)))
-            {
-                recorder.FillRect(rect, Colors.White);
-            }
-        });
         Check("Gradient", recorder => recorder.FillRect(rect, new LinearGradient(rect.TopLeft, rect.BottomRight, Colors.Black, Colors.White)));
         Check("Image", recorder => recorder.DrawImage(image, rect));
         Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
@@ -503,14 +590,18 @@ public sealed class BitmapRendererTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Picture.Empty.ToBitmap(0, 5));
     }
 
-    private void DrawRandomShapes(RandomNumbers random, int count)
+    private void DrawRandomShapes(RandomNumbers random, int count, bool hasClips = false)
     {
+        // The clips have random numbers of their own, so that the shapes stay the same.
+        var randomClips = new RandomNumbers(1);
         for (var i = 0; i < count; i++)
         {
             var color = Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256), (byte)(random.NextInt(2) == 0 ? 255 : random.NextInt(256)));
             double left = random.Next(-30, 290), top = random.Next(-30, 190);
             var rect = new RectF64(left, top, left + random.Next(1, 80), top + random.Next(1, 80));
             var matrix = random.NextInt(2) == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.Next(0, 6), rect.Center);
+            using var first = hasClips ? AddClip(randomClips, rect) : default;
+            using var second = hasClips ? AddClip(randomClips, rect) : default;
             switch (random.NextInt(7))
             {
                 case 5:
@@ -537,6 +628,26 @@ public sealed class BitmapRendererTests
                     break;
             }
         }
+    }
+
+    // Often none, or one that cuts a rectangle.
+    private RecordingScope AddClip(RandomNumbers random, RectF64 rect)
+    {
+        var center = rect.Center;
+        double width = random.Next(5, 90), height = random.Next(5, 90);
+        rect = new(center.X - width, center.Y - height, center.X + width, center.Y + height);
+        var matrix = Matrix3x2F64.CreateRotation(random.Next(0, 6), center);
+        return random.NextInt(28) switch
+        {
+            0 => _recorder.Clip(rect),
+            1 => _recorder.Clip(rect.RoundOut()),
+            2 => _recorder.Clip(rect, matrix),
+            3 => _recorder.Clip(new RoundedRectF64(rect, 0.5 * Math.Min(width, height)), matrix),
+            4 => _recorder.ClipOut(new RoundedRectF64(rect.Inflate(-0.4 * width), 5)),
+            5 => _recorder.Clip(new PathBuilder().AddEllipse(rect).AddEllipse(rect.Inflate(-5)).Build(), FillRule.EvenOdd, matrix),
+            6 => _recorder.ClipOut(new PathBuilder().AddPolygon(rect.TopLeft, center, rect.BottomLeft).Build(), matrix),
+            _ => default,
+        };
     }
 
     private static ColorRgba8 GetPixel(Bitmap bitmap, int x, int y) => MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels)[y * bitmap.Width + x];

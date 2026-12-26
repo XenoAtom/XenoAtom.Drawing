@@ -3,7 +3,7 @@ using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
 
-/// <summary>Checks how the CPU renderer reads the pixels of a finished cell.</summary>
+/// <summary>Checks how the CPU renderer reads the pixels of a finished cell, and how it combines the coverages of a shape and its clips.</summary>
 [TestClass]
 public sealed class TileBlendKernelsTests
 {
@@ -46,5 +46,46 @@ public sealed class TileBlendKernelsTests
             Assert.AreEqual(next, count);
         }
         Assert.IsGreaterThan(500, flatCount);
+    }
+
+    [TestMethod]
+    public void Product_FindsThePixelsThatBothCoverPartly()
+    {
+        var random = new RandomNumbers(2);
+        float[] coverage = new float[Size * Size], visible = new float[Size * Size];
+        var count = 0;
+        for (var i = 0; i < 200; i++)
+        {
+            for (var pixel = 0; pixel < coverage.Length; pixel++)
+            {
+                (coverage[pixel], visible[pixel]) = (Next(), Next());
+            }
+            int left = random.NextInt(Size), top = random.NextInt(Size);
+            var box = new TileBox(left, top, left + random.NextInt(Size - left), top + random.NextInt(Size - top));
+            float[] marked = [.. coverage], product = [.. coverage], rest = [.. visible];
+            var bothParts = new ushort[Size];
+            TileBlendKernels.Multiply(marked, visible, box, bothParts);
+            TileBlendKernels.Multiply(product, visible, box);
+            TileBlendKernels.Invert(rest);
+            for (var pixel = 0; pixel < coverage.Length; pixel++)
+            {
+                var (column, row) = (pixel / Size, pixel % Size);
+                Assert.AreEqual(1 - visible[pixel], rest[pixel]);
+                if (column >= box.Left && column <= box.LastColumn && row >= box.Top && row <= box.LastRow)
+                {
+                    Assert.AreEqual(coverage[pixel] * visible[pixel], marked[pixel], $"Pixel {column}, {row}");
+                    Assert.AreEqual(PixelCoverage.IsPart(coverage[pixel]) && PixelCoverage.IsPart(visible[pixel]), (bothParts[column] >> row & 1) != 0, $"Pixel {column}, {row}");
+                    count++;
+                }
+                else if (column < box.Left || column > box.LastColumn || row < (box.Top & ~3) || row > (box.LastRow | 3))
+                {
+                    Assert.AreEqual(coverage[pixel], marked[pixel], $"Pixel {column}, {row}");
+                }
+                Assert.AreEqual(marked[pixel], product[pixel], $"Pixel {column}, {row}");
+            }
+        }
+        Assert.IsGreaterThan(2000, count);
+
+        float Next() => random.NextInt(3) switch { 0 => 0, 1 => 1, _ => (float)random.Next(0, 1) };
     }
 }

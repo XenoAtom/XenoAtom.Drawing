@@ -10,7 +10,7 @@ using System.Runtime.Intrinsics;
 namespace XenoAtom.Drawing;
 
 /// <summary>What a shape covers of a cell.</summary>
-internal enum CellPart
+internal enum CellPart : byte
 {
     /// <summary>Nothing.</summary>
     None,
@@ -24,7 +24,7 @@ internal enum CellPart
 
 /// <summary>Computes the coverage of a <see cref="GpuShape"/>, with the formula of the shader, for four pixels at once.</summary>
 /// <remarks>The shader has it in <c>ShapeColor.glsl</c>: <c>GetHalfPlane</c>, <c>GetRoundedRect</c> and <c>GetCoverageOfShape</c>.</remarks>
-internal readonly struct CellShape
+internal readonly partial struct CellShape
 {
     private const int TileSize = TileBuilder.TileSize;
 
@@ -46,6 +46,9 @@ internal readonly struct CellShape
         var matrix = shape.Matrix;
         _reach = new(matrix.X + matrix.Z, matrix.X - matrix.Z, matrix.Y + matrix.W, matrix.Y - matrix.W);
     }
+
+    /// <summary>Gets whether another shape has the same outline.</summary>
+    public bool HasSameFormula(in GpuShape other) => _shape.HasSameFormula(other);
 
     /// <summary>Gets a rectangle around the pixels that the renderer for the GPU draws for a shape.</summary>
     /// <remarks>
