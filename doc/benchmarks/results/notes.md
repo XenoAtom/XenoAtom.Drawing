@@ -7,6 +7,7 @@ These notes belong to [amd-ryzen-9-9950x.md](../amd-ryzen-9-9950x.md), measured 
 - **Wrong pixels on AMD GPUs with the proprietary shader compiler.** 55 of the 58 failed tests on the small Radeon have one cause, and a small change of the shaders fixes them: [Several textures in one draw call](#several-textures-in-one-draw-call).
 - **Times of *XenoAtom* that are too long.** On the RTX 4070, `Map`, `Moving shapes` and `Seamless map` have some first times that belong to the clock and not to our renderer: [The clock of the RTX 4070](#the-clock-of-the-rtx-4070).
 - **The filter of the texture unit of the RTX 4070** is why the tests of images still fail there: [The tests of the renderer](#the-tests-of-the-renderer).
+- **Changes that make the renderers faster on x64.** They are measured but not made, because other sessions change that code. `Seamless map` without a GPU takes 20 to 24 % less time, shadows and glass 6 to 8 % in NativeAOT: [Where the renderers wait on x64](#where-the-renderers-wait-on-x64).
 
 ## The computer
 
@@ -120,7 +121,7 @@ This looks valid, and the validation layer says nothing. The proprietary compile
 
 **What fixes it:** `texelFetch` and `textureSize` need no sampler. The experiment read the texture directly, for which the mark is on the `OpLoad` itself:
 
-```glsl
+```text
 #extension GL_EXT_samplerless_texture_functions : require
 #define PLAIN_TEXTURE(index) Textures[nonuniformEXT(index)]
 
@@ -172,6 +173,154 @@ Not tested:
 
 - **Another scale.** Both screens have 150 %, and the settings of the user stayed as they are.
 - **Dragging with the mouse,** and how it feels: whether something flickers, or lags behind the mouse. This needs an unlocked screen and somebody who looks.
+
+## Where the renderers wait on x64
+
+A profile of the code that other sessions change right now, so the branch `windows-x64` leaves it alone: the renderer without a GPU, the tiles, and the work of the processor for the GPU. All places belong to commit `2d747e3` of `windows-x64`, which contains `main` at `9cbb1c5`.
+
+- **How:** a program outside of the repository draws the scenes of the benchmark with 3072 x 2048 pixels on one thread, as NativeAOT for x64, which has no AVX2. A sampler read the place of the thread 5000 times per second. The shares below were taken before the faster `SrgbKernels.Encode` of commit `19659dd`.
+- **Proven** means: the change was made in a copy and measured against the unchanged build, in turns, several processes of each. With the four changes of code together, all 18 pictures of the renderer without a GPU have the same bits, and the tests of `XenoAtom.Drawing` pass. The tests on a GPU did not run with `CreateTile`. None of these changes is on a branch.
+- **ARM64** was not measured. The waits below are those of x64.
+
+### Proven changes
+
+| Change | NativeAOT | JIT |
+| :--- | :--- | :--- |
+| [Four samples at once](#four-samples-at-once) in `CellSamples.GetMasks`, and the sums are cleared while they are read | `Seamless map` 104 → 83 ms (0.80) | 97 → 74 ms (0.76) |
+| `AggressiveInlining` for `GradientPieces.GetStep` (`GradientPieces.cs:202`), and `MinNative` in place of the three `Min` of `GradientKernels.AddPattern` (`GradientKernels.cs:432`) | `Shadows` 0.92, `Glass cards` 0.94, `Blurred window` 0.93, `Soft icons` 0.94 | `Shadows` 0.99, nothing proven |
+| `SkipLocalsInit` for `CellShape.Compute` (`CellShape.cs:191`) | `Moving shapes` 0.97, `Small groups` 0.99 | 1.00 |
+| `AggressiveInlining` for `GpuInstance.CreateTile` (`GpuStructures.cs:256`) | Processor, all shapes new: `Map` 0.93 to 0.95, `Dashboard` 0.96, `Cut pictures` 0.98 | `Map` 1.00 |
+| Rows of the target that are 64 bytes longer | `Editor` 1.85 → 1.65 ms (0.89), `Page` 0.96, `List` and `Icons` 0.99 to 1.00 | Not measured |
+
+Why they help:
+
+- **`GetStep`** is called four times for every four pixels. Its argument and its result go over the stack. `Vector128.Min` takes 11 instructions without AVX-512 because of NaN and -0, and `MinNative` takes one.
+- **`CellShape.Compute`** clears 2736 bytes of its stack in each call.
+- **`CreateTile`** writes its 16 bytes in pieces into a buffer of the caller, which then reads them as a whole. The processor waits there: 15.6 % of the time of the changed `Map` is at this one instruction in `TileCache.Complete` (`TileCache.cs:575`).
+- **Longer rows:** a row of 3072 pixels has 12288 bytes, a multiple of 4096. All rows of a glyph then share one set of the first cache, which holds 12 lines, and push each other out. `CellTarget.TryDrawGlyph` writes column by column, which makes it worse. Writing row by row could help without a longer row, and also where the memory belongs to the caller. This is not tried.
+
+### Four samples at once
+
+`CellSamples.AddEdge` handles one sample after the other. `Math.Clamp` has branches that the processor cannot predict there, and the conversion to `int` takes 7 more instructions because it saturates. Both happen twice for a sample. This loop replaces it:
+
+<!-- does not compile: a part of an internal method -->
+```csharp
+        const int units = 128;
+        ref var sampleColumns = ref MemoryMarshal.GetReference(TileCoverage.SampleColumns);
+        var margins = Vector128.Create(margin);
+        for (var i = first & ~3; i < end; i += 4)
+        {
+            var samples = Vector128.Create(i) + Vector128<int>.Indices;
+            var four = Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<int>(ref Unsafe.Add(ref sampleColumns, i & (SampleCount - 1)))).AsSByte();
+            var columns = Vector128.WidenLower(Vector128.WidenLower(four));
+            var x = Vector128.Create((float)line.X)
+                + Vector128.ConvertToSingle((samples << 7) + Vector128.Create(units / 2 - line.Y)) * Vector128.Create(line.Slope);
+            var distance = (x - Vector128.ConvertToSingle((columns << 7) + Vector128.Create(units / 2))) * (1f / 2048);
+            var ofLeft = GetIndices(distance - margins, samples);
+            var ofRight = GetIndices(distance + margins, samples);
+            if (i >= first && i + 4 <= end)
+            {
+                AddFour(ref left, ofLeft, sign);
+                AddFour(ref right, ofRight, sign);
+                continue;
+            }
+            for (var j = Math.Max(first - i, 0); j < Math.Min(end - i, 4); j++)
+            {
+                Unsafe.Add(ref left, ofLeft[j]) += (short)sign;
+                Unsafe.Add(ref right, ofRight[j]) += (short)sign;
+            }
+        }
+
+        // Two moves to registers of 64 bits. An index that is not constant goes over the stack.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void AddFour(ref short sums, Vector128<int> indices, int sign)
+        {
+            ulong low = indices.AsUInt64().ToScalar(), high = indices.AsUInt64().GetElement(1);
+            Unsafe.Add(ref sums, (nint)(uint)low) += (short)sign;
+            Unsafe.Add(ref sums, (nint)(low >> 32)) += (short)sign;
+            Unsafe.Add(ref sums, (nint)(uint)high) += (short)sign;
+            Unsafe.Add(ref sums, (nint)(high >> 32)) += (short)sign;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<int> GetIndices(Vector128<float> distance, Vector128<int> samples)
+        {
+            var inside = Vector128.MinNative(Vector128.MaxNative(distance, Vector128<float>.Zero), Vector128.Create((float)TileSize));
+            return (Vector128.ConvertToInt32Native(Vector128.Ceiling(inside)) << 4) + (samples & Vector128.Create(SampleCount - 1));
+        }
+```
+
+- **In `GetMasks`,** `left` and `right` are cleared once before the rows. The loop over the columns then stores zeros right after it has read the sums. This works because all rows read the same columns.
+- **The details count in NativeAOT:** with `* 128` and `* 16` in place of the shifts, and without the two `AggressiveInlining`, the scene takes 0.88 and not 0.80.
+- **After it,** `GetMasks` still takes 44 % of the scene and `SampledCell.Blend` 26 %. `Blend` loads, mixes and stores each of the 16 samples of a pixel on its own.
+- **The same loop is in `TileCoverage.AddSamples`** (`TileCoverage.cs:200-220`), which takes 38.5 % of the tiles of a path with many crossing curves (`Tile Cubics`, 7.0 ms). It is not tried there.
+
+### The renderer without a GPU
+
+| Method | Share of the time | What is bad | What to try |
+| :--- | :--- | :--- | :--- |
+| `CellShape.Compute` | `Moving shapes` 37 %, `Small groups` 32, `Cut pictures` 29, `List` 23, `Blended cards` 16 | 2040 instructions and a stack of 3 KB. Round corners take 13 % of `Moving shapes`: they load the same matrix from memory for each four pixels, then a root and two divisions | Compute the matrix divided by the radii, and the square of the scale, once per cell |
+| `CellCoverage.Compute` | `Map` 22 %, `Icons` 16, `Dashboard` 16 | Nothing stands out | It clears each column to its end, and only needs those up to `box.LastColumn + 2` |
+| `SrgbKernels.Encode` | Up to 20 %, in `Icons` | Fixed in `19659dd`: 28 % less time | |
+| `CellTarget.TryDrawGlyph` | `Editor` 27 %, `Page` 24 | One store takes 17 % of `Editor`: the cache, as above | Rows in place of columns |
+| `SpanHelpers.Fill<int>` | `Editor` 22 % | The speed of the memory: cells with one color | Nothing |
+| `ShadowKernels.ComputeShares`, `Sum.GetShare`, `Sum.AddCorners` | `Shadows` 22, 22 and 9 % | A division per row, and each sum waits for the one before | Two sums side by side |
+| `GradientKernels.AddPattern` | `Shadows` 10 %, `Blurred window` 9, `Soft icons` 7, `Glass cards` 6, without `GetStep` | A division by 255 or 1023, and the check of the static field `s_pattern` in the loop | Two tables that are already divided |
+| `CellShape.GetPart` | `Nested layers` 16 %, `List` 10, `Dashboard` 8 | Spread evenly, much of it saves registers | |
+| `BlurKernels.ReadCell` | `Soft icons` 12 %, `Blurred window` and `Glass cards` 9 | Not looked at in detail | |
+
+Smaller things:
+
+- **NaN is removed with a comparison and an `and`** in `GradientKernels.cs:175`, `271`, `442` and `ShadowKernels.cs:197`. The new `Vector128Helper.ClipNegative` does it with one instruction on x64.
+- **`Vector128.Narrow`** in `CellCoverage.cs:504-506` and `TextColors.cs:126` first cuts off the upper halves. Where the numbers fit, one pack instruction is enough.
+
+### The work of the processor for the GPU
+
+`FrameBuilder` and `TileCache` with another scale for each frame, so all shapes are made again.
+
+| Method | Share of the time | What is bad | What to try |
+| :--- | :--- | :--- | :--- |
+| `FrameBuilder.AddGlyph` (`FrameBuilder.Glyphs.cs:303`) | `Page` 36 % | The constructor of `GlyphStrike` is a call for each glyph, and its result is read as a whole right after it was written in pieces: 6.8 % at one instruction, two more such copies 3.2 % each. Clearing the stack takes about 8 %, the hash 5.4 % | The strike is the same for a whole run. Make it, its hash and its identity once per run |
+| `TileCache.Complete` | `Map` 17.5 % | `CreateTile`, as above | Proven above |
+| `TileBuilder.Walk` and `End` | `Map` 11 and 13 %, `Cut pictures` 12 and 13 | Waits at the copies of `TileRun` and `PathTile`, and at `pminuw` over the edges in `GetBox` | [Not the copies](#what-brings-nothing) |
+| The lookup in `UnsafeDictionary<PathKey, int>` | `Icons` 12 %, `Map` 8 | Entries of 120 bytes: it misses the cache at the bucket and at the entry, and a `div` finds the bucket | The hashes in an array of their own |
+| `FrameBuilder.AddPath` | 7 to 11 % | Copies of values that were written in pieces, about 6 %, and 576 bytes of stack to clear | `SkipLocalsInit`, and write into the list in place |
+| `FrameBuilder.Divide` | `Cut pictures` 15 % | Not looked at in detail | |
+| `ShapeFormula.TryInitialize`, `AddFormula` | `Moving shapes` 13 % each | Not looked at in detail | |
+| `Memmove` | `Moving shapes` 10 %, `Map` and `Icons` 6 to 10 | Large values that are copied into lists | Write them in place |
+
+**Methods that clear much of their stack in each call.** `SkipLocalsInit` is only proven for the first one. Before it goes to another one, check that the method writes each byte before it reads it.
+
+| Method | Bytes |
+| :--- | --: |
+| `CellShape.Compute` | 2736 |
+| `CellFrame.AddShadow` | 1200 |
+| `TileCache.KeepIndices` | 1200 |
+| `FrameBuilder.AddTileClip` | 960 |
+| `CellFrame.TryAddBlur` | 912 |
+| `CellFrame.AddPainting`, `TileCache.GetClipTiles` | 768 |
+| `PictureRecorder.EndLayer`, `TileCache.GetTiles` | 720 |
+| `FrameBuilder.AddShadow`, `FrameBuilder.AddClip` | 672 |
+| `FrameBuilder.AddPath` | 576 |
+| `ImageSampler.Read` | 480 |
+| `FrameBuilder.AddGlyph` | 432 |
+| `CellPainter.DrawLayer` | 336 |
+
+### What brings nothing
+
+In the code of the renderers, tried in the same way:
+
+- **Copies of `TileRun` and `PathTile` in `TileBuilder` in the sizes in which they were written.** Two thirds of the samples of `Tile Polyline` are at these copies. They disappear, and the time stays the same: 1.03 for the polyline, 0.99 to 1.00 for text, curves, circles and stars.
+- **Rows without edges left out in `CellSamples.GetMasks`:** nearly every row has edges. `Seamless map` takes 1.03.
+- **`SkipLocalsInit` for `CellPainter.DrawLayer`:** `Nested layers` 0.99 to 1.00.
+
+In the code that `windows-x64` changes, beside what its commits name:
+
+- **`JpegKernels.DoubleWidth` with AVX2:** 141 → 81 ns for the kernel, but a photo in 4:2:2 only gets 2.5 % faster.
+- **The kernels for points:** the loops with AVX2 and AVX-512 pay off, and the ones with 128 bits are near their limit.
+- **Flattening and strokes:** no waits, and about 1 % of a scene.
+- **Oklab:** nearly all of its 65 ns are six cube roots of the C library. Our own would change the last bits of the results.
+- **Shaping of text:** HarfBuzz takes 56 % of the time to load `Page`.
 
 ## The messages of the failed tests
 
