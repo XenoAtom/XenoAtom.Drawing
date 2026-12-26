@@ -54,6 +54,14 @@ internal static class Vector128Helper
             : Sse2.IsSupported ? Sse2.UnpackHigh(a, b)
             : (Vector128.WidenUpper(a) | Vector128.WidenUpper(b) << 8).AsByte();
 
+    /// <summary>Makes negative numbers and <c>NaN</c> 0.</summary>
+    /// <param name="numbers">The numbers.</param>
+    /// <returns>The numbers that are not below 0. No 0 has a sign.</returns>
+    /// <remarks>On x64, the maximum is its second number when one of the two is <c>NaN</c>, and also when both are 0.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> ClipNegative(Vector128<float> numbers)
+        => Sse.IsSupported ? Sse.Max(numbers, Vector128<float>.Zero) : numbers & Vector128.GreaterThan(numbers, Vector128<float>.Zero);
+
     /// <summary>Computes <c>a * factorA + b * factorB</c> with 32 bits.</summary>
     /// <param name="a">The first numbers.</param>
     /// <param name="b">The second numbers.</param>

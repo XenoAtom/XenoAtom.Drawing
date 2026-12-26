@@ -37,7 +37,7 @@ internal static class SrgbCurve
         var limit = Vector512.Create(
             ColorLimit, ColorLimit, ColorLimit, AlphaLimit, ColorLimit, ColorLimit, ColorLimit, AlphaLimit,
             ColorLimit, ColorLimit, ColorLimit, AlphaLimit, ColorLimit, ColorLimit, ColorLimit, AlphaLimit);
-        colors = Vector512.ConditionalSelect(Vector512.GreaterThan(colors, Vector512<float>.Zero), colors, Vector512<float>.Zero);
+        colors = Avx512F.Max(colors, Vector512<float>.Zero); // The second number for NaN.
         colors = Vector512.MinNative(colors, Vector512.Create(SrgbTables.HighestBits).AsSingle());
         var bits = colors.AsInt32();
         var scale = Vector512.ShuffleNative(
@@ -66,7 +66,7 @@ internal static class SrgbCurve
     {
         var factor = Vector256.Create(ColorFactor, ColorFactor, ColorFactor, AlphaFactor, ColorFactor, ColorFactor, ColorFactor, AlphaFactor);
         var limit = Vector256.Create(ColorLimit, ColorLimit, ColorLimit, AlphaLimit, ColorLimit, ColorLimit, ColorLimit, AlphaLimit);
-        colors &= Vector256.GreaterThan(colors, Vector256<float>.Zero);
+        colors = Avx.Max(colors, Vector256<float>.Zero); // The second number for NaN.
         colors = Vector256.MinNative(colors, Vector256.Create(SrgbTables.HighestBits).AsSingle());
         var bits = colors.AsInt32();
         var power = (bits >>> 23) - Vector256.Create((int)(SrgbTables.LowestBits >> 23));

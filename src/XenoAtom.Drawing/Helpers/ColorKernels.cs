@@ -268,8 +268,8 @@ internal static class ColorKernels
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> GetSteps(Vector128<float> numbers)
     {
-        numbers &= Vector128.GreaterThan(numbers, Vector128<float>.Zero);
-        return Vector128.ConvertToInt32Native(Vector128.MinNative(numbers, Vector128<float>.One) * 255 + Vector128.Create(0.5f));
+        numbers = Vector128.MinNative(Vector128Helper.ClipNegative(numbers), Vector128<float>.One);
+        return Vector128.ConvertToInt32Native(numbers * 255 + Vector128.Create(0.5f));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

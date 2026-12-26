@@ -31,9 +31,10 @@ internal static class SrgbKernels
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint Encode(Vector128<float> color)
     {
-        // NaN is not greater than 0, so it becomes 0 here, and all that follows is about ordinary numbers.
-        color &= Vector128.GreaterThan(color, Vector128<float>.Zero);
-        color = Vector128.MinNative(Vector128.MaxNative(color, Vector128.Create(SrgbTables.LowestBits).AsSingle()), Vector128.Create(SrgbTables.HighestBits).AsSingle());
+        // NaN is 0 too, so all that follows is about ordinary numbers. On x64, the second number is the result when one of the two is NaN.
+        var lowest = Vector128.Create(SrgbTables.LowestBits).AsSingle();
+        color = Sse.IsSupported ? Sse.Max(color, lowest) : Vector128.MaxNative(color & Vector128.GreaterThan(color, Vector128<float>.Zero), lowest);
+        color = Vector128.MinNative(color, Vector128.Create(SrgbTables.HighestBits).AsSingle());
         var redGreen = color.AsUInt64().ToScalar();
         var blue = color.AsUInt32().GetElement(2);
 
@@ -42,10 +43,11 @@ internal static class SrgbKernels
         return GetStep((uint)redGreen) >> 16 | GetStep((uint)(redGreen >> 32)) >> 8 & 0xFF00 | GetStep(blue) & 0xFF0000 | alpha << 24;
     }
 
-    // The value, in the bits from 16 on. The bits are between the lowest and the highest ones, so no index is outside of the table.
+    // The value, in the bits from 16 on. The bits are between the lowest and the highest ones, so no index is outside of the table. Its first
+    // index is subtracted as a constant of 64 bits, which becomes a part of the address on x64.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint GetStep(uint bits)
-        => Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Steps), (nuint)((bits >> SrgbTables.BucketShift) - (SrgbTables.LowestBits >> SrgbTables.BucketShift))) + (ushort)bits;
+        => Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Steps), (nint)(bits >> SrgbTables.BucketShift) - (nint)(SrgbTables.LowestBits >> SrgbTables.BucketShift)) + bits;
 
     public static void Decode(ReadOnlySpan<ColorRgba8> colors, Span<Color> result)
     {
