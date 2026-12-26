@@ -253,6 +253,8 @@ internal readonly struct GpuInstance
         return new(Place, box | ((uint)slot << 16), 0, (uint)GpuInstanceKind.Atlas << 24);
     }
 
+    // Without a profile, this is a call. Its result then goes over the memory in pieces, and x64 waits until it can read them as a whole.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GpuInstance CreateTile(in PathTile tile, FillRule fillRule, int firstEdge, int draw)
     {
         const int size = TileBuilder.TileSize;
