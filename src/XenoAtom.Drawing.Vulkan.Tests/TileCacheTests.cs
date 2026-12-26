@@ -452,6 +452,52 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void NewAtlas_HasTheSlotsThatFramesNeed()
+    {
+        const int minCapacity = 64;
+        var paths = Enumerable.Range(0, 20).Select(CreatePath).ToArray();
+        _cache.ResetAtlas(minCapacity);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            Assert.IsFalse(DrawFrame(paths, out _));
+        }
+
+        // It was full for a whole frame, so the cache knows how many slots this frame needs.
+        Assert.IsTrue(DrawFrame(paths, out var capacity));
+        Assert.IsGreaterThan(minCapacity, capacity);
+        for (var frame = 0; frame < 5; frame++)
+        {
+            Assert.IsFalse(DrawFrame(paths, out _));
+        }
+        Assert.IsFalse(_cache.IsAtlasFull);
+
+        // One new path after the other fills it with slots that nobody needs any more. Then a smaller one is enough.
+        var (last, count, path) = (capacity, 0, CreatePath(100));
+        while (!DrawFrame([path], out capacity))
+        {
+            Assert.IsLessThan(1000, ++count);
+            path = count % 2 == 0 ? CreatePath(100 + count) : path; // Only what comes back gets slots
+        }
+        Assert.IsLessThan(last, capacity);
+
+        bool DrawFrame(GeometryPath[] shapes, out int newCapacity)
+        {
+            _cache.BeginFrame();
+            var isNew = _cache.NeedsNewAtlas(minCapacity, out newCapacity);
+            if (isNew)
+            {
+                _cache.ResetAtlas(newCapacity);
+            }
+            foreach (var shape in shapes)
+            {
+                DrawWithAtlas(shape, isNewFrame: false);
+            }
+            _cache.OnAtlasWritten();
+            return isNew;
+        }
+    }
+
+    [TestMethod]
     public void MissingGlyphs_CannotGrowTheCacheForever()
     {
         // A run can have any glyph numbers between its visible ones. Each frame has the same strike and no more pixels.
@@ -460,7 +506,7 @@ public sealed class TileCacheTests
         for (var frame = 0; frame < 100; frame++)
         {
             _cache.BeginFrame();
-            if (_cache.IsAtlasCounted && _cache.IsAtlasOld(0.75))
+            if (_cache.NeedsNewAtlas(AtlasStore.DefaultMinCapacity, out _))
             {
                 return;
             }

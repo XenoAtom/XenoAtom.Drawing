@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
@@ -215,6 +216,9 @@ internal sealed partial class TileCache(TileBatch batch)
     // Tiles that no frame has drawn for so long are old. With 60 frames in a second, these are 2 seconds.
     private const int MaxAge = 120;
 
+    // To fill an atlas again costs time, so it does not happen in each frame, unless there is little to fill in.
+    private const int MinFramesOfAtlas = 60;
+
     private const int PixelsPerSlot = TileBuilder.TileSize * TileBuilder.TileSize;
 
     private TileBatch _batch = batch;
@@ -232,6 +236,7 @@ internal sealed partial class TileCache(TileBatch batch)
     private bool _hasUnusedLists;
     private int _lastNewEdges;
     private FrameClock _clock;
+    private FrameExtent _lastExtent;
 
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
@@ -239,6 +244,7 @@ internal sealed partial class TileCache(TileBatch batch)
     private bool _hasTooManyDashes;
     private int _atlasDemand;
     private int _atlasInUse;
+    private int _framesOfAtlas;
 
     /// <summary>Gets how many edges the buffer on the GPU has.</summary>
     public int EdgeCount { get; private set; }
@@ -290,6 +296,12 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets whether the atlas was full during the whole last frame. Only then, each glyph is counted.</summary>
     public bool IsAtlasCounted { get; private set; }
 
+    /// <summary>Gets whether the current frame has begun with an atlas in which all slots were free.</summary>
+    public bool IsAtlasNew => _framesOfAtlas == 0;
+
+    /// <summary>Gets whether the atlas is so old that it can start again, although much of it is still of use.</summary>
+    public bool CanAtlasStartAgain => _framesOfAtlas >= MinFramesOfAtlas;
+
     /// <summary>Gets the tiles that the GPU must still write into their slots, with the places of their edges.</summary>
     public ReadOnlySpan<GpuAtlasTile> NewAtlasTiles => _newAtlasTiles.AsSpan();
 
@@ -299,6 +311,7 @@ internal sealed partial class TileCache(TileBatch batch)
     {
         AtlasCapacity = capacity;
         AtlasCount = 0;
+        _framesOfAtlas = 0;
         IsAtlasFull = false;
         _newAtlasTiles.Clear();
         ClearImages();
@@ -309,6 +322,24 @@ internal sealed partial class TileCache(TileBatch batch)
         (_atlasDemand, _atlasInUse) = (0, 0);
     }
 
+    /// <summary>
+    /// Gets whether the atlas should start again before the shapes of a frame that has just begun: there were too few slots and a larger one is possible,
+    /// or many of them belong to tiles that nobody draws any more. After a frame that only drew an area, nobody knows how many slots the others need.
+    /// </summary>
+    /// <param name="minCapacity">The number of slots that an atlas has at least.</param>
+    /// <param name="capacity">The number of slots for <see cref="ResetAtlas"/>.</param>
+    public bool NeedsNewAtlas(int minCapacity, out int capacity)
+    {
+        capacity = AtlasCapacity;
+        if (!IsAtlasCounted)
+        {
+            return false;
+        }
+        var wasComplete = _lastExtent == FrameExtent.Complete;
+        capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)AtlasDemand) * 2L, wasComplete ? minCapacity : AtlasCapacity, AtlasStore.MaxCapacity);
+        return capacity > AtlasCapacity || (CanAtlasStartAgain ? IsAtlasOld(_lastExtent == FrameExtent.Small ? 1 : 0.25) : wasComplete && IsAtlasOld(0.75));
+    }
+
     /// <summary>Says that the new tiles are in the atlas.</summary>
     public void OnAtlasWritten() => _newAtlasTiles.Clear();
 
@@ -317,8 +348,9 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <returns>Whether so much is old that <see cref="Compact"/> is worth it.</returns>
     public bool BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        var lastExtent = _clock.Extent;
+        _lastExtent = _clock.Extent;
         _clock.Begin(extent);
+        _framesOfAtlas = _clock.Frame == 1 ? 0 : _framesOfAtlas + 1; // The first frame has a new atlas too
         LacksSubpixels = false;
         Paintings.BeginFrame();
 
@@ -330,7 +362,7 @@ internal sealed partial class TileCache(TileBatch batch)
         (IsAtlasCounted, _wasAtlasFull) = (_wasAtlasFull && IsAtlasFull, IsAtlasFull);
         _hasUnusedLists = _listUse.EndFrame(
             (long)Unsafe.SizeOf<CachedTiles>() * _entries.Count + (long)Unsafe.SizeOf<GpuInstance>() * _instances.Count + _cells.Count + (long)Unsafe.SizeOf<TileEdge>() * _lastNewEdges
-            + _batch.TakeListSize(), lastExtent);
+            + _batch.TakeListSize(), _lastExtent);
         if (_clock.Frame % MaxAge != 0 || _hasUnusedLists)
         {
             return _hasUnusedLists;

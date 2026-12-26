@@ -332,6 +332,21 @@ For gradients the reason is our pattern against bands, and this is accepted. Two
 
 Since the tolerance is 0.1 pixels, a frame of `Icons` where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
 
+## The tiles after the profile on x64
+
+A profile on the AMD Ryzen 9 9950X shows where the processor waits while it prepares frames for the GPU. It is in the branch `windows-results`: `doc/benchmarks/results/notes.md`, "The work of the processor for the GPU". These changes came out of it. The numbers are instructions and cycles on an Apple M4 Pro with NativeAOT, each against the commit before:
+
+| Change | Where it helps most |
+| :--- | :--- |
+| Runs of text that share a place no longer push each other out (`be38e794`) | `Page` scrolled: -61 % and -66 %, `Editor` scrolled: -9 % and -14 % |
+| `GpuInstance.CreateTile` is always inlined (`f8730d7e`) | `Map` with new shapes: -1.5 % instructions, and 5 to 7 % less time on x64 |
+| One number for each run of large glyphs (`8f7aed9c`) | `Page` turned: -34 % and -48 %, `Editor` turned: -22 % and -35 % |
+| Each key knows the next one, and the dictionary only has hash codes (`998ca03d`) | `Icons` scrolled: -13 % and -34 %, `Map` scrolled: -7.5 % and -22 % |
+| Random keys for the images of glyphs (`ef6d4993`) | `Page` with new images: -1.0 % instructions |
+
+- **Only the second change is measured on x64.** The others wait for the next run there.
+- **The 36 % for `AddGlyph` in `Page` are not those of a real zoom.** That program drew each frame with another scale, and probably never started the atlas again as the renderer does. Without this rule, the atlas is full here too. Then each glyph is made of tiles, `AddGlyph` takes 27 %, and a frame needs 50.6 million instructions. With the rule it needs 14.5 million, and `AddGlyph` takes less than 1.2 %.
+
 ## Not in this plan
 
 The GUI, animation, input, layout.
