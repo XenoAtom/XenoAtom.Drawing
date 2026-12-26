@@ -145,7 +145,7 @@ public sealed class StyleMatcherTests
     public void GetVariations_SetsAnAxisForTheSlant(string tag, FontSlant slant, double expected)
     {
         var entry = Create(400, axes: [tag == "slnt" ? (tag, -10, 0, 0) : (tag, 0, 0, 1)]);
-        var variations = entry.GetVariations(entry.GetFace()!, new FontStyle(FontWeight.Regular, slant));
+        var variations = entry.GetFace()!.GetVariations(new FontStyle(FontWeight.Regular, slant));
         Assert.AreEqual(1, variations.Length);
         Assert.AreEqual(new FontVariation(tag, expected), variations[0]);
     }
@@ -155,8 +155,8 @@ public sealed class StyleMatcherTests
     {
         var entry = Create(400, axes: [("slnt", -20, 0, 0)]);
         var face = entry.GetFace()!;
-        Assert.AreEqual(-14, entry.GetVariations(face, new FontStyle(FontWeight.Regular, FontSlant.Oblique))[0].Value);
-        Assert.AreEqual(-11, entry.GetVariations(face, new FontStyle(FontWeight.Regular, FontSlant.Italic))[0].Value);
+        Assert.AreEqual(-14, face.GetVariations(new FontStyle(FontWeight.Regular, FontSlant.Oblique))[0].Value);
+        Assert.AreEqual(-11, face.GetVariations(new FontStyle(FontWeight.Regular, FontSlant.Italic))[0].Value);
     }
 
     // The axis counts the other way round: -20 leans to the right.
@@ -178,7 +178,7 @@ public sealed class StyleMatcherTests
             var entry = Create(400, axes: hasItalic ? [axis, ("ital", 0, 0, 1)] : [axis]);
             var style = FontStyle.CreateOblique(FontWeight.Regular, degrees);
             var isItalic = hasItalic && minimum == 5 && degrees >= 0; // Before letters that lean the other way
-            var variations = entry.GetVariations(entry.GetFace()!, style).ToDictionary(variation => variation.Tag.ToString(), variation => variation.Value);
+            var variations = entry.GetFace()!.GetVariations(style).ToDictionary(variation => variation.Tag.ToString(), variation => variation.Value);
             Assert.AreEqual(isItalic ? 1 : 0, variations.GetValueOrDefault("ital"), $"{hasItalic}");
             if (!isItalic)
             {
@@ -192,9 +192,54 @@ public sealed class StyleMatcherTests
     public void GetVariations_LeavesOtherAxesAlone()
     {
         var entry = Create(400, axes: [("GRAD", 0, 0, 100), ("wght", 300, 400, 600), ("slnt", -10, 0, 0), ("ital", 0, 0, 1)]);
-        var variations = entry.GetVariations(entry.GetFace()!, new FontStyle(FontWeight.Black, FontSlant.Italic));
+        var variations = entry.GetFace()!.GetVariations(new FontStyle(FontWeight.Black, FontSlant.Italic));
         CollectionAssert.AreEquivalent(
             new[] { new FontVariation("wght", 600), new FontVariation("slnt", 0), new FontVariation("ital", 1) }, variations);
+    }
+
+    [TestMethod]
+    public void FindBest_WorksWithoutFiles()
+    {
+        // As a page gives them: a variable font, an italic one, and one for the condensed styles
+        FontStyleRange[] styles =
+        [
+            new(new FontStyle(FontWeight.Black), new FontStyle(FontWeight.Thin)),
+            new(new FontStyle(FontWeight.Regular, FontSlant.Italic)),
+            new(new FontStyle(FontWeight.Regular, FontSlant.Upright, 75)),
+        ];
+        Assert.AreEqual(new FontStyle(FontWeight.Thin), styles[0].From, "The order of the two ends does not matter.");
+        Assert.AreEqual(new FontStyle(FontWeight.Black), styles[0].To);
+        Assert.AreEqual(0, FontStyleRange.FindBest(styles, new FontStyle(FontWeight.Bold)));
+        Assert.AreEqual(1, FontStyleRange.FindBest(styles, new FontStyle(FontWeight.Bold, FontSlant.Italic)));
+        Assert.AreEqual(2, FontStyleRange.FindBest(styles, new FontStyle(FontWeight.Bold, FontSlant.Italic, 60)));
+        Assert.AreEqual(-1, FontStyleRange.FindBest([], default));
+        Assert.AreEqual(0, FontStyleRange.FindBest([default, default], default));
+    }
+
+    [TestMethod]
+    public void StyleRange_IsTheOneOfTheAxes()
+    {
+        Assert.AreEqual(default, new FontStyleRange(default));
+        Assert.AreEqual("400 Upright 100%", default(FontStyleRange).ToString());
+        Assert.AreEqual(new FontStyleRange(new FontStyle(FontWeight.Bold, FontSlant.Italic)), Create(700, slant: FontSlant.Italic).StyleRange);
+
+        var variable = Create(400, axes: [("wght", 300, 400, 600), ("wdth", 75, 100, 125), ("slnt", -10, 0, 0)]).StyleRange;
+        Assert.AreEqual(new FontStyleRange(new FontStyle((FontWeight)300, FontSlant.Upright, 75), FontStyle.CreateOblique((FontWeight)600, 10, 125)), variable);
+        Assert.AreEqual("300 Upright 75% to 600 Oblique 10° 125%", variable.ToString());
+
+        // Italic letters beside others
+        var both = Create(400, axes: [("ital", 0, 0, 1)]).StyleRange;
+        Assert.AreEqual(new FontStyleRange(new FontStyle(FontWeight.Regular, FontSlant.Italic), default), both);
+        Assert.IsTrue(both.HasItalic);
+        Assert.AreEqual(default, both.From);
+        Assert.AreEqual(default, both.To);
+        Assert.AreNotEqual(default, both);
+
+        // Numbers that no style has
+        var damaged = Create(400, axes: [("wght", -5, 400, 5000), ("wdth", -100, 0, 0), ("slnt", -500, 0, 500)]).StyleRange;
+        Assert.AreEqual((1, 1000), ((int)damaged.From.Weight, (int)damaged.To.Weight));
+        Assert.IsGreaterThan(0, damaged.From.Width);
+        Assert.AreEqual((-90.0, 90.0), (damaged.From.ObliqueDegrees, damaged.To.ObliqueDegrees));
     }
 
     private static string TakeAllAngles(FontStyle style)

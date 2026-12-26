@@ -20,7 +20,7 @@ internal static class LayoutChecker
         {
             if (text[i] == TextContent.BoxCharacter && layout.InlineBoxes.ToArray().Any(box => box.Index == i))
             {
-                boundaries[i] |= TextBoundaries.Cluster;
+                boundaries[i] |= TextBoundaries.Character;
             }
         }
         LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
@@ -78,7 +78,7 @@ internal static class LayoutChecker
         {
             Assert.IsFalse((boundaries[i] & TextBoundaries.MandatoryLine) != 0 && i < line.ShownEnd, $"{message}: a line break at {i} is ignored.");
         }
-        Assert.IsTrue((boundaries[line.Range.End] & TextBoundaries.Cluster) != 0, message);
+        Assert.IsTrue((boundaries[line.Range.End] & TextBoundaries.Character) != 0, message);
 
         var isInWord = (boundaries[line.Range.End] & TextBoundaries.Line) == 0;
         if (isInWord)
@@ -87,13 +87,13 @@ internal static class LayoutChecker
             Assert.IsTrue(isLast || !IsSpace(text, line.Range.End, boundaries), $"{message}: the next line starts with a space.");
             for (var i = line.Range.Start + 1; i < line.ContentEnd; i++)
             {
-                Assert.IsTrue((boundaries[i] & (TextBoundaries.Line | TextBoundaries.Cluster)) != (TextBoundaries.Line | TextBoundaries.Cluster), $"{message}: a word is cut although the line could end at {i}.");
+                Assert.IsTrue((boundaries[i] & (TextBoundaries.Line | TextBoundaries.Character)) != (TextBoundaries.Line | TextBoundaries.Character), $"{message}: a word is cut although the line could end at {i}.");
             }
         }
         if (line.Width > options.MaxWidth * (1 + 1e-12) && !line.HasEllipsis && options.Wrapping != TextWrapping.NoWrap)
         {
             // Only what cannot be cut is too wide.
-            var kind = TextBoundaries.Cluster | (options.Wrapping == TextWrapping.Wrap ? TextBoundaries.None : TextBoundaries.Line);
+            var kind = TextBoundaries.Character | (options.Wrapping == TextWrapping.Wrap ? TextBoundaries.None : TextBoundaries.Line);
             for (var i = line.Range.Start + 1; i < line.ContentEnd; i++)
             {
                 Assert.IsTrue((boundaries[i] & kind) != kind, $"{message}: too wide, but it could end at {i}: {text[line.Range.Start..line.Range.End]}");
@@ -228,7 +228,7 @@ internal static class LayoutChecker
 
                 var hit = layout.HitTest(new PointF64(caret.Left, caret.Top + line.Height / 2));
                 Assert.AreEqual(caret.Left, layout.GetCaret(hit.Position).Left, 1e-5, $"{message}: caret {position}, hit {hit}");
-                Assert.IsTrue((boundaries[hit.Position.Index] & TextBoundaries.Cluster) != 0 || layout.Text.Length == 0, message);
+                Assert.IsTrue((boundaries[hit.Position.Index] & TextBoundaries.Character) != 0 || layout.Text.Length == 0, message);
             }
         }
 
@@ -317,5 +317,5 @@ internal static class LayoutChecker
     /// <summary>Tests whether a character is a space or a line break, with nothing on it.</summary>
     private static bool IsSpace(string text, int index, TextBoundaries[] boundaries) =>
         text[index] is ' ' or '\t' or '\r' or '\n' or '\u000B' or '\u2028' or '\u2029' &&
-        ((boundaries[index + 1] & TextBoundaries.Cluster) != 0 || text[index] == '\r');
+        ((boundaries[index + 1] & TextBoundaries.Character) != 0 || text[index] == '\r');
 }

@@ -84,6 +84,45 @@ public sealed class FontFaceTests
     }
 
     [TestMethod]
+    public void HasCharacter_KnowsTheFormsOfASelector()
+    {
+        // A form of its own, one that is the usual one, and one that the font does not have
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        var face = FontFace.Load(FontBuilder.WithTable(data, "cmap", FontBuilder.CreateCharactersWithForms([('a', 5), ('b', 6)], (0xFE0E, 'a', 7), (0xFE0E, 'b', 0), (0xE0100, 'a', 456))));
+        Assert.IsTrue(face.HasCharacter('a', 0xFE0E));
+        Assert.IsTrue(face.HasCharacter('b', 0xFE0E), "The form is the one without the selector.");
+        Assert.IsFalse(face.HasCharacter('c', 0xFE0E));
+        Assert.IsFalse(face.HasCharacter('a', 0xFE0F));
+        Assert.IsFalse(face.HasCharacter('a', 0xE0100), "The font does not have so many glyphs.");
+        Assert.IsFalse(face.HasCharacter('a', -1));
+        Assert.IsFalse(face.HasCharacter(-1, 0xFE0E));
+        Assert.IsFalse(face.HasCharacter('a', 'b'));
+        Assert.IsFalse(FontFace.Load(data).HasCharacter('a', 0xFE0E));
+    }
+
+    [TestMethod]
+    public void ReadTable_CopiesTheBytes()
+    {
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        byte[] table = [1, 2, 3, 4, 5];
+        var face = FontFace.Load(FontBuilder.WithTable(data, "MATH", table));
+        var copy = face.ReadTable(new OpenTypeTag("MATH"));
+        CollectionAssert.AreEqual(table, copy);
+        copy[0] = 9;
+        CollectionAssert.AreEqual(table, face.ReadTable(new OpenTypeTag("MATH")));
+        Assert.IsEmpty(face.ReadTable(new OpenTypeTag("math")));
+        Assert.IsEmpty(FontFace.Load(data).ReadTable(new OpenTypeTag("MATH")));
+    }
+
+    [TestMethod]
+    public void HasColorGlyphs_IsTrueForEmoji()
+    {
+        Assert.IsTrue(FontFace.Load(TestFonts.GetPath(TestFonts.EmojiLayers)).HasColorGlyphs);
+        Assert.IsTrue(FontFace.Load(TestFonts.GetPath(TestFonts.EmojiBitmaps)).HasColorGlyphs);
+        Assert.IsFalse(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)).HasColorGlyphs);
+    }
+
+    [TestMethod]
     public void Load_GivesTheSameFont_FromAFileAStreamAndMemory()
     {
         var path = TestFonts.GetPath(TestFonts.Thai);

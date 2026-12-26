@@ -86,7 +86,8 @@ internal static class KnownFamilies
     };
 
     /// <summary>Gets the families for a script. The letters of Chinese, Japanese and Korean have the same numbers and another look in each language.</summary>
-    public static ReadOnlySpan<string> GetScript(UnicodeScript script, string? language) => script switch
+    /// <returns>The families. It is always the same array for the same ones, so it can be a key.</returns>
+    public static string[] GetScript(UnicodeScript script, string? language) => script switch
     {
         UnicodeScript.Common or UnicodeScript.Inherited or UnicodeScript.Unknown => s_symbols,
         UnicodeScript.Latin or UnicodeScript.Greek or UnicodeScript.Cyrillic => [],
@@ -116,8 +117,14 @@ internal static class KnownFamilies
         UnicodeScript.Ethiopic => s_ethiopic,
         UnicodeScript.Nko => s_nko,
         UnicodeScript.Braille => s_braille,
-        _ => s_others[(int)script] ??= GetNotoFamilies(script.ToString()),
+        _ => Volatile.Read(ref s_others[(int)script]) ?? AddNotoFamilies(script),
     };
+
+    private static string[] AddNotoFamilies(UnicodeScript script)
+    {
+        var families = GetNotoFamilies(script.ToString());
+        return Interlocked.CompareExchange(ref s_others[(int)script], families, null) ?? families;
+    }
 
     /// <summary>Gets the names of the fonts of Google for a script, such as <c>Noto Sans Old Italic</c> and <c>Noto Sans PhagsPa</c>.</summary>
     private static string[] GetNotoFamilies(string script)
@@ -130,7 +137,7 @@ internal static class KnownFamilies
         return [words.ToString(), $"Noto Sans {script}"];
     }
 
-    private static ReadOnlySpan<string> GetHan(string? language)
+    private static string[] GetHan(string? language)
     {
         if (IsLanguage(language, "ja"))
         {

@@ -13,31 +13,36 @@ internal static class StyleMatcher
     /// <summary>From this angle on, CSS looks for a steeper font before one that is not so steep. It is also the angle in the place of a missing italic.</summary>
     private const double SteepAngle = 11;
 
-    public static FontEntry? Find(ReadOnlySpan<FontEntry> fonts, FontStyle style)
+    /// <summary>Finds the best font of a family.</summary>
+    /// <returns>Its index, the first of several that are equal, or -1 if there is no font.</returns>
+    public static int Find<T>(ReadOnlySpan<T> fonts, Func<T, FontStyleRange> getRange, FontStyle style)
     {
-        FontEntry? best = null;
+        var best = -1;
         var bestDistance = (Width: double.MaxValue, SlantStep: 0, Slant: 0.0, Weight: 0.0);
-        foreach (var font in fonts)
+        for (var i = 0; i < fonts.Length; i++)
         {
-            var distance = GetDistance(font, style);
-            if (best is null || distance.CompareTo(bestDistance) < 0)
+            var distance = GetDistance(getRange(fonts[i]), style);
+            if (best < 0 || distance.CompareTo(bestDistance) < 0)
             {
-                best = font;
+                best = i;
                 bestDistance = distance;
             }
         }
         return best;
     }
 
+    public static FontEntry? Find(ReadOnlySpan<FontEntry> fonts, FontStyle style) =>
+        Find(fonts, static font => font.StyleRange, style) is >= 0 and var best ? fonts[best] : null;
+
     /// <summary>Gets how far a font is from a style. The first number that differs decides.</summary>
-    public static (double Width, int SlantStep, double Slant, double Weight) GetDistance(FontEntry font, FontStyle style)
+    public static (double Width, int SlantStep, double Slant, double Weight) GetDistance(in FontStyleRange font, FontStyle style)
     {
         var slant = FindSlant(font, style);
         return (
-            GetWidthDistance(font.MinimumWidth, font.MaximumWidth, style.Width),
+            GetWidthDistance(font.From.Width, font.To.Width, style.Width),
             slant.Step,
             slant.Distance,
-            GetWeightDistance(font.MinimumWeight, font.MaximumWeight, (double)style.Weight));
+            GetWeightDistance((double)font.From.Weight, (double)font.To.Weight, (double)style.Weight));
     }
 
     /// <summary>Finds the letters of a font that come next to the slant of a style.</summary>
@@ -45,9 +50,9 @@ internal static class StyleMatcher
     /// The step of CSS that finds them, how far they are inside of this step, and whether they are the italic ones. If not, the angle by which they
     /// lean.
     /// </returns>
-    public static (int Step, double Distance, bool IsItalic, double Angle) FindSlant(FontEntry font, FontStyle style)
+    public static (int Step, double Distance, bool IsItalic, double Angle) FindSlant(in FontStyleRange font, FontStyle style)
     {
-        var (minimum, maximum) = (font.MinimumAngle, font.MaximumAngle);
+        var (minimum, maximum) = (font.From.ObliqueDegrees, font.To.ObliqueDegrees);
         switch (style.Slant)
         {
             case FontSlant.Italic when font.HasItalic:

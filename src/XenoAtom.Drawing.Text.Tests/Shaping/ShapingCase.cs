@@ -43,13 +43,13 @@ internal sealed partial class ShapingCase
         }
     }
 
-    public ShapedText Shape(TextShaper shaper) => Shape(shaper, 0, Length);
+    public ShapedGlyphs Shape(TextShaper shaper) => Shape(shaper, 0, Length);
 
     /// <summary>Shapes a piece of the text.</summary>
-    public ShapedText Shape(TextShaper shaper, int start, int length) => shaper.Shape(Paragraph, Start + start, length, Font, IsRightToLeft, Script, Language);
+    public ShapedGlyphs Shape(TextShaper shaper, int start, int length) => shaper.ShapeGlyphs(Paragraph, Start + start, length, Font, IsRightToLeft, Script, Language);
 
     /// <summary>Writes glyphs as hb-shape does. It counts in characters, and we in UTF-16 units.</summary>
-    public static string Format(ShapedText shaped, string text)
+    public static string Format(ShapedGlyphs shaped, string text)
     {
         var builder = new StringBuilder("[");
         foreach (var glyph in shaped.Glyphs)

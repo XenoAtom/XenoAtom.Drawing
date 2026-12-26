@@ -150,15 +150,4 @@ public sealed class TextLayoutLimitTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
-
-    [TestMethod]
-    public void LongUnitsOfText_AreNotKept()
-    {
-        // One letter can have any number of marks, and the number of entries does not limit them.
-        var cache = new FallbackCache();
-        cache.Add(new string('a', 256), s_latin.Font, null, null);
-        Assert.AreEqual(1, cache.Count);
-        cache.Add(new string('a', 257), s_latin.Font, null, null);
-        Assert.AreEqual(1, cache.Count);
-    }
 }

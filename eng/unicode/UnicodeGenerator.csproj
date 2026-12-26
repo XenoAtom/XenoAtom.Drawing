@@ -15,7 +15,11 @@
     <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\BidiClass.cs" />
     <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\GraphemeBreakClass.cs" />
     <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\IndicConjunctBreak.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\JoiningKind.cs" />
     <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\LineBreakClass.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\LineBreakGroup.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\SentenceBreakClass.cs" />
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\VerticalOrientation.cs" />
     <Compile Include="..\..\src\XenoAtom.Drawing.Text\Unicode\WordBreakClass.cs" />
   </ItemGroup>
 </Project>

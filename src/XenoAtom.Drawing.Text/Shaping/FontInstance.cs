@@ -24,6 +24,7 @@ internal sealed unsafe class FontInstance : GlyphSource
     private readonly hb_font_t _font;
     private Metrics? _metrics;
     private LetterHeights? _letterHeights;
+    private StyleValue? _style;
 
     private readonly bool _hasColor;
 
@@ -46,7 +47,7 @@ internal sealed unsafe class FontInstance : GlyphSource
             hb_font_set_ptem(_font, key.PointSize);
         }
         hb_font_make_immutable(_font);
-        _hasColor = face.HasColor && PaintingReader.CanVary(nativeFace);
+        _hasColor = face.HasColorGlyphs && PaintingReader.CanVary(nativeFace);
         _pages = new GlyphInfo[]?[(face.GlyphCount + PageLength - 1) / PageLength];
     }
 
@@ -75,6 +76,13 @@ internal sealed unsafe class FontInstance : GlyphSource
     private LetterHeights Heights => _letterHeights ??= new(GetHeight('x'), GetHeight('H'));
 
     public bool HasCharacter(int codePoint) => TryGetGlyph(codePoint, out _);
+
+    public bool HasCharacter(int codePoint, int variationSelector)
+    {
+        var hasGlyph = hb_font_get_variation_glyph(_font, (uint)codePoint, (uint)variationSelector, out var glyph) != 0 && glyph < (uint)Face.GlyphCount;
+        GC.KeepAlive(this);
+        return hasGlyph;
+    }
 
     private bool TryGetGlyph(int codePoint, out uint glyph)
     {
@@ -174,7 +182,10 @@ internal sealed unsafe class FontInstance : GlyphSource
         return info;
     }
 
-    public FontStyle ReadStyle()
+    /// <summary>Gets the weight, the slant and the width.</summary>
+    public FontStyle Style => (_style ??= new StyleValue(ReadStyle())).Value;
+
+    private FontStyle ReadStyle()
     {
         var weight = (FontWeight)Math.Clamp((int)MathF.Round(hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WEIGHT)), 1, 1000);
         var width = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WIDTH);
@@ -234,6 +245,12 @@ internal sealed unsafe class FontInstance : GlyphSource
     private sealed class Metrics(FontMetrics value)
     {
         public readonly FontMetrics Value = value;
+    }
+
+    /// <inheritdoc cref="Metrics" />
+    private sealed class StyleValue(FontStyle value)
+    {
+        public readonly FontStyle Value = value;
     }
 
     /// <inheritdoc cref="Metrics" />

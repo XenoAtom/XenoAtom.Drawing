@@ -27,6 +27,82 @@ public sealed class UnicodeDataTests
         Check("Scripts.txt", null, properties => properties.Script.ToString());
 
     [TestMethod]
+    public void SentenceBreak_IsThatOfTheFile() =>
+        Check("SentenceBreakProperty.txt", null, properties => properties.SentenceBreak.ToString());
+
+    [TestMethod]
+    public void VerticalOrientation_IsThatOfTheFile() =>
+        Check("VerticalOrientation.txt", null, properties => properties.VerticalOrientation.ToString());
+
+    [TestMethod]
+    public void Joining_IsThatOfTheFile()
+    {
+        var types = ReadValues("DerivedJoiningType.txt", "jt");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var expected = types[codePoint] switch { "U" => JoiningKind.None, "T" => JoiningKind.Transparent, _ => JoiningKind.Joins };
+            Assert.AreEqual(expected, UnicodeData.GetProperties(codePoint).Joining, $"U+{codePoint:X4}");
+        }
+        Assert.AreEqual(JoiningKind.None, UnicodeData.GetProperties(0x200C).Joining);
+        Assert.AreEqual(JoiningKind.Joins, UnicodeData.GetProperties(0x200D).Joining);
+        Assert.AreEqual(JoiningKind.Transparent, UnicodeData.GetProperties(0x200E).Joining);
+    }
+
+    [TestMethod]
+    public void IsLetter_IsThatOfTheFile()
+    {
+        var categories = ReadValues("DerivedGeneralCategory.txt", "gc");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            Assert.AreEqual(categories[codePoint][0] == 'L', UnicodeData.GetProperties(codePoint).IsLetter, $"U+{codePoint:X4}");
+        }
+    }
+
+    [TestMethod]
+    public void LineBreakGroup_HasTheCharactersThatCssNames()
+    {
+        var classes = ReadValues("DerivedLineBreak.txt", "lb");
+        var widths = ReadValues("DerivedEastAsianWidth.txt", "ea");
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            var expected = codePoint switch
+            {
+                0x3005 or 0x303B or 0x309D or 0x309E or 0x30FD or 0x30FE => LineBreakGroup.IterationMark,
+                0x30FB or 0xFF1A or 0xFF1B or 0xFF65 or 0x203C or 0x2047 or 0x2048 or 0x2049 or 0xFF01 or 0xFF1F => LineBreakGroup.CenteredPunctuation,
+                0x301C or 0x30A0 => LineBreakGroup.EastAsianHyphen,
+                0x2010 or 0x2013 => LineBreakGroup.Hyphen,
+                '!' or '/' or '|' => LineBreakGroup.KeepsLetter,
+                _ when classes[codePoint] == "CJ" => LineBreakGroup.SmallKana,
+                _ when classes[codePoint] is "PR" or "PO" && widths[codePoint] is "A" or "F" or "W" => LineBreakGroup.WideAffix,
+                _ => LineBreakGroup.None,
+            };
+            Assert.AreEqual(expected, UnicodeData.GetProperties(codePoint).LineBreakGroup, $"U+{codePoint:X4}");
+        }
+    }
+
+    /// <summary>The numbers are in programs that were compiled with an older version, so a new version of Unicode only adds some at the end.</summary>
+    [TestMethod]
+    public void Scripts_KeepTheirNumbers()
+    {
+        const string Names =
+            "Common Inherited Unknown Adlam Ahom AnatolianHieroglyphs Arabic Armenian Avestan Balinese Bamum BassaVah Batak Bengali BeriaErfe Bhaiksuki "
+        + "Bopomofo Brahmi Braille Buginese Buhid CanadianAboriginal Carian CaucasianAlbanian Chakma Cham Cherokee Chorasmian Coptic Cuneiform Cypriot "
+        + "CyproMinoan Cyrillic Deseret Devanagari DivesAkuru Dogra Duployan EgyptianHieroglyphs Elbasan Elymaic Ethiopic Garay Georgian Glagolitic "
+        + "Gothic Grantha Greek Gujarati GunjalaGondi Gurmukhi GurungKhema Han Hangul HanifiRohingya Hanunoo Hatran Hebrew Hiragana ImperialAramaic "
+        + "InscriptionalPahlavi InscriptionalParthian Javanese Jurchen Kaithi Kannada Katakana Kawi KayahLi Kharoshthi KhitanSmallScript Khmer Khojki "
+        + "Khudawadi KiratRai Lao Latin Lepcha Limbu LinearA LinearB Lisu Lycian Lydian Mahajani Makasar Malayalam Mandaic Manichaean Marchen "
+        + "MasaramGondi Medefaidrin MeeteiMayek MendeKikakui MeroiticCursive MeroiticHieroglyphs Miao Modi Mongolian Mro Multani Myanmar Nabataean "
+        + "NagMundari Nandinagari NewTaiLue Newa Nko Nushu NyiakengPuachueHmong Ogham OlChiki OlOnal OldHungarian OldItalic OldNorthArabian OldPermic "
+        + "OldPersian OldSogdian OldSouthArabian OldTurkic OldUyghur Oriya Osage Osmanya PahawhHmong Palmyrene PauCinHau PhagsPa Phoenician "
+        + "ProtoCuneiform PsalterPahlavi Rejang Runic Samaritan Saurashtra Seal Sharada Shavian Siddham Sidetic SignWriting Sinhala Sogdian "
+        + "SoraSompeng Soyombo Sundanese Sunuwar SylotiNagri Syriac Tagalog Tagbanwa TaiLe TaiTham TaiViet TaiYo Takri Tamil Tangsa Tangut Telugu "
+        + "Thaana Thai Tibetan Tifinagh Tirhuta Todhri TolongSiki Toto TuluTigalari Ugaritic Vai Vithkuqi Wancho WarangCiti Yezidi Yi ZanabazarSquare ";
+        var names = Names.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        CollectionAssert.AreEqual(names, Enum.GetNames<UnicodeScript>().Take(names.Length).ToArray());
+        CollectionAssert.AreEqual(Enumerable.Range(0, UnicodeData.ScriptCount).ToArray(), Enum.GetValues<UnicodeScript>().Select(static script => (int)script).ToArray());
+    }
+
+    [TestMethod]
     public void EastAsianWidth_IsThatOfTheFile()
     {
         var expected = ReadValues("DerivedEastAsianWidth.txt", "ea");

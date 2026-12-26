@@ -53,6 +53,9 @@ internal static partial class UnicodeData
     /// <summary>Gets the code of ISO 15924 of a script, with the first letter in the highest byte.</summary>
     public static uint GetScriptTag(UnicodeScript script) => ScriptTags[(int)script];
 
+    /// <summary>Gets the number of scripts: the values of <see cref="UnicodeScript"/> are below it.</summary>
+    public static int ScriptCount => ScriptTags.Length;
+
     private static CharacterProperties Read(int codePoint)
     {
         var group = Groups[GroupIndices[codePoint >> 9] * 32 + (codePoint >> 4 & 31)];

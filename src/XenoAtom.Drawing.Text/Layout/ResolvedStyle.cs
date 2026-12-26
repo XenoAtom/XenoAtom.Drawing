@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Drawing.Text.Matching;
+
 namespace XenoAtom.Drawing.Text.Layout;
 
 /// <summary>A style with what a layout needs to know about it.</summary>
@@ -10,6 +12,7 @@ internal sealed class ResolvedStyle
     private static readonly FontFeature[] s_noLigatures = [new("liga", 0), new("clig", 0)];
 
     private readonly FontMetrics _metrics;
+    private readonly FontRequest _fallbackRequest;
 
     public ResolvedStyle(TextStyle style)
     {
@@ -18,6 +21,7 @@ internal sealed class ResolvedStyle
 
         // Letters with a space between them cannot be one glyph. What the user chose comes last, so it counts.
         ShapingFont = style.LetterSpacing == 0 ? font : font.WithFeaturesBefore(s_noLigatures);
+        _fallbackRequest = new FontRequest(ShapingFont);
         _metrics = font.Metrics;
     }
 
@@ -25,6 +29,9 @@ internal sealed class ResolvedStyle
 
     /// <summary>Gets the font with the features that the style asks for.</summary>
     public Font ShapingFont { get; }
+
+    /// <summary>Gets what a font must be like that has what <see cref="ShapingFont"/> does not have.</summary>
+    public ref readonly FontRequest FallbackRequest => ref _fallbackRequest;
 
     public ref readonly FontMetrics Metrics => ref _metrics;
 
