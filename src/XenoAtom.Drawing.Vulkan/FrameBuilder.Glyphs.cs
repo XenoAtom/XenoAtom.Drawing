@@ -11,12 +11,6 @@ namespace XenoAtom.Drawing.Vulkan;
 // colors of its own, such as an emoji, is a picture.
 internal sealed partial class FrameBuilder
 {
-    // In pixels. Each letter of a larger font takes much of the atlas, and there are few of them on a screen.
-    private const double MaxSizeOfImages = 64;
-
-    // How far an image can be from the position of its glyph, with its size.
-    private const int ReachOfImages = 2048;
-
     private const int RoomOfGlyphs = PictureContent.RoomOfGlyphs;
 
     // Of longer runs, often only a part is visible.
@@ -53,7 +47,7 @@ internal sealed partial class FrameBuilder
         var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
         var color = command.HasSource ? AddPaint(content, command, transform, run.Count) : GetValues(command.Color);
         var isOpaque = _hasDepth && content.IsOpaque(command);
-        if (transform.IsAxisAligned && Math.Max(Math.Abs(matrix.M11) + Math.Abs(matrix.M12), Math.Abs(matrix.M21) + Math.Abs(matrix.M22)) <= MaxSizeOfImages)
+        if (SmallGlyphs.AreSmall(matrix))
         {
             AddImages(run, content, command, matrix, transform, color, isOpaque, clip);
             return;
@@ -81,18 +75,11 @@ internal sealed partial class FrameBuilder
     private void AddImages(
         GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
     {
-        // The images only depend on where the run is within a pixel. This is rounded, so that another way to the same place gives the same.
-        const double maxDistance = 1 << 29, fractionsPerPixel = 4096;
-        double x = Math.Round(transform.M31 * fractionsPerPixel) / fractionsPerPixel, y = Math.Round(transform.M32 * fractionsPerPixel) / fractionsPerPixel;
-        var isNear = Math.Abs(x) <= maxDistance && Math.Abs(y) <= maxDistance;
-        double wholeX = isNear ? Math.Floor(x) : 0, wholeY = isNear ? Math.Floor(y) : 0;
-        var origin = new Size32((int)wholeX, (int)wholeY);
-        var toPlace = new Matrix3x2F64(transform.M11, transform.M12, transform.M21, transform.M22, x - wholeX, y - wholeY);
+        // The images only depend on where the run is within a pixel.
+        var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out var isNear);
         ref readonly var clipState = ref _clips.UnsafeGetRefAt(clip);
         var visible = clipState.Pixels;
-
-        // The colors of a pixel lie side by side, and only the heights of letters are fitted. So both need an upright text.
-        var look = matrix.M12 == 0 && matrix.M21 == 0 ? new GlyphLook(_textLook.Order, _textLook.IsFitted && matrix.M22 is > GlyphFit.MinSize and < GlyphFit.MaxSize) : default;
+        var look = SmallGlyphs.GetLook(_textLook, matrix);
         var weight = look.Order == SubpixelOrder.None ? _textWeight : _textWeight | GpuDraw.HasSubpixels;
 
         // While the atlas is full, each glyph is counted, which says whether it is worth to start again.
@@ -121,9 +108,9 @@ internal sealed partial class FrameBuilder
         var inner = clipState.TileClip == 0 ? clip : clipState.Inner;
         var solid = _clips[inner].Solid.Offset(new(-origin.Width, -origin.Height));
         var near = new RectF64(visible.Left, visible.Top, visible.Right, visible.Bottom).Inflate(RoomOfGlyphs);
-        var reach = near.Inflate(ReachOfImages);
-        var hasFarInk = run.ReachOfGlyphs >= ReachOfImages / MaxSizeOfImages;
-        var first = new Point32(visible.Left - byte.MaxValue, visible.Top - byte.MaxValue);
+        var reach = near.Inflate(SmallGlyphs.Reach);
+        var hasFarInk = run.ReachOfGlyphs >= SmallGlyphs.Reach / SmallGlyphs.MaxSize;
+        var first = new Point32(visible.Left - SmallGlyphs.MaxWidth, visible.Top - SmallGlyphs.MaxWidth);
         var strike = _cache.GetStrike(run.Source, matrix, look);
         var glyphs = run.Glyphs;
         var positions = run.Positions;
@@ -137,7 +124,7 @@ internal sealed partial class FrameBuilder
                 // line has many glyphs outside of the view.
                 if (hasFarInk && matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run, i, matrix, RoundPosition(position, matrix) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
+                    AddGlyphOrPainting(run, i, matrix, SmallGlyphs.RoundPosition(position, matrix) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
                     draw = -1;
                 }
                 continue;
@@ -184,25 +171,10 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // Rounds the position of a glyph to one that has an image. Where letters follow each other, their distances matter: there are four places
-    // within a pixel. In the other direction there is one, so that a line looks the same everywhere, and letters stand on the same row.
-    private static PointF64 RoundPosition(PointF64 position, in Matrix3x2F64 matrix)
-    {
-        return matrix.IsScaleTranslation
-            ? new(Quarter(position.X), Math.Floor(position.Y + 0.5))
-            : new(Math.Floor(position.X + 0.5), Quarter(position.Y));
-
-        static double Quarter(double value) => Math.Floor(value * 4 + 0.5) * 0.25;
-    }
-
     private ref readonly GlyphImage GetGlyph(uint strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, GlyphLook look, ref PointF64 position, out Point32 place)
     {
-        // Whole pixels fit in an int even when quarters would not.
-        const int unitsPerPixel = 16;
-        position = RoundPosition(position, matrix);
-        place = new((int)Math.Floor(position.X), (int)Math.Floor(position.Y));
-        var fraction = (uint)((position.X - place.X) * unitsPerPixel) | ((uint)((position.Y - place.Y) * unitsPerPixel) << 4);
-        return ref _cache.GetImage(strike, source, glyph, fraction, matrix, look);
+        position = SmallGlyphs.RoundPosition(position, matrix);
+        return ref _cache.GetImage(strike, source, glyph, SmallGlyphs.GetFraction(position, out place), matrix, look);
     }
 
     // Returns null for a run that is drawn for the first time.
@@ -236,7 +208,7 @@ internal sealed partial class FrameBuilder
     {
         const int maxDistance = 1 << 28;
         (images.Matrix, images.Look, images.Fraction, images.Generation, images.IsComplete, images.Count) = (matrix, look, new(toPlace.M31, toPlace.M32), _cache.Generation, false, 0);
-        var all = toPlace.TransformBounds(run.Bounds).Inflate(ReachOfImages);
+        var all = toPlace.TransformBounds(run.Bounds).Inflate(SmallGlyphs.Reach);
         if (!(Math.Max(Math.Abs(all.Left), Math.Abs(all.Top)) < maxDistance && Math.Max(all.Width, all.Height) < ushort.MaxValue))
         {
             return;
@@ -330,7 +302,7 @@ internal sealed partial class FrameBuilder
     // One glyph with the tiles of its outline.
     private void AddGlyph(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in Vector4 color, bool isOpaque, int clip, bool isFitted = false)
     {
-        var bounds = TileCache.GetBounds(source, glyph, matrix, isFitted);
+        var bounds = SmallGlyphs.GetBounds(source, glyph, matrix, isFitted);
         var placement = new TilePlacement(bounds, null, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), _clips[clip].Pixels);
         if (placement.Visible.IsEmpty || !TryReserveInnerDraw(clip))
         {

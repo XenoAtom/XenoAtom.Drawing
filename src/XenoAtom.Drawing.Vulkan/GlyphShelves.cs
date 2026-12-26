@@ -16,7 +16,7 @@ internal struct GlyphShelves
     public const int Width = AtlasStore.Columns * TileBuilder.TileSize;
 
     /// <summary>The largest height of a rectangle.</summary>
-    public const int MaxHeight = 96;
+    public const int MaxHeight = SmallGlyphs.MaxHeight;
 
     private static ReadOnlySpan<byte> Heights => [8, 16, 24, 32, 48, 64, MaxHeight];
 
