@@ -164,6 +164,70 @@ public sealed class ApngTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ShortFrames_AreKnownInParts(bool isInterlaced)
+    {
+        // The compressed pixels have a right end, but the last rows are not in them. No byte is above 4, because one that is in a wrong place names a filter.
+        var random = new Random(1);
+        var size = new Size32(9, 7);
+        var pixels = new byte[size.Width * size.Height * 4];
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = (byte)random.Next(5);
+        }
+        var file = new ApngBuilder(size, isInterlaced: isInterlaced).AddAnimation(3)
+            .AddControl(new(Point32.Zero, size)).AddPixels(new(size.Width, 5), pixels, isFrame: false)
+            .AddControl(new(1, 1, 3, 4)).AddPixels(new(2, 3), pixels, isFrame: true)
+            .AddControl(new(5, 2, 8, 6), blending: 1).AddPixels(new(3, 4), pixels, isFrame: true).ToArray();
+        AnimationAssert.ShortFramesAreKnownInParts(BitmapCodecs.Png, file, 3, "APNG");
+    }
+
+    [TestMethod]
+    public void AChunkWithAWrongNumber_EndsItsFrame()
+    {
+        // The image of the file is no frame here, so the first frame is one with numbers, and is shown while it arrives.
+        var random = new Random(2);
+        var size = new Size32(8, 40);
+        var pixels = new byte[size.Width * size.Height * 4];
+        random.NextBytes(pixels);
+        var file = new ApngBuilder(size).AddAnimation(1).AddPixels(size, pixels, isFrame: false).AddControl(new(Point32.Zero, size)).AddPixels(size, pixels, isFrame: true).ToArray();
+        var chunk = 0;
+        for (var i = 0; i < 12; i++)
+        {
+            chunk += 4 + file.AsSpan(chunk + 4).IndexOf("fdAT"u8);
+        }
+        chunk -= 4;
+        file[chunk + 8] ^= 1;
+
+        // The same as if the file had ended in front of it
+        var expected = Decode(chunk, chunk, out var rowCount);
+        Assert.IsGreaterThan(5, rowCount);
+        Assert.IsLessThan(35, rowCount);
+        for (var length = 1; length <= file.Length; length++)
+        {
+            AnimationAssert.AssertSame(expected, Decode(length, file.Length, out var count), $"{length} of {file.Length} bytes");
+            Assert.AreEqual(rowCount, count);
+        }
+
+        Bitmap Decode(int firstLength, int length, out int rowCount)
+        {
+            using var decoder = BitmapCodecs.Png.CreateDecoder(s_incomplete);
+            var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+            decoder.Update(file.AsSpan(0, firstLength), isComplete: false);
+            if (decoder.FrameCount > 0)
+            {
+                decoder.Decode(0, target);
+            }
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file.AsSpan(firstLength, length - firstLength), isComplete: true));
+            var result = decoder.Decode(0, target);
+            Assert.IsTrue(result.IsFinal);
+            rowCount = result.Available.Height;
+            return target.ToBitmap();
+        }
+    }
+
+    [TestMethod]
     public void LargerImages_AreRefused()
         => AnimationAssert.LargerImagesAreRefused(BitmapCodecs.Png, static size => new ApngBuilder(size, colorType: 0).AddAnimation(1).AddControl(new(0, 0, size.Width, size.Height)).AddPixels(new(1, 1), [0], isFrame: false).ToArray()[..^12]);
 

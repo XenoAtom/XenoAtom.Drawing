@@ -93,7 +93,7 @@ internal abstract class Animation : IDisposable
     /// <param name="index">The number of the frame.</param>
     /// <param name="isNew">Whether to begin with it. Otherwise, the last call has not finished it.</param>
     /// <param name="file">The file, as far as it has arrived.</param>
-    /// <param name="isComplete">Whether nothing follows after it.</param>
+    /// <param name="isComplete">Whether nothing more comes for this frame. The file can go on.</param>
     /// <param name="cancellationToken">Stops the work.</param>
     /// <returns>Whether the frame is finished.</returns>
     /// <exception cref="BitmapDecodeException">The pixels are damaged or incomplete, and the options do not allow it.</exception>
@@ -264,7 +264,8 @@ internal abstract class Animation : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 if (isNew || !_isDrawn)
                 {
-                    _isDrawn = Draw(_current, isNew, file, isComplete, cancellationToken);
+                    // If a complete frame is too short, there is nothing to wait for, also if the file goes on.
+                    _isDrawn = Draw(_current, isNew, file, isComplete || _frames[_current].IsComplete, cancellationToken);
                 }
                 if (_current == index)
                 {

@@ -405,6 +405,16 @@ public sealed class WebPTests
         using var other = BitmapCodecs.WebP.CreateDecoder(s_incomplete);
         Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update(animation, isComplete: true));
         Assert.AreEqual(1, other.FrameCount);
+
+        // A frame with too few bytes, with and without loss, below others that are right
+        var random = new Random(1);
+        var lossless = Vp8LBuilder.Create(random, new(20, 10), Vp8LBuilder.CreatePixels(random, new(20, 10)), hasAlpha: false);
+        foreach (var (type, frameSize, bytes) in ((string, Size32, byte[])[])[("VP8 ", size, content), ("VP8L", new(20, 10), lossless)])
+        {
+            var chunk = WebPBuilder.CreateChunk(type, bytes.AsSpan(0, bytes.Length * 2 / 3));
+            var file = new WebPBuilder(frameSize, flags: 2).AddFrame(new(Point32.Zero, frameSize), chunk).AddFrame(new(2, 2, 3, 3), pixel).AddFrame(new(4, 2, 5, 3), pixel).ToArray();
+            AnimationAssert.ShortFramesAreKnownInParts(BitmapCodecs.WebP, file, 3, type);
+        }
     }
 
     // The image says that it has one row less, so a long copy at its end goes beyond it.
