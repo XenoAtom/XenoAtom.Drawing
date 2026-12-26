@@ -23,9 +23,39 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 - **PNG.** All kinds of files can be read. 16 bits are kept in `RgbaF16Linear`, and rounded in the other formats. Writing keeps every pixel. Only linear light becomes sRGB with 16 bits, and premultiplied colors are divided by their alpha.
 - **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha. So draw a picture for it with a `Background`, and a bitmap that has an alpha over a color first.
 
+## Files that arrive in parts
+
+A `BitmapDecoder` shows a file while it arrives. Give it each part with `Update`, and it writes what is there into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
+
+```csharp
+using BitmapDecoder decoder = BitmapCodecs.Jpeg.CreateDecoder(new BitmapDecodeOptions { AllowIncomplete = true });
+WritableBitmap? target = null;
+var buffer = new byte[64 * 1024];
+int count;
+do
+{
+    count = await upload.ReadAsync(buffer, cancellationToken);
+    if (decoder.Update(buffer.AsSpan(0, count), isComplete: count == 0) != BitmapDecodeStatus.NeedsHeader)
+    {
+        target ??= decoder.CreateTarget();
+        BitmapDecodeResult result = decoder.Decode(0, target, cancellationToken);
+        Console.WriteLine($"New pixels in {result.Changed}. The last ones: {result.IsFinal}");
+    }
+}
+while (count > 0);
+```
+
+- **`Update` copies the bytes** and reads the header, but decodes no pixels. So an application can take all parts, and call `Decode` only when it draws.
+- **Use the same target again**, and do not write into it yourself. Then `Decode` continues where it was, allocates nothing, and a renderer copies only the new pixels to the GPU. Another target gets all pixels from the start.
+- **`Available` is the area with pixels.** The others are transparent, or black if the target has no alpha. In a photo that is turned upright, the rows of the file can become columns.
+- **Until `IsFinal`, pixels can be a preview.** An interlaced PNG begins with large pixels. A progressive JPEG shows all of them after its first scan, and gets sharper with each other one.
+- **The target chooses the format.** `CreateTarget` takes the one of the options, and an alpha if the file can have one.
+
+`BitmapCodecs.Find` finds the codec for the first bytes of a file.
+
 ## Files that you do not trust
 
-A file that is damaged or ends too early gives a `BitmapDecodeException`, and never half of an image. `Error` says what kind of failure it is:
+A file that is damaged or ends too early gives a `BitmapDecodeException`, and never half of an image. With `AllowIncomplete`, you get the pixels before the damage, and the rest is transparent. `Error` says what kind of failure it is:
 
 | `BitmapDecodeError` | Meaning |
 | :--- | :--- |
@@ -66,7 +96,7 @@ In PQ, white has 203 candelas per square meter, and brighter colors have numbers
 
 ## Other formats
 
-A codec for WebP, AVIF or anything else implements `IBitmapCodec`. After `Register`, all methods of `Bitmap` know it, and the one that was registered last is asked first. Reading chooses the codec by the first bytes of a file, not by its name. Saving chooses it by the extension, or by the type of the options if there are any.
+A codec for WebP, AVIF or anything else implements `IBitmapCodec`. If it does not implement `CreateDecoder`, its decoder shows the image when the whole file is there. After `Register`, all methods of `Bitmap` know it, and the one that was registered last is asked first. Reading chooses the codec by the first bytes of a file, not by its name. Saving chooses it by the extension, or by the type of the options if there are any.
 
 ```csharp
 BitmapCodecs.Register(new MyWebPCodec());

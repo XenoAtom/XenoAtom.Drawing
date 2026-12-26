@@ -24,28 +24,32 @@ internal sealed class PngCodec : IBitmapCodec
 
     public bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
     {
-        info = null;
-        if (!PngHeader.TryRead(data, out var header))
-        {
-            return false;
-        }
-        info = new()
-        {
-            Codec = this,
-            StoredSize = header.Size,
-            Orientation = header.Orientation,
-            BitsPerColor = header.ColorType == PngColorType.Palette ? 8 : header.BitDepth,
-            HasAlpha = header.HasAlpha,
-            Profile = header.Profile,
-            IsGray = header.ColorType is PngColorType.Gray or PngColorType.GrayAlpha,
-        };
-        return true;
+        info = PngHeader.TryRead(data, out var header) ? CreateInfo(header) : null;
+        return info is not null;
     }
+
+    /// <summary>Gets what a header says about the image.</summary>
+    public static BitmapInfo CreateInfo(PngHeader header) => new()
+    {
+        Codec = Instance,
+        StoredSize = header.Size,
+        Orientation = header.Orientation,
+        BitsPerColor = header.ColorType == PngColorType.Palette ? 8 : header.BitDepth,
+        HasAlpha = header.HasAlpha,
+        Profile = header.Profile,
+        IsGray = header.ColorType is PngColorType.Gray or PngColorType.GrayAlpha,
+    };
 
     public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         return PngDecoder.Decode(data, options, cancellationToken);
+    }
+
+    public BitmapDecoder CreateDecoder(BitmapDecodeOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return new PngFileDecoder(options);
     }
 
     public bool CanEncode => true;

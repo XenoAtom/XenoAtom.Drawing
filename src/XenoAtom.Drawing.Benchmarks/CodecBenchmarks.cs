@@ -21,6 +21,7 @@ public class CodecBenchmarks
     private Bitmap _window = null!;
     private SKBitmap _skiaPhoto = null!;
     private SKBitmap _skiaWindow = null!;
+    private readonly WritableBitmap _target = new(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
     private byte[] _jpeg = null!;
     private byte[] _photoPng = null!;
     private byte[] _windowPng = null!;
@@ -48,8 +49,14 @@ public class CodecBenchmarks
     [Benchmark, BenchmarkCategory("Decode JPEG")]
     public Bitmap DecodeJpeg_Quarter() => Bitmap.Decode(_jpeg, new BitmapDecodeOptions { MinSize = new(s_size.Width / 4, 0) });
 
+    [Benchmark, BenchmarkCategory("Decode JPEG")]
+    public void DecodeJpeg_InParts() => DecodeInParts(BitmapCodecs.Jpeg, _jpeg);
+
     [Benchmark, BenchmarkCategory("Decode PNG, photo")]
     public Bitmap DecodePhotoPng() => Bitmap.Decode(_photoPng);
+
+    [Benchmark, BenchmarkCategory("Decode PNG, photo")]
+    public void DecodePhotoPng_InParts() => DecodeInParts(BitmapCodecs.Png, _photoPng);
 
     [Benchmark(Baseline = true), BenchmarkCategory("Decode PNG, photo")]
     public void DecodePhotoPng_Skia() => DecodeWithSkia(_photoPng);
@@ -77,6 +84,19 @@ public class CodecBenchmarks
 
     [Benchmark(Baseline = true), BenchmarkCategory("Encode PNG, window")]
     public long EncodeWindowPng_Skia() => EncodePng(_skiaWindow);
+
+    // As a file that arrives, where each part is shown at once
+    private void DecodeInParts(IBitmapCodec codec, byte[] data)
+    {
+        using var decoder = codec.CreateDecoder(BitmapDecodeOptions.Default);
+        const int partLength = 32 * 1024;
+        for (var position = 0; position < data.Length; position += partLength)
+        {
+            var length = Math.Min(partLength, data.Length - position);
+            decoder.Update(data.AsSpan(position, length), isComplete: position + length == data.Length);
+            decoder.Decode(0, _target);
+        }
+    }
 
     private void DecodeWithSkia(byte[] data)
     {

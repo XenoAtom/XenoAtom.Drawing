@@ -91,5 +91,5 @@ public sealed class BitmapInfo
 
     private static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info) => BitmapCodecs.FindOrThrow(data).TryReadInfo(data, out info);
 
-    private static BitmapDecodeException Incomplete() => new(BitmapDecodeError.Damaged, "The file ends before the size of its image is known.");
+    internal static BitmapDecodeException Incomplete() => new(BitmapDecodeError.Damaged, "The file ends before the size of its image is known.");
 }

@@ -1,6 +1,6 @@
 ---
 title: "Drawing 16: images, animations and video of the web"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP, ICO and AVIF, all ICC profiles, and video frames in YUV.
 ---
@@ -69,7 +69,7 @@ public sealed class ImageSlot : ImageSource
 
 - [ ] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
 - [ ] **Which images a frame used**, and how large, if an option asks for it. An engine decodes only those.
-- [ ] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
+- [x] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
 - [ ] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
 - [ ] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
 - [ ] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
@@ -82,3 +82,25 @@ public sealed class ImageSlot : ImageSource
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `jpegxl`, `avif`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
 
 **Zero allocations:** an animation in a slot, a video, and a decoder that goes from frame to frame.
+
+## What the steps decided
+
+| Decision | Reason |
+| :--- | :--- |
+| The decoder keeps the whole file, in memory of the pool | It can begin again for another target, and an animation goes back to its first frame. A file is much smaller than its pixels |
+| Without `AllowIncomplete`, a decoder still shows the rows that have arrived. It throws when it finds the damage, or when the file ends too early | A program that wants a complete image or nothing asks for the final one |
+| With `AllowIncomplete`, an image ends at the first damage. A JPEG does not go on at its next restart mark | The rows after it would be at a guessed place |
+| A progressive JPEG shows a scan when all of it has arrived | Half of one has details in the upper part only, and each preview costs the time of the whole image |
+
+## Times
+
+Apple M4 Pro, .NET 11, one thread, in milliseconds. Images have 2048 × 1365 pixels. A file in parts comes in 32 KB each, and is shown after each one, in the same target.
+
+| Task | Before | Now | In parts |
+| :--- | ---: | ---: | ---: |
+| Decode a JPEG | 4.42 to 4.53 | 4.35 to 4.39 | 4.65 to 4.74 |
+| Decode a JPEG at 1/4 of its size | 2.29 to 2.31 | 2.24 to 2.30 | |
+| Decode a PNG, photo | 15.98 to 16.11 | 15.96 to 16.31 | 16.27 to 16.65 |
+| Decode a PNG, window | 2.74 to 2.77 | 2.69 to 2.72 | |
+
+In parts, a JPEG allocates 21 KB and a PNG 1 KB for all of the file.

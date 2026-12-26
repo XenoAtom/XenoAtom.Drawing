@@ -29,6 +29,9 @@ internal sealed class PngHeader
     // More than any usual ICC profile has, also one with large tables.
     private const int MaxProfileLength = 8 << 20;
 
+    // Where the next chunk starts
+    private int _position = Signature.Length;
+
     // What each chunk about colors says.
     private ColorProfile? _cicpProfile;
     private ColorProfile? _iccProfile;
@@ -37,10 +40,6 @@ internal sealed class PngHeader
     private ColorSpaceMatrix? _primaries;
 
     public static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
-
-    private PngHeader()
-    {
-    }
 
     public Size32 Size { get; private set; }
 
@@ -102,7 +101,17 @@ internal sealed class PngHeader
     /// <exception cref="BitmapDecodeException">The file is damaged, or needs something that does not exist.</exception>
     public static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out PngHeader? header)
     {
-        header = null;
+        var result = new PngHeader();
+        header = result.TryReadMore(data) ? result : null;
+        return header is not null;
+    }
+
+    /// <summary>Reads the chunks before the pixels that have arrived since the last call.</summary>
+    /// <param name="data">The file, or its start.</param>
+    /// <returns><c>false</c> if the data ends before the pixels start. Call it again with more.</returns>
+    /// <exception cref="BitmapDecodeException">The file is damaged, or needs something that does not exist.</exception>
+    public bool TryReadMore(ReadOnlySpan<byte> data)
+    {
         if (data.Length < Signature.Length)
         {
             return false;
@@ -112,27 +121,25 @@ internal sealed class PngHeader
             throw Damaged("The first bytes are not those of a PNG file.");
         }
 
-        var result = new PngHeader();
-        var position = Signature.Length;
         while (true)
         {
-            var isComplete = TryReadChunk(data, position, out var type, out var content);
-            if (type == IDAT && position > Signature.Length)
+            var isFirst = _position == Signature.Length;
+            var isComplete = TryReadChunk(data, _position, out var type, out var content);
+            if (type == IDAT && !isFirst)
             {
                 // Its content is not needed here. It can be the whole rest of the file.
-                if (result.ColorType == PngColorType.Palette && result.Palette is null)
+                if (ColorType == PngColorType.Palette && Palette is null)
                 {
                     throw Damaged("The palette is missing.");
                 }
-                result.DataStart = position;
-                header = result;
+                DataStart = _position;
                 return true;
             }
             if (!isComplete)
             {
                 return false;
             }
-            if (position == Signature.Length && type != IHDR)
+            if (isFirst && type != IHDR)
             {
                 throw Damaged("The file does not start with its header, the chunk IHDR.");
             }
@@ -142,44 +149,68 @@ internal sealed class PngHeader
             }
 
             // An uppercase first letter marks a chunk without which the image cannot be shown.
-            var isValid = Crc32.Compute(data.Slice(position + 4, content.Length + 4)) == BinaryPrimitives.ReadUInt32BigEndian(data[(position + 8 + content.Length)..]);
+            var isValid = IsChecksumRight(data, _position, content.Length);
             var isCritical = (type & 0x20000000) == 0;
             if (isValid)
             {
-                result.ReadChunk(type, content, isCritical, position == Signature.Length);
+                ReadChunk(type, content, isCritical, isFirst);
             }
             else if (isCritical)
             {
                 throw Damaged($"The checksum of the chunk {GetName(type)} is wrong.");
             }
-            position += content.Length + 12;
+            _position += content.Length + 12;
         }
     }
 
-    /// <summary>Finds the chunks with pixels, which follow each other, and checks them.</summary>
-    /// <param name="data">The file.</param>
-    /// <returns>The position after the last chunk with pixels, and the number of bytes in all of them.</returns>
-    /// <exception cref="BitmapDecodeException">A chunk is damaged.</exception>
-    public (int End, long Length) CheckData(ReadOnlySpan<byte> data)
+    /// <summary>Goes over the chunks with pixels, which follow each other.</summary>
+    /// <param name="data">The file, or its start.</param>
+    /// <param name="position">The position of the first of them. It gets the one of the first chunk that has not arrived completely, or is another one.</param>
+    /// <param name="length">The number of their bytes that have arrived is added to it.</param>
+    /// <returns>Whether another chunk follows, so that all pixels are there.</returns>
+    public static bool SkipPixels(ReadOnlySpan<byte> data, ref int position, ref long length)
     {
-        var position = DataStart;
-        var length = 0L;
-        while (TryReadChunk(data, position, out var type, out var content) && type == IDAT)
+        while (data.Length - position >= 8)
         {
-            if (Crc32.Compute(data.Slice(position + 4, content.Length + 4)) != BinaryPrimitives.ReadUInt32BigEndian(data[(position + 8 + content.Length)..]))
+            if (BinaryPrimitives.ReadUInt32BigEndian(data[(position + 4)..]) != IDAT)
             {
-                throw Damaged("The checksum of the pixels, in a chunk IDAT, is wrong.");
+                return true;
             }
-            length += content.Length;
-            position += content.Length + 12;
+            var chunkLength = BinaryPrimitives.ReadUInt32BigEndian(data[position..]);
+            var end = position + 12L + chunkLength;
+            if (end > data.Length)
+            {
+                length += Math.Min(chunkLength, data.Length - position - 8);
+                return false;
+            }
+            length += chunkLength;
+            position = (int)end;
         }
-        return (position, length);
+        return false;
     }
 
-    /// <summary>Gets the content of the chunk at a position. <see cref="CheckData"/> has checked it before.</summary>
-    public static ReadOnlySpan<byte> GetChunk(ReadOnlySpan<byte> data, int position) => data.Slice(position + 8, BinaryPrimitives.ReadInt32BigEndian(data[position..]));
+    /// <summary>Gets the length of the chunk with pixels at a position.</summary>
+    /// <param name="data">The file, or its start.</param>
+    /// <param name="position">The position. The first 8 bytes of the chunk have arrived.</param>
+    /// <returns>-1 if it is another chunk.</returns>
+    /// <exception cref="BitmapDecodeException">No chunk can have its length.</exception>
+    public static int GetPixelsLength(ReadOnlySpan<byte> data, int position)
+    {
+        if (BinaryPrimitives.ReadUInt32BigEndian(data[(position + 4)..]) != IDAT)
+        {
+            return -1;
+        }
+        var length = BinaryPrimitives.ReadInt32BigEndian(data[position..]);
+        return length >= 0 ? length : throw TooLong(IDAT);
+    }
+
+    /// <summary>Compares the checksum of a chunk that has arrived completely.</summary>
+    public static bool IsChecksumRight(ReadOnlySpan<byte> data, int position, int length)
+        => Crc32.Compute(data.Slice(position + 4, length + 4)) == BinaryPrimitives.ReadUInt32BigEndian(data[(position + 8 + length)..]);
 
     public static BitmapDecodeException Damaged(string message, Exception? innerException = null) => new(BitmapDecodeError.Damaged, $"The PNG file is damaged. {message}", innerException);
+
+    private static BitmapDecodeException TooLong(uint type) => Damaged($"The chunk {GetName(type)} has a length that no chunk can have.");
 
     // Returns false if the chunk is not complete. Its type is 0 if not even that is there.
     private static bool TryReadChunk(ReadOnlySpan<byte> data, int position, out uint type, out ReadOnlySpan<byte> content)
@@ -196,7 +227,7 @@ internal sealed class PngHeader
         type = BinaryPrimitives.ReadUInt32BigEndian(rest[4..]);
         if (length > int.MaxValue)
         {
-            throw Damaged($"The chunk {GetName(type)} has a length that no chunk can have.");
+            throw TooLong(type);
         }
         if (length + 12L > rest.Length)
         {

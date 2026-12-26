@@ -32,18 +32,24 @@ internal sealed class UprightBitmapBuilder : IDisposable
     /// <param name="format">The format of the rows and of the bitmap.</param>
     /// <exception cref="BitmapDecodeException">One bitmap cannot have so many pixels.</exception>
     public UprightBitmapBuilder(Size32 storedSize, BitmapOrientation orientation, BitmapFormat format)
+        : this(storedSize, orientation, format, Allocate(storedSize, orientation, format))
     {
-        if ((long)storedSize.Width * storedSize.Height * format.BytesPerPixel > Array.MaxLength)
-        {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {storedSize.Width} × {storedSize.Height} pixels, too many for one bitmap.");
-        }
+    }
 
+    /// <summary>Writes into pixels that exist.</summary>
+    /// <param name="storedSize">The size of the image before it is turned.</param>
+    /// <param name="orientation">How to turn it.</param>
+    /// <param name="format">The format of the rows and of the pixels.</param>
+    /// <param name="pixels">All pixels of the upright image.</param>
+    public UprightBitmapBuilder(Size32 storedSize, BitmapOrientation orientation, BitmapFormat format, byte[] pixels)
+    {
+        Debug.Assert(pixels.LongLength == (long)storedSize.Width * storedSize.Height * format.BytesPerPixel);
         _storedSize = storedSize;
         _orientation = orientation;
         _format = format;
         _bytesPerPixel = format.BytesPerPixel;
         _rowLength = storedSize.Width * _bytesPerPixel;
-        _pixels = BitmapMemory.Allocate(orientation.Turn(storedSize), format, BitmapAlpha.Opaque);
+        _pixels = pixels;
         if (orientation.IsTransposed)
         {
             _band = ArrayPool<byte>.Shared.Rent(Math.Min(BandHeight, storedSize.Height) * _rowLength);
@@ -56,6 +62,25 @@ internal sealed class UprightBitmapBuilder : IDisposable
         {
             ArrayPool<byte>.Shared.Return(_band);
         }
+    }
+
+    /// <summary>Gets the number of rows that were written.</summary>
+    public int RowCount => _y;
+
+    /// <summary>Refuses an image that has too many pixels for one bitmap.</summary>
+    /// <exception cref="BitmapDecodeException">One bitmap cannot have so many pixels.</exception>
+    public static void CheckSize(Size32 size, BitmapFormat format)
+    {
+        if ((long)size.Width * size.Height * format.BytesPerPixel > Array.MaxLength)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {size.Width} × {size.Height} pixels, too many for one bitmap.");
+        }
+    }
+
+    private static byte[] Allocate(Size32 storedSize, BitmapOrientation orientation, BitmapFormat format)
+    {
+        CheckSize(storedSize, format);
+        return BitmapMemory.Allocate(orientation.Turn(storedSize), format, BitmapAlpha.Opaque);
     }
 
     /// <summary>Gets where to write the next row. It contains anything.</summary>
@@ -93,14 +118,70 @@ internal sealed class UprightBitmapBuilder : IDisposable
         }
     }
 
+    /// <summary>Goes back to the first row, to write all of them again.</summary>
+    public void Restart() => _y = 0;
+
+    /// <summary>Writes the rows that wait for others because they become columns. The next rows can follow.</summary>
+    public void Flush()
+    {
+        if (_band is null || _y % BandHeight == 0)
+        {
+            return;
+        }
+
+        switch (_bytesPerPixel)
+        {
+            case 1:
+                WriteBand<byte>();
+                break;
+            case 4:
+                WriteBand<uint>();
+                break;
+            default:
+                WriteBand<ulong>();
+                break;
+        }
+    }
+
+    /// <summary>Gets where stored rows are in the upright image.</summary>
+    /// <param name="start">The first row.</param>
+    /// <param name="end">The row after the last one.</param>
+    public Rect32 GetArea(int start, int end)
+    {
+        if (start >= end)
+        {
+            return Rect32.Empty;
+        }
+        var (width, height) = _storedSize;
+        if (_orientation is BitmapOrientation.Rotate180 or BitmapOrientation.MirrorVertical or BitmapOrientation.Rotate90 or BitmapOrientation.Transverse)
+        {
+            (start, end) = (height - end, height - start);
+        }
+        return _orientation.IsTransposed ? new(start, 0, end, width) : new(0, start, width, end);
+    }
+
+    /// <summary>Makes the pixels of stored rows transparent, or black if they are opaque.</summary>
+    /// <param name="start">The first row.</param>
+    /// <param name="end">The row after the last one.</param>
+    /// <param name="alpha">What the alpha of the pixels means.</param>
+    public void Clear(int start, int end, BitmapAlpha alpha)
+    {
+        var area = GetArea(start, end);
+        var stride = _orientation.Turn(_storedSize).Width * _bytesPerPixel;
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            var row = _pixels.AsSpan(y * stride + area.Left * _bytesPerPixel, area.Width * _bytesPerPixel);
+            row.Clear();
+            if (alpha == BitmapAlpha.Opaque)
+            {
+                PixelKernels.FillAlpha(row, _format);
+            }
+        }
+    }
+
     /// <summary>Gets the bitmap, after all rows were written.</summary>
     public Bitmap ToBitmap(BitmapAlpha alpha)
     {
-        // The array contains anything until then.
-        if (_y != _storedSize.Height)
-        {
-            throw new InvalidOperationException($"The decoder has written {_y} of {_storedSize.Height} rows.");
-        }
         return Bitmap.FromArray(_pixels, _orientation.Turn(_storedSize), _format, alpha);
     }
 
@@ -113,9 +194,14 @@ internal sealed class UprightBitmapBuilder : IDisposable
         _y++;
         if (_band is not null && (_y % BandHeight == 0 || _y == _storedSize.Height))
         {
-            var rowCount = (_y - 1) % BandHeight + 1;
-            Transpose(MemoryMarshal.Cast<byte, T>(_band.AsSpan(0, rowCount * _rowLength)), _y - rowCount, rowCount);
+            WriteBand<T>();
         }
+    }
+
+    private void WriteBand<T>() where T : unmanaged
+    {
+        var rowCount = (_y - 1) % BandHeight + 1;
+        Transpose(MemoryMarshal.Cast<byte, T>(_band.AsSpan(0, rowCount * _rowLength)), _y - rowCount, rowCount);
     }
 
     // Writes the rows of the band as columns. Each row of the bitmap gets as many pixels as the band has rows.

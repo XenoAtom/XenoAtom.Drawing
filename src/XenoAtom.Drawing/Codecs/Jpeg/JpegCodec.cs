@@ -24,27 +24,29 @@ internal sealed class JpegCodec : IBitmapCodec
 
     public bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
     {
-        info = null;
-        if (JpegReader.TryOpen(data) is not { } reader)
-        {
-            return false;
-        }
-        info = new()
-        {
-            Codec = this,
-            StoredSize = reader.Size,
-            Orientation = reader.Orientation,
-            IsGray = reader.Colors == JpegColors.Gray,
-            Profile = reader.GetProfile(data),
-        };
-        return true;
+        info = JpegReader.TryOpen(data) is { } reader ? CreateInfo(reader, data) : null;
+        return info is not null;
     }
+
+    /// <summary>Gets what a file says about its image.</summary>
+    /// <param name="reader">The file, after the header of its first scan was read.</param>
+    /// <param name="data">The file, or its start.</param>
+    public static BitmapInfo CreateInfo(JpegReader reader, ReadOnlySpan<byte> data) => new()
+    {
+        Codec = Instance,
+        StoredSize = reader.Size,
+        Orientation = reader.Orientation,
+        IsGray = reader.Colors == JpegColors.Gray,
+        Profile = reader.GetProfile(data),
+    };
 
     public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         return JpegDecoder.Decode(data, options, cancellationToken);
     }
+
+    public BitmapDecoder CreateDecoder(BitmapDecodeOptions options) => new JpegFileDecoder(options);
 
     public bool CanEncode => true;
 

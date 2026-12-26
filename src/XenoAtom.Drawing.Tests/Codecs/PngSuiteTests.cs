@@ -24,9 +24,7 @@ public sealed class PngSuiteTests
             var fields = line.Split(' ');
             var data = TestFiles.Read("PngSuite", fields[0]);
             var header = PngHeader.Read(data);
-            var sink = new SampleSink(header);
-            PngDecoder.DecodeRows(data.AsSpan(0, header.CheckData(data).End), header, sink, default);
-
+            var sink = ReadSamples(data, header);
             Assert.AreEqual($"{fields[1]} {fields[2]} {fields[3]} {fields[4]}", $"{header.Size.Width} {header.Size.Height} {sink.Layout.Channels} {(sink.Layout.Is16Bit ? 16 : 8)}", fields[0]);
             Assert.AreEqual(fields[5], TestFiles.Hash(sink.Samples), fields[0]);
             Assert.AreEqual(header.Size.Height, sink.RowCount, fields[0]);
@@ -58,8 +56,7 @@ public sealed class PngSuiteTests
             var name = line.Split(' ')[0];
             var data = TestFiles.Read("PngSuite", name);
             var header = PngHeader.Read(data);
-            var sink = new SampleSink(header);
-            PngDecoder.DecodeRows(data.AsSpan(0, header.CheckData(data).End), header, sink, default);
+            var sink = ReadSamples(data, header);
 
             var options = new BitmapDecodeOptions { IgnoreOrientation = true };
             var bitmap = Bitmap.Decode(data, options);
@@ -87,6 +84,15 @@ public sealed class PngSuiteTests
         }
         Assert.IsGreaterThan(10, plainCount);
         Assert.IsGreaterThan(100, convertedCount);
+    }
+
+    private static SampleSink ReadSamples(byte[] data, PngHeader header)
+    {
+        var sink = new SampleSink(header);
+        using var source = PngDecoder.CreateSource(header, BitmapDecodeOptions.Default);
+        source.Read(data, isComplete: true, sink, default);
+        Assert.IsTrue(source.IsFinished);
+        return sink;
     }
 
     // The number in the chunk gAMA, unless a chunk before it in the order of the format says more.
@@ -162,5 +168,7 @@ public sealed class PngSuiteTests
         public override Span<byte> GetRow() => Samples.AsSpan(RowCount * _rowLength, _rowLength);
 
         public override void EndRow() => RowCount++;
+
+        public override void Restart() => RowCount = 0;
     }
 }

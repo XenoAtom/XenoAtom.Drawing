@@ -8,94 +8,129 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Codecs.Png;
 
-/// <summary>Decompresses the pixels of a file, whose compressed bytes can be split into chunks at any place.</summary>
+/// <summary>Decompresses the pixels of a file, whose compressed bytes can be split into chunks at any place, and can arrive in parts.</summary>
 /// <remarks>
 /// This does what a <see cref="ZLibStream"/> does, but reads the chunks where they are, and its checksum takes much less time. For an image
 /// with large areas of one color, the checksum of the stream takes longer than everything else.
 /// </remarks>
-internal ref struct PngInflater : IDisposable
+/// <param name="start">The position of the first chunk with pixels.</param>
+/// <param name="hasChecks">Whether wrong checksums are a fault.</param>
+internal sealed class PngInflater(int start, bool hasChecks) : IDisposable
 {
-    private readonly ReadOnlySpan<byte> _file;
-    private readonly DeflateDecoder _decoder;
+    private readonly DeflateDecoder _decoder = new();
 
-    // The position of the next chunk, and what is left of the current one.
-    private int _nextChunk;
-    private ReadOnlySpan<byte> _content;
+    // The current chunk, whose content ends where the next byte would be, or before. All positions are those of the file.
+    private int _chunk = start;
+    private int _position;
+    private long _contentEnd = -1;
+    private bool _isChecked = true;
+
+    // The two bytes in front of the compressed ones
+    private int _headerLength;
+    private int _header;
 
     private OperationStatus _status = OperationStatus.NeedMoreData;
+    private bool _isDamaged;
     private uint _checksum = Adler32.Start;
 
-    /// <summary>Starts to decompress.</summary>
-    /// <param name="file">The file up to the end that <see cref="PngHeader.CheckData"/> gives. Only chunks with pixels follow the header.</param>
-    /// <param name="start">The position of the first chunk with pixels.</param>
-    /// <exception cref="BitmapDecodeException">The compressed bytes do not start as those of zlib.</exception>
-    public PngInflater(ReadOnlySpan<byte> file, int start)
-    {
-        _file = file;
-        _nextChunk = start;
+    // The checksum at the end of the compressed bytes
+    private int _expectedLength;
+    private uint _expected;
 
-        // The method, the size of the window, and a check of both bytes. PNG knows no dictionary, which the bit 0x20 asks for.
-        var (method, flags) = (ReadByte(), ReadByte());
-        if ((method & 15) != 8 || method >> 4 > 7 || (method << 8 | flags) % 31 != 0 || (flags & 0x20) != 0)
+    /// <summary>Gets whether another chunk follows the pixels, so that no more of them can arrive.</summary>
+    public bool IsAtEnd { get; private set; }
+
+    /// <summary>Decompresses the next bytes, as many as there is place for and as have arrived.</summary>
+    /// <param name="file">The file, as far as it has arrived.</param>
+    /// <param name="destination">Where the bytes go.</param>
+    /// <returns>The number of bytes that were written. After fewer than there is place for, call it again when there is more of the file.</returns>
+    /// <exception cref="BitmapDecodeException">The next byte is damaged. What was right before it has already been given.</exception>
+    public int Read(ReadOnlySpan<byte> file, Span<byte> destination)
+    {
+        CheckChunk(file);
+        if (!TryReadHeader(file))
         {
-            throw Damaged();
+            return 0;
         }
 
-        // It has memory of its own, which nobody would free after an exception above.
-        _decoder = new();
-    }
-
-    /// <summary>Decompresses the next bytes, as many as there is place for.</summary>
-    /// <exception cref="BitmapDecodeException">There are not so many, or they are damaged.</exception>
-    public void Read(scoped Span<byte> destination)
-    {
-        var rest = destination;
-        while (!rest.IsEmpty)
+        var length = 0;
+        while (length < destination.Length && TryDecompress(file, destination[length..], hasOutput: length > 0, out var count))
         {
-            if (!TryDecompress(rest, out var count))
-            {
-                throw Truncated();
-            }
-            rest = rest[count..];
+            length += count;
         }
-        _checksum = Adler32.Append(_checksum, destination);
+        if (hasChecks)
+        {
+            _checksum = Adler32.Append(_checksum, destination[..length]);
+        }
+        return length;
     }
 
     /// <summary>Checks the end, after all pixels were read.</summary>
-    /// <exception cref="BitmapDecodeException">The end is missing, or the checksum is not that of the pixels.</exception>
-    public void CheckEnd()
+    /// <param name="file">The file, as far as it has arrived.</param>
+    /// <returns><c>false</c> if the end has not arrived.</returns>
+    /// <exception cref="BitmapDecodeException">The checksum is not that of the pixels.</exception>
+    public bool TryCheckEnd(ReadOnlySpan<byte> file)
     {
+        CheckChunk(file);
         Span<byte> more = stackalloc byte[1];
-        while (TryDecompress(more, out var count))
+        while (_status != OperationStatus.Done && _expectedLength == 0)
         {
+            if (!TryDecompress(file, more, hasOutput: false, out var count))
+            {
+                if (_status == OperationStatus.Done)
+                {
+                    break;
+                }
+                return false;
+            }
             if (count > 0)
             {
                 // More bytes than the image needs do no harm.
-                return;
+                (_expected, _expectedLength) = (_checksum, 4);
             }
         }
-        if (_status != OperationStatus.Done)
-        {
-            throw Truncated();
-        }
 
-        var checksum = 0u;
-        for (var i = 0; i < 4; i++)
+        for (; _expectedLength < 4; _expectedLength++)
         {
-            checksum = checksum << 8 | (uint)ReadByte();
+            if (!TryReadByte(file, out var value))
+            {
+                return false;
+            }
+            _expected = _expected << 8 | value;
         }
-        if (checksum != _checksum)
-        {
-            throw Damaged();
-        }
+        return _expected == _checksum ? _isChecked : throw Damaged();
     }
 
-    public readonly void Dispose() => _decoder.Dispose();
+    public void Dispose() => _decoder.Dispose();
 
-    // Returns false at the end of the compressed bytes, and also if they stop before it.
-    private bool TryDecompress(scoped Span<byte> destination, out int count)
+    // The method, the size of the window, and a check of both bytes. PNG knows no dictionary, which the bit 0x20 asks for.
+    private bool TryReadHeader(ReadOnlySpan<byte> file)
+    {
+        if (_headerLength == 2)
+        {
+            return true;
+        }
+        for (; _headerLength < 2; _headerLength++)
+        {
+            if (!TryReadByte(file, out var value))
+            {
+                return false;
+            }
+            _header = _header << 8 | value;
+        }
+        _isDamaged = (_header >> 8 & 15) != 8 || _header >> 12 > 7 || _header % 31 != 0 || (_header & 0x20) != 0;
+        return true;
+    }
+
+    // Returns false at the end of the compressed bytes, also of those that have arrived.
+    private bool TryDecompress(ReadOnlySpan<byte> file, Span<byte> destination, bool hasOutput, out int count)
     {
         count = 0;
+        if (_isDamaged)
+        {
+            // The caller gets what came before the damage first.
+            return hasOutput ? false : throw Damaged();
+        }
         if (_status == OperationStatus.Done)
         {
             return false;
@@ -103,47 +138,81 @@ internal ref struct PngInflater : IDisposable
 
         // Without place for more, the decoder can still have bytes from the last chunk.
         var hasMore = _status == OperationStatus.DestinationTooSmall;
-        if (!MoveToContent() && !hasMore)
+        if (!TryGetContent(file, out var content) && !hasMore)
         {
             return false;
         }
-        _status = _decoder.Decompress(_content, destination, out var consumed, out count);
-        if (_status == OperationStatus.InvalidData && !_content.IsEmpty)
+        _status = _decoder.Decompress(content, destination, out var consumed, out count);
+        _position += consumed;
+        if (_status == OperationStatus.InvalidData && !content.IsEmpty)
         {
-            throw Damaged();
+            _isDamaged = true;
+            return count > 0 || TryDecompress(file, destination, hasOutput, out count);
         }
-        _content = _content[consumed..];
 
         // Nothing went in and nothing came out: there is no more.
         return consumed > 0 || count > 0;
     }
 
-    private bool MoveToContent()
+    private bool TryReadByte(ReadOnlySpan<byte> file, out byte value)
     {
-        while (_content.IsEmpty)
+        value = 0;
+        if (!TryGetContent(file, out var content))
         {
-            if (_nextChunk == _file.Length)
-            {
-                return false;
-            }
-            _content = PngHeader.GetChunk(_file, _nextChunk);
-            _nextChunk += _content.Length + 12;
+            return false;
         }
+        value = content[0];
+        _position++;
         return true;
     }
 
-    private int ReadByte()
+    // Gets what has arrived of the current chunk, or of the next one if all of it was read.
+    private bool TryGetContent(ReadOnlySpan<byte> file, out ReadOnlySpan<byte> content)
     {
-        if (!MoveToContent())
+        content = default;
+        while (_position >= _contentEnd)
         {
-            throw Truncated();
+            if (_contentEnd >= 0)
+            {
+                // The next chunk begins after the checksum.
+                if (_contentEnd + 4 > file.Length)
+                {
+                    return false;
+                }
+                _chunk = (int)_contentEnd + 4;
+                _contentEnd = -1;
+            }
+            if (file.Length - _chunk < 8)
+            {
+                return false;
+            }
+            var length = PngHeader.GetPixelsLength(file, _chunk);
+            if (length < 0)
+            {
+                IsAtEnd = true;
+                return false;
+            }
+            _position = _chunk + 8;
+            _contentEnd = _position + (long)length;
+            _isChecked = !hasChecks;
+            CheckChunk(file);
         }
-        var value = _content[0];
-        _content = _content[1..];
-        return value;
+        content = file[_position..(int)Math.Min(_contentEnd, file.Length)];
+        return !content.IsEmpty;
+    }
+
+    // Compares the checksum as soon as all of the chunk is there. Its bytes can be used before, because a file can have a single chunk.
+    private void CheckChunk(ReadOnlySpan<byte> file)
+    {
+        if (!_isChecked && _contentEnd + 4 <= file.Length)
+        {
+            if (!PngHeader.IsChecksumRight(file, _chunk, (int)_contentEnd - _chunk - 8))
+            {
+                throw PngHeader.Damaged("The checksum of the pixels, in a chunk IDAT, is wrong.");
+            }
+            _isChecked = true;
+        }
     }
 
     private static BitmapDecodeException Damaged() => PngHeader.Damaged("Its pixels cannot be decompressed.");
-
-    private static BitmapDecodeException Truncated() => PngHeader.Damaged("Some of its pixels are missing.");
 }

@@ -42,6 +42,16 @@ public sealed class BitmapDecodeOptions
     /// </value>
     public bool IgnoreUnsupportedProfile { get; init; }
 
+    /// <summary>Gets whether to keep what is there of a file that is damaged or ends too early.</summary>
+    /// <value>
+    /// The default is <c>false</c>: such a file is refused, so a bitmap is never only a part of its image. With <c>true</c>, the missing part is
+    /// transparent, or black in a format without an alpha. A file is still refused if its header is damaged, or if it has not one row of pixels.
+    /// </value>
+    /// <remarks>
+    /// The bitmap has the size that the header promises, also if the rest of the file is nearly empty. So choose limits for files from strangers.
+    /// </remarks>
+    public bool AllowIncomplete { get; init; }
+
     /// <summary>
     /// Gets the size that is enough. A codec that can decode a smaller image in less time then does so. The result is never smaller than this,
     /// in neither direction, unless the image itself is.
@@ -161,6 +171,18 @@ public sealed class BitmapDecodeOptions
         return writer.ToBitmap();
     }
 
+    /// <summary>Gets the same options for another format, and for all pixels of the image.</summary>
+    internal BitmapDecodeOptions ForWholeSize(BitmapFormat format) => new()
+    {
+        Format = format,
+        AllowIncomplete = AllowIncomplete,
+        IgnoreOrientation = IgnoreOrientation,
+        IgnoreUnsupportedProfile = IgnoreUnsupportedProfile,
+        MaxWidth = MaxWidth,
+        MaxHeight = MaxHeight,
+        MaxMemory = MaxMemory,
+    };
+
     /// <summary>Gets the profile with which to convert an image: its own, or sRGB if that one is not supported and this does not matter.</summary>
     /// <exception cref="BitmapDecodeException">The profile is not supported, and this matters.</exception>
     internal ColorProfile GetProfile(ColorProfile profile, bool isGray)
@@ -172,6 +194,17 @@ public sealed class BitmapDecodeOptions
         }
         return IgnoreUnsupportedProfile ? ColorProfile.Srgb : throw new BitmapDecodeException(BitmapDecodeError.Unsupported,
             $"The colors of the image cannot be converted. Its profile is \"{profile.Name}\". Set {nameof(BitmapDecodeOptions)}.{nameof(IgnoreUnsupportedProfile)} to take its numbers for sRGB.");
+    }
+
+    /// <summary>Refuses an image that is too large, also for a single bitmap.</summary>
+    /// <param name="storedSize">The size of the image in the file.</param>
+    /// <param name="decodedSize">The size of the bitmap.</param>
+    /// <param name="memory">The number of bytes that the codec keeps while it decodes, beside the bitmap and the rows in work.</param>
+    /// <exception cref="BitmapDecodeException">The size or the memory is over a limit.</exception>
+    internal void CheckImage(Size32 storedSize, Size32 decodedSize, long memory)
+    {
+        ThrowIfTooLarge(storedSize, RowWriter.GetMemory(decodedSize, Format) + memory);
+        UprightBitmapBuilder.CheckSize(decodedSize, Format);
     }
 
     /// <summary>Refuses an image that is too large. A codec calls it before it allocates memory.</summary>

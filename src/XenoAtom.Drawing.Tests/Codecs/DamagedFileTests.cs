@@ -4,12 +4,16 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
-/// <summary>Random changes in files. The result is a bitmap or a <see cref="BitmapDecodeException"/>, nothing else.</summary>
+/// <summary>
+/// Random changes in files. The result is a bitmap or a <see cref="BitmapDecodeException"/>, nothing else. A file that arrives in parts gives the same
+/// result as one that is there at once.
+/// </summary>
 [TestClass]
 public sealed class DamagedFileTests
 {
     // A changed size must not ask for much memory. Everything else is as usual.
     private static readonly BitmapDecodeOptions s_options = new() { MaxMemory = 4 << 20 };
+    private static readonly BitmapDecodeOptions s_incomplete = new() { MaxMemory = 4 << 20, AllowIncomplete = true };
 
     [TestMethod]
     public void Jpeg_WithRandomChanges() => Check("Jpeg", "*.jpg", 60, static data => data);
@@ -21,7 +25,7 @@ public sealed class DamagedFileTests
     private static void Check(string folder, string pattern, int count, Func<byte[], byte[]> complete)
     {
         var random = new Random(11);
-        var (decodedCount, refusedCount) = (0, 0);
+        var (decodedCount, refusedCount, partialCount) = (0, 0, 0);
         foreach (var path in Directory.GetFiles(TestFiles.GetPath(folder), pattern).Order(StringComparer.Ordinal))
         {
             var file = File.ReadAllBytes(path);
@@ -31,13 +35,23 @@ public sealed class DamagedFileTests
                 var time = Stopwatch.GetTimestamp();
                 try
                 {
-                    var bitmap = Bitmap.Decode(data, s_options);
-                    Assert.IsFalse(bitmap.Size.IsEmpty);
-                    decodedCount++;
-                }
-                catch (BitmapDecodeException)
-                {
-                    refusedCount++;
+                    var (bitmap, error) = Decode(data, s_options);
+                    var (inParts, errorInParts) = DecodeInParts(random, data, s_options);
+                    Assert.AreEqual(error, errorInParts);
+                    AssertSame(bitmap, inParts);
+
+                    var (incomplete, _) = Decode(data, s_incomplete);
+                    AssertSame(incomplete, DecodeInParts(random, data, s_incomplete).Bitmap);
+                    if (bitmap is not null)
+                    {
+                        AssertSame(bitmap, incomplete);
+                        decodedCount++;
+                    }
+                    else
+                    {
+                        refusedCount++;
+                        partialCount += incomplete is not null ? 1 : 0;
+                    }
                 }
                 catch (Exception e)
                 {
@@ -47,9 +61,62 @@ public sealed class DamagedFileTests
             }
         }
 
-        // Both have to happen often, or the changes are of no use.
+        // All of them have to happen often, or the changes are of no use.
         Assert.IsGreaterThan(100, decodedCount);
         Assert.IsGreaterThan(100, refusedCount);
+        Assert.IsGreaterThan(100, partialCount);
+    }
+
+    private static void AssertSame(Bitmap? expected, Bitmap? actual)
+    {
+        Assert.AreEqual(expected?.Size, actual?.Size);
+        Assert.IsTrue(expected is null || expected.Pixels.SequenceEqual(actual!.Pixels));
+    }
+
+    private static (Bitmap? Bitmap, BitmapDecodeError? Error) Decode(byte[] data, BitmapDecodeOptions options)
+    {
+        try
+        {
+            return (Bitmap.Decode(data, options), null);
+        }
+        catch (BitmapDecodeException e)
+        {
+            return (null, e.Error);
+        }
+    }
+
+    private static (Bitmap? Bitmap, BitmapDecodeError? Error) DecodeInParts(Random random, byte[] data, BitmapDecodeOptions options)
+    {
+        // The first bytes choose the codec
+        if (BitmapCodecs.Find(data) is not { } codec)
+        {
+            return (null, BitmapDecodeError.UnknownFormat);
+        }
+        using var decoder = codec.CreateDecoder(options);
+        try
+        {
+            WritableBitmap? target = null;
+            var available = Rect32.Empty;
+            for (var length = 0; length < data.Length;)
+            {
+                var part = data.AsSpan(length, Math.Min(data.Length - length, random.Next(1, data.Length)));
+                length += part.Length;
+                if (decoder.Update(part, isComplete: length == data.Length) == BitmapDecodeStatus.NeedsHeader)
+                {
+                    continue;
+                }
+                target ??= new(decoder.DecodedSize, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+                var result = decoder.Decode(0, target);
+                Assert.IsTrue(result.Available.IsEmpty || new Rect32(Point32.Zero, target.Size).Contains(result.Available));
+                Assert.IsTrue(result.IsFinal || length < data.Length);
+                available = result.Available;
+            }
+            return available.IsEmpty ? (null, BitmapDecodeError.Damaged) : (target!.ToBitmap(), null);
+        }
+        catch (BitmapDecodeException e)
+        {
+            return (null, e.Error);
+        }
     }
 
     private static byte[] Change(Random random, byte[] file)

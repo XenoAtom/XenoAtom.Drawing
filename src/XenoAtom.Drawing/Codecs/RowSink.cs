@@ -12,4 +12,7 @@ internal abstract class RowSink
 
     /// <summary>Takes the row that was written into <see cref="GetRow"/>.</summary>
     public abstract void EndRow();
+
+    /// <summary>Goes back to the first row. All rows then come again, with more details than before.</summary>
+    public abstract void Restart();
 }
