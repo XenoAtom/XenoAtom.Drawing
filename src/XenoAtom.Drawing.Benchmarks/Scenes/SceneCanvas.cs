@@ -1,23 +1,21 @@
-using SkiaSharp;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Benchmarks.Scenes;
 
-/// <summary>A color for each library, so that no frame has to convert it.</summary>
-internal readonly struct SceneColor(ColorRgba8 color)
+/// <summary>A color for each library, so that no frame has to convert it. The one for Skia is beside its canvas.</summary>
+internal readonly partial struct SceneColor(ColorRgba8 color)
 {
     public readonly Color Color = color;
-    public readonly SKColor Skia = new(color.R, color.G, color.B, color.A);
+    public readonly ColorRgba8 Srgb = color;
 
     public static implicit operator SceneColor(ColorRgba8 color) => new(color);
 }
 
-/// <summary>A font for each library, from the same file.</summary>
-internal sealed class SceneFont(string name)
+/// <summary>A font for each library, from the same file. The one for Skia is beside its canvas.</summary>
+internal sealed partial class SceneFont(string name)
 {
     public readonly FontFace Face = FontFace.Load(TestFonts.GetPath(name));
-    public readonly SKTypeface Skia = SKTypeface.FromFile(TestFonts.GetPath(name));
 }
 
 /// <summary>The calls that a scene makes, either to our recorder or to Skia.</summary>

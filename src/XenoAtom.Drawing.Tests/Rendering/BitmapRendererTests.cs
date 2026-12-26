@@ -360,12 +360,12 @@ public sealed class BitmapRendererTests
         Assert.IsTrue(hasClips ? frame.Clips.Count > 100 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
         var edgeCount = Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length);
 
-        // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
+        // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, and no tiles beside them.
         var half = new CellFrame(CellLimits.Default);
         Assert.IsTrue(half.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
         Assert.IsLessThan(frame.Items.Count, half.Items.Count);
         Assert.IsGreaterThan(50, half.Batch.Count);
-        Assert.IsTrue(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
+        Assert.IsFalse(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
 
         foreach (var divisor in (int[])[1, 2, 5, 20])
         {

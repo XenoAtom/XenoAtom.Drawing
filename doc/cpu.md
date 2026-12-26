@@ -68,8 +68,10 @@ The time has no limit: it grows with the pixels that all shapes cover together, 
 
 Both renderers use the same formulas, and tests compare them. The CPU always computes with floats, and rounds once, at the end. A target with 8 bits on the GPU rounds after each shape. Next to a target with floats, a pixel differs by 1 of 255 at most, except here:
 
-- **Where contours of a path overlap,** or where the edge of a shape meets the one of a clip, 16 samples decide. In a few pixels, up to three of them can be on the other side of an edge.
+- **Where contours of a path overlap,** where the edge of a shape meets the one of a clip, and in a seamless layer, 16 samples decide. In a few pixels, up to three of them can be on the other side of an edge.
 - **Where an image is enlarged, reduced or turned,** a place that is nearly in the middle between two others can be rounded to the other one, in about one of 20,000 pixels.
 - **Colors that are brighter than white** are limited to the largest number of a target with half floats, 65,504. The GPU does this after each shape, and here it is done once for the finished pixel. So a half-transparent shape over such a color can look different.
 - **Limits:** on the GPU, each step of a blur counts as one of the 64 layers. Here it does not.
 - **An image that only the GPU can read,** a `TextureImage`, is replaced by its `Fallback`. If it has none, `Render` throws a `NotSupportedException` before it changes a pixel.
+
+In targets with 8 and 10 bits, gradients and shadows have a [pattern against bands](paints.md#no-bands), the same one with both renderers. Where several of them lie over each other, it adds up. In a picture with many shadows, both renderers are up to 3 steps of 255 away from the exact color, and up to 2 from each other.

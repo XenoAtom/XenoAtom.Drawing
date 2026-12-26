@@ -124,6 +124,18 @@ internal static class TileCoverage
         return fillRule == FillRule.EvenOdd ? Math.Abs(winding - 2 * MathF.Round(winding * 0.5f)) : Math.Min(winding, 1);
     }
 
+    /// <summary>
+    /// Rounds the area that an edge covers in a pixel to 1/65536. The sums of these numbers are exact, so the order of the edges changes no bit of them. The
+    /// outline of a stroke begins at another place if only a part of it is in the view.
+    /// </summary>
+    /// <param name="area">The area, from -1 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float RoundArea(float area)
+    {
+        const float rounder = 192; // From 128 to 256, a float has 16 bits after the point
+        return area + rounder - rounder;
+    }
+
     private static void AddArea(TileEdge edge, Span<float> areas, Span<PixelEdges> inside)
     {
         const float scale = 1f / TileBuilder.UnitsPerPixel;
@@ -164,7 +176,7 @@ internal static class TileCoverage
             }
             for (; column < right; column++)
             {
-                var area = height * GetShare(Math.Min(xTop, xBottom) - column, Math.Max(xTop, xBottom) - column);
+                var area = RoundArea(height * GetShare(Math.Min(xTop, xBottom) - column, Math.Max(xTop, xBottom) - column));
                 areas[row * Stride + column] += area - last;
                 inside[row * Stride + column].Add(edge);
                 last = area;

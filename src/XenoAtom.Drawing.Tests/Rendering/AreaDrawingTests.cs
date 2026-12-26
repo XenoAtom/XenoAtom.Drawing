@@ -47,12 +47,13 @@ public sealed class AreaDrawingTests
     }
 
     [TestMethod]
-    public void AreaInTwoPicturesOfAVeryWideTarget_IsAsInACompleteFrame()
+    public void AreaOfAVeryWideTarget_IsAsInACompleteFrame()
     {
-        // A target that is wider than a million pixels is drawn as two. The area is in both, and at the end of the target.
+        // A target that is wider than a million pixels is always drawn in parts. The area is in two of them, and a blur reads both.
         const int width = (1 << 20) + 501;
         _recorder.FillRect(new(-10, 3.5, width + 10, 12), Colors.Teal);
         _recorder.StrokeLine(new(0, 0), new(width, 20), new Stroke(3), Colors.Gold);
+        _recorder.DrawBackdrop(new RectF64(width / 2 - 80, 0, width / 2 + 70, 20), new Backdrop { Blur = 9 });
         var area = new PixelArea(new Rect32(width / 2 - 100, 2, width / 2 + 90, 17)).Union(new Rect32(width - 7, 5, width + 50, 13)).Union(new Rect32(3, 0, 5, 20));
         Assert.AreEqual(3, area.Count);
         Check(_renderer, new(new(width, 20), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), new() { Background = Colors.White }, area, "Wide");

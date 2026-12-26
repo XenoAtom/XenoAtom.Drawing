@@ -31,11 +31,12 @@ public sealed class BlurDrawingTests
     {
         // As in LayerDrawingTests: each limit divides the area into more and more parts, and also the ones of the layers in it. The smallest limit is what one
         // cell needs, because a cell is not divided: it would leave out the rest.
-        LayerDrawingTests.DrawRandomLayers(_recorder, new(28), 300, maxBlur: 20);
+        // Every cell is drawn alone, with all that its blurs read. This takes too long without SIMD if they are large.
+        LayerDrawingTests.DrawRandomLayers(_recorder, new(28), 300, maxBlur: Vector128.IsHardwareAccelerated ? 20 : 5);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f) };
         var expected = Render(_renderer, options);
         var all = new Rect32(Point32.Zero, s_size);
-        var frame = Build(CellLimits.Default, all);
+        var frame = Build(all);
         Assert.IsGreaterThan(5, frame.Blurs.Count);
         Assert.IsGreaterThan(2, frame.Backdrops.Count);
         int[] sizes = limit switch
@@ -65,25 +66,58 @@ public sealed class BlurDrawingTests
 
         int[] GetSizes()
         {
-            var (size, most) = (GetSize(frame), 0);
+            // The starts of layers that turn out to be empty count too.
+            var size = limit switch
+            {
+                1 => frame.Items.Count + frame.LayerDepth,
+                2 => Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length),
+                _ => frame.RowItems.Count,
+            };
+            var need = GetNeedOfACell(size);
+            Assert.IsLessThan(size - 1, need);
+            return [size - 1, (size + need) / 2, need];
+        }
+
+        // The smallest limit with which each cell has all its pixels if it is drawn alone. Its blurred layers and its clips have tiles of their own, and one of
+        // them can need more than the rest of the cell.
+        int GetNeedOfACell(int size)
+        {
+            var need = 1;
             for (var y = 0; y < s_size.Height; y += 16)
             {
                 for (var x = 0; x < s_size.Width; x += 16)
                 {
-                    most = Math.Max(most, GetSize(Build(CellLimits.Default, Rect32.Intersect(all, Rect32.FromSize(x, y, 16, 16)))));
+                    var cell = Rect32.Intersect(all, Rect32.FromSize(x, y, 16, 16));
+                    if (IsEnough(cell, need))
+                    {
+                        continue;
+                    }
+                    var (tooSmall, enough) = (need, size);
+                    Assert.IsTrue(IsEnough(cell, enough), $"The cell at {x}, {y} is wrong if it is drawn alone");
+                    while (enough - tooSmall > 1)
+                    {
+                        var middle = (tooSmall + enough) / 2;
+                        (tooSmall, enough) = IsEnough(cell, middle) ? (tooSmall, middle) : (middle, enough);
+                    }
+                    need = enough;
                 }
             }
-            Assert.IsLessThan(size - 1, most);
-            return [size - 1, (size + most) / 2, most];
+            return need;
         }
 
-        // The starts of layers that turn out to be empty count too.
-        int GetSize(CellFrame frame) => limit switch
+        bool IsEnough(Rect32 cell, int size)
         {
-            1 => frame.Items.Count + frame.LayerDepth,
-            2 => Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length),
-            _ => frame.RowItems.Count,
-        };
+            var actual = Render(new BitmapRenderer(GetLimits(size)), options with { Area = cell });
+            for (var y = cell.Top; y < cell.Bottom; y++)
+            {
+                var row = new Range((y * s_size.Width + cell.Left) * 4, (y * s_size.Width + cell.Right) * 4);
+                if (!expected.AsSpan(row).SequenceEqual(actual.AsSpan(row)))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     [TestMethod]
@@ -329,10 +363,10 @@ public sealed class BlurDrawingTests
         _renderer.Render(new BitmapSpan(pixels, new(100, 80), 400, Rgba, BitmapAlpha.Straight), _recorder, default);
     }
 
-    private CellFrame Build(CellLimits limits, Rect32 view)
+    private CellFrame Build(Rect32 all)
     {
-        var frame = new CellFrame(limits);
-        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, new(Point32.Zero, s_size), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
+        var frame = new CellFrame(CellLimits.Default);
+        frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, all, all, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         return frame;
     }
 

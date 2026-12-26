@@ -26,9 +26,7 @@ internal struct CellClip
     /// <summary>Nothing outside of it can be seen. It cuts pixels.</summary>
     public RectF64 Rect;
 
-    /// <summary>
-    /// The pixels that <see cref="Rect"/> touches, also the ones outside of the view of the frame. The lines of paths are cut and rounded for them.
-    /// </summary>
+    /// <summary>The pixels that <see cref="Rect"/> touches, also the ones outside of the view of the frame.</summary>
     public Rect32 Pixels;
 
     /// <summary>Pixels in which nothing is hidden. If the clip has tiles, only they know, and this is empty.</summary>
@@ -224,8 +222,8 @@ internal sealed partial class CellFrame
         }
 
         var tiles = path is null
-            ? _clipBatch.Add(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), transform, outer.Pixels)
-            : _clipBatch.Add(path, clip.FillRule, null, transform, outer.Pixels);
+            ? _clipBatch.Add(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), transform, GetView(parent))
+            : _clipBatch.Add(path, clip.FillRule, null, transform, GetView(parent));
         if (!HasPlaceForShape(ref outer.Shape, ref outer.ShapeCount))
         {
             return HasEffect(tiles, isOut, outer.Pixels) ? Nothing : parent;

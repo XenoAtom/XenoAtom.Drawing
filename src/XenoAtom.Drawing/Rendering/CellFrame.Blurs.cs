@@ -204,7 +204,7 @@ internal sealed partial class CellFrame
         }
         var hasBlur = _steps.Count > 1;
         var options = GetOptions(layer, matrix, transform, _steps[_steps.Count - 1]);
-        if (!CanSee(options.Visible) || !TryTakePixels(options.Cut))
+        if (!TryTakePixels(options.Cut))
         {
             return hasBlur;
         }

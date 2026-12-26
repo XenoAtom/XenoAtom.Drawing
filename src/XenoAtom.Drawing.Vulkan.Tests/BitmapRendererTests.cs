@@ -381,26 +381,28 @@ public sealed class BitmapRendererTests
         };
     }
 
-    // How two pictures differ: the number of pixels that do by more than one step of 8 bits, and by how many at most.
-    private readonly record struct Differences(int Count, int Largest, string Message)
+    /// <summary>How two pictures differ: the number of pixels that do by more than one step of 8 bits, and by how many at most.</summary>
+    internal readonly record struct Differences(int Count, int Largest, string Message)
     {
         /// <summary>The number of pixels that differ by more than <see cref="LargeDifference"/>.</summary>
         public int LargeCount { get; init; }
     }
 
-    // If there are edges, a step of the coverage does not count: in linear light, it is several steps of a dark color.
-    private static Differences Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb, bool hasEdges = true)
+    /// <summary>Draws a picture that covers all of a target with both renderers.</summary>
+    /// <remarks>If there are edges, a step of the coverage does not count: in linear light, it is several steps of a dark color.</remarks>
+    internal static Differences Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb, bool hasEdges = true)
     {
         // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
         var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
         var expected = Round(0);
         var (lowest, highest) = hasEdges && options.BlendSpace == BlendSpace.Linear ? (Round(-MaxCoverageError), Round(MaxCoverageError)) : (expected, expected);
 
-        var bitmap = picture.ToBitmap(Width, Height, options);
+        var size = new Size32((int)target.Framebuffer.Width, (int)target.Framebuffer.Height);
+        var bitmap = picture.ToBitmap(size.Width, size.Height, options);
         Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
         if (format != bitmap.Format)
         {
-            var drawn = new WritableBitmap(new(Width, Height), format, BitmapAlpha.Opaque);
+            var drawn = new WritableBitmap(size, format, BitmapAlpha.Opaque);
             new BitmapRenderer().Render(drawn, picture, options);
             bitmap = drawn.ToBitmap().ConvertTo(bitmap.Format);
         }
@@ -417,7 +419,7 @@ public sealed class BitmapRendererTests
                 (largest, place) = (difference, i);
             }
         }
-        return new(count, largest, $"pixel {place % Width}, {place / Width} is {pixels[place]} instead of {expected[place]}") { LargeCount = largeCount };
+        return new(count, largest, $"pixel {place % size.Width}, {place / size.Width} is {pixels[place]} instead of {expected[place]}") { LargeCount = largeCount };
 
         ColorRgba8[] Round(float change)
         {

@@ -92,28 +92,25 @@ internal sealed class CellRenderer
     // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
     private void AddHalves(Rect32 view)
     {
-        _ = Frame.LacksMemory && IsLarge(view) ? _shared.LargeDivisionsLeft-- : _shared.DivisionsLeft--;
-        var (first, second) = Halve(view, isBeside: view.Height <= TileSize || (Frame.IsFull && view.Width > view.Height));
-        _parts.Add(second);
-        _parts.Add(first);
+        var isPossible = CellFrame.CanSee(view);
+        if (isPossible)
+        {
+            _ = Frame.LacksMemory && IsLarge(view) ? _shared.LargeDivisionsLeft-- : _shared.DivisionsLeft--;
+        }
+        if (view.Height <= TileSize || ((!isPossible || Frame.IsFull) && view.Width > view.Height))
+        {
+            var column = view.Left + (view.Width / 2 + TileSize - 1) / TileSize * TileSize;
+            _parts.Add(new(column, view.Top, view.Right, view.Bottom));
+            _parts.Add(new(view.Left, view.Top, column, view.Bottom));
+            return;
+        }
+        var row = view.Top + (view.Height / 2 + TileSize - 1) / TileSize * TileSize;
+        _parts.Add(new(view.Left, row, view.Right, view.Bottom));
+        _parts.Add(new(view.Left, view.Top, view.Right, row));
     }
 
     // Whether an area can be divided because of its blurs, also if it could not because of the rest.
     private bool IsLarge(Rect32 view) => Math.Max(view.Width, view.Height) > LargeLength && _shared.LargeDivisionsLeft > 0;
-
-    /// <summary>Gets two parts with whole cells, beside each other or one below the other.</summary>
-    /// <param name="area">What to divide. It has more than one cell in this direction.</param>
-    /// <param name="isBeside">Whether the parts are beside each other.</param>
-    public static (Rect32 First, Rect32 Second) Halve(Rect32 area, bool isBeside)
-    {
-        if (isBeside)
-        {
-            var column = area.Left + (area.Width / 2 + TileSize - 1) / TileSize * TileSize;
-            return (new(area.Left, area.Top, column, area.Bottom), new(column, area.Top, area.Right, area.Bottom));
-        }
-        var row = area.Top + (area.Height / 2 + TileSize - 1) / TileSize * TileSize;
-        return (new(area.Left, area.Top, area.Right, row), new(area.Left, row, area.Right, area.Bottom));
-    }
 
     /// <summary>
     /// Builds the frame for an area. One cell is always drawn, and so is each part that cannot be divided any more. What needs more memory than there can be is
@@ -126,7 +123,8 @@ internal sealed class CellRenderer
     public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view)
     {
         var isLimited = _shared.DivisionsLeft <= 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        return Frame.TryBuild(content, options, view, isLimited) && !(Frame.LacksMemory && IsLarge(view)) && TryDrawBackdrops(isLimited && !IsLarge(view));
+        return CellFrame.CanSee(view) && Frame.TryBuild(content, options, view, isLimited) && !(Frame.LacksMemory && IsLarge(view))
+            && TryDrawBackdrops(isLimited && !IsLarge(view));
     }
 
     // Draws what is below the blurred backdrops, and blurs it. The first one comes first, because the others can read it.
