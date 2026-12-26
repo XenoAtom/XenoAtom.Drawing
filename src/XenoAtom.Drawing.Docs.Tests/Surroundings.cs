@@ -40,6 +40,7 @@ public abstract class Surroundings
     protected TextLayout layout = null!;
     protected PointF64 mouse;
     protected FontFace face = null!;
+    protected Font font = null!;
 
     // Paints and images
     protected PointF64 center;
