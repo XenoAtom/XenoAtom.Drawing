@@ -86,6 +86,10 @@ This has nothing to do with the [blending](vulkan.md#colors-and-formats) of the 
 
 Colors are multiplied by their alpha before they are mixed. So a color that goes over into a transparent one only fades, and `Colors.Transparent` leaves no gray in it.
 
+## Gradients that change
+
+The `VulkanRenderer` computes the curves between the stops once, and keeps them for equal stops. So a gradient with two stops whose colors change in every frame costs about 2 microseconds each time if the target has the numbers of sRGB, and less than a tenth of that with linear light. To move, turn or scale the same stops costs almost nothing, also with a new gradient object.
+
 ## No bands
 
 A target with 8 bits has 256 steps for each number. In a gradient that changes slowly, each step would be a band that the eye sees. So a gradient, and a [shadow](effects.md) too, gets a fine pattern there: 8 × 8 pixels that differ by at most one step, with the right color as their mean. A target with 10 bits gets it with its smaller steps, and one with 16 bits or floats needs none.
@@ -98,7 +102,7 @@ Only pixels between two different colors have the pattern. Before the start and 
 - If no circle of a `RadialGradient` contains the other, some points are on no circle between or beyond them. Nothing is drawn there. Where several circles go through a point, the largest offset counts.
 - A `RadialGradient` with a negative radius, or between two points, draws nothing. Neither does a gradient without stops.
 - A stop with an offset below the one before it counts as if both had the same. Offsets are clipped to 0 to 1.
-- A frame has room for a million stops. The first gradient without a place is its last color, and ends the frame.
+- A frame has room for the colors of half a million different gradients with two stops, or of fewer with more stops. The first one without a place ends the frame.
 - A gradient with a number that is infinite or `NaN`, in its points, its colors or its matrix, draws nothing. So does one whose colors are all transparent.
 - An alpha below 0 counts as 0, and one above 1 as 1. An alpha or an opacity below 1.2e-38 draws nothing, because a GPU can take such a number as 0.
 - Light above 1e30 counts as 1e30 in a gradient.

@@ -35,7 +35,7 @@ public sealed class GradientPiecesCacheTests
         // The pieces are the ones that a gradient would compute alone.
         var alone = new GradientPieces(Create(0, ColorInterpolation.Srgb, 0.5, Colors.Gold), isEncoded: false);
         Assert.IsTrue(alone.Pieces.SequenceEqual(others[1].Pieces, EqualityComparer<GradientPiece>.Create(static (left, right)
-            => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3 && left.Step0 == right.Step0)));
+            => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3)));
     }
 
     [TestMethod]

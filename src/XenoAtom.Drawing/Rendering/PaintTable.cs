@@ -10,7 +10,11 @@ namespace XenoAtom.Drawing;
 
 /// <summary>The paints of a frame that are not one color, as the shaders read them. It knows no object of the GPU.</summary>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
-internal sealed partial class PaintTable(uint maxBufferSize)
+/// <param name="hasPieces">
+/// Whether gradients have their <see cref="GradientPieces"/> among the <see cref="Stops"/>, as the shaders for Vulkan read them. The renderer without a GPU
+/// still reads the stops themselves. When it reads the pieces too, this parameter goes away.
+/// </param>
+internal sealed partial class PaintTable(uint maxBufferSize, bool hasPieces)
 {
     /// <summary>An image in nine parts has a paint for each, and one that says where they are.</summary>
     public const int PaintsOfParts = 10;
@@ -43,7 +47,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     /// <summary>What the shaders read.</summary>
     public UnsafeList<GpuPaint> Paints = new();
 
-    /// <summary>The colors of the gradients that need more than two, or another place for them.</summary>
+    /// <summary>The colors of the gradients, or their pieces, and the numbers of shadows and filters.</summary>
     public UnsafeList<GpuGradientStop> Stops = new();
 
     /// <summary>Gets whether there is no place for another paint.</summary>
@@ -75,17 +79,22 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     /// <summary>Adds a paint.</summary>
     /// <param name="source">What has the colors. It is visible.</param>
     /// <param name="matrix">Moves the space of the shape to pixels.</param>
-    /// <returns>Its index.</returns>
+    /// <returns>Its index, or -1 if there is no place for its pieces.</returns>
     public int Add(PaintSource source, in Matrix3x2F64 matrix)
     {
         HasGradients = true;
-        Paints.Add(source switch
+        var paint = source switch
         {
             LinearGradient gradient => Create(gradient, matrix),
             RadialGradient gradient => Create(gradient, matrix),
             SweepGradient gradient => Create(gradient, matrix),
             _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
-        });
+        };
+        if (hasPieces && _hasNoPlace)
+        {
+            return -1;
+        }
+        Paints.Add(paint);
         return Paints.Count - 1;
     }
 
@@ -131,7 +140,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
         {
             toPaint *= Matrix3x2F64.CreateTranslation(-2 * Math.Round(toPaint.M31 * 0.5), 0);
         }
-        return gradient.Stops is [{ Offset: 0 }, { Offset: 1 }]
+        return !hasPieces && gradient.Stops is [{ Offset: 0 }, { Offset: 1 }]
             ? CreateTwoColors(gradient, gradient.Values[0], gradient.Values[1], gradient.Spread, toPaint)
             : Create(GpuPaintKind.LinearStops, gradient, toPaint, default);
     }
@@ -150,6 +159,11 @@ internal sealed partial class PaintTable(uint maxBufferSize)
             return CreateLastColor(gradient);
         }
         (length, growth) = (length / scale, growth / scale);
+        if (hasPieces && length == 0)
+        {
+            // The growth is 1 or -1, so a division by it is a multiplication.
+            return Create(GpuPaintKind.CircleStops, gradient, toPaint, new((float)growth, (float)(-gradient.StartRadius / scale * growth), 0, 0));
+        }
 
         // Circles that almost touch do it, because the shader could not tell where they do not. No opaque gradient has such circles.
         var factor = (length - growth) * (length + growth);
@@ -175,6 +189,11 @@ internal sealed partial class PaintTable(uint maxBufferSize)
 
     private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry)
     {
+        if (hasPieces)
+        {
+            return CreateWithPieces(kind, gradient, toPaint, geometry, gradient.Spread);
+        }
+
         // Many shapes can have the same gradients, and take turns with them.
         var stops = gradient.Stops;
         if (!_firstStops.TryGetValue(new(gradient), out var firstStop))
@@ -196,8 +215,37 @@ internal sealed partial class PaintTable(uint maxBufferSize)
         return result;
     }
 
+    private GpuPaint CreateWithPieces(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry, GradientSpread spread)
+    {
+        var pieces = GetPieces(gradient);
+        if (!_firstStops.TryGetValue(new(gradient), out var first))
+        {
+            var count = pieces.RecordCount;
+            if (count > _maxStops - Stops.Count)
+            {
+                _hasNoPlace = true;
+                return default;
+            }
+            first = Stops.Count;
+            _firstStops.Add(new(gradient), first);
+            Stops.UnsafeSetCount(first + count);
+            pieces.WriteRecords(Stops.AsSpan()[first..]);
+        }
+        return new()
+        {
+            Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
+            Offset = new((float)toPaint.M31, (float)toPaint.M32),
+            Flags = GpuPaint.CreateFlags(kind, spread, GpuPaintSpace.Linear, Target),
+            FirstStop = (uint)first,
+            Start = geometry,
+            End = new(pieces.Pieces.Length, 0, 0, 0),
+        };
+    }
+
     // Without a length, every place is behind the end. Nothing repeats there.
-    private GpuPaint CreateLastColor(Gradient gradient) => CreateTwoColors(gradient, gradient.Values[^1], gradient.Values[^1], GradientSpread.Pad, default);
+    private GpuPaint CreateLastColor(Gradient gradient) => hasPieces
+        ? CreateWithPieces(GpuPaintKind.LinearStops, gradient, new(0, 0, 0, 0, 1, 0), default, GradientSpread.Pad)
+        : CreateTwoColors(gradient, gradient.Values[^1], gradient.Values[^1], GradientSpread.Pad, default);
 
     private GpuPaint CreateTwoColors(Gradient gradient, Vector4 start, Vector4 end, GradientSpread spread, in Matrix3x2F64 toPaint, GpuPaintKind kind = GpuPaintKind.LinearGradient)
     {

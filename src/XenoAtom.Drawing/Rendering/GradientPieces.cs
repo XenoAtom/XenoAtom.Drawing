@@ -18,9 +18,8 @@ namespace XenoAtom.Drawing;
 /// multiplied by its alpha, which is <c>Color1.W * u + Color0.W</c>. If the target only has numbers from 0 to 1, the color is cut off at 0 and at the alpha.
 /// </para>
 /// <para>
-/// The pattern against bands moves a color by <c>pattern * steps</c>, where <c>steps = (Step2 * u + Step1) * u + Step0</c> and the pattern is a number of
-/// <see cref="GradientKernels.GetPattern"/>, divided by 255 or 1023. The alpha loses <c>pattern * steps.W</c>, and what a color would be below 0. Where u is
-/// 0 or 1, nothing changes any more, or a new piece begins. There is no pattern.
+/// Where u is 0 or 1, nothing changes any more, or a new piece begins. There is no pattern against bands. Everywhere else, the pattern takes the size of a step
+/// from the color itself: see <see cref="GradientPieces.GetStep"/>.
 /// </para>
 /// </remarks>
 [StructLayout(LayoutKind.Sequential)]
@@ -37,15 +36,6 @@ internal struct GradientPiece
 
     /// <summary>What grows with its third power. W is the <see cref="Scale"/>.</summary>
     public Vector4 Color3;
-
-    /// <summary>How much a step of the target is at the start: red, green, blue, and what the alpha loses.</summary>
-    public Vector4 Step0;
-
-    /// <summary>What grows with the place.</summary>
-    public Vector4 Step1;
-
-    /// <summary>What grows with its square.</summary>
-    public Vector4 Step2;
 
     /// <summary>Gets the first place of the piece. The first piece also has all places before it.</summary>
     public readonly float Start => Color2.W;
@@ -76,7 +66,7 @@ internal struct GradientPiece
 /// a hard change stays one.
 /// </para>
 /// <para>
-/// There are at most 64 pieces between two stops, and at most 65,536 pieces of 112 bytes in a gradient, or as many as it has stops. So with more than 1,024
+/// There are at most 64 pieces between two stops, and at most 65,536 pieces of 64 bytes in a gradient, or as many as it has stops. So with more than 1,024
 /// stops, there can be fewer pieces between two of them than this accuracy needs. More than <see cref="MaxCompared"/> pieces have a <see cref="Table"/> of 1 KB.
 /// </para>
 /// </remarks>
@@ -87,6 +77,9 @@ internal sealed class GradientPieces
 
     /// <summary>How many equal parts of the gradient the table has.</summary>
     public const int Cells = 256;
+
+    // The numbers of the table are floats among the records, 8 in each.
+    private const int RecordsOfTable = Cells / 8 + 1;
 
     private const int MaxCount = 1 << 16;
     private const int MaxPiecesOfStops = 64;
@@ -149,6 +142,54 @@ internal sealed class GradientPieces
     /// one. The table is empty if there are few pieces.
     /// </summary>
     public ReadOnlySpan<int> Table => _table;
+
+    /// <summary>Gets how many places the pieces need among the stops of a frame.</summary>
+    public int RecordCount => RecordsBeforePieces + _pieces.Length * (Unsafe.SizeOf<GradientPiece>() / Unsafe.SizeOf<GpuGradientStop>());
+
+    private int RecordsBeforePieces => _table.Length > 0 ? RecordsOfTable : _pieces.Length > 1 ? 1 : 0;
+
+    /// <summary>
+    /// Writes the pieces as a shader reads them, among the stops of the frame. Before several pieces is what finds one: the starts of the ones after the first,
+    /// as 8 numbers, or the <see cref="Table"/>. Every number is a float, because a GPU can take the bits of a small integer as 0.
+    /// </summary>
+    /// <param name="records">Gets them, with <see cref="RecordCount"/> elements.</param>
+    public void WriteRecords(Span<GpuGradientStop> records)
+    {
+        var numbers = MemoryMarshal.Cast<GpuGradientStop, float>(records[..RecordsBeforePieces]);
+        if (_table.Length > 0)
+        {
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                numbers[i] = _table[Math.Min(i, Cells)];
+            }
+        }
+        else
+        {
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                numbers[i] = i + 1 < _pieces.Length ? _pieces[i + 1].Start : float.PositiveInfinity;
+            }
+        }
+        _pieces.CopyTo(MemoryMarshal.Cast<GpuGradientStop, GradientPiece>(records[RecordsBeforePieces..]));
+    }
+
+    /// <summary>
+    /// Gets how much light a step of the numbers of sRGB is: <c>max(1.7308 * sqrt(light) + 0.6061 * light - 0.0214, 1 / 12.92)</c>. GetSteps in Paint.glsl has
+    /// the same formula.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The exact size is the derivative of <see cref="ColorSpaces.DecodeSrgb"/>, which is <c>2.275 * pow(light, 7 / 12)</c>, and 1 / 12.92 close to black. The
+    /// exponent is close to 1/2, so a square root and a line are less than 2 % away from it. They need no power for each pixel.
+    /// </para>
+    /// <para>
+    /// The light is the one that the target gets: multiplied by the opacity, and cut off at 0 and at the alpha. So a piece cannot know the size. A polynomial
+    /// for it was up to 3.5 times too large where a color is cut off.
+    /// </para>
+    /// </remarks>
+    /// <param name="light">The light, at least 0.</param>
+    internal static Vector128<float> GetStep(Vector128<float> light)
+        => Vector128.Max(Vector128.Sqrt(light) * 1.7308f + light * 0.6061f - Vector128.Create(0.0214f), Vector128.Create(1 / 12.92f));
 
     /// <summary>Gets the index of the piece for a place: the last one that begins there or before, or else the first one.</summary>
     /// <param name="place">The place. NaN is before the start.</param>
@@ -275,15 +316,13 @@ internal sealed class GradientPieces
                 return;
             }
 
-            var piece = new GradientPiece
+            AddPiece(new()
             {
                 Color0 = new(red.X, green.X, blue.X, alpha.ToScalar()),
                 Color1 = new(red.Y, green.Y, blue.Y, alpha[3] - alpha.ToScalar()),
                 Color2 = new(red.Z, green.Z, blue.Z, partStart),
                 Color3 = new(red.W, green.W, blue.W, 1 / (partEnd - partStart)),
-            };
-            SetSteps(ref piece, red, green, blue, alpha);
-            AddPiece(piece);
+            });
 
             float GetPlace(float share) => share == 1 ? end : start + (end - start) * share;
         }
@@ -294,60 +333,6 @@ internal sealed class GradientPieces
             return IsExact(colors.Red, red, places) && IsExact(colors.Green, green, places) && IsExact(colors.Blue, blue, places);
         }
 
-        // The size of a step is the derivative of the curve of sRGB. Its polynomial has the smallest relative errors at the places of the check, because a
-        // pattern that is much too strong in dark colors could be seen.
-        private readonly void SetSteps(ref GradientPiece piece, Vector4 red, Vector4 green, Vector4 blue, Vector128<float> alphas)
-        {
-            if (isEncoded)
-            {
-                piece.Step0 = new(1, 1, 1, 0);
-                return;
-            }
-
-            // Least squares for four numbers at once. The functions 1, v and v^2 - 1/3 with v = 2u - 1 need fewer digits than 1, u and u^2.
-            Vector4 m00 = default, m01 = default, m02 = default, m11 = default, m12 = default, m22 = default, r0 = default, r1 = default, r2 = default;
-            for (var half = 0; half < 2; half++)
-            {
-                var places = half == 0 ? FirstPlaces : LastPlaces;
-                var alpha = places * (alphas[3] - alphas.ToScalar()) + Vector128.Create(alphas.ToScalar());
-                Vector128<float> r = GetLight(red), g = GetLight(green), b = GetLight(blue);
-                var largest = GetStep(Max(r, g, b) + (Vector128<float>.One - alpha));
-                (r, g, b) = (GetStep(r), GetStep(g), GetStep(b));
-                var rest = largest - Max(r, g, b);
-                var steps = Matrix4x4.Transpose(Matrix4x4.Create(r.AsVector4(), g.AsVector4(), b.AsVector4(), rest.AsVector4()));
-                for (var i = 0; i < Vector128<float>.Count; i++)
-                {
-                    // The part of the alpha can be 0, so its error is not relative.
-                    var step = steps.GetRow(i);
-                    var size = step with { W = 1 };
-                    var weight = Vector4.One / (size * size);
-                    var v = 2 * places[i] - 1;
-                    var square = v * v - 1 / 3f;
-                    var weighted = weight * step;
-                    m00 += weight;
-                    m01 += weight * v;
-                    m02 += weight * square;
-                    m11 += weight * (v * v);
-                    m12 += weight * (v * square);
-                    m22 += weight * (square * square);
-                    r0 += weighted;
-                    r1 += weighted * v;
-                    r2 += weighted * square;
-                }
-
-                Vector128<float> GetLight(Vector4 polynomial) => Vector128.Min(Vector128.Max(Compute(polynomial, places), Vector128<float>.Zero), alpha);
-            }
-            Vector4 c00 = m11 * m22 - m12 * m12, c01 = m02 * m12 - m01 * m22, c02 = m01 * m12 - m02 * m11;
-            Vector4 c11 = m00 * m22 - m02 * m02, c12 = m01 * m02 - m00 * m12, c22 = m00 * m11 - m01 * m01;
-            var factor = Vector4.One / (m00 * c00 + m01 * c01 + m02 * c02);
-            Vector4 p0 = (c00 * r0 + c01 * r1 + c02 * r2) * factor, p1 = (c01 * r0 + c11 * r1 + c12 * r2) * factor, p2 = (c02 * r0 + c12 * r1 + c22 * r2) * factor;
-            piece.Step0 = p0 - p1 + p2 * (2 / 3f);
-            piece.Step1 = 2 * p1 - 4 * p2;
-            piece.Step2 = 4 * p2;
-
-            static Vector128<float> Max(Vector128<float> x, Vector128<float> y, Vector128<float> z) => Vector128.Max(Vector128.Max(x, y), z);
-        }
-
         private readonly bool IsExact(Vector128<float> values, Vector4 polynomial, Vector128<float> places)
         {
             // An error in light counts as the one of the number of sRGB. Large numbers have the same relative error.
@@ -355,10 +340,6 @@ internal sealed class GradientPieces
             var limit = (isEncoded ? Vector128<float>.One : GetStep(size)) * Vector128.Max(size, Vector128<float>.One) * MaxError;
             return Vector128.LessThanOrEqualAll(Vector128.Abs(values - Compute(polynomial, places)), limit);
         }
-
-        // How much light a step of the numbers of sRGB is.
-        private static Vector128<float> GetStep(Vector128<float> light)
-            => Vector128.Max(VectorMath.Pow(Vector128.Max(light, Vector128.Create(0.0001f)), 0.58333333f) * 2.275f, Vector128.Create(1 / 12.92f));
 
         private static Vector4 GetPolynomial(Vector128<float> values) => new(
             values.ToScalar(),

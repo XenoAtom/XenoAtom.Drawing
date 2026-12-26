@@ -10,27 +10,33 @@ namespace XenoAtom.Drawing;
 /// <summary>What makes the colors of a paint. The shaders have the same numbers.</summary>
 internal enum GpuPaintKind
 {
-    /// <summary>A linear gradient from <see cref="GpuPaint.Start"/> to <see cref="GpuPaint.End"/>.</summary>
+    /// <summary>A linear gradient from <see cref="GpuPaint.Start"/> to <see cref="GpuPaint.End"/>. Only the renderer without a GPU has it.</summary>
     LinearGradient = 0,
 
     /// <summary>A linear gradient with stops.</summary>
     LinearStops = 1,
 
-    /// <summary>A gradient between two circles, with stops.</summary>
-    RadialStops = 2,
+    /// <summary>
+    /// A gradient between two circles with the same center, with stops. The place is the distance from it, multiplied by the first number of
+    /// <see cref="GpuPaint.Start"/>, and the second one. The renderer without a GPU has <see cref="RadialStops"/> instead.
+    /// </summary>
+    CircleStops = 2,
+
+    /// <summary>A gradient between any two circles, with stops.</summary>
+    RadialStops = 3,
 
     /// <summary>A gradient around a point, with stops.</summary>
-    SweepStops = 3,
+    SweepStops = 4,
 
     /// <summary>
     /// The shadow of a rounded rectangle. A place is in standard deviations from the middle of the rectangle. <see cref="GpuPaint.Start"/> has the
     /// color of the target, <see cref="GpuPaint.End"/> half of the size, and two stops have the radii of the corners in the order of
     /// <see cref="GpuShape.RadiusX"/>: the widths, then the heights.
     /// </summary>
-    Shadow = 4,
+    Shadow = 5,
 
     /// <summary>What <see cref="Shadow"/> leaves of the color.</summary>
-    InnerShadow = 5,
+    InnerShadow = 6,
 
     /// <summary>A <see cref="GpuImage"/>.</summary>
     Image = 128,
@@ -99,15 +105,15 @@ internal struct GpuPaint
     public uint Flags;
 
     /// <summary>
-    /// The index of the first <see cref="GpuGradientStop"/>, for a kind with stops. For an image in nine parts, the index of the first part among
-    /// the paints.
+    /// The index of the first <see cref="GpuGradientStop"/>, for a kind with stops, or of what <see cref="GradientPieces.WriteRecords"/> has written. For an
+    /// image in nine parts, the index of the first part among the paints.
     /// </summary>
     public uint FirstStop;
 
     /// <summary>The first color in its space, multiplied by its alpha. For a kind with stops, the numbers of its geometry.</summary>
     public Vector4 Start;
 
-    /// <summary>The last color. For a kind with stops, their number, which is at least 1.</summary>
+    /// <summary>The last color. For a kind with stops, their number, or the one of the pieces. It is at least 1.</summary>
     public Vector4 End;
 
     public static uint CreateFlags(GpuPaintKind kind, GradientSpread spread, GpuPaintSpace space, GpuPaintTarget target)
