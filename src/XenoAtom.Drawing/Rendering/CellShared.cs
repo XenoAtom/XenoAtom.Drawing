@@ -53,6 +53,21 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// </summary>
     public int GlyphRestartsLeft;
 
+    // What the lists of the largest frame needed.
+    private long _listSize;
+
+    /// <summary>Says how large the lists of a frame are: of a part of the picture, or of a blurred layer.</summary>
+    /// <param name="size">The bytes in them, about.</param>
+    public void AddListSize(long size) => _listSize = Math.Max(_listSize, size);
+
+    /// <summary>Gets about how many bytes the lists have needed since the last call: the ones of a frame, and the ones of the threads that draw it.</summary>
+    public long TakeListSize()
+    {
+        var size = _listSize + Rows.TakeListSize();
+        _listSize = 0;
+        return size;
+    }
+
     /// <summary>Begins a picture, and copies the images whose pixels can change. All parts of the picture draw these copies.</summary>
     /// <param name="content">What to draw.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>

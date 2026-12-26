@@ -9,8 +9,8 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
 /// <summary>
-/// Draws windows whose content changes in each frame, with everything that a picture can have, and checks that no memory grows. It takes about
-/// 20 seconds, or as many as the variable XENOATOM_DRAWING_LONG_RUN says.
+/// Draws windows whose content changes in each frame, with everything that a picture can have, with a GPU and without, and checks that no memory grows.
+/// It takes about 20 seconds, or as many as the variable XENOATOM_DRAWING_LONG_RUN says.
 /// </summary>
 [TestClass]
 public sealed partial class LongRunTests
@@ -20,8 +20,11 @@ public sealed partial class LongRunTests
     // More texts than the cache of a builder can have.
     private const int FirstTexts = 8000;
 
-    // What a program keeps is constant, except for the garbage collection and the lists of threads that begin to help.
-    private const long MaxGrowthOfTheHeap = 2 << 20;
+    // Without a GPU, the pictures of the blurs are in the managed heap. They are about 50 MB, and which ones there are also depends on the frames before.
+    private const long MaxGrowthOfTheHeap = 8 << 20;
+
+    // After a Trim, what a program keeps is constant, except for the garbage collection and the lists of threads that begin to help.
+    private const long MaxGrowthAfterTrim = 2 << 20;
 
     // Every image is new. When the page for small ones is full, there is another one of 21 MB beside it, until most of the images in the first one
     // are gone. A smaller one for the next images can also be there, and a buffer from before a change.
@@ -51,6 +54,8 @@ public sealed partial class LongRunTests
         using (var renderer = new VulkanRenderer(device.Device))
         using (var builder = new TextLayoutBuilder(FontCollection.Empty))
         {
+            // Every text has another size, so the images of glyphs always get more until they are at their limit. This one is reached in a round.
+            var bitmapRenderer = new BitmapRenderer(CellLimits.Default with { GlyphBytes = 1 << 20 }) { MaxThreads = 4 };
             var textCount = 0;
             while (textCount < FirstTexts)
             {
@@ -63,7 +68,7 @@ public sealed partial class LongRunTests
 
             // How many frames the check of the allocations needs depends on chance, and the renderer keeps textures and lists for some frames after they
             // were used. So the rounds that are compared are without it, and all of them have the same frames.
-            renderer.Trim();
+            Trim();
             var (first, _) = DrawRound();
             var most = default(Memory);
             do
@@ -71,11 +76,19 @@ public sealed partial class LongRunTests
                 Check(DrawRound());
             }
             while (clock.Elapsed.TotalSeconds < seconds);
-            renderer.Trim();
-            Check(DrawRound());
+            Trim();
+            var last = DrawRound();
+            Check(last);
+            Assert.IsLessThan(MaxGrowthAfterTrim, last.Memory.Heap - first.Heap, last.Line);
             DrawRound(checksAllocations: true);
             TestContext.DisplayMessage(MessageLevel.Warning, string.Create(CultureInfo.InvariantCulture,
                 $"The long run had {round} rounds in {clock.Elapsed.TotalSeconds:F0} s. Its largest growth, where the process is without the reserved memory: {most}"));
+
+            void Trim()
+            {
+                renderer.Trim();
+                bitmapRenderer.Trim();
+            }
 
             void Check((Memory Memory, string Line) result)
             {
@@ -92,7 +105,7 @@ public sealed partial class LongRunTests
             {
                 for (var i = 0; i < s_windows.Length; i++)
                 {
-                    DrawWindow(device, renderer, builder, i, checksAllocations, ref textCount); // The same content in each round, but all objects are new
+                    DrawWindow(device, renderer, bitmapRenderer, builder, i, checksAllocations, ref textCount); // The same content in each round, but all objects are new
                 }
                 var memory = Memory.Get(device);
                 var time = clock.Elapsed.TotalSeconds;
@@ -110,10 +123,12 @@ public sealed partial class LongRunTests
         GpuDevice.CheckMessages();
     }
 
-    private static void DrawWindow(TrackedDevice device, VulkanRenderer renderer, TextLayoutBuilder builder, int index, bool checksAllocations, ref int textCount)
+    private static void DrawWindow(TrackedDevice device, VulkanRenderer renderer, BitmapRenderer bitmapRenderer, TextLayoutBuilder builder, int index,
+        bool checksAllocations, ref int textCount)
     {
         var size = s_windows[index];
         using var target = new GpuTarget(size.Width, size.Height, hasDepth: index % 2 == 0, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, device: device.Device);
+        var bitmap = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         var random = new Random(index);
         var scene = new RandomScene(index, size, 12, RandomSceneParts.All);
@@ -130,6 +145,10 @@ public sealed partial class LongRunTests
             history.Update(recorder, options);
             Draw(options with { Area = history.GetArea(size, frame == 0 ? 0 : 1) });
             history.EndFrame();
+            if (frame % 4 == 0)
+            {
+                bitmapRenderer.Render(bitmap, recorder, options); // This takes much longer than the other renderer, above all without SIMD
+            }
         }
         if (checksAllocations)
         {
@@ -157,9 +176,9 @@ public sealed partial class LongRunTests
         }
 
         // Frames of the same objects at other places. Which thread does what is different in each frame, so the lists need some time until they are
-        // large enough. While the renderer works, all threads count, because others help it until Render returns. While the GPU draws, only this
-        // thread counts: the test host looks every 100 ms whether the process that started it has ended, which allocates 248 bytes, and four frames
-        // of a software driver take longer than that.
+        // large enough. While the renderer works, all threads count, because others help it until Render returns. While the GPU draws, and without
+        // a GPU, only this thread counts: the test host looks every 100 ms whether the process that started it has ended, which allocates 248 bytes,
+        // and four frames can take longer than that.
         void CheckAllocations()
         {
             var least = long.MaxValue;
@@ -169,11 +188,13 @@ public sealed partial class LongRunTests
                 var ofAllThreads = 0L;
                 for (var j = 0; j < 4; j++)
                 {
+                    var moved = options with { Transform = options.Transform * Matrix3x2F64.CreateTranslation(j, 0) };
                     var start = GC.GetTotalAllocatedBytes(precise: true);
                     Record();
-                    Render(options with { Transform = options.Transform * Matrix3x2F64.CreateTranslation(j, 0) });
+                    Render(moved);
                     ofAllThreads += GC.GetTotalAllocatedBytes(precise: true) - start;
                     device.Device.Submit(target.Commands).Wait();
+                    bitmapRenderer.Render(bitmap, recorder, moved);
                 }
                 least = Math.Min(least, Math.Max(ofAllThreads, GC.GetAllocatedBytesForCurrentThread() - startOfThisThread));
             }

@@ -164,14 +164,9 @@ internal sealed class TileBatch : SharedWork
 
     private void AddWorkers(int count)
     {
-        var first = _workers.Length;
-        if (first < count)
+        while (_workers.Length < count)
         {
-            Array.Resize(ref _workers, count);
-            for (var i = first; i < count; i++)
-            {
-                _workers[i] = new(this, i, _maxEdgesPerTile, _hasSharedGrid);
-            }
+            ObjectArray.Add(ref _workers, new(this, _workers.Length, _maxEdgesPerTile, _hasSharedGrid));
         }
     }
 
