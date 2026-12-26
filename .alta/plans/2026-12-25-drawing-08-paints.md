@@ -221,7 +221,7 @@ The 16 shares stay in the registers, and each pixel of the page is written once.
 - [x] Blur and color matrix of a layer.
 - [x] The backdrop.
 - [x] Filters that the SVG files of resvg need. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. **Decided: none of the others.** Light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7) and displacement (2) are effects of image editors, not of an interface or a chart. `doc/skia.md` refuses them.
-- [ ] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? Three checks: the time of the GPU from the command buffers beside the time until the end, the same scene at half the size, and many frames in a row without waiting for each one. If it is a wait, all columns compare the time of the GPU, also in the older tables here.
+- [x] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? It is work of the processor, so the tables here and in plan 4 stay as they are. The numbers are at [the end](#blur-colors-and-backdrops).
 - [ ] The blur against Graphite with 4 samples: at most 1.2 times its time on this Mac, with no loss of quality. First check that both do the same: the same deviation, the same area, and a comparable error against an exact normal distribution. Then find where our time goes: the time of each pass, the size and the format of the pages, whole pages that are loaded and stored where a part is enough, and how often the blur halves. What stands against the goal gets a reason with numbers.
 - [x] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
@@ -635,7 +635,20 @@ The whole frame in ms until the GPU is done, as the median and the range of its 
 | XenoAtom | 1.02 (1.01-1.02) | 1.24 (1.23-1.25) | 1.21 (1.20-1.22) | 1.47 (1.43-1.52) |
 | Skia Graphite, 4 samples | 0.48 (0.47-0.48) | 0.49 (0.48-0.50) | 0.66 (0.65-0.69) | 0.69 (0.67-0.70) |
 
-Graphite with 4 samples needs about half of our time, and this has a step of its own above. Ganesh takes 0.85 and 1.11 ms when nothing changes. Its values when all changed, and all of Graphite with exact edges, are between 8.35 and 8.80 ms, just above one frame at 120 Hz. They are not in the table until it is clear whether that is work or a wait. `Soft icons` has no numbers of Skia yet.
+Graphite with 4 samples needs about half of our time, and this has a step of its own above. Ganesh takes 0.85 and 1.11 ms when nothing changes, and 8.38 and 8.63 ms when all changed. Graphite with exact edges takes 8.35 to 8.80 ms in all four cases. `Soft icons` has no numbers of Skia: it did not finish in a minute.
+
+**These 8.4 to 8.8 ms are work of the processor, not a wait for the display**, though a frame at 120 Hz takes nearly as long. The threads are busy for the whole time, the GPU needs a small part of it, and half the size takes less. The dashboard, which is in both scenes, costs the same alone. In ms for a frame, of 10 in a row without a wait between them:
+
+| | Until the GPU is done | Processor, all threads | GPU alone | At half the size |
+| :--- | --: | --: | --: | --: |
+| Ganesh, all changed: Dashboard | 8.19 | 8.39 | 1.02 | 1.42 |
+| Ganesh, all changed: Blurred window | 8.20 | 8.41 | 1.22 | 1.51 |
+| Ganesh, all changed: Glass cards | 8.42 | 8.88 | 1.28 | 1.67 |
+| Graphite with exact edges, nothing changed: Dashboard | 8.93 | 9.13 | 0.61 | 5.66 |
+| Graphite with exact edges, nothing changed: Blurred window | 8.45 | 8.40 | 1.42 | 5.62 |
+| Graphite with exact edges, nothing changed: Glass cards | 8.97 | 9.15 | 1.13 | 5.80 |
+
+A profiler finds the thread at work in all samples, mostly in the same few loops of the library for both. It has no names of functions, but this is most likely where Skia fills the coverage of paths on the processor: Ganesh for paths that have changed, and Graphite with exact edges for all of them in each frame.
 
 ## Not in this plan
 
